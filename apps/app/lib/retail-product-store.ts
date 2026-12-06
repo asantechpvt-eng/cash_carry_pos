@@ -101,9 +101,10 @@ export async function fetchProductDetail(
 }
 
 /** Batched twin of fetchProductDetail (speed train, owner Dec 6):
- *  the same per-product shape for many products in FOUR queries
- *  total (products + average cost, units, alternate barcodes,
- *  default-discount schemes) instead of four queries PER product.
+ *  the same per-product shape for many products in a handful of
+ *  queries total (products, average costs, supplier names, units,
+ *  alternate barcodes, default-discount schemes) instead of four
+ *  queries PER product.
  *  The products list route ran the single read in a loop — at 49
  *  products that was ~197 queries and the slowest retail endpoint
  *  measured (0.44s); this keeps the list flat as the catalog
@@ -114,16 +115,48 @@ export async function fetchProductDetails(
   productIds: readonly string[],
 ) {
   if (productIds.length === 0) return [];
+  // (speed-2000, owner Dec 6) Average cost + supplier name used to
+  // ride this read as correlated subqueries — one aggregate scan
+  // and one PK lookup PER ROW, so the list cost grew linearly
+  // with the catalog (~2000 subquery executions at 2000 products).
+  // They are now two batched reads merged below: one GROUP BY
+  // aggregate over the same batches, one supplier lookup by the
+  // collected ids. Same figures: a product with no batches (or no
+  // positive stock) still reads NULL average cost, a product with
+  // no supplier still reads NULL supplier name.
   const products = await client.query(
-    `SELECT ${PRODUCT_COLS},
-            (SELECT CASE WHEN SUM(qty_on_hand) > 0
-                    THEN ROUND(SUM(qty_on_hand * cost_paisa) / SUM(qty_on_hand))
-                    ELSE NULL END
-               FROM stock_batches WHERE product_id = products.id) AS average_cost_paisa,
-            (SELECT name FROM suppliers WHERE id = products.supplier_id) AS supplier_name
-       FROM products WHERE id = ANY($1)`,
+    `SELECT ${PRODUCT_COLS} FROM products WHERE id = ANY($1)`,
     [productIds],
   );
+  const avgCosts = await client.query(
+    `SELECT product_id,
+            CASE WHEN SUM(qty_on_hand) > 0
+                 THEN ROUND(SUM(qty_on_hand * cost_paisa) / SUM(qty_on_hand))
+                 ELSE NULL END AS average_cost_paisa
+       FROM stock_batches WHERE product_id = ANY($1)
+      GROUP BY product_id`,
+    [productIds],
+  );
+  const avgCostByProduct = new Map<string, unknown>(
+    avgCosts.rows.map((r) => [r.product_id as string, r.average_cost_paisa]),
+  );
+  const supplierIds = [
+    ...new Set(
+      products.rows
+        .map((r) => r.supplier_id as string | null)
+        .filter((v): v is string => !!v),
+    ),
+  ];
+  const supplierNameById = new Map<string, string>();
+  if (supplierIds.length > 0) {
+    const suppliers = await client.query(
+      "SELECT id, name FROM suppliers WHERE id = ANY($1)",
+      [supplierIds],
+    );
+    for (const s of suppliers.rows) {
+      supplierNameById.set(s.id as string, s.name as string);
+    }
+  }
   const units = await client.query(
     `SELECT ${UNIT_COLS} FROM product_units WHERE product_id = ANY($1) ORDER BY factor_to_base, unit_name`,
     [productIds],
@@ -156,7 +189,20 @@ export async function fetchProductDetails(
     altByProduct.set(r.product_id as string, list);
   }
   const byId = new Map<string, Record<string, unknown>>();
-  for (const row of products.rows) byId.set(row.id as string, row);
+  for (const row of products.rows) {
+    // (speed-2000) Merge the batched average-cost + supplier-name
+    // reads onto the row BEFORE priceRow, exactly where the old
+    // subqueries put them (priceRow still number-converts the
+    // average cost string).
+    byId.set(row.id as string, {
+      ...row,
+      average_cost_paisa: avgCostByProduct.get(row.id as string) ?? null,
+      supplier_name:
+        (row.supplier_id
+          ? supplierNameById.get(row.supplier_id as string)
+          : undefined) ?? null,
+    });
+  }
   return productIds.map((productId) => {
     const row = byId.get(productId);
     if (!row) return null;

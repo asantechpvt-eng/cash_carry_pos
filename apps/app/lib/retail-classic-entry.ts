@@ -54,15 +54,24 @@ export function findNameEntryProducts<T extends EntryProductLike>(
 ): T[] {
   const q = queryRaw.trim().toLowerCase();
   if (q.length < 2) return [];
-  return products
-    .filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.sku ?? "").toLowerCase().includes(q) ||
-        (p.barcode ?? "").toLowerCase().includes(q) ||
-        (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q)),
-    )
-    .slice(0, limit);
+  // (speed-2000, owner Dec 6) Early exit: the old filter walked
+  // the whole catalog then sliced — at 2000 products that is
+  // ~8000 lowercases per keystroke for an 8-row dropdown. The
+  // first `limit` matches in catalog order are exactly what
+  // filter().slice(0, limit) returned.
+  const out: T[] = [];
+  for (const p of products) {
+    if (
+      p.name.toLowerCase().includes(q) ||
+      (p.sku ?? "").toLowerCase().includes(q) ||
+      (p.barcode ?? "").toLowerCase().includes(q) ||
+      (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q))
+    ) {
+      out.push(p);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
 }
 
 /** The pack unit a typed code matched, if any. A pack barcode must

@@ -201,6 +201,10 @@ export default function StockApp() {
         (r.barcode ?? "").toLowerCase().includes(q),
     );
   }, [data, query, filter, threshold]);
+  // (speed-2000, owner Dec 6) Render cap: at 2000 products the
+  // stock table built 2000 rows on open. First 300 render;
+  // search/filter narrows the rest. Under the cap: unchanged.
+  const shownRows = rows.slice(0, 300);
 
   function toggle(id: string) {
     setExpanded((cur) => {
@@ -379,7 +383,7 @@ export default function StockApp() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {shownRows.map((r) => (
                   <Fragment key={r.product_id}>
                     <tr className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>
@@ -422,6 +426,11 @@ export default function StockApp() {
               </tbody>
             </table>
           </div>
+        )}
+        {rows.length > 300 && (
+          <p className="mt-3 text-center text-xs text-muted">
+            Showing first 300 of {rows.length} — refine the search
+          </p>
         )}
       </Card>
 

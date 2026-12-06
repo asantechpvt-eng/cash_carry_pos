@@ -414,11 +414,15 @@ test("F6/F8 figures: below Balance, digits only, no shift (owner Dec 2 ~22:27 + 
   // The NET TOTAL band is one fixed shape again (no profit-state
   // size/padding switches). (Dec 3) The band's COLOUR switches
   // emerald/red on the signed net (negative-qty returns) — size
-  // and padding never move.
+  // and padding never move. (Dec 6 branding) The positive state
+  // is now the `net-total-band` class (globals.css, driven by
+  // the --net-band-* vars whose defaults are the old emerald
+  // literals, so unbranded tenants are pixel-identical); the
+  // negative state keeps the red literals.
   assert.ok(
     classic.includes("border px-3 py-1") &&
       classic.includes('"border-red-500/40 bg-red-500/10"') &&
-      classic.includes('"border-emerald-500/40 bg-emerald-500/10"') &&
+      classic.includes('"net-total-band"') &&
       !classic.includes('? "text-[23px]"') &&
       !classic.includes('? "py-[3px]" : "py-1.5"'),
     "the Classic Net Total band is fixed (28px + py-1) — the profit figure left it",

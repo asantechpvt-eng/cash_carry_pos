@@ -2731,6 +2731,40 @@ export default function CounterApp() {
    *  barcode adds base units; a typed SKU (the Item ID)
    *  adds one base unit. Returns true when a line was added;
    *  false means the text is a name search instead. */
+  // (speed-2000, owner Dec 6) Scan lookup index: the old addByCode
+  // walked the whole catalog per scan (product barcode → unit
+  // barcode → alternate barcode per product, then a second SKU
+  // walk). At 2000 products that is up to ~4000 comparisons per
+  // scan. These Maps are built once per catalog load in the SAME
+  // product order with first-wins semantics, so a code resolves
+  // to exactly the product/unit the walks found — same precedence
+  // (barcode beats SKU globally; within a product: own barcode,
+  // then pack-unit barcodes, then alternate barcodes; an earlier
+  // product's alternate barcode still beats a later product's
+  // own barcode, exactly as the interleaved walk did).
+  const codeIndex = useMemo(() => {
+    const byBarcode = new Map<
+      string,
+      { product: ProductRow; unit: ProductRow["units"][number] | null }
+    >();
+    const bySku = new Map<string, ProductRow>();
+    for (const product of products) {
+      if (product.barcode && !byBarcode.has(product.barcode)) {
+        byBarcode.set(product.barcode, { product, unit: null });
+      }
+      for (const u of product.units) {
+        if (u.barcode && !byBarcode.has(u.barcode)) {
+          byBarcode.set(u.barcode, { product, unit: u });
+        }
+      }
+      for (const b of product.altBarcodes ?? []) {
+        if (!byBarcode.has(b)) byBarcode.set(b, { product, unit: null });
+      }
+      if (!bySku.has(product.sku)) bySku.set(product.sku, product);
+    }
+    return { byBarcode, bySku };
+  }, [products]);
+
   const addByCode = useCallback(
     (
       codeRaw: string,
@@ -2758,37 +2792,24 @@ export default function CounterApp() {
         );
         return true;
       }
-      for (const product of products) {
-        if (product.barcode === code) {
-          addLine(product, null, qty, false, priceOverridePaisa);
-          return true;
-        }
-        const unit = product.units.find((u) => u.barcode === code);
-        if (unit) {
-          addLine(product, unit, qty, false, priceOverridePaisa);
-          return true;
-        }
-        // (171, Candela C3) Alternate barcodes scan to the same
-        // product as base units — after the primary and pack-unit
-        // barcodes, before the SKU, so a code that is both an
-        // alternate barcode and an SKU still scans as a barcode.
-        if ((product.altBarcodes ?? []).includes(code)) {
-          addLine(product, null, qty, false, priceOverridePaisa);
-          return true;
-        }
+      // (speed-2000) Indexed lookup — same precedence as the old
+      // catalog walks (see codeIndex): any barcode (own, pack-unit
+      // or alternate) beats a typed SKU, so a code that is both an
+      // alternate barcode and an SKU still scans as a barcode.
+      const hit = codeIndex.byBarcode.get(code);
+      if (hit) {
+        addLine(hit.product, hit.unit, qty, false, priceOverridePaisa);
+        return true;
       }
-      // Item ID typed (the SKU) — the Classic entry's Item ID
-      // field. Barcode matches win globally (loop above), so a code
-      // that is both a barcode and an SKU still scans as a barcode.
-      for (const product of products) {
-        if (product.sku === code) {
-          addLine(product, null, qty, false, priceOverridePaisa);
-          return true;
-        }
+      // Item ID typed (the SKU) — the Classic entry's Item ID field.
+      const bySku = codeIndex.bySku.get(code);
+      if (bySku) {
+        addLine(bySku, null, qty, false, priceOverridePaisa);
+        return true;
       }
       return false;
     },
-    [products, scaleBarcode, addLine],
+    [products, codeIndex, scaleBarcode, addLine],
   );
 
   const onSearchEnter = () => {
@@ -2801,6 +2822,25 @@ export default function CounterApp() {
     // No exact barcode — leave the text in place as a name search.
   };
 
+  // (speed-2000, owner Dec 6) Search haystacks are built once per
+  // catalog load instead of lowercasing five fields per product
+  // on every keystroke. Fields are joined with "\n" — the query
+  // comes from a single-line input and can never contain a
+  // newline, so a match can never span two fields: the result set
+  // is exactly the old per-field includes() filter's.
+  const searchHaystacks = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of products) {
+      m.set(
+        p.id,
+        [p.name, p.sku, p.barcode ?? "", ...(p.altBarcodes ?? []), p.brand ?? ""]
+          .join("\n")
+          .toLowerCase(),
+      );
+    }
+    return m;
+  }, [products]);
+
   const visibleProducts = useMemo(() => {
     // (155) Department filter first, then the text search — a chip
     // never hides the search box's job, it narrows the shelf.
@@ -2812,15 +2852,8 @@ export default function CounterApp() {
           : products.filter((p) => p.department_id === deptFilter);
     const q = search.trim().toLowerCase();
     if (!q) return inDept;
-    return inDept.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.barcode ?? "").toLowerCase().includes(q) ||
-        (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q)) ||
-        (p.brand ?? "").toLowerCase().includes(q),
-    );
-  }, [products, search, deptFilter]);
+    return inDept.filter((p) => (searchHaystacks.get(p.id) ?? "").includes(q));
+  }, [products, search, deptFilter, searchHaystacks]);
 
   const inCartQty = useMemo(() => {
     const map = new Map<string, number>();
@@ -2834,7 +2867,7 @@ export default function CounterApp() {
    *  pack units (the card's "from" price), with the winning unit as
    *  the suffix. Shared by the card grid and the list rows so the
    *  two views always show the same figure. */
-  const heroFor = (product: ProductRow) => {
+  const heroFor = useCallback((product: ProductRow) => {
     // (owner Dec 6) The card shows what the customer actually
     // pays — a Default-Discount item's hero price is net of its
     // standing discount, with the saving shown on the card.
@@ -2869,7 +2902,18 @@ export default function CounterApp() {
         ? (hero.grossPaisa ?? hero.pricePaisa) - hero.pricePaisa
         : 0,
     };
-  };
+  }, [effectiveRate]);
+
+  // (speed-2000, owner Dec 6) Hero prices for the whole catalog,
+  // computed once per catalog/rate change. The Cards grid used to
+  // call heroFor per tile on EVERY render (every keystroke), which
+  // at 2000 products is 2000 cheapest-price computations per
+  // frame. Same figures — just computed once.
+  const heroByProduct = useMemo(() => {
+    const m = new Map<string, ReturnType<typeof heroFor>>();
+    for (const p of products) m.set(p.id, heroFor(p));
+    return m;
+  }, [products, heroFor]);
 
   /** The product-pick flow (owner order, Nov 2026): a card click
    *  or a list-row Add NEVER opens a popup — it adds 1 base unit
@@ -6975,10 +7019,17 @@ export default function CounterApp() {
                   : "No products match this search."}
             </p>
           ) : (
+            <>
             <div className="retail-cards-grid grid gap-3">
-              {visibleProducts.map((product) => {
+              {/* (speed-2000, owner Dec 6) Render cap: at 2000
+                  products the grid built 2000 DOM tiles on open
+                  and on every keystroke — the freeze risk. The
+                  first 240 matches render (same pattern as the
+                  F3 Product List's 300-row cap); search narrows
+                  the rest. Catalogs under the cap are unchanged. */}
+              {visibleProducts.slice(0, 240).map((product) => {
                 const out = stockBadge(product.stock_qty) === "Out of Stock";
-                const hero = heroFor(product);
+                const hero = heroByProduct.get(product.id) ?? heroFor(product);
                 return (
                   <RetailProductCard
                     key={product.id}
@@ -7010,6 +7061,12 @@ export default function CounterApp() {
                 );
               })}
             </div>
+            {visibleProducts.length > 240 && (
+              <p className="py-3 text-center text-xs text-muted">
+                Showing first 240 of {visibleProducts.length} — refine the search
+              </p>
+            )}
+            </>
           )}
         </div>
 

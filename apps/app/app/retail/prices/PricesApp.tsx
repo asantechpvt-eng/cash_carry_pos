@@ -117,6 +117,12 @@ export default function PricesApp() {
         [p.name, p.sku, p.category ?? ""].join(" ").toLowerCase().includes(q),
       )
     : products;
+  // (speed-2000, owner Dec 6) Render cap: at 2000 products the
+  // table built 2000 checkbox rows on open. Selection lives in
+  // the `selected` id set (and "Select all shown" still covers
+  // every filtered product), so capping the RENDER at 300 loses
+  // nothing — search narrows the rest. Under the cap: unchanged.
+  const shownVisible = visible.slice(0, 300);
 
   const retailPaisa = retailPrice.trim() === "" ? null : rupeesToPaisa(retailPrice.trim());
   const wholesalePaisa =
@@ -385,7 +391,7 @@ export default function PricesApp() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {visible.map((p) => (
+                    {shownVisible.map((p) => (
                       <tr key={p.id} className={trCls}>
                         <td className={tdCls}>
                           <input
@@ -423,6 +429,11 @@ export default function PricesApp() {
                   </tbody>
                 </table>
               </div>
+            )}
+            {visible.length > 300 && (
+              <p className="mt-3 text-center text-xs text-muted">
+                Showing first 300 of {visible.length} — refine the search
+              </p>
             )}
           </Card>
         </>

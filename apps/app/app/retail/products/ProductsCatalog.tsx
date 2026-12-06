@@ -15,7 +15,7 @@
 // detail panel, derived from GET /[id]'s batches. Nothing is
 // invented where the API provides nothing.
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -876,24 +876,47 @@ export default function ProductsCatalog({
       : inDept.filter(
           (p) => (p.category ?? "").trim() === categoryFilter.trim(),
         );
-  const visible = q
-    ? categoryFiltered.filter((p) =>
+  // (speed-2000, owner Dec 6) Search haystacks built once per
+  // catalog/grouping/supplier change. The old filter rebuilt the
+  // joined string per product per keystroke — nine fields plus
+  // four find() lookups each — which at 2000 products is ~8000
+  // finds per keystroke. Same fields, same " " join, same
+  // includes() — identical result set, computed once.
+  const searchHaystacks = useMemo(() => {
+    const lineItemNames = new Map(grouping.lineItems.map((r) => [r.id, r.name]));
+    const subcategoryNames = new Map(grouping.subcategories.map((r) => [r.id, r.name]));
+    const productGroupNames = new Map(grouping.productGroups.map((r) => [r.id, r.name]));
+    const supplierNames = new Map(suppliers.map((s) => [s.id, s.name]));
+    const m = new Map<string, string>();
+    for (const p of products) {
+      m.set(
+        p.id,
         [
           p.name,
           p.sku,
           p.barcode ?? "",
           p.brand ?? "",
           p.category ?? "",
-          groupingName(grouping.lineItems, p.line_item_id) ?? "",
-          groupingName(grouping.subcategories, p.subcategory_id) ?? "",
-          groupingName(grouping.productGroups, p.product_group_id) ?? "",
-          supplierName(p.supplier_id) ?? "",
+          (p.line_item_id ? lineItemNames.get(p.line_item_id) : undefined) ?? "",
+          (p.subcategory_id ? subcategoryNames.get(p.subcategory_id) : undefined) ?? "",
+          (p.product_group_id ? productGroupNames.get(p.product_group_id) : undefined) ?? "",
+          (p.supplier_id ? supplierNames.get(p.supplier_id) : undefined) ?? "",
         ]
           .join(" ")
-          .toLowerCase()
-          .includes(q),
-      )
+          .toLowerCase(),
+      );
+    }
+    return m;
+  }, [products, grouping, suppliers]);
+  const visible = q
+    ? categoryFiltered.filter((p) => (searchHaystacks.get(p.id) ?? "").includes(q))
     : categoryFiltered;
+  // (speed-2000, owner Dec 6) Render cap: at 2000 products the
+  // list built 2000 table rows / cards on open. The first 300
+  // matches render (same pattern as the F3 Product List cap);
+  // search and filters narrow the rest. Counts above still show
+  // the true totals. Catalogs under the cap are unchanged.
+  const shownVisible = visible.slice(0, 300);
   const departmentName = (id: string | null): string =>
     id === null
       ? "General"
@@ -2312,7 +2335,7 @@ export default function ProductsCatalog({
           </EmptyNote>
         ) : view === "card" ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {visible.map((p) => {
+            {shownVisible.map((p) => {
               // The list payload has no stock figure; a badge is shown
               // ONLY if the row itself carries batches (see lib note).
               const stock = stockFromBatches(p.batches);
@@ -2372,7 +2395,7 @@ export default function ProductsCatalog({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {visible.map((p) => (
+                {shownVisible.map((p) => (
                   <tr key={p.id} className={trCls}>
                     <td className={`${tdCls} font-medium`}>{p.sku}</td>
                     <td className={tdCls}>{p.barcode ?? "—"}</td>
@@ -2419,6 +2442,11 @@ export default function ProductsCatalog({
               </tbody>
             </table>
           </div>
+        )}
+        {visible.length > 300 && (
+          <p className="mt-3 text-center text-xs text-muted">
+            Showing first 300 of {visible.length} — refine the search
+          </p>
         )}
         {detailBusy && <p className="mt-3 text-sm text-muted">Loading product details…</p>}
       </Card>

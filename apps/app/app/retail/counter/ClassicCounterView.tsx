@@ -2476,14 +2476,21 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   const priceResults = useMemo(() => {
     const q = priceQuery.trim().toLowerCase();
     if (q.length < 2) return [];
-    return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.barcode ?? "").toLowerCase().includes(q),
-      )
-      .slice(0, 8);
+    // (speed-2000, owner Dec 6) Early exit after 8 matches —
+    // identical to filter().slice(0, 8) without walking the
+    // whole catalog per keystroke at 2000 products.
+    const out: typeof products = [];
+    for (const p of products) {
+      if (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode ?? "").toLowerCase().includes(q)
+      ) {
+        out.push(p);
+        if (out.length >= 8) break;
+      }
+    }
+    return out;
   }, [priceQuery, products]);
 
   // Tr. Search: lookup by counter no. (real API) + today's recent

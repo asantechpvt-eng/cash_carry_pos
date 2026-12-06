@@ -207,6 +207,12 @@ export default function BranchPricesApp() {
     }
     return out;
   }, [products, search]);
+  // (speed-2000, owner Dec 6) Render cap: at 2000 products this
+  // form built 2000 input rows on open. Typed prices live in the
+  // retailInputs/wholesaleInputs maps and Save reads every row's
+  // map entry, so rendering the first 300 loses nothing — search
+  // narrows the rest. Under the cap: unchanged.
+  const shownRows = rows.slice(0, 300);
 
   function setInput(
     key: string,
@@ -345,7 +351,7 @@ export default function BranchPricesApp() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {rows.map((row) => (
+                  {shownRows.map((row) => (
                     <tr key={row.key} className={trCls}>
                       <td className={`${tdCls} font-medium`}>{row.productName}</td>
                       <td className={tdCls}>{row.unitName}</td>
@@ -389,6 +395,11 @@ export default function BranchPricesApp() {
                 </tbody>
               </table>
             </div>
+            {rows.length > 300 && (
+              <p className="mt-3 text-center text-xs text-muted">
+                Showing first 300 of {rows.length} — refine the search
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button className={btnCls} disabled={busy || !dirty}>
                 Save branch prices
