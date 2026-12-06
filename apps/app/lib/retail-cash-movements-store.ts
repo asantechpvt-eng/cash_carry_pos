@@ -1,0 +1,206 @@
+// DB access for retail cash movements (165, Phase 2). All queries
+// run inside the caller's withTenant transaction.
+//
+// The chain (exact paisa): expected drawer = opening float + that
+// counter's cash sales for the business date − safe drops already
+// taken. A safe drop is capped by the expected drawer. A bank
+// deposit is capped by the COUNTED cash when the day has been
+// counted (it is the disposition of the counted cash), otherwise by
+// the expected drawer. Both caps use the cash-count definition of
+// cash sales (fetchCounterCashSalesPaisa: completed pure-cash sales,
+// Asia/Karachi business day), so the movements, the cash count and
+// the Z report always agree with each other.
+import type { PoolClient } from "pg";
+import {
+  computeExpectedDrawerPaisa,
+  movementWithinDrawerPaisa,
+  type CashMovementInput,
+} from "@/lib/retail-cash-movements";
+import { fetchCounterCashSalesPaisa } from "@/lib/retail-cash-counts-store";
+import { fetchActiveBankIds } from "@/lib/retail-banks";
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+function shape(row: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...row };
+  out.amount_paisa = num(out.amount_paisa);
+  out.business_date =
+    out.business_date instanceof Date
+      ? out.business_date.toISOString().slice(0, 10)
+      : String(out.business_date).slice(0, 10);
+  return out;
+}
+
+export async function fetchCashMovements(
+  client: PoolClient,
+  businessDate: string,
+  opts?: { branchId?: string | null; counterNo?: number | null },
+): Promise<Record<string, unknown>[]> {
+  const params: unknown[] = [businessDate];
+  let where = `m.business_date = $1::date`;
+  if (opts?.branchId) {
+    params.push(opts.branchId);
+    where += ` AND m.branch_id = $${params.length}`;
+  }
+  if (opts?.counterNo) {
+    params.push(opts.counterNo);
+    where += ` AND m.counter_no = $${params.length}`;
+  }
+  const res = await client.query(
+    `SELECT m.*, u.full_name AS created_by_name, b.name AS bank_name
+       FROM retail_cash_movements m
+       LEFT JOIN users u ON u.id = m.created_by
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+      WHERE ${where}
+      ORDER BY m.created_at`,
+    params,
+  );
+  return res.rows.map((r) => shape(r));
+}
+
+/** Sum of safe drops for one counter on one business date. */
+export async function fetchCounterSafeDropsPaisa(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  // (178, DoE Train B) Branch scope — a branch's drawer cap and Z
+  // slip subtract only its own drops. Null keeps the old
+  // chain-wide sum.
+  branchId?: string | null,
+): Promise<number> {
+  const res = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS drops_paisa
+       FROM retail_cash_movements
+      WHERE kind = 'safe_drop' AND counter_no = $2
+        ${branchId ? `AND branch_id = $3` : ""}
+        AND business_date = $1::date`,
+    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+  );
+  return num(res.rows[0]?.drops_paisa);
+}
+
+/** Sum of bank deposits for one counter on one business date. */
+export async function fetchCounterBankDepositsPaisa(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  // (178, DoE Train B) Branch scope, same rule as safe drops.
+  branchId?: string | null,
+): Promise<number> {
+  const res = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS deposits_paisa
+       FROM retail_cash_movements
+      WHERE kind = 'bank_deposit' AND counter_no = $2
+        ${branchId ? `AND branch_id = $3` : ""}
+        AND business_date = $1::date`,
+    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+  );
+  return num(res.rows[0]?.deposits_paisa);
+}
+
+/** The latest cash-count row for a counter/day (float-only or
+ *  counted) — the float and counted figures the chain is capped
+ *  against. Null when the counter has recorded nothing yet. */
+async function fetchLatestCashCount(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  // (178, DoE Train B) Branch scope — the cap reads the branch's
+  // own latest count, never another branch's counter-1 row. A
+  // legacy NULL-branch count is the fallback when the branch has
+  // recorded none yet (counts written before any branch was
+  // passed), so the cap never drops to zero on old rows.
+  branchId?: string | null,
+): Promise<{ float_paisa: number; counted_cash_paisa: number | null } | null> {
+  const branchScoped = branchId !== undefined && branchId !== null;
+  const res = await client.query(
+    `SELECT float_paisa, counted_cash_paisa FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2
+        ${branchScoped ? `AND (branch_id = $3 OR branch_id IS NULL)` : ""}
+      ORDER BY ${branchScoped ? `(branch_id = $3) DESC, ` : ""}created_at DESC LIMIT 1`,
+    branchScoped ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+  );
+  if (!res.rowCount) return null;
+  return {
+    float_paisa: num(res.rows[0].float_paisa),
+    counted_cash_paisa:
+      res.rows[0].counted_cash_paisa === null ? null : num(res.rows[0].counted_cash_paisa),
+  };
+}
+
+export type RecordCashMovementOutcome =
+  | { movement: Record<string, unknown>; expectedDrawerPaisa: number }
+  | { error: string; capPaisa: number; kind: "safe_drop" | "bank_deposit" };
+
+/**
+ * Record a safe drop or bank deposit, enforcing the drawer cap in
+ * the same transaction as the insert. A safe drop is capped by the
+ * expected drawer; a bank deposit is capped by the counted cash
+ * when the day has been counted (the deposit takes from what was
+ * actually counted), otherwise by the expected drawer.
+ */
+export async function recordCashMovement(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  input: CashMovementInput,
+): Promise<RecordCashMovementOutcome> {
+  const count = await fetchLatestCashCount(client, input.business_date, input.counter_no, input.branch_id);
+  // Bank capture (175, Candela C6): a deposit's bank must name an
+  // ACTIVE bank in this tenant. A missing bank is fine (the deposit
+  // reads "Unassigned" in the bank summary); a bank that does not
+  // exist, or was deactivated, is refused before the cap check.
+  if (input.bank_id) {
+    const activeBankIds = await fetchActiveBankIds(client);
+    if (!activeBankIds.has(input.bank_id)) {
+      return {
+        error: "bank_not_available",
+        capPaisa: 0,
+        kind: input.kind,
+      };
+    }
+  }
+  const floatPaisa = count?.float_paisa ?? 0;
+  const cashSales = await fetchCounterCashSalesPaisa(client, input.business_date, input.counter_no, input.branch_id);
+  const drops = await fetchCounterSafeDropsPaisa(client, input.business_date, input.counter_no, input.branch_id);
+  const expected = computeExpectedDrawerPaisa(floatPaisa, cashSales, drops);
+  const cap =
+    input.kind === "bank_deposit" && count?.counted_cash_paisa !== null && count?.counted_cash_paisa !== undefined
+      ? count.counted_cash_paisa
+      : expected;
+  if (!movementWithinDrawerPaisa(input.amount_paisa, cap)) {
+    // Plain-words message is the route's job (it formats Rs); the
+    // store returns the cap so the route can say the exact figure.
+    return {
+      error:
+        input.kind === "bank_deposit"
+          ? "deposit_exceeds_drawer"
+          : "drop_exceeds_drawer",
+      capPaisa: cap,
+      kind: input.kind,
+    };
+  }
+  const res = await client.query(
+    `INSERT INTO retail_cash_movements
+       (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9) RETURNING *`,
+    [
+      tenantId,
+      input.branch_id,
+      input.counter_no,
+      input.business_date,
+      input.kind,
+      input.amount_paisa,
+      userId,
+      input.note,
+      input.bank_id,
+    ],
+  );
+  const after =
+    input.kind === "safe_drop"
+      ? computeExpectedDrawerPaisa(floatPaisa, cashSales, drops + input.amount_paisa)
+      : expected;
+  return { movement: shape(res.rows[0]), expectedDrawerPaisa: after };
+}

@@ -1,0 +1,78 @@
+# AsanTech POS — staging override
+#
+# Adds a SECOND, fully separate app+db pair (app_staging / db_staging) so
+# every release is tested on staging before it touches production data.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
+#
+# Staging is reached through the proxy via the staging hostnames in
+# infra/Caddyfile (staging.asantech.local). Its database is internal-only,
+# exactly like production, and uses its own named volume.
+
+services:
+  app_staging:
+    build:
+      context: .
+      dockerfile: apps/app/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: staging
+      PORT: "3000"
+      # Staging app connects ONLY as pos_app (RLS enforced). The superuser
+      # DATABASE_URL is deliberately not given to the app.
+      DATABASE_URL_APP: postgres://pos_app:${POS_APP_PASSWORD:?Set POS_APP_PASSWORD in .env}@db_staging:5432/${POSTGRES_DB_STAGING:-asantech_pos_staging}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      REALTIME_URL: http://realtime:4000
+      REALTIME_PUBLISH_KEY: ${REALTIME_PUBLISH_KEY:-}
+      # Phase 5 load tuning: per-process pg pool ceiling (packages/db).
+      PG_POOL_MAX: ${PG_POOL_MAX:-25}
+      # Menu item photos (schema v12) — staging has its OWN media volume.
+      MEDIA_DIR: /repo/uploads
+      # AI Phase 1 — staging shares the ONE ollama container from the
+      # base compose (models hold no tenant data; the app sends only
+      # role-filtered figures per request).
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      AI_MODEL: ${AI_MODEL:-llama3.2:3b}
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AGENT_LLM_BASE_URL: ${AGENT_LLM_BASE_URL:-}
+      AGENT_LLM_API_KEY: ${AGENT_LLM_API_KEY:-}
+      AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-}
+      # Avatar 2B — staging shares the ONE piper container from the
+      # base compose (speech holds no tenant data), exactly like
+      # ollama above. EMPTY = browser-voice fallback.
+      PIPER_TTS_URL: ${PIPER_TTS_URL:-}
+      # Menu "Suggest image": optional Pexels key; unset = Openverse.
+      PEXELS_API_KEY: ${PEXELS_API_KEY:-}
+    volumes:
+      - media_staging_data:/repo/uploads
+    depends_on:
+      db_staging:
+        condition: service_healthy
+    mem_limit: 1g
+    networks:
+      - posnet
+
+  db_staging:
+    image: postgres:16
+    restart: unless-stopped
+    # NOTE: no "ports:" — internal only, same rule as production.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB_STAGING:-asantech_pos_staging}
+    volumes:
+      - db_staging_data:/var/lib/postgresql/data
+      - ./infra/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pos} -d ${POSTGRES_DB_STAGING:-asantech_pos_staging}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 1g
+    networks:
+      - posnet
+
+volumes:
+  db_staging_data:
+  media_staging_data:

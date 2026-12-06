@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  isUuid,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  fetchGrnLastCosts,
+  fetchGrnLineProductInfo,
+} from "@/lib/retail-stock-store";
+
+// GET /api/retail/grns/product-info?ids=<uuid>,<uuid>,…
+// (DOE audit sweep, Nov 24 2026 — GRN #21 product detail): per-line
+// product facts for the receive wizard's "Show detail" expander —
+// the same facts the saved GRN detail shows (on-hand stock,
+// weighted average cost, pack sizes) plus the last POSTED cost
+// per product (180: the cost from when stock landed, not from a
+// merely received GRN). One call for all lines; the wizard caches it.
+// At most 100 ids; unknown ids are simply absent from the reply.
+const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const MAX_IDS = 100;
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_catalog");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "purchases");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...READ_ROLES]);
+  if (denied) return denied;
+  const raw = (new URL(req.url).searchParams.get("ids") ?? "").trim();
+  if (!raw) return badRequest("ids is required");
+  const ids = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
+  if (ids.length === 0) return badRequest("ids is required");
+  if (ids.length > MAX_IDS) return badRequest(`At most ${MAX_IDS} product ids`);
+  if (ids.some((id) => !isUuid(id))) return badRequest("ids must be UUIDs");
+  const data = await withTenant(session.tenantId, async (client) => ({
+    lineInfo: await fetchGrnLineProductInfo(client, ids),
+    lastCosts: await fetchGrnLastCosts(client, ids),
+  }));
+  const line_info: Record<string, unknown> = {};
+  for (const [productId, info] of data.lineInfo.entries()) {
+    line_info[productId] = info;
+  }
+  return NextResponse.json({ line_info, last_costs: data.lastCosts });
+}

@@ -1,0 +1,1465 @@
+"use client";
+
+// Retail Owner Dashboard screen (Retail POS C3) — /retail/dashboard.
+// One screen for the owner: today's money across all branches, the
+// gross profit ESTIMATE (labelled as such — it values today's sold
+// lines at the products' current cost), stock value, credit
+// outstanding, attention alerts, branch and counter breakdowns,
+// recent sales, and the date-range sales report (day / branch /
+// counter) backed by /api/retail/reports/sales.
+//
+// Phase 1 (Xona parity): the same screen also carries Xona's month
+// view on top — Total Sale / Total Profit / Pending Payment / Total
+// Expense KPI cards for the current month, a Weekly Sales bar chart
+// with a Weekly/Monthly selector, Monthly Total Sales vs last month,
+// a Daily Sales Analysis line chart (Sales vs Profit, last 14 days)
+// and a Top Selling Products panel (last 30 days). Charts are plain
+// CSS bars + inline SVG, the same approach as the restaurant home
+// dashboard's sales-by-hour chart — no new chart library. Every
+// Xona figure comes from /api/retail/dashboard's `xona` block, which
+// derives all of them from one completed-sale row set, so the cards,
+// charts and monthly panel reconcile with each other. The "View
+// Report" links scroll to the Sales Report card below — that card
+// IS the retail Sales report (same figures as
+// /api/retail/reports/sales).
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { apiGet } from "@/lib/client";
+import { useRetailRefresh } from "@/lib/retail-refresh";
+import { formatPaisa } from "@/lib/money";
+import { saleMethodDisplay } from "@/lib/retail-sales-page";
+import {
+  IconAccounting,
+  IconAlert,
+  IconBanknote,
+  IconCustomers,
+  IconInventory,
+  IconOrders,
+  IconReports,
+} from "../../components/icons";
+import {
+  Card,
+  EmptyNote,
+  ErrorBox,
+  PageHeader,
+  Pill,
+  StatCard,
+  btnGhostCls,
+  inputCls,
+  selectCls,
+  tableWrapCls,
+  tdCls,
+  tdNumCls,
+  thCls,
+  thNumCls,
+  theadCls,
+  trCls,
+} from "../../components/ui";
+import { ExportButtons } from "../components/ReportSections";
+import DailySummaryButton from "../components/DailySummaryButton";
+
+interface GroupRow {
+  branch_id: string | null;
+  branch_name: string | null;
+  counter_no: number | null;
+  bills: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  total_paisa: number;
+  cash_paisa: number;
+  card_paisa: number;
+  credit_paisa: number;
+  split_paisa: number;
+}
+interface XonaDailyPoint {
+  date: string;
+  sales_paisa: number;
+  profit_paisa: number;
+  bills: number;
+}
+interface XonaWeekBar {
+  label: string;
+  start: string;
+  end: string;
+  sales_paisa: number;
+  bills: number;
+}
+interface XonaTopProduct {
+  product_id: string;
+  product_name: string;
+  revenue_paisa: number;
+  units: number;
+}
+interface XonaBlock {
+  month: string;
+  total_sale_paisa: number;
+  total_profit_estimate_paisa: number;
+  pending_payment_paisa: number;
+  total_expense_paisa: number;
+  monthly: {
+    total_sale_paisa: number;
+    bills: number;
+    prev_month_sale_paisa: number;
+    change_pct: number | null;
+    avg_daily_paisa: number;
+  };
+  daily: XonaDailyPoint[];
+  monthly_weeks: XonaWeekBar[];
+  top_products: XonaTopProduct[];
+}
+interface BusinessPeriod {
+  sales_paisa: number;
+  profit_paisa: number;
+  bills: number;
+}
+interface BusinessBlock {
+  periods: {
+    yesterday: BusinessPeriod;
+    last7Days: BusinessPeriod;
+    thisMonth: BusinessPeriod;
+    thisYear: BusinessPeriod;
+  };
+  today: {
+    sales_paisa: number;
+    profit_paisa: number;
+    items_sold: number;
+    bills: number;
+  };
+  balances: {
+    customers_to_get_paisa: number;
+    suppliers_to_give_paisa: number;
+    total_expense_paisa: number;
+    stock_value_paisa: number;
+  };
+  stock: {
+    value_with_profit_paisa: number;
+    wholesale_profit_paisa: number;
+    profit_after_sale_paisa: number;
+    profit_after_sale_wholesale_paisa: number;
+  };
+}
+interface DashboardResponse {
+  date: string;
+  branches: { id: string; name: string }[];
+  branch_filter: string;
+  scope: {
+    role: string;
+    branch_id: string | null;
+    cashier_user_id: string | null;
+    cashier_scoped: boolean;
+  };
+  business: BusinessBlock;
+  xona: XonaBlock;
+  today: {
+    sales_count: number;
+    gross_paisa: number;
+    discount_paisa: number;
+    total_paisa: number;
+    cash_paisa: number;
+    card_paisa: number;
+    credit_paisa: number;
+    split_paisa: number;
+  };
+  gross_profit_estimate_paisa: number;
+  stock: {
+    total_products: number;
+    stock_value_paisa: number;
+    low_stock_count: number;
+    expiring_soon_count: number;
+    expired_count: number;
+    // (T9 3.3/3.4) Worst few by name for the dashboard cards.
+    low_stock_items?: { name: string; total_qty: number; base_unit: string }[];
+    expiring_items?: {
+      name: string;
+      nearest_expiry: string | null;
+      total_qty: number;
+      base_unit: string;
+    }[];
+  };
+  credit: {
+    total_outstanding_paisa: number;
+    customers_over_limit: number;
+    customers_with_balance: number;
+  };
+  recent_sales: {
+    id: string;
+    created_at: string;
+    branch_name: string | null;
+    counter_no: number;
+    cashier_name: string | null;
+    status: string;
+    payment_method: string;
+    split_legs?: { method: string; amountPaisa: number }[] | null;
+    total_paisa: number;
+  }[];
+  sales_by_branch: GroupRow[];
+  sales_by_counter: GroupRow[];
+  // (Phase B/D5) Per-branch stock value + credit outstanding (the
+  // D2 gap): stock valued at batch cost, credit attributed FIFO
+  // (credit sales carry their sale's branch; payments settle the
+  // oldest lots first). May be absent on an older API response.
+  stock_by_branch?: {
+    branch_id: string | null;
+    branch_name: string | null;
+    stock_value_paisa: number;
+    batch_count: number;
+  }[];
+  credit_by_branch?: {
+    branch_id: string | null;
+    branch_name: string | null;
+    outstanding_paisa: number;
+  }[];
+  credit_unallocated_paisa?: number;
+}
+interface ReportRow extends GroupRow {
+  key: string;
+  date: string | null;
+  bills: number;
+  voids_count: number;
+  voids_paisa: number;
+}
+interface ReportResponse {
+  from: string;
+  to: string;
+  groupBy: string;
+  branches: { id: string; name: string }[];
+  branch_filter: string;
+  rows: ReportRow[];
+  totals: ReportRow;
+}
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const SHORT_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function monthLabel(month: string): string {
+  const m = Number(month.slice(5, 7));
+  return `${MONTH_NAMES[m - 1] ?? ""} ${month.slice(0, 4)}`.trim();
+}
+
+function shortDayLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()}`;
+}
+
+function shortDateLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  return `${d.getUTCDate()} ${SHORT_MONTHS[d.getUTCMonth()]}`;
+}
+
+function fmtUnits(units: number): string {
+  const n = Math.round(units * 1000) / 1000;
+  return Number.isInteger(n) ? String(n) : String(n);
+}
+
+const toggleActiveCls =
+  "rounded-lg bg-emerald-500/20 px-3 py-1.5 text-sm font-medium text-emerald-200 ring-1 ring-emerald-400/30";
+const toggleIdleCls =
+  "rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink";
+
+/** Weekly Sales bar chart (Xona) — plain CSS bars, the same approach
+ *  as the restaurant home dashboard's sales-by-hour chart. Weekly =
+ *  the last 7 days, one bar per day; Monthly = this month grouped
+ *  into Monday–Sunday weeks. The brightest bar is the peak; the
+ *  footer total always matches the Total Sale card for the same
+ *  period (last 7 days / this month). */
+function WeeklySalesChart({
+  daily,
+  weeks,
+}: {
+  daily: XonaDailyPoint[];
+  weeks: XonaWeekBar[];
+}) {
+  const [mode, setMode] = useState<"weekly" | "monthly">("weekly");
+  const bars =
+    mode === "weekly"
+      ? daily.slice(-7).map((p) => ({
+          label: shortDayLabel(p.date),
+          title: `${p.date} — ${formatPaisa(p.sales_paisa)} · ${p.bills} bill${p.bills === 1 ? "" : "s"}`,
+          value: p.sales_paisa,
+        }))
+      : weeks.map((w) => ({
+          label: w.label,
+          title: `${w.start} to ${w.end} — ${formatPaisa(w.sales_paisa)} · ${w.bills} bill${w.bills === 1 ? "" : "s"}`,
+          value: w.sales_paisa,
+        }));
+  const max = Math.max(0, ...bars.map((b) => b.value));
+  const total = bars.reduce((s, b) => s + b.value, 0);
+  const peak = max > 0 ? bars.findIndex((b) => b.value === max) : -1;
+  return (
+    <Card
+      title="Weekly Sales"
+      action={
+        <div className="flex items-center gap-1" role="group" aria-label="Bar chart period">
+          <button
+            type="button"
+            className={mode === "weekly" ? toggleActiveCls : toggleIdleCls}
+            aria-pressed={mode === "weekly"}
+            onClick={() => setMode("weekly")}
+          >
+            Weekly
+          </button>
+          <button
+            type="button"
+            className={mode === "monthly" ? toggleActiveCls : toggleIdleCls}
+            aria-pressed={mode === "monthly"}
+            onClick={() => setMode("monthly")}
+          >
+            Monthly
+          </button>
+          <Link href="#sales-report" className={`${btnGhostCls} ml-2`}>
+            View Report →
+          </Link>
+        </div>
+      }
+    >
+      {bars.length === 0 || max === 0 ? (
+        <EmptyNote>
+          {mode === "weekly"
+            ? "No sales in the last 7 days — completed sales appear here day by day."
+            : "No sales this month yet — completed sales appear here week by week."}
+        </EmptyNote>
+      ) : (
+        <>
+          <div className="relative">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[168px]">
+              {[25, 50, 75].map((pc) => (
+                <span
+                  key={pc}
+                  className="absolute inset-x-0 border-t border-line/50"
+                  style={{ top: `${pc}%` }}
+                />
+              ))}
+            </div>
+            <div className="relative flex h-[168px] items-end gap-[3px] border-b-2 border-line2">
+              {bars.map((b, i) => (
+                <div
+                  key={`${b.label}-${i}`}
+                  title={b.title}
+                  className={`relative flex-1 rounded-t-md transition-colors duration-150 ${
+                    i === peak
+                      ? "bg-gradient-to-t from-emerald-600/80 to-emerald-400"
+                      : "bg-gradient-to-t from-teal-500/25 to-teal-400/40 hover:from-teal-500/35 hover:to-teal-400/55"
+                  }`}
+                  style={{ height: `${Math.max(2, (b.value / max) * 92)}%` }}
+                >
+                  {/* Premium (Dec 1): the peak bar carries its
+                      value; bars scale to 92% so the label has
+                      headroom inside the chart. */}
+                  {i === peak && (
+                    <span className="tnum absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-bold text-emerald-300">
+                      {formatPaisa(b.value)}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="mt-1.5 flex gap-[3px]">
+            {bars.map((b, i) => (
+              <span key={`${b.label}-${i}`} className="flex-1 text-center text-[10px] leading-none text-faint">
+                {b.label}
+              </span>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-faint">
+            {mode === "weekly"
+              ? `Last 7 days · total ${formatPaisa(total)} — the brightest bar is the peak day.`
+              : `This month by week · total ${formatPaisa(total)} — matches the Total Sale card above.`}
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** Catmull-Rom → cubic Bézier smooth path through the points
+ *  (Dec 1 premium charts). Pure geometry — the plotted points
+ *  (and every dot/tooltip) stay on the real data. */
+function smoothPath(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return "";
+  if (pts.length === 1) return `M ${pts[0].x},${pts[0].y}`;
+  let d = `M ${pts[0].x},${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${c1x},${c1y} ${c2x},${c2y} ${p2.x},${p2.y}`;
+  }
+  return d;
+}
+
+/** Daily Sales Analysis line chart (Xona) — inline SVG, two series:
+ *  Sales (emerald) vs Profit estimate (amber), last 14 days. The
+ *  profit line is the same estimate as the KPI cards (sales minus
+ *  sold lines at current product cost). */
+function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
+  const points = daily.slice(-14);
+  const maxSales = Math.max(0, ...points.map((p) => p.sales_paisa));
+  if (points.length === 0 || maxSales === 0) {
+    return (
+      <Card title="Daily Sales Analysis">
+        <EmptyNote>No sales in the last 14 days — completed sales appear here day by day.</EmptyNote>
+      </Card>
+    );
+  }
+  const W = 640;
+  const H = 220;
+  // PL/PR 8 -> 22 (Dec 5 responsive sweep): the first/last date
+  // labels are middle-anchored on x(0)/x(last), so an 8px inset
+  // clipped half the label at both SVG edges.
+  const PL = 22;
+  const PR = 22;
+  const PT = 18;
+  const PB = 26;
+  const minProfit = Math.min(0, ...points.map((p) => p.profit_paisa));
+  const range = maxSales - minProfit || 1;
+  const x = (i: number) =>
+    points.length <= 1
+      ? (W - PL - PR) / 2 + PL
+      : PL + (i * (W - PL - PR)) / (points.length - 1);
+  const y = (v: number) => PT + (1 - (v - minProfit) / range) * (H - PT - PB);
+  const salesPts = points.map((p, i) => ({ x: x(i), y: y(p.sales_paisa) }));
+  const profitPts = points.map((p, i) => ({ x: x(i), y: y(p.profit_paisa) }));
+  const salesPath = smoothPath(salesPts);
+  const profitPath = smoothPath(profitPts);
+  const last = points.length - 1;
+  return (
+    <Card
+      title="Daily Sales Analysis"
+      action={
+        <span className="flex items-center gap-2 text-xs text-muted">
+          <span className="flex items-center gap-1.5 rounded-full bg-inset px-2 py-0.5 ring-1 ring-inset ring-line">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-400" /> Sales
+          </span>
+          <span className="flex items-center gap-1.5 rounded-full bg-inset px-2 py-0.5 ring-1 ring-inset ring-line">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400" /> Profit (estimate)
+          </span>
+        </span>
+      }
+    >
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        role="img"
+        aria-label={`Daily sales vs profit for the last ${points.length} days; highest sales ${formatPaisa(maxSales)}`}
+      >
+        <defs>
+          <linearGradient id="retail-daily-sales-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#34d399" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+          <line
+            key={f}
+            x1={PL}
+            x2={W - PR}
+            y1={PT + f * (H - PT - PB)}
+            y2={PT + f * (H - PT - PB)}
+            stroke="var(--color-line, #2a2f3a)"
+            strokeOpacity={0.5}
+            strokeDasharray={f === 1 ? undefined : "3 4"}
+          />
+        ))}
+        {/* Premium (Dec 1): soft area under Sales + smooth curves;
+            the dots below still sit on the real data points. */}
+        <path
+          d={`${salesPath} L ${x(last)},${y(minProfit)} L ${x(0)},${y(minProfit)} Z`}
+          fill="url(#retail-daily-sales-area)"
+          stroke="none"
+        />
+        <path
+          d={profitPath}
+          fill="none"
+          stroke="#fbbf24"
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <path
+          d={salesPath}
+          fill="none"
+          stroke="#34d399"
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        {/* Endpoint readouts — the latest day's real figures. */}
+        <text
+          x={x(last) - 6}
+          y={Math.max(10, y(points[last].sales_paisa) - 8)}
+          textAnchor="end"
+          fontSize={10}
+          fontWeight={700}
+          fill="#34d399"
+        >
+          {formatPaisa(points[last].sales_paisa)}
+        </text>
+        <text
+          x={x(last) - 6}
+          y={Math.min(H - PB - 2, y(points[last].profit_paisa) + 14)}
+          textAnchor="end"
+          fontSize={10}
+          fontWeight={700}
+          fill="#fbbf24"
+        >
+          {formatPaisa(points[last].profit_paisa)}
+        </text>
+        {points.map((p, i) => (
+          <g key={p.date}>
+            <circle cx={x(i)} cy={y(p.profit_paisa)} r={3} fill="#fbbf24">
+              <title>{`${p.date} profit (estimate): ${formatPaisa(p.profit_paisa)}`}</title>
+            </circle>
+            <circle cx={x(i)} cy={y(p.sales_paisa)} r={3.5} fill="#34d399">
+              <title>{`${p.date}: sales ${formatPaisa(p.sales_paisa)} · profit (estimate) ${formatPaisa(p.profit_paisa)} · ${p.bills} bills`}</title>
+            </circle>
+            {i % 2 === 0 && (
+              <text x={x(i)} y={H - 8} textAnchor="middle" fontSize={10} fill="var(--color-faint, #8a93a6)">
+                {shortDateLabel(p.date)}
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+      <p className="mt-3 text-xs text-faint">
+        Last {points.length} days · highest day {formatPaisa(maxSales)}. Profit is the estimate — sales minus
+        sold lines at current product cost.
+      </p>
+    </Card>
+  );
+}
+
+/** Top Selling Products (Xona) — top 5 by revenue over the last 30
+ *  days, ranked with a share bar against the best seller. */
+function TopSellingProducts({ products }: { products: XonaTopProduct[] }) {
+  const topRevenue = products.length > 0 ? products[0].revenue_paisa : 0;
+  return (
+    <Card title="Top Selling Products" action={<span className="text-sm text-muted">Last 30 days</span>}>
+      {products.length === 0 ? (
+        <EmptyNote>No completed sales in the last 30 days.</EmptyNote>
+      ) : (
+        <ul className="divide-y divide-line">
+          {products.map((p, i) => (
+            <li key={p.product_id} className="py-2.5">
+              <div className="flex items-center gap-3">
+                <span className="tnum w-5 shrink-0 text-sm font-bold text-faint">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-ink">{p.product_name}</span>
+                  <span className="block text-xs text-faint">
+                    ×{fmtUnits(p.units)} sold · {formatPaisa(p.revenue_paisa)}
+                  </span>
+                </span>
+              </div>
+              <div className="ml-8 mt-1.5 h-1.5 overflow-hidden rounded-full bg-line/60">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-600/80 to-emerald-400"
+                  style={{ width: `${topRevenue > 0 ? Math.max(4, (p.revenue_paisa / topRevenue) * 100) : 0}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function todayInTenantTz(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function fmtTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" });
+}
+
+function MoneyCells({ row }: { row: GroupRow }) {
+  return (
+    <>
+      <td className={tdNumCls}>{row.bills}</td>
+      <td className={tdNumCls}>{formatPaisa(row.gross_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.discount_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.total_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.cash_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.card_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.credit_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.split_paisa)}</td>
+    </>
+  );
+}
+
+const MONEY_HEADS = ["Bills", "Gross", "Discount", "Total", "Cash", "Card", "Credit", "Split"];
+
+export default function DashboardApp() {
+  const [data, setData] = useState<DashboardResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  // (T9 3.6) Supplier payments due this week — its own fetch so
+  // a failure never blanks the dashboard.
+  const [paymentsDue, setPaymentsDue] = useState<{
+    rows: {
+      grn_id: string;
+      grn_no: string;
+      supplier_name: string;
+      due_date: string;
+      days_until_due: number;
+      overdue: boolean;
+      unpaid_paisa: number;
+    }[];
+    count: number;
+    total_unpaid_paisa: number;
+    overdue_count: number;
+  } | null>(null);
+
+  // Sales report controls.
+  const [from, setFrom] = useState<string>(() => todayInTenantTz());
+  const [to, setTo] = useState<string>(() => todayInTenantTz());
+  const [groupBy, setGroupBy] = useState<"day" | "branch" | "counter">("day");
+  const [report, setReport] = useState<ReportResponse | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportKey, setReportKey] = useState(0);
+  // (D2) Branch picker: "all" or one branch id. Shown only when
+  // the tenant has more than one branch — a single-branch bakery
+  // never sees a picker. It filters the dashboard's sales figures
+  // and the sales report below (stock value, credit and expenses
+  // stay chain-wide — see the API header note).
+  const [branch, setBranch] = useState<string>("all");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const query = branch === "all" ? "" : `?branch=${encodeURIComponent(branch)}`;
+      const res = await apiGet<DashboardResponse>(`/api/retail/dashboard${query}`);
+      setData(res);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load the dashboard");
+    } finally {
+      setLoading(false);
+    }
+  }, [branch]);
+
+  useEffect(() => {
+    void load();
+  }, [load, reloadKey]);
+
+  // Header refresh button: re-fetch the dashboard figures in place.
+  useRetailRefresh(() => load());
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{
+          rows: {
+            grn_id: string;
+            grn_no: string;
+            supplier_name: string;
+            due_date: string;
+            days_until_due: number;
+            overdue: boolean;
+            unpaid_paisa: number;
+          }[];
+          count: number;
+          total_unpaid_paisa: number;
+          overdue_count: number;
+        }>("/api/retail/suppliers/payments-due");
+        if (live) setPaymentsDue(res);
+      } catch {
+        if (live) setPaymentsDue(null);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [reloadKey]);
+
+  const loadReport = useCallback(async () => {
+    setReportLoading(true);
+    try {
+      const query = new URLSearchParams({ from, to, groupBy });
+      if (branch !== "all") query.set("branch", branch);
+      const res = await apiGet<ReportResponse>(
+        `/api/retail/reports/sales?${query.toString()}`,
+      );
+      setReport(res);
+      setReportError(null);
+    } catch (e) {
+      setReportError(e instanceof Error ? e.message : "Failed to load the sales report");
+    } finally {
+      setReportLoading(false);
+    }
+  }, [from, to, groupBy, branch]);
+
+  useEffect(() => {
+    void loadReport();
+  }, [loadReport, reportKey]);
+
+  const alerts: { label: string; href: string; tone: "amber" | "red" }[] = [];
+  if (data) {
+    if (data.stock.low_stock_count > 0) {
+      alerts.push({
+        label: `${data.stock.low_stock_count} product${data.stock.low_stock_count === 1 ? "" : "s"} at low stock`,
+        href: "/retail/stock",
+        tone: "amber",
+      });
+    }
+    if (data.stock.expiring_soon_count > 0) {
+      alerts.push({
+        label: `${data.stock.expiring_soon_count} product${data.stock.expiring_soon_count === 1 ? "" : "s"} expiring soon`,
+        href: "/retail/stock",
+        tone: "amber",
+      });
+    }
+    if (data.stock.expired_count > 0) {
+      alerts.push({
+        label: `${data.stock.expired_count} product${data.stock.expired_count === 1 ? "" : "s"} with expired stock`,
+        href: "/retail/stock",
+        tone: "red",
+      });
+    }
+    if (data.credit.customers_over_limit > 0) {
+      alerts.push({
+        label: `${data.credit.customers_over_limit} customer${data.credit.customers_over_limit === 1 ? "" : "s"} over the credit limit`,
+        href: "/retail/credit",
+        tone: "red",
+      });
+    }
+  }
+
+  return (
+    <div className="retail-neat retail-fit">
+      <PageHeader
+        title="Retail Dashboard"
+        subtitle="Business Overview first (yesterday, last 7 days, this month and this year, today's performance, balances and stock values), then this month's Xona view (Total Sale, Total Profit, Pending Payment, Total Expense, charts and top products), then today across every branch — sales, estimated gross profit, stock value and credit outstanding. Prices for all branches are managed from Product Price."
+        back={{ href: "/", label: "Home" }}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {data && data.branches.length > 1 && !data.scope.cashier_scoped && (
+              <label className="flex items-center gap-2 text-sm text-muted">
+                Branch
+                <select
+                  className={selectCls}
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                >
+                  <option value="all">All branches</option>
+                  {data.branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button type="button" className={btnGhostCls} onClick={() => setReloadKey((k) => k + 1)}>
+              Refresh
+            </button>
+            {/* (T9 3.5) One-tap WhatsApp daily summary to the
+                owner's number — hidden when no number is on
+                record. */}
+            <DailySummaryButton />
+            {/* (DoE Train B) Dashboard export: the same tables as
+                this screen — today's summary, this month, balances,
+                per-branch and recent sales — as CSV, PDF and Excel.
+                The branch query follows the picker above, so the
+                file matches the figures on screen. */}
+            <ExportButtons
+              base="/api/retail/exports/dashboard"
+              query={branch === "all" ? "" : `branch=${encodeURIComponent(branch)}`}
+            />
+          </div>
+        }
+      />
+
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {data && data.scope.cashier_scoped && (
+        <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
+          Showing only your own sales at your branch — other branches and cashiers are hidden from this view. Stock value and credit outstanding below are your branch&apos;s.
+        </p>
+      )}
+      {data && branch !== "all" && (
+        <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
+          Showing {data.branches.find((b) => b.id === branch)?.name ?? "one branch"} only — today&apos;s sales, profit estimate, recent sales and this month&apos;s figures are that branch&apos;s, as are the per-branch stock value and credit cards. Expenses are the whole chain&apos;s.
+        </p>
+      )}
+      {loading && !data && <p className="mt-4 text-sm text-muted">Loading dashboard…</p>}
+
+      {data && (
+        <div className="retail-scroll mt-2 flex flex-col gap-4">
+          {/* Business Overview (Xona §3a) — above the Xona month
+              view, in Xona's order: period cards, today's
+              performance, balances, then stock values. Every figure
+              shows Rs 0 / 0 when there is nothing to count — no
+              permanent "Loading..." on empty states. Profit is the
+              estimate everywhere (sales minus sold lines at current
+              product cost). */}
+          <p className="text-xs font-semibold uppercase tracking-wider text-faint">
+            Business Overview
+          </p>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {(
+              [
+                ["Yesterday", data.business.periods.yesterday],
+                ["Last 7 Days", data.business.periods.last7Days],
+                ["This Month", data.business.periods.thisMonth],
+                ["This Year", data.business.periods.thisYear],
+              ] as const
+            ).map(([label, period]) => (
+              <StatCard
+                key={label}
+                label={label}
+                value={formatPaisa(period.sales_paisa)}
+                sub={`Total Profit (estimate) ${formatPaisa(period.profit_paisa)} · ${period.bills} bill${period.bills === 1 ? "" : "s"}`}
+                icon={<IconBanknote className="h-[18px] w-[18px]" />}
+              />
+            ))}
+          </div>
+
+          <p className="text-xs font-semibold uppercase tracking-wider text-faint">
+            Today&apos;s Performance · {data.date}
+          </p>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+            <StatCard
+              label="Total Sales"
+              value={formatPaisa(data.business.today.sales_paisa)}
+              sub={`${data.business.today.bills} bill${data.business.today.bills === 1 ? "" : "s"} today`}
+              icon={<IconBanknote className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Total Profit (Estimate)"
+              value={formatPaisa(data.business.today.profit_paisa)}
+              sub="Today's sales minus sold lines at current product cost"
+              icon={<IconReports className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Items Sold"
+              value={fmtUnits(data.business.today.items_sold)}
+              sub={`${data.business.today.bills} bill${data.business.today.bills === 1 ? "" : "s"} today · quantity sold`}
+              icon={<IconOrders className="h-[18px] w-[18px]" />}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Customers Balance To Get"
+              value={formatPaisa(data.business.balances.customers_to_get_paisa)}
+              sub="Credit ledger — what customers still owe us"
+              icon={<IconCustomers className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Payable"
+              value={formatPaisa(data.business.balances.suppliers_to_give_paisa)}
+              sub="Supplier ledger — received purchases minus payments and returns"
+              icon={<IconCustomers className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Total Expenses (All Time)"
+              value={formatPaisa(data.business.balances.total_expense_paisa)}
+              sub="All active expenses, all time, all categories"
+              icon={<IconAccounting className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Total Stock Value (No Profit)"
+              value={formatPaisa(data.business.balances.stock_value_paisa)}
+              sub="On-hand stock at batch cost"
+              icon={<IconInventory className="h-[18px] w-[18px]" />}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Total Stock Value With Profit"
+              value={formatPaisa(data.business.stock.value_with_profit_paisa)}
+              sub="On-hand stock at sale prices"
+              icon={<IconInventory className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Total Stock Value Wholesale Profit"
+              value={formatPaisa(data.business.stock.wholesale_profit_paisa)}
+              sub="On-hand stock at wholesale prices"
+              icon={<IconInventory className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Profit After Sale (Sale Price)"
+              value={formatPaisa(data.business.stock.profit_after_sale_paisa)}
+              sub="Sale-price stock value minus batch cost"
+              icon={<IconReports className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Profit After Sale (Wholesale)"
+              value={formatPaisa(data.business.stock.profit_after_sale_wholesale_paisa)}
+              sub="Wholesale stock value minus batch cost"
+              icon={<IconReports className="h-[18px] w-[18px]" />}
+            />
+          </div>
+
+          {/* (T9 3.3/3.4) Stock alerts — the worst few low-stock and
+              expiring items by name, from the same fetchStock rows
+              the counts above use. Low stock links to Purchase
+              Suggestions (the reorder math lives there); expiring
+              links to Markdown for clearance pricing. */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card
+              title="Low Stock"
+              action={
+                <a
+                  href="/retail/purchase-suggestions"
+                  className="text-sm font-semibold text-emerald-400 hover:underline"
+                >
+                  Purchase Suggestions →
+                </a>
+              }
+            >
+              {data.stock.low_stock_count === 0 ? (
+                <EmptyNote>No product is at its low-stock level.</EmptyNote>
+              ) : (
+                <>
+                  <p className="text-sm text-muted">
+                    {data.stock.low_stock_count} product
+                    {data.stock.low_stock_count === 1 ? "" : "s"} at or below the
+                    low-stock level — lowest first:
+                  </p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {(data.stock.low_stock_items ?? []).map((s) => (
+                      <li key={s.name} className="flex items-center justify-between py-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                          {s.name}
+                        </span>
+                        <span className="tnum text-sm text-muted">
+                          {fmtUnits(s.total_qty)} {s.base_unit} left
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Card>
+            <Card
+              title="Expiring Soon"
+              action={
+                <span className="flex gap-3">
+                  <a
+                    href="/retail/stock/markdown"
+                    className="text-sm font-semibold text-emerald-400 hover:underline"
+                  >
+                    Markdown →
+                  </a>
+                  <a
+                    href="/retail/stock"
+                    className="text-sm font-semibold text-emerald-400 hover:underline"
+                  >
+                    Stock →
+                  </a>
+                </span>
+              }
+            >
+              {data.stock.expiring_soon_count === 0 && data.stock.expired_count === 0 ? (
+                <EmptyNote>Nothing is expiring soon and no stock has expired.</EmptyNote>
+              ) : (
+                <>
+                  <p className="text-sm text-muted">
+                    {data.stock.expiring_soon_count} product
+                    {data.stock.expiring_soon_count === 1 ? "" : "s"} expiring soon
+                    {data.stock.expired_count > 0
+                      ? ` · ${data.stock.expired_count} with expired stock`
+                      : ""}
+                    {" — nearest expiry first:"}
+                  </p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {(data.stock.expiring_items ?? []).map((s) => (
+                      <li key={s.name} className="flex items-center justify-between py-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                          {s.name}
+                        </span>
+                        <span className="tnum text-sm text-muted">
+                          {fmtUnits(s.total_qty)} {s.base_unit} · expires{" "}
+                          {s.nearest_expiry ? shortDateLabel(s.nearest_expiry) : "—"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Card>
+          </div>
+
+          {/* (T9 3.6) Supplier payments due this week — the same
+              FIFO list the Suppliers page shows in full. */}
+          {paymentsDue && (
+            <Card
+              title="Payments Due This Week"
+              action={
+                <a
+                  href="/retail/suppliers"
+                  className="text-sm font-semibold text-emerald-400 hover:underline"
+                >
+                  Suppliers →
+                </a>
+              }
+            >
+              {paymentsDue.count === 0 ? (
+                <EmptyNote>No supplier payment is due in the next 7 days.</EmptyNote>
+              ) : (
+                <>
+                  <p className="text-sm text-muted">
+                    {paymentsDue.count} payment{paymentsDue.count === 1 ? "" : "s"} due
+                    {paymentsDue.overdue_count > 0
+                      ? ` (${paymentsDue.overdue_count} overdue)`
+                      : ""}{" "}
+                    — total {formatPaisa(paymentsDue.total_unpaid_paisa)} unpaid.
+                  </p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {paymentsDue.rows.slice(0, 3).map((r) => (
+                      <li key={r.grn_id} className="flex items-center justify-between py-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                          {r.supplier_name}
+                          <span className="text-muted">
+                            {" "}
+                            · {r.grn_no || "GRN"} · due {shortDateLabel(r.due_date)}
+                            {r.overdue ? ` (overdue ${Math.abs(r.days_until_due)}d)` : ""}
+                          </span>
+                        </span>
+                        <span className="tnum text-sm font-semibold text-ink">
+                          {formatPaisa(r.unpaid_paisa)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Card>
+          )}
+
+          {/* Xona month view (Phase 1) — this month's KPIs, charts and
+              top products. The figures below it ("Today") are the
+              pre-existing dashboard, kept as-is. */}
+          <p className="text-xs font-semibold uppercase tracking-wider text-faint">
+            This month · {monthLabel(data.xona.month)}
+          </p>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Total Sale"
+              value={formatPaisa(data.xona.total_sale_paisa)}
+              sub={`${data.xona.monthly.bills} bills this month · ${monthLabel(data.xona.month)}`}
+              icon={<IconBanknote className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Total Profit (Estimate)"
+              value={formatPaisa(data.xona.total_profit_estimate_paisa)}
+              sub="This month's sales minus sold lines at current product cost"
+              icon={<IconReports className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Pending Payment"
+              value={formatPaisa(data.xona.pending_payment_paisa)}
+              sub={`${data.credit.customers_with_balance} customers with an outstanding credit balance`}
+              icon={<IconCustomers className="h-[18px] w-[18px]" />}
+              alert={data.credit.customers_over_limit > 0}
+            />
+            <StatCard
+              label="Total Expense"
+              value={formatPaisa(data.xona.total_expense_paisa)}
+              sub={
+                data.xona.total_expense_paisa === 0
+                  ? "No expenses recorded this month"
+                  : "Active manual expenses this month (AUTO categories excluded)"
+              }
+              icon={<IconAccounting className="h-[18px] w-[18px]" />}
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <WeeklySalesChart daily={data.xona.daily} weeks={data.xona.monthly_weeks} />
+            </div>
+            <Card
+              title="Monthly Total Sales"
+              action={<span className="text-sm text-muted">{monthLabel(data.xona.month)}</span>}
+            >
+              <p className="text-3xl font-bold tracking-tight text-ink">
+                {formatPaisa(data.xona.monthly.total_sale_paisa)}
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                {data.xona.monthly.bills} bills · avg {formatPaisa(data.xona.monthly.avg_daily_paisa)} / day
+              </p>
+              <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Last month</span>
+                  <span className="tnum font-medium text-ink">
+                    {formatPaisa(data.xona.monthly.prev_month_sale_paisa)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Change vs last month</span>
+                  {data.xona.monthly.change_pct === null ? (
+                    <span className="text-muted">— no sales last month</span>
+                  ) : (
+                    <Pill tone={data.xona.monthly.change_pct >= 0 ? "green" : "red"}>
+                      {data.xona.monthly.change_pct >= 0 ? "+" : ""}
+                      {data.xona.monthly.change_pct}%
+                    </Pill>
+                  )}
+                </div>
+              </div>
+              <p className="mt-4 text-xs text-faint">
+                Profit for the month is on the Total Profit card above; expenses are on the Total Expense
+                card.{" "}
+                <Link href="#sales-report" className="font-medium text-accent hover:underline">
+                  View Report →
+                </Link>
+              </p>
+            </Card>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <DailySalesLineChart daily={data.xona.daily} />
+            </div>
+            <TopSellingProducts products={data.xona.top_products} />
+          </div>
+
+          <p className="text-xs font-semibold uppercase tracking-wider text-faint">Today · {data.date}</p>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Today's Sales"
+              value={formatPaisa(data.today.total_paisa)}
+              sub={`${data.today.sales_count} bills · Gross ${formatPaisa(data.today.gross_paisa)} · Discounts ${formatPaisa(data.today.discount_paisa)}`}
+              icon={<IconBanknote className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Gross Profit (Estimate)"
+              value={formatPaisa(data.gross_profit_estimate_paisa)}
+              sub="Today's total minus sold lines at current product cost"
+              icon={<IconReports className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Stock Value"
+              value={formatPaisa(data.stock.stock_value_paisa)}
+              sub={`${data.stock.total_products} products · at batch cost`}
+              icon={<IconInventory className="h-[18px] w-[18px]" />}
+            />
+            <StatCard
+              label="Receivable"
+              value={formatPaisa(data.credit.total_outstanding_paisa)}
+              sub={`${data.credit.customers_with_balance} customers with a balance`}
+              icon={<IconCustomers className="h-[18px] w-[18px]" />}
+              alert={data.credit.customers_over_limit > 0}
+            />
+            <StatCard label="Cash Today" value={formatPaisa(data.today.cash_paisa)} sub="Cash payments" icon={<IconBanknote className="h-[18px] w-[18px]" />} />
+            <StatCard label="Card Today" value={formatPaisa(data.today.card_paisa)} sub="Card payments" icon={<IconAccounting className="h-[18px] w-[18px]" />} />
+            <StatCard label="Credit Sales Today" value={formatPaisa(data.today.credit_paisa)} sub="Booked to the credit ledger" icon={<IconCustomers className="h-[18px] w-[18px]" />} />
+            <StatCard label="Split Today" value={formatPaisa(data.today.split_paisa)} sub="Split bills total (counted in the methods above)" icon={<IconOrders className="h-[18px] w-[18px]" />} />
+          </div>
+
+          {alerts.length > 0 && (
+            <div className="flex flex-wrap gap-2" role="status">
+              {alerts.map((a) => (
+                <Link
+                  key={a.label}
+                  href={a.href}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition hover:brightness-125 ${
+                    a.tone === "red"
+                      ? "border-red-500/30 bg-red-500/[0.08] text-red-200"
+                      : "border-amber-500/30 bg-amber-500/[0.08] text-amber-200"
+                  }`}
+                >
+                  <IconAlert className="h-4 w-4" />
+                  {a.label}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {/* Per-branch KPI cards (D2, department_store) — one card
+              per branch with today's net total, bills and cash. The
+              cards sum to the consolidated "Today" figures above.
+              A single-branch shop has one row in the table below
+              instead, so the cards only render for a chain. */}
+          {data.sales_by_branch.length > 1 && (
+            <div>
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-faint">
+                Today · Per-branch
+              </p>
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {data.sales_by_branch.map((row) => (
+                  <StatCard
+                    key={row.branch_id ?? "branch"}
+                    label={row.branch_name ?? "Unknown branch"}
+                    value={formatPaisa(row.total_paisa)}
+                    sub={`${row.bills} bill${row.bills === 1 ? "" : "s"} · Cash ${formatPaisa(row.cash_paisa)}`}
+                    icon={<IconBanknote className="h-[18px] w-[18px]" />}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Per-branch stock value + credit outstanding (D5) — the
+              D2 gap. Stock is valued at batch cost; credit is the
+              FIFO-attributed outstanding (see the API note). The
+              branches' stock values sum to the chain stock value,
+              and Σ branch credit + the unallocated remainder equals
+              the chain outstanding. */}
+          {(data.stock_by_branch ?? []).length > 1 && (
+            <div>
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-faint">
+                Stock value · Per-branch
+              </p>
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {(data.stock_by_branch ?? []).map((row) => (
+                  <StatCard
+                    key={row.branch_id ?? "branch"}
+                    label={row.branch_name ?? "Unknown branch"}
+                    value={formatPaisa(row.stock_value_paisa)}
+                    sub={`${row.batch_count} batch${row.batch_count === 1 ? "" : "es"} in stock`}
+                    icon={<IconInventory className="h-[18px] w-[18px]" />}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+          {(data.credit_by_branch ?? []).length > 1 && (
+            <div>
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-faint">
+                Credit outstanding · Per-branch
+              </p>
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {(data.credit_by_branch ?? []).map((row) => (
+                  <StatCard
+                    key={row.branch_id ?? "branch"}
+                    label={row.branch_name ?? "Unknown branch"}
+                    value={formatPaisa(row.outstanding_paisa)}
+                    sub="Credit sales at this branch, less payments applied oldest-first"
+                    icon={<IconCustomers className="h-[18px] w-[18px]" />}
+                  />
+                ))}
+              </div>
+              {(data.credit_unallocated_paisa ?? 0) !== 0 && (
+                <p className="mt-2 text-xs text-muted">
+                  Unallocated credit {formatPaisa(data.credit_unallocated_paisa ?? 0)} — payments
+                  with no open credit-sale lot to settle (e.g. advance payments taken before any sale).
+                </p>
+              )}
+            </div>
+          )}
+
+          <Card title="Sales by Branch" action={<span className="text-sm text-muted">Today · {data.date}</span>}>
+            {data.sales_by_branch.length === 0 ? (
+              <EmptyNote>No sales were recorded today.</EmptyNote>
+            ) : (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Branch</th>
+                      {MONEY_HEADS.map((h) => (
+                        <th key={h} className={thNumCls}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.sales_by_branch.map((row) => (
+                      <tr key={row.branch_id ?? "branch"} className={trCls}>
+                        <td className={tdCls}>{row.branch_name ?? "Unknown branch"}</td>
+                        <MoneyCells row={row} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card title="Sales by Counter" action={<span className="text-sm text-muted">Today · {data.date}</span>}>
+            {data.sales_by_counter.length === 0 ? (
+              <EmptyNote>No sales were recorded today.</EmptyNote>
+            ) : (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Counter</th>
+                      {MONEY_HEADS.map((h) => (
+                        <th key={h} className={thNumCls}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.sales_by_counter.map((row) => (
+                      <tr key={`${row.branch_id ?? ""}::${row.counter_no ?? "counter"}`} className={trCls}>
+                        <td className={tdCls}>Counter {row.counter_no}</td>
+                        <MoneyCells row={row} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card title="Recent Sales" action={<span className="text-sm text-muted">Last 10 sales, newest first</span>}>
+            {data.recent_sales.length === 0 ? (
+              <EmptyNote>No sales were recorded today.</EmptyNote>
+            ) : (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Time</th>
+                      <th className={thCls}>Branch</th>
+                      <th className={thCls}>Counter</th>
+                      <th className={thCls}>Cashier</th>
+                      <th className={thCls}>Payment</th>
+                      <th className={thCls}>Status</th>
+                      <th className={thNumCls}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.recent_sales.map((sale) => (
+                      <tr key={sale.id} className={trCls}>
+                        <td className={tdCls}>{fmtTime(sale.created_at)}</td>
+                        <td className={tdCls}>{sale.branch_name ?? "—"}</td>
+                        <td className={tdCls}>Counter {sale.counter_no}</td>
+                        <td className={tdCls}>{sale.cashier_name ?? "Unknown cashier"}</td>
+                        <td className={tdCls}>{saleMethodDisplay(sale.payment_method, sale.split_legs, formatPaisa)}</td>
+                        <td className={tdCls}>
+                          {sale.status === "void" ? (
+                            <Pill tone="red">Void</Pill>
+                          ) : (
+                            <Pill tone="green">Completed</Pill>
+                          )}
+                        </td>
+                        <td className={tdNumCls}>{formatPaisa(sale.total_paisa)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <div id="sales-report" className="scroll-mt-4">
+          <Card
+            title="Sales Report"
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm text-muted">
+                  From
+                  <input type="date" className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)} />
+                </label>
+                <label className="flex items-center gap-2 text-sm text-muted">
+                  To
+                  <input type="date" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} />
+                </label>
+                <label className="flex items-center gap-2 text-sm text-muted">
+                  Group by
+                  <select
+                    className={selectCls}
+                    value={groupBy}
+                    onChange={(e) => setGroupBy(e.target.value as "day" | "branch" | "counter")}
+                  >
+                    <option value="day">Day</option>
+                    <option value="branch">Branch</option>
+                    <option value="counter">Counter</option>
+                  </select>
+                </label>
+                {data && data.branches.length > 1 && !data.scope.cashier_scoped && (
+                  <label className="flex items-center gap-2 text-sm text-muted">
+                    Branch
+                    <select
+                      className={selectCls}
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                    >
+                      <option value="all">All branches</option>
+                      {data.branches.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button type="button" className={btnGhostCls} onClick={() => setReportKey((k) => k + 1)}>
+                  Refresh report
+                </button>
+              </div>
+            }
+          >
+            <ErrorBox error={reportError} onDismiss={() => setReportError(null)} />
+            {reportLoading && !report && (
+              <p className="text-sm text-muted">Loading report…</p>
+            )}
+            {report && report.rows.length === 0 ? (
+              <EmptyNote>No sales in this date range.</EmptyNote>
+            ) : report ? (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>
+                        {groupBy === "day" ? "Date" : groupBy === "branch" ? "Branch" : "Counter"}
+                      </th>
+                      {MONEY_HEADS.map((h) => (
+                        <th key={h} className={thNumCls}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.rows.map((row) => (
+                      <tr key={row.key} className={trCls}>
+                        <td className={tdCls}>
+                          {groupBy === "day"
+                            ? row.date
+                            : groupBy === "branch"
+                              ? (row.branch_name ?? "Unknown branch")
+                              : `Counter ${row.counter_no}`}
+                        </td>
+                        <MoneyCells row={row} />
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-line2 font-semibold">
+                      <td className={tdCls}>Total</td>
+                      <MoneyCells row={report.totals} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : null}
+            <p className="mt-3 text-xs text-faint">
+              A single day in this report matches the Day Close figures for that day. Voided sales are excluded from every total.
+            </p>
+          </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

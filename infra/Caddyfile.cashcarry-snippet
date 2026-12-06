@@ -1,0 +1,44 @@
+# Cashcarry Restaurant POS — Caddy blocks (APPLY AT CUTOVER ONLY, after the
+# cashcarry instance is drive-verified on its loopback ports)
+#
+# The live Caddyfile is /opt/asantech-pos/infra/Caddyfile (bind-mounted
+# read-only into asantech-pos-proxy-1). Back it up first, edit it IN PLACE
+# (truncate — the bind mount holds its old inode after a replace), then
+# `docker exec asantech-pos-proxy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`
+# and `docker exec asantech-pos-proxy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
+# Do NOT restart the proxy unless reload fails (restart blips the live site).
+# Do NOT touch the asanaipos.com root block or the website stack.
+#
+# 1. In the http://127.0.0.1:2018 ask site, add one matcher pair per host:
+#
+#	@ask-cashcarry {
+#		path /ask-tls
+#		query domain=cashcarry.asanaipos.com
+#	}
+#	@ask-cashcarry-rt {
+#		path /ask-tls
+#		query domain=cashcarry-realtime.asanaipos.com
+#	}
+#	handle @ask-cashcarry {
+#		respond "ok" 200
+#	}
+#	handle @ask-cashcarry-rt {
+#		respond "ok" 200
+#	}
+#
+# 2. In the *.asanaipos.com block, add these handles (before the fallback
+#    `handle { respond "Unknown business" 404 }`):
+#
+#	@cashcarry host cashcarry.asanaipos.com
+#	handle @cashcarry {
+#		reverse_proxy cashcarry-app:3000
+#	}
+#
+#	@cashcarry-realtime host cashcarry-realtime.asanaipos.com
+#	handle @cashcarry-realtime {
+#		reverse_proxy cashcarry-realtime:4000
+#	}
+#
+# DNS needs nothing: the Cloudflare wildcard `*` A → 173.249.1.222
+# (DNS-only) already covers cashcarry.asanaipos.com and cashcarry-realtime.asanaipos.com.
+# On-demand TLS issues one cert per subdomain on first visit.

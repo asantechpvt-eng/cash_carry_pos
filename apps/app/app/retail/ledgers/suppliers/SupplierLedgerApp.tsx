@@ -1,0 +1,804 @@
+"use client";
+
+// All Supplier Ledger (Xona parity Phase 4) — the payables khata.
+// Cards: Total, Purchase Pending, Manual Pending, Manual Paid (all
+// for the selected date range) and Remaining Balance (ALL-TIME —
+// it reconciles exactly with the payable rule: opening +
+// adjustments + received GRNs − payments − sent return claims).
+// Left: every supplier with Total Due / Balance / Status. Right:
+// the selected supplier's full ledger — purchases, returns,
+// openings, payments and adjustments with a running balance —
+// plus Record Payment and Add Opening Balance. Profiles are NOT
+// shrunk: the detail card shows the supplier's phone, contact
+// person, email and address alongside the figures.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiGet, apiPost } from "@/lib/client";
+import { useRetailRefresh } from "@/lib/retail-refresh";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import Modal from "../../../components/Modal";
+import {
+  EmptyNote,
+  ErrorBox,
+  PageHeader,
+  btnCls,
+  btnGhostCls,
+  DialogCloseButton,
+  inputCls,
+  tableWrapCls,
+  tdCls,
+  tdNumCls,
+  thCls,
+  thNumCls,
+  theadCls,
+  trCls,
+  useEscapeClose,
+} from "../../../components/ui";
+import {
+  LEDGER_RANGE_LABELS,
+  buildSupplierLedgerCsv,
+  ledgerReportFilename,
+  type LedgerRange,
+  type LedgerRowStatus,
+} from "@/lib/retail-ledgers";
+import {
+  LedgerCards,
+  LedgerRangeFilter,
+  StatusPill,
+  downloadCsv,
+} from "../shared";
+// (Dec 3, owner add-on) Supplier bill prints — per-GRN slip,
+// all bills on one slip, one-click Print All Slips. The same
+// silent-first print path as the counter (QZ, browser fallback).
+import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
+import { qzPrintHtml } from "@/lib/qz-client";
+import {
+  retailSupplierLedgerSlipHtml,
+  supplierLedgerBills,
+} from "@/lib/retail-ledger-slip";
+import {
+  retailGrnSlipHtml,
+  retailGrnSlipsBatchHtml,
+  type GrnSlipGrn,
+  type GrnSlipLineInfo,
+} from "@/lib/retail-grn-slip";
+import type { RetailReceiptSettings } from "@/lib/retail-receipt-settings";
+
+interface SupplierLedgerRow {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+  contact_name: string;
+  is_linked: boolean;
+  total_paisa: number;
+  purchase_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+  status: LedgerRowStatus;
+}
+
+interface Totals {
+  total_paisa: number;
+  purchase_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+}
+
+interface SupplierEntry {
+  id: string;
+  kind: string;
+  label: string;
+  amount_paisa: number;
+  ref: string | null;
+  grn_id: string | null;
+  note: string | null;
+  created_at: string;
+  balance_after_paisa: number;
+}
+
+interface SupplierDetail {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+  contact_name: string;
+  email: string;
+  summary: {
+    totalPaisa: number;
+    purchasePendingPaisa: number;
+    manualPendingPaisa: number;
+    manualPaidPaisa: number;
+    remainingBalancePaisa: number;
+  };
+  entries: SupplierEntry[];
+}
+
+function fmtDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-PK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export default function SupplierLedgerApp() {
+  const [rows, setRows] = useState<SupplierLedgerRow[]>([]);
+  const [totals, setTotals] = useState<Totals | null>(null);
+  const [range, setRange] = useState<LedgerRange>("all-time");
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<SupplierDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [payOpen, setPayOpen] = useState(false);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("Cash");
+  const [payNote, setPayNote] = useState("");
+  const [openingOpen, setOpeningOpen] = useState(false);
+  const [openingAmount, setOpeningAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Popups (owner Dec 6): Esc closes the topmost one — never
+  // mid-save (busy guards the two money forms).
+  useEscapeClose(payOpen, () => {
+    if (!busy) setPayOpen(false);
+  });
+  useEscapeClose(openingOpen, () => {
+    if (!busy) setOpeningOpen(false);
+  });
+  // (Dec 3, owner add-on) Ledger prints: invoice printer from
+  // the counter bootstrap (best-effort; browser dialog is the
+  // fallback) + shop name for the slip header.
+  const [invoicePrinter, setInvoicePrinter] = useState<string | null>(null);
+  const [tenantName, setTenantName] = useState("AsanTech Retail POS");
+  // (193) Receipt settings ride the same counter bootstrap — the
+  // slip's own shop-name setting for the printed slips.
+  const [receiptSettings, setReceiptSettings] =
+    useState<RetailReceiptSettings | null>(null);
+  const [printingGrnId, setPrintingGrnId] = useState<string | null>(null);
+  const [printingBatch, setPrintingBatch] = useState(false);
+
+  const loadList = useCallback(async (r: LedgerRange) => {
+    setLoading(true);
+    try {
+      const data = await apiGet<{ rows: SupplierLedgerRow[]; totals: Totals }>(
+        `/api/retail/ledgers/suppliers?range=${r}`,
+      );
+      setRows(data.rows ?? []);
+      setTotals(data.totals ?? null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The supplier ledger could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadDetail = useCallback(async (id: string, r: LedgerRange) => {
+    setDetailLoading(true);
+    try {
+      const data = await apiGet<{ supplier: SupplierDetail }>(
+        `/api/retail/ledgers/suppliers/${id}?range=${r}`,
+      );
+      setDetail(data.supplier ?? null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The supplier ledger could not be loaded.");
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadList(range);
+  }, [range, loadList]);
+
+  // Header refresh button: re-fetch the ledger list for the current range.
+  useRetailRefresh(() => loadList(range));
+
+  useEffect(() => {
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.tenant?.name) setTenantName(d.tenant.name);
+      })
+      .catch(() => {});
+    fetch("/api/retail/counter")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.printer) setInvoicePrinter(d.printer.invoice ?? null);
+        if (d?.receipt) setReceiptSettings(d.receipt);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId, range);
+    else setDetail(null);
+  }, [selectedId, range, loadDetail]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
+    );
+  }, [rows, query]);
+
+  const selected = rows.find((r) => r.id === selectedId) ?? null;
+
+  const refresh = async () => {
+    await loadList(range);
+    if (selectedId) await loadDetail(selectedId, range);
+  };
+
+  // (Dec 3, owner add-on) --- Supplier bill prints ---------------
+  const loadGrnSlip = async (
+    grnId: string,
+  ): Promise<{ shopName: string; shopNameSmall: boolean; grn: GrnSlipGrn; lineInfo: Record<string, GrnSlipLineInfo> } | null> => {
+    const res = await fetch(`/api/retail/grns/${grnId}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.grn) return null;
+    return {
+      // (193) The slip's own shop-name setting, small at the top;
+      // unset = the Business Name at the large size.
+      shopName: receiptSettings?.shopName ?? tenantName,
+      shopNameSmall: receiptSettings?.shopName != null,
+      grn: data.grn as GrnSlipGrn,
+      lineInfo: (data.line_info ?? {}) as Record<string, GrnSlipLineInfo>,
+    };
+  };
+
+  /** Print ONE purchase bill's GRN slip (the row's Print button). */
+  const printBill = async (grnId: string) => {
+    setError(null);
+    setPrintingGrnId(grnId);
+    try {
+      const slip = await loadGrnSlip(grnId);
+      if (!slip) {
+        setError("That bill could not be loaded for printing.");
+        return;
+      }
+      const html = retailGrnSlipHtml(slip);
+      if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
+        setNotice(`Bill slip sent to ${invoicePrinter}.`);
+        return;
+      }
+      printReceiptHtmlViaBrowser(html);
+      setNotice("Printer not connected — the browser print dialog opened instead.");
+    } catch {
+      setError("That bill could not be loaded for printing. Please check the connection and try again.");
+    } finally {
+      setPrintingGrnId(null);
+    }
+  };
+
+  /** All of the supplier's bills on ONE slip (statement slip). */
+  const printAllBillsOneSlip = async () => {
+    if (!detail) return;
+    setError(null);
+    const html = retailSupplierLedgerSlipHtml({
+      // (193) The slip's own shop-name setting, small at the top;
+      // unset = the Business Name at the large size.
+      shopName: receiptSettings?.shopName ?? tenantName,
+      shopNameSmall: receiptSettings?.shopName != null,
+      supplierName: detail.name,
+      supplierPhone: detail.phone,
+      entries: detail.entries,
+      outstandingPaisa: detail.summary.remainingBalancePaisa,
+      printedAtIso: new Date().toISOString(),
+    });
+    if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
+      setNotice(`Ledger slip sent to ${invoicePrinter}.`);
+      return;
+    }
+    printReceiptHtmlViaBrowser(html);
+    setNotice("Printer not connected — the browser print dialog opened instead.");
+  };
+
+  /** One click: EVERY bill's individual GRN slip. QZ sends them
+   *  one by one; the browser fallback prints one combined
+   *  document with a page break per slip. */
+  const printAllSlips = async () => {
+    if (!detail) return;
+    const bills = supplierLedgerBills(detail.entries);
+    if (bills.length === 0) return;
+    setError(null);
+    setPrintingBatch(true);
+    try {
+      const slips: { shopName: string; grn: GrnSlipGrn; lineInfo: Record<string, GrnSlipLineInfo> }[] = [];
+      for (const b of bills) {
+        const slip = await loadGrnSlip(b.grnId);
+        if (slip) slips.push(slip);
+      }
+      if (slips.length === 0) {
+        setError("The bills could not be loaded for printing.");
+        return;
+      }
+      if (invoicePrinter) {
+        let sent = 0;
+        for (const slip of slips) {
+          if (await qzPrintHtml(invoicePrinter, retailGrnSlipHtml(slip))) sent += 1;
+          else break;
+        }
+        if (sent === slips.length) {
+          setNotice(`${sent} bill slips sent to ${invoicePrinter}.`);
+          return;
+        }
+        if (sent > 0) {
+          setNotice(
+            `${sent} of ${slips.length} slips sent — the printer stopped responding.`,
+          );
+          return;
+        }
+      }
+      printReceiptHtmlViaBrowser(retailGrnSlipsBatchHtml(slips));
+      setNotice("Printer not connected — the browser print dialog opened instead.");
+    } catch {
+      setError("The bills could not be loaded for printing. Please check the connection and try again.");
+    } finally {
+      setPrintingBatch(false);
+    }
+  };
+
+  const generateReport = () => {
+    downloadCsv(
+      ledgerReportFilename("suppliers", range),
+      buildSupplierLedgerCsv(
+        visible.map((r) => ({
+          name: r.name,
+          phone: r.phone,
+          total_paisa: r.total_paisa,
+          purchase_pending_paisa: r.purchase_pending_paisa,
+          manual_pending_paisa: r.manual_pending_paisa,
+          manual_paid_paisa: r.manual_paid_paisa,
+          remaining_balance_paisa: r.remaining_balance_paisa,
+          status: r.status,
+        })),
+        LEDGER_RANGE_LABELS[range],
+      ),
+    );
+  };
+
+  const recordPayment = async () => {
+    if (!selected) return;
+    const paisa = rupeesToPaisa(payAmount);
+    if (paisa === null || paisa <= 0) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost(`/api/retail/ledgers/suppliers/${selected.id}/payments`, {
+        amountPaisa: paisa,
+        method: payMethod,
+        note: payNote.trim() || undefined,
+      });
+      setPayOpen(false);
+      setPayAmount("");
+      setPayNote("");
+      setNotice(`Payment recorded for ${selected.name}.`);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The payment could not be recorded.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const recordOpening = async () => {
+    if (!selected) return;
+    const paisa = rupeesToPaisa(openingAmount);
+    if (paisa === null || paisa <= 0) {
+      setError("Enter a valid opening balance amount.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost(`/api/retail/ledgers/suppliers/${selected.id}/opening`, {
+        amountPaisa: paisa,
+        note: "Opening balance",
+      });
+      setOpeningOpen(false);
+      setOpeningAmount("");
+      setNotice(`Opening balance recorded for ${selected.name}.`);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The opening balance could not be recorded.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="retail-neat retail-fit">
+      <PageHeader
+        title="Supplier Ledger Report (A-04)"
+        subtitle="Every supplier's payable position for the selected period. Remaining Balance is the all-time amount still owed — received GRNs + opening balances − payments − sent return claims."
+        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        tone="light"
+        actions={
+          <button type="button" className={btnGhostCls} onClick={generateReport}>
+            Generate Report (CSV)
+          </button>
+        }
+      />
+      <div className="retail-scroll">
+      {error && (
+        <div className="mb-4">
+          <ErrorBox error={error} onDismiss={() => setError(null)} />
+        </div>
+      )}
+      {notice && (
+        <p className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2 text-sm text-emerald-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+
+      <div className="mb-4">
+        <LedgerRangeFilter range={range} onChange={setRange} />
+      </div>
+
+      <LedgerCards
+        figures={[
+          { label: "Total", paisa: totals?.total_paisa ?? 0 },
+          { label: "Purchase Pending", paisa: totals?.purchase_pending_paisa ?? 0 },
+          { label: "Manual Pending", paisa: totals?.manual_pending_paisa ?? 0 },
+          { label: "Manual Paid", paisa: totals?.manual_paid_paisa ?? 0 },
+          { label: "Remaining Balance", paisa: totals?.remaining_balance_paisa ?? 0 },
+        ]}
+      />
+
+      <div className="flex flex-col gap-4 lg:flex-row">
+        {/* Supplier list */}
+        <section className="w-full shrink-0 rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[380px]">
+          <input
+            className={inputCls}
+            style={{ marginTop: 0 }}
+            type="text"
+            placeholder="Search suppliers by name or phone"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search suppliers by name or phone"
+          />
+          {loading ? (
+            <p className="mt-4 text-sm text-muted">Loading the supplier ledger…</p>
+          ) : visible.length === 0 ? (
+            <p className="mt-4 text-sm text-muted">
+              No suppliers found. Suppliers are managed on the Warehouse screen; purchases
+              arrive through GRNs.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {visible.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    onClick={() => (r.is_linked ? setSelectedId(r.id) : undefined)}
+                    disabled={!r.is_linked}
+                    title={
+                      r.is_linked
+                        ? undefined
+                        : "Unlinked purchases (free-text GRN) — no supplier record to pay against."
+                    }
+                    className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
+                      r.id === selectedId
+                        ? "border-emerald-500/50 bg-emerald-500/[0.07]"
+                        : "border-line hover:bg-raised"
+                    } ${r.is_linked ? "" : "opacity-70"}`}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-ink">
+                          {r.name}
+                        </span>
+                        <span className="block text-xs text-muted">
+                          {r.phone || "No phone"} · Balance {formatPaisa(r.remaining_balance_paisa)}
+                        </span>
+                      </span>
+                      <StatusPill status={r.status} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Detail */}
+        <section className="min-w-0 flex-1 rounded-2xl border border-line bg-panel p-4 shadow-lg">
+          {!selected ? (
+            <EmptyNote>
+              Select a supplier to see their full ledger — purchases, returns, openings,
+              payments and adjustments with a running balance.
+            </EmptyNote>
+          ) : detailLoading || !detail ? (
+            <p className="text-sm text-muted">Loading the supplier ledger…</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-ink">{detail.name}</h2>
+                  <p className="text-sm text-muted">
+                    {[detail.phone, detail.contact_name, detail.email, detail.address]
+                      .filter(Boolean)
+                      .join(" · ") || "No profile details on file."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={btnCls}
+                    disabled={detail.summary.remainingBalancePaisa <= 0}
+                    onClick={() => setPayOpen(true)}
+                  >
+                    Record Payment
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={supplierLedgerBills(detail.entries).length === 0}
+                    onClick={() => void printAllBillsOneSlip()}
+                  >
+                    Print All Bills (One Slip)
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={printingBatch || supplierLedgerBills(detail.entries).length === 0}
+                    onClick={() => void printAllSlips()}
+                  >
+                    {printingBatch ? "Printing…" : "Print All Slips"}
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    onClick={() => setOpeningOpen(true)}
+                  >
+                    Add Opening Balance
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">
+                    Payable
+                  </p>
+                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
+                    {formatPaisa(detail.summary.remainingBalancePaisa)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">
+                    Purchased ({LEDGER_RANGE_LABELS[range]})
+                  </p>
+                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
+                    {formatPaisa(detail.summary.purchasePendingPaisa)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">
+                    Paid ({LEDGER_RANGE_LABELS[range]})
+                  </p>
+                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
+                    {formatPaisa(detail.summary.manualPaidPaisa)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">
+                    Entries
+                  </p>
+                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
+                    {detail.entries.length}
+                  </p>
+                </div>
+              </div>
+
+              {detail.entries.length === 0 ? (
+                <p className="mt-4 text-sm text-muted">
+                  No ledger entries yet — no received GRNs, returns, openings or payments
+                  for this supplier.
+                </p>
+              ) : (
+                <div className={tableWrapCls}>
+                  <table className="w-full text-sm">
+                    <thead className={theadCls}>
+                      <tr>
+                        <th className={thCls}>Date</th>
+                        <th className={thCls}>Entry</th>
+                        <th className={thCls}>Ref</th>
+                        <th className={thNumCls}>Amount</th>
+                        <th className={thNumCls}>Balance</th>
+                        <th className={thCls}>Print</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.entries.map((e) => (
+                        <tr key={e.id} className={trCls}>
+                          <td className={tdCls}>{fmtDateTime(e.created_at)}</td>
+                          <td className={tdCls}>
+                            <span className="block font-semibold text-ink">{e.label}</span>
+                            {e.note && (
+                              <span className="block text-xs text-muted">{e.note}</span>
+                            )}
+                          </td>
+                          <td className={tdCls}>{e.ref ?? "—"}</td>
+                          <td className={tdNumCls}>
+                            <span
+                              className={
+                                e.amount_paisa < 0 ? "text-emerald-400" : "text-ink"
+                              }
+                            >
+                              {e.amount_paisa < 0 ? "−" : "+"}
+                              {formatPaisa(Math.abs(e.amount_paisa))}
+                            </span>
+                          </td>
+                          <td className={tdNumCls}>{formatPaisa(e.balance_after_paisa)}</td>
+                          <td className={tdCls}>
+                            {e.kind === "purchase" && e.grn_id ? (
+                              <button
+                                type="button"
+                                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+                                disabled={printingGrnId === e.grn_id}
+                                onClick={() => void printBill(e.grn_id as string)}
+                                aria-label="Print this bill"
+                              >
+                                {printingGrnId === e.grn_id ? "…" : "Print"}
+                              </button>
+                            ) : (
+                              <span className="text-faint">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="mt-3 text-xs text-muted">
+                Purchases come from received GRNs; returns count only once sent. Payments
+                and openings are recorded here and stored in the supplier ledger (141).
+              </p>
+            </>
+          )}
+        </section>
+      </div>
+
+      </div>
+
+      {payOpen && selected && (
+        <Modal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div
+              className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onKeyDown={(e) => handleEnterToNextField(e, () => void recordPayment())}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-ink">Record Payment</h2>
+                <DialogCloseButton
+                  onClose={() => {
+                    if (!busy) setPayOpen(false);
+                  }}
+                  label="Close record payment"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                {selected.name} — payable {formatPaisa(selected.remaining_balance_paisa)}
+              </p>
+              <label className="mt-4 block text-sm text-muted">
+                Amount (Rs)
+                <input
+                  className={inputCls}
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Payment Method
+                <select
+                  className={inputCls}
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                >
+                  <option>Cash</option>
+                  <option>Card</option>
+                  <option>Bank Transfer</option>
+                  <option>Cheque</option>
+                </select>
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Note (optional)
+                <input
+                  className={inputCls}
+                  type="text"
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                />
+              </label>
+              <div className="mt-5 flex gap-2">
+                <button
+                  type="button"
+                  className={`${btnCls} flex-1`}
+                  disabled={busy}
+                  onClick={() => void recordPayment()}
+                >
+                  Record Payment
+                </button>
+                <button type="button" className={btnGhostCls} onClick={() => setPayOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {openingOpen && selected && (
+        <Modal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div
+              className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onKeyDown={(e) => handleEnterToNextField(e, () => void recordOpening())}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-ink">Add Opening Balance</h2>
+                <DialogCloseButton
+                  onClose={() => {
+                    if (!busy) setOpeningOpen(false);
+                  }}
+                  label="Close opening balance"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                Seed an amount {selected.name} is already owed before this ledger.
+              </p>
+              <label className="mt-4 block text-sm text-muted">
+                Amount (Rs)
+                <input
+                  className={inputCls}
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  value={openingAmount}
+                  onChange={(e) => setOpeningAmount(e.target.value)}
+                />
+              </label>
+              <div className="mt-5 flex gap-2">
+                <button
+                  type="button"
+                  className={`${btnCls} flex-1`}
+                  disabled={busy}
+                  onClick={() => void recordOpening()}
+                >
+                  Add Opening Balance
+                </button>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  onClick={() => setOpeningOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

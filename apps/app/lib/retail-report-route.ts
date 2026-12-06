@@ -1,0 +1,89 @@
+// Shared gates + date-range parsing for the retail Reports A-suite
+// API routes (Candela C6). The A-reports are owner/supervisor only,
+// gated on retail_counter (035 business-type gate first) and the
+// "reports" module — the same gates as the consolidated report.
+import {
+  requireFeature,
+  requireRole,
+  type SessionClaims,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+
+const REPORT_ROLES = ["owner", "supervisor"] as const;
+
+export async function requireReportAccess(session: SessionClaims) {
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "reports");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...REPORT_ROLES]);
+  if (denied) return denied;
+  return null;
+}
+
+export function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const MAX_REPORT_RANGE_DAYS = 366;
+
+export function isRealDate(s: string): boolean {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/**
+ * Parse ?from&to from a report request. Defaults to the current
+ * calendar month in Karachi (the shop's timezone — a Karachi
+ * evening is already tomorrow in UTC, so a UTC default would drop
+ * same-day sales). Returns an error string for an invalid range.
+ */
+export function parseReportRange(
+  params: URLSearchParams,
+): { from: string; to: string } | { error: string } {
+  const today = todayInTenantTz();
+  const from = params.get("from") ?? `${today.slice(0, 8)}01`;
+  const to = params.get("to") ?? today;
+  if (!DATE_RE.test(from) || !isRealDate(from)) {
+    return { error: "from must be a valid date in YYYY-MM-DD format" };
+  }
+  if (!DATE_RE.test(to) || !isRealDate(to)) {
+    return { error: "to must be a valid date in YYYY-MM-DD format" };
+  }
+  if (from > to) return { error: "from must be on or before to" };
+  const rangeDays =
+    Math.round(
+      (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000,
+    ) + 1;
+  if (rangeDays > MAX_REPORT_RANGE_DAYS) {
+    return { error: `Date range must be ${MAX_REPORT_RANGE_DAYS} days or less` };
+  }
+  return { from, to };
+}
+
+/** Parse a single ?asOf date (default: Karachi today). */
+export function parseAsOfDate(
+  params: URLSearchParams,
+): { asOf: string } | { error: string } {
+  const asOf = params.get("asOf") ?? todayInTenantTz();
+  if (!DATE_RE.test(asOf) || !isRealDate(asOf)) {
+    return { error: "asOf must be a valid date in YYYY-MM-DD format" };
+  }
+  return { asOf };
+}
+
+/** The shop's display name for formal report headers (A-01/A-02/
+ *  A-05) — the tenant name, the same source the Z slip uses. */
+export async function fetchTenantName(
+  client: { query: (text: string, values: unknown[]) => Promise<{ rows: { name: string | null }[] }> },
+  tenantId: string,
+): Promise<string | null> {
+  const res = await client.query("SELECT name FROM tenants WHERE id = $1", [tenantId]);
+  return res.rows[0]?.name ?? null;
+}

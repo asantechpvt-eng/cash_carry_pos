@@ -1,0 +1,142 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { isFailure } from "@/lib/accounting";
+import { priceToPaisa } from "@/lib/money";
+import {
+  createRetailExpense,
+  fetchRetailExpenses,
+} from "@/lib/retail-expenses-store";
+import {
+  EXPENSE_FILTER_LABELS,
+  isExpenseFilter,
+  resolveExpenseFilterRange,
+  validateExpenseForm,
+  type ExpenseFilter,
+} from "@/lib/retail-expenses";
+
+// GET /api/retail/expenses?filter=<preset> — the retail Expenses
+// page's list (Xona full-parity, Nov 2026): the shop's MANUAL
+// expenses for one of the 8 date-filter presets. Owner/supervisor
+// only, gated on retail_counter (035 business-type gate first).
+// Same source and same definition as the dashboard TOTAL EXPENSE
+// KPI: active manual expenses (AUTO categories excluded), so the
+// page's This Month total equals the dashboard's month total.
+// Defaults to All. Voided rows stay listed for the audit trail
+// but are excluded from the totals — the books keep the trail
+// and P&L comes from the journal, where a void nets to zero.
+//
+// POST /api/retail/expenses — { name, amount|amountPaisa,
+// expenseDate }: create one manual expense from the page's
+// 3-field form. Same roles. The row lands in the shared
+// `expenses` table with the same journal as an
+// accounting-created expense (Dr "Other" / Cr Cash); see
+// lib/retail-expenses-store.ts createRetailExpense. A date
+// inside a closed month is a loud 409 PERIOD_CLOSED.
+const ROLES = ["owner", "supervisor"] as const;
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "expenses");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ROLES]);
+  if (denied) return denied;
+
+  const params = new URL(req.url).searchParams;
+  const rawFilter = params.get("filter") ?? "all";
+  if (!isExpenseFilter(rawFilter)) {
+    return badRequest(
+      "filter must be one of: all, today, yesterday, last7, thisMonth, lastMonth, thisYear, lastYear",
+    );
+  }
+  const filter: ExpenseFilter = rawFilter;
+  const today = todayInTenantTz();
+  const range = resolveExpenseFilterRange(filter, today);
+  // "all" is unbounded: the widest range the table can hold.
+  const from = range.from ?? "2000-01-01";
+  const to = range.to ?? today;
+
+  const { expenses, by_category, total_paisa } = await withTenant(
+    session.tenantId,
+    (client) =>
+      fetchRetailExpenses(client, { from, to, manualOnly: true }),
+  );
+
+  return NextResponse.json({
+    filter,
+    filterLabel: EXPENSE_FILTER_LABELS[filter],
+    from,
+    to,
+    expenses,
+    by_category,
+    total_paisa,
+    count: expenses.length,
+  });
+}
+
+export async function POST(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "expenses");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ROLES]);
+  if (denied) return denied;
+
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const today = todayInTenantTz();
+  const errors = validateExpenseForm(
+    {
+      name: typeof body.name === "string" ? body.name : "",
+      amount:
+        body.amount !== undefined && body.amount !== null
+          ? (body.amount as string | number)
+          : (body.amountPaisa as string | number | undefined) ?? "",
+      date: typeof body.expenseDate === "string" ? body.expenseDate : "",
+    },
+    today,
+  );
+  const firstError = errors.name ?? errors.amount ?? errors.date;
+  if (firstError) return badRequest(firstError);
+  const amountPaisa = priceToPaisa({
+    price: body.amount,
+    pricePaisa: body.amountPaisa,
+  });
+  if (amountPaisa === null || amountPaisa <= 0) {
+    return badRequest("amount must be a positive amount");
+  }
+
+  const result = await withTenant(session.tenantId, (client) =>
+    createRetailExpense(client, session, {
+      name: (body.name as string).trim(),
+      amountPaisa,
+      expenseDate: body.expenseDate as string,
+    }),
+  );
+  if (isFailure(result)) {
+    return NextResponse.json(result.payload, { status: result.status });
+  }
+  return NextResponse.json(result, { status: 201 });
+}

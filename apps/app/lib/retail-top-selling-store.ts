@@ -1,0 +1,54 @@
+// DB access for the retail Top Selling ranking (Phase 5). Fetches
+// the window's completed-sale lines once and hands them to the pure
+// aggregation in lib/retail-top-selling.ts. Days are Asia/Karachi
+// calendar days of retail_sales.created_at (the day-close rule).
+import type { PoolClient } from "pg";
+import { dateWindow } from "@/lib/retail-insights";
+import {
+  computeTopSelling,
+  topSellingTotals,
+  type TopSellingItemRow,
+  type TopSellingRow,
+} from "@/lib/retail-top-selling";
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function fetchTopSelling(
+  client: PoolClient,
+  args: { days: number; limit: number },
+): Promise<{ days: number; rows: TopSellingRow[]; totals: ReturnType<typeof topSellingTotals> }> {
+  const endDate = todayInTenantTz();
+  const from = dateWindow(endDate, args.days)[0];
+  const res = await client.query(
+    `SELECT i.product_id, i.product_name, i.sale_id, i.base_qty,
+            i.line_total_paisa, p.cost_paisa
+       FROM retail_sale_items i
+       JOIN retail_sales s ON s.id = i.sale_id
+       LEFT JOIN products p ON p.id = i.product_id
+      WHERE s.status = 'completed'
+        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+    [from, endDate],
+  );
+  const items: TopSellingItemRow[] = res.rows.map((r) => ({
+    product_id: r.product_id as string,
+    product_name: r.product_name as string,
+    sale_id: r.sale_id as string,
+    base_qty: num(r.base_qty),
+    line_total_paisa: num(r.line_total_paisa),
+    cost_paisa: num(r.cost_paisa ?? 0),
+  }));
+  const rows = computeTopSelling(items, { limit: args.limit });
+  return { days: args.days, rows, totals: topSellingTotals(rows) };
+}

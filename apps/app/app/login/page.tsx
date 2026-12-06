@@ -1,0 +1,726 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { AsanLogo } from "../components/icons";
+import { cacheCurrentDocument } from "@/lib/page-cache";
+import {
+  deviceSessionStorage,
+  readLocalSession,
+  type LocalSessionSnapshot,
+} from "@/lib/local-session";
+import { formatPaisa } from "@/lib/money";
+import {
+  deviceStorage,
+  saveMeAsBootIdentity,
+} from "@/lib/boot-identity";
+import { getLoginCopy } from "@/lib/login-copy";
+import { isRetailFamilyBusinessType } from "@/lib/business-type";
+import { RETAIL_BRAND_FULL_NAME } from "@/lib/brand-copy";
+import {
+  getTenantBranding,
+  getTenantBrandingByHostname,
+  type TenantBranding,
+} from "@/lib/tenant-branding";
+import { brandThemeVars } from "@/lib/brand-theme";
+import {
+  capturePinVerifier,
+  clearLocalUnlock,
+  deviceStorage as pinStorage,
+  dropPendingPin,
+  sessionDeviceStorage as sessionPinStorage,
+} from "@/lib/local-pin";
+
+export default function LoginPage() {
+  const router = useRouter();
+
+  // Seed the SW pages cache with the login document (lib/page-
+  // cache.ts): on a device whose only cached document this is, an
+  // offline reopen at least lands on the branded sign-in screen
+  // instead of a browser error page.
+  useEffect(() => {
+    void cacheCurrentDocument();
+  }, []);
+
+  // On-device session (lib/local-session.ts): a device that was
+  // signed in and still holds its till (open session, unsynced
+  // sales, PIN verifier) must never be stranded on this page while
+  // offline — a FRESH sign-in needs the server, but THIS device
+  // already has a session of its own. `sessionAlive` is the online
+  // probe's verdict (null = unknown / not probed): when the server
+  // itself says the session is over, the honest path is the form
+  // below (the local work is preserved and resumes after sign-in);
+  // offline, or with a live session, the way back in is offered.
+  const [local, setLocal] = useState<LocalSessionSnapshot | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [sessionAlive, setSessionAlive] = useState<boolean | null>(null);
+  useEffect(() => {
+    const snap = readLocalSession(deviceSessionStorage);
+    setLocal(snap);
+    const syncOnline = () => setOffline(!navigator.onLine);
+    syncOnline();
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    let cancelled = false;
+    if (snap.identity && navigator.onLine) {
+      void (async () => {
+        try {
+          const r = await fetch("/api/me", {
+            signal: AbortSignal.timeout(2500),
+          });
+          if (!cancelled) setSessionAlive(r.ok);
+        } catch {
+          /* inconclusive — the resume offer stands */
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
+  }, []);
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Premium branded login (6 Dec 2026): Remember me persists the
+  // EMAIL on this device only (never the password); the eye
+  // toggles password visibility; Forgot Password explains the
+  // owner-reset path (there is no email reset in this POS).
+  const [remember, setRemember] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  // Premium one-flow PIN step (owner order, 6 Dec 2026: "yaha pr
+  // pin likhny ka option ay login k bd") — for the branded tenant,
+  // a PIN-required sign-in swaps THIS card to the PIN entry in
+  // place (same panel, same card, same animation language) instead
+  // of navigating away, so login → PIN reads as one premium
+  // screen. The /pin page keeps the full flow (set-PIN, offline
+  // local unlock) and carries the same branded design for direct
+  // visits; this in-place step is the online verify only, and any
+  // case it cannot finish (no PIN set, network down) falls back
+  // to /pin. Unbranded tenants keep the old /pin redirect.
+  const [pinStep, setPinStep] = useState(false);
+  // Tenant slug learned from the sign-in's own /api/me — lets the
+  // page switch to the branded layout for the in-place PIN step
+  // even when neither the hostname nor a boot identity named the
+  // tenant before sign-in (fresh device on a non-tenant host).
+  const [meSlugState, setMeSlugState] = useState<string | null>(null);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinMeIds, setPinMeIds] = useState<{
+    userId: string;
+    tenantId: string;
+  } | null>(null);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("asantech.login.email");
+      if (saved) {
+        setEmail(saved);
+        setRemember(true);
+      }
+    } catch {
+      /* storage unavailable — the form still works */
+    }
+  }, []);
+
+  // Per-tenant branding (lib/tenant-branding.ts; owner order
+  // 6 Dec 2026): pre-auth, the tenant subdomain names the tenant
+  // (cashcarry.asanaipos.com → cashcarry); a returning device's
+  // boot-identity slug is the fallback. No match → null → the
+  // login renders exactly as before.
+  const [hostBranding, setHostBranding] = useState<TenantBranding | null>(
+    null,
+  );
+  useEffect(() => {
+    setHostBranding(getTenantBrandingByHostname(window.location.hostname));
+  }, []);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    // A fresh sign-in is a server round-trip: say so plainly and
+    // immediately when the device is offline, instead of letting
+    // the fetch fail into a bare "could not reach the server".
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setError(
+        "You're offline — sign-in needs an internet connection. Connect, then try again.",
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Login failed");
+        return;
+      }
+      // Remember me: keep the email on this device for the next
+      // sign-in (email only — never the password).
+      try {
+        if (remember) {
+          window.localStorage.setItem("asantech.login.email", email);
+        } else {
+          window.localStorage.removeItem("asantech.login.email");
+        }
+      } catch {
+        /* best-effort */
+      }
+      // Boot-identity (waiter-nav flash, Oct 25 2026): the shell
+      // boots from the cached identity before /api/me answers, so
+      // save THIS sign-in now — otherwise the next page renders
+      // the previous user's nav for a beat (an owner boot cached
+      // on the device flashed the full nav on a waiter refresh).
+      // A failed read is harmless: the shell saves the identity
+      // on its own /api/me right after the navigation.
+      let meSlug: string | null = null;
+      let meIds: { userId: string; tenantId: string } | null = null;
+      try {
+        const meRes = await fetch("/api/me", {
+          signal: AbortSignal.timeout(4000),
+        });
+        if (meRes.ok) {
+          const meData = await meRes.json().catch(() => null);
+          if (meData) {
+            saveMeAsBootIdentity(deviceStorage, meData);
+            if (typeof meData.tenant?.slug === "string") {
+              meSlug = meData.tenant.slug;
+            }
+            if (meData.user?.id && meData.tenant?.id) {
+              meIds = { userId: meData.user.id, tenantId: meData.tenant.id };
+            }
+          }
+        }
+      } catch {
+        /* the shell's own /api/me still saves it */
+      }
+      // Branded tenant + PIN required: stay on this premium screen
+      // and swap the card to the PIN entry (see pinStep above).
+      const pinBranding = hostBranding ?? getTenantBranding(meSlug);
+      if (meSlug) setMeSlugState(meSlug);
+      if (data.pinRequired && pinBranding) {
+        if (meIds) setPinMeIds(meIds);
+        setPinStep(true);
+        return;
+      }
+      router.push(data.pinRequired ? "/pin" : "/");
+      router.refresh();
+    } catch {
+      setError(
+        "Could not reach the server — check the internet connection and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // In-place PIN verify (branded one-flow step). Mirrors /pin's
+  // online verify exactly: server verdict, then the device-local
+  // verifier is captured for the PIN just proven (best-effort, so
+  // this device can unlock offline later). "No PIN is set" and any
+  // network failure fall back to the /pin page, which owns the
+  // set-PIN flow and the offline local unlock.
+  async function onPinSubmit(e: FormEvent) {
+    e.preventDefault();
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      const res = await fetch("/api/auth/pin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (
+          typeof data.error === "string" &&
+          data.error.includes("No PIN is set")
+        ) {
+          router.push("/pin");
+          return;
+        }
+        setPinError(data.error ?? "PIN verification failed");
+        return;
+      }
+      clearLocalUnlock(pinStorage);
+      dropPendingPin(sessionPinStorage);
+      try {
+        let who = pinMeIds;
+        if (!who) {
+          const r = await fetch("/api/me");
+          if (r.ok) {
+            const d = await r.json();
+            if (d?.user?.id && d?.tenant?.id) {
+              who = { userId: d.user.id, tenantId: d.tenant.id };
+            }
+          }
+        }
+        if (who) await capturePinVerifier(pinStorage, who, pin);
+      } catch {
+        /* best effort — see above */
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      // The request never reached the server — the /pin page owns
+      // the offline local unlock; hand over to it.
+      router.push("/pin");
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
+  const identity = local?.identity ?? null;
+  const branding =
+    hostBranding ??
+    getTenantBranding(meSlugState) ??
+    getTenantBranding(identity?.tenant?.slug);
+  // Branded login chrome: shop title + favicon + the tenant's
+  // accent on the primary surfaces (same --brand-* variables the
+  // shell applies after sign-in, from the registry's copy of the
+  // colour — the DB brand_color takes over once signed in).
+  // Re-assert the tab title whenever <head> changes: the layout
+  // metadata <title> sits first in <head> and Next re-applies it
+  // after hydration, so one-shot writes lose (see AppShell).
+  useEffect(() => {
+    if (!branding) return;
+    const apply = () => {
+      if (document.title !== branding.displayName) {
+        document.title = branding.displayName;
+      }
+    };
+    apply();
+    const obs = new MutationObserver(apply);
+    obs.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => obs.disconnect();
+  }, [branding]);
+  useEffect(() => {
+    if (!branding) return;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "icon";
+      document.head.appendChild(link);
+    }
+    link.type = "image/png";
+    link.href = branding.iconSrc;
+    const mode =
+      document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    const vars = brandThemeVars(branding.color, mode);
+    if (vars) {
+      const root = document.documentElement;
+      for (const [name, value] of Object.entries(vars)) {
+        root.style.setProperty(name, value);
+      }
+    }
+  }, [branding]);
+  // Business-type-aware login copy (Xona parity Phase 0): the page
+  // is pre-auth, so the tenant is unknown until sign-in — the only
+  // signal is this device's last-known boot identity (the
+  // businessType /api/me returned at the last successful sign-in).
+  // A device that never signed in (or a bogus value) sees the
+  // neutral shop wording (audit fix, Dec 6, 2026 — the old
+  // restaurant default showed restaurant wording on the Cash &
+  // Carry login); a retail device sees store wording.
+  const loginCopy = getLoginCopy(identity?.businessType);
+  const stakeLines: string[] = [];
+  if (local?.hasOpenTillSession) {
+    stakeLines.push("A till session is open on this device.");
+  }
+  if ((local?.queuedCount ?? 0) > 0) {
+    stakeLines.push(
+      `${local!.queuedCount} sale${local!.queuedCount === 1 ? "" : "s"} · ${formatPaisa(local!.queuedTotalPaisa)} waiting to sync.`,
+    );
+  }
+  if ((local?.failedCount ?? 0) > 0) {
+    stakeLines.push(
+      `${local!.failedCount} sale${local!.failedCount === 1 ? "" : "s"} need attention before they can sync.`,
+    );
+  }
+  // Waiter stake (waiter-offline): queued waiter orders are the
+  // same kind of local work as queued sales — the resume card
+  // says so, so a waiter never thinks their orders were lost.
+  if ((local?.queuedWaiterCount ?? 0) > 0) {
+    stakeLines.push(
+      `${local!.queuedWaiterCount} order${local!.queuedWaiterCount === 1 ? "" : "s"} · ${formatPaisa(local!.queuedWaiterTotalPaisa)} waiting to sync.`,
+    );
+  }
+  if ((local?.failedWaiterCount ?? 0) > 0) {
+    stakeLines.push(
+      `${local!.failedWaiterCount} order${local!.failedWaiterCount === 1 ? "" : "s"} need attention before they can sync.`,
+    );
+  }
+  // A waiter resumes to the waiter screen, not the till — the
+  // till is role-gated for them, so a hard-coded /till resume
+  // would bounce a waiter off their own queued work. A retail-
+  // family device resumes to the retail counter — /till is the
+  // restaurant till, which a Cash & Carry device must never open
+  // (owner Dec 5, 2026: no restaurant mixing in the retail POS).
+  const isWaiter = identity?.role === "waiter";
+  const isRetail = isRetailFamilyBusinessType(identity?.businessType);
+  const resumeHref = isWaiter ? "/waiter" : isRetail ? "/retail/counter" : "/till";
+  const resumeLabel = isWaiter
+    ? "Continue to your orders"
+    : isRetail
+      ? "Continue to your counter"
+      : "Continue to your till";
+  // Offer the way back in unless the server has positively told us
+  // (online) that the session is over — then the form is the way,
+  // and the card says the local work is safe either way.
+  const offerResume = Boolean(identity) && (offline || sessionAlive !== false);
+  const sessionEnded = Boolean(identity) && !offline && sessionAlive === false;
+
+  // The in-place PIN card (branded one-flow step): same card
+  // chrome as the login form, PIN entry in place of email/
+  // password. Keyed remount replays the card entrance animation
+  // so the swap reads as one continuous premium screen.
+  const pinColumn = (
+    <>
+      <form
+        onSubmit={onPinSubmit}
+        className="panel-sheen rounded-3xl border border-line bg-panel p-7 text-center shadow-2xl"
+      >
+        <h1 className="alk-serif text-center text-[28px] font-bold leading-tight tracking-tight text-[#0b6e35]">
+          Enter your PIN
+        </h1>
+        <p className="mt-1 text-center text-sm text-muted">
+          Your 4–6 digit till PIN unlocks this session.
+        </p>
+        <label className="mt-6 block text-left text-sm font-medium text-ink2">
+          PIN
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            required
+            minLength={4}
+            maxLength={6}
+            pattern="\d{4,6}"
+            autoFocus
+            value={pin}
+            onChange={(e) =>
+              setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
+            }
+            className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-3 text-center text-2xl tracking-[0.5em] text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+          />
+        </label>
+        {pinError && (
+          <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
+            {pinError}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={pinBusy || pin.length < 4}
+          className="alk-login-btn mt-6 w-full rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 disabled:opacity-50"
+        >
+          {pinBusy ? "Checking…" : "Unlock"}
+        </button>
+      </form>
+      <p className="mt-5 text-center text-xs text-faint">
+        Powered by asanaipos.com
+      </p>
+    </>
+  );
+
+  // The sign-in column (resume card + offline notice + form +
+  // credit) is shared by both layouts below: the branded premium
+  // split screen and the original centred card. The form's
+  // premium touches (serif Welcome Back, Remember me, password
+  // eye, Login button) apply only when `branding` resolves — an
+  // unbranded tenant's form is byte-for-byte the old one.
+  const loginColumn = pinStep ? (
+    pinColumn
+  ) : (
+    <>
+      {identity && (offerResume || sessionEnded) && (
+        <section className="panel-sheen mb-4 rounded-3xl border border-line bg-panel p-5 shadow-2xl">
+          <h2 className="text-base font-bold tracking-tight text-ink">
+            {sessionEnded
+              ? "Your session ended — your till is safe"
+              : "This device is already signed in"}
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            {identity.user?.full_name ?? "Signed-in user"}
+            {identity.tenant?.name ? ` · ${identity.tenant.name}` : ""}
+          </p>
+          {stakeLines.length > 0 && (
+            <ul className="mt-2 space-y-1 text-sm text-muted">
+              {stakeLines.map((line) => (
+                <li key={line}>• {line}</li>
+              ))}
+            </ul>
+          )}
+          {offerResume ? (
+            <>
+              {/* A FULL navigation, never a soft one: the service
+                  worker can only serve the cached till document to
+                  a real navigation — a soft route change would go
+                  to the network and die offline. */}
+              <button
+                type="button"
+                onClick={() => window.location.assign(resumeHref)}
+                className="mt-4 w-full rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 transition duration-200 active:scale-[0.99]"
+              >
+                {resumeLabel}
+              </button>
+              <p className="mt-2 text-center text-xs text-faint">
+                {offline
+                  ? isWaiter
+                    ? "You're offline — your orders keep working from this device and sync when the internet returns."
+                    : isRetail
+                      ? "You're offline — the counter keeps working from this device and syncs when the internet returns."
+                      : "You're offline — the till keeps working from this device and syncs when the internet returns."
+                  : "Pick up right where this device left off."}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted">
+              Sign in below to continue — everything on this device
+              carries on, and queued sales sync right after.
+            </p>
+          )}
+        </section>
+      )}
+
+      {!identity && offline && (
+        <p className="mb-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-200">
+          You&rsquo;re offline — sign-in needs an internet connection.
+          Connect, then sign in.
+        </p>
+      )}
+
+      <form
+        onSubmit={onSubmit}
+        className="panel-sheen rounded-3xl border border-line bg-panel p-7 shadow-2xl"
+      >
+        {branding ? (
+          <>
+            <h1 className="alk-serif text-center text-[28px] font-bold leading-tight tracking-tight text-[#0b6e35]">
+              Welcome Back
+            </h1>
+            <p className="mt-1 text-center text-sm text-muted">
+              Sign in to your POS account
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-xl font-bold tracking-tight text-ink">
+              Welcome back
+            </h1>
+            <p className="mt-1 text-sm text-muted">{loginCopy.subtitle}</p>
+          </>
+        )}
+        <label className="mt-6 block text-sm font-medium text-ink2">
+          Email
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-base text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+            autoComplete="username"
+            autoFocus={!!branding}
+            placeholder={loginCopy.emailPlaceholder}
+          />
+        </label>
+        <label className="mt-4 block text-sm font-medium text-ink2">
+          Password
+          {branding ? (
+            <span className="relative mt-1.5 block">
+              <input
+                type={showPassword ? "text" : "password"}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-line bg-inset py-2.5 pl-3.5 pr-11 text-base text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+                autoComplete="current-password"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-faint transition hover:text-ink"
+              >
+                {showPassword ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.9 4.24A9.5 9.5 0 0 1 12 4c7 0 10 8 10 8a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 8 10 8a9.74 9.74 0 0 0 5.39-1.61" /><path d="m2 2 20 20" /><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /></svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" /><circle cx="12" cy="12" r="3" /></svg>
+                )}
+              </button>
+            </span>
+          ) : (
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-base text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+              autoComplete="current-password"
+              placeholder="••••••••"
+            />
+          )}
+        </label>
+        {branding && (
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-ink2">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#1fa84a]"
+              />
+              Remember me
+            </label>
+            <button
+              type="button"
+              onClick={() => setForgotOpen((v) => !v)}
+              className="text-sm font-medium text-[#0b6e35] transition hover:underline"
+            >
+              Forgot Password?
+            </button>
+          </div>
+        )}
+        {branding && forgotOpen && (
+          <p className="mt-3 rounded-xl border border-line bg-inset px-3.5 py-2.5 text-sm text-muted">
+            Ask the shop owner to reset your password from the Users
+            screen.
+          </p>
+        )}
+        {error && (
+          <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={busy}
+          className={
+            branding
+              ? "alk-login-btn mt-6 w-full rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 disabled:opacity-50"
+              : "mt-6 w-full rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 transition duration-200 active:scale-[0.99] disabled:opacity-50"
+          }
+        >
+          {busy ? "Signing in…" : branding ? "Login" : "Sign in"}
+        </button>
+      </form>
+      <p className="mt-5 text-center text-xs text-faint">
+        {branding
+          ? "Powered by asanaipos.com"
+          : "Powered by AsanAI POS · AsanTech (Pvt) Ltd"}
+      </p>
+    </>
+  );
+
+  // Premium branded login (owner-approved design, 6 Dec 2026):
+  // split screen — deep-green branding panel with the shop's own
+  // logo, serif name and gold tagline beside the floating login
+  // card. Stacks on narrow screens (panel on top, card below).
+  // Entrance + ambient motion lives in globals.css (.alk-*) and
+  // honours prefers-reduced-motion; the form is usable from the
+  // first frame (autofocus, Enter submits — no animation gates).
+  if (branding) {
+    const [firstWord, ...restWords] = branding.displayName.split(" ");
+    return (
+      <main className="relative flex min-h-screen flex-col overflow-hidden lg:flex-row">
+        {/* React hoists this <title> to <head> — the tab carries
+            the shop name (see AppShell for why). */}
+        <title>{branding.displayName}</title>
+        <section className="alk-login-panel alk-anim-panel relative flex flex-col items-center justify-center overflow-hidden px-6 py-10 text-center lg:min-h-screen lg:w-[46%] lg:py-0">
+          <div className="alk-login-pattern absolute inset-0" aria-hidden="true" />
+          <div
+            className="alk-login-glow -left-24 top-1/4 h-72 w-72 bg-emerald-300/25"
+            aria-hidden="true"
+          />
+          <div
+            className="alk-login-glow -right-16 bottom-1/4 h-64 w-64 bg-yellow-200/20"
+            style={{ animationDelay: "-8s" }}
+            aria-hidden="true"
+          />
+          <div className="relative flex flex-col items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={branding.logoSrc}
+              alt={branding.displayName}
+              width={512}
+              height={512}
+              className="alk-anim-1 h-20 w-20 rounded-[20px] object-cover shadow-2xl ring-2 ring-[#d4af37]/70 lg:h-28 lg:w-28 lg:rounded-[26px]"
+            />
+            <h1 className="alk-serif alk-anim-2 mt-5 text-[32px] leading-[1.15] text-white lg:mt-7 lg:text-5xl">
+              <span className="block">{firstWord}</span>
+              <span className="block">{restWords.join(" ")}</span>
+            </h1>
+            <p className="alk-anim-3 mt-3 text-[13px] font-semibold tracking-[0.16em] text-[#f3d27a] lg:text-sm">
+              {branding.tagline}
+            </p>
+            <div
+              className="alk-anim-4 mt-8 hidden items-center gap-3 lg:flex"
+              aria-hidden="true"
+            >
+              <span className="h-px w-16 bg-gradient-to-r from-transparent to-[#d4af37]" />
+              <span className="h-1.5 w-1.5 rotate-45 bg-[#d4af37]" />
+              <span className="h-px w-16 bg-gradient-to-l from-transparent to-[#d4af37]" />
+            </div>
+          </div>
+          <div
+            className="alk-login-divider absolute right-0 top-0 hidden h-full w-[2px] lg:block"
+            aria-hidden="true"
+          />
+        </section>
+        <section className="relative flex flex-1 items-center justify-center bg-app px-4 py-10 lg:py-0">
+          <div
+            className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl"
+            aria-hidden="true"
+          />
+          <div
+            key={pinStep ? "pin" : "login"}
+            className="alk-anim-card relative w-full max-w-md"
+          >
+            {loginColumn}
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      {/* soft brand glows */}
+      <div className="pointer-events-none absolute -left-40 -top-40 h-96 w-96 rounded-full bg-emerald-500/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-48 -right-32 h-[28rem] w-[28rem] rounded-full bg-emerald-700/10 blur-3xl" />
+      <div className="rise relative w-full max-w-sm">
+        <div className="mb-6 flex justify-center [filter:drop-shadow(0_12px_30px_rgb(16_185_129/0.30))]">
+          <AsanLogo />
+        </div>
+
+        {/* Retail product brand (lib/brand-copy.ts, owner rename
+            9 Nov 2026): on a device whose last sign-in was a retail
+            tenant, show the product name under the logo. Same
+            boot-identity signal as the login copy above — a fresh
+            device keeps the unchanged restaurant login. The
+            "Powered by AsanAI POS" footer below is a platform
+            credit and stays untouched. */}
+        {isRetailFamilyBusinessType(identity?.businessType) && (
+          <p className="mb-6 -mt-2 text-center text-sm font-semibold leading-snug text-ink">
+            {RETAIL_BRAND_FULL_NAME}
+          </p>
+        )}
+
+        {loginColumn}
+      </div>
+    </main>
+  );
+}

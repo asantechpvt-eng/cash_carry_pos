@@ -1,0 +1,459 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  forbidden,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  summarizeDayClose,
+  type DayCloseManualReturnRow,
+  type DayCloseSaleRow,
+} from "@/lib/retail-day-close";
+import { resolveReportScope } from "@/lib/retail-counter-session";
+import { theftRadarThresholds } from "@/lib/reports-full";
+import { splitLegsFromStored } from "@/lib/retail-split";
+import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
+import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
+
+// GET /api/retail/day-close?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
+// — the retail day close (Retail POS C2): per-branch, per-counter
+// and per-cashier totals for one calendar day, the consolidated
+// summary, the Theft Radar limits the UI flags against, and the
+// day's sales list for review/voiding.
+//
+// Three views of the SAME day's retail_sales aggregation
+// (lib/retail-day-close.ts, Phase B/D2): branches[] (per-branch,
+// each with its counters), counters[] (per-counter, qualified by
+// branch — counter 1 at Branch A is a different till from counter
+// 1 at Branch B), and consolidated. Every level is a plain sum of
+// the level below it, so the sums tie exactly. No new money tables.
+//
+// Roles + visibility (Phase B/D2, spec §3.3/§6):
+//   * owner/supervisor — all branches + the consolidated total
+//     (there is no distinct "manager" role in this codebase;
+//     supervisor IS the manager — lib/staff-roles.ts). May narrow
+//     to one branch (?branch=<id>) or one counter (?counter=<n>).
+//   * cashier — bakery / department_store only, and only their OWN
+//     branch + their OWN sales (branch + cashier_user_id enforced
+//     in SQL below, so a cashier session can never see another
+//     branch/counter's rows). Plain-retail cashiers keep the old
+//     rule: the API refuses them, exactly as before.
+//   * Cash counts / blind close, PIN voids, hold/recall, discount
+//     — reuse retail as-is (see the cash-counts sub-route).
+//
+// The day is the Asia/Karachi calendar day of created_at — the same
+// expression GET /api/retail/sales uses, so this report always
+// reconciles with the sales list: a sale is in exactly one of them
+// iff it is in the other. Aggregation itself is pure
+// (lib/retail-day-close.ts): this route only fetches the day's rows
+// from retail_sales and hands them over — figures are never
+// recomputed in SQL, so the API can never disagree with the tested
+// aggregation. The scope predicates below filter the ROWS before
+// aggregation, so a scoped view's totals are that slice's exact
+// totals, never a subtraction from the chain total.
+//
+// Payment buckets: cash / card / credit / split — a split sale's
+// legs (retail_sales.split_legs, 175) attribute to their own
+// method buckets (Dec 3) and split_paisa is the memo of split
+// bills' settled total; expected_cash_paisa is the cash total
+// including split cash legs. A
+// PARTIAL cash sale counts only its amount_received_paisa in the
+// cash bucket (145): the remainder is debt on the credit ledger,
+// not cash in hand. (DoE money train A) That remainder counts in
+// the credit bucket instead (net of returns) — it is no longer
+// counted nowhere. The UI labels match these names exactly.
+const ROLES = ["owner", "supervisor"] as const;
+// (D2) Bakery / department-store cashiers may read their own
+// day-close; retail keeps the owner/supervisor-only rule.
+const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SALES_LIST_LIMIT = 200;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+/** Today in the tenant timezone (Asia/Karachi, as everywhere here). */
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "day_close");
+  if (moduleDenied) return moduleDenied;
+
+  const params = new URL(req.url).searchParams;
+  const dateParam = params.get("date");
+  if (dateParam !== null && !DATE_RE.test(dateParam)) {
+    return badRequest("date must be in YYYY-MM-DD format");
+  }
+  const date = dateParam ?? todayInTenantTz();
+  const branchParam = params.get("branch");
+  const counterParam = params.get("counter");
+  // Search (Nov 2026): ?q= matches cashier / branch / payment
+  // method / counter / status across the WHOLE day's sales before
+  // the 200-row review cap — see the filter below.
+  const q = (params.get("q") ?? "").trim().slice(0, 120);
+  if (counterParam !== null && !/^\d+$/.test(counterParam)) {
+    return badRequest("counter must be a whole number of 1 or more");
+  }
+  const requestedCounterNo = counterParam === null ? null : Number(counterParam);
+  if (requestedCounterNo !== null && requestedCounterNo < 1) {
+    return badRequest("counter must be a whole number of 1 or more");
+  }
+
+  // Tenant facts the role + scope decisions need: business type,
+  // the caller's own branch, and the branch list (for validation
+  // and for the picker's all_branches).
+  const meta = await withTenant(session.tenantId, async (client) => {
+    const bt = await client.query<{ business_type: string | null }>(
+      "SELECT business_type FROM tenants WHERE id = $1",
+      [session.tenantId],
+    );
+    const user = await client.query<{ branch_id: string | null }>(
+      "SELECT branch_id FROM users WHERE id = $1",
+      [session.userId],
+    );
+    const branches = await client.query<{
+      id: string;
+      name: string;
+      is_active: boolean;
+    }>(
+      "SELECT id, name, is_active FROM branches ORDER BY name",
+    );
+    return {
+      businessType: bt.rows[0]?.business_type ?? null,
+      userBranchId: user.rows[0]?.branch_id ?? null,
+      branches: branches.rows,
+    };
+  });
+
+  const isChain =
+    meta.businessType === "bakery" ||
+    meta.businessType === "department_store";
+  const denied = await requireRole(
+    session,
+    isChain ? [...CHAIN_ROLES] : [...ROLES],
+  );
+  if (denied) return denied;
+
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+    requestedCounterNo,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const scope = scoped.scope;
+
+  const result = await withTenant(session.tenantId, async (client) => {
+    const conditions: string[] = [
+      "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+    ];
+    const values: unknown[] = [date];
+    if (scope.branchId !== null) {
+      values.push(scope.branchId);
+      conditions.push(`s.branch_id = $${values.length}`);
+    }
+    if (scope.cashierUserId !== null) {
+      values.push(scope.cashierUserId);
+      conditions.push(`s.cashier_user_id = $${values.length}`);
+    }
+    if (scope.counterNo !== null) {
+      values.push(scope.counterNo);
+      conditions.push(`s.counter_no = $${values.length}`);
+    }
+    const res = await client.query(
+      `SELECT s.id, s.branch_id, b.name AS branch_name,
+              s.counter_no, s.cashier_user_id,
+              u.full_name AS cashier_name,
+              s.status, s.payment_method,
+              s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+              s.amount_received_paisa,
+              s.returned_paisa, s.returned_refund_paisa,
+              s.returned_credit_paisa, s.returned_gross_paisa,
+              s.returned_discount_paisa, s.return_offset_paisa,
+              s.split_legs, s.created_at,
+              (SELECT count(*) FROM retail_sale_items i
+                WHERE i.sale_id = s.id)::int AS item_count
+         FROM retail_sales s
+         LEFT JOIN branches b ON b.id = s.branch_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE ${conditions.join(" AND ")}
+        ORDER BY s.created_at ASC, s.id ASC`,
+      values,
+    );
+    const rows: DayCloseSaleRow[] = res.rows.map((r) => ({
+      branch_id: (r.branch_id as string | null) ?? null,
+      branch_name: (r.branch_name as string | null) ?? null,
+      counter_no: num(r.counter_no),
+      cashier_user_id: r.cashier_user_id as string,
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      status: r.status as string,
+      payment_method: r.payment_method as string,
+      subtotal_paisa: num(r.subtotal_paisa),
+      discount_paisa: num(r.discount_paisa),
+      total_paisa: num(r.total_paisa),
+      amount_received_paisa: num(r.amount_received_paisa),
+      returned_paisa: num(r.returned_paisa),
+      returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_credit_paisa: num(r.returned_credit_paisa),
+      returned_gross_paisa: num(r.returned_gross_paisa),
+      returned_discount_paisa: num(r.returned_discount_paisa),
+      // (189) Mixed bills settle only total − offset.
+      return_offset_paisa: num(r.return_offset_paisa),
+      // (Dec 3, split clarity) Per-tender legs for split sales.
+      split_legs: splitLegsFromStored(r.split_legs),
+    }));
+    // (192) The day's manual (bill-less) returns — sale_id NULL,
+    // so they never ride a sale row. They count on the
+    // consolidated + cashier buckets (the cash refund leaves
+    // expected cash). A branch/counter-narrowed view EXCLUDES
+    // them: a bill-less return has no branch/counter to
+    // attribute it to, and tenant-wide refunds inside one
+    // branch's slice would overstate that slice's outflow. The
+    // cashier scope still applies (created_by is the cashier).
+    let manualReturns: DayCloseManualReturnRow[] = [];
+    if (scope.branchId === null && scope.counterNo === null) {
+      const mrConditions: string[] = [
+        "r.sale_id IS NULL",
+        "(r.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+      ];
+      const mrValues: unknown[] = [date];
+      if (scope.cashierUserId !== null) {
+        mrValues.push(scope.cashierUserId);
+        mrConditions.push(`r.created_by = $${mrValues.length}`);
+      }
+      const mrRes = await client.query(
+        `SELECT r.created_by AS cashier_user_id,
+                u.full_name AS cashier_name,
+                r.total_paisa, r.refund_paisa
+           FROM retail_sale_returns r
+           LEFT JOIN users u ON u.id = r.created_by
+          WHERE ${mrConditions.join(" AND ")}`,
+        mrValues,
+      );
+      manualReturns = mrRes.rows.map((r) => ({
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        total_paisa: num(r.total_paisa),
+        refund_paisa: num(r.refund_paisa),
+      }));
+    }
+    const summary = summarizeDayClose(rows, manualReturns);
+    // Search (?q=, Nov 2026): the review list is capped at the 200
+    // most recent, so the search runs over the WHOLE day's rows
+    // before the slice — otherwise an older matching sale would be
+    // invisible. The summary above always covers the full day.
+    const needle = q.toLowerCase();
+    const searchedRows =
+      needle === ""
+        ? res.rows
+        : res.rows.filter((r) =>
+            [
+              (r.cashier_name as string | null) ?? "",
+              (r.branch_name as string | null) ?? "",
+              r.payment_method as string,
+              r.status as string,
+              `counter ${num(r.counter_no)}`,
+              String(num(r.counter_no)),
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(needle),
+          );
+    // The review list is newest first and capped; the aggregation
+    // above always covers the FULL day regardless of the cap.
+    const sales = searchedRows
+      .slice(-SALES_LIST_LIMIT)
+      .reverse()
+      .map((r) => ({
+        id: r.id as string,
+        created_at:
+          r.created_at instanceof Date
+            ? r.created_at.toISOString()
+            : String(r.created_at),
+        branch_id: (r.branch_id as string | null) ?? null,
+        branch_name: (r.branch_name as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        status: r.status as string,
+        payment_method: r.payment_method as string,
+        subtotal_paisa: num(r.subtotal_paisa),
+        discount_paisa: num(r.discount_paisa),
+        total_paisa: num(r.total_paisa),
+        item_count: num(r.item_count),
+      }));
+    const thresholds = await theftRadarThresholds(client, session.tenantId);
+    // Easy day-close figures (owner Dec 3 ~18:40): the plain
+    // top→bottom summary — money received, expenses, float, safe
+    // drops, bank deposits, and the ONE final line "Cash you
+    // should have". Expenses/received carry no counter in the
+    // data, so they are the day's totals (branch-scoped when a
+    // branch is picked; cashier-scoped to the cashier's own rows
+    // in a cashier view). Float/drops/deposits follow the
+    // branch + counter filters like the sales above.
+    const easyConditions = (withCounter: boolean, withCashier: boolean) => {
+      const conds: string[] = [];
+      const vals: unknown[] = [date];
+      if (scope.branchId !== null) {
+        vals.push(scope.branchId);
+        conds.push(`branch_id = $${vals.length}`);
+      }
+      if (withCounter && scope.counterNo !== null) {
+        vals.push(scope.counterNo);
+        conds.push(`counter_no = $${vals.length}`);
+      }
+      if (withCashier && scope.cashierUserId !== null) {
+        vals.push(scope.cashierUserId);
+        conds.push(`created_by = $${vals.length}`);
+      }
+      return { conds, vals };
+    };
+    const expQ = easyConditions(false, true);
+    const expRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa), 0) AS total, count(*)::int AS n
+         FROM expenses
+        WHERE expense_date = $1::date AND status = 'active'
+          ${expQ.conds.length ? `AND ${expQ.conds.join(" AND ")}` : ""}`,
+      expQ.vals,
+    );
+    // credit_transactions carries no branch — only the cashier
+    // scope applies to money received.
+    const recRes = await client.query(
+      `SELECT COALESCE(-SUM(amount_paisa), 0) AS total, count(*)::int AS n
+         FROM credit_transactions
+        WHERE kind = 'payment'
+          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+          ${scope.cashierUserId !== null ? "AND created_by = $2" : ""}`,
+      scope.cashierUserId !== null ? [date, scope.cashierUserId] : [date],
+    );
+    const movQ = easyConditions(true, false);
+    const movRes = await client.query(
+      `SELECT kind, COALESCE(SUM(amount_paisa), 0) AS total
+         FROM retail_cash_movements
+        WHERE business_date = $1::date
+          ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
+        GROUP BY kind`,
+      movQ.vals,
+    );
+    let safeDropsPaisa = 0;
+    let bankDepositsPaisa = 0;
+    for (const r of movRes.rows) {
+      if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
+      if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
+    }
+    const floatQ = easyConditions(true, false);
+    const floatRes = await client.query(
+      `SELECT COALESCE(SUM(float_paisa), 0) AS total
+         FROM retail_cash_counts
+        WHERE business_date = $1::date
+          ${floatQ.conds.length ? `AND ${floatQ.conds.join(" AND ")}` : ""}`,
+      floatQ.vals,
+    );
+    const floatPaisa = num(floatRes.rows[0]?.total);
+    const expensesPaisa = num(expRes.rows[0]?.total);
+    const moneyReceivedPaisa = num(recRes.rows[0]?.total);
+    // The day's recorded closes (latest counted row per counter)
+    // — the screen shows "Day closed ✓" from these.
+    const countsRes = await client.query(
+      `SELECT c.counter_no, c.counted_cash_paisa, c.expected_cash_paisa,
+              c.variance_paisa, c.float_paisa, u.full_name AS counted_by_name,
+              c.created_at
+         FROM retail_cash_counts c
+         LEFT JOIN users u ON u.id = c.counted_by
+        WHERE c.business_date = $1::date AND c.counted_cash_paisa IS NOT NULL
+          ${scope.branchId !== null ? "AND (c.branch_id = $2 OR c.branch_id IS NULL)" : ""}
+        ORDER BY c.created_at DESC`,
+      scope.branchId !== null ? [date, scope.branchId] : [date],
+    );
+    const latestCounts: Record<string, unknown>[] = [];
+    const seenCounters = new Set<number>();
+    for (const r of countsRes.rows) {
+      const cn = num(r.counter_no);
+      if (seenCounters.has(cn)) continue;
+      seenCounters.add(cn);
+      latestCounts.push({
+        counter_no: cn,
+        counted_cash_paisa: num(r.counted_cash_paisa),
+        expected_cash_paisa: r.expected_cash_paisa === null ? null : num(r.expected_cash_paisa),
+        variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
+        float_paisa: num(r.float_paisa),
+        counted_by_name: (r.counted_by_name as string | null) ?? null,
+      });
+    }
+    const wave2 = await fetchRetailWave2Settings(client);
+    const easy = {
+      expenses_paisa: expensesPaisa,
+      expenses_count: num(expRes.rows[0]?.n),
+      money_received_paisa: moneyReceivedPaisa,
+      money_received_count: num(recRes.rows[0]?.n),
+      float_paisa: floatPaisa,
+      safe_drops_paisa: safeDropsPaisa,
+      bank_deposits_paisa: bankDepositsPaisa,
+      cash_you_should_have_paisa: cashYouShouldHavePaisa({
+        floatPaisa,
+        cashSalePaisa: summary.consolidated.cash_paisa,
+        moneyReceivedPaisa,
+        expensesPaisa,
+        safeDropsPaisa,
+      }),
+      blind_close_enabled: wave2.retail_blind_close_enabled === true,
+      counts: latestCounts,
+    };
+    return { summary, sales, salesTruncated: searchedRows.length > SALES_LIST_LIMIT, thresholds, easy };
+  });
+
+  return NextResponse.json({
+    date,
+    branches: result.summary.branches,
+    counters: result.summary.counters,
+    cashiers: result.summary.cashiers,
+    consolidated: result.summary.consolidated,
+    easy: result.easy,
+    thresholds: result.thresholds,
+    sales: result.sales,
+    sales_truncated: result.salesTruncated,
+    branch_filter: scope.branchId ?? "all",
+    counter_filter: scope.counterNo,
+    scope: {
+      role: (role ?? "").toLowerCase(),
+      branch_id: scope.branchId,
+      cashier_user_id: scope.cashierUserId,
+      cashier_scoped: scope.cashierScoped,
+    },
+    all_branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+  });
+}

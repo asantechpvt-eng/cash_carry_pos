@@ -1,0 +1,2276 @@
+"use client";
+
+// App shell for the tenant app: left sidebar navigation + glassy top
+// bar + full-width content region. Auth screens (/login, /pin), the
+// platform back office (/platform…) and the public storefront
+// (/store…) render bare — they carry their own chrome.
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type SVGProps,
+} from "react";
+import {
+  clearBootIdentity,
+  deviceStorage as bootStorage,
+  loadBootIdentity,
+  saveMeAsBootIdentity,
+} from "@/lib/boot-identity";
+import { cacheCurrentDocument } from "@/lib/page-cache";
+import {
+  classifyUnreachable,
+  fetchWithRetries,
+  type OfflineKind,
+} from "@/lib/connectivity";
+import {
+  deviceSessionStorage,
+  hasLocalTillStake,
+} from "@/lib/local-session";
+import {
+  ACCOUNTING_BOOKS_ROLES,
+  ACCOUNTING_DASHBOARD_ROLES,
+  PAYROLL_ROLES,
+} from "@/lib/finance-roles";
+import {
+  attemptServerPinUpgrade,
+  clearLocalUnlock,
+  deviceStorage as pinStorage,
+  getLocalUnlock,
+  hasPendingPin,
+  sessionDeviceStorage as sessionPinStorage,
+} from "@/lib/local-pin";
+import {
+  BrandLockup,
+  BrandMark,
+  IconAccounting,
+  IconAlert,
+  IconAssistant,
+  IconBanknote,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClock,
+  IconCustomers,
+  IconFeedback,
+  IconHome,
+  IconInbox,
+  IconInventory,
+  IconKds,
+  IconLock,
+  IconLoyalty,
+  IconMenu,
+  IconOrders,
+  IconOwner,
+  IconPayroll,
+  IconPin,
+  IconProducts,
+  IconPromotions,
+  IconRefresh,
+  IconReports,
+  IconReservations,
+  IconRider,
+  IconSettings,
+  IconSignOut,
+  IconStore,
+  IconTill,
+  IconWaiter,
+} from "./icons";
+import { toggleSidebar } from "@/lib/sidebar";
+import { dispatchRetailRefresh } from "@/lib/retail-refresh";
+import { hasUnsavedWork } from "@/lib/unsaved-work";
+import { BRAND_COPY_RETAIL, getBrandCopy } from "@/lib/brand-copy";
+import { getTenantBranding } from "@/lib/tenant-branding";
+import {
+  isWideShellRoute,
+  shellContentClass,
+  shellHeaderClass,
+  shellStripClass,
+} from "@/lib/shell-layout";
+import {
+  RETAIL_TOGGLE_SIDEBAR_EVENT,
+  isRetailFullWidthRoute,
+} from "@/lib/retail-shell-nav";
+import {
+  filterSidebarItems,
+  firstSidebarMatch,
+} from "@/lib/sidebar-search";
+import { currentTheme } from "@/lib/theme";
+import {
+  loadCachedBrandColor,
+  readTillSnapshotBrandColor,
+  resolveBrandTheme,
+  saveCachedBrandColor,
+} from "@/lib/brand-theme";
+import ThemeToggle from "./ThemeToggle";
+import InstallPrompt from "./InstallPrompt";
+import { ToastStack } from "./alerts";
+import NotificationCenter from "./NotificationCenter";
+import AgentWidget, { OPEN_ASAN_CHAT_EVENT } from "./AgentWidget";
+import { AvatarFigure } from "./AvatarCompanion";
+import { AVATAR_NAME } from "@/lib/avatar-lines";
+import {
+  coerceFeatureSet,
+  type FeatureKey,
+  type FeatureSet,
+} from "@/lib/feature-keys";
+import {
+  coerceBusinessType,
+  isRetailFamilyBusinessType,
+  navCashierDayViewAllowed,
+  navPayrollManagerAllowed,
+  navHiddenByBusinessType,
+  type BusinessType,
+} from "@/lib/business-type";
+import { groupNavItems } from "@/lib/nav-groups";
+import {
+  subscriptionDaysText,
+  type SubscriptionBadge,
+} from "@/lib/subscription-types";
+import { navAllowedForRole } from "@/lib/staff-roles";
+import { RETAIL_MODULES } from "@/lib/retail-roles-core";
+
+type Icon = ComponentType<SVGProps<SVGSVGElement>>;
+
+const NAV: { href: string; label: string; icon: Icon }[] = [
+  { href: "/", label: "Home", icon: IconHome },
+  { href: "/owner-dashboard", label: "Accounting Dashboard", icon: IconOwner },
+  { href: "/assistant", label: "AI Assistant", icon: IconAssistant },
+  { href: "/till", label: "POS Till", icon: IconTill },
+  { href: "/retail/counter", label: "Sale And Return", icon: IconTill },
+  { href: "/retail/dashboard", label: "Retail Dashboard", icon: IconOwner },
+  { href: "/retail/day-close", label: "Day Close", icon: IconReports },
+  // (DoE Train B, Nov 2026) Reports + Schemes were built with
+  // their APIs, pages and retail-nav allowlist entries but no
+  // sidebar entry, so no one could reach them from the shell.
+  // Both pages already exist (/retail/reports = the C6/C7 report
+  // hub, /retail/schemes = migration 061 SchemesApp.tsx); the
+  // allowlist already lists them (lib/business-type.ts), so this
+  // only adds the entries + their role/feature gates below.
+  { href: "/retail/reports", label: "Reports", icon: IconReports },
+  { href: "/retail/schemes", label: "Promotion", icon: IconPromotions },
+  { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
+  // Retail Expenses (Xona full-parity, Nov 2026): the manual
+  // expenses page — owner/supervisor only, like its API.
+  { href: "/retail/expenses", label: "Expenses", icon: IconBanknote },
+  { href: "/retail/sales", label: "Sales", icon: IconReports },
+  { href: "/retail/top-selling", label: "Top Selling", icon: IconProducts },
+  { href: "/retail/manual-profits", label: "Manual Profits", icon: IconAccounting },
+  { href: "/retail/ledgers/customers", label: "Customer Ledger", icon: IconAccounting },
+  { href: "/retail/customers", label: "Customers", icon: IconCustomers },
+  { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
+  { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
+  { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
+  { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },
+  { href: "/rider", label: "Rider", icon: IconRider },
+  { href: "/delivery", label: "Delivery Board", icon: IconPin },
+  { href: "/orders", label: "Orders", icon: IconOrders },
+  { href: "/self-orders", label: "Staff Self Orders", icon: IconOrders },
+  // My Salary (owner order, Oct 25 2026): every staff member's
+  // own salary record, from their own sidebar in every role. The
+  // role + feature gates below keep owner/accountant on Payroll
+  // & HR instead — this tab is the staff self view only.
+  { href: "/my-salary", label: "My Salary", icon: IconPayroll },
+  // My Attendance (owner order, Oct 25 2026): every staff member's
+  // own attendance record, from their own sidebar in every role. It
+  // sits next to My Salary; the role + feature gates below keep
+  // owner/accountant on Staff / Payroll & HR instead — this tab is
+  // the staff self view only.
+  { href: "/my-attendance", label: "My Attendance", icon: IconClock },
+  // My Requests (owner order, Oct 25 2026): every staff member's
+  // own leave + advance requests, from their own sidebar in every
+  // role. The role + feature gates below keep the owner on his
+  // queues (Staff / Payroll & HR) instead — this tab is the staff
+  // self view only; the accountant files his own requests here
+  // too (his decide queues stay in Staff / Payroll & HR).
+  { href: "/my-requests", label: "My Requests", icon: IconInbox },
+  { href: "/reservations", label: "Reservations", icon: IconReservations },
+  { href: "/reports", label: "Reports", icon: IconReports },
+  { href: "/customers", label: "Customers", icon: IconCustomers },
+  { href: "/accounting", label: "Accounting", icon: IconAccounting },
+  { href: "/expenses", label: "Expenses", icon: IconBanknote },
+  { href: "/inventory", label: "Inventory", icon: IconInventory },
+  { href: "/warehouse", label: "Warehouse", icon: IconInventory },
+  { href: "/demands", label: "Demands", icon: IconInventory },
+  { href: "/my-section", label: "My Section", icon: IconInventory },
+  { href: "/payroll", label: "Payroll & HR", icon: IconPayroll },
+  { href: "/staff", label: "Staff", icon: IconCustomers },
+  // (166, Phase 3 People/Shop — overnight merge): the shift roster
+  // was built with its API + page + allowlists but no sidebar
+  // entry, so no one could reach it from the shell. It renders for
+  // bakery + department-store tenants (their allowlists); the API
+  // itself is full-access for now, so no NAV_ROLES entry here.
+  { href: "/staff/roster", label: "Roster", icon: IconClock },
+  { href: "/loyalty", label: "Loyalty & Coupons", icon: IconLoyalty },
+  { href: "/promotions", label: "Promotions", icon: IconPromotions },
+  { href: "/feedback", label: "Feedback", icon: IconFeedback },
+  { href: "/menu", label: "Menu", icon: IconMenu },
+  { href: "/retail/products", label: "Product Definition", icon: IconProducts },
+  // (155/157) Departments + Branches — retail-family only (see
+  // NAV_RETAIL_ONLY); the "departments" / "multi_branch" feature
+  // keys hide them for tenants without the module. (148/149, Phase
+  // B/D4) Karkhana Production + Recipes — bakery only, behind the
+  // bakery_karkhana key (a department_store tenant's gate forces
+  // that key OFF, so they never render there either).
+  { href: "/retail/departments", label: "Departments", icon: IconProducts },
+  { href: "/retail/branches", label: "Branches", icon: IconInventory },
+  // (D4.5) The Karkhana dashboard is the section landing, Raw
+  // Materials its catalogue view — same key, same roles as
+  // Production/Recipes below.
+  { href: "/bakery/karkhana", label: "Karkhana", icon: IconInventory },
+  { href: "/bakery/raw-materials", label: "Raw Materials", icon: IconProducts },
+  { href: "/bakery/production", label: "Production", icon: IconInventory },
+  { href: "/bakery/recipes", label: "Recipes", icon: IconProducts },
+  // (169) Departments-as-sections: Sections (departments as
+  // production teams), Demands, My Section (karigar) — bakery only,
+  // behind the bakery_karkhana key. My Section is the karigar's own
+  // department (his stock, his demands, his orders); the owner and
+  // supervisor reach the same work through Sections / Demands, so
+  // NAV_ROLES below shows it to karigar only.
+  { href: "/bakery/sections", label: "Sections", icon: IconInventory },
+  { href: "/bakery/demands", label: "Demands", icon: IconInventory },
+  { href: "/bakery/my-section", label: "My Section", icon: IconInventory },
+  // (150, Phase B/D5) Advance / cake orders — bakery only, behind
+  // the bakery_advance_orders key.
+  { href: "/bakery/advance-orders", label: "Advance Orders", icon: IconProducts },
+  // (166, Phase 3 People/Shop — overnight merge): karigar
+  // performance was built with its API + page + bakery allowlist
+  // but no sidebar entry. Bakery only (allowlist); the API is
+  // full-access for now, so no NAV_ROLES entry here.
+  { href: "/bakery/performance", label: "Karigar Performance", icon: IconCustomers },  { href: "/retail/categories", label: "Categories", icon: IconProducts },  { href: "/retail/prices", label: "Product Price", icon: IconProducts },
+  // Phase 4 (168): per-branch price overrides — owner only, like
+  // Price Control (see NAV_ROLES below).
+  { href: "/retail/branch-prices", label: "Branch Prices", icon: IconProducts },
+  { href: "/retail/stock", label: "Stock", icon: IconInventory },
+  // (Dec 1, owner order) Candela name for the GRN screen — the
+  // sidebar read "Purchases"; the owner wants the Candela term.
+  { href: "/retail/purchases", label: "Goods Received Note", icon: IconInventory },
+  { href: "/retail/transfers", label: "Transfers", icon: IconInventory },
+  { href: "/retail/settings", label: "System Configuration", icon: IconSettings },
+  // Phase 4 (168): Roles & Access — owner only, like Retail Settings.
+  { href: "/retail/roles", label: "Security Users", icon: IconSettings },
+  // Owner user management (Dec 3 2026): the owner adds users with
+  // roles himself — owner + manager, matching its API's gates.
+  { href: "/retail/users", label: "Users", icon: IconCustomers },
+  { href: "/settings", label: "Settings", icon: IconSettings },
+];
+
+const BARE_PREFIXES = ["/login", "/pin", "/platform", "/store"];
+
+// The identity fetch's bounded wait (see refreshMe): long enough for
+// a slow-but-alive server, short enough that a blackholed connection
+// degrades to the cached identity instead of freezing the shell.
+const ME_FETCH_TIMEOUT_MS = 4000;
+
+interface Me {
+  tenant: { name: string; slug: string } | null;
+  user: {
+    full_name: string;
+    email: string;
+    /** Assigned inventory section (069); null/absent = none. */
+    section_id?: string | null;
+    section_name?: string | null;
+  } | null;
+  pinVerified: boolean;
+  role: string | null;
+  features: FeatureSet | null;
+  // Business type (035): the FIRST nav gate — ahead of roles and
+  // feature switches. Null until /api/me resolves it.
+  businessType: BusinessType | null;
+  subscription: SubscriptionBadge | null;
+}
+
+// Nav entries whose APIs are role-gated server-side (lib/api.ts
+// requireRole). Hiding them here is cosmetic only — the API enforces
+// the gate regardless of what the shell renders. Gated entries are
+// DEFAULT-HIDDEN (fail closed): they render only once /api/me has
+// resolved a role that is actually allowed. While the role is unknown
+// — me still loading, /api/me failed, or role missing — the entry
+// stays hidden, so a gated role never sees an admin tab flash on
+// cold load or refresh. Ungated entries render immediately. The
+// feature gate below (013) follows the same discipline.
+const NAV_ROLES: Record<string, readonly string[]> = {
+  "/delivery": ["owner", "supervisor", "cashier"],
+  "/reports": ["owner", "supervisor"],
+  // Accounting books: owner + accountant ONLY (Oct-22 finance
+  // privacy lockdown — the supervisor's place was revoked by the
+  // owner). The finance gate lists live in lib/finance-roles.ts —
+  // one source for the API gates and this nav.
+  "/accounting": ACCOUNTING_BOOKS_ROLES,
+  // Expenses (36B): the money-out screen — same books list; the
+  // write routes narrow further where they always did.
+  "/expenses": ACCOUNTING_BOOKS_ROLES,
+  "/settings": ["owner", "supervisor"],
+  // Payroll & HR: owner + accountant (salaries) — the supervisor is
+  // deliberately NOT here (Oct-12 salary lock); inventory and loyalty
+  // admin stay owner/supervisor — same gates as their APIs.
+  "/payroll": PAYROLL_ROLES,
+  // My Salary (owner order, Oct 25 2026): the staff self view —
+  // every staff role EXCEPT owner and accountant, whose tab stays
+  // Payroll & HR (their figures live there; this page redirects
+  // them there too). The data APIs are self-scoped regardless, so
+  // a supervisor here sees only their own salary — never anyone
+  // else's figures, never payroll totals.
+  "/my-salary": [
+    "supervisor",
+    "cashier",
+    "kitchen",
+    "waiter",
+    "rider",
+    "purchaser",
+    "section_staff",
+  ],
+  // My Attendance (owner order, Oct 25 2026): the staff self view —
+  // every staff role EXCEPT owner and accountant, whose attendance
+  // views stay in Staff (owner) and Payroll & HR (accountant) — the
+  // page redirects them there too. The data API is self-scoped
+  // regardless, so a supervisor here sees only their own days —
+  // never anyone else's attendance.
+  "/my-attendance": [
+    "supervisor",
+    "cashier",
+    "kitchen",
+    "waiter",
+    "rider",
+    "purchaser",
+    "section_staff",
+  ],
+  // My Requests (owner order, Oct 25 2026): the staff self view —
+  // every staff role EXCEPT the owner, whose queues stay in Staff
+  // (leave) and Payroll & HR (advance). The accountant IS listed
+  // (staff-parity, Oct 25 2026): he is staff too and files his own
+  // leave/advance here — his decide queues stay where they are.
+  // The data APIs are self-scoped regardless, so a supervisor here
+  // sees only their own requests — never anyone else's, never the
+  // approval queues.
+  "/my-requests": [
+    "supervisor",
+    "cashier",
+    "kitchen",
+    "waiter",
+    "rider",
+    "purchaser",
+    "section_staff",
+    "accountant",
+  ],
+  // Staff (051): staff detail + attendance management — owner and
+  // manager (supervisor). The APIs enforce the same pair; attendance
+  // writes are owner/manager-only, salary never appears there.
+  "/staff": ["owner", "supervisor"],
+  // The Accounting Dashboard (cross-branch profit + staff salaries):
+  // owner + accountant only (a supervisor session never sees this nav
+  // entry; the API enforces the same gate with PIN on top).
+  "/owner-dashboard": ACCOUNTING_DASHBOARD_ROLES,
+  "/inventory": ["owner", "supervisor"],
+  // Warehouse (Train 36A): the store room — the inventory pair plus
+  // the PURCHASER, whose floor it is (his /api/warehouse routes
+  // allow the same three roles). Retail never renders it: the
+  // business-type allowlist hides every unlisted entry there.
+  "/warehouse": ["owner", "supervisor", "purchaser"],
+  // Stock Demands (069): the demand book — owner/supervisor work it
+  // end to end; the purchaser (071) reads it and receives; the
+  // accountant (078) reads it and decides/adjusts — matching its
+  // APIs (DEMAND_READ_ROLES). The purchaser's sidebar is
+  // additionally allowlist-scoped below.
+  // My Section has no role entry: any role may be assigned a
+  // section; the assignment itself gates the entry below.
+  "/demands": ["owner", "supervisor", "purchaser", "accountant"],
+  "/loyalty": ["owner", "supervisor"],
+  "/promotions": ["owner", "supervisor"],
+  "/feedback": ["owner", "supervisor"],
+  // Reservations (025): front-desk work — owner/supervisor/cashier/
+  // waiter manage the book; kitchen and rider never see it (their
+  // APIs refuse them too).
+  "/reservations": ["owner", "supervisor", "cashier", "waiter"],
+  // Retail Catalog (C1): same roles as the API — owner/supervisor/
+  // cashier read; writes are owner/supervisor at the API.
+  "/retail/products": ["owner", "supervisor", "cashier"],
+  // (155/157) Departments + Branches are owner/supervisor work,
+  // matching their API write roles (reads also allow cashier at
+  // the departments API; the sidebar keeps them off the till).
+  "/retail/departments": ["owner", "supervisor"],
+  "/retail/branches": ["owner", "supervisor"],
+  // Karkhana (158/159): owner/supervisor run it, the karigar works
+  // it (own orders only — the APIs enforce that, not the sidebar).
+  // (D4.5) The dashboard + raw materials are the same roles.
+  "/bakery/karkhana": ["owner", "supervisor", "karigar"],
+  "/bakery/raw-materials": ["owner", "supervisor", "karigar"],
+  "/bakery/production": ["owner", "supervisor", "karigar"],
+  "/bakery/recipes": ["owner", "supervisor", "karigar"],
+  // Sections + Demands (169): owner/supervisor run them, the
+  // karigar works them (own department only — the APIs enforce
+  // that, not the sidebar). My Section is the karigar's own page;
+  // the owner/supervisor use Sections / Demands instead.
+  "/bakery/sections": ["owner", "supervisor", "karigar"],
+  "/bakery/demands": ["owner", "supervisor", "karigar"],
+  "/bakery/my-section": ["karigar"],
+  // Advance orders (160): the cashier takes the order and collects
+  // the advance at the counter; cancel stays owner/supervisor (the
+  // cancel API enforces that, not the sidebar).
+  "/bakery/advance-orders": ["owner", "supervisor", "cashier"],
+  // Retail stock (038): stock management is owner/supervisor work,
+  // matching the GRN write roles (reads also allow cashier at the API).
+  "/retail/stock": ["owner", "supervisor"],
+  // Stock Transfers (041): moving stock between locations is
+  // owner/supervisor work, matching its API write roles.
+  "/retail/transfers": ["owner", "supervisor"],
+  // Retail Counter (037): counter selling — owner/supervisor/cashier,
+  // the same roles its APIs allow.
+  "/retail/counter": ["owner", "supervisor", "cashier"],
+  // Retail Day Close (C2): the end-of-day money view is
+  // owner/supervisor only, matching its API. Cashiers close from
+  // the counter screen, as in the restaurant pattern — except a
+  // bakery / department-store cashier, who sees their OWN day-close
+  // (D2: navCashierDayViewAllowed + the scoped API).
+  "/retail/day-close": ["owner", "supervisor"],
+  // Retail Reports (DoE Train B): the C6/C7 report hub —
+  // owner/supervisor only, matching the report APIs
+  // (lib/retail-report-route.ts requireReportAccess).
+  "/retail/reports": ["owner", "supervisor"],
+  // Retail Schemes (061, DoE Train B): owner/supervisor/cashier
+  // read, matching the schemes API read roles (writes are
+  // owner/supervisor there).
+  "/retail/schemes": ["owner", "supervisor", "cashier"],
+  // Retail Owner Dashboard (C3): owner/supervisor only, matching
+  // its API (the day's money, stock value and credit position) —
+  // except a bakery / department-store cashier, who sees their OWN
+  // branch's dashboard (D2: navCashierDayViewAllowed).
+  "/retail/dashboard": ["owner", "supervisor"],
+  // Central Price Control (C3): owner only, matching its API —
+  // a bulk price update rewrites the whole tenant catalog.
+  "/retail/prices": ["owner"],
+  // Branch Prices (168): owner only, matching its API — a branch
+  // override rewrites that branch's prices.
+  "/retail/branch-prices": ["owner"],
+  // Credit Ledger (039): owner/supervisor/cashier — payments are
+  // recorded by all three at the API; limit edits are owner/
+  // supervisor there.
+  "/retail/credit": ["owner", "supervisor", "cashier"],
+  // Retail Expenses (Xona full-parity, Nov 2026): owner /
+  // supervisor only — expenses are finance data (the finance
+  // privacy lockdown), matching the retail reports/expenses API.
+  // The shared /expenses screen stays owner/accountant-only;
+  // this is the retail page's own gate, not that screen's.
+  "/retail/expenses": ["owner", "supervisor"],
+  // Retail Sales + Top Selling (Xona full-parity, Nov 2026):
+  // per-bill sales and the ranking are owner/supervisor views —
+  // they show profit and every bill — matching the reports
+  // sales/top-selling APIs.
+  "/retail/sales": ["owner", "supervisor"],
+  "/retail/top-selling": ["owner", "supervisor"],
+  // Retail Manual Profits (Xona full-parity, Nov 2026):
+  // owner/supervisor only, matching the manual-profits API.
+  "/retail/manual-profits": ["owner", "supervisor"],
+  // Retail Customers directory (Xona full-parity, Nov 2026):
+  // owner/supervisor/cashier — the same roles the shared
+  // customers API allows; the directory shows profiles and the
+  // live outstanding, and creating a customer is open to the
+  // same three.
+  "/retail/customers": ["owner", "supervisor", "cashier"],
+  // Retail Suppliers directory (Xona full-parity, Nov 2026):
+  // owner/supervisor only, matching the inventory suppliers
+  // read gate for retail (cashiers still see the Supplier
+  // Ledger).
+  "/retail/suppliers": ["owner", "supervisor"],
+  // Retail Product Categories (Xona full-parity, Nov 2026):
+  // owner/supervisor/cashier read; rename is owner/supervisor
+  // at the API, like product writes.
+  "/retail/categories": ["owner", "supervisor", "cashier"],
+  // Retail Purchases (Xona full-parity, Nov 2026):
+  // owner/supervisor only, matching the reports purchases API.
+  "/retail/purchases": ["owner", "supervisor"],
+  // Ledgers (Xona parity Phase 4): the same roles as the screens
+  // they view over — the customer ledger over the credit ledger
+  // (039), the supplier ledger over GRNs (038) + supplier
+  // transactions (141). Recording a supplier payment/opening is
+  // open to the same three roles, like a customer payment.
+  "/retail/ledgers/customers": ["owner", "supervisor", "cashier"],
+  "/retail/ledgers/suppliers": ["owner", "supervisor", "cashier"],
+  // Retail Settings (040): Tax & FBR readiness is owner only,
+  // matching its API (settings are the owner's call, like the
+  // restaurant settings writes).
+  "/retail/settings": ["owner"],
+  // Roles & Access (168): owner only, matching its API — the
+  // matrix is the owner's call, and the owner can never be
+  // restricted by it.
+  "/retail/roles": ["owner"],
+  // Users (Dec 3 2026): owner + manager, matching its API (the
+  // registration matrix — role changes stay owner-only inside).
+  "/retail/users": ["owner", "supervisor"],
+};
+
+// The business-type nav gate (035; full-separation allowlist,
+// Oct 2026) lives in lib/business-type.ts: navHiddenByBusinessType
+// + RETAIL_NAV_ALLOWLIST. A retail tenant's sidebar renders ONLY
+// the allowlist (fail-closed — an unlisted entry, present or
+// future, never renders), so the retail shell is the dedicated
+// retail product, not the restaurant shell minus a few entries.
+// Retail entries are gated the opposite way below (NAV_RETAIL_ONLY:
+// restaurant tenants — and any shell whose business type has not
+// resolved as "retail" — never render them). Both directions run
+// BEFORE the role/feature gates, so the two suites can never mix
+// in one sidebar.
+
+// Nav entries that belong to the RETAIL family ONLY (035) — the
+// mirror image of the set above: a restaurant tenant never renders
+// them, and they render ONLY once the business type has resolved to
+// a retail-family type (035/144: retail, bakery, department_store;
+// fail closed while it is unknown, like every other gate).
+// A desi_restaurant tenant (042) behaves like a restaurant here: it
+// gets the restaurant nav and never renders retail entries.
+const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
+  "/retail/products",
+  "/retail/departments",
+  "/retail/branches",
+  "/bakery/karkhana",
+  "/bakery/raw-materials",
+  "/bakery/production",
+  "/bakery/recipes",
+  "/bakery/sections",
+  "/bakery/demands",
+  "/bakery/my-section",
+  "/bakery/advance-orders",  "/retail/categories",  "/retail/stock",
+  "/retail/purchases",
+  "/retail/transfers",
+  "/retail/counter",
+  "/retail/day-close",
+  "/retail/reports",
+  "/retail/schemes",
+  "/retail/credit",
+  "/retail/sales",
+  "/retail/top-selling",
+  "/retail/manual-profits",
+  "/retail/customers",
+  "/retail/suppliers",
+  "/retail/expenses",
+  "/retail/ledgers/customers",
+  "/retail/ledgers/suppliers",
+  "/retail/dashboard",
+  "/retail/prices",
+  "/retail/branch-prices",
+  "/retail/settings",
+  "/retail/roles",
+  "/retail/users",
+]);
+
+// Nav entries behind a platform feature switch (013; requireFeature
+// is the server-side gate). A disabled feature's module disappears
+// here; the always-on core (Home, Till, Orders, Menu, Settings) has
+// no feature key and always renders.
+const NAV_FEATURES: Record<string, FeatureKey> = {
+  "/assistant": "ai",
+  "/kds": "kds",
+  "/waiter": "waiter",
+  "/rider": "rider",
+  "/delivery": "rider",
+  "/reports": "reports",
+  "/customers": "customers",
+  "/accounting": "accounting",
+  "/expenses": "accounting",
+  "/inventory": "inventory",
+  "/warehouse": "inventory",
+  "/demands": "desi_section_inventory",
+  "/my-section": "desi_section_inventory",
+  "/payroll": "payroll",
+  // My Salary reads the same self-scoped payroll API as the card
+  // on /account — the tab follows the same feature key, so a
+  // tenant without payroll shows neither the tab nor the figures.
+  "/my-salary": "payroll",
+  // My Attendance reads the same self-scoped payroll API as the card
+  // on /account — the tab follows the same feature key, so a tenant
+  // without payroll shows neither the tab nor the record.
+  "/my-attendance": "payroll",
+  // My Requests reads the same self-scoped payroll APIs as the
+  // cards on /account — the tab follows the same feature key, so a
+  // tenant without payroll shows neither the tab nor the forms.
+  "/my-requests": "payroll",
+  "/staff": "payroll",
+  "/loyalty": "loyalty",
+  "/promotions": "promotions",
+  "/feedback": "feedback",
+  "/reservations": "reservations",
+  "/self-orders": "staff_self_orders",
+  "/retail/products": "retail_catalog",
+  // (155) Departments hide behind their own feature key; (157)
+  // Branches behind multi_branch — a single-branch bakery never
+  // sees Branches, and a plain retail tenant sees neither.
+  "/retail/departments": "departments",
+  "/retail/branches": "multi_branch",
+  // (158/159) Karkhana hides behind its own feature key — bakery
+  // only, and only while the module is switched on. (D4.5) The
+  // dashboard + raw materials are the same key.
+  "/bakery/karkhana": "bakery_karkhana",
+  "/bakery/raw-materials": "bakery_karkhana",
+  "/bakery/production": "bakery_karkhana",
+  "/bakery/recipes": "bakery_karkhana",
+  // (169) Sections / Demands / My Section are the same key.
+  "/bakery/sections": "bakery_karkhana",
+  "/bakery/demands": "bakery_karkhana",
+  "/bakery/my-section": "bakery_karkhana",
+  // (160) Advance orders hide behind bakery_advance_orders.
+  "/bakery/advance-orders": "bakery_advance_orders",
+  "/retail/stock": "retail_catalog",
+  "/retail/transfers": "retail_catalog",
+  "/retail/counter": "retail_counter",
+  "/retail/day-close": "retail_counter",
+  "/retail/dashboard": "retail_counter",
+  "/retail/reports": "retail_counter",
+  "/retail/schemes": "retail_catalog",
+  "/retail/sales": "retail_counter",
+  "/retail/top-selling": "retail_counter",
+  "/retail/manual-profits": "retail_counter",
+  "/retail/purchases": "retail_counter",
+  "/retail/prices": "retail_catalog",
+  "/retail/categories": "retail_catalog",
+  "/retail/suppliers": "retail_catalog",
+  "/retail/credit": "udhaar",
+  "/retail/customers": "customers",
+  "/retail/expenses": "retail_counter",
+  "/retail/ledgers/customers": "udhaar",
+  "/retail/ledgers/suppliers": "retail_catalog",
+  "/retail/settings": "retail_catalog",
+};
+
+// Fail-closed on both gates: a gated entry renders only once /api/me
+// has loaded AND cleared it. While the identity/feature set is still
+// unknown, gated entries stay hidden (never flash-then-settle).
+//
+// Loading presentation: while /api/me is unresolved the nav does NOT
+// render its entries at all — neither the gated ones (they must never
+// leak) nor the ungated core (rendering only Home/Till/Orders/Menu
+// reads as "tabs disappeared" to the user). Instead the shell shows
+// neutral skeleton rows that hold the sidebar's layout, and the real
+// permitted nav swaps in exactly once when the identity resolves. If
+// /api/me fails outright, the shell falls back to the fail-closed
+// core-only render (gated entries stay hidden without a role).
+// Nav entries that render only for a user ASSIGNED to an inventory
+// section (069): My Section is meaningless without an assignment,
+// and a section user is the only audience for it.
+const NAV_SECTION_REQUIRED: ReadonlySet<string> = new Set(["/my-section"]);
+
+// Phase 4 (168): nav href → role-matrix module. Hrefs with no
+// module (Home's restaurant screens, /retail/counter/display) are
+// governed by the other gates only. Home "/" maps to the dashboard
+// module for retail-family tenants (their Home IS the dashboard
+// landing). Both ledger hrefs share the "ledgers" module.
+const NAV_MODULES: Record<string, string> = Object.fromEntries(
+  RETAIL_MODULES.map((m) => [m.href, m.key]),
+);
+NAV_MODULES["/retail/ledgers/suppliers"] = "ledgers";
+NAV_MODULES["/retail/expenses/add"] = "expenses";
+
+function navVisible(
+  href: string,
+  role: string | null | undefined,
+  features: FeatureSet | null | undefined,
+  businessType?: BusinessType | null,
+  hasSection?: boolean,
+  deniedModules?: ReadonlySet<string>,
+): boolean {
+  if (navHiddenByBusinessType(href, businessType)) {
+    return false;
+  }
+  // Limited-role scoping (071): a role with a nav allowlist
+  // (lib/staff-roles.ts ROLE_NAV_ALLOWLISTS — today only the
+  // purchaser) renders ONLY its listed entries, fail-closed like
+  // the retail allowlist above; unlisted roles are unaffected.
+  if (!navAllowedForRole(role, href)) {
+    return false;
+  }
+  if (NAV_SECTION_REQUIRED.has(href) && hasSection !== true) {
+    return false;
+  }
+  // Retail-family entries fail closed on the business type
+  // itself: they render ONLY for a resolved retail-family tenant
+  // (144: retail, bakery, department_store).
+  if (NAV_RETAIL_ONLY.has(href) && !isRetailFamilyBusinessType(businessType)) {
+    return false;
+  }
+  // Phase 4 (168): the role matrix hides denied modules. Cosmetic
+  // only — the API enforces the same denial server-side, so a
+  // denied entry reached by URL still 403s. Home "/" is the
+  // dashboard module for retail-family tenants.
+  if (deniedModules && deniedModules.size > 0) {
+    const module =
+      href === "/" && isRetailFamilyBusinessType(businessType)
+        ? "dashboard"
+        : NAV_MODULES[href];
+    if (module && deniedModules.has(module)) return false;
+  }
+  const allowed = NAV_ROLES[href];
+  if (allowed) {
+    if (typeof role !== "string") return false;
+    if (!allowed.includes(role)) {
+      // (D2) Bakery / department-store cashiers see their own
+      // day-close and dashboard — scoped server-side to their own
+      // branch + sales (navCashierDayViewAllowed); retail cashiers
+      // stay refused, exactly as before.
+      // (Dec 5, 2026) The retail manager (supervisor) sees Payroll
+      // & HR — complete payroll + staff access at retail-family
+      // shops, enforced server-side (navPayrollManagerAllowed).
+      if (
+        !navCashierDayViewAllowed(href, role, businessType) &&
+        !navPayrollManagerAllowed(href, role, businessType)
+      ) {
+        return false;
+      }
+    }
+  }
+  const feature = NAV_FEATURES[href];
+  if (feature) {
+    if (!features) return false;
+    if (!features[feature]) return false;
+  }
+  return true;
+}
+
+function isActive(pathname: string, href: string) {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+// Skeleton placeholders shown while /api/me is unresolved. They carry
+// no labels and no icons, so nothing about the user's role or feature
+// set can be inferred from them; their geometry matches the real nav
+// rows so the sidebar does not jump when the real nav swaps in.
+const SKELETON_WIDTHS = [62, 48, 70, 55, 40, 52, 58, 66, 45, 60, 50, 72, 44, 57];
+
+function NavSkeletonRows() {
+  return (
+    <div aria-hidden="true">
+      {NAV.map((item, i) => (
+        <div
+          key={item.href}
+          data-nav-skeleton
+          className="flex items-center gap-3 rounded-xl px-3 py-2.5"
+        >
+          <span className="skeleton-shimmer h-5 w-5 shrink-0 rounded-md" />
+          <span
+            className="skeleton-shimmer h-3.5 rounded"
+            style={{ width: `${SKELETON_WIDTHS[i % SKELETON_WIDTHS.length]}%` }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NavSkeletonPills() {
+  return (
+    <>
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <span
+          key={i}
+          data-nav-skeleton
+          aria-hidden="true"
+          className="skeleton-shimmer h-[30px] w-20 shrink-0 rounded-lg"
+        />
+      ))}
+    </>
+  );
+}
+
+/** The app theme ("light" | "dark") as the html[data-theme]
+ *  attribute sees it, kept live: the shell's sun/moon toggle flips
+ *  the attribute without re-rendering React (lib/theme.ts), so the
+ *  brand-variable applier below observes the attribute and
+ *  re-derives the matching palette when it changes (the same
+ *  pattern DesiTill uses for its own token restatement). */
+function useAppTheme(): "light" | "dark" {
+  const [mode, setMode] = useState<"light" | "dark">(() => currentTheme());
+  useEffect(() => {
+    const sync = () => setMode(currentTheme());
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
+  return mode;
+}
+
+function IdentitySkeleton() {
+  return (
+    <>
+      <span className="skeleton-shimmer h-9 w-9 shrink-0 rounded-full" />
+      <span className="shell-identitytext min-w-0 flex-1 space-y-1.5" aria-hidden="true">
+        <span className="skeleton-shimmer block h-3.5 w-24 rounded" />
+        <span className="skeleton-shimmer block h-3 w-16 rounded" />
+      </span>
+    </>
+  );
+}
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() ?? "/";
+  const router = useRouter();
+  // Sidebar Find (owner order, 10 Nov 2026 ~04:19: "sidebar mn
+  // find ki b field ho") — the search box at the top of the
+  // sidebar filters its own items by name as the user types
+  // and Enter jumps to the first match. No business-type
+  // gating: it filters whatever items are visible for the
+  // signed-in tenant, so retail, bakery, department-store,
+  // restaurant and Desi tenants all get the same behaviour.
+  const [navQuery, setNavQuery] = useState("");
+  // The query clears on every navigation (like the
+  // sidebar-shown override below): arriving on a page never
+  // leaves the sidebar filtered.
+  useEffect(() => {
+    setNavQuery("");
+  }, [pathname]);
+  // Header refresh button (owner order, Dec 5 2026: "ak refresh
+  // ka button b lgao") — retail-family header only. Soft path:
+  // router.refresh() re-renders server parts, and the
+  // retail-refresh bus asks the current screen to re-fetch its
+  // data in place (lib/retail-refresh.ts) so the user keeps
+  // their place — on the counter the bus handler is data-only
+  // and can never wipe an in-progress bill. When no screen
+  // handles the bus event, fall back to a full page reload so
+  // the screen still ends up with fresh data.
+  const [refreshing, setRefreshing] = useState(false);
+  const onHeaderRefresh = useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    router.refresh();
+    const handled = dispatchRetailRefresh();
+    if (!handled) {
+      window.location.reload();
+      return;
+    }
+    window.setTimeout(() => setRefreshing(false), 800);
+  }, [refreshing, router]);
+  // Header Logout button (owner order, Dec 6 2026: "logout ka
+  // button b lgao") — one click ends the session and lands on
+  // /login. The server cookie is cleared via POST /api/auth/logout
+  // (best effort: offline, the local sign-out below still applies
+  // and the dead cookie is refused by the server on reconnect).
+  // Locally this mirrors refreshMe's clean sign-out (the 401 path):
+  // when this device still holds local work (open till session,
+  // unsynced sales, PIN verifier — lib/local-session.ts) the boot
+  // scaffolding is PRESERVED so offline work is never stranded and
+  // the login page's resume card still offers the way back;
+  // otherwise the boot caches are cleared. Outboxes, held bills and
+  // PIN verifiers are never touched. A screen with in-memory work
+  // (the counter's in-progress bill) registers an unsaved-work
+  // probe (lib/unsaved-work.ts) — only then does the platform's
+  // usual window.confirm appear.
+  const [loggingOut, setLoggingOut] = useState(false);
+  const onLogout = useCallback(async () => {
+    if (loggingOut) return;
+    if (
+      hasUnsavedWork() &&
+      !window.confirm(
+        "You have a bill in progress. If you logout, this bill will be cleared. Continue?",
+      )
+    ) {
+      return;
+    }
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      /* offline: the local sign-out below still applies */
+    }
+    if (!hasLocalTillStake(deviceSessionStorage)) {
+      clearBootIdentity(bootStorage);
+      clearLocalUnlock(pinStorage);
+    }
+    window.location.assign("/login");
+  }, [loggingOut]);
+  // "/feedback" itself is the ADMIN page (shell, role-gated); only
+  // the public "/feedback/<tenant-slug>" page renders bare — the
+  // customer filling it in has no session and must not see the shell.
+  const bare =
+    BARE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ||
+    /^\/feedback\/[^/]+$/.test(pathname);
+  // Wide work surfaces (lib/shell-layout.ts + lib/retail-shell-
+  // nav.ts): the till, the retail counter and every other
+  // sidebar-less retail page are full-bleed — on those routes the
+  // header/warning/content wrappers drop the 1600px cap and use
+  // slim padding, so the work zones take the whole width (and gain
+  // it back when the sidebar collapses to the rail, on the routes
+  // that keep one). Every other route keeps the capped, centred
+  // column exactly as before.
+  const isTill = pathname === "/till";
+  // Retail counter route — the connectivity pill (item 4, layout batch
+  // Nov 18 2026, KKR aaf165e9) is shown in the top header on this route
+  // only, driven by the same `offline` state as the offline banner.
+  const isRetailCounter = pathname === "/retail/counter";
+  // Retail full-width routes (lib/retail-shell-nav.ts, Xona
+  // full-parity Nov 2026; bakery /bakery/* routes included Nov
+  // 2026 — owner rule 10 Nov 2026: the bakery sidebar behaves
+  // EXACTLY like the retail sidebar): every retail-family page
+  // except the Dashboard renders full-width with NO sidebar
+  // (the Dashboard keeps it). Pathname-only, so the layout
+  // never flashes while /api/me resolves; the sidebar itself
+  // hides only once the business type has resolved to a
+  // retail-family type (hideRetailSidebar below) — fail-closed
+  // for restaurant/Desi tenants, whose routes never match the
+  // retail-family rule in the first place.
+  const isWide =
+    isWideShellRoute(pathname) || isRetailFullWidthRoute(pathname);
+  const [me, setMe] = useState<Me | null>(null);
+  // Compact retail header (owner order, Nov 30): retail-family
+  // tenants get a shorter top bar, smaller header type and less
+  // empty space under it. Restaurant/Desi/platform surfaces
+  // never set this — their header stays byte-identical.
+  const retailCompact = isRetailFamilyBusinessType(me?.businessType);
+  // Phase 4 (168): the caller's denied role-matrix modules, fetched
+  // with the identity (retail family, non-owner only). Empty until
+  // the fetch returns — the sidebar hiding is cosmetic only; the
+  // APIs enforce the same denial server-side, so a denied entry
+  // reached by URL still 403s.
+  const [deniedModules, setDeniedModules] = useState<ReadonlySet<string>>(new Set());
+  // Retail back arrow override (owner rule, 9 Nov 2026): the back
+  // arrow on a sidebar-less retail-family page reopens the sidebar
+  // IN PLACE (no navigation). AppShell listens for the event the
+  // arrow dispatches and toggles the sidebar for the current page
+  // only — the override resets on every navigation, so each
+  // retail-family page still hides its sidebar on entry, exactly
+  // as before. The shown sidebar is the normal one (same 255px
+  // column + collapse toggle as the Dashboard).
+  // TOGGLE (owner report Nov 22): the arrow is a toggle, not a
+  // one-way open — first click shows the sidebar, next click hides
+  // it back again. The flip happens ONLY on sidebar-less
+  // retail-family pages; anywhere else the event is a no-op, so a
+  // back arrow on a page whose sidebar is already normally visible
+  // never hides it.
+  const [retailSidebarShown, setRetailSidebarShown] = useState(false);
+  // Mobile navigation drawer (Nov 2026): below lg the sidebar is an
+  // off-canvas drawer (globals.css .mobile-nav-open rules) instead of
+  // the desktop column. The hamburger in the sticky header opens it,
+  // and the retail back arrow's event opens it too on phones — the
+  // same "Open sidebar" behaviour as desktop, where the event shows
+  // the normal column. Desktop is untouched: the drawer state is
+  // only ever set on <lg viewports and the CSS only applies there.
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileNavTouchX = useRef<number | null>(null);
+  useEffect(() => {
+    setRetailSidebarShown(false);
+    setMobileNavOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    const onToggleRetailSidebar = () => {
+      // Only sidebar-less retail-family pages have an override to
+      // flip; everywhere else the sidebar is already normally
+      // visible and the event must not hide it.
+      if (
+        !isRetailFamilyBusinessType(me?.businessType) ||
+        !isRetailFullWidthRoute(pathname)
+      ) {
+        return;
+      }
+      setRetailSidebarShown((shown) => !shown);
+      if (
+        typeof window !== "undefined" &&
+        window.matchMedia("(max-width: 1023.5px)").matches
+      ) {
+        setMobileNavOpen((open) => !open);
+      }
+    };
+    window.addEventListener(
+      RETAIL_TOGGLE_SIDEBAR_EVENT,
+      onToggleRetailSidebar,
+    );
+    return () =>
+      window.removeEventListener(
+        RETAIL_TOGGLE_SIDEBAR_EVENT,
+        onToggleRetailSidebar,
+      );
+  }, [pathname, me?.businessType]);
+  // Drawer housekeeping: Escape closes it; while open the page behind
+  // cannot scroll (the drawer has its own scroll region).
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [mobileNavOpen]);
+  // Sidebar-less retail-family pages (Xona full-parity, Nov 2026;
+  // bakery /bakery/* included Nov 2026 — owner rule 10 Nov 2026):
+  // the sidebar hides only once the business type has resolved
+  // to a retail-family type (retail, bakery, department_store) —
+  // fail-closed while the identity is unknown, so a
+  // restaurant/Desi tenant never loses its sidebar to a
+  // pathname-only rule. (Declared here, after `me`, because the
+  // isWide block above runs before the state declarations.)
+  const hideRetailSidebar =
+    isRetailFamilyBusinessType(me?.businessType) &&
+    isRetailFullWidthRoute(pathname) &&
+    !retailSidebarShown;
+  // Sidebar header toggle (owner report Nov 22 — the arrow opened
+  // the sidebar once and then it would NOT close): on a sidebar-less
+  // retail-family page the sidebar is shown only by the back-arrow
+  // override, and the plain collapse toggle only shrank it to the
+  // 75px rail — there was no way back to hidden. When the override
+  // is showing an EXPANDED sidebar, "<" closes it back to hidden
+  // (clears the override); when it is showing the collapsed rail,
+  // ">" expands it as before (the normal toggle). Everywhere else
+  // the button is the plain collapse toggle, exactly as before.
+  const onSidebarToggle = () => {
+    const overrideShown =
+      isRetailFamilyBusinessType(me?.businessType) &&
+      isRetailFullWidthRoute(pathname) &&
+      retailSidebarShown;
+    if (
+      overrideShown &&
+      typeof document !== "undefined" &&
+      document.documentElement.dataset.sidebar !== "collapsed"
+    ) {
+      setRetailSidebarShown(false);
+      return;
+    }
+    toggleSidebar();
+  };
+  // "loading" until the first /api/me settles; "ready" once an identity
+  // is in hand — live from the server OR from the boot identity cache
+  // (offline boot); "failed" if the first fetch fails with no cache to
+  // fall back on (the shell then falls back to the fail-closed
+  // core-only nav). Refetches on navigation never return to "loading",
+  // so the skeleton appears at most once.
+  const [meStatus, setMeStatus] = useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
+  // Offline state (owner's requirement, 18 Oct 2026): whenever the
+  // network is known to be down the shell says so in a strip under
+  // the top bar — the POS keeps working, sales queue on the device.
+  const [offline, setOffline] = useState(false);
+  // Which offline the strip names (false-offline fix, 25 Oct 2026):
+  // "browser" when the browser itself reports offline, "server"
+  // when the browser is online but the server did not answer after
+  // retries. The device is never blamed for the server's silence.
+  const [offlineKind, setOfflineKind] = useState<OfflineKind | null>(null);
+  // A device-local (offline) PIN unlock is waiting for its one online
+  // confirmation: the server still shows pinVerified=false while a
+  // local-unlock flag exists on this device.
+  const [pinConfirm, setPinConfirm] = useState(false);
+  // The server has told us the sign-in session is over (401) while
+  // this device still holds local work (an open till session,
+  // unsynced sales, a PIN verifier). The local scaffolding is
+  // PRESERVED in that case (see refreshMe) — this flag drives the
+  // "session ended" strip instead of a silent wipe + login wall.
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const meReadyRef = useRef(false);
+  const bootedFromCacheRef = useRef(false);
+  const offlineRef = useRef(false);
+  useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
+
+  const applyLiveMe = useCallback((d: {
+    tenant?: { id?: string; name: string; slug: string } | null;
+    user?: { id?: string; full_name: string; email: string } | null;
+    pinVerified?: boolean;
+    role?: unknown;
+    features?: unknown;
+    subscription?: SubscriptionBadge | null;
+    businessType?: unknown;
+  }) => {
+    setMe({
+      tenant: d.tenant ?? null,
+      user: d.user ?? null,
+      pinVerified: Boolean(d.pinVerified),
+      role: typeof d.role === "string" ? d.role : null,
+      features: coerceFeatureSet(d.features),
+      businessType: coerceBusinessType(d.businessType),
+      subscription: d.subscription ?? null,
+    });
+    setMeStatus("ready");
+    meReadyRef.current = true;
+    setOffline(false);
+    setOfflineKind(null);
+    setSessionExpired(false);
+    // Refresh the boot cache at every server-confirmed identity: the
+    // next outage boots with THIS user/role/features, not a stale
+    // ones ("data update hota rahe" applies to the shell too).
+    // The mapping lives in lib/boot-identity (saveMeAsBootIdentity)
+    // so the login page's sign-in save can never drift from it.
+    saveMeAsBootIdentity(bootStorage, d);
+    if (d.pinVerified) {
+      // The server itself confirms the unlock — any device-local
+      // unlock state is fully superseded.
+      clearLocalUnlock(pinStorage);
+      setPinConfirm(false);
+    } else if (getLocalUnlock(pinStorage)) {
+      // A local (offline) unlock happened on this device but the
+      // server has not confirmed it (the in-memory PIN hand-off was
+      // lost, e.g. the browser restarted). Nothing is forced — the
+      // server's own page gates bounce gated navigations to /pin —
+      // but the strip makes the one remaining step visible.
+      setPinConfirm(true);
+    }
+  }, []);
+
+  // Render the shell from the device's last-known identity, if one
+  // is cached and no identity is in hand yet. Returns whether an
+  // identity is now in hand. This runs BEFORE any network wait: the
+  // shell must never sit on its loading skeleton while a fetch
+  // pends — on a half-dead connection (WiFi up, internet gone) a
+  // bare fetch can hang for minutes, and a till that "looks broken"
+  // is broken to the cashier standing at it (owner's live report,
+  // 21 Oct 2026). The live fetch in refreshMe still revalidates and
+  // replaces the cached identity the moment it answers.
+  const applyCachedIdentity = useCallback((): boolean => {
+    if (meReadyRef.current) return true;
+    const cached = loadBootIdentity(bootStorage);
+    if (!cached) return false;
+    const unlock = getLocalUnlock(pinStorage);
+    setMe({
+      tenant: cached.tenant
+        ? { name: cached.tenant.name, slug: cached.tenant.slug }
+        : null,
+      user: cached.user
+        ? { full_name: cached.user.full_name, email: cached.user.email }
+        : null,
+      pinVerified:
+        cached.pinVerified ||
+        Boolean(
+          unlock &&
+            cached.user?.id &&
+            unlock.userId === cached.user.id,
+        ),
+      role: cached.role,
+      features: coerceFeatureSet(cached.features),
+      businessType: coerceBusinessType(cached.businessType),
+      subscription:
+        (cached.subscription as SubscriptionBadge | null) ?? null,
+    });
+    setMeStatus("ready");
+    meReadyRef.current = true;
+    bootedFromCacheRef.current = true;
+    return true;
+  }, []);
+
+  const refreshMe = useCallback(async () => {
+    // Cache first — the network only ever REPLACES this identity.
+    applyCachedIdentity();
+    try {
+      // Bounded wait, RETRIED (false-offline fix, 25 Oct 2026): one
+      // slow /api/me — a 4 s timeout against a starved server —
+      // used to park the whole shell on "You're offline" while the
+      // device had internet. Three attempts with backoff; only
+      // sustained unreachability declares offline, and the kind
+      // names the true cause (browser offline vs server silent).
+      const r = await fetchWithRetries(
+        "/api/me",
+        {},
+        { attempts: 3, timeoutMs: ME_FETCH_TIMEOUT_MS },
+      );
+      if (r.status === 401) {
+        // The server says the sign-in session is over. What happens
+        // next depends on what this DEVICE still holds
+        // (lib/local-session.ts):
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          // A "verdict" that arrives while the browser itself
+          // reports offline is not acted on: half-dead links and
+          // middleboxes can manufacture responses, and the local
+          // session must survive an offline reload regardless.
+          setOffline(true);
+          setOfflineKind("browser");
+          return;
+        }
+        if (hasLocalTillStake(deviceSessionStorage)) {
+          // The device holds an open till session, unsynced sales
+          // or the PIN verifier. The local scaffolding is PRESERVED
+          // — wiping it (the old behaviour) stranded the cashier on
+          // a login page an offline device cannot use, with the
+          // till's own state orphaned on the device. Preservation
+          // grants no server access: the cookie is dead and every
+          // API call keeps failing until a real sign-in; it only
+          // keeps the offline till usable and the way back in
+          // (login page resume card, PIN pad) intact. The outbox
+          // is, as always, never touched.
+          setSessionExpired(true);
+          if (meReadyRef.current) {
+            window.location.assign("/login");
+            return;
+          }
+          setMeStatus((s) => (s === "loading" ? "failed" : s));
+          return;
+        }
+        // No local work to protect: the clean sign-out. The boot
+        // caches belong to the dead session — clear them and let
+        // the login page take over.
+        clearBootIdentity(bootStorage);
+        clearLocalUnlock(pinStorage);
+        if (meReadyRef.current) {
+          window.location.assign("/login");
+          return;
+        }
+        setMeStatus((s) => (s === "loading" ? "failed" : s));
+        return;
+      }
+      if (!r.ok) throw new Error(`me ${r.status}`);
+      const d = await r.json();
+      if (d) applyLiveMe(d);
+      // Phase 4 (168): the role matrix, for retail-family
+      // non-owners — the sidebar hides denied modules. Owners and
+      // restaurant tenants get an empty set (owners are never
+      // restricted; the endpoint 403s for non-retail tenants).
+      if (d && isRetailFamilyBusinessType(d.businessType) && d.role && d.role !== "owner") {
+        fetch("/api/retail/roles/my-permissions")
+          .then((pr) => (pr.ok ? pr.json() : null))
+          .then((pd) => {
+            if (pd && Array.isArray(pd.deniedModules)) {
+              setDeniedModules(new Set(pd.deniedModules as string[]));
+            }
+          })
+          .catch(() => {});
+      } else {
+        setDeniedModules(new Set());
+      }
+    } catch {
+      // The server did not answer after retries (or a 5xx): the
+      // cached identity applied above stands; with none, fail
+      // closed to the core nav — NEVER a dead shell, NEVER an
+      // eternal skeleton. The strip names the true cause: the
+      // browser offline, or the server silent while the browser
+      // is online (false-offline fix, 25 Oct 2026).
+      if (!meReadyRef.current) {
+        setMeStatus((s) => (s === "loading" ? "failed" : s));
+      }
+      setOffline(true);
+      setOfflineKind(
+        classifyUnreachable(
+          typeof navigator !== "undefined" && navigator.onLine === false,
+        ),
+      );
+    }
+  }, [applyLiveMe, applyCachedIdentity]);
+
+  useEffect(() => {
+    if (bare) return;
+    void refreshMe();
+    // Keep the SW pages cache warm for THIS route (lib/page-
+    // cache.ts): soft navigations never produce a document the
+    // worker could record on its own.
+    void cacheCurrentDocument();
+  }, [bare, pathname, refreshMe]);
+
+  // Connectivity: when the link drops, say so; when it returns,
+  // first let a locally-unlocked PIN be confirmed by the server
+  // (lib/local-pin keeps it in the browser session only), then
+  // revalidate the identity — the server's word replaces the
+  // cache's.
+  //
+  // The browser's "online" event is treated as a HINT, never the
+  // only trigger: on a page that was itself served by the service
+  // worker while offline, the event can be delayed or never
+  // delivered even though navigator.onLine already reads true
+  // (proven on the local rig — the offline strip stayed up while
+  // onLine was true, and a manual event dispatch upgraded the PIN
+  // instantly). So the same routine also runs on focus / tab
+  // visibility, and a slow watchdog retries it while the shell
+  // believes it is offline or a PIN confirmation is outstanding.
+  // The routine only ever acts when the browser reports online.
+  useEffect(() => {
+    if (bare) return;
+    let inFlight = false;
+    const handleOnline = () => {
+      if (inFlight) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      inFlight = true;
+      setOffline(false);
+      setOfflineKind(null);
+      void (async () => {
+        try {
+          await attemptServerPinUpgrade(pinStorage, sessionPinStorage);
+          await refreshMe();
+        } finally {
+          inFlight = false;
+        }
+      })();
+    };
+    const onOffline = () => {
+      setOffline(true);
+      setOfflineKind("browser");
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") handleOnline();
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("focus", handleOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOffline(true);
+      setOfflineKind("browser");
+    } else {
+      // Already online at mount: an offline unlock earlier in this
+      // page session may be waiting for its server confirmation.
+      handleOnline();
+    }
+    const watchdog = window.setInterval(() => {
+      if (typeof navigator === "undefined" || navigator.onLine === false) return;
+      if (offlineRef.current || hasPendingPin(sessionPinStorage)) handleOnline();
+    }, 15000);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("focus", handleOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(watchdog);
+    };
+  }, [bare, refreshMe]);
+
+  // Self-heal a failed session fetch on a flaky link: the first
+  // /api/me races the till's boot storm on slow connections and can
+  // lose to its own bounded wait. Rather than sitting on the
+  // fail-closed core shell until an unrelated trigger revalidates,
+  // retry a few times with backoff — a live verdict (ready, or the
+  // preserved-session 401 path) stops the loop.
+  const meRetryRef = useRef(0);
+  useEffect(() => {
+    if (bare) return;
+    if (meStatus === "ready") {
+      meRetryRef.current = 0;
+      return;
+    }
+    if (meStatus !== "failed" || sessionExpired) return;
+    if (meRetryRef.current >= 3) return;
+    const delay = [2000, 5000, 12000][meRetryRef.current] ?? 12000;
+    meRetryRef.current += 1;
+    const t = window.setTimeout(() => {
+      void refreshMe();
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [bare, meStatus, sessionExpired, refreshMe]);
+
+  // Brand colour — whole-dashboard theming (owner correction,
+  // 19 Oct 2026). For a desi_restaurant tenant with a colour saved
+  // (Settings → Display), the shell publishes the palette as
+  // --brand-* variables on <html> (lib/brand-theme.ts; the palette
+  // itself is lib/brand-color.ts) and every brand surface in the
+  // app follows — sidebar, buttons, tabs, the Pay button. The
+  // variables' defaults in globals.css are today's emerald
+  // literals, so a tenant with NO colour saved renders exactly as
+  // before — this block then resolves null and sets nothing.
+  const [brandColor, setBrandColor] = useState<string | null>(null);
+  useEffect(() => {
+    if (bare) return;
+    // Desi tenants (045) and — since the Alkareem branding order
+    // (6 Dec 2026) — retail-family tenants theme from a saved
+    // brand colour. Everyone else resolves null and sets nothing.
+    if (
+      meStatus !== "ready" ||
+      (me?.businessType !== "desi_restaurant" &&
+        !isRetailFamilyBusinessType(me?.businessType))
+    ) {
+      setBrandColor(null);
+      return;
+    }
+    const slug = me.tenant?.slug ?? null;
+    // On-device fallbacks first (instant paint + offline boot):
+    // this shell's own cache, then the till's offline snapshot —
+    // the same settings payload the till already keeps.
+    const cached =
+      loadCachedBrandColor(bootStorage, slug) ??
+      readTillSnapshotBrandColor(bootStorage);
+    if (cached) setBrandColor(cached);
+    let cancelled = false;
+    void (async () => {
+      try {
+        // The same channel the till uses: /api/settings/general
+        // carries brand_color for desi + retail-family tenants.
+        // Roles the endpoint refuses (kitchen, rider) keep the
+        // cached colour.
+        const r = await fetch("/api/settings/general");
+        if (!r.ok) return;
+        const d = (await r.json()) as {
+          settings?: { brand_color?: unknown };
+        };
+        if (cancelled) return;
+        const live =
+          typeof d.settings?.brand_color === "string"
+            ? d.settings.brand_color
+            : null;
+        setBrandColor(live);
+        saveCachedBrandColor(bootStorage, slug, live);
+      } catch {
+        /* offline — the cached colour (if any) already applied */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bare, meStatus, me?.businessType, me?.tenant?.slug]);
+
+  const themeMode = useAppTheme();
+  useEffect(() => {
+    if (bare) return;
+    const vars = resolveBrandTheme({
+      businessType: me?.businessType,
+      brandColor,
+      mode: themeMode,
+    });
+    if (!vars) return;
+    const root = document.documentElement;
+    const names = Object.keys(vars);
+    for (const name of names) root.style.setProperty(name, vars[name]);
+    return () => {
+      for (const name of names) root.style.removeProperty(name);
+    };
+  }, [bare, me?.businessType, brandColor, themeMode]);
+
+  // Per-tenant branding (lib/tenant-branding.ts; owner order
+  // 6 Dec 2026): a branded tenant (cashcarry → Alkareem Cash and
+  // Carry) shows its own logo/name lockup, browser title and
+  // favicon. No registry entry → null → every surface renders
+  // exactly as before.
+  const tenantBranding = getTenantBranding(me?.tenant?.slug);
+  useEffect(() => {
+    if (bare || !tenantBranding) return;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "icon";
+      document.head.appendChild(link);
+    }
+    link.type = "image/png";
+    link.href = tenantBranding.iconSrc;
+  }, [bare, tenantBranding]);
+  // The tab title needs a stronger hand: the layout metadata
+  // renders its own <title> FIRST in <head> (document.title reads
+  // the first one) and Next re-applies it after hydration and on
+  // re-renders, so one-shot writes lose. Watch <head> and
+  // re-assert whenever the title drifts (a same-value write is a
+  // no-op, so the observer cannot loop).
+  useEffect(() => {
+    if (bare || !tenantBranding) return;
+    const apply = () => {
+      if (document.title !== tenantBranding.displayName) {
+        document.title = tenantBranding.displayName;
+      }
+    };
+    apply();
+    const obs = new MutationObserver(apply);
+    obs.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => obs.disconnect();
+  }, [bare, tenantBranding]);
+
+  // The header date is client-only (waiter stale-date, Oct 25
+  // 2026): the server renders in UTC, so SSR stamped "Saturday,
+  // 24 October" while the browser stood on Sunday the 25th in PKT
+  // — the screenshot caught the pre-hydration render. The client
+  // fills it in after mount; the server renders nothing rather
+  // than a wrong day.
+  // These two hooks MUST sit above the `if (bare) return` below:
+  // they used to sit below it, so navigating from a bare page
+  // (/login, /pin) to a shelled page rendered MORE hooks than the
+  // previous render — React #310, first load after login+PIN
+  // crashed 12/12 (Oct 25, 2026). Bare pages never read `today`.
+  const [today, setToday] = useState("");
+  useEffect(() => {
+    // Karachi business day, refreshed — the old code computed it
+    // once at mount with the browser's local zone, so a till left
+    // open past midnight still showed yesterday (Nov 2026 fix:
+    // the header read Friday 13 Nov at 04:12 PKT on 14 Nov).
+    const refresh = () =>
+      setToday(
+        new Date().toLocaleDateString("en-PK", {
+          timeZone: "Asia/Karachi",
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }),
+      );
+    refresh();
+    const t = setInterval(refresh, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  if (bare) return <>{children}</>;
+
+  const navLoading = meStatus === "loading";
+
+  // Subscription expiry warning (owner's policy, 12 Oct 2026:
+  // WARNING ONLY — never lock anything). A slim strip under the top
+  // bar, shown ONLY to the tenant owner and ONLY when the derived
+  // status is expiring / expired / cancelled. It never blocks,
+  // overlays, redirects or disables anything; /api/me only attaches
+  // the summary for owners, and no API reads subscription state to
+  // refuse work. Active, open-ended or no subscription → no strip.
+  const subWarning = (() => {
+    const sub = me?.role === "owner" ? me.subscription : null;
+    if (!sub || sub.status === "active") return null;
+    const fmtDate = (iso: string) =>
+      new Date(`${iso}T00:00:00`).toLocaleDateString("en-PK", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    if (sub.status === "expiring" && sub.endsOn) {
+      const days = subscriptionDaysText(sub);
+      return {
+        cls: "border-amber-500/25 bg-amber-500/[0.08] text-amber-200",
+        iconCls: "text-amber-300",
+        text: `Your AsanTech subscription ends on ${fmtDate(sub.endsOn)}${days ? ` (${days.toLowerCase()})` : ""}. Please contact AsanTech to renew — everything keeps working.`,
+      };
+    }
+    if (sub.status === "expired" && sub.endsOn) {
+      return {
+        cls: "border-red-500/25 bg-red-500/[0.07] text-red-200",
+        iconCls: "text-red-300",
+        text: `Your AsanTech subscription ended on ${fmtDate(sub.endsOn)}. Please contact AsanTech to renew — everything keeps working.`,
+      };
+    }
+    if (sub.status === "cancelled") {
+      return {
+        cls: "border-line bg-raised/60 text-muted",
+        iconCls: "text-faint",
+        text: "Your AsanTech subscription was cancelled. Please contact AsanTech to renew — everything keeps working.",
+      };
+    }
+    return null;
+  })();
+
+  const initials = (me?.user?.full_name ?? "?")
+    .split(" ")
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  const navLink = (item: (typeof NAV)[number]) => {
+    const active = isActive(pathname, item.href);
+    const I = item.icon;
+    // Retail premium sidebar (Dec 1, design train, owner order —
+    // beat the FINTO reference): card-style items — the icon sits
+    // in a circular chip, inactive items carry a small status
+    // dot, the active item is the highlighted card with a
+    // chevron. Retail-family tenants only (retailCompact);
+    // restaurant/Desi render exactly as before.
+    if (retailCompact) {
+      return (
+        <Link
+          key={item.href}
+          href={item.href}
+          title={item.label}
+          aria-label={item.label}
+          onClick={() => setMobileNavOpen(false)}
+          className={`shell-navlink group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+            active
+              ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
+              : "text-muted brand-navhover hover:text-ink"
+          }`}
+        >
+          <span
+            className={`shell-navchip flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${
+              active
+                ? "bg-white/20 text-white"
+                : "bg-inset text-muted group-hover:text-ink"
+            }`}
+          >
+            <I className="h-4 w-4" />
+          </span>
+          <span className="shell-navlabel">{item.label}</span>
+          {active ? (
+            <span
+              className="shell-navchev ml-auto text-base leading-none"
+              aria-hidden="true"
+            >
+              ›
+            </span>
+          ) : (
+            <span
+              className="shell-navdot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/60"
+              aria-hidden="true"
+            />
+          )}
+        </Link>
+      );
+    }
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        title={item.label}
+        aria-label={item.label}
+        onClick={() => setMobileNavOpen(false)}
+        className={`shell-navlink group relative flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+          active
+            ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
+            : "text-muted brand-navhover hover:text-ink"
+        }`}
+      >
+        <I className="h-5 w-5 shrink-0" />
+        <span className="shell-navlabel">{item.label}</span>
+      </Link>
+    );
+  };
+
+  // Sidebar Find (owner order, 10 Nov 2026 ~04:19): the visible
+  // entries for this tenant, filtered by the search query
+  // (lib/sidebar-search.ts). Grouping runs on the filtered list,
+  // so a group with no matches renders nothing — the same rule
+  // as a group with no visible entries. The mobile pill row
+  // below keeps the unfiltered list (it is a horizontal scroll
+  // row, not the sidebar).
+  const visibleNavItems = NAV.filter((item) =>
+    navVisible(
+      item.href,
+      me?.role,
+      me?.features,
+      me?.businessType,
+      !!me?.user?.section_id,
+      deniedModules,
+    ),
+  );
+  const searchedNavItems = filterSidebarItems(visibleNavItems, navQuery);
+
+  // "retail-shell" (Xona clone, Nov 2026; extended to the whole
+  // retail family Nov 2026 — owner rule 10 Nov 2026: the bakery
+  // sidebar must look AND behave exactly like retail's): every
+  // retail-family tenant (retail, bakery, department_store) gets
+  // the Xona-measured type scale + shell geometry via globals.css
+  // (.retail-shell overrides — sidebar 255px, collapsed rail
+  // 75px). Without the class the bakery sidebar would stay the
+  // default 248px/68px and its pages the default type scale, so
+  // the bakery sidebar still would not match retail's. The type
+  // scale (28px headings, 48px inputs/buttons, 15px nav) rides
+  // along with the geometry in the same class — bakery pages now
+  // measure exactly like retail pages, which is the point.
+  // Restaurant/Desi never carry the class, so their rendering
+  // is byte-identical.
+  return (
+    <div
+      className={`min-h-screen${isRetailFamilyBusinessType(me?.businessType) ? " retail-shell" : ""}${hideRetailSidebar ? " retail-no-sidebar" : ""}${mobileNavOpen ? " mobile-nav-open" : ""}`}
+    >
+      {/* Branded tenant: React hoists this <title> to <head>, so
+          the browser tab carries the shop name through every
+          re-render (a bare document.title write gets reconciled
+          back to the layout metadata by React). */}
+      {tenantBranding && <title>{tenantBranding.displayName}</title>}
+      {/* ---------- sidebar (desktop; collapses to a 68px icon rail —
+          state is CSS-driven off html[data-sidebar], lib/sidebar.ts).
+          Hidden entirely on sidebar-less retail pages (Xona
+          full-parity, Nov 2026) — the page's own back arrow
+          reopens it in place (owner rule, 9 Nov 2026), never a
+          link to the Dashboard. The shell header stays: it
+          carries the PIN badge, theme toggle and notifications. */}
+      {(!hideRetailSidebar || mobileNavOpen) && (
+      <aside
+        className="shell-sidebar fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-line bg-panel max-lg:z-50"
+        onTouchStart={(e) => {
+          mobileNavTouchX.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          const startX = mobileNavTouchX.current;
+          mobileNavTouchX.current = null;
+          if (startX === null) return;
+          const endX = e.changedTouches[0]?.clientX ?? startX;
+          if (startX - endX > 60) setMobileNavOpen(false);
+        }}
+      >
+        <div className="shell-head flex items-center border-b border-line px-5 py-5">
+          <span className="inline-flex min-w-0 items-center gap-2.5">
+            {/* Per-tenant branding (lib/tenant-branding.ts; owner
+                order 6 Dec 2026): a branded tenant shows its own
+                logo (small — owner Nov 21: never too big) + shop
+                name + tagline. Unbranded tenants keep the product
+                brand below, byte-identical.
+                Owner order 6 Dec 2026 (evening): the sidebar shows
+                JUST the logo icon — the stacked name + tagline text
+                is removed from this spot (the shop name still shows
+                in the browser title, login page, header, slips and
+                reports). */}
+            {tenantBranding ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={tenantBranding.logoSrc}
+                alt={tenantBranding.displayName}
+                title={tenantBranding.displayName}
+                width={512}
+                height={512}
+                className="h-10 w-10 shrink-0 rounded-[10px] object-cover shadow-sm"
+              />
+            ) : (
+              <>
+            <BrandMark className="h-10 w-10 shrink-0" />
+            {/* Product brand (lib/brand-copy.ts): retail tenants show
+                "Asan POS Billing / Inventory Management Software"
+                (owner rename, 9 Nov 2026); restaurant and desi tenants
+                render exactly as before. The retail title/subtitle
+                drop whitespace-nowrap so the long name wraps instead
+                of colliding with the collapse toggle; the full name
+                is on the title attribute. */}
+            <span
+              className="shell-brandtext leading-tight"
+              title={getBrandCopy(me?.businessType).fullName}
+            >
+              {isRetailFamilyBusinessType(me?.businessType) ? (
+                <>
+                  <span className="block text-[15px] font-bold leading-snug tracking-tight text-ink">
+                    {BRAND_COPY_RETAIL.title}
+                  </span>
+                  <span className="block text-[11px] font-medium leading-snug tracking-wide text-faint">
+                    {BRAND_COPY_RETAIL.subtitle}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="block whitespace-nowrap text-[15px] font-bold tracking-tight text-ink">
+                    AsanTech <span className="text-gradient-brand">POS</span>
+                  </span>
+                  <span className="block whitespace-nowrap text-[11px] font-medium tracking-wide text-faint">
+                    {me?.businessType === "desi_restaurant"
+                      ? "Desi Restaurant"
+                      : "Restaurant Suite"}
+                  </span>
+                </>
+              )}
+            </span>
+              </>
+            )}
+            {/* Retail premium (Dec 1): brand-header status dot —
+                the same connectivity verdict the counter pill
+                uses (the `offline` bus state), never a fresh
+                browser read, so it can never contradict the pill. */}
+            {retailCompact && (
+              <span
+                className={`shell-branddot h-2 w-2 shrink-0 self-start rounded-full ${offline ? "bg-amber-400" : "bg-emerald-400"}`}
+                title={offline ? "Offline" : "Online"}
+                aria-hidden="true"
+              />
+            )}
+          </span>
+          {/* Collapse toggle — an integrated header button in the
+              design system's own language (bordered ghost chip, panel
+              tokens, chevron icons): last item of the header row when
+              expanded; the collapsed rail's column header centres it
+              beneath the brand mark (globals.css shell rules). */}
+          <button
+            type="button"
+            onClick={onSidebarToggle}
+            title="Collapse / expand sidebar"
+            aria-label="Collapse or expand sidebar"
+            className="shell-toggle brand-toggle-acc ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-raised/70 text-muted shadow-sm transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 active:scale-95 max-[1100px]:h-11 max-[1100px]:w-11"
+          >
+            <IconChevronLeft className="shell-icon-collapse h-4 w-4" />
+            <IconChevronRight className="shell-icon-expand h-4 w-4" />
+          </button>
+        </div>
+        {/* Sidebar Find (owner order, 10 Nov 2026 ~04:19: "sidebar
+            mn find ki b field ho") — a search box at the top of
+            the sidebar, above the nav. Typing filters the
+            sidebar's own items by name ("kark" shows Karkhana,
+            "stock" shows Stock); Enter jumps to the first match;
+            the × clears it. Same behaviour for every tenant —
+            it filters whatever items are visible here. Hidden
+            in the collapsed icon rail (globals.css shell rules),
+            like the labels. */}
+        <div className="shell-navsearch px-3 pt-3">
+          <div className="relative">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="16.5" y1="16.5" x2="21" y2="21" />
+            </svg>
+            <input
+              type="search"
+              value={navQuery}
+              onChange={(e) => setNavQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                const first = firstSidebarMatch(visibleNavItems, navQuery);
+                if (first) router.push(first.href);
+              }}
+              placeholder="Find…"
+              aria-label="Find in menu"
+              className="w-full rounded-lg border border-line bg-inset py-2 pl-9 pr-8 text-sm text-ink placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+            />
+            {navQuery !== "" && (
+              <button
+                type="button"
+                onClick={() => setNavQuery("")}
+                aria-label="Clear search"
+                title="Clear search"
+                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted transition hover:bg-raised hover:text-ink"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        </div>
+        <nav className="shell-nav flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          {navLoading ? (
+            <NavSkeletonRows />
+          ) : searchedNavItems.length === 0 ? (
+            <p className="px-3.5 py-2 text-sm text-faint">
+              No matching menu item.
+            </p>
+          ) : (
+            // Grouped sidebar (25 Oct 2026, owner order): the same
+            // visible entries, under small plain-text section
+            // headers. Headers are labels only — never links or
+            // buttons — and a group with no visible entries renders
+            // nothing at all.
+            groupNavItems(searchedNavItems).map((group) => (
+              <div key={group.id} className="shell-navgroup-wrap pt-4 first:pt-0">
+                <p
+                  data-nav-group={group.id}
+                  className={`shell-navgroup px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint${retailCompact ? " flex items-center gap-2" : ""}`}
+                >
+                  <span>{group.label}</span>
+                  {/* Retail premium (Dec 1): the section carries a
+                      small count pill (FINTO's "9 TOOLS" badge) —
+                      the real number of visible items, never a
+                      decoration number. */}
+                  {retailCompact && (
+                    <span className="shell-navcount rounded-full bg-inset px-1.5 py-px text-[10px] font-bold normal-case tracking-normal text-muted ring-1 ring-inset ring-line">
+                      {group.items.length}
+                    </span>
+                  )}
+                </p>
+                <div className="space-y-1">{group.items.map(navLink)}</div>
+              </div>
+            ))
+          )}
+          <div className="space-y-3 border-t border-line px-4 py-4">
+            {me?.businessType !== "retail" && me?.tenant?.slug && me?.features?.online_store && (
+              <a
+                href={`/store/${me.tenant.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                title="Online store"
+                aria-label="Online store"
+                className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+              >
+                <IconStore className="h-5 w-5 shrink-0" />
+                <span className="shell-navlabel">Online store</span>
+                <span className="shell-navlabel ml-auto text-xs text-faint">↗</span>
+              </a>
+            )}
+            <Link
+              href="/account"
+              title="Account & PIN"
+              aria-label="Account & PIN"
+              className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+            >
+              <IconLock className="h-5 w-5 shrink-0" />
+              <span className="shell-navlabel">Account &amp; PIN</span>
+            </Link>
+            <div className="shell-identity flex items-center gap-3 rounded-xl border border-line/60 bg-raised/70 px-3 py-2.5 shadow-sm">
+              {navLoading ? (
+                <IdentitySkeleton />
+              ) : (
+                <>
+                  <span className="brand-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold">
+                    {initials}
+                  </span>
+                  <span className="shell-identitytext min-w-0 leading-tight">
+                    <span className="block break-words text-sm font-semibold leading-snug text-ink">
+                      {me?.user?.full_name ?? "…"}
+                    </span>
+                    <span className="block break-words text-xs text-faint">
+                      {me?.user?.email ?? ""}
+                    </span>
+                    {/* Retail premium (Dec 1): the bottom status
+                        card — role chip + signed-in line (FINTO's
+                        bottom card). Real role, real state. */}
+                    {retailCompact && (
+                      <span className="mt-1 flex items-center gap-1.5">
+                        <span className="rounded-full bg-emerald-500/12 px-1.5 py-px text-[10px] font-bold capitalize text-emerald-300">
+                          {me?.role ?? "staff"}
+                        </span>
+                        <span className="flex items-center gap-1 text-[10px] font-semibold text-muted">
+                          <span
+                            className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                            aria-hidden="true"
+                          />
+                          Signed in
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                </>
+              )}
+            </div>
+            <p className="shell-navlabel px-1 text-center text-[11px] text-faint">
+              Powered by AsanAI POS · AsanTech (Pvt) Ltd
+            </p>
+          </div>
+        </nav>
+      </aside>
+      )}
+
+      {/* Mobile drawer backdrop — closes the drawer on tap. Desktop
+          never renders it (lg:hidden); the drawer state is mobile-only. */}
+      {mobileNavOpen && (
+        <button
+          type="button"
+          aria-label="Close menu"
+          onClick={() => setMobileNavOpen(false)}
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+        />
+      )}
+
+      {/* ---------- main column ---------- */}
+      <div className={`shell-main${hideRetailSidebar ? "" : " lg:pl-[248px]"}`}>
+        <header className="sticky top-0 z-30 border-b border-line bg-panel/95 backdrop-blur-xl">
+          <div className={shellHeaderClass(isWide, retailCompact)}>
+            {/* Mobile drawer hamburger (Nov 2026): the only way to
+                open the full navigation on a phone — the sidebar
+                column is desktop-only, and the pill row below has no
+                Find, groups or Account entry. Desktop never renders
+                it (lg:hidden). */}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open menu"
+              title="Open menu"
+              className="flex h-10 w-10 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-raised/70 text-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 active:scale-95 lg:hidden"
+            >
+              <span aria-hidden="true" className="flex flex-col items-center gap-[5px]">
+                <span className="block h-[2px] w-5 rounded bg-current" />
+                <span className="block h-[2px] w-5 rounded bg-current" />
+                <span className="block h-[2px] w-5 rounded bg-current" />
+              </span>
+            </button>
+            <span className="lg:hidden">
+              <BrandLockup
+                compact
+                brand={
+                  tenantBranding
+                    ? {
+                        title: tenantBranding.displayName,
+                        subtitle: tenantBranding.tagline,
+                        fullName: tenantBranding.displayName,
+                      }
+                    : isRetailFamilyBusinessType(me?.businessType)
+                      ? BRAND_COPY_RETAIL
+                      : undefined
+                }
+                logoSrc={tenantBranding?.logoSrc}
+                iconOnly={!!tenantBranding}
+              />
+            </span>
+            <div className="hidden min-w-0 lg:block">
+              <p
+                className={`truncate font-semibold text-ink ${
+                  retailCompact ? "text-[13px]" : "text-[15px]"
+                }`}
+              >
+                {me?.tenant?.name ?? "AsanTech POS"}
+              </p>
+              <p className={`${retailCompact ? "text-[11px]" : "text-xs"} text-faint`}>
+                {today}
+              </p>
+            </div>
+            <div className="ml-auto flex items-center gap-2.5">
+              {navLoading ? (
+                <>
+                  <span
+                    className="skeleton-shimmer h-[30px] w-[104px] rounded-full"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden items-center gap-2.5 sm:flex">
+                    <span className="skeleton-shimmer h-9 w-9 shrink-0 rounded-full" />
+                    <span className="hidden space-y-1.5 xl:block" aria-hidden="true">
+                      <span className="skeleton-shimmer block h-3.5 w-24 rounded" />
+                      <span className="skeleton-shimmer block h-3 w-16 rounded" />
+                    </span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  {/* Phone entry point for Asan (re-audit v2 Pass 1
+                      residual): the fixed companion cluster is hidden
+                      below sm because any fixed corner dock covers
+                      full-width phone content at some scroll position
+                      — this sticky-header button is in-flow, so it
+                      can never cover page content. Icon-only; opens
+                      the same AgentWidget panel. */}
+                  <button
+                    type="button"
+                    aria-label={`${AVATAR_NAME} — open the AI Assistant`}
+                    title={`${AVATAR_NAME} — AI Assistant`}
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent(OPEN_ASAN_CHAT_EVENT),
+                      )
+                    }
+                    className="flex h-9 w-9 min-h-11 min-w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-panel shadow-sm transition brand-hover-border sm:hidden"
+                  >
+                    <AvatarFigure
+                      mood="idle"
+                      animate={false}
+                      className="h-[30px] w-[28px]"
+                    />
+                  </button>
+                  {/* Refresh (owner order, Dec 5 2026) — retail-family
+                      header only, next to the theme/bell icons.
+                      Soft-refreshes the current screen in place;
+                      spins briefly so the tap is visibly answered. */}
+                  {retailCompact && (
+                    <button
+                      type="button"
+                      onClick={onHeaderRefresh}
+                      disabled={refreshing}
+                      title="Refresh this screen"
+                      aria-label="Refresh this screen"
+                      className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-raised/70 text-muted shadow-sm transition brand-hover-border hover:text-ink disabled:opacity-70 max-[1100px]:h-11 max-[1100px]:w-11"
+                    >
+                      <IconRefresh
+                        className={`h-[18px] w-[18px]${refreshing ? " animate-spin" : ""}`}
+                      />
+                    </button>
+                  )}
+                  <ThemeToggle />
+                  <NotificationCenter businessType={me?.businessType} />
+                  {/* Connectivity pill (layout batch Nov 18 2026, KKR
+                      aaf165e9): the counter's Online indicator lives
+                      here now — next to "Session unlocked" — so the
+                      view-switcher line fits on one line at 1280px.
+                      Driven by the same connectivity-verdict bus
+                      subscription as the offline banner (the `offline`
+                      state), never a fresh browser read — pill +
+                      banner follow the one bus and can never
+                      contradict. Shown on /retail/counter only; the
+                      counter page's own status strip (with outbox
+                      counts) is untouched. */}
+                  {isRetailCounter && (
+                    <span
+                      className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold min-[420px]:inline-flex ${
+                        offline
+                          ? "bg-amber-500/12 text-amber-300"
+                          : "bg-emerald-500/12 text-emerald-300"
+                      }`}
+                    >
+                      {offline ? "● Offline" : "● Online"}
+                    </span>
+                  )}
+                  <span
+                    className={`hidden items-center gap-1.5 rounded-full font-semibold min-[420px]:inline-flex ${
+                      isRetailCounter
+                        ? "px-2.5 py-1 text-[11px]"
+                        : "px-3 py-1.5 text-xs"
+                    } ${
+                      me?.pinVerified
+                        ? "bg-emerald-500/12 text-emerald-300"
+                        : "bg-amber-500/12 text-amber-300"
+                    }`}
+                  >
+                    <IconLock className="h-3.5 w-3.5" />
+                    {me?.pinVerified ? "Session unlocked" : "PIN required"}
+                  </span>
+                  <Link
+                    href="/account"
+                    title="Account & PIN"
+                    className="hidden min-h-10 items-center gap-2.5 sm:flex"
+                  >
+                    <span
+                      className={`brand-avatar flex items-center justify-center rounded-full font-bold ${
+                        retailCompact ? "h-8 w-8 text-xs" : "h-9 w-9 text-sm"
+                      }`}
+                    >
+                      {initials}
+                    </span>
+                    <span className="hidden leading-tight xl:block">
+                      <span
+                        className={`block font-semibold text-ink ${
+                          retailCompact ? "text-[13px]" : "text-sm"
+                        }`}
+                      >
+                        {me?.user?.full_name ?? "…"}
+                      </span>
+                      <span
+                        className={`block text-faint ${
+                          retailCompact ? "text-[11px]" : "text-xs"
+                        }`}
+                      >
+                        {me?.user?.email ?? ""}
+                      </span>
+                    </span>
+                  </Link>
+                  {/* Logout (owner order, Dec 6 2026) — next to the
+                      user name/avatar, on every shelled screen.
+                      Icon + "Logout" label; icon-only below sm
+                      (aria-label keeps the name). */}
+                  <button
+                    type="button"
+                    onClick={() => void onLogout()}
+                    disabled={loggingOut}
+                    title="Logout"
+                    aria-label="Logout"
+                    className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-raised/70 px-3 text-[13px] font-semibold text-muted shadow-sm transition brand-hover-border hover:text-ink disabled:opacity-70 max-[1100px]:h-11 max-[1100px]:min-w-11 max-[1100px]:justify-center"
+                  >
+                    <IconSignOut className="h-[18px] w-[18px] shrink-0" />
+                    <span className="hidden sm:inline">Logout</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          {/* mobile / tablet nav — horizontal scroll row. Hidden
+              on sidebar-less retail pages, like the sidebar itself:
+              the page's back arrow reopens the sidebar in place. */}
+          {!hideRetailSidebar && (
+          <nav className="flex gap-1.5 overflow-x-auto border-t border-line px-3 py-2 lg:hidden">
+            {navLoading ? (
+              <NavSkeletonPills />
+            ) : (
+              NAV.filter((item) => navVisible(item.href, me?.role, me?.features, me?.businessType, !!me?.user?.section_id, deniedModules)).map((item) => {
+              const active = isActive(pathname, item.href);
+              const I = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                    active
+                      ? "bg-grad-primary text-white shadow-sm brand-sel-shadow"
+                      : "bg-inset text-muted hover:text-ink"
+                  }`}
+                >
+                  <I className="h-4 w-4" />
+                  {item.label}
+                </Link>
+              );
+              })
+            )}
+          </nav>
+          )}
+        </header>
+
+        {/* PWA install banner + manifest/SW wiring — tenant shell only
+            (this whole branch renders solely for non-bare routes).
+            IN FLOW directly under the top bar: while shown it takes
+            layout space and scrolls away with the page, so it covers
+            nothing — not the sidebar's user chip, not a modal, not
+            the till's sticky bars. */}
+        <InstallPrompt flush={isTill} />
+
+        {subWarning && (
+          <div role="status" className={`border-b ${subWarning.cls}`}>
+            <div className={shellStripClass(isWide)}>
+              <IconAlert className={`h-4 w-4 shrink-0 ${subWarning.iconCls}`} />
+              <p className="text-[13px] leading-snug">{subWarning.text}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Offline strip: shown only after the identity probe
+            failed repeatedly (browser event, or /api/me unreachable
+            after retries). The words name the true cause —
+            "You're offline" only when the browser itself reports
+            offline; "Can't reach the server" when the browser is
+            online but the server is silent (false-offline fix,
+            25 Oct 2026). Pure information — nothing is blocked or
+            disabled; the till queues sales in its outbox and syncs
+            on reconnect. */}
+        {offline && (
+          <div
+            role="status"
+            className="border-b border-sky-500/25 bg-sky-500/[0.08] text-sky-200"
+          >
+            <div className={shellStripClass(isWide)}>
+              <IconAlert className="h-4 w-4 shrink-0 text-sky-300" />
+              <p className="text-[13px] leading-snug">
+                {offlineKind === "server" ? (
+                  <>
+                    Can&rsquo;t reach the server — the POS keeps
+                    working. Sales are queued on this device and will
+                    sync automatically when the connection returns.
+                  </>
+                ) : (
+                  <>
+                    You&rsquo;re offline — the POS keeps working. Sales
+                    are queued on this device and will sync
+                    automatically when the internet returns.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Session-ended strip: the server ended the sign-in
+            session, but this device still holds the till (open
+            session / unsynced sales / PIN verifier), so the local
+            session was preserved instead of wiped. Pure information
+            plus the way back in — selling continues offline and
+            everything syncs after the next real sign-in. */}
+        {sessionExpired && (
+          <div
+            role="status"
+            className="border-b border-amber-500/25 bg-amber-500/[0.08] text-amber-200"
+          >
+            <div className={shellStripClass(isWide)}>
+              <IconLock className="h-4 w-4 shrink-0 text-amber-300" />
+              <p className="min-w-0 flex-1 text-[13px] leading-snug">
+                Your sign-in session has ended. This device still has
+                your till — you can keep selling offline and your
+                sales stay saved here. Sign in again to sync them.
+              </p>
+              <Link
+                href="/login"
+                className="shrink-0 rounded-lg bg-amber-400/15 px-3 py-1.5 text-[13px] font-semibold text-amber-100 transition hover:bg-amber-400/25"
+              >
+                Sign in
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* PIN-confirm strip: this device was unlocked while offline
+            (device-local verifier); the server still needs the PIN
+            once, online, to confirm the session. */}
+        {pinConfirm && !offline && (
+          <div
+            role="status"
+            className="border-b border-amber-500/25 bg-amber-500/[0.08] text-amber-200"
+          >
+            <div className={shellStripClass(isWide)}>
+              <IconLock className="h-4 w-4 shrink-0 text-amber-300" />
+              <p className="min-w-0 flex-1 text-[13px] leading-snug">
+                This device was unlocked while offline. Enter your PIN
+                once to confirm the session with the server.
+              </p>
+              <Link
+                href="/pin"
+                className="shrink-0 rounded-lg bg-amber-400/15 px-3 py-1.5 text-[13px] font-semibold text-amber-100 transition hover:bg-amber-400/25"
+              >
+                Enter PIN
+              </Link>
+            </div>
+          </div>
+        )}
+
+        <div className={shellContentClass(isWide, retailCompact)}>
+          {children}
+        </div>
+      </div>
+      {/* Order alerts (Phase 3): toast stack + sound engine live in
+          components/alerts.tsx; screens raise them via notify(). */}
+      <ToastStack />
+      {/* Action Agent corner widget — same non-bare branch only, so
+          it never appears on /login, /pin, /platform or /store; it
+          hides itself when the AI feature is off for the tenant. */}
+      <AgentWidget />
+    </div>
+  );
+}

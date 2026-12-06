@@ -1,0 +1,623 @@
+import { NextResponse } from "next/server";
+import { splitLegsFromStored } from "@/lib/retail-split";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  forbidden,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { resolveReportScope } from "@/lib/retail-counter-session";
+import {
+  buildXonaDailySeries,
+  grossProfitEstimatePaisa,
+  groupXonaWeeks,
+  summarizeBusinessPeriods,
+  summarizeRetailSales,
+  summarizeStockValues,
+  sumXonaMonth,
+  todayItemsSold,
+  topXonaProducts,
+  xonaMonthBounds,
+  type RetailReportSaleRow,
+  type StockValueRow,
+  type XonaDailyItemRow,
+  type XonaDailySaleRow,
+} from "@/lib/retail-dashboard";
+import { isOverLimit } from "@/lib/retail-credit";
+import { fetchManualExpenseTotalPaisa } from "@/lib/retail-expenses-store";
+import { fetchStock } from "@/lib/retail-stock-store";
+import {
+  fetchPerBranchCredit,
+  fetchPerBranchStockValue,
+} from "@/lib/retail-consolidated-store";
+import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+
+// GET /api/retail/dashboard?branch=<id|all> — the Retail Owner
+// Dashboard (Retail POS C3): today's sales, the gross profit
+// ESTIMATE, stock position, credit position, the last 10 sales, and
+// today's totals by branch and by counter. Owner/supervisor only,
+// gated on retail_counter (whose check runs the 035 business-type
+// gate first) — plus, for bakery / department_store tenants only
+// (Phase B/D2), the cashier, scoped to their own branch + their own
+// sales (see the scope note below); plain-retail cashiers keep the
+// old rule and are refused, exactly as before.
+//
+// Branch picker (Phase B/D2, spec §3.6): ?branch=<id> narrows the
+// SALES figures (today's totals, the profit estimate, recent sales
+// and the Xona month series) to one branch; ?branch=all (the
+// default) is the chain-consolidated view, and owner/supervisor
+// see the chain total = Σ branches. The response carries the
+// tenant's branches so the UI renders the picker only when the
+// tenant has more than one branch — a single-branch bakery never
+// sees a picker. Stock value, credit outstanding and Total Expense
+// stay chain-wide in D2 (they have no per-branch dimension yet —
+// per-branch stock/credit is D5 consolidated-report work); the
+// per-branch KPI cards are sales_by_branch, which IS branch-split.
+//
+// Reconciliation — every figure names its source:
+//   today.*          retail_sales for the Karachi calendar day,
+//                    aggregated by lib/retail-day-close via
+//                    lib/retail-dashboard (the day-close figures).
+//   gross_profit_estimate_paisa
+//                    today.total_paisa − Σ(retail_sale_items.base_qty
+//                    × products.cost_paisa) for today's completed
+//                    sales. An ESTIMATE: cost is the product's
+//                    CURRENT cost, not a sale-time snapshot.
+//   xona.*          Xona-style month view (Phase 1): this month's
+//                    Total Sale / Total Profit (estimate) / Pending
+//                    Payment / Total Expense KPI cards, the daily
+//                    series (last 30 Karachi days), this month's
+//                    Monday–Sunday weekly bars, the month vs last
+//                    month summary, and the top 5 products by revenue
+//                    over the last 30 days. All of it derives in
+//                    lib/retail-dashboard from the SAME completed-sale
+//                    rows the day close aggregates (range query below)
+//                    plus the shared expenses table, so the KPI cards,
+//                    charts and monthly panel reconcile with each
+//                    other by construction. Pending Payment is the
+//                    credit ledger's total outstanding (the same
+//                    figure as credit.total_outstanding_paisa — a
+//                    balance has no month). Total Expense is the
+//                    month's ACTIVE manual expenses, excluding the
+//                    AUTO categories (Salaries, Stock Purchases — the
+//                    same rule lib/expense-management's manualExpenses
+//                    applies), summed directly so no 500-row cap can
+//                    undercount it. Profit is the estimate: sales
+//                    minus lines at CURRENT product cost.
+//   business.*      Business Overview (Xona §3a), above the Xona
+//                    month view: Yesterday / Last 7 Days / This Month /
+//                    This Year sale + profit (estimate) + bills, each
+//                    bucketed from the SAME daily series as xona.* so
+//                    This Month here equals the Total Sale card;
+//                    Today's Performance (today's sales, profit
+//                    estimate, items sold = Σ base_qty of today's
+//                    completed-sale lines, bills); balances —
+//                    customers to get (Σ positive per-customer credit
+//                    balances; a negative balance is money we owe the
+//                    customer, so it never reduces what is owed to
+//                    us — unlike xona.pending_payment, which is the
+//                    net ledger total), suppliers to give (Σ positive
+//                    per-supplier payables from the supplier ledger,
+//                    linked + unlinked names), total expenses ALL
+//                    TIME (all active expenses, every category —
+//                    unlike the month card, which excludes the AUTO
+//                    Salaries / Stock Purchases categories), and
+//                    stock value at batch cost (No Profit — the same
+//                    figure as stock.stock_value_paisa); stock —
+//                    on-hand stock valued at sale prices (With
+//                    Profit), at wholesale prices (Wholesale Profit —
+//                    a value, not a profit), and the profit after
+//                    selling it all at sale / wholesale prices (each
+//                    value minus batch cost). Products with no
+//                    wholesale price contribute 0 to the wholesale
+//                    value. Profit is the estimate everywhere.
+//   stock.*          stock_batches via lib/retail-stock-store
+//                    fetchStock — the same rows and classification
+//                    (lib/retail-stock constants) as /api/retail/stock:
+//                    stock_value_paisa = Σ(batch qty × batch cost).
+//   stock_by_branch  (Phase B/D5) per-branch stock value, same
+//                    batches valued at batch cost; a cashier-scoped
+//                    view shows only their own branch.
+//   credit.*         credit_transactions: total_outstanding_paisa =
+//                    SUM(amount_paisa) over the whole ledger.
+//   credit_by_branch (Phase B/D5) per-branch credit outstanding —
+//                    credit sales carry their sale's branch, and
+//                    payments settle the oldest lots first (FIFO,
+//                    lib/retail-consolidated.ts); payments with no
+//                    open lot sit in credit_unallocated_paisa so
+//                    Σ branches + unallocated == the total exactly.
+//
+// Day boundary: the Asia/Karachi calendar day, with the exact
+// expression the day-close API uses, so this dashboard and the day
+// close always agree on which sales are "today".
+const ROLES = ["owner", "supervisor"] as const;
+// (D2) Bakery / department-store cashiers may read the dashboard
+// scoped to their own branch; retail keeps owner/supervisor-only.
+const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+/** Today in the tenant timezone (Asia/Karachi, as everywhere here) —
+ *  copied from the day-close API so the two always agree. */
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "dashboard");
+  if (moduleDenied) return moduleDenied;
+
+  const branchParam = new URL(req.url).searchParams.get("branch");
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+
+  const meta = await withTenant(session.tenantId, async (client) => {
+    const bt = await client.query<{ business_type: string | null }>(
+      "SELECT business_type FROM tenants WHERE id = $1",
+      [session.tenantId],
+    );
+    const user = await client.query<{ branch_id: string | null }>(
+      "SELECT branch_id FROM users WHERE id = $1",
+      [session.userId],
+    );
+    const branches = await client.query<{ id: string; name: string }>(
+      "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
+    );
+    return {
+      businessType: bt.rows[0]?.business_type ?? null,
+      userBranchId: user.rows[0]?.branch_id ?? null,
+      branches: branches.rows,
+    };
+  });
+
+  const isChain =
+    meta.businessType === "bakery" ||
+    meta.businessType === "department_store";
+  const denied = await requireRole(
+    session,
+    isChain ? [...CHAIN_ROLES] : [...ROLES],
+  );
+  if (denied) return denied;
+
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const scope = scoped.scope;
+
+  const date = todayInTenantTz();
+
+  const data = await withTenant(session.tenantId, async (client) => {
+    // The scope predicate the sales queries share (parameterised —
+    // branchId/cashierUserId are validated above, but the queries
+    // still bind them): a scoped (cashier) view filters to the
+    // cashier's own branch AND their own sales; an owner/supervisor
+    // view filters to the picked branch, or to nothing (all
+    // branches) when none is picked. Appends to the caller's
+    // values array and returns the AND-fragment to splice in.
+    const scopeWhere = (values: unknown[], alias = "s"): string => {
+      let sql = "";
+      if (scope.branchId !== null) {
+        values.push(scope.branchId);
+        sql += ` AND ${alias}.branch_id = $${values.length}`;
+      }
+      if (scope.cashierUserId !== null) {
+        values.push(scope.cashierUserId);
+        sql += ` AND ${alias}.cashier_user_id = $${values.length}`;
+      }
+      return sql;
+    };
+    const todayParams: unknown[] = [date];
+    const todayScopeSql = scopeWhere(todayParams);
+    const salesRes = await client.query(
+      `SELECT s.id, s.branch_id, b.name AS branch_name,
+              s.counter_no, s.cashier_user_id,
+              u.full_name AS cashier_name,
+              s.status, s.payment_method, s.split_legs,
+              s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+              s.created_at
+         FROM retail_sales s
+         LEFT JOIN branches b ON b.id = s.branch_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${todayScopeSql}
+        ORDER BY s.created_at ASC, s.id ASC`,
+      todayParams,
+    );
+    const rows: RetailReportSaleRow[] = salesRes.rows.map((r) => ({
+      counter_no: num(r.counter_no),
+      cashier_user_id: r.cashier_user_id as string,
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      status: r.status as string,
+      payment_method: r.payment_method as string,
+      split_legs: splitLegsFromStored(r.split_legs),
+      subtotal_paisa: num(r.subtotal_paisa),
+      discount_paisa: num(r.discount_paisa),
+      total_paisa: num(r.total_paisa),
+      branch_id: r.branch_id as string,
+      branch_name: (r.branch_name as string | null) ?? null,
+      sale_date: date,
+    }));
+
+    const byBranch = summarizeRetailSales(rows, "branch");
+    const byCounter = summarizeRetailSales(rows, "counter");
+    const totals = byBranch.totals;
+
+    // Gross profit estimate inputs: today's COMPLETED sales' lines
+    // at each product's current cost (see the header note).
+    const itemsParams: unknown[] = [date];
+    const itemsRes = await client.query(
+      `SELECT i.base_qty, p.cost_paisa
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+         JOIN products p ON p.id = i.product_id
+        WHERE s.status = 'completed'
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${scopeWhere(itemsParams)}`,
+      itemsParams,
+    );
+    const grossProfitEstimate = grossProfitEstimatePaisa(
+      totals.total_paisa,
+      itemsRes.rows.map((r) => ({
+        base_qty: num(r.base_qty),
+        cost_paisa: num(r.cost_paisa),
+      })),
+    );
+
+    const stockRows = await fetchStock(client);
+    const stock = {
+      total_products: stockRows.length,
+      stock_value_paisa: stockRows.reduce(
+        (sum, s) => sum + s.stock_value_paisa,
+        0,
+      ),
+      low_stock_count: stockRows.filter((s) => s.low_stock).length,
+      expiring_soon_count: stockRows.filter((s) => s.expiring_soon).length,
+      expired_count: stockRows.filter((s) => s.has_expired).length,
+      // (T9 3.3/3.4) The dashboard's Low Stock + Expiring Soon
+      // cards list the worst few by name — same rows, same flags
+      // as the counts above, so card and count can never disagree.
+      low_stock_items: stockRows
+        .filter((s) => s.low_stock)
+        .sort((a, b) => a.total_qty - b.total_qty || a.name.localeCompare(b.name))
+        .slice(0, 5)
+        .map((s) => ({
+          name: s.name,
+          total_qty: s.total_qty,
+          base_unit: s.base_unit,
+        })),
+      expiring_items: stockRows
+        .filter((s) => s.expiring_soon && s.nearest_expiry !== null)
+        .sort(
+          (a, b) =>
+            String(a.nearest_expiry).localeCompare(String(b.nearest_expiry)) ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, 5)
+        .map((s) => ({
+          name: s.name,
+          nearest_expiry: s.nearest_expiry,
+          total_qty: s.total_qty,
+          base_unit: s.base_unit,
+        })),
+    };
+
+    // Credit position: per-customer ledger sums (the ledger IS the
+    // balance — 039), classified with lib/retail-credit's rule.
+    // customers_to_get sums only POSITIVE balances: a customer who
+    // overpaid holds our money the other way and never reduces what
+    // other customers owe us.
+    const creditRes = await client.query(
+      `SELECT c.id, c.credit_limit_paisa,
+              COALESCE(SUM(t.amount_paisa), 0) AS outstanding_paisa
+         FROM customers c
+         JOIN credit_transactions t ON t.customer_id = c.id
+        GROUP BY c.id, c.credit_limit_paisa`,
+    );
+    let totalOutstanding = 0;
+    let customersToGet = 0;
+    let customersOverLimit = 0;
+    let customersWithBalance = 0;
+    for (const r of creditRes.rows) {
+      const outstanding = num(r.outstanding_paisa);
+      totalOutstanding += outstanding;
+      if (outstanding > 0) {
+        customersToGet += outstanding;
+        customersWithBalance += 1;
+      }
+      if (isOverLimit(outstanding, num(r.credit_limit_paisa))) {
+        customersOverLimit += 1;
+      }
+    }
+
+    // (Phase B/D5) Per-branch stock value + credit outstanding.
+    // A scoped (cashier) view narrows both to their own branch.
+    const stockByBranchAll = await fetchPerBranchStockValue(client, meta.branches);
+    const creditByBranchAll = await fetchPerBranchCredit(client, meta.branches);
+    const stockByBranch =
+      scope.branchId === null
+        ? stockByBranchAll
+        : stockByBranchAll.filter((s) => s.branch_id === scope.branchId);
+    const creditByBranch =
+      scope.branchId === null
+        ? creditByBranchAll.per_branch
+        : creditByBranchAll.per_branch.filter((c) => c.branch_id === scope.branchId);
+
+    // Xona section (Phase 1): the range's completed sales + their
+    // lines, from the first day of last month through today — one
+    // row set feeds the daily series, the month totals, the weekly
+    // bars and the top products, so they cannot disagree. The range
+    // starts at Jan 1 when that is earlier (the Business Overview's
+    // This Year bucket needs the whole year); in January the range
+    // starts at Dec 1 of last year instead, so the previous month
+    // still compares.
+    const bounds = xonaMonthBounds(date);
+    const yearStart = `${date.slice(0, 4)}-01-01`;
+    const rangeStart =
+      bounds.prevMonthStart < yearStart
+        ? bounds.prevMonthStart
+        : yearStart;
+    const rangeParams: unknown[] = [rangeStart, date];
+    const rangeSalesRes = await client.query(
+      `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+              status, total_paisa
+         FROM retail_sales
+        WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+          AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${scopeWhere(rangeParams, "retail_sales")}`,
+      rangeParams,
+    );
+    const rangeSales: XonaDailySaleRow[] = rangeSalesRes.rows.map((r) => ({
+      date: String(r.sale_date).slice(0, 10),
+      status: r.status as string,
+      total_paisa: num(r.total_paisa),
+    }));
+    const rangeItemsParams: unknown[] = [rangeStart, date];
+    const rangeItemsRes = await client.query(
+      `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+              i.product_id, i.product_name, i.base_qty,
+              p.cost_paisa, i.line_total_paisa
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+         JOIN products p ON p.id = i.product_id
+        WHERE s.status = 'completed'
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${scopeWhere(rangeItemsParams)}`,
+      rangeItemsParams,
+    );
+    const rangeItems: XonaDailyItemRow[] = rangeItemsRes.rows.map((r) => ({
+      date: String(r.sale_date).slice(0, 10),
+      product_id: r.product_id as string,
+      product_name: r.product_name as string,
+      base_qty: num(r.base_qty),
+      cost_paisa: num(r.cost_paisa),
+      line_total_paisa: num(r.line_total_paisa),
+    }));
+    const dailySeries = buildXonaDailySeries({
+      sales: rangeSales,
+      items: rangeItems,
+      from: rangeStart,
+      to: date,
+    });
+    const monthPrefix = date.slice(0, 7);
+    const monthTotal = sumXonaMonth(dailySeries, monthPrefix);
+    const prevMonthTotal = sumXonaMonth(
+      dailySeries,
+      bounds.prevMonthStart.slice(0, 7),
+    );
+    const monthDays = Number(date.slice(8, 10));
+    // Total Expense: the month's active manual expenses (AUTO
+    // categories excluded — the manualExpenses rule, as a direct
+    // SUM so no row cap can undercount it). Shared with the
+    // Expenses page (lib/retail-expenses-store.ts
+    // fetchManualExpenseTotalPaisa, same predicate, same bounds)
+    // so the dashboard month total and the page's This Month
+    // total are one definition, not two.
+    const totalExpensePaisa = await fetchManualExpenseTotalPaisa(client, {
+      from: bounds.monthStart,
+      to: date,
+    });
+    const thirtyDaysAgo = dailySeries[Math.max(0, dailySeries.length - 30)]?.date ?? date;
+
+    // Business Overview (Xona §3a): period buckets from the daily
+    // series above, today's items sold from the range's lines, and
+    // the balance + stock figures.
+    const businessPeriods = summarizeBusinessPeriods(dailySeries, date);
+    const itemsSoldToday = todayItemsSold(rangeItems, date);
+
+    // Suppliers to give — the total outstanding supplier payable,
+    // the A-05 figure exactly (fetchTotalPayablePaisa: Σ signed
+    // remaining balances over the supplier ledger, GRN payables
+    // minus payments and returns, all-time and chain-wide, linked
+    // suppliers + unlinked GRN/RTV names). The dashboard card, the
+    // counter header, the Suppliers page total and A-05 must agree
+    // to the paisa, so the dashboard uses the shared helper, not
+    // its own positives-only sum (a negative per-supplier balance
+    // is money that supplier owes us and nets here, exactly as
+    // A-05 does).
+    const suppliersToGive = await fetchTotalPayablePaisa(client);
+
+    // Total expenses, ALL TIME: every active expense, every
+    // category (no AUTO exclusion here — this is the all-time total,
+    // not the manual-expenses month figure above).
+    const allTimeExpenseRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa), 0) AS total_paisa
+         FROM expenses
+        WHERE status = 'active'`,
+    );
+    const totalExpenseAllTimePaisa = num(
+      allTimeExpenseRes.rows[0]?.total_paisa ?? 0,
+    );
+
+    // Stock values: the fetchStock rows carry batch cost + retail
+    // price; wholesale prices come from products (NULL wholesale =
+    // 0 in the wholesale value — see lib/retail-dashboard).
+    const wholesaleRes = await client.query(
+      `SELECT id, wholesale_price_paisa FROM products`,
+    );
+    const wholesaleByProduct = new Map<string, number | null>(
+      wholesaleRes.rows.map((r) => [
+        r.id as string,
+        r.wholesale_price_paisa == null
+          ? null
+          : num(r.wholesale_price_paisa),
+      ]),
+    );
+    const stockValueRows: StockValueRow[] = stockRows.map((s) => ({
+      total_qty: s.total_qty,
+      cost_value_paisa: s.stock_value_paisa,
+      retail_price_paisa: s.retail_price_paisa,
+      wholesale_price_paisa: wholesaleByProduct.get(s.product_id) ?? null,
+    }));
+    const stockValues = summarizeStockValues(stockValueRows);
+
+    const recentSales = [...salesRes.rows]
+      .slice(-10)
+      .reverse()
+      .map((r) => ({
+        id: r.id as string,
+        created_at:
+          r.created_at instanceof Date
+            ? r.created_at.toISOString()
+            : String(r.created_at),
+        branch_id: r.branch_id as string,
+        branch_name: (r.branch_name as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        status: r.status as string,
+        payment_method: r.payment_method as string,
+        split_legs: splitLegsFromStored(r.split_legs),
+        total_paisa: num(r.total_paisa),
+      }));
+
+    const stripGroup = (
+      report: typeof byBranch,
+    ): Record<string, unknown>[] =>
+      report.rows.map((r) => ({
+        branch_id: r.branch_id,
+        branch_name: r.branch_name,
+        counter_no: r.counter_no,
+        bills: r.bills,
+        gross_paisa: r.gross_paisa,
+        discount_paisa: r.discount_paisa,
+        total_paisa: r.total_paisa,
+        cash_paisa: r.cash_paisa,
+        card_paisa: r.card_paisa,
+        credit_paisa: r.credit_paisa,
+        split_paisa: r.split_paisa,
+      }));
+
+    return {
+      date,
+      branches: meta.branches,
+      branch_filter: scope.branchId ?? "all",
+      scope: {
+        role: (role ?? "").toLowerCase(),
+        branch_id: scope.branchId,
+        cashier_user_id: scope.cashierUserId,
+        cashier_scoped: scope.cashierScoped,
+      },
+      business: {
+        periods: businessPeriods,
+        today: {
+          sales_paisa: totals.total_paisa,
+          profit_paisa: grossProfitEstimate,
+          items_sold: itemsSoldToday,
+          bills: totals.bills,
+        },
+        balances: {
+          customers_to_get_paisa: customersToGet,
+          suppliers_to_give_paisa: suppliersToGive,
+          total_expense_paisa: totalExpenseAllTimePaisa,
+          stock_value_paisa: stock.stock_value_paisa,
+        },
+        stock: {
+          value_with_profit_paisa: stockValues.value_with_profit_paisa,
+          wholesale_profit_paisa: stockValues.wholesale_profit_paisa,
+          profit_after_sale_paisa: stockValues.profit_after_sale_paisa,
+          profit_after_sale_wholesale_paisa:
+            stockValues.profit_after_sale_wholesale_paisa,
+        },
+      },
+      today: {
+        sales_count: totals.bills,
+        gross_paisa: totals.gross_paisa,
+        discount_paisa: totals.discount_paisa,
+        total_paisa: totals.total_paisa,
+        cash_paisa: totals.cash_paisa,
+        card_paisa: totals.card_paisa,
+        credit_paisa: totals.credit_paisa,
+        split_paisa: totals.split_paisa,
+      },
+      gross_profit_estimate_paisa: grossProfitEstimate,
+      stock,
+      stock_by_branch: stockByBranch,
+      credit: {
+        total_outstanding_paisa: totalOutstanding,
+        customers_over_limit: customersOverLimit,
+        customers_with_balance: customersWithBalance,
+      },
+      credit_by_branch: creditByBranch,
+      credit_unallocated_paisa: creditByBranchAll.unallocated_paisa,
+      xona: {
+        month: monthPrefix,
+        total_sale_paisa: monthTotal.sales_paisa,
+        total_profit_estimate_paisa: monthTotal.profit_paisa,
+        pending_payment_paisa: totalOutstanding,
+        total_expense_paisa: totalExpensePaisa,
+        monthly: {
+          total_sale_paisa: monthTotal.sales_paisa,
+          bills: monthTotal.bills,
+          prev_month_sale_paisa: prevMonthTotal.sales_paisa,
+          change_pct:
+            prevMonthTotal.sales_paisa === 0
+              ? null
+              : Math.round(
+                  ((monthTotal.sales_paisa - prevMonthTotal.sales_paisa) /
+                    prevMonthTotal.sales_paisa) *
+                    1000,
+                ) / 10,
+          avg_daily_paisa: Math.round(monthTotal.sales_paisa / monthDays),
+        },
+        daily: dailySeries.slice(-30),
+        monthly_weeks: groupXonaWeeks(
+          dailySeries.filter((p) => p.date.startsWith(monthPrefix)),
+        ),
+        top_products: topXonaProducts(rangeItems, thirtyDaysAgo, 5),
+      },
+      recent_sales: recentSales,
+      sales_by_branch: stripGroup(byBranch),
+      sales_by_counter: stripGroup(byCounter),
+    };
+  });
+
+  return NextResponse.json(data);
+}

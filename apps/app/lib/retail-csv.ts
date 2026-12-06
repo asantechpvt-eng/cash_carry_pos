@@ -1,0 +1,57 @@
+// Retail CSV export — pure formatting (Wave 2 h6).
+// No DB, no server imports. RFC-4180-style: a field is quoted when it
+// contains a comma, quote, CR or LF; inner quotes are doubled. Rows
+// are joined with CRLF, the line ending spreadsheet tools expect.
+
+export function csvEscape(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+export function buildCsv(
+  headers: readonly string[],
+  rows: readonly (readonly unknown[])[],
+): string {
+  const lines = [headers.map(csvEscape).join(",")];
+  for (const row of rows) lines.push(row.map(csvEscape).join(","));
+  return lines.join("\r\n") + "\r\n";
+}
+
+/** Rupees text for a paisa amount (2dp, no currency symbol — a CSV
+ *  column should stay numeric-friendly and unambiguous). */
+export function paisaToRupeesText(paisa: number): string {
+  return (paisa / 100).toFixed(2);
+}
+
+export const RETAIL_EXPORT_KINDS = [
+  "products", "stock", "sales", "credit", "stock-health", "tax",
+  // Phase 5 (Xona parity): "ledgers" is the Reports-hub name for the
+  // credit-ledger export (same rows as "credit", kept for compat);
+  // "sales-report" is the grouped day report (same rows as
+  // GET /api/retail/reports/sales), distinct from per-bill "sales".
+  "monthly", "top-selling", "purchases", "expenses", "manual-profits", "ledgers", "sales-report",
+  // Candela C6 (175): the formal A-suite reports — same tables the
+  // Reports screen shows, so the file can never disagree with it.
+  "customer-ageing", "card-banks", "bank-summary", "income-statement", "inventory-worth", "receivable-payable",
+  // Candela C7: the audit extras — same rule.
+  "bank-deposits", "customer-receipts", "supplier-payments", "cash-position", "product-profit", "audit-trail",
+  // DoE Train B: the Retail Dashboard export (same tables as the
+  // dashboard screen) + the per-branch supplier payables export
+  // (same table as the Reports "Supplier Payables by Branch" section).
+  "dashboard", "supplier-payables",
+  // DOE audit sweep (Nov 24 2026): H customer sales / visit analysis.
+  "customer-sales",
+  // Candela completion T5 (188): Sales by Salesperson (C-11).
+  "salesperson-sales",
+  // Candela completion T7 (190): Discounted Items Detail (J23).
+  "discounted-items",
+  // Owner Dec 3, 2026: Return Items Report (every returned item line).
+  "return-items",
+] as const;
+export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
+
+export function isRetailExportKind(value: unknown): value is RetailExportKind {
+  return typeof value === "string" && (RETAIL_EXPORT_KINDS as readonly string[]).includes(value);
+}

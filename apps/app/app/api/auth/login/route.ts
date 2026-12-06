@@ -1,0 +1,79 @@
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { authLookup } from "@asantech/db";
+import {
+  createSessionToken,
+  resolveUserRole,
+  setSessionCookie,
+} from "@/lib/auth";
+
+// POST /api/auth/login — email + password.
+// The credential row is fetched through the SECURITY DEFINER auth_lookup()
+// function (the only cross-tenant read in the system); everything after
+// this point is tenant-scoped. The password itself is never stored or
+// logged — only its bcrypt hash lives in user_credentials.
+export async function POST(req: Request) {
+  const body = (await req.json().catch(() => null)) as {
+    email?: unknown;
+    password?: unknown;
+  } | null;
+  const email = typeof body?.email === "string" ? body.email.trim() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!email || !password) {
+    return NextResponse.json(
+      { error: "Email and password are required" },
+      { status: 400 },
+    );
+  }
+
+  const user = await authLookup(email);
+  // Same message for unknown email and wrong password (no user enumeration).
+  if (!user || !user.password_hash) {
+    return NextResponse.json(
+      { error: "Invalid email or password" },
+      { status: 401 },
+    );
+  }
+  const ok = await bcrypt.compare(password, user.password_hash);
+  if (!ok) {
+    return NextResponse.json(
+      { error: "Invalid email or password" },
+      { status: 401 },
+    );
+  }
+
+  // Phase 10 (M16): a suspended/closed tenant is refused at the door —
+  // checked only AFTER the password, so this message can never be used
+  // to probe whether an account exists. The storefront is dark for the
+  // same tenant (storefront_lookup resolves 'active' tenants only).
+  if (user.tenant_status !== "active") {
+    return NextResponse.json(
+      {
+        error:
+          user.tenant_status === "suspended"
+            ? "Your restaurant's account is suspended — please contact AsanTech support to reactivate it."
+            : "Your restaurant's account is closed — please contact AsanTech support.",
+        code: "ACCOUNT_SUSPENDED",
+        tenantStatus: user.tenant_status,
+      },
+      { status: 403 },
+    );
+  }
+
+  // Role claim for API role-gating (lib/api.ts requireRole): resolved
+  // once here, inside the user's own tenant under RLS, so gated routes
+  // never need a per-request lookup for tokens issued from now on.
+  const role = await resolveUserRole(user.tenant_id, user.user_id);
+  const token = await createSessionToken({
+    userId: user.user_id,
+    tenantId: user.tenant_id,
+    pinVerified: false,
+    role,
+  });
+  await setSessionCookie(token);
+  return NextResponse.json({
+    ok: true,
+    tenantId: user.tenant_id,
+    pinRequired: Boolean(user.pin_hash),
+  });
+}

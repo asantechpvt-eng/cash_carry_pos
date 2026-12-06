@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  audit,
+  badRequest,
+  forbidden,
+  isUuid,
+  notFound,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  isRetailMatrixRole,
+  RETAIL_MATRIX_ROLE_LABELS,
+} from "@/lib/retail-roles-core";
+import { pgErrorResponse } from "@/lib/pg-errors";
+
+// PUT /api/retail/users/[userId]/role — change a retail user's role.
+// Owner, and (Dec 5, 2026 complete-access order) the manager /
+// supervisor — with the rails: a supervisor can never promote
+// anyone TO owner, never change the owner account's role, and
+// (like the owner) never change their OWN role (lockout
+// prevention). Only retail-family roles may be assigned here. The
+// change is audit-logged with from → to.
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ userId: string }> },
+) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_catalog");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "users");
+  if (moduleDenied) return moduleDenied;
+  const roleDenied = await requireRole(session, ["owner", "supervisor"]);
+  if (roleDenied) return roleDenied;
+
+  const { userId } = await params;
+  if (!isUuid(userId)) return badRequest("userId is invalid");
+  if (userId === session.userId) {
+    return badRequest("You cannot change your own role");
+  }
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  if (!isRetailMatrixRole(body.role)) {
+    return badRequest(
+      `role must be one of: ${Object.values(RETAIL_MATRIX_ROLE_LABELS).join(", ")}`,
+    );
+  }
+  const newRole = body.role;
+  if (session.role === "supervisor" && newRole === "owner") {
+    return forbidden("Managers cannot promote anyone to owner");
+  }
+
+  try {
+    const result = await withTenant(session.tenantId, async (client) => {
+      const target = await client.query<{ role_name: string | null }>(
+        `SELECT r.name AS role_name FROM users u
+           LEFT JOIN roles r ON r.id = u.role_id
+          WHERE u.id = $1`,
+        [userId],
+      );
+      if (target.rowCount === 0) return null;
+      const from = target.rows[0].role_name;
+      if (session.role === "supervisor" && from === "owner") {
+        return "owner-target" as const;
+      }
+      if (from === newRole) return { from, to: newRole, changed: false };
+      const roleRes = await client.query<{ id: string }>(
+        `INSERT INTO roles (tenant_id, name, permissions)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, name) DO UPDATE SET name = EXCLUDED.name
+         RETURNING id`,
+        [session.tenantId, newRole, newRole === "owner" ? { all: true } : {}],
+      );
+      await client.query(
+        "UPDATE users SET role_id = $1, updated_at = now() WHERE id = $2",
+        [roleRes.rows[0].id, userId],
+      );
+      await audit(client, session, "staff.role_change", "user", userId, {
+        from,
+        to: newRole,
+        surface: "retail_users",
+      });
+      return { from, to: newRole, changed: true };
+    });
+    if (!result) return notFound("User not found");
+    if (result === "owner-target") {
+      return forbidden("Managers cannot change the owner account's role");
+    }
+    return NextResponse.json({ userId, role: result.to, changed: result.changed });
+  } catch (err) {
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}

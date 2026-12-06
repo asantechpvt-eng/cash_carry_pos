@@ -1,0 +1,603 @@
+"use client";
+
+// Users screen (owner order, Dec 3 2026) — /retail/users.
+// The owner adds users himself, with roles: name, login email,
+// password, till PIN, role. The list below manages them — edit
+// name/phone, change role, reset PIN, reset password,
+// deactivate/reactivate. Passwords and PINs are set-only: the
+// fields are always blank and nothing secret is ever shown back.
+// Who may do what is the retail staff matrix (lib/retail-users —
+// owner anyone; manager anyone except the owner account, Dec 5,
+// 2026) enforced by the API; this screen only hides the buttons
+// the actor cannot use.
+
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, apiGet } from "@/lib/client";
+import { useRetailRefresh } from "@/lib/retail-refresh";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import {
+  RETAIL_MATRIX_ROLES,
+  RETAIL_MATRIX_ROLE_LABELS,
+  isRetailMatrixRole,
+} from "@/lib/retail-roles-core";
+import {
+  Card,
+  EmptyNote,
+  ErrorBox,
+  Field,
+  PageHeader,
+  Pill,
+  btnCls,
+  btnDangerCls,
+  btnGhostCls,
+  inputCls,
+  selectCls,
+  tableWrapCls,
+  tdCls,
+  thCls,
+  theadCls,
+  trCls,
+} from "../../components/ui";
+
+interface RetailUserRow {
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  staff_code: string | null;
+  is_active: boolean;
+  branch_id: string | null;
+  role_name: string | null;
+  branch_name: string | null;
+  has_pin: boolean;
+}
+
+interface UsersResponse {
+  users: RetailUserRow[];
+  branches: { id: string; name: string }[];
+  myRole: string;
+  myUserId: string;
+  creatableRoles: { role: string; label: string }[];
+}
+
+// Client mirror of the server manage matrix (lib/retail-users
+// canRetailActorManageMember — Dec 5, 2026: the manager manages
+// everyone except the owner account) — only decides which buttons
+// render; the API enforces the real gate on every call.
+
+function roleLabel(role: string | null): string {
+  if (!role) return "—";
+  return isRetailMatrixRole(role) ? RETAIL_MATRIX_ROLE_LABELS[role] : role;
+}
+
+type RowAction = "edit" | "role" | "pin" | "password" | null;
+
+export default function UsersApp() {
+  const [users, setUsers] = useState<RetailUserRow[]>([]);
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [myRole, setMyRole] = useState<string>("");
+  const [myUserId, setMyUserId] = useState<string>("");
+  const [creatableRoles, setCreatableRoles] = useState<{ role: string; label: string }[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Add-user form
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [role, setRole] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
+
+  // Per-row action panel
+  const [actionUserId, setActionUserId] = useState<string | null>(null);
+  const [action, setAction] = useState<RowAction>(null);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editRole, setEditRole] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const d = await apiGet<UsersResponse>("/api/retail/users");
+      setUsers(d.users ?? []);
+      setBranches(d.branches ?? []);
+      setMyRole(d.myRole ?? "");
+      setMyUserId(d.myUserId ?? "");
+      setCreatableRoles(d.creatableRoles ?? []);
+      setLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Load failed");
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Header refresh button: re-fetch the users list in place.
+  useRetailRefresh(() => load());
+
+  useEffect(() => {
+    if (!role && creatableRoles.length > 0) {
+      const cashier = creatableRoles.find((r) => r.role === "cashier");
+      setRole(cashier ? "cashier" : creatableRoles[0].role);
+    }
+  }, [creatableRoles, role]);
+
+  const isOwner = myRole === "owner";
+
+  function canManage(u: RetailUserRow): boolean {
+    if (isOwner) return true;
+    if (myRole === "supervisor") {
+      return u.role_name != null && u.role_name !== "owner";
+    }
+    return false;
+  }
+
+  function openAction(u: RetailUserRow, next: RowAction) {
+    setError(null);
+    setNotice(null);
+    if (actionUserId === u.user_id && action === next) {
+      setActionUserId(null);
+      setAction(null);
+      return;
+    }
+    setActionUserId(u.user_id);
+    setAction(next);
+    setEditName(u.full_name);
+    setEditPhone(u.phone ?? "");
+    setEditRole(u.role_name ?? "");
+    setNewPin("");
+    setNewPassword("");
+  }
+
+  async function run(fn: () => Promise<void>, okMessage: string) {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await fn();
+      setNotice(okMessage);
+      setActionUserId(null);
+      setAction(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onAdd(e: FormEvent) {
+    e.preventDefault();
+    await run(async () => {
+      await api("/api/retail/users", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          email,
+          phone: phone || undefined,
+          role,
+          password,
+          pin: pin || undefined,
+          branchId: branchId || undefined,
+        }),
+      });
+      setName("");
+      setEmail("");
+      setPhone("");
+      setPassword("");
+      setPin("");
+    }, "User added — they can log in with their email and password.");
+  }
+
+  async function onEditSave(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: editName, phone: editPhone }),
+      });
+    }, "User updated.");
+  }
+
+  async function onRoleSave(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/role`, {
+        method: "PUT",
+        body: JSON.stringify({ role: editRole }),
+      });
+    }, "Role changed.");
+  }
+
+  async function onPinSave(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/pin`, {
+        method: "PUT",
+        body: JSON.stringify({ pin: newPin }),
+      });
+    }, "PIN reset — give the new PIN to the user.");
+  }
+
+  async function onPasswordSave(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/password`, {
+        method: "PUT",
+        body: JSON.stringify({ password: newPassword }),
+      });
+    }, "Password reset — give the new password to the user.");
+  }
+
+  async function onToggleActive(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/active`, {
+        method: "PUT",
+        body: JSON.stringify({ isActive: !u.is_active }),
+      });
+    }, u.is_active ? "User deactivated — they can no longer log in." : "User reactivated.");
+  }
+
+  return (
+    <div className="retail-neat retail-fit space-y-4">
+      <PageHeader
+        title="Users"
+        subtitle="Add users for this shop and give each one a role. The role decides which screens they can open (see Security Users). Login is by email + password; the PIN is for the till."
+        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+      />
+      <div className="retail-scroll space-y-4">
+        <ErrorBox error={error} />
+        {notice && (
+          <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300">
+            {notice}
+          </p>
+        )}
+
+        <Card title="Add user">
+          <form onSubmit={onAdd} onKeyDown={handleEnterToNextField} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Full name">
+              <input
+                className={inputCls}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Ali Raza"
+                required
+              />
+            </Field>
+            <Field label="Login email" hint="The user logs in with this email.">
+              <input
+                className={inputCls}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="e.g. ali@shop.com"
+                required
+              />
+            </Field>
+            <Field label="Phone (optional)">
+              <input
+                className={inputCls}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="e.g. 0300 1234567"
+              />
+            </Field>
+            <Field label="Role">
+              <select
+                className={selectCls}
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                required
+              >
+                {creatableRoles.map((r) => (
+                  <option key={r.role} value={r.role}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {branches.length > 1 && (
+              <Field label="Branch">
+                <select
+                  className={selectCls}
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                >
+                  <option value="">Main branch</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Password" hint="At least 8 characters.">
+              <input
+                className={inputCls}
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </Field>
+            <Field label="Till PIN (optional)" hint="4–6 digits. Needed for till approvals.">
+              <input
+                className={inputCls}
+                type="password"
+                inputMode="numeric"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                autoComplete="new-password"
+              />
+            </Field>
+            <div className="flex items-end">
+              <button className={btnCls} disabled={busy}>
+                Add user
+              </button>
+            </div>
+          </form>
+        </Card>
+
+        <Card title="Shop users">
+          {!loaded ? (
+            <p className="text-sm text-muted">Loading users…</p>
+          ) : users.length === 0 ? (
+            <EmptyNote>No users yet — add the first one above.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Name</th>
+                    <th className={thCls}>Login email</th>
+                    <th className={thCls}>Role</th>
+                    <th className={thCls}>Branch</th>
+                    <th className={thCls}>PIN</th>
+                    <th className={thCls}>Status</th>
+                    <th className={`${thCls} text-right`}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {users.map((u) => {
+                    const manage = canManage(u);
+                    const isMe = u.user_id === myUserId;
+                    const open = actionUserId === u.user_id;
+                    return (
+                      <Fragment key={u.user_id}>
+                        <tr className={trCls}>
+                          <td className={`${tdCls} font-medium`}>
+                            {u.full_name}
+                            {isMe && (
+                              <span className="ml-2 text-xs font-normal text-muted">(you)</span>
+                            )}
+                            {u.staff_code && (
+                              <span className="block text-xs font-normal text-muted">
+                                Code {u.staff_code}
+                              </span>
+                            )}
+                          </td>
+                          <td className={tdCls}>{u.email}</td>
+                          <td className={tdCls}>{roleLabel(u.role_name)}</td>
+                          <td className={tdCls}>{u.branch_name ?? "—"}</td>
+                          <td className={tdCls}>{u.has_pin ? "Set" : "Not set"}</td>
+                          <td className={tdCls}>
+                            {u.is_active ? (
+                              <Pill tone="green">Active</Pill>
+                            ) : (
+                              <Pill tone="red">Inactive</Pill>
+                            )}
+                          </td>
+                          <td className={`${tdCls} text-right`}>
+                            {manage ? (
+                              <div className="flex flex-wrap justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  className={btnGhostCls}
+                                  disabled={busy}
+                                  onClick={() => openAction(u, "edit")}
+                                >
+                                  Edit
+                                </button>
+                                {(isOwner || myRole === "supervisor") && !isMe && (
+                                  <button
+                                    type="button"
+                                    className={btnGhostCls}
+                                    disabled={busy}
+                                    onClick={() => openAction(u, "role")}
+                                  >
+                                    Role
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={btnGhostCls}
+                                  disabled={busy}
+                                  onClick={() => openAction(u, "pin")}
+                                >
+                                  Reset PIN
+                                </button>
+                                <button
+                                  type="button"
+                                  className={btnGhostCls}
+                                  disabled={busy}
+                                  onClick={() => openAction(u, "password")}
+                                >
+                                  Reset password
+                                </button>
+                                {!isMe && (
+                                  <button
+                                    type="button"
+                                    className={u.is_active ? btnDangerCls : btnGhostCls}
+                                    disabled={busy}
+                                    onClick={() => void onToggleActive(u)}
+                                  >
+                                    {u.is_active ? "Deactivate" : "Reactivate"}
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted">—</span>
+                            )}
+                          </td>
+                        </tr>
+                        {open && action === "edit" && (
+                          <tr key={`${u.user_id}-edit`} className={trCls}>
+                            <td className={tdCls} colSpan={7}>
+                              <div className="flex flex-wrap items-end gap-3">
+                                <Field label="Full name">
+                                  <input
+                                    className={inputCls}
+                                    value={editName}
+                                    onChange={(e) => setEditName(e.target.value)}
+                                  />
+                                </Field>
+                                <Field label="Phone">
+                                  <input
+                                    className={inputCls}
+                                    value={editPhone}
+                                    onChange={(e) => setEditPhone(e.target.value)}
+                                  />
+                                </Field>
+                                <button
+                                  type="button"
+                                  className={btnCls}
+                                  disabled={busy}
+                                  onClick={() => void onEditSave(u)}
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {open && action === "role" && (
+                          <tr key={`${u.user_id}-role`} className={trCls}>
+                            <td className={tdCls} colSpan={7}>
+                              <div className="flex flex-wrap items-end gap-3">
+                                <Field label="New role">
+                                  <select
+                                    className={selectCls}
+                                    value={editRole}
+                                    onChange={(e) => setEditRole(e.target.value)}
+                                  >
+                                    {RETAIL_MATRIX_ROLES.filter(
+                                      (r) => isOwner || r !== "owner",
+                                    ).map((r) => (
+                                      <option key={r} value={r}>
+                                        {RETAIL_MATRIX_ROLE_LABELS[r]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </Field>
+                                <button
+                                  type="button"
+                                  className={btnCls}
+                                  disabled={busy}
+                                  onClick={() => void onRoleSave(u)}
+                                >
+                                  Change role
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {open && action === "pin" && (
+                          <tr key={`${u.user_id}-pin`} className={trCls}>
+                            <td className={tdCls} colSpan={7}>
+                              <div className="flex flex-wrap items-end gap-3">
+                                <Field label="New PIN" hint="4–6 digits.">
+                                  <input
+                                    className={inputCls}
+                                    type="password"
+                                    inputMode="numeric"
+                                    value={newPin}
+                                    onChange={(e) => setNewPin(e.target.value)}
+                                    autoComplete="new-password"
+                                  />
+                                </Field>
+                                <button
+                                  type="button"
+                                  className={btnCls}
+                                  disabled={busy}
+                                  onClick={() => void onPinSave(u)}
+                                >
+                                  Reset PIN
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {open && action === "password" && (
+                          <tr key={`${u.user_id}-password`} className={trCls}>
+                            <td className={tdCls} colSpan={7}>
+                              <div className="flex flex-wrap items-end gap-3">
+                                <Field label="New password" hint="At least 8 characters.">
+                                  <input
+                                    className={inputCls}
+                                    type="password"
+                                    value={newPassword}
+                                    onChange={(e) => setNewPassword(e.target.value)}
+                                    autoComplete="new-password"
+                                  />
+                                </Field>
+                                <button
+                                  type="button"
+                                  className={btnCls}
+                                  disabled={busy}
+                                  onClick={() => void onPasswordSave(u)}
+                                >
+                                  Reset password
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        <Card title="Roles in short">
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>
+              <strong className="text-ink">Owner</strong> — full access, always.
+            </li>
+            <li>
+              <strong className="text-ink">Manager / Supervisor</strong> — runs the shop;
+              can add cashier and purchase officer users.
+            </li>
+            <li>
+              <strong className="text-ink">Cashier / Salesman</strong> — the counter.
+            </li>
+            <li>
+              <strong className="text-ink">Stock Keeper</strong> — stock and transfers.
+            </li>
+            <li>
+              <strong className="text-ink">Purchase Officer</strong> — purchases and stock
+              receiving.
+            </li>
+            <li>
+              <strong className="text-ink">Accountant</strong> — reports, ledgers, expenses.
+            </li>
+            <li>
+              <strong className="text-ink">Karigar</strong> — karkhana and production.
+            </li>
+          </ul>
+          <p className="mt-3 text-sm text-muted">
+            Which screens each role can open is set in Security Users.
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}

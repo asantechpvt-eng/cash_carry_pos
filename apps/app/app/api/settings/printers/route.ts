@@ -1,0 +1,119 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  requireRole,
+  audit,
+  badRequest,
+  isUuid,
+  optString,
+  readJson,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+
+const COLS = `id, branch_id, invoice_printer, kot_printer, kds_routing,
+  created_at, updated_at`;
+
+// GET /api/settings/printers?branchId= — the branch's printer routing, or
+// the tenant-wide default when the branch has no row of its own.
+// Storage only in Phase 2; the ESC/POS print bridge arrives later.
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await requireRole(session, ["owner", "supervisor"]);
+  if (denied) return denied;
+  const branchId = new URL(req.url).searchParams.get("branchId");
+  if (branchId !== null && !isUuid(branchId)) {
+    return badRequest("branchId is invalid");
+  }
+  const row = await withTenant(session.tenantId, async (client) => {
+    if (branchId) {
+      const own = await client.query(
+        `SELECT ${COLS} FROM printer_settings WHERE branch_id = $1`,
+        [branchId],
+      );
+      if (own.rowCount && own.rowCount > 0) return { ...own.rows[0], scope: "branch" };
+    }
+    const fallback = await client.query(
+      `SELECT ${COLS} FROM printer_settings WHERE branch_id IS NULL`,
+    );
+    if (fallback.rowCount && fallback.rowCount > 0) {
+      return { ...fallback.rows[0], scope: "tenant" };
+    }
+    return {
+      id: null,
+      branch_id: branchId,
+      invoice_printer: null,
+      kot_printer: null,
+      kds_routing: {},
+      scope: branchId ? "branch" : "tenant",
+    };
+  });
+  return NextResponse.json({ printers: row });
+}
+
+// PUT /api/settings/printers — upsert routing for a branch (or the
+// tenant default when branchId is omitted).
+export async function PUT(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await requireRole(session, ["owner"], { pin: true });
+  if (denied) return denied;
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const branchId = body.branchId ?? null;
+  if (branchId !== null && !isUuid(branchId)) {
+    return badRequest("branchId is invalid");
+  }
+  const invoicePrinter = optString(body.invoicePrinter, 200);
+  if (invoicePrinter === undefined) return badRequest("invoicePrinter must be a string");
+  const kotPrinter = optString(body.kotPrinter, 200);
+  if (kotPrinter === undefined) return badRequest("kotPrinter must be a string");
+  const kdsRouting = body.kdsRouting ?? {};
+  if (typeof kdsRouting !== "object" || Array.isArray(kdsRouting)) {
+    return badRequest("kdsRouting must be an object");
+  }
+
+  const row = await withTenant(session.tenantId, async (client) => {
+    if (branchId) {
+      const branch = await client.query(
+        "SELECT id FROM branches WHERE id = $1",
+        [branchId],
+      );
+      if (branch.rowCount === 0) return null;
+    }
+    const existing = await client.query<{ id: string }>(
+      "SELECT id FROM printer_settings WHERE branch_id IS NOT DISTINCT FROM $1",
+      [branchId],
+    );
+    let res;
+    if (existing.rowCount && existing.rowCount > 0) {
+      res = await client.query(
+        `UPDATE printer_settings
+            SET invoice_printer = $2, kot_printer = $3, kds_routing = $4,
+                updated_at = now()
+          WHERE id = $1 RETURNING ${COLS}`,
+        [existing.rows[0].id, invoicePrinter, kotPrinter, JSON.stringify(kdsRouting)],
+      );
+    } else {
+      res = await client.query(
+        `INSERT INTO printer_settings
+           (tenant_id, branch_id, invoice_printer, kot_printer, kds_routing)
+         VALUES ($1,$2,$3,$4,$5) RETURNING ${COLS}`,
+        [
+          session.tenantId,
+          branchId,
+          invoicePrinter,
+          kotPrinter,
+          JSON.stringify(kdsRouting),
+        ],
+      );
+    }
+    await audit(client, session, "settings.printers.update", "printer_settings", res.rows[0].id, {
+      branch_id: branchId,
+    });
+    return res.rows[0];
+  });
+  if (!row) return badRequest("Branch not found");
+  return NextResponse.json({ printers: row });
+}

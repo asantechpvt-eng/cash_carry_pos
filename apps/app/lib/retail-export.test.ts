@@ -1,0 +1,328 @@
+// Tests for lib/retail-export.ts (Phase 5) — the shared export
+// helper. The CSV assertions are byte-exact against the pre-Phase-5
+// export output, so the refactor to one shared table cannot silently
+// change a download; the PDF/XLSX assertions prove the same table
+// renders to real files carrying the same figures.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as XLSX from "xlsx";
+import {
+  customerSalesExportTable,
+  salespersonSalesExportTable,
+  dashboardExportTable,
+  exportFilename,
+  isRetailExportFormat,
+  manualProfitsExportTable,
+  monthlyExportTable,
+  renderCsv,
+  renderPdf,
+  renderXlsx,
+  returnItemsExportTable,
+  salesExportTable,
+  salesReportExportTable,
+  stockHealthExportTable,
+  supplierPayablesExportTable,
+  topSellingExportTable,
+} from "./retail-export.ts";
+
+test("sales CSV: a split row's Payment cell carries the tender breakdown (Dec 3)", () => {
+  const csv = renderCsv(salesExportTable([
+    {
+      id: "sale-2", created_at: "2026-12-03T10:00:00.000Z", counter_no: 1,
+      cashier_name: "Hannan", customer_name: "Walk-in", status: "completed",
+      payment_method: "split",
+      split_legs: [
+        { method: "cash", amountPaisa: 100000, paymentBankId: null },
+        { method: "card", amountPaisa: 50000, paymentBankId: null },
+      ],
+      rate_type: "retail", item_count: 2,
+      subtotal_paisa: 150000, discount_paisa: 0, scheme_discount_paisa: 0,
+      loyalty_redeem_paisa: 0, total_paisa: 150000,
+    },
+  ]));
+  assert.match(csv, /Split \(Cash Rs 1,000 · Card Rs 500\)/);
+});
+
+test("export formats: only csv/pdf/xlsx", () => {
+  assert.equal(isRetailExportFormat("csv"), true);
+  assert.equal(isRetailExportFormat("pdf"), true);
+  assert.equal(isRetailExportFormat("xlsx"), true);
+  assert.equal(isRetailExportFormat("xls"), false);
+  assert.match(exportFilename("sales", "pdf"), /^retail-sales-\d{4}-\d{2}-\d{2}\.pdf$/);
+});
+
+test("sales CSV carries the per-bill payment detail (split legs)", () => {
+  const csv = renderCsv(salesExportTable([
+    {
+      id: "sale-1", created_at: "2026-11-08T10:00:00.000Z", counter_no: 1,
+      cashier_name: "Hannan", customer_name: "Walk-in", status: "completed",
+      payment_method: "cash", rate_type: "retail", item_count: 3,
+      subtotal_paisa: 130000, discount_paisa: 5000, scheme_discount_paisa: 0,
+      loyalty_redeem_paisa: 0, total_paisa: 125000,
+    },
+    {
+      id: "sale-2", created_at: "2026-11-08T11:00:00.000Z", counter_no: 1,
+      cashier_name: "Hannan", customer_name: "Walk-in", status: "completed",
+      payment_method: "split",
+      split_legs: [
+        { method: "cash", amountPaisa: 50000, paymentBankId: null },
+        { method: "card", amountPaisa: 30000, paymentBankId: null },
+      ],
+      rate_type: "retail", item_count: 2,
+      subtotal_paisa: 80000, discount_paisa: 0, scheme_discount_paisa: 0,
+      loyalty_redeem_paisa: 0, total_paisa: 80000,
+    },
+  ]));
+  assert.equal(
+    csv,
+    "Sale ID,Date/Time,Counter,Cashier,Customer,Status,Payment,Rate,Items,Subtotal (Rs),Discount (Rs),Scheme Discount (Rs),Loyalty Redeem (Rs),Total (Rs)\r\n" +
+      "sale-1,2026-11-08T10:00:00.000Z,1,Hannan,Walk-in,completed,cash,retail,3,1300.00,50.00,0.00,0.00,1250.00\r\n" +
+      "sale-2,2026-11-08T11:00:00.000Z,1,Hannan,Walk-in,completed,Split (Cash Rs 500 · Card Rs 300),retail,2,800.00,0.00,0.00,0.00,800.00\r\n",
+  );
+});
+
+test("stock-health CSV keeps the old sections and columns", () => {
+  const csv = renderCsv(stockHealthExportTable({
+    dead_stock: [{
+      sku: "RICE-1", name: "Rice 1kg", stock_qty: 5, stock_value_paisa: 150000,
+      last_sale_date: "2026-09-01", days_since_last_sale: 68, units_sold_30d: 0,
+    }],
+    movers: { fast: [], slow: [] },
+    suggested_reorder: [],
+  }));
+  assert.equal(
+    csv,
+    "Section,SKU,Product,Stock Qty,Stock Value (Rs),Last Sale,Days Since Last Sale,Units Sold 30d,Suggested Reorder Qty\r\n" +
+      "Dead stock,RICE-1,Rice 1kg,5,1500.00,2026-09-01,68,0,\r\n",
+  );
+});
+
+test("top-selling and monthly tables carry the same figures as the screen rows", () => {
+  const top = topSellingExportTable([
+    { rank: 1, product_id: "p1", product_name: "Rice 1kg", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000 },
+  ], 30);
+  assert.deepEqual(top.rows, [[1, "Rice 1kg", 5, 2, 50000, 250000, 100000]]);
+  assert.equal(renderCsv(top).split("\r\n")[1], "1,Rice 1kg,5,2,500.00,2500.00,1000.00");
+
+  const monthly = monthlyExportTable([
+    { month: "2026-01", label: "Jan", revenue_paisa: 150000, cost_paisa: 70000, profit_paisa: 80000, bills: 2 },
+    { month: "2026-02", label: "Feb", revenue_paisa: 0, cost_paisa: 0, profit_paisa: 0, bills: 0 },
+  ], 2026);
+  assert.deepEqual(monthly.totals, ["Total", 150000, 70000, 80000, 2]);
+  assert.equal(renderCsv(monthly).split("\r\n")[3], "Total,1500.00,700.00,800.00,2");
+});
+
+test("grouped sales-report table carries the day rows plus the totals footer", () => {
+  const bucket = (over: Record<string, number>) => ({
+    bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
+    cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
+    jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
+    voids_count: 0, voids_paisa: 0, ...over,
+  });
+  const table = salesReportExportTable({
+    rows: [
+      { key: "2026-11-08", date: "2026-11-08", branch_id: null, branch_name: null, counter_no: null, ...bucket({ bills: 2, gross_paisa: 130000, discount_paisa: 5000, total_paisa: 125000, cash_paisa: 125000 }) },
+    ],
+    totals: bucket({ bills: 2, gross_paisa: 130000, discount_paisa: 5000, total_paisa: 125000, cash_paisa: 125000 }),
+  });
+  assert.deepEqual(table.rows, [["2026-11-08", 2, 130000, 5000, 125000, 125000, 0, 0, 0, 0, 0, 0, 0]]);
+  assert.deepEqual(table.totals, ["Total", 2, 130000, 5000, 125000, 125000, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(renderCsv(table).split("\r\n")[2], "Total,2,1300.00,50.00,1250.00,1250.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00");
+});
+
+test("return-items table carries every returned line plus totals", () => {
+  const table = returnItemsExportTable([
+    {
+      return_date: "2026-12-03", return_no: "RET-0007", product_name: "Basmati Rice 5kg",
+      unit_name: "Bag", qty: 1, rate_paisa: 185000, amount_paisa: 185000,
+      customer_name: "Bilal Kiryana Store", return_type_label: "Bill return", reason: "Damaged bag",
+    },
+    {
+      return_date: "2026-12-03", return_no: "RET-0008", product_name: "Chawal Khula Basmati",
+      unit_name: "kg", qty: 2.5, rate_paisa: 38000, amount_paisa: 95000,
+      customer_name: "Walking Customer", return_type_label: "Manual return (no bill)", reason: "Wrong item",
+    },
+  ], "2026-12-03", "2026-12-03");
+  assert.equal(table.title, "Return Items Report");
+  assert.deepEqual(table.totals, ["", "Total", "", "", 3.5, "", 280000, "", "", ""]);
+  const csv = renderCsv(table);
+  assert.ok(csv.includes("RET-0007"), "CSV carries the return number");
+  assert.ok(csv.includes("1850.00"), "CSV carries the amount returned");
+});
+
+test("sales-report subtitle carries the split breakdown when present", () => {
+  const bucket = (over: Record<string, number>) => ({
+    bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
+    cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
+    jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
+    voids_count: 0, voids_paisa: 0, ...over,
+  });
+  const table = salesReportExportTable({
+    rows: [],
+    totals: bucket({ split_paisa: 80000 }),
+    split_breakdown: [
+      { label: "Cash", amount_paisa: 50000 },
+      { label: "Card", amount_paisa: 30000 },
+    ],
+  });
+  assert.ok(table.subtitle?.includes("Cash Rs 500.00"), "subtitle names the cash portion");
+  assert.ok(table.subtitle?.includes("Card Rs 300.00"), "subtitle names the card portion");
+  assert.equal(table.totals?.[12], 80000, "Split column total present");
+});
+
+test("manual-profits table totals only the listed records", () => {
+  const table = manualProfitsExportTable([
+    { id: "1", profit_date: "2026-11-01", source: "Side sale", note: null, amount_paisa: 10000, created_by_name: "Owner", created_at: "2026-11-01T00:00:00Z" },
+  ], "2026-11-01", "2026-11-30");
+  assert.deepEqual(table.totals, ["Total", "", "", 10000, "", ""]);
+});
+
+test("PDF renders a real %PDF file carrying the title and a money figure", () => {
+  const pdf = renderPdf(monthlyExportTable([
+    { month: "2026-01", label: "Jan", revenue_paisa: 150000, cost_paisa: 70000, profit_paisa: 80000, bills: 2 },
+  ], 2026));
+  assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
+  assert.ok(pdf.length > 1000);
+  const text = pdf.toString("latin1");
+  assert.ok(text.includes("Monthly Sales"), "PDF must carry the report title");
+  assert.ok(text.includes("1,500"), "PDF must carry the Rs 1,500.00 revenue figure");
+});
+
+test("Excel renders a real .xlsx whose cells hold the same figures as numbers", () => {
+  const xlsx = renderXlsx(topSellingExportTable([
+    { rank: 1, product_id: "p1", product_name: "Rice 1kg", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000 },
+  ], 30));
+  assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");
+  const wb = XLSX.read(xlsx, { type: "buffer" });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][];
+  const headerIdx = rows.findIndex((r) => r[0] === "Rank");
+  assert.ok(headerIdx >= 0, "header row present");
+  assert.deepEqual(rows[headerIdx], ["Rank", "Product", "Units Sold", "Bills", "Avg Price (Rs)", "Revenue (Rs)", "Profit (est.) (Rs)"]);
+  // Money cells are numeric rupees, not text — the sheet can be summed.
+  assert.deepEqual(rows[headerIdx + 1], [1, "Rice 1kg", 5, 2, 500, 2500, 1000]);
+});
+
+test("dashboard table carries the screen's summary, branches and recent sales", () => {
+  const table = dashboardExportTable({
+    date: "2026-11-24",
+    branch_label: "All branches",
+    today_bills: 3,
+    today_total_paisa: 450000,
+    today_gross_paisa: 470000,
+    today_discount_paisa: 20000,
+    today_cash_paisa: 300000,
+    today_card_paisa: 100000,
+    today_credit_paisa: 50000,
+    today_split_paisa: 0,
+    gross_profit_estimate_paisa: 120000,
+    month_total_sale_paisa: 9000000,
+    month_total_profit_estimate_paisa: 2400000,
+    month_total_expense_paisa: 800000,
+    customers_to_get_paisa: 1254000,
+    suppliers_to_give_paisa: 210000,
+    stock_value_paisa: 5200000,
+    credit_outstanding_paisa: 1300000,
+    by_branch: [
+      { branch_id: "b1", branch_name: "Main Branch", bills: 2, total_paisa: 300000, cash_paisa: 200000 },
+      { branch_id: "b2", branch_name: "Branch 2", bills: 1, total_paisa: 150000, cash_paisa: 100000 },
+    ],
+    recent_sales: [
+      { id: "sale-abcdef01", created_at: "2026-11-24T10:00:00.000Z", branch_name: "Main Branch", counter_no: 1, cashier_name: "Hannan", payment_method: "cash", total_paisa: 125000 },
+    ],
+  });
+  assert.equal(table.title, "Retail Dashboard");
+  assert.deepEqual(
+    table.columns.map((c) => c.header),
+    ["Section", "Item", "Bills", "Amount (Rs)"],
+  );
+  // Same figures as the screen: today's total, the profit
+  // estimate, the month sale, the Bilal-baseline receivable.
+  const byItem = new Map(table.rows.map((r) => [r[1], r]));
+  assert.deepEqual(byItem.get("Total sales"), ["Today's summary", "Total sales", 3, 450000]);
+  assert.deepEqual(byItem.get("Gross profit (estimate)"), ["Today's summary", "Gross profit (estimate)", "", 120000]);
+  assert.deepEqual(byItem.get("Total sale"), ["This month", "Total sale", "", 9000000]);
+  assert.deepEqual(byItem.get("Customers to get"), ["Balances", "Customers to get", "", 1254000]);
+  assert.deepEqual(byItem.get("Main Branch"), ["Today · Per branch", "Main Branch", 2, 300000]);
+  assert.equal(table.rows.filter((r) => r[0] === "Recent sales").length, 1);
+  assert.deepEqual(table.totals, ["Today's total", "", 3, 450000]);
+  // CSV money stays numeric-friendly (2dp rupees, no symbol).
+  const csv = renderCsv(table);
+  assert.ok(csv.includes("Total sales,3,4500.00"), "today total in CSV");
+  assert.ok(csv.includes("Customers to get,,12540.00"), "receivable in CSV");
+});
+
+test("supplier-payables table lists one row per supplier per branch with a branches total", () => {
+  const table = supplierPayablesExportTable(
+    [
+      {
+        branch_id: "b1", branch_name: "Main Branch",
+        suppliers: [
+          { id: "s1", name: "Ali Traders", phone: "03001111111", payable_paisa: 120000 },
+          { id: "s2", name: "Bilal Super Store", phone: "03002222222", payable_paisa: 50000 },
+        ],
+        total_payable_paisa: 170000,
+      },
+      {
+        branch_id: "b2", branch_name: "Branch 2",
+        suppliers: [{ id: "s1", name: "Ali Traders", phone: "03001111111", payable_paisa: 55000 }],
+        total_payable_paisa: 55000,
+      },
+    ],
+    210000,
+    -15000,
+  );
+  // (Payable everywhere, Nov 2026) Candela naming: the per-branch
+  // section is a subsection of the Receivable and Payable Report
+  // (A-05) — no invented A-05b code in the user-facing title.
+  assert.equal(table.title, "Supplier Payables by Branch");
+  assert.deepEqual(table.rows, [
+    ["Main Branch", "Ali Traders", "03001111111", 120000],
+    ["Main Branch", "Bilal Super Store", "03002222222", 50000],
+    ["Branch 2", "Ali Traders", "03001111111", 55000],
+  ]);
+  assert.deepEqual(table.totals, ["Branches total", "", "", 225000]);
+  assert.ok(table.subtitle!.includes("Unattributed"), "subtitle names the legacy remainder");
+  const csv = renderCsv(table);
+  assert.ok(csv.startsWith("Branch,Supplier,Phone,Payable (Rs)\r\n"));
+  assert.ok(csv.includes("Main Branch,Ali Traders,03001111111,1200.00"));
+});
+
+test("H customer sales export: CSV rows and totals tie to the screen figures", () => {
+  const csv = renderCsv(customerSalesExportTable([
+    { customer_name: "Bilal", is_walk_in: false, visits: 1, total_spent_paisa: 200_000, avg_bill_paisa: 200_000, first_visit: "2026-11-21", last_visit: "2026-11-21" },
+    { customer_name: "Walking Customer", is_walk_in: true, visits: 2, total_spent_paisa: 45_000, avg_bill_paisa: 22_500, first_visit: "2026-11-20", last_visit: "2026-11-23" },
+  ], "2026-11-01", "2026-11-30"));
+  const lines = csv.trim().split("\r\n");
+  assert.ok(lines.some((l) => l.startsWith("Customer,Visits (Bills),Total Spent (Rs),Avg Bill (Rs),First Visit,Last Visit")), "header row");
+  assert.ok(lines.some((l) => l.startsWith("Bilal,1,2000.00,2000.00,2026-11-21,2026-11-21")), "named customer row");
+  assert.ok(lines.some((l) => l.startsWith("Walking Customer,2,450.00,225.00,2026-11-20,2026-11-23")), "walk-in row keeps its label");
+  assert.ok(lines.some((l) => l.startsWith("Total,3,2450.00,816.67")), "totals row: 3 visits, Rs 2,450 spent, Rs 816.67 avg bill");
+});
+
+test("H customer sales export: Excel holds the same figures as numbers", () => {
+  const xlsx = renderXlsx(customerSalesExportTable([
+    { customer_name: "Bilal", is_walk_in: false, visits: 1, total_spent_paisa: 200_000, avg_bill_paisa: 200_000, first_visit: "2026-11-21", last_visit: "2026-11-21" },
+  ], "2026-11-01", "2026-11-30"));
+  assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");
+  const wb = XLSX.read(xlsx, { type: "buffer" });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][];
+  const headerIdx = rows.findIndex((r) => r[0] === "Customer");
+  assert.ok(headerIdx >= 0, "header row present");
+  assert.deepEqual(rows[headerIdx], ["Customer", "Visits (Bills)", "Total Spent (Rs)", "Avg Bill (Rs)", "First Visit", "Last Visit"]);
+  assert.deepEqual(rows[headerIdx + 1], ["Bilal", 1, 2000, 2000, "2026-11-21", "2026-11-21"]);
+  assert.deepEqual(rows[headerIdx + 2], ["Total", 1, 2000, 2000, "", ""]);
+});
+
+test("C-11 salesperson sales export (188): CSV rows and totals tie to the screen figures", () => {
+  const csv = renderCsv(salespersonSalesExportTable([
+    { salesperson_name: "Bilal", salesperson_code: "SP1", is_none: false, bills: 2, lines: 3, qty: 6, gross_paisa: 75_000, discount_paisa: 1_000, net_paisa: 74_000 },
+    { salesperson_name: "No salesperson", salesperson_code: null, is_none: true, bills: 1, lines: 1, qty: 1, gross_paisa: 10_000, discount_paisa: 0, net_paisa: 10_000 },
+  ], "2026-12-01", "2026-12-31"));
+  const lines = csv.trim().split("\r\n");
+  assert.ok(lines.some((l) => l.startsWith("SP Code,Salesperson,Bills,Lines,Qty Sold,Gross (Rs),Discount (Rs),Net (Rs)")), "header row");
+  assert.ok(lines.some((l) => l.startsWith("SP1,Bilal,2,3,6,750.00,10.00,740.00")), "coded salesperson row");
+  assert.ok(lines.some((l) => l.startsWith(",No salesperson,1,1,1,100.00,0.00,100.00")), "unattributed row keeps its label");
+  assert.ok(lines.some((l) => l.startsWith(",Total,3,4,7,850.00,10.00,840.00")), "totals row");
+});

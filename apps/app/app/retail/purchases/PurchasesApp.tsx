@@ -1,0 +1,132 @@
+"use client";
+
+// Retail Purchases (Xona full-parity, Nov 2026) — /retail/purchases.
+// The list view Xona's Purchases tab is: the GRN notes list first,
+// with the year's totals below it. (Dec 2, screens-audit extended
+// scope: the "Purchases by month" chart was removed from this list
+// page — owner rule, charts only on Home; the Best month figure
+// keeps the monthly read. The page also joined the retail-fit
+// pattern: fixed-height root, internal scroll only, no page
+// scroll.) One definition everywhere: the KPI cards and the table
+// all read GET /api/retail/reports/purchases — the cards group the
+// year's rows client-side, the table is the shared PurchasesSection
+// over the same endpoint — so the page and Reports can never
+// disagree. A GRN is a purchase once POSTED (180): the headline
+// total is the posted-only cost, and drafts / received-but-unposted
+// notes are listed with their status (a draft can be received from
+// its row; a received note is posted from Goods Receipts Posting).
+// GRN entry itself is NOT rebuilt here: new purchases go through
+// the Purchase Counter or the Receive wizard, linked above.
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { apiGet } from "@/lib/client";
+import { useRetailRefresh } from "@/lib/retail-refresh";
+import { formatPaisa } from "@/lib/money";
+import {
+  groupPurchasesByMonth,
+  summarizePurchaseRows,
+} from "@/lib/retail-purchases";
+import type { PurchaseReportGrn } from "@/lib/retail-purchases-store";
+import {
+  EmptyNote,
+  ErrorBox,
+  PageHeader,
+  StatCard,
+  btnCls,
+  btnGhostCls,
+  inputCls,
+} from "../../components/ui";
+import { PurchasesSection, ReportPrintShell } from "../components/ReportSections";
+
+export default function PurchasesApp() {
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [grns, setGrns] = useState<PurchaseReportGrn[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (y: number) => {
+    try {
+      const res = await apiGet<{ grns: PurchaseReportGrn[] }>(
+        `/api/retail/reports/purchases?from=${y}-01-01&to=${y}-12-31`,
+      );
+      setGrns(res.grns);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(year);
+  }, [year, load]);
+
+  // Header refresh button: re-fetch purchases for the current year.
+  useRetailRefresh(() => load(year));
+
+  const months = grns === null ? null : groupPurchasesByMonth(grns, year);
+  const totals = grns === null ? null : summarizePurchaseRows(grns);
+
+  return (
+    <div className="retail-neat retail-fit space-y-4">
+      <PageHeader
+        title="Goods Received Note"
+        subtitle="Goods received notes — what the shop bought, and what it cost. A GRN counts as a purchase once it is posted."
+        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        tone="light"
+        actions={
+          <>
+            <Link href="/retail/purchase-orders" className={btnGhostCls}>
+              Purchase Orders
+            </Link>
+            <Link href="/retail/purchase-suggestions" className={btnGhostCls}>
+              What to buy
+            </Link>
+            <Link href="/retail/stock/purchase-counter" className={btnCls}>
+              + New purchase
+            </Link>
+            <Link href="/retail/stock/receive" className={btnGhostCls}>
+              Receive wizard
+            </Link>
+          </>
+        }
+      />
+
+      <div className="retail-scroll">
+        <ReportPrintShell title="Purchases report">
+        {/* The notes list is this page's purpose — it comes first,
+            visible without scrolling (Dec 2 restructure). */}
+        <PurchasesSection />
+
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-sm text-muted">
+              Year
+              <input
+                type="number"
+                className={inputCls}
+                value={year}
+                min={2000}
+                max={2100}
+                onChange={(e) => setYear(Number(e.target.value))}
+              />
+            </label>
+            <span className="text-xs text-muted">
+              The figures below are for this year. Drafts and unposted receipts never inflate the posted total.
+            </span>
+          </div>
+          <ErrorBox error={error} onDismiss={() => setError(null)} />
+          {months === null && !error && <p className="text-sm text-muted">Loading purchases…</p>}
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <StatCard label={`Purchases posted ${year}`} value={formatPaisa(totals?.posted_cost_paisa ?? 0)} sub="Posted notes only — drafts and unposted receipts excluded" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="Notes" value={String(totals?.notes ?? 0)} sub={`${totals?.posted_notes ?? 0} posted · ${totals?.draft_notes ?? 0} drafts`} icon={<span aria-hidden>▤</span>} />
+            <StatCard label="All notes cost" value={formatPaisa(totals?.all_cost_paisa ?? 0)} sub="Received + drafts in the year" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="Best month" value={months === null ? "—" : months.reduce((b, m) => (m.posted_cost_paisa > b.posted_cost_paisa ? m : b), months[0]).label} sub={months === null ? "" : formatPaisa(Math.max(...months.map((m) => m.posted_cost_paisa)))} icon={<span aria-hidden>◈</span>} />
+          </div>
+          {months !== null && (totals?.notes ?? 0) === 0 && (
+            <EmptyNote>No goods received notes in {year} yet.</EmptyNote>
+          )}
+        </div>
+        </ReportPrintShell>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,112 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { fetchConsolidatedReport } from "@/lib/retail-consolidated-store";
+
+// GET /api/retail/reports/consolidated?from=YYYY-MM-DD&to=YYYY-MM-DD&
+//     branch=<id|all>&department=<id|general|all>
+// — the consolidated report (Phase B/D5, spec §3.6): per-branch and
+// chain-consolidated sales + profit ESTIMATE (batch-COGS estimate,
+// as retail does today), per-branch stock value + credit
+// outstanding, per-department sales + profit cards, expiry alerts,
+// and the supplier ledger (consolidated + per-branch attributable
+// — see supplier_limitation in the response). Owner/supervisor
+// only, gated on retail_counter (035 business-type gate first).
+//
+// Reconciliation: the chain row is Σ branches by construction, and
+// Σ departments == the range's line totals by construction (the
+// department snapshot on retail_sale_items). The supplier section
+// carries its attribution limitation in the response itself.
+const ROLES = ["owner", "supervisor"] as const;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_RANGE_DAYS = 366;
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function isRealDate(s: string): boolean {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "reports");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ROLES]);
+  if (denied) return denied;
+
+  const params = new URL(req.url).searchParams;
+  const today = todayInTenantTz();
+  const from = params.get("from") ?? today;
+  const to = params.get("to") ?? today;
+  if (!DATE_RE.test(from) || !isRealDate(from)) {
+    return badRequest("from must be a valid date in YYYY-MM-DD format");
+  }
+  if (!DATE_RE.test(to) || !isRealDate(to)) {
+    return badRequest("to must be a valid date in YYYY-MM-DD format");
+  }
+  if (from > to) return badRequest("from must be on or before to");
+  const rangeDays =
+    Math.round(
+      (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+        86_400_000,
+    ) + 1;
+  if (rangeDays > MAX_RANGE_DAYS) {
+    return badRequest(`Date range must be ${MAX_RANGE_DAYS} days or less`);
+  }
+  const branchParam = params.get("branch");
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  const deptParam = params.get("department");
+  const requestedDeptId =
+    deptParam === null || deptParam === "all" ? null : deptParam;
+
+  const report = await withTenant(session.tenantId, async (client) => {
+    const branches = await client.query<{ id: string; name: string }>(
+      "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
+    );
+    if (
+      requestedBranchId !== null &&
+      !branches.rows.some((b) => b.id === requestedBranchId)
+    ) {
+      return { error: "Unknown branch" as const };
+    }
+    const departments = await client.query<{ id: string }>(
+      "SELECT id FROM departments WHERE is_active = true",
+    );
+    if (
+      requestedDeptId !== null &&
+      requestedDeptId !== "general" &&
+      !departments.rows.some((d) => d.id === requestedDeptId)
+    ) {
+      return { error: "Unknown department" as const };
+    }
+    return fetchConsolidatedReport(client, {
+      from,
+      to,
+      branchId: requestedBranchId,
+      departmentId: requestedDeptId,
+    });
+  });
+  if ("error" in report) return badRequest(report.error);
+  return NextResponse.json(report);
+}

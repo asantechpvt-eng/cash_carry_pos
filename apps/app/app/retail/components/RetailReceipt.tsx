@@ -1,0 +1,535 @@
+// Retail sale receipt (Retail POS C1/C2) — the printed 80mm slip
+// for a completed counter sale, and for reprints from Recent Bills.
+// It renders the shaped view-model from lib/retail-receipt.ts and
+// NOTHING else: every figure is the server's stored figure.
+//
+// (Dec 2, 2026 — slip design, owner order) The layout is the
+// Candela-style slip from the owner's reference photo: shop name,
+// address, phone, "NO RETURN OR EXCHANGE WITHOUT BILL", an
+// INVOICE # / DATE / CUST NAME / REFERENCE box, an ITEM NAME |
+// RATE | QTY | TOTAL table, ITEMS + UNITS counts, USER NAME +
+// NET AMOUNT, CASH PAID, BALANCE, "PLEASE VISIT AGAIN ......
+// THANKS". The QZ direct print renders the same content through
+// lib/retail-slip-html.ts — the two must never drift on figures
+// or wording (both are pinned by tests). No restaurant wording
+// anywhere on the retail slip.
+//
+// Print isolation is the established platform pattern: globals.css
+// isolates any .receipt-print node at @page 80mm when printing, so
+// only this slip reaches the paper — brand-agnostic, through the
+// browser / system print dialog, exactly like the till receipt. On
+// screen the slip is not shown at all (the counter stays the working
+// surface); the scoped style below hides it outside print only.
+import type { ReactNode } from "react";
+import { formatPaisa } from "@/lib/money";
+import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
+import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
+import { saleMethodDisplayLabel } from "@/lib/retail-split";
+import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
+
+const SCREEN_HIDE_CSS = `
+@media screen {
+  .retail-receipt-print { display: none !important; }
+}
+`;
+
+function Row({
+  label,
+  value,
+  bold = false,
+  small = false,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  bold?: boolean;
+  small?: boolean;
+}) {
+  return (
+    <div
+      className={`flex justify-between ${small ? "text-xs" : ""} ${bold ? "font-bold" : ""}`}
+    >
+      <span>{label}</span>
+      <span>{value}</span>
+    </div>
+  );
+}
+
+export function RetailReceipt({
+  receipt,
+  printBalance = true,
+}: {
+  receipt: RetailReceiptData;
+  /** (Dec 2, Candela rail) "Print Balance" unticked = the
+   *  customer's balance lines ("Outstanding Balance",
+   *  "BALANCE ON CREDIT") stay off the paper — the same rule
+   *  the QZ builder applies (lib/retail-slip-html.ts), so the
+   *  two slips never drift. Default true = today's slip. */
+  printBalance?: boolean;
+}) {
+  const payment = receipt.payment;
+  const allLines = [...receipt.lines, ...receipt.returnLines];
+  const units = allLines.reduce(
+    (sum, l) => sum + (receipt.isReturn ? Math.abs(l.qty) : l.qty),
+    0,
+  );
+  // The breakdown rows print only when a figure needs
+  // reconciling (a plain bill's Subtotal would just repeat the
+  // NET AMOUNT — the Nov 30 dedup rule).
+  const hasBreakdown =
+    receipt.discountPaisa > 0 ||
+    receipt.taxPaisa > 0 ||
+    receipt.adjustmentPaisa !== 0 ||
+    receipt.returnTotalPaisa > 0;
+  return (
+    <>
+      <style>{SCREEN_HIDE_CSS}</style>
+      <div className="receipt-print retail-receipt-print mx-auto max-w-[340px] rounded-sm bg-white p-5 font-mono text-[13px] leading-5 text-neutral-900">
+        <div className="text-center">
+          {receipt.logoUrl && (
+            <img
+              src={receipt.logoUrl}
+              alt=""
+              className="mx-auto mb-2 max-h-[72px] max-w-[180px] object-contain"
+            />
+          )}
+          {/* (193) The slip's own shop-name setting prints small
+              (owner: "chota kr k"); the Business Name keeps
+              today's size. */}
+          <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} font-bold`}>{receipt.shopName}</p>
+          {receipt.branchName && <p className="text-xs">{receipt.branchName}</p>}
+          {receipt.branchAddress && (
+            <p className="text-xs">{receipt.branchAddress}</p>
+          )}
+          {receipt.branchPhone && (
+            <p className="text-xs">MOB: {receipt.branchPhone}</p>
+          )}
+          <p className="mt-1 text-xs font-bold">
+            NO RETURN OR EXCHANGE WITHOUT BILL
+          </p>
+        </div>
+        {receipt.isVoid && (
+          <p className="mt-2 text-center text-sm font-bold tracking-widest">
+            *** VOID ***
+          </p>
+        )}
+        {receipt.isReturn && (
+          <p className="mt-2 text-center text-sm font-bold tracking-widest">
+            *** RETURN ***
+            {receipt.returnNo ? <span className="block text-xs font-semibold tracking-normal">{receipt.returnNo}{receipt.originalBillRef ? ` · Original bill ${receipt.originalBillRef}` : " · No bill (manual return)"}</span> : null}
+            {receipt.returnReason ? <span className="block text-xs font-semibold tracking-normal">Reason: {receipt.returnReason}</span> : null}
+          </p>
+        )}
+        {receipt.receiptType === "duplicate" && !receipt.isReturn && (
+          <p className="mt-2 text-center text-sm font-bold tracking-widest">
+            ** DUPLICATE **
+          </p>
+        )}
+        {/* (189, Candela completion T6) Mixed bill: this receipt
+            also documents a return against an earlier bill. */}
+        {!receipt.isReturn && receipt.mixedReturnNo && (
+          <p className="mt-2 text-center text-xs font-semibold">
+            Includes return {receipt.mixedReturnNo}
+            {receipt.mixedOriginalBillRef
+              ? ` · Original bill ${receipt.mixedOriginalBillRef}`
+              : ""}
+            {receipt.mixedReturnReason ? (
+              <span className="block">Reason: {receipt.mixedReturnReason}</span>
+            ) : null}
+          </p>
+        )}
+        {receipt.offlineQueued && (
+          <p className="mt-2 text-center text-xs font-bold tracking-wide">
+            OFFLINE — SAVED ON THIS DEVICE
+            <br />
+            WILL SYNC WHEN CONNECTION RETURNS
+          </p>
+        )}
+        <div className="mt-3 border border-neutral-900 px-2 py-1.5 text-xs">
+          <Row
+            label={
+              <>
+                INVOICE #{" "}
+                <span className="font-bold">{receipt.billRef}</span>
+              </>
+            }
+            value={`DATE ${retailSlipDate(receipt.createdAt)}`}
+          />
+          <Row
+            label={`CUST NAME  ${receipt.customerName ?? "Walking Customer"}`}
+            value={`COUNTER ${receipt.counterNo}`}
+          />
+          <p>REFERENCE{receipt.note ? `  ${receipt.note}` : ""}</p>
+          {receipt.salespersonName && (
+            <Row label="SALES PERSON" value={receipt.salespersonName} />
+          )}
+        </div>
+        <table className="mt-3 w-full border-collapse text-[13px]">
+          <thead>
+            <tr className="border-y border-neutral-900 text-xs">
+              <th className="py-0.5 text-left font-bold">ITEM NAME</th>
+              <th className="py-0.5 pl-2.5 text-right font-bold">RATE</th>
+              <th className="py-0.5 pl-2.5 text-right font-bold">QTY</th>
+              {/* (194, owner Dec 3) The ACC/Candela DISC. column —
+                  the line's discount prints in the line; TOTAL
+                  is already net of it. */}
+              <th className="py-0.5 pl-2.5 text-right font-bold">DISC.</th>
+              <th className="py-0.5 pl-2.5 text-right font-bold">TOTAL</th>
+            </tr>
+          </thead>
+          <tbody>
+            {receipt.lines.map((line, i) => (
+              <tr key={i}>
+                <td className="py-0.5 pr-1 align-top">
+                  {line.name}
+                  {line.unitName ? ` (${line.unitName})` : ""}
+                  {/* (188, Candela D3/I3) The line's own SP Code —
+                      the same [CODE] the QZ direct print shows. */}
+                  {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {formatPaisa(line.unitPricePaisa, "")}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {retailSlipQty(line.qty)}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {formatPaisa(line.discountPaisa, "")}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {formatPaisa(line.lineTotalPaisa, "")}
+                </td>
+              </tr>
+            ))}
+            {/* (189) Return lines riding this bill — negative
+                amounts, the return slip's convention. */}
+            {receipt.returnLines.map((line, i) => (
+              <tr key={`ret-${i}`}>
+                <td className="py-0.5 pr-1 align-top">
+                  {line.name}
+                  {line.unitName ? ` (${line.unitName})` : ""}
+                  {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
+                  {" (Return)"}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {formatPaisa(line.unitPricePaisa, "")}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {retailSlipQty(line.qty)}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {formatPaisa(line.discountPaisa, "")}
+                </td>
+                <td className="py-0.5 pl-2.5 text-right align-top">
+                  {formatPaisa(line.lineTotalPaisa, "")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-1.5">
+          ITEMS: {allLines.length}&nbsp;&nbsp;&nbsp;UNITS:{" "}
+          {retailSlipQty(units)}
+        </p>
+        {hasBreakdown && (
+          <>
+            <div className="my-3 border-t border-dashed" />
+            {/* (194, owner Dec 3) With item-level discount the
+                block reads the ACC way: ITEM GROSS AMOUNT + ITEM
+                LEVEL DISCOUNT, the plain Discount row carrying
+                only the bill-level remainder. No scheme/Default-
+                Discount NAME ever prints ("default discount ka
+                word ni add krna") — the Dec 2 named rows are
+                gone; the saving lives in the DISC. column. */}
+            {receipt.itemLevelDiscountPaisa > 0 ? (
+              <>
+                <Row
+                  label="ITEM GROSS AMOUNT"
+                  value={formatPaisa(receipt.subtotalPaisa, "")}
+                />
+                <Row
+                  label="ITEM LEVEL DISCOUNT"
+                  value={`−${formatPaisa(receipt.itemLevelDiscountPaisa, "")}`}
+                />
+                {receipt.discountPaisa - receipt.itemLevelDiscountPaisa >
+                  0 && (
+                  <Row
+                    label="Discount"
+                    value={`−${formatPaisa(
+                      receipt.discountPaisa - receipt.itemLevelDiscountPaisa,
+                      "",
+                    )}`}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <Row
+                  label="Subtotal"
+                  value={formatPaisa(receipt.subtotalPaisa, "")}
+                />
+                {receipt.discountPaisa > 0 && (
+                  <Row
+                    label="Discount"
+                    value={`−${formatPaisa(receipt.discountPaisa, "")}`}
+                  />
+                )}
+              </>
+            )}
+            {receipt.adjustmentPaisa !== 0 && (
+              <Row
+                label={`Adjustment${receipt.adjustmentNote ? ` (${receipt.adjustmentNote})` : ""}`}
+                value={`${receipt.adjustmentPaisa > 0 ? "+" : "−"}${formatPaisa(Math.abs(receipt.adjustmentPaisa), "")}`}
+              />
+            )}
+            {receipt.taxPaisa > 0 && receipt.taxInclusive && (
+              <Row
+                label={`incl. GST${receipt.taxAuthority ? ` (${receipt.taxAuthority})` : ""} ${receipt.taxRatePercent}%`}
+                value={formatPaisa(receipt.taxPaisa, "")}
+              />
+            )}
+            {receipt.taxPaisa > 0 && !receipt.taxInclusive && (
+              <Row
+                label={`GST${receipt.taxAuthority ? ` (${receipt.taxAuthority})` : ""} ${receipt.taxRatePercent}%`}
+                value={formatPaisa(receipt.taxPaisa, "")}
+              />
+            )}
+            {/* (189) The carried returns come off the sale total;
+                the khata-reversed part went back onto the
+                customer's khata instead of netting, so it reads
+                as a plus row — Subtotal − Discount + GST −
+                Returns + Credit reversed = NET AMOUNT (plus the
+                Cash refund below when the returns outweighed the
+                bill). */}
+            {receipt.returnTotalPaisa > 0 && (
+              <Row
+                label="Returns"
+                value={`−${formatPaisa(receipt.returnTotalPaisa, "")}`}
+              />
+            )}
+            {receipt.returnCreditReversedPaisa > 0 && (
+              <Row
+                label="Credit reversed"
+                value={`+${formatPaisa(receipt.returnCreditReversedPaisa, "")}`}
+              />
+            )}
+          </>
+        )}
+        <div className="my-2 border-t border-double" />
+        <div className="flex justify-between">
+          <span>
+            USER NAME
+            {receipt.cashierName && (
+              <span className="block text-xs">{receipt.cashierName}</span>
+            )}
+          </span>
+          <span className="text-base font-bold">
+            {receipt.isReturn ? "REFUND" : "NET AMOUNT"}:{" "}
+            {formatPaisa(receipt.totalPaisa, "")}
+          </span>
+        </div>
+        {receipt.isReturn ? (
+          <>
+            {receipt.refundPaisa > 0 && (
+              <Row
+                label="Cash refund"
+                value={formatPaisa(receipt.refundPaisa, "")}
+              />
+            )}
+            {receipt.creditReversedPaisa > 0 && (
+              <Row
+                label="Credit reversed"
+                value={formatPaisa(receipt.creditReversedPaisa, "")}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            {payment.kind === "cash" && receipt.partialCreditPaisa === 0 && (
+              <>
+                <Row
+                  label="CASH PAID"
+                  value={formatPaisa(payment.givenPaisa, "")}
+                />
+                <Row
+                  label="BALANCE"
+                  value={formatPaisa(payment.changePaisa, "")}
+                  bold
+                />
+              </>
+            )}
+            {payment.kind === "card" && (
+              <Row
+                label="Paid by Card"
+                value={formatPaisa(receipt.totalPaisa, "")}
+              />
+            )}
+            {payment.kind === "jazzcash" && (
+              <Row
+                label="Paid by JazzCash"
+                value={formatPaisa(receipt.totalPaisa, "")}
+              />
+            )}
+            {payment.kind === "easypaisa" && (
+              <Row
+                label="Paid by EasyPaisa"
+                value={formatPaisa(receipt.totalPaisa, "")}
+              />
+            )}
+            {payment.kind === "bank_transfer" && (
+              <Row
+                label="Paid by Bank Transfer"
+                value={formatPaisa(receipt.totalPaisa, "")}
+              />
+            )}
+            {payment.kind === "cash_on_delivery" && (
+              <Row
+                label="Cash on Delivery"
+                value={formatPaisa(receipt.totalPaisa, "")}
+              />
+            )}
+            {payment.kind === "cash" && receipt.partialCreditPaisa > 0 && (
+              <>
+                <Row
+                  label="CASH PAID"
+                  value={formatPaisa(payment.givenPaisa, "")}
+                />
+                {printBalance && (
+                  <Row
+                    label="BALANCE ON CREDIT"
+                    value={formatPaisa(receipt.partialCreditPaisa, "")}
+                    bold
+                  />
+                )}
+              </>
+            )}
+            {payment.kind === "credit" && (
+              <>
+                <Row
+                  label="Added to Credit"
+                  value={formatPaisa(receipt.totalPaisa, "")}
+                />
+                <Row label="Customer" value={payment.customerName} small />
+                {printBalance && payment.outstandingPaisa !== null && (
+                  <Row
+                    label="Outstanding Balance"
+                    value={formatPaisa(payment.outstandingPaisa, "")}
+                    bold
+                  />
+                )}
+              </>
+            )}
+            {payment.kind === "split" && (
+              <>
+                {/* (Dec 3, rail split) One clear line per tender
+                    from the stored legs; a legacy split (no legs)
+                    keeps the old single-line block. */}
+                {payment.legs.length > 0 ? (
+                  <>
+                    <Row
+                      label="SPLIT PAYMENT"
+                      value={formatPaisa(receipt.totalPaisa, "")}
+                      bold
+                    />
+                    {payment.legs.map((leg) => (
+                      <Row
+                        key={leg.method}
+                        label={
+                          leg.method === "credit"
+                            ? "ON CREDIT"
+                            : leg.method === "cash"
+                              ? "CASH PAID"
+                              : `${saleMethodDisplayLabel(leg.method)} PAID`
+                        }
+                        value={formatPaisa(leg.amountPaisa, "")}
+                      />
+                    ))}
+                    <Row
+                      label="BALANCE"
+                      value={formatPaisa(payment.changePaisa, "")}
+                      bold
+                    />
+                    {printBalance &&
+                      payment.legs.some((l) => l.method === "credit") &&
+                      payment.outstandingPaisa !== null && (
+                        <Row
+                          label="Outstanding Balance"
+                          value={formatPaisa(payment.outstandingPaisa, "")}
+                          bold
+                        />
+                      )}
+                  </>
+                ) : (
+                  <>
+                    <Row
+                      label="Split Payment (Cash + Card)"
+                      value={formatPaisa(receipt.totalPaisa, "")}
+                    />
+                    <Row
+                      label="CASH PAID"
+                      value={formatPaisa(payment.givenPaisa, "")}
+                    />
+                    <Row
+                      label="BALANCE"
+                      value={formatPaisa(payment.changePaisa, "")}
+                      bold
+                    />
+                  </>
+                )}
+              </>
+            )}
+            {/* (189) A mixed bill whose returns outweighed the
+                sale: the excess went back to the customer in
+                cash. */}
+            {receipt.cashRefundPaisa > 0 && (
+              <Row
+                label="Cash refund"
+                value={formatPaisa(receipt.cashRefundPaisa, "")}
+                bold
+              />
+            )}
+          </>
+        )}
+        {/* (194, owner Dec 3) The ACC slip's boxed saving line:
+            item-level + bill-level discount together. Never on
+            a return slip. */}
+        {!receipt.isReturn && receipt.discountPaisa > 0 && (
+          <p className="mt-3 border border-neutral-900 py-1 text-center text-[13px] font-bold">
+            YOU HAVE SAVED Rs. {formatPaisa(receipt.discountPaisa, "").trim()}
+          </p>
+        )}
+        <div className="my-3 border-t border-dashed" />
+        {receipt.additionalNote && (
+          <p className="text-center text-xs">Additional comments: {receipt.additionalNote}</p>
+        )}
+        <p className="text-center text-xs">
+          {receipt.thankYouNote !== DEFAULT_THANK_YOU_NOTE
+            ? receipt.thankYouNote
+            : "PLEASE VISIT AGAIN ...... THANKS"}
+        </p>
+        {receipt.qrImageUrl && (
+          <>
+            <div className="my-3 border-t border-dashed" />
+            <div className="text-center">
+              <p className="text-xs font-bold">{receipt.qrTitle}</p>
+              <img
+                src={receipt.qrImageUrl}
+                alt={receipt.qrTitle}
+                className="mx-auto mt-1 h-[110px] w-[110px] object-contain"
+              />
+            </div>
+          </>
+        )}
+        {/* (193) Brand footer — every retail slip closes with it:
+            a light dotted rule (inset, so it reads as a footer
+            and not another section divider) over small
+            letter-spaced text — the same footer the QZ builder
+            prints (lib/retail-slip-html.ts). */}
+        <div className="mx-6 mt-3 border-t border-dotted border-neutral-400" />
+        <p className="mt-1.5 text-center text-[10px] tracking-[0.18em] text-neutral-500">
+          Powered by{" "}
+          <span className="font-semibold text-neutral-700">asanaipos.com</span>
+        </p>
+      </div>
+    </>
+  );
+}

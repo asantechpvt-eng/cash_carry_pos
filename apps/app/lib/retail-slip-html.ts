@@ -1,0 +1,508 @@
+// Retail slip HTML (Dec 2, 2026 — owner order: "print slip
+// restaurant ka likh araha h plzzz wo remove kro ....restaurant ka
+// kahi b zikr na ho or slip b set kro mn design dikhata hu slip
+// ka"). The retail counter's QZ direct print and the F4-bill
+// browser fallback used to render through the shared restaurant
+// receipt builder (lib/qz-print.ts `receiptHtml`), which printed
+// the restaurant order type ("Takeaway"), an "Order" label and
+// the restaurant slip shape on a retail bill. This module is the
+// RETAIL slip: the Candela-style layout from the owner's
+// reference photo (ACC Cash & Carry) — shop name, address, phone,
+// "NO RETURN OR EXCHANGE WITHOUT BILL", an INVOICE # / DATE /
+// CUST NAME / REFERENCE box, an ITEM NAME | RATE | QTY | TOTAL
+// table, ITEMS + UNITS counts, USER NAME + NET AMOUNT, CASH PAID,
+// BALANCE, "PLEASE VISIT AGAIN ...... THANKS". No restaurant
+// wording anywhere in the output (pinned by test).
+//
+// Pure and dependency-light (the qz-print pattern): the input is
+// the same ReceiptData payload the retail adapters already build
+// (lib/retail-classic-print.ts); every figure is passed through
+// untouched — this module only decides how the paper reads. The
+// restaurant pack's builders are untouched.
+//
+// Relative imports, deliberately: unit-tested with plain
+// `node --test`, which cannot resolve the "@/..." alias.
+import type { ReceiptData } from "./client.ts";
+import { formatPaisa } from "./money.ts";
+
+function esc(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function docWrap(widthPx: number, body: string): string {
+  return (
+    `<!doctype html><html><head><meta charset="utf-8">` +
+    `<style>@page { margin: 0; } body { margin: 0; font-family: "Courier New", monospace; font-size: 13px; color: #111; }</style></head>` +
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px;">${body}</div></body></html>`
+  );
+}
+
+function row(label: string, value: string, style = ""): string {
+  return (
+    `<table style="width:100%;border-collapse:collapse;${style}"><tr>` +
+    `<td style="text-align:left;vertical-align:top;">${label}</td>` +
+    `<td style="text-align:right;vertical-align:top;">${value}</td>` +
+    `</tr></table>`
+  );
+}
+
+const RULE = `<div style="border-top:1px dashed #111;margin:8px 0;"></div>`;
+
+/** One style attribute, centred + the caller's extras (two style
+ *  attributes on one element would drop the second). */
+function centered(extra = ""): string {
+  return `style="text-align:center;${extra}"`;
+}
+
+/** The reference slip's date form: 22/10/26 11:20 (dd/mm/yy
+ *  HH:mm, the cashier PC's local time — the same clock the other
+ *  builders' toLocaleString reads). An unparseable timestamp
+ *  falls back to the raw value, never a guessed date. */
+export function retailSlipDate(createdAt: string): string {
+  const d = new Date(createdAt);
+  if (Number.isNaN(d.getTime())) return createdAt;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Quantities on the reference slip print with two decimals
+ *  (1.00, 0.50); a loose item's third decimal (0.345 kg) must
+ *  never round away, so a value with a real third decimal prints
+ *  trimmed at three. */
+export function retailSlipQty(qty: number): string {
+  if (!Number.isFinite(qty)) return "0.00";
+  const rounded = Math.round(qty * 1000) / 1000;
+  const hundredths = rounded * 100;
+  return Math.abs(hundredths - Math.round(hundredths)) < 1e-9
+    ? rounded.toFixed(2)
+    : String(rounded);
+}
+
+/** The retail paid receipt (bill = false) or the in-progress
+ *  bill (bill = true: "BILL — NOT A PAID RECEIPT", no payment
+ *  block) as a standalone HTML document for QZ / the browser
+ *  fallback — the same content as the browser slip
+ *  (app/retail/components/RetailReceipt.tsx) in the paper's own
+ *  monospace form. */
+export function retailReceiptHtml(
+  receipt: ReceiptData,
+  opts: { bill: boolean; printBalance?: boolean },
+): string {
+  return docWrap(
+    receipt.paper_width_mm === 58 ? 260 : 340,
+    retailReceiptBodyHtml(receipt, opts),
+  );
+}
+
+/** The slip BODY only (no document wrapper) — the Customer
+ *  Ledger's "Print All Slips" batch joins several bodies into
+ *  one browser print document with page breaks between slips.
+ *  `retailReceiptHtml` above is exactly this body wrapped. */
+export function retailReceiptBodyHtml(
+  receipt: ReceiptData,
+  opts: { bill: boolean; printBalance?: boolean },
+): string {
+  // (Dec 2, Candela rail) "Print Balance" unticked = the
+  // customer's balance lines stay off the paper: the credit
+  // slip's "Outstanding Balance" and the partial payment's
+  // "BALANCE ON CREDIT" are omitted (CASH PAID, the change
+  // BALANCE and "Added to Credit" still print — they are this
+  // bill's own figures, not the khata standing). Absent/true =
+  // today's slip, byte for byte.
+  const printBalance = opts.printBalance !== false;
+  // formatPaisa with an empty symbol keeps its separator space
+  // (" 1,795"); trim it so labels read "NET AMOUNT: 1,795".
+  const money = (p: number) => esc(formatPaisa(p, "").trim());
+  const parts: string[] = [];
+
+  // --- Header: shop, branch, address, phone -------------------
+  // (193) The slip's own shop-name setting prints SMALL at the
+  // top (owner: "chota kr k"); the Business Name keeps today's
+  // large size.
+  const nameSize = receipt.tenant_name_small ? 13 : 17;
+  parts.push(
+    `<div ${centered()}>` +
+      `<div style="font-size:${nameSize}px;font-weight:800;">${esc(receipt.tenant_name)}</div>` +
+      (receipt.branch_name
+        ? `<div style="font-size:12px;">${esc(receipt.branch_name)}</div>`
+        : "") +
+      (receipt.branch_address
+        ? `<div style="font-size:12px;">${esc(receipt.branch_address)}</div>`
+        : "") +
+      (receipt.branch_phone
+        ? `<div style="font-size:12px;">MOB: ${esc(receipt.branch_phone)}</div>`
+        : "") +
+      `<div style="margin-top:2px;font-size:12px;font-weight:700;">NO RETURN OR EXCHANGE WITHOUT BILL</div>` +
+      (receipt.header
+        ? `<div style="margin-top:4px;font-size:12px;white-space:pre-line;">${esc(receipt.header)}</div>`
+        : "") +
+      `</div>`,
+  );
+
+  // --- Markers -------------------------------------------------
+  if (opts.bill) {
+    parts.push(
+      `<div style="border-top:2px solid #111;border-bottom:2px solid #111;margin-top:10px;` +
+        `padding:6px 0;text-align:center;font-size:14px;font-weight:800;">BILL — NOT A PAID RECEIPT</div>`,
+    );
+  } else if (receipt.is_return) {
+    parts.push(
+      `<div ${centered("margin-top:8px;font-size:14px;font-weight:800;")}>*** RETURN ***</div>` +
+        (receipt.return_no
+          ? `<div ${centered("font-size:12px;")}>${esc(receipt.return_no)}${receipt.original_bill_ref ? ` · Original bill ${esc(receipt.original_bill_ref)}` : ""}</div>`
+          : "") +
+        (receipt.return_reason
+          ? `<div ${centered("font-size:12px;")}>Reason: ${esc(receipt.return_reason)}</div>`
+          : ""),
+    );
+  } else if (receipt.is_void) {
+    parts.push(
+      `<div ${centered("margin-top:8px;font-size:14px;font-weight:800;")}>*** VOID ***</div>`,
+    );
+  }
+  if (!opts.bill && receipt.receipt_type === "duplicate") {
+    parts.push(
+      `<div ${centered("margin-top:4px;font-size:13px;font-weight:800;")}>** DUPLICATE **</div>`,
+    );
+  }
+  if (receipt.offline_queued) {
+    parts.push(
+      `<div ${centered("margin-top:6px;font-size:12px;font-weight:700;")}>OFFLINE — SAVED ON THIS DEVICE<br/>WILL SYNC WHEN CONNECTION RETURNS</div>`,
+    );
+  }
+
+  // --- Info box: invoice / date / customer / reference ---------
+  const custName = receipt.customer?.name?.trim()
+    ? receipt.customer.name
+    : "Walking Customer";
+  const infoRows: string[] = [
+    row(
+      `<span>INVOICE # <strong>${esc(receipt.order_label ?? "—")}</strong></span>`,
+      `<span>DATE ${esc(retailSlipDate(receipt.created_at))}</span>`,
+    ),
+    row(
+      `<span>CUST NAME&nbsp;&nbsp;${esc(custName)}</span>`,
+      receipt.order_number > 0
+        ? `<span>COUNTER ${receipt.order_number}</span>`
+        : "",
+    ),
+    `<div>REFERENCE${receipt.note ? `&nbsp;&nbsp;${esc(receipt.note)}` : ""}</div>`,
+  ];
+  if (receipt.salesperson_name) {
+    infoRows.push(
+      row(
+        `<span>SALES PERSON</span>`,
+        `<span>${esc(receipt.salesperson_name)}</span>`,
+      ),
+    );
+  }
+  parts.push(
+    `<div style="border:1px solid #111;margin-top:10px;padding:6px 8px;font-size:12px;">${infoRows.join("")}</div>`,
+  );
+
+  // --- Item table ----------------------------------------------
+  // (194, owner Dec 3) The ACC/Candela columns: ITEM NAME |
+  // RATE | QTY | DISC. | TOTAL — the line's discount prints IN
+  // the line (the old "line discount" sub-row is gone; TOTAL is
+  // already net of the DISC. figure).
+  const colHead =
+    `<table style="width:100%;border-collapse:collapse;font-size:12px;">` +
+    `<tr style="border-top:1px solid #111;border-bottom:1px solid #111;">` +
+    `<td style="text-align:left;font-weight:700;padding:2px 0;">ITEM NAME</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">RATE</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">QTY</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">DISC.</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">TOTAL</td>` +
+    `</tr>`;
+  const itemRows = receipt.lines
+    .map((line) => {
+      const name = `${esc(line.name)}${line.variant ? ` (${esc(line.variant)})` : ""}`;
+      return (
+        `<tr>` +
+        `<td style="text-align:left;vertical-align:top;padding:1px 0;">${name}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${money(line.unit_price_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${retailSlipQty(line.qty)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${money(line.line_discount_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${money(line.line_total_paisa)}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+  parts.push(colHead + itemRows + `</table>`);
+
+  // --- ITEMS / UNITS -------------------------------------------
+  const units = receipt.lines.reduce(
+    (sum, l) => sum + (receipt.is_return ? Math.abs(l.qty) : l.qty),
+    0,
+  );
+  parts.push(
+    `<div style="margin-top:6px;font-size:13px;">ITEMS: ${receipt.lines.length}&nbsp;&nbsp;&nbsp;UNITS: ${retailSlipQty(units)}</div>`,
+  );
+
+  // --- Breakdown (only when a figure needs reconciling) --------
+  // (194, owner Dec 3) With item-level discount the block reads
+  // the ACC way: ITEM GROSS AMOUNT + ITEM LEVEL DISCOUNT, and
+  // the plain Discount row carries only the bill-level
+  // remainder. No scheme/Default-Discount NAME ever prints
+  // (owner: "default discount ka word ni add krna") — the
+  // saving lives in the DISC. column + this total.
+  const itemLevelDiscount = receipt.lines.reduce(
+    (sum, l) => sum + l.line_discount_paisa,
+    0,
+  );
+  const totalDiscount = receipt.discount?.amount_paisa ?? 0;
+  const hasBreakdown =
+    totalDiscount > 0 ||
+    receipt.tax_total_paisa > 0 ||
+    (receipt.adjustment?.amount_paisa ?? 0) !== 0 ||
+    (receipt.returns_paisa ?? 0) > 0;
+  if (hasBreakdown) {
+    parts.push(RULE);
+    if (itemLevelDiscount > 0) {
+      parts.push(
+        row(
+          `<span>ITEM GROSS AMOUNT</span>`,
+          `<span>${money(receipt.subtotal_paisa)}</span>`,
+        ),
+      );
+      parts.push(
+        row(
+          `<span>ITEM LEVEL DISCOUNT</span>`,
+          `<span>−${money(itemLevelDiscount)}</span>`,
+        ),
+      );
+      const billLevel = totalDiscount - itemLevelDiscount;
+      if (billLevel > 0) {
+        parts.push(
+          row(
+            `<span>Discount${receipt.discount?.reason ? ` — ${esc(receipt.discount.reason)}` : ""}</span>`,
+            `<span>−${money(billLevel)}</span>`,
+          ),
+        );
+      }
+    } else {
+      parts.push(
+        row(`<span>Subtotal</span>`, `<span>${money(receipt.subtotal_paisa)}</span>`),
+      );
+      if (receipt.discount && receipt.discount.amount_paisa > 0) {
+        parts.push(
+          row(
+            `<span>Discount${receipt.discount.reason ? ` — ${esc(receipt.discount.reason)}` : ""}</span>`,
+            `<span>−${money(receipt.discount.amount_paisa)}</span>`,
+          ),
+        );
+      }
+    }
+    if (receipt.adjustment && receipt.adjustment.amount_paisa !== 0) {
+      const adj = receipt.adjustment.amount_paisa;
+      parts.push(
+        row(
+          `<span>Adjustment${receipt.adjustment.note ? ` (${esc(receipt.adjustment.note)})` : ""}</span>`,
+          `<span>${adj > 0 ? "+" : "−"}${money(Math.abs(adj))}</span>`,
+        ),
+      );
+    }
+    if (receipt.tax_total_paisa > 0) {
+      const first = receipt.tax_breakdown?.[0];
+      const rate = first ? ` ${String(Math.round(first.rate_percent * 1000) / 1000)}%` : "";
+      const incl = (first?.included_paisa ?? 0) > 0 ? "incl. " : "";
+      parts.push(
+        row(
+          `<span>${incl}GST${rate}</span>`,
+          `<span>${money(receipt.tax_total_paisa)}</span>`,
+        ),
+      );
+    }
+    if ((receipt.returns_paisa ?? 0) > 0) {
+      parts.push(
+        row(`<span>Returns</span>`, `<span>−${money(receipt.returns_paisa ?? 0)}</span>`),
+      );
+      if ((receipt.credit_reversed_paisa ?? 0) > 0) {
+        parts.push(
+          row(
+            `<span>Credit reversed</span>`,
+            `<span>+${money(receipt.credit_reversed_paisa ?? 0)}</span>`,
+          ),
+        );
+      }
+    }
+  }
+
+  // --- USER NAME + NET AMOUNT ----------------------------------
+  parts.push(`<div style="border-top:3px double #111;margin:8px 0;"></div>`);
+  parts.push(
+    `<table style="width:100%;border-collapse:collapse;"><tr>` +
+      `<td style="text-align:left;vertical-align:top;">USER NAME` +
+      (receipt.cashier_name
+        ? `<br/><span style="font-size:12px;">${esc(receipt.cashier_name)}</span>`
+        : "") +
+      `</td>` +
+      `<td style="text-align:right;vertical-align:top;">` +
+      `<span style="font-size:15px;font-weight:800;">${receipt.is_return ? "REFUND" : "NET AMOUNT"}: ${money(receipt.grand_total_paisa)}</span>` +
+      `</td></tr></table>`,
+  );
+
+  // --- Payment block -------------------------------------------
+  if (!opts.bill) {
+    if (receipt.is_return) {
+      if ((receipt.refund_paisa ?? 0) > 0) {
+        parts.push(
+          row(`<span>Cash refund</span>`, `<span>${money(receipt.refund_paisa ?? 0)}</span>`),
+        );
+      }
+      if ((receipt.credit_reversed_paisa ?? 0) > 0) {
+        parts.push(
+          row(
+            `<span>Credit reversed</span>`,
+            `<span>${money(receipt.credit_reversed_paisa ?? 0)}</span>`,
+          ),
+        );
+      }
+    } else if (receipt.payments.length === 0) {
+      // Credit sale: nothing was paid — the total went onto the
+      // customer's khata, and the slip says what the khata now
+      // stands at (the same figures the browser slip prints).
+      parts.push(
+        row(
+          `<span>Added to Credit</span>`,
+          `<span>${money(receipt.grand_total_paisa)}</span>`,
+        ),
+      );
+      if (
+        printBalance &&
+        receipt.credit_outstanding_paisa !== null &&
+        receipt.credit_outstanding_paisa !== undefined
+      ) {
+        parts.push(
+          row(
+            `<span style="font-weight:700;">Outstanding Balance</span>`,
+            `<span style="font-weight:700;">${money(receipt.credit_outstanding_paisa)}</span>`,
+          ),
+        );
+      }
+    } else {
+      // (Dec 3, rail split) More than one payment row = a split
+      // bill: the heading says so, then one clear line per
+      // tender with its exact amount. A Credit leg reads "ON
+      // CREDIT" — that part was not paid, it went on the khata.
+      if (receipt.payments.length > 1) {
+        parts.push(
+          row(
+            `<span style="font-weight:700;">SPLIT PAYMENT</span>`,
+            `<span></span>`,
+          ),
+        );
+      }
+      for (const p of receipt.payments) {
+        const isCash = p.type === "cash";
+        const label =
+          p.type === "credit"
+            ? "ON CREDIT"
+            : isCash
+              ? "CASH PAID"
+              : `${esc(p.method)} PAID`;
+        parts.push(
+          row(
+            `<span>${label}</span>`,
+            `<span>${money(isCash ? p.tendered_paisa : p.amount_paisa)}</span>`,
+          ),
+        );
+      }
+      const tendered = receipt.payments.reduce(
+        (sum, p) => sum + p.tendered_paisa,
+        0,
+      );
+      if (receipt.change_paisa > 0) {
+        parts.push(
+          row(
+            `<span style="font-weight:700;">BALANCE</span>`,
+            `<span style="font-weight:700;">${money(receipt.change_paisa)}</span>`,
+          ),
+        );
+      } else if (tendered < receipt.grand_total_paisa) {
+        // Partial payment: the unpaid remainder is on credit —
+        // the same derivation the shaped receipt prints as
+        // "Balance on credit" (total − given). Omitted when
+        // "Print Balance" is unticked (a balance line).
+        if (printBalance) {
+          parts.push(
+            row(
+              `<span style="font-weight:700;">BALANCE ON CREDIT</span>`,
+              `<span style="font-weight:700;">${money(receipt.grand_total_paisa - tendered)}</span>`,
+            ),
+          );
+        }
+      } else {
+        parts.push(
+          row(
+            `<span style="font-weight:700;">BALANCE</span>`,
+            `<span style="font-weight:700;">${money(0)}</span>`,
+          ),
+        );
+      }
+      if ((receipt.cash_refund_paisa ?? 0) > 0) {
+        parts.push(
+          row(
+            `<span>Cash refund</span>`,
+            `<span>${money(receipt.cash_refund_paisa ?? 0)}</span>`,
+          ),
+        );
+      }
+      // (Dec 3, rail split) A Credit leg on the split: the khata
+      // standing after this bill, same rule as a credit slip
+      // (Print Balance tick applies).
+      if (
+        printBalance &&
+        receipt.payments.some((p) => p.type === "credit") &&
+        receipt.credit_outstanding_paisa !== null &&
+        receipt.credit_outstanding_paisa !== undefined
+      ) {
+        parts.push(
+          row(
+            `<span style="font-weight:700;">Outstanding Balance</span>`,
+            `<span style="font-weight:700;">${money(receipt.credit_outstanding_paisa)}</span>`,
+          ),
+        );
+      }
+    }
+    if (receipt.fbr?.invoice_no) {
+      parts.push(
+        `<div ${centered("margin-top:8px;font-size:12px;")}>FBR Invoice No: <strong>${esc(receipt.fbr.invoice_no)}</strong></div>`,
+      );
+    }
+  }
+
+  // --- YOU HAVE SAVED (194, owner Dec 3) -----------------------
+  // The ACC slip's boxed saving line: item-level + bill-level
+  // discount together. Never on a return slip.
+  if (!receipt.is_return && totalDiscount > 0) {
+    parts.push(
+      `<div style="border:1px solid #111;margin-top:10px;padding:5px 0;text-align:center;font-size:13px;font-weight:800;">YOU HAVE SAVED Rs. ${money(totalDiscount)}</div>`,
+    );
+  }
+
+  // --- Footer ---------------------------------------------------
+  parts.push(RULE);
+  if (receipt.additional_note) {
+    parts.push(
+      `<div style="font-size:12px;">Additional comments: ${esc(receipt.additional_note)}</div>`,
+    );
+  }
+  parts.push(
+    opts.bill
+      ? `<div ${centered("font-size:12px;color:#444;")}>Please pay at the counter. This bill is not a paid receipt.</div>`
+      : `<div ${centered("font-size:12px;")}>${esc(receipt.footer ?? "PLEASE VISIT AGAIN ...... THANKS")}</div>`,
+  );
+  // (193) Brand footer — every retail slip closes with it: a
+  // light dotted rule (inset, so it reads as a footer and not
+  // another section divider) over small letter-spaced text.
+  parts.push(
+    `<div style="border-top:1px dotted #999;margin:10px 24px 0;"></div>` +
+      `<div style="text-align:center;margin-top:4px;font-size:10px;letter-spacing:1.5px;color:#555;">Powered by <span style="font-weight:700;color:#333;">asanaipos.com</span></div>`,
+  );
+  return parts.join("");
+}

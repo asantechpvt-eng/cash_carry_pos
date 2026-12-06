@@ -1,0 +1,150 @@
+// Retail Suppliers directory — pure shaping (Xona full-parity,
+// Nov 2026). No DB, no server imports, so
+// lib/retail-suppliers.test.ts can cover it directly.
+//
+// DATA SOURCE (one master table, no fork): the `suppliers` table.
+// The directory reads it through GET /api/retail/suppliers (the
+// retail-scoped twin of GET /api/inventory/suppliers — the
+// inventory route's write gate requires the "inventory" feature,
+// which the business-type gate forces OFF for retail tenants, so
+// retail cannot create through it; the read gate already carves
+// retail out, and this route mirrors that carve-out with the
+// retail_catalog key). Creating a supplier here inserts into the
+// SAME table the GRN wizard and the supplier ledger read — one
+// supplier store for the whole tenant, never a second.
+//
+// GRN free-text supplier names are NOT master rows: a GRN can
+// carry a name with no supplier_id, and the supplier LEDGER shows
+// those as `unlinked:<name>` rows (lib/retail-supplier-ledger-
+// store.ts). The directory lists the master rows, and underneath
+// it names the unlinked GRN-only names (from the ledger API) so
+// they are visible and one click from becoming a real supplier.
+
+/** One master-table supplier, as GET /api/retail/suppliers returns it. */
+export interface RetailSupplierRow {
+  id: string;
+  name: string;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+/** One supplier-ledger row, as GET /api/retail/ledgers/suppliers returns it. */
+export interface SupplierLedgerDirectoryRow {
+  id: string;
+  name: string;
+  /** False for GRN-only names with no master row. */
+  is_linked: boolean;
+  remaining_balance_paisa: number;
+}
+
+/**
+ * The supplier names that appear ONLY on goods received notes
+ * (ledger rows with is_linked false — the store keys them
+ * `unlinked:<name>`) and have no master row. Sorted,
+ * de-duplicated; a name that matches a master supplier
+ * (case-insensitive) is NOT unlinked — it is that supplier, just
+ * recorded by name on the GRN.
+ */
+export function unlinkedSupplierNames(
+  ledgerRows: readonly SupplierLedgerDirectoryRow[],
+  master: readonly RetailSupplierRow[],
+): string[] {
+  const masterNames = new Set(
+    master.map((s) => s.name.trim().toLowerCase()),
+  );
+  const out = new Set<string>();
+  for (const row of ledgerRows) {
+    const unlinked = row.is_linked === false || row.id.startsWith("unlinked:");
+    if (!unlinked) continue;
+    const name = row.id.startsWith("unlinked:")
+      ? row.id.slice("unlinked:".length).trim()
+      : row.name.trim();
+    if (!name) continue;
+    if (masterNames.has(name.toLowerCase())) continue;
+    out.add(name);
+  }
+  return [...out].sort((a, b) => a.localeCompare(b));
+}
+
+/** Filter master rows by name / contact / phone (substring, case-insensitive). */
+export function filterSuppliers(
+  rows: readonly RetailSupplierRow[],
+  query: string,
+): RetailSupplierRow[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...rows];
+  return rows.filter((r) =>
+    [r.name, r.contact_name ?? "", r.phone ?? "", r.email ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q),
+  );
+}
+
+export const MAX_SUPPLIER_NAME_LEN = 120;
+
+/** Validate the add-supplier form (same fields as the inventory POST). */
+export function parseSupplierCreate(
+  body: unknown,
+): {
+  supplier: {
+    name: string;
+    contactName: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    notes: string | null;
+  };
+} | { error: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { error: "Send the supplier name and details." };
+  }
+  const b = body as Record<string, unknown>;
+  const name = typeof b.name === "string" ? b.name.trim() : "";
+  if (!name) return { error: "Supplier name is required." };
+  if (name.length > MAX_SUPPLIER_NAME_LEN) {
+    return { error: `Supplier name must be ${MAX_SUPPLIER_NAME_LEN} characters or less.` };
+  }
+  const pick = (
+    key: string,
+    max: number,
+    label: string,
+  ): { value: string | null } | { error: string } => {
+    const raw = b[key];
+    if (raw === undefined || raw === null) return { value: null };
+    if (typeof raw !== "string") return { error: `${label} must be a text value.` };
+    const value = raw.trim();
+    if (value.length > max) {
+      return { error: `${label} must be ${max} characters or less.` };
+    }
+    return { value: value === "" ? null : value };
+  };
+  const fields: Array<[string, number, string, string]> = [
+    ["contactName", 120, "Contact name", "contactName"],
+    ["phone", 40, "Phone", "phone"],
+    ["email", 160, "Email", "email"],
+    ["address", 500, "Address", "address"],
+    ["notes", 1000, "Notes", "notes"],
+  ];
+  const out: Record<string, string | null> = {};
+  for (const [key, max, label] of fields) {
+    const parsed = pick(key, max, label);
+    if ("error" in parsed) return { error: parsed.error };
+    out[key] = parsed.value;
+  }
+  return {
+    supplier: {
+      name,
+      contactName: out.contactName,
+      phone: out.phone,
+      email: out.email,
+      address: out.address,
+      notes: out.notes,
+    },
+  };
+}

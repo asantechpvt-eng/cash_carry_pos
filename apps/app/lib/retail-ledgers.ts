@@ -1,0 +1,482 @@
+// Retail ledgers (Xona parity Phase 4) — the pure core: date-range
+// bounds, the Xona ledger cards, per-row status, and the CSV report
+// builders. No DB, no server imports, so
+// lib/retail-ledgers.test.ts can cover this file directly with
+// node --test. The stores and the API routes share exactly one set
+// of rules with the UI.
+//
+// Xona's ledger cards (audit 8 Nov 2026): Total, Sales/Purchase
+// Pending, Manual Pending, Manual Paid, Remaining Balance, with
+// date filters All Time / Today / Yesterday / Last 7 Days /
+// This Month / This Year / Last Year and a Generate Report button.
+//
+// Semantics (the reconciliation rule): the date range filters the
+// ACTIVITY columns only (what was billed / paid / returned inside
+// the range). Remaining Balance is ALWAYS the all-time figure, so
+// it reconciles exactly with the source ledger:
+//   * Customer Ledger remaining = the credit ledger's outstanding
+//     (lib/retail-credit.ts: SUM of the signed credit_transactions).
+//   * Supplier Ledger remaining = the payable rule below.
+// A range that shows "Remaining Balance" shrinking with the range
+// would be a lie about what is still owed — the range only answers
+// "what happened in this period".
+//
+// Money is integer paisa everywhere.
+
+import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
+
+// ---------------------------------------------------------------------------
+// Date ranges
+// ---------------------------------------------------------------------------
+
+export const LEDGER_RANGES = [
+  "all-time",
+  "today",
+  "yesterday",
+  "last-7-days",
+  "this-month",
+  "this-year",
+  "last-year",
+] as const;
+export type LedgerRange = (typeof LEDGER_RANGES)[number];
+
+export const LEDGER_RANGE_LABELS: Record<LedgerRange, string> = {
+  "all-time": "All Time",
+  today: "Today",
+  yesterday: "Yesterday",
+  "last-7-days": "Last 7 Days",
+  "this-month": "This Month",
+  "this-year": "This Year",
+  "last-year": "Last Year",
+};
+
+export function isLedgerRange(value: unknown): value is LedgerRange {
+  return (
+    typeof value === "string" &&
+    (LEDGER_RANGES as readonly string[]).includes(value)
+  );
+}
+
+export interface RangeBounds {
+  /** Inclusive lower bound. */
+  from: Date;
+  /** Exclusive upper bound. */
+  to: Date;
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function startOfMonth(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+function startOfYear(d: Date): Date {
+  return new Date(d.getFullYear(), 0, 1);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Day bounds for a range against `now`, in the server's local day
+ * (PKT on the VPS — the same day the till and the day-close use).
+ * Returns null for "all-time": no bounds, every row counts.
+ */
+export function ledgerRangeBounds(
+  range: LedgerRange,
+  now: Date = new Date(),
+): RangeBounds | null {
+  switch (range) {
+    case "all-time":
+      return null;
+    case "today": {
+      const from = startOfDay(now);
+      return { from, to: new Date(from.getTime() + DAY_MS) };
+    }
+    case "yesterday": {
+      const from = new Date(startOfDay(now).getTime() - DAY_MS);
+      return { from, to: new Date(from.getTime() + DAY_MS) };
+    }
+    case "last-7-days": {
+      const to = new Date(startOfDay(now).getTime() + DAY_MS);
+      return { from: new Date(to.getTime() - 7 * DAY_MS), to };
+    }
+    case "this-month": {
+      const from = startOfMonth(now);
+      const to = new Date(from.getFullYear(), from.getMonth() + 1, 1);
+      return { from, to };
+    }
+    case "this-year": {
+      const from = startOfYear(now);
+      return { from, to: new Date(from.getFullYear() + 1, 0, 1) };
+    }
+    case "last-year": {
+      const from = new Date(now.getFullYear() - 1, 0, 1);
+      return { from, to: new Date(now.getFullYear(), 0, 1) };
+    }
+  }
+}
+
+/** Is `at` inside the bounds (null bounds = everything counts)? */
+export function inRangeBounds(
+  at: string | Date,
+  bounds: RangeBounds | null,
+): boolean {
+  if (!bounds) return true;
+  const t = new Date(at).getTime();
+  return t >= bounds.from.getTime() && t < bounds.to.getTime();
+}
+
+// ---------------------------------------------------------------------------
+// Customer ledger summary (over the credit ledger, 039)
+// ---------------------------------------------------------------------------
+
+export interface LedgerEntryLike {
+  kind: string;
+  amount_paisa: number;
+  created_at: string | Date;
+}
+
+export interface CustomerLedgerSummary {
+  /** Billed in the range: credit sales + manual amounts. */
+  totalBilledPaisa: number;
+  /** Credit sales in the range (Xona "Sales Pending"). */
+  salesPendingPaisa: number;
+  /** Opening balances + positive adjustments in the range
+   *  (Xona "Manual Pending"). */
+  manualPendingPaisa: number;
+  /** Payments received in the range, as a positive amount
+   *  (Xona "Manual Paid"). */
+  manualPaidPaisa: number;
+  /** All-time outstanding — reconciles exactly with the credit
+   *  ledger (SUM of the signed entries, whatever the range). */
+  remainingBalancePaisa: number;
+}
+
+/**
+ * Summarise one customer's credit entries for a range. Payments
+ * are stored negative and lower the balance; the summary reports
+ * them as a positive "paid" figure. A negative adjustment in the
+ * range lowers the manual-pending figure (it is money the shop
+ * wrote off, not money billed).
+ */
+export function summarizeCustomerLedger(
+  entries: readonly LedgerEntryLike[],
+  bounds: RangeBounds | null,
+): CustomerLedgerSummary {
+  let sales = 0;
+  let manual = 0;
+  let paid = 0;
+  let remaining = 0;
+  for (const e of entries) {
+    const amount = Number(e.amount_paisa);
+    remaining += amount;
+    if (!inRangeBounds(e.created_at, bounds)) continue;
+    if (e.kind === "credit_sale") sales += amount;
+    else if (e.kind === "opening") manual += amount;
+    else if (e.kind === "adjustment") manual += amount;
+    else if (e.kind === "payment") paid += -amount;
+  }
+  return {
+    totalBilledPaisa: sales + manual,
+    salesPendingPaisa: sales,
+    manualPendingPaisa: manual,
+    manualPaidPaisa: paid,
+    remainingBalancePaisa: remaining,
+  };
+}
+
+export type LedgerRowStatus = "Paid" | "Due" | "Over Limit";
+
+/** Row status from the all-time balance (and the credit limit,
+ *  when the row carries one — customers only). */
+export function ledgerRowStatus(
+  remainingBalancePaisa: number,
+  creditLimitPaisa: number = 0,
+): LedgerRowStatus {
+  if (remainingBalancePaisa <= 0) return "Paid";
+  if (creditLimitPaisa > 0 && remainingBalancePaisa > creditLimitPaisa) {
+    return "Over Limit";
+  }
+  return "Due";
+}
+
+// ---------------------------------------------------------------------------
+// Supplier ledger summary (payables — purchases from GRNs, 038)
+// ---------------------------------------------------------------------------
+
+export interface SupplierLedgerFacts {
+  /** Opening balances + signed adjustments (all-time). */
+  openingAndAdjustmentsPaisa: number;
+  /** Received GRN totals (all-time). */
+  purchasesPaisa: number;
+  /** Payments made (all-time, positive magnitude). */
+  paidPaisa: number;
+  /** Sent purchase-return claims (all-time, positive magnitude). */
+  returnsPaisa: number;
+}
+
+export interface SupplierLedgerSummary {
+  /** Purchased in the range: received GRN totals
+   *  (Xona "Purchase Pending"). */
+  purchasePendingPaisa: number;
+  /** Manual amounts added in the range: opening + positive
+   *  adjustments (Xona "Manual Pending"). */
+  manualPendingPaisa: number;
+  /** Payments made in the range, as a positive amount, plus sent
+   *  return claims in the range (Xona "Manual Paid" — money that
+   *  left the payable in the range). */
+  manualPaidPaisa: number;
+  /** Total in the range: purchases + manual amounts. */
+  totalPaisa: number;
+  /** All-time amount still owed to the supplier — reconciles
+   *  exactly with the payable rule (see the 090 migration header):
+   *  opening + adjustments + purchases − payments − sent returns. */
+  remainingBalancePaisa: number;
+}
+
+/** All-time payable from the four signed facts. */
+export function supplierPayableFromFacts(
+  facts: SupplierLedgerFacts,
+): number {
+  return (
+    facts.openingAndAdjustmentsPaisa +
+    facts.purchasesPaisa -
+    facts.paidPaisa -
+    facts.returnsPaisa
+  );
+}
+
+export interface SupplierLedgerActivityLike {
+  kind: "purchase" | "opening" | "adjustment" | "payment" | "return";
+  /** Signed delta to the payable for opening/adjustment; positive
+   *  magnitude for purchase/payment/return. */
+  amount_paisa: number;
+  created_at: string | Date;
+}
+
+/**
+ * Summarise one supplier's activity for a range. Purchases come
+ * from received GRNs, returns from SENT purchase returns, payments
+ * and openings/adjustments from supplier_transactions (141). The
+ * remaining balance is all-time (see the header rule).
+ */
+export function summarizeSupplierLedger(
+  activity: readonly SupplierLedgerActivityLike[],
+  bounds: RangeBounds | null,
+): SupplierLedgerSummary {
+  let purchases = 0;
+  let manual = 0;
+  let paid = 0;
+  let remaining = 0;
+  for (const a of activity) {
+    const amount = Number(a.amount_paisa);
+    if (a.kind === "purchase") remaining += amount;
+    else if (a.kind === "return") remaining -= amount;
+    else if (a.kind === "payment") remaining -= amount;
+    else remaining += amount; // opening / adjustment: signed delta
+    if (!inRangeBounds(a.created_at, bounds)) continue;
+    if (a.kind === "purchase") purchases += amount;
+    else if (a.kind === "opening" || a.kind === "adjustment") manual += amount;
+    else if (a.kind === "payment") paid += amount;
+    else if (a.kind === "return") paid += amount;
+  }
+  return {
+    purchasePendingPaisa: purchases,
+    manualPendingPaisa: manual,
+    manualPaidPaisa: paid,
+    totalPaisa: purchases + manual,
+    remainingBalancePaisa: remaining,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Supplier ageing (167, Phase 1 stock truth) — which payable is oldest?
+// ---------------------------------------------------------------------------
+
+export interface AgeingBucket {
+  key: "current" | "31_60" | "61_90" | "over_90";
+  label: string;
+  amountPaisa: number;
+}
+
+export const AGEING_BUCKETS: { key: AgeingBucket["key"]; label: string }[] = [
+  { key: "current", label: "Due within 30 days" },
+  { key: "31_60", label: "31–60 days overdue" },
+  { key: "61_90", label: "61–90 days overdue" },
+  { key: "over_90", label: "Over 90 days" },
+];
+
+function ageingBucketKey(ageDays: number): AgeingBucket["key"] {
+  if (ageDays <= 30) return "current";
+  if (ageDays <= 60) return "31_60";
+  if (ageDays <= 90) return "61_90";
+  return "over_90";
+}
+
+/**
+ * Age one supplier's payable by the age of the underlying debt.
+ * Payments and returns pay off the OLDEST debt first (FIFO) — so a
+ * payment made today never hides a 90-day-old bill. Openings and
+ * signed adjustments are debts (positive) or credits (negative) dated
+ * at their own created_at. The buckets always sum to exactly the
+ * all-time remaining balance (summarizeSupplierLedger) — a bucket
+ * total that disagreed with the ledger would be a lie about what is
+ * owed, so the store test pins the tie.
+ */
+export function ageSupplierPayable(
+  activity: readonly SupplierLedgerActivityLike[],
+  now: Date = new Date(),
+): { buckets: AgeingBucket[]; totalPaisa: number } {
+  const debts: { date: Date; amount: number }[] = [];
+  const credits: { date: Date; amount: number }[] = [];
+  for (const a of activity) {
+    const amount = Number(a.amount_paisa);
+    const date = new Date(a.created_at);
+    if (a.kind === "purchase") {
+      debts.push({ date, amount });
+    } else if (a.kind === "payment" || a.kind === "return") {
+      credits.push({ date, amount });
+    } else if (amount >= 0) {
+      debts.push({ date, amount });
+    } else {
+      credits.push({ date, amount: -amount });
+    }
+  }
+  debts.sort((x, y) => x.date.getTime() - y.date.getTime());
+  credits.sort((x, y) => x.date.getTime() - y.date.getTime());
+  // FIFO: each credit pays off the oldest remaining debt first.
+  let creditIdx = 0;
+  let creditLeft = credits[0]?.amount ?? 0;
+  const remaining = debts.map((d) => ({ ...d }));
+  for (let i = 0; i < remaining.length && creditIdx < credits.length; i++) {
+    while (remaining[i].amount > 0 && creditIdx < credits.length) {
+      const take = Math.min(remaining[i].amount, creditLeft);
+      remaining[i].amount -= take;
+      creditLeft -= take;
+      if (creditLeft <= 0) {
+        creditIdx += 1;
+        creditLeft = credits[creditIdx]?.amount ?? 0;
+      }
+    }
+  }
+  const totals = new Map<AgeingBucket["key"], number>();
+  for (const b of AGEING_BUCKETS) totals.set(b.key, 0);
+  const dayMs = 86_400_000;
+  for (const r of remaining) {
+    if (r.amount <= 0) continue;
+    const ageDays = Math.floor((now.getTime() - r.date.getTime()) / dayMs);
+    const key = ageingBucketKey(Math.max(0, ageDays));
+    totals.set(key, (totals.get(key) ?? 0) + r.amount);
+  }
+  const buckets = AGEING_BUCKETS.map((b) => ({
+    key: b.key,
+    label: b.label,
+    amountPaisa: totals.get(b.key) ?? 0,
+  }));
+  return {
+    buckets,
+    totalPaisa: buckets.reduce((s, b) => s + b.amountPaisa, 0),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reports — CSV today, Phase 5 hook for PDF/Excel
+// ---------------------------------------------------------------------------
+
+// PHASE 5 HOOK (Xona parity): the ledger Generate Report button
+// downloads CSV today. Phase 5 adds the PDF/Excel exporter and
+// extends this union — `"pdf" | "xlsx"` — plus a
+// `downloadLedgerReport(rows, format)` that switches on it. Do NOT
+// build a second exporter here; the CSV builders below are the
+// single report source both formats will share.
+export type LedgerReportFormat = "csv";
+
+export function ledgerReportFilename(
+  kind: "customers" | "suppliers",
+  range: LedgerRange,
+): string {
+  return `retail-${kind}-ledger-${range}.csv`;
+}
+
+export interface CustomerLedgerReportRow {
+  name: string;
+  phone: string;
+  customer_type: string;
+  total_billed_paisa: number;
+  sales_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+  status: LedgerRowStatus;
+}
+
+export function buildCustomerLedgerCsv(
+  rows: readonly CustomerLedgerReportRow[],
+  rangeLabel: string,
+): string {
+  return buildCsv(
+    [
+      "Customer",
+      "Phone",
+      "Type",
+      `Total Billed (${rangeLabel})`,
+      `Sales Pending (${rangeLabel})`,
+      `Manual Pending (${rangeLabel})`,
+      `Manual Paid (${rangeLabel})`,
+      "Remaining Balance (All Time)",
+      "Status",
+    ],
+    rows.map((r) => [
+      r.name,
+      r.phone,
+      r.customer_type,
+      paisaToRupeesText(r.total_billed_paisa),
+      paisaToRupeesText(r.sales_pending_paisa),
+      paisaToRupeesText(r.manual_pending_paisa),
+      paisaToRupeesText(r.manual_paid_paisa),
+      paisaToRupeesText(r.remaining_balance_paisa),
+      r.status,
+    ]),
+  );
+}
+
+export interface SupplierLedgerReportRow {
+  name: string;
+  phone: string;
+  total_paisa: number;
+  purchase_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+  status: LedgerRowStatus;
+}
+
+export function buildSupplierLedgerCsv(
+  rows: readonly SupplierLedgerReportRow[],
+  rangeLabel: string,
+): string {
+  return buildCsv(
+    [
+      "Supplier",
+      "Phone",
+      `Total (${rangeLabel})`,
+      `Purchase Pending (${rangeLabel})`,
+      `Manual Pending (${rangeLabel})`,
+      `Manual Paid (${rangeLabel})`,
+      "Remaining Balance (All Time)",
+      "Status",
+    ],
+    rows.map((r) => [
+      r.name,
+      r.phone,
+      paisaToRupeesText(r.total_paisa),
+      paisaToRupeesText(r.purchase_pending_paisa),
+      paisaToRupeesText(r.manual_pending_paisa),
+      paisaToRupeesText(r.manual_paid_paisa),
+      paisaToRupeesText(r.remaining_balance_paisa),
+      r.status,
+    ]),
+  );
+}

@@ -1,0 +1,139 @@
+// Retail user management parsers (owner order, Dec 3 2026) — the
+// pure body-shaping behind POST/PATCH /api/retail/users. The role
+// picker is retail-only: restaurant roles (kitchen, waiter, rider,
+// section_staff) must never parse as a retail user role.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  canRetailActorCreateRole,
+  canRetailActorManageMember,
+  parseRetailUserCreate,
+  parseRetailUserUpdate,
+} from "./retail-users.ts";
+
+test("create: a clean cashier body parses with trimmed/lowercased fields", () => {
+  const parsed = parseRetailUserCreate({
+    name: "  Ali Raza ",
+    email: " Ali@Example.COM ",
+    phone: " 0300 1234567 ",
+    role: "cashier",
+    password: "secret123",
+    pin: "1234",
+    branchId: "11111111-1111-1111-1111-111111111111",
+  });
+  assert.deepEqual(parsed, {
+    name: "Ali Raza",
+    email: "ali@example.com",
+    phone: "0300 1234567",
+    role: "cashier",
+    password: "secret123",
+    pin: "1234",
+    branchId: "11111111-1111-1111-1111-111111111111",
+  });
+});
+
+test("create: empty pin/phone/branch become null", () => {
+  const parsed = parseRetailUserCreate({
+    name: "Sara",
+    email: "sara@example.com",
+    role: "salesman",
+    password: "secret123",
+    pin: "",
+  });
+  assert.deepEqual(parsed, {
+    name: "Sara",
+    email: "sara@example.com",
+    phone: null,
+    role: "salesman",
+    password: "secret123",
+    pin: null,
+    branchId: null,
+  });
+});
+
+test("create: every retail role parses", () => {
+  for (const role of [
+    "owner",
+    "supervisor",
+    "cashier",
+    "salesman",
+    "stock_keeper",
+    "karigar",
+    "accountant",
+    "purchaser",
+  ]) {
+    const parsed = parseRetailUserCreate({
+      name: "X",
+      email: "x@example.com",
+      role,
+      password: "secret123",
+    });
+    assert.ok(!("error" in parsed), `role ${role} should parse`);
+  }
+});
+
+test("create: restaurant roles are refused", () => {
+  for (const role of ["kitchen", "waiter", "rider", "section_staff", "admin", ""]) {
+    const parsed = parseRetailUserCreate({
+      name: "X",
+      email: "x@example.com",
+      role,
+      password: "secret123",
+    });
+    assert.ok("error" in parsed, `role ${role} must be refused`);
+  }
+});
+
+test("create: missing name or bad email is refused", () => {
+  assert.ok(
+    "error" in
+      parseRetailUserCreate({ email: "x@example.com", role: "cashier", password: "secret123" }),
+  );
+  assert.ok(
+    "error" in
+      parseRetailUserCreate({ name: "X", email: "not-an-email", role: "cashier", password: "secret123" }),
+  );
+  assert.ok("error" in parseRetailUserCreate(null));
+  assert.ok("error" in parseRetailUserCreate(undefined));
+});
+
+test("update: name + phone parse; empty phone is null", () => {
+  assert.deepEqual(parseRetailUserUpdate({ name: " New Name ", phone: "" }), {
+    name: "New Name",
+    phone: null,
+  });
+  assert.ok("error" in parseRetailUserUpdate({ phone: "0300" }));
+  assert.ok("error" in parseRetailUserUpdate(null));
+});
+
+test("retail staff matrix (Dec 5, 2026): manager creates every role except owner", () => {
+  for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+    assert.equal(canRetailActorCreateRole("supervisor", role), true, role);
+    assert.equal(canRetailActorCreateRole("owner", role), true, role);
+  }
+  assert.equal(canRetailActorCreateRole("supervisor", "owner"), false);
+  assert.equal(canRetailActorCreateRole("owner", "owner"), true);
+  // Restaurant roles and bogus roles never parse as retail creations.
+  for (const role of ["waiter", "kitchen", "rider", "section_staff", "bogus"]) {
+    assert.equal(canRetailActorCreateRole("owner", role), false, role);
+    assert.equal(canRetailActorCreateRole("supervisor", role), false, role);
+  }
+  // Nobody below owner/supervisor registers staff.
+  for (const actor of ["cashier", "accountant", "salesman", null, undefined]) {
+    assert.equal(canRetailActorCreateRole(actor, "cashier"), false, String(actor));
+  }
+});
+
+test("retail staff matrix (Dec 5, 2026): manager manages everyone except the owner account", () => {
+  for (const target of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+    assert.equal(canRetailActorManageMember("supervisor", target), true, target);
+    assert.equal(canRetailActorManageMember("owner", target), true, target);
+  }
+  assert.equal(canRetailActorManageMember("supervisor", "owner"), false);
+  assert.equal(canRetailActorManageMember("owner", "owner"), true);
+  assert.equal(canRetailActorManageMember("supervisor", null), false);
+  for (const actor of ["cashier", "accountant", null, undefined]) {
+    assert.equal(canRetailActorManageMember(actor, "cashier"), false, String(actor));
+  }
+});

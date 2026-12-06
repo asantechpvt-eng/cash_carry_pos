@@ -1,0 +1,160 @@
+// Unit tests for the Retail Reports hub catalog
+// (lib/retail-reports-hub.ts): catalog integrity (unique ids, every
+// group non-empty, Candela's exact A-suite titles), role visibility
+// (mirrors the server gates), and search filtering.
+// Run: node --test lib/retail-reports-hub.test.ts (from apps/app).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  REPORT_GROUPS,
+  allReports,
+  findReport,
+  isReportGroupOpen,
+  reportVisibleToRole,
+  searchReportGroups,
+  toggleReportGroup,
+  visibleReportGroups,
+} from "./retail-reports-hub.ts";
+
+test("catalog: ids are unique and URL-safe", () => {
+  const ids = allReports().map((r) => r.id);
+  assert.equal(new Set(ids).size, ids.length, "duplicate report id");
+  for (const id of ids) {
+    assert.match(id, /^[a-z0-9-]+$/, `id ${id} must be a safe ?report= value`);
+  }
+});
+
+test("catalog: every group is non-empty and every report has a description", () => {
+  for (const g of REPORT_GROUPS) {
+    assert.ok(g.reports.length > 0, `group ${g.title} is empty`);
+    for (const r of g.reports) {
+      assert.ok(r.title.length > 0, `${r.id} has no title`);
+      assert.ok(r.description.length > 0, `${r.id} has no description`);
+      assert.ok(r.roles.length > 0, `${r.id} has no roles`);
+    }
+  }
+});
+
+test("catalog: Candela's exact A-suite titles are carried verbatim", () => {
+  const titles = allReports().map((r) => r.title);
+  for (const label of [
+    "Ageing Receivable Report (A-25)",
+    "Shop Income Statement Report (A-01)",
+    "Net Inventory Worth Report (A-02)",
+    "Receivable and Payable Report (A-05)",
+    "Date Wise Supplier Payments Report (A-10)",
+    "Date Wise Customer Receipt/Payment Report (A-09)",
+    "Supplier Payables by Branch",
+    "Bank Deposit Summary Report (A-21)",
+    "Day Wise Bank Summary Report (A-27)",
+    "Day wise Credit Card Banks Report (A-22)",
+    "Daily Cash Position Report (A-23)",
+    "Shop Accounting Transaction / Expense Report (A-06)",
+    "Product Profit / Margin (G)",
+    "Customer Sales / Visit Analysis (H)",
+    "Sales by Salesperson (C-11)",
+    "Audit Trail (B)",
+  ]) {
+    assert.ok(titles.includes(label), `catalog must carry "${label}"`);
+  }
+  assert.ok(!titles.some((t) => t.includes("A-05b")), "no invented A-codes");
+  assert.ok(
+    !titles.some((t) => /receivable & payable/i.test(t)),
+    "no '&' form of the A-05 name",
+  );
+});
+
+test("findReport resolves real ids and rejects junk", () => {
+  assert.equal(findReport("stock-health")?.title, "Stock Health");
+  assert.equal(findReport("income-statement")?.title, "Shop Income Statement Report (A-01)");
+  assert.equal(findReport("nope"), undefined);
+  assert.equal(findReport(""), undefined);
+  assert.equal(findReport(null), undefined);
+  assert.equal(findReport(undefined), undefined);
+});
+
+test("role visibility mirrors the server gates", () => {
+  const ledgers = findReport("customer-ledgers")!;
+  const ageing = findReport("customer-ageing")!;
+  // /api/retail/credit allows cashier; /api/retail/reports/* does not.
+  assert.equal(reportVisibleToRole(ledgers, "cashier"), true);
+  assert.equal(reportVisibleToRole(ageing, "cashier"), false);
+  assert.equal(reportVisibleToRole(ageing, "owner"), true);
+  assert.equal(reportVisibleToRole(ageing, "supervisor"), true);
+  // Unknown role (still loading) hides nothing — APIs keep the gate.
+  assert.equal(reportVisibleToRole(ageing, null), true);
+  assert.equal(reportVisibleToRole(ageing, undefined), true);
+});
+
+test("visibleReportGroups drops empty groups for a cashier", () => {
+  const groups = visibleReportGroups("cashier");
+  const ids = groups.flatMap((g) => g.reports.map((r) => r.id));
+  assert.deepEqual(ids, ["customer-ledgers"]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].title, "Customers");
+});
+
+test("search: empty query returns the full visible catalog", () => {
+  assert.deepEqual(searchReportGroups("", "owner"), visibleReportGroups("owner"));
+  assert.deepEqual(searchReportGroups("   ", "owner"), visibleReportGroups("owner"));
+});
+
+test("search: matches title, description and keywords, case-insensitive", () => {
+  const byCode = searchReportGroups("a-01", "owner").flatMap((g) => g.reports.map((r) => r.id));
+  assert.deepEqual(byCode, ["income-statement"]);
+  const byKhata = searchReportGroups("KHATA", "owner").flatMap((g) => g.reports.map((r) => r.id));
+  assert.ok(byKhata.includes("customer-ledgers"));
+  assert.ok(byKhata.includes("customer-ageing"));
+  const byDesc = searchReportGroups("dead stock", "owner").flatMap((g) => g.reports.map((r) => r.id));
+  assert.deepEqual(byDesc, ["stock-health"]);
+});
+
+test("search: every query word must match (AND), role filter applies first", () => {
+  const none = searchReportGroups("bank zzz", "owner");
+  assert.deepEqual(none, []);
+  const cashier = searchReportGroups("khata", "cashier").flatMap((g) => g.reports.map((r) => r.id));
+  assert.deepEqual(cashier, ["customer-ledgers"]);
+});
+
+test("collapsible groups: every group starts open, toggle closes and reopens", () => {
+  const closed = new Set<string>();
+  for (const g of REPORT_GROUPS) {
+    assert.equal(isReportGroupOpen(g.title, closed, false), true, `${g.title} must start open`);
+  }
+  const afterClose = toggleReportGroup(closed, "Sales");
+  assert.equal(isReportGroupOpen("Sales", afterClose, false), false);
+  assert.equal(isReportGroupOpen("Customers", afterClose, false), true, "other groups untouched");
+  const afterReopen = toggleReportGroup(afterClose, "Sales");
+  assert.equal(isReportGroupOpen("Sales", afterReopen, false), true);
+  // The input set is never mutated.
+  assert.equal(closed.size, 0);
+});
+
+test("catalog: every group carries a plain description line", () => {
+  for (const g of REPORT_GROUPS) {
+    assert.ok(g.description.length > 0, `group ${g.title} has no description`);
+  }
+  // The mappers carry it through to the hub render.
+  for (const g of visibleReportGroups("owner")) {
+    assert.ok(g.description.length > 0, `visible group ${g.title} lost its description`);
+  }
+});
+
+test("catalog: Return Items Report is in Sales and searchable as 'return'", () => {
+  const entry = findReport("return-items");
+  assert.equal(entry?.title, "Return Items Report");
+  const sales = REPORT_GROUPS.find((g) => g.title === "Sales");
+  assert.ok(sales?.reports.some((r) => r.id === "return-items"), "return-items must sit in Sales");
+  const found = searchReportGroups("return", "owner").flatMap((g) => g.reports.map((r) => r.id));
+  assert.ok(found.includes("return-items"), "searching 'return' must find the Return Items Report");
+  const wapas = searchReportGroups("wapas", "owner").flatMap((g) => g.reports.map((r) => r.id));
+  assert.ok(wapas.includes("return-items"), "searching 'wapas' must find the Return Items Report");
+});
+
+test("collapsible groups: searching auto-expands every matching group", () => {
+  const closed = new Set<string>(["Sales", "Customers"]);
+  assert.equal(isReportGroupOpen("Sales", closed, true), true, "search overrides closed state");
+  assert.equal(isReportGroupOpen("Customers", closed, true), true);
+  // Clearing the search restores the reader's closed state.
+  assert.equal(isReportGroupOpen("Sales", closed, false), false);
+});

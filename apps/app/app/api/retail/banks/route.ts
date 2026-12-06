@@ -1,0 +1,175 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  audit,
+  badRequest,
+  error,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+  type SessionClaims,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  listBanks,
+  parseBankCreate,
+  parseBankUpdate,
+} from "@/lib/retail-banks";
+import { pgErrorResponse } from "@/lib/pg-errors";
+
+// /api/retail/banks (Candela C6, 175) — the bank master the counter
+// picks from when a card / bank-transfer payment (or a split leg, or
+// a bank deposit) names its bank. The counter reads it (GET) and
+// adds to it from the till (POST, any counter role — a cashier
+// records the bank the card machine belongs to); renames and
+// deactivation are owner / supervisor only (PATCH). Names are unique
+// per tenant, case-insensitive — a collision is a plain 409, never a
+// merge. Deactivation never deletes: old sales keep their bank.
+const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const CREATE_ROLES = ["owner", "supervisor", "cashier"] as const;
+const MANAGE_ROLES = ["owner", "supervisor"] as const;
+
+async function gates(
+  session: SessionClaims,
+  roles: readonly string[],
+) {
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "counter");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...roles]);
+  if (denied) return denied;
+  return null;
+}
+
+export async function GET() {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await gates(session, READ_ROLES);
+  if (denied) return denied;
+  const banks = await withTenant(session.tenantId, (client) =>
+    listBanks(client),
+  );
+  return NextResponse.json({ banks });
+}
+
+export async function POST(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await gates(session, CREATE_ROLES);
+  if (denied) return denied;
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const parsed = parseBankCreate(body);
+  if ("error" in parsed) return badRequest(parsed.error);
+  try {
+    type Created =
+      | { id: string; name: string; account_no: string | null; is_active: boolean }
+      | { error: string; status: number };
+    const created: Created = await withTenant(session.tenantId, async (client) => {
+      const clash = await client.query(
+        `SELECT id FROM retail_banks
+          WHERE tenant_id = $1 AND lower(btrim(name)) = lower(btrim($2))`,
+        [session.tenantId, parsed.name],
+      );
+      if (clash.rows.length > 0) {
+        return { error: "A bank with this name already exists", status: 409 } as const;
+      }
+      const res = await client.query(
+        `INSERT INTO retail_banks (tenant_id, name, account_no, created_by)
+         VALUES ($1, $2, $3, $4) RETURNING id, name, account_no, is_active`,
+        [session.tenantId, parsed.name, parsed.account_no, session.userId],
+      );
+      const row = res.rows[0];
+      await audit(client, session, "retail.bank.create", "retail_bank", row.id as string, {
+        name: row.name as string,
+      });
+      return {
+        id: row.id as string,
+        name: row.name as string,
+        account_no: (row.account_no as string | null) ?? null,
+        is_active: row.is_active as boolean,
+      };
+    });
+    if ("error" in created) return error(created.status, created.error);
+    return NextResponse.json({ bank: created }, { status: 201 });
+  } catch (err) {
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}
+
+export async function PATCH(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await gates(session, MANAGE_ROLES);
+  if (denied) return denied;
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const parsed = parseBankUpdate(body);
+  if ("error" in parsed) return badRequest(parsed.error);
+  try {
+    type Updated =
+      | { id: string; name: string; account_no: string | null; is_active: boolean }
+      | { error: string; status: number };
+    const updated: Updated = await withTenant(session.tenantId, async (client) => {
+      const existing = await client.query(
+        `SELECT id, name, account_no, is_active FROM retail_banks WHERE id = $1`,
+        [parsed.id],
+      );
+      const row = existing.rows[0];
+      if (!row) return { error: "Bank not found", status: 404 } as const;
+      if (parsed.name !== undefined) {
+        const clash = await client.query(
+          `SELECT id FROM retail_banks
+            WHERE tenant_id = $1 AND lower(btrim(name)) = lower(btrim($2)) AND id <> $3`,
+          [session.tenantId, parsed.name, parsed.id],
+        );
+        if (clash.rows.length > 0) {
+          return { error: "A bank with this name already exists", status: 409 } as const;
+        }
+      }
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      if (parsed.name !== undefined) {
+        values.push(parsed.name);
+        sets.push(`name = $${values.length}`);
+      }
+      if (parsed.account_no !== undefined) {
+        values.push(parsed.account_no);
+        sets.push(`account_no = $${values.length}`);
+      }
+      if (parsed.is_active !== undefined) {
+        values.push(parsed.is_active);
+        sets.push(`is_active = $${values.length}`);
+      }
+      sets.push("updated_at = now()");
+      values.push(parsed.id);
+      const res = await client.query(
+        `UPDATE retail_banks SET ${sets.join(", ")} WHERE id = $${values.length}
+         RETURNING id, name, account_no, is_active`,
+        values,
+      );
+      const updatedRow = res.rows[0];
+      await audit(client, session, "retail.bank.update", "retail_bank", parsed.id, {
+        name: updatedRow.name as string,
+        is_active: updatedRow.is_active as boolean,
+      });
+      return {
+        id: updatedRow.id as string,
+        name: updatedRow.name as string,
+        account_no: (updatedRow.account_no as string | null) ?? null,
+        is_active: updatedRow.is_active as boolean,
+      };
+    });
+    if ("error" in updated) return error(updated.status, updated.error);
+    return NextResponse.json({ bank: updated });
+  } catch (err) {
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}

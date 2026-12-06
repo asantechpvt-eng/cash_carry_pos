@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Next.js / build output
+.next/
+out/
+dist/
+build/
+
+# Environment — NEVER commit real secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Docker / local data
+infra/data/
+backups/
+
+# Staging test credentials (generated on the server only — never commit)
+STAGING_TEST_USERS.txt
+
+# Misc
+*.tsbuildinfo
+.turbo/

@@ -1,0 +1,683 @@
+// DB access for the retail Reports C7 extras (A-21, A-09, A-10,
+// A-23, G product profit/margin, H customer sales/visit analysis,
+// B audit trail). All queries run
+// inside the caller's withTenant transaction, so RLS confines every
+// read to the caller's tenant — EXCEPT audit_log, whose RLS policy
+// is the permissive PHASE-0 placeholder (001: USING (true)), so the
+// B fetch filters tenant_id EXPLICITLY. The pure rules (grouping,
+// running balance, cash position, profit) live in
+// lib/retail-reports-c7.ts; this module only moves rows and shapes
+// them for the API.
+//
+// Date rule (same as C6 and day-close): a row belongs to the range
+// by its created_at in Asia/Karachi, never by UTC.
+import type { PoolClient } from "pg";
+import {
+  allocateBillDiscount,
+  buildCashPosition,
+  summarizeBankDeposits,
+  summarizeCustomerReceipts,
+  summarizeCustomerSales,
+  summarizeProductProfit,
+  summarizeSupplierPayments,
+  type CashPositionDay,
+  type CashPositionDayInput,
+  type CustomerReceiptEntry,
+  type CustomerSaleInput,
+  type SupplierPaymentRow,
+} from "@/lib/retail-reports-c7";
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+const PKT_DATE = `(s.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+const PKT_DATE_T = `(t.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+const PKT_DATE_R = `(r.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+const PKT_DATE_A = `(a.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+
+// ---------------------------------------------------------------------------
+// A-21 — Bank Deposit Summary
+// ---------------------------------------------------------------------------
+
+export interface BankDepositDetail {
+  date: string;
+  bank_id: string | null;
+  bank_name: string | null;
+  amount_paisa: number;
+  note: string | null;
+  counter_no: number;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export async function fetchBankDeposits(
+  client: PoolClient,
+  from: string,
+  to: string,
+): Promise<{
+  entries: BankDepositDetail[];
+  summary: ReturnType<typeof summarizeBankDeposits>;
+}> {
+  const res = await client.query(
+    `SELECT m.business_date::text AS date, m.bank_id, b.name AS bank_name,
+            m.amount_paisa, m.note, m.counter_no, u.full_name AS created_by_name,
+            m.created_at
+       FROM retail_cash_movements m
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+       LEFT JOIN users u ON u.id = m.created_by
+      WHERE m.kind = 'bank_deposit'
+        AND m.business_date >= $1::date AND m.business_date <= $2::date
+      ORDER BY m.business_date, m.created_at`,
+    [from, to],
+  );
+  const entries: BankDepositDetail[] = res.rows.map((r) => ({
+    date: r.date as string,
+    bank_id: (r.bank_id as string | null) ?? null,
+    bank_name: (r.bank_name as string | null) ?? null,
+    amount_paisa: num(r.amount_paisa),
+    note: (r.note as string | null) ?? null,
+    counter_no: num(r.counter_no),
+    created_by_name: (r.created_by_name as string | null) ?? null,
+    created_at: r.created_at as string,
+  }));
+  return { entries, summary: summarizeBankDeposits(entries) };
+}
+
+// ---------------------------------------------------------------------------
+// A-09 — Date Wise Customer Receipt / Payment
+// ---------------------------------------------------------------------------
+
+export async function fetchCustomerReceipts(
+  client: PoolClient,
+  from: string,
+  to: string,
+): Promise<ReturnType<typeof summarizeCustomerReceipts>> {
+  // The opening query has NO table alias (FROM credit_transactions,
+  // unaliased), so it must NOT use PKT_DATE_T — that constant
+  // references `t.created_at` and Postgres 42P01s ("missing
+  // FROM-clause entry for table t"). The drive caught this: the
+  // A-09 endpoint 500'd on every call until the alias was dropped.
+  // FakeDb never validates SQL, so only the real-browser drive
+  // proves these queries — same lesson as C5/174.
+  const opening = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
+       FROM credit_transactions
+      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date < $1::date`,
+    [from],
+  );
+  const res = await client.query(
+    `SELECT (${PKT_DATE_T})::text AS date,
+            t.customer_id, c.name AS customer_name, t.kind, t.amount_paisa,
+            t.note, t.sale_id, t.created_at, u.full_name AS created_by_name
+       FROM credit_transactions t
+       JOIN customers c ON c.id = t.customer_id
+       LEFT JOIN users u ON u.id = t.created_by
+      WHERE (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+      ORDER BY t.created_at, t.id`,
+    [from, to],
+  );
+  const entries: CustomerReceiptEntry[] = res.rows.map((r) => ({
+    date: r.date as string,
+    customer_id: r.customer_id as string,
+    customer_name: r.customer_name as string,
+    kind: r.kind as CustomerReceiptEntry["kind"],
+    amount_paisa: num(r.amount_paisa),
+    note: (r.note as string | null) ?? null,
+    sale_id: (r.sale_id as string | null) ?? null,
+    created_at: r.created_at as string,
+    created_by_name: (r.created_by_name as string | null) ?? null,
+  }));
+  return summarizeCustomerReceipts(entries, num(opening.rows[0]?.balance_paisa));
+}
+
+// ---------------------------------------------------------------------------
+// A-10 — Date Wise Supplier Payments
+// ---------------------------------------------------------------------------
+
+export async function fetchSupplierPayments(
+  client: PoolClient,
+  from: string,
+  to: string,
+): Promise<ReturnType<typeof summarizeSupplierPayments>> {
+  const res = await client.query(
+    `SELECT (${PKT_DATE_T})::text AS date,
+            t.supplier_id, s.name AS supplier_name, (-t.amount_paisa) AS amount_paisa,
+            t.note, t.created_at, u.full_name AS created_by_name
+       FROM supplier_transactions t
+       JOIN suppliers s ON s.id = t.supplier_id
+       LEFT JOIN users u ON u.id = t.created_by
+      WHERE t.kind = 'payment'
+        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+      ORDER BY t.created_at, t.id`,
+    [from, to],
+  );
+  const rows: SupplierPaymentRow[] = res.rows.map((r) => ({
+    date: r.date as string,
+    supplier_id: r.supplier_id as string,
+    supplier_name: r.supplier_name as string,
+    amount_paisa: num(r.amount_paisa),
+    note: (r.note as string | null) ?? null,
+    created_at: r.created_at as string,
+    created_by_name: (r.created_by_name as string | null) ?? null,
+  }));
+  return summarizeSupplierPayments(rows);
+}
+
+// ---------------------------------------------------------------------------
+// A-23 — Daily Cash Position
+// ---------------------------------------------------------------------------
+
+export interface CashPositionDayRow extends CashPositionDay {
+  /** Counters with a cash count recorded for the day. */
+  counters_count: number;
+  /** Counters whose latest count has a counted amount. */
+  counted_counters: number;
+}
+
+function dateList(from: string, to: string): string[] {
+  const out: string[] = [];
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  for (let t = start; t <= end; t += 86_400_000) {
+    out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+export async function fetchCashPosition(
+  client: PoolClient,
+  from: string,
+  to: string,
+): Promise<{ days: CashPositionDayRow[]; totals: ReturnType<typeof buildCashPosition>["totals"] }> {
+  // Sales buckets for completed sales, day-close definitions:
+  // cash in hand (received capped at total), per-method totals
+  // (card / transfer keep the full settlement — a cash refund is
+  // the offsetting outflow, never a second deduction; credit loses
+  // only its credit reversal), voids counted only.
+  // (189) A mixed bill settled only total − return_offset by
+  // its method (the carried returns covered the rest), so
+  // every bucket nets the offset — 0 on plain sales.
+  const sales = await client.query(
+    `SELECT (${PKT_DATE})::text AS date,
+            COALESCE(SUM(CASE WHEN s.status = 'completed' AND s.payment_method = 'cash'
+              THEN LEAST(COALESCE(s.amount_received_paisa, s.total_paisa), s.total_paisa - COALESCE(s.return_offset_paisa, 0)) ELSE 0 END), 0) AS cash_sales_paisa,
+            COALESCE(SUM(CASE WHEN s.status = 'completed' THEN COALESCE(s.returned_refund_paisa, 0) ELSE 0 END), 0) AS cash_refunds_paisa,
+            COALESCE(SUM(CASE WHEN s.status = 'completed' AND s.payment_method = 'card' THEN s.total_paisa - COALESCE(s.return_offset_paisa, 0) ELSE 0 END), 0) AS card_paisa,
+            COALESCE(SUM(CASE WHEN s.status = 'completed' AND s.payment_method = 'bank_transfer' THEN s.total_paisa - COALESCE(s.return_offset_paisa, 0) ELSE 0 END), 0) AS bank_transfer_paisa,
+            COALESCE(SUM(CASE WHEN s.status = 'completed' AND s.payment_method = 'credit' THEN s.total_paisa - COALESCE(s.return_offset_paisa, 0) - COALESCE(s.returned_credit_paisa, 0) ELSE 0 END), 0) AS credit_paisa,
+            COALESCE(SUM(CASE WHEN s.status = 'completed' AND s.payment_method = 'cash_on_delivery' THEN s.total_paisa - COALESCE(s.return_offset_paisa, 0) ELSE 0 END), 0) AS cod_paisa,
+            COUNT(*) FILTER (WHERE s.status = 'void') AS voids_count,
+            COALESCE(SUM(CASE WHEN s.status = 'void' THEN s.total_paisa ELSE 0 END), 0) AS voids_paisa
+       FROM retail_sales s
+      WHERE ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+      GROUP BY (${PKT_DATE})`,
+    [from, to],
+  );
+  // Split cash legs (camelCase keys — same note as C6: never
+  // snake_case, or the legs silently vanish).
+  const splitCash = await client.query(
+    `SELECT (${PKT_DATE})::text AS date,
+            COALESCE(SUM((leg->>'amountPaisa')::bigint), 0) AS split_cash_paisa
+       FROM retail_sales s,
+            jsonb_array_elements(s.split_legs) AS leg
+      WHERE s.status = 'completed' AND s.payment_method = 'split'
+        AND leg->>'method' = 'cash'
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+      GROUP BY (${PKT_DATE})`,
+    [from, to],
+  );
+  // (Dec 3, split clarity) The NON-cash legs of split bills
+  // belong in their own method buckets too — before this, a
+  // Cash+Card split's card portion vanished from the card
+  // total. Credit legs net the sale's credit reversal, like
+  // the pure-credit bucket above.
+  const splitLegs = await client.query(
+    `SELECT (${PKT_DATE})::text AS date, leg->>'method' AS method,
+            COALESCE(SUM((leg->>'amountPaisa')::bigint), 0) AS leg_paisa
+       FROM retail_sales s,
+            jsonb_array_elements(s.split_legs) AS leg
+      WHERE s.status = 'completed' AND s.payment_method = 'split'
+        AND leg->>'method' <> 'cash'
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+      GROUP BY (${PKT_DATE}), leg->>'method'`,
+    [from, to],
+  );
+  const splitCreditReversals = await client.query(
+    `SELECT (${PKT_DATE})::text AS date,
+            COALESCE(SUM(COALESCE(s.returned_credit_paisa, 0)), 0) AS reversed_paisa
+       FROM retail_sales s
+      WHERE s.status = 'completed' AND s.payment_method = 'split'
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(s.split_legs) AS leg
+           WHERE leg->>'method' = 'credit'
+        )
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+      GROUP BY (${PKT_DATE})`,
+    [from, to],
+  );
+  const receipts = await client.query(
+    `SELECT (${PKT_DATE_T})::text AS date,
+            COALESCE(SUM(-t.amount_paisa), 0) AS receipts_paisa
+       FROM credit_transactions t
+      WHERE t.kind = 'payment'
+        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+      GROUP BY (${PKT_DATE_T})`,
+    [from, to],
+  );
+  const supplierPaid = await client.query(
+    `SELECT (${PKT_DATE_T})::text AS date,
+            COALESCE(SUM(-t.amount_paisa), 0) AS paid_paisa
+       FROM supplier_transactions t
+      WHERE t.kind = 'payment'
+        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+      GROUP BY (${PKT_DATE_T})`,
+    [from, to],
+  );
+  const expenses = await client.query(
+    `SELECT expense_date::text AS date,
+            COALESCE(SUM(amount_paisa), 0) AS expenses_paisa
+       FROM expenses
+      WHERE status = 'active' AND expense_date >= $1::date AND expense_date <= $2::date
+      GROUP BY expense_date`,
+    [from, to],
+  );
+  const movements = await client.query(
+    `SELECT business_date::text AS date, kind,
+            COALESCE(SUM(amount_paisa), 0) AS amount_paisa
+       FROM retail_cash_movements
+      WHERE business_date >= $1::date AND business_date <= $2::date
+      GROUP BY business_date, kind`,
+    [from, to],
+  );
+  // Latest cash count per counter per day (float + counted).
+  const counts = await client.query(
+    `SELECT DISTINCT ON (counter_no, business_date)
+            business_date::text AS date, float_paisa, counted_cash_paisa
+       FROM retail_cash_counts
+      WHERE business_date >= $1::date AND business_date <= $2::date
+      ORDER BY counter_no, business_date, created_at DESC`,
+    [from, to],
+  );
+
+  const byDate = new Map<string, CashPositionDayInput & { counters_count: number; counted_counters: number }>();
+  const ensure = (date: string) => {
+    let d = byDate.get(date);
+    if (!d) {
+      d = {
+        date,
+        float_paisa: 0,
+        cash_sales_paisa: 0,
+        split_cash_paisa: 0,
+        customer_receipts_paisa: 0,
+        cash_refunds_paisa: 0,
+        supplier_payments_paisa: 0,
+        expenses_paisa: 0,
+        safe_drops_paisa: 0,
+        bank_deposits_paisa: 0,
+        counted_cash_paisa: null,
+        card_paisa: 0,
+        bank_transfer_paisa: 0,
+        credit_paisa: 0,
+        cod_paisa: 0,
+        voids_count: 0,
+        voids_paisa: 0,
+        counters_count: 0,
+        counted_counters: 0,
+      };
+      byDate.set(date, d);
+    }
+    return d;
+  };
+  for (const r of sales.rows) {
+    const d = ensure(r.date as string);
+    d.cash_sales_paisa = num(r.cash_sales_paisa);
+    d.cash_refunds_paisa = num(r.cash_refunds_paisa);
+    d.card_paisa = num(r.card_paisa);
+    d.bank_transfer_paisa = num(r.bank_transfer_paisa);
+    d.credit_paisa = num(r.credit_paisa);
+    d.cod_paisa = num(r.cod_paisa);
+    d.voids_count = num(r.voids_count);
+    d.voids_paisa = num(r.voids_paisa);
+  }
+  for (const r of splitCash.rows) ensure(r.date as string).split_cash_paisa = num(r.split_cash_paisa);
+  for (const r of splitLegs.rows) {
+    const d = ensure(r.date as string);
+    const legPaisa = num(r.leg_paisa);
+    if (r.method === "card") d.card_paisa += legPaisa;
+    else if (r.method === "bank_transfer") d.bank_transfer_paisa += legPaisa;
+    else if (r.method === "credit") d.credit_paisa += legPaisa;
+    else if (r.method === "cash_on_delivery") d.cod_paisa += legPaisa;
+  }
+  for (const r of splitCreditReversals.rows) {
+    ensure(r.date as string).credit_paisa -= num(r.reversed_paisa);
+  }
+  for (const r of receipts.rows) ensure(r.date as string).customer_receipts_paisa = num(r.receipts_paisa);
+  for (const r of supplierPaid.rows) ensure(r.date as string).supplier_payments_paisa = num(r.paid_paisa);
+  for (const r of expenses.rows) ensure(r.date as string).expenses_paisa = num(r.expenses_paisa);
+  for (const r of movements.rows) {
+    const d = ensure(r.date as string);
+    if (r.kind === "safe_drop") d.safe_drops_paisa = num(r.amount_paisa);
+    else if (r.kind === "bank_deposit") d.bank_deposits_paisa = num(r.amount_paisa);
+  }
+  // Cash counts: a day is "counted" only when EVERY counter with a
+  // count row has a counted amount; a partial count must not read
+  // as the whole drawer. Float sums across counters regardless.
+  const countByDate = new Map<string, { float: number; counted: number; counters: number; countedCounters: number }>();
+  for (const r of counts.rows) {
+    const date = r.date as string;
+    const c = countByDate.get(date) ?? { float: 0, counted: 0, counters: 0, countedCounters: 0 };
+    c.float += num(r.float_paisa);
+    c.counters += 1;
+    if (r.counted_cash_paisa !== null && r.counted_cash_paisa !== undefined) {
+      c.counted += num(r.counted_cash_paisa);
+      c.countedCounters += 1;
+    }
+    countByDate.set(date, c);
+  }
+  for (const [date, c] of countByDate) {
+    const d = ensure(date);
+    d.float_paisa = c.float;
+    d.counters_count = c.counters;
+    d.counted_counters = c.countedCounters;
+    d.counted_cash_paisa = c.counters > 0 && c.countedCounters === c.counters ? c.counted : null;
+  }
+  const inputs = dateList(from, to).map((date) => {
+    const d = ensure(date);
+    const { counters_count, counted_counters, ...input } = d;
+    return { input, counters_count, counted_counters };
+  });
+  const built = buildCashPosition(inputs.map((x) => x.input));
+  const days: CashPositionDayRow[] = built.days.map((day, i) => ({
+    ...day,
+    counters_count: inputs[i].counters_count,
+    counted_counters: inputs[i].counted_counters,
+  }));
+  return { days, totals: built.totals };
+}
+
+// ---------------------------------------------------------------------------
+// G — Product profit / margin
+// ---------------------------------------------------------------------------
+
+export async function fetchProductProfit(
+  client: PoolClient,
+  from: string,
+  to: string,
+): Promise<ReturnType<typeof summarizeProductProfit>> {
+  // Sale lines of completed sales in the range, with the sale's
+  // bill discount and the product's Not-For-Discount flag (the
+  // discount base excludes NFD lines — C2 — so the allocator must
+  // too, or the per-product discount would exceed the bill's).
+  const lines = await client.query(
+    `SELECT i.id AS item_id, i.sale_id, i.product_id, p.name, p.sku, p.base_unit,
+            i.base_qty, i.line_total_paisa, p.not_for_discount,
+            s.discount_paisa AS sale_discount_paisa
+       FROM retail_sale_items i
+       JOIN retail_sales s ON s.id = i.sale_id
+       JOIN products p ON p.id = i.product_id
+      WHERE s.status = 'completed'
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date`,
+    [from, to],
+  );
+  // Returns net the SALE's range (the C5 denormalized definition —
+  // the same one A-01 uses — so G ties to the income statement).
+  // A return made later on an in-range sale still nets that sale.
+  const returns = await client.query(
+    `SELECT ri.sale_item_id,
+            COALESCE(SUM(ri.amount_paisa), 0) AS returns_paisa
+       FROM retail_sale_return_items ri
+       JOIN retail_sale_returns r ON r.id = ri.return_id
+       JOIN retail_sales s ON s.id = r.sale_id
+      WHERE s.status = 'completed'
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+      GROUP BY ri.sale_item_id`,
+    [from, to],
+  );
+  const returnBatches = await client.query(
+    `SELECT ri.sale_item_id,
+            COALESCE(SUM(rb.qty), 0) AS return_base_qty,
+            COALESCE(ROUND(SUM(rb.qty * b.cost_paisa)), 0) AS cogs_returned_paisa
+       FROM retail_sale_return_batches rb
+       JOIN retail_sale_return_items ri ON ri.id = rb.return_item_id
+       JOIN retail_sale_returns r ON r.id = ri.return_id
+       JOIN retail_sales s ON s.id = r.sale_id
+       JOIN stock_batches b ON b.id = rb.batch_id
+      WHERE s.status = 'completed'
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+      GROUP BY ri.sale_item_id`,
+    [from, to],
+  );
+  const cogs = await client.query(
+    `SELECT sb.sale_item_id,
+            COALESCE(ROUND(SUM(sb.qty * b.cost_paisa)), 0) AS cogs_paisa
+       FROM retail_sale_batches sb
+       JOIN stock_batches b ON b.id = sb.batch_id
+       JOIN retail_sale_items i ON i.id = sb.sale_item_id
+       JOIN retail_sales s ON s.id = i.sale_id
+      WHERE s.status = 'completed'
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+      GROUP BY sb.sale_item_id`,
+    [from, to],
+  );
+  const returnsByItem = new Map<string, number>();
+  for (const r of returns.rows) returnsByItem.set(r.sale_item_id as string, num(r.returns_paisa));
+  const returnBatchByItem = new Map<string, { qty: number; cogs: number }>();
+  for (const r of returnBatches.rows) {
+    returnBatchByItem.set(r.sale_item_id as string, {
+      qty: Number(r.return_base_qty),
+      cogs: num(r.cogs_returned_paisa),
+    });
+  }
+  const cogsByItem = new Map<string, number>();
+  for (const r of cogs.rows) cogsByItem.set(r.sale_item_id as string, num(r.cogs_paisa));
+
+  // Allocate each sale's discount across its own lines first —
+  // the allocation is per sale, never across sales.
+  const linesBySale = new Map<string, typeof lines.rows>();
+  for (const row of lines.rows) {
+    const list = linesBySale.get(row.sale_id as string) ?? [];
+    list.push(row);
+    linesBySale.set(row.sale_id as string, list);
+  }
+  const discountByItem = new Map<string, number>();
+  for (const [, saleLines] of linesBySale) {
+    const discount = num(saleLines[0]?.sale_discount_paisa ?? 0);
+    const allocated = allocateBillDiscount(
+      saleLines.map((l) => ({
+        line_total_paisa: num(l.line_total_paisa),
+        discountable: !(l.not_for_discount as boolean),
+      })),
+      discount,
+    );
+    saleLines.forEach((l, i) => discountByItem.set(l.item_id as string, allocated[i]));
+  }
+
+  const byProduct = new Map<
+    string,
+    {
+      product_id: string;
+      name: string;
+      sku: string;
+      unit: string;
+      qty_sold: number;
+      gross_paisa: number;
+      discount_paisa: number;
+      returns_paisa: number;
+      cogs_paisa: number;
+      cogs_returned_paisa: number;
+    }
+  >();
+  for (const row of lines.rows) {
+    const pid = row.product_id as string;
+    const agg = byProduct.get(pid) ?? {
+      product_id: pid,
+      name: row.name as string,
+      sku: row.sku as string,
+      unit: row.base_unit as string,
+      qty_sold: 0,
+      gross_paisa: 0,
+      discount_paisa: 0,
+      returns_paisa: 0,
+      cogs_paisa: 0,
+      cogs_returned_paisa: 0,
+    };
+    const itemId = row.item_id as string;
+    const rb = returnBatchByItem.get(itemId) ?? { qty: 0, cogs: 0 };
+    agg.qty_sold += Number(row.base_qty) - rb.qty;
+    agg.gross_paisa += num(row.line_total_paisa);
+    agg.discount_paisa += discountByItem.get(itemId) ?? 0;
+    agg.returns_paisa += returnsByItem.get(itemId) ?? 0;
+    agg.cogs_paisa += cogsByItem.get(itemId) ?? 0;
+    agg.cogs_returned_paisa += rb.cogs;
+    byProduct.set(pid, agg);
+  }
+  return summarizeProductProfit([...byProduct.values()]);
+}
+
+// ---------------------------------------------------------------------------
+// H — Customer sales / visit analysis (DOE audit sweep, Nov 24 2026)
+// ---------------------------------------------------------------------------
+
+export async function fetchCustomerSales(
+  client: PoolClient,
+  from: string,
+  to: string,
+): Promise<ReturnType<typeof summarizeCustomerSales>> {
+  // Completed bills in the range, by PKT business date — the same
+  // range rule as G. A bill with no customer attached aggregates
+  // into the single "Walking Customer" row (the pure core does
+  // that); the totals still tie to the completed sales.
+  const sales = await client.query(
+    `SELECT s.id AS sale_id, s.customer_id, c.name AS customer_name,
+            (${PKT_DATE})::text AS date, s.total_paisa
+       FROM retail_sales s
+       LEFT JOIN customers c ON c.id = s.customer_id
+      WHERE s.status = 'completed'
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+      ORDER BY s.created_at, s.id`,
+    [from, to],
+  );
+  // Returns net the SALE's range (the C5 denormalized definition —
+  // the same one A-01 and G use — so H ties to the income
+  // statement). A return made later on an in-range sale still
+  // nets that sale.
+  const returns = await client.query(
+    `SELECT r.sale_id,
+            COALESCE(SUM(ri.amount_paisa), 0) AS returns_paisa
+       FROM retail_sale_returns r
+       JOIN retail_sale_return_items ri ON ri.return_id = r.id
+       JOIN retail_sales s ON s.id = r.sale_id
+      WHERE s.status = 'completed'
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+      GROUP BY r.sale_id`,
+    [from, to],
+  );
+  const returnsBySale = new Map<string, number>();
+  for (const r of returns.rows) returnsBySale.set(r.sale_id as string, num(r.returns_paisa));
+  const inputs: CustomerSaleInput[] = sales.rows.map((row) => ({
+    sale_id: row.sale_id as string,
+    customer_id: (row.customer_id as string | null) ?? null,
+    customer_name: (row.customer_name as string | null) ?? null,
+    date: row.date as string,
+    total_paisa: num(row.total_paisa),
+    returns_paisa: returnsBySale.get(row.sale_id as string) ?? 0,
+  }));
+  return summarizeCustomerSales(inputs);
+}
+
+// ---------------------------------------------------------------------------
+// B — Audit trail
+// ---------------------------------------------------------------------------
+
+export interface AuditTrailRow {
+  id: string;
+  created_at: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  details: Record<string, unknown>;
+  ip_address: string | null;
+  actor_user_id: string | null;
+  actor_name: string | null;
+}
+
+export const AUDIT_TRAIL_LIMIT = 500;
+
+export async function fetchAuditTrail(
+  client: PoolClient,
+  tenantId: string,
+  from: string,
+  to: string,
+  opts?: { action?: string | null; actorId?: string | null },
+): Promise<{
+  rows: AuditTrailRow[];
+  total: number;
+  actions: string[];
+  actors: { id: string; name: string }[];
+}> {
+  // The audit_log RLS policy is the permissive PHASE-0 placeholder
+  // (USING (true)) — tenant isolation here is the EXPLICIT
+  // tenant_id filter below, never the policy. Do not remove it.
+  const where: string[] = [
+    `a.tenant_id = $1`,
+    `(${PKT_DATE_A}) >= $2::date`,
+    `(${PKT_DATE_A}) <= $3::date`,
+  ];
+  const params: unknown[] = [tenantId, from, to];
+  if (opts?.action) {
+    params.push(opts.action);
+    where.push(`a.action = $${params.length}`);
+  }
+  if (opts?.actorId) {
+    params.push(opts.actorId);
+    where.push(`a.actor_user_id = $${params.length}`);
+  }
+  const whereSql = where.join(" AND ");
+  const totalRes = await client.query(
+    `SELECT COUNT(*)::bigint AS n FROM audit_log a WHERE ${whereSql}`,
+    params,
+  );
+  const res = await client.query(
+    `SELECT a.id, a.created_at, a.action, a.entity_type, a.entity_id,
+            a.details, a.ip_address, a.actor_user_id, u.full_name AS actor_name
+       FROM audit_log a
+       LEFT JOIN users u ON u.id = a.actor_user_id
+      WHERE ${whereSql}
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT ${AUDIT_TRAIL_LIMIT}`,
+    params,
+  );
+  const actionsRes = await client.query(
+    `SELECT DISTINCT a.action FROM audit_log a
+      WHERE a.tenant_id = $1
+        AND (${PKT_DATE_A}) >= $2::date AND (${PKT_DATE_A}) <= $3::date
+      ORDER BY a.action`,
+    [tenantId, from, to],
+  );
+  const actorsRes = await client.query(
+    `SELECT DISTINCT ON (u.id) u.id, u.full_name AS name
+       FROM audit_log a
+       JOIN users u ON u.id = a.actor_user_id
+      WHERE a.tenant_id = $1
+        AND (${PKT_DATE_A}) >= $2::date AND (${PKT_DATE_A}) <= $3::date
+      ORDER BY u.id, u.full_name`,
+    [tenantId, from, to],
+  );
+  return {
+    rows: res.rows.map((r) => ({
+      id: String(r.id),
+      created_at: r.created_at as string,
+      action: r.action as string,
+      entity_type: (r.entity_type as string | null) ?? null,
+      entity_id: (r.entity_id as string | null) ?? null,
+      details: (r.details ?? {}) as Record<string, unknown>,
+      ip_address: (r.ip_address as string | null) ?? null,
+      actor_user_id: (r.actor_user_id as string | null) ?? null,
+      actor_name: (r.actor_name as string | null) ?? null,
+    })),
+    total: num(totalRes.rows[0]?.n),
+    actions: actionsRes.rows.map((r) => r.action as string),
+    actors: actorsRes.rows.map((r) => ({ id: r.id as string, name: (r.name as string | null) ?? "Unknown" })),
+  };
+}

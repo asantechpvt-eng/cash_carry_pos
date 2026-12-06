@@ -1,0 +1,976 @@
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { splitLegsFromStored } from "@/lib/retail-split";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { isRetailExportKind } from "@/lib/retail-csv";
+import {
+  auditTrailExportTable,
+  bankDepositsExportTable,
+  bankSummaryExportTable,
+  cardBanksExportTable,
+  cashPositionExportTable,
+  creditExportTable,
+  customerAgeingExportTable,
+  customerReceiptsExportTable,
+  customerSalesExportTable,
+  dashboardExportTable,
+  expensesExportTable,
+  exportFileResponse,
+  incomeStatementExportTable,
+  inventoryWorthExportTable,
+  isRetailExportFormat,
+  manualProfitsExportTable,
+  monthlyExportTable,
+  productProfitExportTable,
+  productsExportTable,
+  purchasesExportTable,
+  receivablePayableExportTable,
+  salesExportTable,
+  discountedItemsExportTable,
+  returnItemsExportTable,
+  salespersonSalesExportTable,
+  salesReportExportTable,
+  stockExportTable,
+  stockHealthExportTable,
+  supplierPayablesExportTable,
+  supplierPaymentsExportTable,
+  taxExportTable,
+  topSellingExportTable,
+  type ExportTable,
+} from "@/lib/retail-export";
+import {
+  fetchBankSummary,
+  fetchCardBankLegs,
+  fetchCustomerAgeing,
+  fetchIncomeStatement,
+  fetchInventoryWorth,
+  fetchReceivablePayable,
+} from "@/lib/retail-reports-a-suite-store";
+import {
+  fetchPerBranchSupplierPayables,
+  fetchSupplierLedger,
+} from "@/lib/retail-supplier-ledger-store";
+import {
+  fetchAuditTrail,
+  fetchBankDeposits,
+  fetchCashPosition,
+  fetchCustomerReceipts,
+  fetchCustomerSales,
+  fetchProductProfit,
+  fetchSupplierPayments,
+} from "@/lib/retail-reports-c7-store";
+import { formatAuditDetails } from "@/lib/retail-reports-c7";
+import { fetchSalespersonSales } from "@/lib/retail-salesperson-report-store";
+import { fetchDiscountedItems } from "@/lib/retail-discounted-items-store";
+import { fetchReturnItems } from "@/lib/retail-return-items-store";
+import {
+  parseStoredSplitLegs,
+  summarizeSplitLegs,
+} from "@/lib/retail-split-legs";
+import { fetchTenantName } from "@/lib/retail-report-route";
+import {
+  filterExportRows,
+  type ExportFilterRow,
+} from "@/lib/retail-consolidated";
+import {
+  fetchPerBranchCredit,
+  fetchPerBranchStockValue,
+} from "@/lib/retail-consolidated-store";
+import {
+  grossProfitEstimatePaisa,
+  summarizeRetailSales,
+  type RetailReportSaleRow,
+} from "@/lib/retail-dashboard";
+import { fetchCreditCustomers } from "@/lib/retail-credit-store";
+import {
+  fetchManualExpenseTotalPaisa,
+  fetchRetailExpenses,
+} from "@/lib/retail-expenses-store";
+import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
+import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
+import { fetchPurchases } from "@/lib/retail-purchases-store";
+import { fetchStockHealth } from "@/lib/retail-stock-health-store";
+import { fetchTopSelling } from "@/lib/retail-top-selling-store";
+import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
+
+// GET /api/retail/exports/[kind]?format=csv|pdf|xlsx — server-side
+// downloads (Wave 2 h6, extended Phase 5 for Xona parity).
+// kind: products | stock | sales | sales-report | credit | ledgers |
+// stock-health | tax | monthly | top-selling | purchases | expenses |
+// manual-profits | customer-ageing | card-banks | bank-summary |
+// income-statement | inventory-worth | receivable-payable |
+// bank-deposits | customer-receipts | supplier-payments |
+// cash-position | product-profit | audit-trail | dashboard |
+// supplier-payables | customer-sales | salesperson-sales |
+// discounted-items.
+// format defaults to csv (the pre-Phase-5 behaviour, byte-identical);
+// pdf and xlsx render the SAME table the CSV does, so the three
+// formats can never disagree with each other or with the screen.
+//
+// Branch + department filters (Phase B/D5, spec §3.6): the sales,
+// sales-report, stock and credit kinds accept ?branch=<id|all> and
+// ?department=<id|general|all> (credit: branch only — a customer
+// ledger has no department, so ?department on credit is a 400).
+// The filters narrow the ROWS; the table shape is unchanged, so the
+// three formats still agree with each other and with the screen.
+//
+// Each kind carries the SAME retail gate + roles as the screen it
+// belongs to:
+//   products, stock   → retail_catalog, owner/supervisor/cashier
+//   sales             → retail_counter, owner/supervisor (+ ?from&to)
+//   credit, ledgers   → udhaar, owner/supervisor/cashier
+//   stock-health, tax, monthly, top-selling, purchases, expenses,
+//   manual-profits    → retail_counter, owner/supervisor
+type Ctx = { params: Promise<{ kind: string }> };
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const YEAR_RE = /^\d{4}$/;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function currentMonthInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+  }).format(new Date());
+}
+
+function isRealDate(s: string): boolean {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** A from/to range, defaulting to the current calendar month. */
+function monthRange(url: URL): { from: string; to: string } | null {
+  const today = todayInTenantTz();
+  const from = url.searchParams.get("from") ?? today.slice(0, 8) + "01";
+  const to = url.searchParams.get("to") ?? today;
+  if (!DATE_RE.test(from) || !isRealDate(from)) return null;
+  if (!DATE_RE.test(to) || !isRealDate(to)) return null;
+  if (from > to) return null;
+  return { from, to };
+}
+
+export async function GET(req: Request, { params }: Ctx) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const { kind } = await params;
+  if (!isRetailExportKind(kind)) return badRequest("Unknown export kind");
+
+  const url = new URL(req.url);
+  const formatRaw = url.searchParams.get("format") ?? "csv";
+  if (!isRetailExportFormat(formatRaw)) {
+    return badRequest("format must be csv, pdf or xlsx");
+  }
+  const format = formatRaw;
+
+  const featureKey =
+    kind === "credit" || kind === "ledgers"
+      ? "udhaar"
+      : kind === "products" || kind === "stock"
+        ? "retail_catalog"
+        : "retail_counter";
+  const featureDenied = await requireFeature(session, featureKey);
+  if (featureDenied) return featureDenied;
+  // (DoE Train B) The dashboard export is gated on the dashboard
+  // module, like the dashboard screen itself — every other kind
+  // stays on the reports module, as before.
+  const moduleDenied = await requireRetailModule(
+    session,
+    kind === "dashboard" ? "dashboard" : "reports",
+  );
+  if (moduleDenied) return moduleDenied;
+  const roles =
+    kind === "sales" || kind === "sales-report" || kind === "stock-health" || kind === "tax" ||
+    kind === "monthly" || kind === "top-selling" || kind === "purchases" ||
+    kind === "expenses" || kind === "manual-profits" || kind === "ledgers" ||
+    kind === "customer-ageing" || kind === "card-banks" || kind === "bank-summary" ||
+    kind === "income-statement" || kind === "inventory-worth" || kind === "receivable-payable" ||
+    kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
+    kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
+    kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
+    kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items"
+      ? ["owner", "supervisor"]
+      : ["owner", "supervisor", "cashier"];
+  const denied = await requireRole(session, roles);
+  if (denied) return denied;
+
+  // Per-kind query params, validated before any DB work.
+  let range: { from: string; to: string } | null = null;
+  if (kind === "sales") {
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    if ((from !== null && !DATE_RE.test(from)) || (to !== null && !DATE_RE.test(to))) {
+      return badRequest("from/to must be in YYYY-MM-DD format");
+    }
+    range = { from: from ?? "", to: to ?? "" };
+  }
+  if (kind === "purchases" || kind === "expenses" || kind === "manual-profits" || kind === "sales-report" ||
+      kind === "card-banks" || kind === "bank-summary" || kind === "income-statement" || kind === "receivable-payable" ||
+      kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
+      kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
+      kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
+      kind === "return-items") {
+    range = monthRange(url);
+    if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
+  let asOf = todayInTenantTz();
+  if (kind === "customer-ageing") {
+    const asOfParam = url.searchParams.get("asOf");
+    if (asOfParam !== null && (!DATE_RE.test(asOfParam) || !isRealDate(asOfParam))) {
+      return badRequest("asOf must be in YYYY-MM-DD format");
+    }
+    asOf = asOfParam ?? asOf;
+  }
+  let month = currentMonthInTenantTz();
+  if (kind === "tax") {
+    const monthParam = url.searchParams.get("month");
+    if (monthParam !== null && !MONTH_RE.test(monthParam)) {
+      return badRequest("month must be in YYYY-MM format");
+    }
+    month = monthParam ?? month;
+  }
+  let year = Number(todayInTenantTz().slice(0, 4));
+  if (kind === "monthly") {
+    const yearParam = url.searchParams.get("year");
+    if (yearParam !== null && (!YEAR_RE.test(yearParam) || Number(yearParam) < 2000 || Number(yearParam) > 2100)) {
+      return badRequest("year must be a four-digit year between 2000 and 2100");
+    }
+    year = yearParam === null ? year : Number(yearParam);
+  }
+  let days = 30;
+  let limit = 20;
+  if (kind === "top-selling") {
+    const daysRaw = url.searchParams.get("days") ?? "30";
+    if (!["7", "30", "90"].includes(daysRaw)) return badRequest("days must be 7, 30 or 90");
+    days = Number(daysRaw);
+    const limitRaw = url.searchParams.get("limit") ?? "20";
+    limit = Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return badRequest("limit must be between 1 and 100");
+    }
+  }
+
+  // (Phase B/D5) Branch + department filters for the kinds that
+  // carry them. Validated here, before any DB work, so an unknown
+  // branch/department is a 400 and never an empty file.
+  const filterable =
+    kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
+    kind === "dashboard" || kind === "supplier-payables";
+  let branchFilter: string | null = null;
+  let deptFilter: string | null = null;
+  if (filterable) {
+    const branchParam = url.searchParams.get("branch");
+    const parsedBranch = parseRetailBranchParam(branchParam);
+    if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+    branchFilter = parsedBranch.branchId;
+    const deptParam = url.searchParams.get("department");
+    deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables") && deptFilter !== null) {
+      return badRequest("department does not apply to this export");
+    }
+    if (branchFilter !== null || deptFilter !== null) {
+      const meta = await withTenant(session.tenantId, async (client) => {
+        const branchesRes = await client.query<{ id: string }>(
+          "SELECT id FROM branches WHERE is_active = true",
+        );
+        const departmentsRes = await client.query<{ id: string }>(
+          "SELECT id FROM departments WHERE is_active = true",
+        );
+        return {
+          branchIds: branchesRes.rows.map((b) => b.id),
+          departmentIds: departmentsRes.rows.map((d) => d.id),
+        };
+      });
+      if (branchFilter !== null && !meta.branchIds.includes(branchFilter)) {
+        return badRequest("Unknown branch");
+      }
+      if (
+        deptFilter !== null &&
+        deptFilter !== "general" &&
+        !meta.departmentIds.includes(deptFilter)
+      ) {
+        return badRequest("Unknown department");
+      }
+    }
+  }
+
+  const table: ExportTable | null = await withTenant(session.tenantId, async (client) => {
+    // (175, Candela C6) The formal A-suite files carry the shop
+    // name in their subtitle — same header as the screen.
+    const businessName = await fetchTenantName(client, session.tenantId);
+    const withShopName = (t: ExportTable): ExportTable =>
+      businessName ? { ...t, subtitle: `${businessName} — ${t.subtitle ?? ""}`.trim() } : t;
+    if (kind === "products") {
+      const products = await client.query(
+        `SELECT id, sku, barcode, name, brand, category, base_unit,
+                cost_paisa, retail_price_paisa, wholesale_price_paisa, is_active
+           FROM products ORDER BY name`,
+      );
+      const units = await client.query(
+        `SELECT product_id, unit_name, factor_to_base, barcode,
+                retail_price_paisa, wholesale_price_paisa
+           FROM product_units ORDER BY factor_to_base`,
+      );
+      const unitText = new Map<string, string[]>();
+      for (const u of units.rows) {
+        const list = unitText.get(u.product_id as string) ?? [];
+        list.push(`${u.unit_name} (x${num(u.factor_to_base)})`);
+        unitText.set(u.product_id as string, list);
+      }
+      return productsExportTable(
+        products.rows.map((p) => ({
+          sku: p.sku as string,
+          barcode: (p.barcode as string | null) ?? null,
+          name: p.name as string,
+          brand: (p.brand as string | null) ?? null,
+          category: (p.category as string | null) ?? null,
+          base_unit: p.base_unit as string,
+          units: (unitText.get(p.id as string) ?? []).join("; "),
+          cost_paisa: num(p.cost_paisa),
+          retail_price_paisa: num(p.retail_price_paisa),
+          wholesale_price_paisa: num(p.wholesale_price_paisa),
+          is_active: Boolean(p.is_active),
+        })),
+      );
+    }
+    if (kind === "stock") {
+      const mainRes = await client.query<{ id: string }>(
+        "SELECT id FROM branches ORDER BY created_at, name LIMIT 1",
+      );
+      const mainBranchId = mainRes.rows[0]?.id ?? null;
+      const res = await client.query(
+        `SELECT p.sku, p.name, p.department_id, b.batch_no, b.expiry_date::text AS expiry_date,
+                b.qty_on_hand, b.cost_paisa, l.name AS location_name,
+                COALESCE(l.branch_id, $1) AS branch_id, b.bin_code
+           FROM stock_batches b
+           JOIN products p ON p.id = b.product_id
+           LEFT JOIN stock_locations l ON l.id = b.location_id
+          ORDER BY p.name, b.expiry_date NULLS LAST, b.received_at`,
+        [mainBranchId],
+      );
+      const rows: (ExportFilterRow & { row: Record<string, unknown> })[] =
+        res.rows.map((r) => ({
+          branch_id: (r.branch_id as string | null) ?? null,
+          department_ids: [(r.department_id as string | null) ?? null],
+          row: r,
+        }));
+      const kept = filterExportRows(rows, {
+        branchId: branchFilter,
+        departmentId: deptFilter,
+      });
+      return stockExportTable(
+        kept.map(({ row: r }) => ({
+          sku: r.sku as string,
+          name: r.name as string,
+          batch_no: (r.batch_no as string | null) ?? null,
+          expiry_date: (r.expiry_date as string | null) ?? null,
+          qty_on_hand: num(r.qty_on_hand),
+          cost_paisa: num(r.cost_paisa),
+          location_name: (r.location_name as string | null) ?? null,
+          bin_code: (r.bin_code as string | null) ?? null,
+        })),
+      );
+    }
+    if (kind === "sales") {
+      const values: unknown[] = [];
+      const where: string[] = [];
+      if (range?.from) { values.push(range.from); where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $${values.length}::date`); }
+      if (range?.to) { values.push(range.to); where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $${values.length}::date`); }
+      const res = await client.query(
+        `SELECT s.id, s.branch_id, s.created_at, s.counter_no, u.full_name AS cashier_name,
+                c.name AS customer_name, s.status, s.payment_method, s.split_legs, s.rate_type,
+                s.subtotal_paisa, s.discount_paisa, s.scheme_discount_paisa,
+                s.loyalty_redeem_paisa, s.total_paisa,
+                (SELECT count(*) FROM retail_sale_items i WHERE i.sale_id = s.id)::int AS item_count,
+                (SELECT array_agg(DISTINCT i.department_id) FROM retail_sale_items i WHERE i.sale_id = s.id) AS department_ids
+           FROM retail_sales s
+           LEFT JOIN users u ON u.id = s.cashier_user_id
+           LEFT JOIN customers c ON c.id = s.customer_id
+          ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+          ORDER BY s.created_at`,
+        values,
+      );
+      const rows: (ExportFilterRow & { row: Record<string, unknown> })[] =
+        res.rows.map((r) => ({
+          branch_id: (r.branch_id as string | null) ?? null,
+          department_ids: Array.isArray(r.department_ids)
+            ? (r.department_ids as (string | null)[])
+            : [],
+          row: r,
+        }));
+      const kept = filterExportRows(rows, {
+        branchId: branchFilter,
+        departmentId: deptFilter,
+      });
+      return salesExportTable(
+        kept.map(({ row: r }) => ({
+          id: r.id as string,
+          created_at: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+          counter_no: num(r.counter_no),
+          cashier_name: (r.cashier_name as string | null) ?? "",
+          customer_name: (r.customer_name as string | null) ?? "",
+          status: r.status as string,
+          payment_method: r.payment_method as string,
+          split_legs: splitLegsFromStored(r.split_legs),
+          rate_type: r.rate_type as string,
+          item_count: num(r.item_count),
+          subtotal_paisa: num(r.subtotal_paisa),
+          discount_paisa: num(r.discount_paisa),
+          scheme_discount_paisa: num(r.scheme_discount_paisa ?? 0),
+          loyalty_redeem_paisa: num(r.loyalty_redeem_paisa ?? 0),
+          total_paisa: num(r.total_paisa),
+        })),
+      );
+    }
+    if (kind === "credit" || kind === "ledgers") {
+      // Ledgers (Phase 4's hook, in practice): the credit-ledger
+      // store is the ledger source — xona-p4-ledgers sits at the
+      // same base commit, so no Phase 4 hook exists to wire; this
+      // export reads the same fetchCreditCustomers the ledger
+      // screen uses, so the download matches the screen.
+      // (Phase B/D5) ?branch=<id> narrows to customers with a
+      // credit sale at that branch — the only branch signal a
+      // customer ledger carries (payments carry no branch).
+      const customers = await fetchCreditCustomers(client);
+      let kept = customers;
+      if (branchFilter !== null) {
+        const atBranch = await client.query<{ customer_id: string }>(
+          `SELECT DISTINCT t.customer_id
+             FROM credit_transactions t
+             JOIN retail_sales s ON s.id = t.sale_id
+            WHERE t.kind = 'credit_sale' AND s.branch_id = $1`,
+          [branchFilter],
+        );
+        const ids = new Set(atBranch.rows.map((r) => r.customer_id));
+        kept = customers.filter((c) => ids.has(c.id));
+      }
+      return creditExportTable(
+        kept.map((c) => ({
+          name: c.name,
+          phone: c.phone,
+          customer_type: c.customer_type,
+          salesman_name: c.salesman_name,
+          credit_limit_paisa: c.credit_limit_paisa,
+          outstanding_paisa: c.outstanding_paisa,
+          usage_percent: c.usage_percent,
+          aging0to30: c.aging.days0to30,
+          aging31to60: c.aging.days31to60,
+          agingOver60: c.aging.over60,
+          last_purchase_at: c.last_purchase_at,
+          last_payment_at: c.last_payment_at,
+        })),
+      );
+    }
+    if (kind === "tax") {
+      // Sales-tax export (Wave 3 i3): one row per completed sale in
+      // the month (?month=YYYY-MM, default current) that carries
+      // stored tax — the same stored figures the tax report totals.
+      const res = await client.query(
+        `SELECT s.id, s.created_at, s.tax_authority, s.tax_rate_percent,
+                s.tax_inclusive,
+                CASE WHEN s.tax_inclusive THEN s.total_paisa
+                     ELSE s.total_paisa - s.tax_paisa END AS taxable_paisa,
+                s.tax_paisa, s.total_paisa
+           FROM retail_sales s
+          WHERE s.status = 'completed' AND s.tax_paisa > 0
+            AND to_char(s.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM') = $1
+          ORDER BY s.created_at`,
+        [month],
+      );
+      return taxExportTable(
+        res.rows.map((r) => ({
+          id: r.id as string,
+          created_at: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+          tax_authority: r.tax_authority as string,
+          tax_rate_percent: num(r.tax_rate_percent),
+          tax_inclusive: Boolean(r.tax_inclusive),
+          taxable_paisa: num(r.taxable_paisa),
+          tax_paisa: num(r.tax_paisa),
+          total_paisa: num(r.total_paisa),
+        })),
+      );
+    }
+    if (kind === "monthly") {
+      const months = await fetchMonthlySalesProfit(client, year);
+      return monthlyExportTable(months, year);
+    }
+    if (kind === "top-selling") {
+      const report = await fetchTopSelling(client, { days, limit });
+      return topSellingExportTable(report.rows, days);
+    }
+    if (kind === "purchases") {
+      const { grns } = await fetchPurchases(client, range as { from: string; to: string });
+      return purchasesExportTable(grns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
+    }
+    if (kind === "expenses") {
+      // manual=1 (the Expenses page footer): AUTO categories are
+      // excluded, so the file's total matches the page's footer
+      // total for the same range. Without it the export keeps the
+      // Reports view (every category), unchanged.
+      const manualOnly = url.searchParams.get("manual") === "1";
+      const { expenses } = await fetchRetailExpenses(client, {
+        ...(range as { from: string; to: string }),
+        manualOnly,
+      });
+      return expensesExportTable(expenses, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
+    }
+    if (kind === "manual-profits") {
+      const records = await fetchManualProfits(client, range as { from: string; to: string });
+      return manualProfitsExportTable(records, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
+    }
+    if (kind === "sales-report") {
+      // The grouped day report (GET /api/retail/reports/sales,
+      // groupBy=day): the same summarizeRetailSales aggregation the
+      // screen uses, so the file matches the screen row for row.
+      // (Phase B/D5) ?branch / ?department narrow the rows first,
+      // with the same "a sale counts when any line carries the
+      // department" rule as the sales report route.
+      const { from, to } = range as { from: string; to: string };
+      const res = await client.query(
+        `SELECT s.branch_id, b.name AS branch_name,
+                s.counter_no, s.cashier_user_id,
+                u.full_name AS cashier_name,
+                s.status, s.payment_method, s.split_legs,
+                s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+                (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+                (SELECT array_agg(DISTINCT i.department_id) FROM retail_sale_items i WHERE i.sale_id = s.id) AS department_ids
+           FROM retail_sales s
+           LEFT JOIN branches b ON b.id = s.branch_id
+           LEFT JOIN users u ON u.id = s.cashier_user_id
+          WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+          ORDER BY s.created_at ASC, s.id ASC`,
+        [from, to],
+      );
+      const filterRows: ExportFilterRow[] = res.rows.map((r) => ({
+        branch_id: (r.branch_id as string | null) ?? null,
+        department_ids: Array.isArray(r.department_ids)
+          ? (r.department_ids as (string | null)[])
+          : [],
+      }));
+      const keptIdx = new Set(
+        filterExportRows(
+          filterRows.map((f, idx) => ({ ...f, idx })),
+          { branchId: branchFilter, departmentId: deptFilter },
+        ).map((f) => (f as ExportFilterRow & { idx: number }).idx),
+      );
+      const rows: RetailReportSaleRow[] = res.rows
+        .filter((_r, idx) => keptIdx.has(idx))
+        .map((r) => ({
+        counter_no: num(r.counter_no),
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        status: r.status as string,
+        payment_method: r.payment_method as string,
+        split_legs: splitLegsFromStored(r.split_legs),
+        subtotal_paisa: num(r.subtotal_paisa),
+        discount_paisa: num(r.discount_paisa),
+        total_paisa: num(r.total_paisa),
+        branch_id: r.branch_id as string,
+        branch_name: (r.branch_name as string | null) ?? null,
+        sale_date: r.sale_date as string,
+      }));
+      const split_breakdown = summarizeSplitLegs(
+        res.rows
+          .filter((_r, idx) => keptIdx.has(idx))
+          .filter((r) => r.status === "completed" && r.payment_method === "split")
+          .map((r) => parseStoredSplitLegs(r.split_legs)),
+      );
+      return salesReportExportTable({ ...summarizeRetailSales(rows, "day"), split_breakdown });
+    }
+    // Candela C6 (175) — the formal A-suite exports: the same
+    // store functions the report routes use, so the file can never
+    // disagree with the Reports screen.
+    if (kind === "customer-ageing") {
+      const ageing = await fetchCustomerAgeing(client, new Date(`${asOf}T00:00:00Z`));
+      const bucket = (row: (typeof ageing.rows)[number], key: string) =>
+        row.buckets.find((b) => b.key === key)?.amountPaisa ?? 0;
+      return withShopName(customerAgeingExportTable(
+        ageing.rows.map((r) => ({
+          name: r.name,
+          phone: r.phone,
+          credit_limit_paisa: r.credit_limit_paisa,
+          outstanding_paisa: r.outstanding_paisa,
+          current_paisa: bucket(r, "current"),
+          days31to60_paisa: bucket(r, "31_60"),
+          days61to90_paisa: bucket(r, "61_90"),
+          over90_paisa: bucket(r, "over_90"),
+          last_payment_at: r.last_payment_at,
+        })),
+        asOf,
+      ));
+    }
+    if (kind === "card-banks") {
+      const { from, to } = range as { from: string; to: string };
+      const grouped = await fetchCardBankLegs(client, from, to);
+      return withShopName(cardBanksExportTable(
+        grouped.by_day.map((d) => ({
+          date: d.date,
+          banks: d.banks.map((b) => ({ date: d.date, bank_name: b.bank_name, amount_paisa: b.amount_paisa, bills: b.bills })),
+        })),
+        grouped.by_bank.map((b) => ({ date: "", bank_name: b.bank_name, amount_paisa: b.amount_paisa, bills: b.bills })),
+        from,
+        to,
+      ));
+    }
+    if (kind === "bank-summary") {
+      const { from, to } = range as { from: string; to: string };
+      const summary = await fetchBankSummary(client, from, to);
+      const rows = summary.by_day.flatMap((d) =>
+        d.banks.map((b) => ({
+          date: d.date,
+          bank_name: b.bank_name,
+          card_paisa: b.card_paisa,
+          bank_transfer_paisa: b.bank_transfer_paisa,
+          deposit_paisa: b.deposit_paisa,
+          total_paisa: b.total_paisa,
+        })),
+      );
+      return withShopName(bankSummaryExportTable(rows, from, to));
+    }
+    if (kind === "income-statement") {
+      const { from, to } = range as { from: string; to: string };
+      const { statement } = await fetchIncomeStatement(client, from, to);
+      return withShopName(incomeStatementExportTable(statement.lines, from, to));
+    }
+    if (kind === "inventory-worth") {
+      const worth = await fetchInventoryWorth(client);
+      return withShopName(inventoryWorthExportTable(worth.lines));
+    }
+    if (kind === "receivable-payable") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchReceivablePayable(client, from, to);
+      return withShopName(receivablePayableExportTable(report.customers, report.suppliers, from, to));
+    }
+    if (kind === "bank-deposits") {
+      const { from, to } = range as { from: string; to: string };
+      const { entries } = await fetchBankDeposits(client, from, to);
+      return withShopName(bankDepositsExportTable(
+        entries.map((e) => ({
+          date: e.date,
+          bank_name: e.bank_name ?? "Unassigned (no bank recorded)",
+          amount_paisa: e.amount_paisa,
+          note: e.note,
+          counter_no: e.counter_no,
+          created_by_name: e.created_by_name,
+        })),
+        from,
+        to,
+      ));
+    }
+    if (kind === "customer-receipts") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchCustomerReceipts(client, from, to);
+      return withShopName(customerReceiptsExportTable(
+        report.rows.map((r) => ({
+          date: r.date,
+          customer_name: r.customer_name,
+          kind: r.kind,
+          amount_paisa: r.amount_paisa,
+          balance_paisa: r.balance_paisa,
+          note: r.note,
+        })),
+        from,
+        to,
+        report.totals.opening_balance_paisa,
+      ));
+    }
+    if (kind === "supplier-payments") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchSupplierPayments(client, from, to);
+      return withShopName(supplierPaymentsExportTable(
+        report.rows.map((r) => ({
+          date: r.date,
+          supplier_name: r.supplier_name,
+          amount_paisa: r.amount_paisa,
+          note: r.note,
+          created_by_name: r.created_by_name,
+        })),
+        from,
+        to,
+      ));
+    }
+    if (kind === "cash-position") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchCashPosition(client, from, to);
+      return withShopName(cashPositionExportTable(report.days, from, to));
+    }
+    if (kind === "product-profit") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchProductProfit(client, from, to);
+      return withShopName(productProfitExportTable(report.lines, from, to));
+    }
+    if (kind === "customer-sales") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchCustomerSales(client, from, to);
+      return withShopName(customerSalesExportTable(report.customers, from, to));
+    }
+    if (kind === "salesperson-sales") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchSalespersonSales(client, from, to);
+      return withShopName(salespersonSalesExportTable(report.salespersons, from, to));
+    }
+    if (kind === "discounted-items") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchDiscountedItems(client, from, to);
+      return withShopName(discountedItemsExportTable(report.rows, from, to));
+    }
+    if (kind === "return-items") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchReturnItems(client, from, to, url.searchParams.get("q"));
+      return withShopName(returnItemsExportTable(report.rows, from, to));
+    }
+    if (kind === "audit-trail") {
+      const { from, to } = range as { from: string; to: string };
+      const action = url.searchParams.get("action");
+      const actor = url.searchParams.get("actor");
+      const report = await fetchAuditTrail(client, session.tenantId, from, to, {
+        action: action ?? null,
+        actorId: actor ?? null,
+      });
+      return withShopName(auditTrailExportTable(
+        report.rows.map((r) => ({
+          created_at: r.created_at,
+          actor_name: r.actor_name,
+          action: r.action,
+          entity_type: r.entity_type,
+          entity_id: r.entity_id,
+          details: formatAuditDetails(r.details),
+        })),
+        from,
+        to,
+        report.total,
+      ));
+    }
+    // (DoE Train B) The dashboard export: the same figures as the
+    // Retail Dashboard screen for the same day and branch — today's
+    // sales rows (the dashboard route's own SELECT), the branch
+    // summary, the gross-profit estimate, stock value, credit
+    // outstanding, suppliers to give and this month's Xona figures.
+    // A ?branch=<id> narrows the sales figures to that branch, as
+    // on the screen; the month expense stays chain-wide (expenses
+    // carry no branch), as on the screen.
+    if (kind === "dashboard") {
+      const date = todayInTenantTz();
+      const monthStart = `${date.slice(0, 8)}01`;
+      const branchesRes = await client.query<{ id: string; name: string }>(
+        "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
+      );
+      const branches = branchesRes.rows;
+      const branchLabel = branchFilter
+        ? (branches.find((b) => b.id === branchFilter)?.name ?? "Unknown branch")
+        : "All branches";
+      const branchSql = (values: unknown[], alias = "s"): string => {
+        if (!branchFilter) return "";
+        values.push(branchFilter);
+        return ` AND ${alias}.branch_id = $${values.length}`;
+      };
+      const todayParams: unknown[] = [date];
+      const todayBranchSql = branchSql(todayParams);
+      const salesRes = await client.query(
+        `SELECT s.id, s.branch_id, b.name AS branch_name,
+                s.counter_no, s.cashier_user_id,
+                u.full_name AS cashier_name,
+                s.status, s.payment_method, s.split_legs,
+                s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+                s.created_at
+           FROM retail_sales s
+           LEFT JOIN branches b ON b.id = s.branch_id
+           LEFT JOIN users u ON u.id = s.cashier_user_id
+          WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${todayBranchSql}
+          ORDER BY s.created_at ASC, s.id ASC`,
+        todayParams,
+      );
+      const rows: RetailReportSaleRow[] = salesRes.rows.map((r) => ({
+        counter_no: num(r.counter_no),
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        status: r.status as string,
+        payment_method: r.payment_method as string,
+        split_legs: splitLegsFromStored(r.split_legs),
+        subtotal_paisa: num(r.subtotal_paisa),
+        discount_paisa: num(r.discount_paisa),
+        total_paisa: num(r.total_paisa),
+        branch_id: r.branch_id as string,
+        branch_name: (r.branch_name as string | null) ?? null,
+        sale_date: date,
+      }));
+      const byBranch = summarizeRetailSales(rows, "branch");
+      const totals = byBranch.totals;
+      const itemsParams: unknown[] = [date];
+      const itemsBranchSql = branchSql(itemsParams);
+      const itemsRes = await client.query(
+        `SELECT i.base_qty, p.cost_paisa
+           FROM retail_sale_items i
+           JOIN retail_sales s ON s.id = i.sale_id
+           JOIN products p ON p.id = i.product_id
+          WHERE s.status = 'completed'
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${itemsBranchSql}`,
+        itemsParams,
+      );
+      const grossProfitEstimate = grossProfitEstimatePaisa(
+        totals.total_paisa,
+        itemsRes.rows.map((r) => ({
+          base_qty: num(r.base_qty),
+          cost_paisa: num(r.cost_paisa),
+        })),
+      );
+      const stockByBranch = await fetchPerBranchStockValue(client, branches);
+      const stockValue = branchFilter
+        ? (stockByBranch.find((s) => s.branch_id === branchFilter)?.stock_value_paisa ?? 0)
+        : stockByBranch.reduce((s, x) => s + x.stock_value_paisa, 0);
+      const creditByBranch = await fetchPerBranchCredit(client, branches);
+      const creditOutstanding = branchFilter
+        ? (creditByBranch.per_branch.find((c) => c.branch_id === branchFilter)?.outstanding_paisa ?? 0)
+        : creditByBranch.total_outstanding_paisa;
+      const creditRes = await client.query(
+        `SELECT c.id, COALESCE(SUM(t.amount_paisa), 0) AS outstanding_paisa
+           FROM customers c
+           JOIN credit_transactions t ON t.customer_id = c.id
+          GROUP BY c.id`,
+      );
+      let customersToGet = 0;
+      for (const r of creditRes.rows) {
+        const outstanding = num(r.outstanding_paisa);
+        if (outstanding > 0) customersToGet += outstanding;
+      }
+      const supplierLedger = await fetchSupplierLedger(
+        client,
+        null,
+        branchFilter ? { branchId: branchFilter } : undefined,
+      );
+      let suppliersToGive = 0;
+      for (const s of supplierLedger) {
+        if (s.summary.remainingBalancePaisa > 0) {
+          suppliersToGive += s.summary.remainingBalancePaisa;
+        }
+      }
+      const monthParams: unknown[] = [monthStart, date];
+      const monthBranchSql = branchSql(monthParams, "retail_sales");
+      const monthSalesRes = await client.query(
+        `SELECT total_paisa FROM retail_sales
+          WHERE status = 'completed'
+            AND (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${monthBranchSql}`,
+        monthParams,
+      );
+      const monthSale = monthSalesRes.rows.reduce((s, r) => s + num(r.total_paisa), 0);
+      const monthItemsParams: unknown[] = [monthStart, date];
+      const monthItemsBranchSql = branchSql(monthItemsParams, "s");
+      const monthItemsRes = await client.query(
+        `SELECT i.base_qty, p.cost_paisa, i.line_total_paisa
+           FROM retail_sale_items i
+           JOIN retail_sales s ON s.id = i.sale_id
+           JOIN products p ON p.id = i.product_id
+          WHERE s.status = 'completed'
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${monthItemsBranchSql}`,
+        monthItemsParams,
+      );
+      const monthProfit = grossProfitEstimatePaisa(
+        monthSale,
+        monthItemsRes.rows.map((r) => ({
+          base_qty: num(r.base_qty),
+          cost_paisa: num(r.cost_paisa),
+        })),
+      );
+      const monthExpense = await fetchManualExpenseTotalPaisa(client, {
+        from: monthStart,
+        to: date,
+      });
+      const recentSales = [...salesRes.rows]
+        .slice(-10)
+        .reverse()
+        .map((r) => ({
+          id: r.id as string,
+          created_at:
+            r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+          branch_name: (r.branch_name as string | null) ?? null,
+          counter_no: num(r.counter_no),
+          cashier_name: (r.cashier_name as string | null) ?? null,
+          payment_method: r.payment_method as string,
+          split_legs: splitLegsFromStored(r.split_legs),
+          total_paisa: num(r.total_paisa),
+        }));
+      return withShopName(
+        dashboardExportTable({
+          date,
+          branch_label: branchLabel,
+          today_bills: totals.bills,
+          today_total_paisa: totals.total_paisa,
+          today_gross_paisa: totals.gross_paisa,
+          today_discount_paisa: totals.discount_paisa,
+          today_cash_paisa: totals.cash_paisa,
+          today_card_paisa: totals.card_paisa,
+          today_credit_paisa: totals.credit_paisa,
+          today_split_paisa: totals.split_paisa,
+          gross_profit_estimate_paisa: grossProfitEstimate,
+          month_total_sale_paisa: monthSale,
+          month_total_profit_estimate_paisa: monthProfit,
+          month_total_expense_paisa: monthExpense,
+          customers_to_get_paisa: customersToGet,
+          suppliers_to_give_paisa: suppliersToGive,
+          stock_value_paisa: stockValue,
+          credit_outstanding_paisa: creditOutstanding,
+          by_branch: byBranch.rows.map((r) => ({
+            branch_id: r.branch_id,
+            branch_name: r.branch_name,
+            bills: r.bills,
+            total_paisa: r.total_paisa,
+            cash_paisa: r.cash_paisa,
+          })),
+          recent_sales: recentSales,
+        }),
+      );
+    }
+    // (DoE Train B) Per-branch supplier payables: the same
+    // fetchPerBranchSupplierPayables the Reports "Supplier Payables
+    // by Branch" section reads, so the file can never disagree with
+    // the screen.
+    if (kind === "supplier-payables") {
+      const full = await fetchPerBranchSupplierPayables(client);
+      const branches =
+        branchFilter === null
+          ? full.branches
+          : full.branches.filter((b) => b.branch_id === branchFilter);
+      return withShopName(
+        supplierPayablesExportTable(
+          branches,
+          full.consolidated_total_paisa,
+          full.unattributed_paisa,
+        ),
+      );
+    }
+    // stock-health: reuse the Wave 1 report builder so the file can
+    // never disagree with the Reports screen.
+    const settingsRes = await client.query(
+      "SELECT retail_dead_stock_days, retail_forecast_lead_days FROM tenant_settings LIMIT 1",
+    );
+    const settings = resolveRetailWave1Settings((settingsRes.rows[0] ?? null) as RetailWave1SettingsRow | null);
+    const report = await fetchStockHealth(client, settings);
+    return stockHealthExportTable(report);
+  });
+  if (table === null) return badRequest("from/to must be in YYYY-MM-DD format");
+  return exportFileResponse(table, kind, format);
+}

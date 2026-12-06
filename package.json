@@ -1,0 +1,19 @@
+{
+  "description": "Cash & Carry POS \u2014 standalone retail point-of-sale (Asan POS Billing + Inventory Management)",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "cash-carry-pos",
+  "private": true,
+  "scripts": {
+    "compose:down": "docker compose down",
+    "compose:staging": "docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d",
+    "compose:up": "docker compose up -d",
+    "dev": "echo \"Phase 0 scaffold: run services with docker compose up\""
+  },
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

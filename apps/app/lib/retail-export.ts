@@ -1,0 +1,1625 @@
+// Retail export helper — ONE shared helper for every retail report
+// download (Phase 5, Xona parity). No DB, no server imports except
+// the pure CSV builder: the export route and the report screens all
+// build the SAME ExportTable from the SAME fetchers the screen uses,
+// then render it as CSV (existing behaviour, byte-identical), PDF or
+// Excel — so a download can never disagree with the on-screen
+// figures. The table builders live here too, one per report kind,
+// each taking the raw rows its report route already returns.
+//
+// PDF: jspdf (manual table drawing — no autotable dependency).
+// Excel: xlsx (SheetJS) — a real .xlsx workbook, numbers stay
+// numeric so the sheet can be summed; money cells are rupees with
+// a 2dp number format. No other PDF/Excel dependency existed in
+// the repo, so these two were added (apps/app package.json).
+
+import { jsPDF } from "jspdf";
+import * as XLSX from "xlsx";
+import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
+import { formatPaisa } from "./money.ts";
+import { saleMethodDisplay } from "./retail-sales-page.ts";
+import type { SplitLeg } from "./retail-sale.ts";
+import type { MonthlyRow } from "./retail-monthly.ts";
+import type { TopSellingRow } from "./retail-top-selling.ts";
+import type { ManualProfitRecord } from "./retail-manual-profits.ts";
+import type { RetailSalesReportRow } from "./retail-dashboard.ts";
+import type { DayCloseBucket } from "./retail-day-close.ts";
+
+export const RETAIL_EXPORT_FORMATS = ["csv", "pdf", "xlsx"] as const;
+export type RetailExportFormat = (typeof RETAIL_EXPORT_FORMATS)[number];
+
+export function isRetailExportFormat(value: unknown): value is RetailExportFormat {
+  return typeof value === "string" && (RETAIL_EXPORT_FORMATS as readonly string[]).includes(value);
+}
+
+export type ExportCellFormat = "text" | "money" | "int" | "qty" | "percent";
+
+export interface ExportColumn {
+  key: string;
+  header: string;
+  /** money = integer paisa in the row, rendered as rupees. */
+  format?: ExportCellFormat;
+}
+
+export interface ExportTable {
+  title: string;
+  subtitle?: string;
+  columns: ExportColumn[];
+  /** One value per column; money columns hold integer paisa. */
+  rows: unknown[][];
+  /** Optional totals row, same length as columns. */
+  totals?: unknown[];
+}
+
+function todayPkt(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export function exportFilename(kind: string, format: RetailExportFormat): string {
+  return `retail-${kind}-${todayPkt()}.${format}`;
+}
+
+function isNumericFormat(col: ExportColumn): boolean {
+  return col.format === "money" || col.format === "int" || col.format === "qty" || col.format === "percent";
+}
+
+function numValue(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+/** Plain text for a cell, as it appears in the PDF. */
+export function pdfCellText(value: unknown, col: ExportColumn): string {
+  if (value === null || value === undefined) return "";
+  if (col.format === "money") return formatPaisa(numValue(value));
+  if (col.format === "percent") return `${numValue(value)}%`;
+  return String(value);
+}
+
+/** Plain text for a cell, as it appears in the CSV (the existing
+ *  export convention: money is a bare 2dp rupee number, no symbol,
+ *  so the column stays numeric-friendly). */
+export function csvCellText(value: unknown, col: ExportColumn): string {
+  if (value === null || value === undefined) return "";
+  if (col.format === "money") return paisaToRupeesText(numValue(value));
+  if (col.format === "percent") return String(numValue(value));
+  return String(value);
+}
+
+/** Cell value for the .xlsx sheet: money becomes a numeric rupee
+ *  amount, ints/qtys stay numbers, everything else text. */
+export function xlsxCellValue(value: unknown, col: ExportColumn): string | number {
+  if (value === null || value === undefined) return "";
+  if (col.format === "money") return Math.round(numValue(value)) / 100;
+  if (col.format === "int" || col.format === "qty" || col.format === "percent") {
+    return numValue(value);
+  }
+  return String(value);
+}
+
+// ---------------------------------------------------------------------------
+// CSV — the pre-existing export behaviour, through the same table.
+// ---------------------------------------------------------------------------
+
+export function renderCsv(table: ExportTable): string {
+  const rows = table.rows.map((row) =>
+    row.map((value, i) => csvCellText(value, table.columns[i])),
+  );
+  if (table.totals) {
+    rows.push(table.totals.map((value, i) => csvCellText(value, table.columns[i])));
+  }
+  return buildCsv(
+    table.columns.map((c) => c.header),
+    rows,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PDF — jspdf, hand-drawn table (no autotable dependency).
+// ---------------------------------------------------------------------------
+
+const PDF_MARGIN_MM = 12;
+const PDF_ROW_H_MM = 7;
+const PDF_HEADER_FILL = "#14532d"; // AsanTech dark green
+const PDF_TITLE = "#14532d";
+
+function truncateToWidth(doc: jsPDF, text: string, maxWidth: number): string {
+  if (doc.getTextWidth(text) <= maxWidth) return text;
+  let t = text;
+  while (t.length > 1 && doc.getTextWidth(`${t}…`) > maxWidth) t = t.slice(0, -1);
+  return `${t}…`;
+}
+
+export function renderPdf(table: ExportTable): Buffer {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const contentW = pageW - PDF_MARGIN_MM * 2;
+  const generated = `Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`;
+
+  // Column widths: proportional to the widest formatted cell
+  // (header or any row, capped), numeric columns right-aligned.
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  const widths = table.columns.map((col, i) => {
+    let w = doc.getTextWidth(col.header);
+    for (const row of [...table.rows, ...(table.totals ? [table.totals] : [])]) {
+      w = Math.max(w, doc.getTextWidth(truncateToWidth(doc, pdfCellText(row[i], col), 90)));
+    }
+    return Math.min(Math.max(w + 4, isNumericFormat(col) ? 16 : 14), 72);
+  });
+  const totalW = widths.reduce((a, b) => a + b, 0);
+  const scale = totalW > contentW ? contentW / totalW : 1;
+  const colW = widths.map((w) => w * scale);
+  const colX: number[] = [];
+  colW.reduce((x, w, i) => {
+    colX[i] = x;
+    return x + w;
+  }, PDF_MARGIN_MM);
+
+  let page = 1;
+  const footer = () => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor("#6b7280");
+    doc.text(`Page ${page}`, pageW - PDF_MARGIN_MM, pageH - 8, { align: "right" });
+    doc.text("AsanTech Retail POS", PDF_MARGIN_MM, pageH - 8);
+    doc.setTextColor("#000000");
+  };
+  const header = (y: number): number => {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(15);
+    doc.setTextColor(PDF_TITLE);
+    doc.text(table.title, PDF_MARGIN_MM, y);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor("#4b5563");
+    let ny = y + 6;
+    if (table.subtitle) {
+      doc.text(table.subtitle, PDF_MARGIN_MM, ny);
+      ny += 5;
+    }
+    doc.text(generated, PDF_MARGIN_MM, ny);
+    doc.setTextColor("#000000");
+    return ny + 6;
+  };
+  const drawTableHeader = (y: number): number => {
+    doc.setFillColor(PDF_HEADER_FILL);
+    doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor("#ffffff");
+    table.columns.forEach((col, i) => {
+      const x = colX[i] + (isNumericFormat(col) ? colW[i] - 2 : 2);
+      doc.text(col.header, x, y + 4.8, { align: isNumericFormat(col) ? "right" : "left" });
+    });
+    doc.setTextColor("#000000");
+    return y + PDF_ROW_H_MM;
+  };
+
+  let y = header(16);
+  y = drawTableHeader(y);
+  const drawRow = (row: unknown[], bold: boolean, fill: boolean) => {
+    if (y + PDF_ROW_H_MM > pageH - 14) {
+      footer();
+      doc.addPage();
+      page += 1;
+      y = drawTableHeader(14);
+    }
+    if (fill) {
+      doc.setFillColor("#f3f4f6");
+      doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
+    }
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(9);
+    doc.setTextColor("#111827");
+    table.columns.forEach((col, i) => {
+      const text = truncateToWidth(doc, pdfCellText(row[i], col), colW[i] - 4);
+      const x = colX[i] + (isNumericFormat(col) ? colW[i] - 2 : 2);
+      doc.text(text, x, y + 4.8, { align: isNumericFormat(col) ? "right" : "left" });
+    });
+    if (bold) {
+      doc.setDrawColor("#14532d");
+      doc.line(PDF_MARGIN_MM, y, pageW - PDF_MARGIN_MM, y);
+    }
+    doc.setTextColor("#000000");
+    y += PDF_ROW_H_MM;
+  };
+  table.rows.forEach((row, i) => drawRow(row, false, i % 2 === 1));
+  if (table.totals) drawRow(table.totals, true, false);
+  if (table.rows.length === 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor("#4b5563");
+    doc.text("No rows in this report.", PDF_MARGIN_MM, y + 6);
+    doc.setTextColor("#000000");
+  }
+  footer();
+  return Buffer.from(doc.output("arraybuffer"));
+}
+
+// ---------------------------------------------------------------------------
+// Excel — a real .xlsx workbook (SheetJS). Numbers stay numeric so
+// the sheet can be summed; money cells carry a 2dp number format.
+// ---------------------------------------------------------------------------
+
+export function renderXlsx(table: ExportTable): Buffer {
+  const rows: (string | number)[][] = [];
+  rows.push([table.title]);
+  if (table.subtitle) rows.push([table.subtitle]);
+  rows.push([`Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`]);
+  rows.push(table.columns.map((c) => c.header));
+  for (const row of table.rows) {
+    rows.push(row.map((value, i) => xlsxCellValue(value, table.columns[i])));
+  }
+  if (table.totals) {
+    rows.push(table.totals.map((value, i) => xlsxCellValue(value, table.columns[i])));
+  }
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const headerRowIdx = table.subtitle ? 3 : 2; // 0-based row of headers
+  // Money columns get a 2dp number format (data + totals rows).
+  for (let r = headerRowIdx + 1; r < rows.length; r++) {
+    table.columns.forEach((col, c) => {
+      if (col.format !== "money") return;
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = ws[addr];
+      if (cell) cell.z = "#,##0.00";
+    });
+  }
+  ws["!cols"] = table.columns.map((col, i) => {
+    let w = col.header.length;
+    for (const row of table.rows) {
+      w = Math.max(w, String(xlsxCellValue(row[i], col)).length);
+    }
+    return { wch: Math.min(Math.max(w + 2, 10), 42) };
+  });
+  ws["!freeze"] = { xSplit: 0, ySplit: headerRowIdx + 1 };
+  const wb = XLSX.utils.book_new();
+  const sheetName = table.title.replace(/[\\/?*[\]:]/g, "").slice(0, 31) || "Report";
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  return Buffer.from(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
+}
+
+export function renderExport(table: ExportTable, format: RetailExportFormat): Buffer | string {
+  if (format === "pdf") return renderPdf(table);
+  if (format === "xlsx") return renderXlsx(table);
+  return renderCsv(table);
+}
+
+export function exportFileResponse(
+  table: ExportTable,
+  kind: string,
+  format: RetailExportFormat,
+): Response {
+  const body = renderExport(table, format);
+  const contentType =
+    format === "pdf"
+      ? "application/pdf"
+      : format === "xlsx"
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : "text/csv; charset=utf-8";
+  return new Response(body as BodyInit, {
+    headers: {
+      "content-type": contentType,
+      "content-disposition": `attachment; filename="${exportFilename(kind, format)}"`,
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Table builders — one per report kind. Each takes the raw rows its
+// report route returns (money as integer paisa) and produces the
+// table the screen, the CSV, the PDF and the Excel file all share.
+// ---------------------------------------------------------------------------
+
+export interface SalesExportRow {
+  id: string;
+  created_at: string;
+  counter_no: number;
+  cashier_name: string;
+  customer_name: string;
+  status: string;
+  payment_method: string;
+  /** (Dec 3, split clarity) Per-tender legs of a split bill —
+   *  the Payment column prints the breakdown. */
+  split_legs?: SplitLeg[] | null;
+  rate_type: string;
+  item_count: number;
+  subtotal_paisa: number;
+  discount_paisa: number;
+  scheme_discount_paisa: number;
+  loyalty_redeem_paisa: number;
+  total_paisa: number;
+}
+
+export function salesExportTable(rows: readonly SalesExportRow[]): ExportTable {
+  return {
+    title: "Sales Report",
+    columns: [
+      { key: "id", header: "Sale ID" },
+      { key: "created_at", header: "Date/Time" },
+      { key: "counter_no", header: "Counter", format: "int" },
+      { key: "cashier_name", header: "Cashier" },
+      { key: "customer_name", header: "Customer" },
+      { key: "status", header: "Status" },
+      { key: "payment_method", header: "Payment" },
+      { key: "rate_type", header: "Rate" },
+      { key: "item_count", header: "Items", format: "int" },
+      { key: "subtotal_paisa", header: "Subtotal (Rs)", format: "money" },
+      { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
+      { key: "scheme_discount_paisa", header: "Scheme Discount (Rs)", format: "money" },
+      { key: "loyalty_redeem_paisa", header: "Loyalty Redeem (Rs)", format: "money" },
+      { key: "total_paisa", header: "Total (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.id, r.created_at, r.counter_no, r.cashier_name, r.customer_name,
+      // Non-split rows keep the raw method (byte-identical CSV);
+      // a split row carries its per-tender breakdown (Dec 3).
+      r.status,
+      r.payment_method === "split" && r.split_legs && r.split_legs.length > 0
+        ? saleMethodDisplay(r.payment_method, r.split_legs, formatPaisa)
+        : r.payment_method,
+      r.rate_type, r.item_count,
+      r.subtotal_paisa, r.discount_paisa, r.scheme_discount_paisa,
+      r.loyalty_redeem_paisa, r.total_paisa,
+    ]),
+  };
+}
+
+export interface ProductExportRow {
+  sku: string;
+  barcode: string | null;
+  name: string;
+  brand: string | null;
+  category: string | null;
+  base_unit: string;
+  units: string;
+  cost_paisa: number;
+  retail_price_paisa: number;
+  wholesale_price_paisa: number;
+  is_active: boolean;
+}
+
+export function productsExportTable(rows: readonly ProductExportRow[]): ExportTable {
+  return {
+    title: "Products",
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "barcode", header: "Barcode" },
+      { key: "name", header: "Name" },
+      { key: "brand", header: "Brand" },
+      { key: "category", header: "Category" },
+      { key: "base_unit", header: "Base Unit" },
+      { key: "units", header: "Units" },
+      { key: "cost_paisa", header: "Cost (Rs)", format: "money" },
+      { key: "retail_price_paisa", header: "Retail Price (Rs)", format: "money" },
+      { key: "wholesale_price_paisa", header: "Wholesale Price (Rs)", format: "money" },
+      { key: "is_active", header: "Active" },
+    ],
+    rows: rows.map((r) => [
+      r.sku, r.barcode ?? "", r.name, r.brand ?? "", r.category ?? "", r.base_unit,
+      r.units, r.cost_paisa, r.retail_price_paisa, r.wholesale_price_paisa,
+      r.is_active ? "Yes" : "No",
+    ]),
+  };
+}
+
+export interface StockExportRow {
+  sku: string;
+  name: string;
+  batch_no: string | null;
+  expiry_date: string | null;
+  qty_on_hand: number;
+  cost_paisa: number;
+  location_name: string | null;
+  bin_code: string | null;
+}
+
+export function stockExportTable(rows: readonly StockExportRow[]): ExportTable {
+  return {
+    title: "Stock",
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Product" },
+      { key: "batch_no", header: "Batch No" },
+      { key: "expiry_date", header: "Expiry Date" },
+      { key: "qty_on_hand", header: "Qty On Hand", format: "qty" },
+      { key: "cost_paisa", header: "Cost (Rs)", format: "money" },
+      { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
+      { key: "location_name", header: "Location" },
+      { key: "bin_code", header: "Bin" },
+    ],
+    rows: rows.map((r) => [
+      r.sku, r.name, r.batch_no ?? "", r.expiry_date ?? "",
+      r.qty_on_hand, r.cost_paisa,
+      Math.round(Number(r.qty_on_hand) * Number(r.cost_paisa)),
+      r.location_name ?? "", r.bin_code ?? "",
+    ]),
+  };
+}
+
+export interface CreditExportRow {
+  name: string;
+  phone: string;
+  customer_type: string;
+  salesman_name: string | null;
+  credit_limit_paisa: number;
+  outstanding_paisa: number;
+  usage_percent: number;
+  aging0to30: number;
+  aging31to60: number;
+  agingOver60: number;
+  last_purchase_at: string | null;
+  last_payment_at: string | null;
+}
+
+export function creditExportTable(rows: readonly CreditExportRow[]): ExportTable {
+  return {
+    title: "Customer Ledgers — Credit",
+    columns: [
+      { key: "name", header: "Customer" },
+      { key: "phone", header: "Phone" },
+      { key: "customer_type", header: "Type" },
+      { key: "salesman_name", header: "Salesman" },
+      { key: "credit_limit_paisa", header: "Credit Limit (Rs)", format: "money" },
+      { key: "outstanding_paisa", header: "Outstanding (Rs)", format: "money" },
+      { key: "usage_percent", header: "Usage %", format: "percent" },
+      { key: "aging0to30", header: "Ageing 0-30 (Rs)", format: "money" },
+      { key: "aging31to60", header: "Ageing 31-60 (Rs)", format: "money" },
+      { key: "agingOver60", header: "Ageing Over 60 (Rs)", format: "money" },
+      { key: "last_purchase_at", header: "Last Purchase" },
+      { key: "last_payment_at", header: "Last Payment" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.customer_type, r.salesman_name ?? "",
+      r.credit_limit_paisa, r.outstanding_paisa, r.usage_percent,
+      r.aging0to30, r.aging31to60, r.agingOver60,
+      r.last_purchase_at ?? "", r.last_payment_at ?? "",
+    ]),
+  };
+}
+
+export interface TaxExportRow {
+  id: string;
+  created_at: string;
+  tax_authority: string;
+  tax_rate_percent: number;
+  tax_inclusive: boolean;
+  taxable_paisa: number;
+  tax_paisa: number;
+  total_paisa: number;
+}
+
+export function taxExportTable(rows: readonly TaxExportRow[]): ExportTable {
+  return {
+    title: "Sales Tax Report",
+    columns: [
+      { key: "id", header: "Sale ID" },
+      { key: "created_at", header: "Date/Time" },
+      { key: "tax_authority", header: "Tax Authority" },
+      { key: "tax_rate_percent", header: "GST Rate %" },
+      { key: "tax_inclusive", header: "Tax Inclusive" },
+      { key: "taxable_paisa", header: "Taxable Sales (Rs)", format: "money" },
+      { key: "tax_paisa", header: "Tax Collected (Rs)", format: "money" },
+      { key: "total_paisa", header: "Bill Total (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.id, r.created_at, r.tax_authority, r.tax_rate_percent,
+      r.tax_inclusive ? "Yes" : "No",
+      r.taxable_paisa, r.tax_paisa, r.total_paisa,
+    ]),
+  };
+}
+
+export interface StockHealthFact {
+  sku: string;
+  name: string;
+  stock_qty: number;
+  stock_value_paisa: number;
+  last_sale_date: string | null;
+  /** Dead stock + reorder rows only; movers do not carry it. */
+  days_since_last_sale?: number | null;
+  units_sold_30d: number;
+  suggested_reorder_qty?: number;
+}
+
+export interface StockHealthReportLike {
+  dead_stock: StockHealthFact[];
+  movers: { fast: StockHealthFact[]; slow: StockHealthFact[] };
+  suggested_reorder: StockHealthFact[];
+}
+
+/** The stock-health CSV rows, as a table — the same sections and
+ *  figures the Reports screen shows. */
+export function stockHealthExportTable(report: StockHealthReportLike): ExportTable {
+  const rows: unknown[][] = [];
+  for (const d of report.dead_stock) {
+    rows.push(["Dead stock", d.sku, d.name, d.stock_qty, d.stock_value_paisa, d.last_sale_date ?? "Never sold", d.days_since_last_sale ?? "", d.units_sold_30d, ""]);
+  }
+  for (const s of report.suggested_reorder) {
+    rows.push(["Suggested reorder", s.sku, s.name, s.stock_qty, s.stock_value_paisa, s.last_sale_date ?? "", "", s.units_sold_30d, s.suggested_reorder_qty ?? ""]);
+  }
+  for (const f of report.movers.fast) {
+    rows.push(["Fast mover (30d)", f.sku, f.name, f.stock_qty, f.stock_value_paisa, f.last_sale_date ?? "", "", f.units_sold_30d, ""]);
+  }
+  for (const f of report.movers.slow) {
+    rows.push(["Slow mover (30d)", f.sku, f.name, f.stock_qty, f.stock_value_paisa, f.last_sale_date ?? "", "", f.units_sold_30d, ""]);
+  }
+  return {
+    title: "Stock Health Report",
+    columns: [
+      { key: "section", header: "Section" },
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Product" },
+      { key: "stock_qty", header: "Stock Qty", format: "qty" },
+      { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
+      { key: "last_sale_date", header: "Last Sale" },
+      { key: "days_since_last_sale", header: "Days Since Last Sale" },
+      { key: "units_sold_30d", header: "Units Sold 30d", format: "qty" },
+      { key: "suggested_reorder_qty", header: "Suggested Reorder Qty" },
+    ],
+    rows,
+  };
+}
+
+/** The day-grouped sales report (GET /api/retail/reports/sales)
+ *  as an export table, with the totals row the screen renders as
+ *  its table footer. */
+export function salesReportExportTable(
+  report: {
+    rows: RetailSalesReportRow[];
+    totals: DayCloseBucket;
+    split_breakdown?: readonly { label: string; amount_paisa: number }[];
+  },
+): ExportTable {
+  const row = (key: string, r: DayCloseBucket): unknown[] => [
+    key,
+    r.bills ?? 0,
+    r.gross_paisa ?? 0,
+    r.discount_paisa ?? 0,
+    r.total_paisa ?? 0,
+    r.cash_paisa ?? 0,
+    r.card_paisa ?? 0,
+    r.credit_paisa ?? 0,
+    r.jazzcash_paisa ?? 0,
+    r.easypaisa_paisa ?? 0,
+    r.bank_transfer_paisa ?? 0,
+    r.cash_on_delivery_paisa ?? 0,
+    r.split_paisa ?? 0,
+  ];
+  const breakdown = report.split_breakdown ?? [];
+  const breakdownText =
+    breakdown.length > 0
+      ? ` Split bills were paid by: ${breakdown.map((e) => `${e.label} Rs ${(e.amount_paisa / 100).toFixed(2)}`).join(" · ")} (these portions make up the Split column).`
+      : "";
+  return {
+    title: "Sales Report by Day",
+    subtitle: `Grouped by day — bills, gross, discount, total and payment split. Reconciles with day close.${breakdownText}`,
+    columns: [
+      { key: "key", header: "Day" },
+      { key: "bills", header: "Bills", format: "int" },
+      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
+      { key: "total_paisa", header: "Total (Rs)", format: "money" },
+      { key: "cash_paisa", header: "Cash (Rs)", format: "money" },
+      { key: "card_paisa", header: "Card (Rs)", format: "money" },
+      { key: "credit_paisa", header: "Credit (Rs)", format: "money" },
+      { key: "jazzcash_paisa", header: "JazzCash (Rs)", format: "money" },
+      { key: "easypaisa_paisa", header: "EasyPaisa (Rs)", format: "money" },
+      { key: "bank_transfer_paisa", header: "Bank Transfer (Rs)", format: "money" },
+      { key: "cash_on_delivery_paisa", header: "Cash on Delivery (Rs)", format: "money" },
+      { key: "split_paisa", header: "Split (Rs)", format: "money" },
+    ],
+    rows: report.rows.map((r) => row(r.key, r)),
+    totals: row("Total", report.totals),
+  };
+}
+
+export function monthlyExportTable(months: readonly MonthlyRow[], year: number): ExportTable {
+  const totals = months.reduce(
+    (t, m) => ({
+      revenue: t.revenue + m.revenue_paisa,
+      cost: t.cost + m.cost_paisa,
+      profit: t.profit + m.profit_paisa,
+      bills: t.bills + m.bills,
+    }),
+    { revenue: 0, cost: 0, profit: 0, bills: 0 },
+  );
+  return {
+    title: `Monthly Sales & Profit — ${year}`,
+    subtitle: "Completed sales only. Profit is an estimate: revenue minus lines valued at current product cost.",
+    columns: [
+      { key: "label", header: "Month" },
+      { key: "revenue_paisa", header: "Sales (Rs)", format: "money" },
+      { key: "cost_paisa", header: "Cost (Rs)", format: "money" },
+      { key: "profit_paisa", header: "Profit (est.) (Rs)", format: "money" },
+      { key: "bills", header: "Bills", format: "int" },
+    ],
+    rows: months.map((m) => [m.label, m.revenue_paisa, m.cost_paisa, m.profit_paisa, m.bills]),
+    totals: ["Total", totals.revenue, totals.cost, totals.profit, totals.bills],
+  };
+}
+
+export function topSellingExportTable(rows: readonly TopSellingRow[], days: number): ExportTable {
+  return {
+    title: `Top Selling Products — Last ${days} Days`,
+    subtitle: "Ranked by revenue. Profit is an estimate: revenue minus lines valued at current product cost.",
+    columns: [
+      { key: "rank", header: "Rank", format: "int" },
+      { key: "product_name", header: "Product" },
+      { key: "units_sold", header: "Units Sold", format: "qty" },
+      { key: "bills", header: "Bills", format: "int" },
+      { key: "avg_price_paisa", header: "Avg Price (Rs)", format: "money" },
+      { key: "revenue_paisa", header: "Revenue (Rs)", format: "money" },
+      { key: "profit_paisa", header: "Profit (est.) (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.rank, r.product_name, r.units_sold, r.bills,
+      r.avg_price_paisa, r.revenue_paisa, r.profit_paisa,
+    ]),
+  };
+}
+
+export interface PurchaseExportRow {
+  grn_no: string;
+  created_at: string;
+  supplier_name: string;
+  status: string;
+  item_count: number;
+  total_cost_paisa: number;
+  received_at: string | null;
+}
+
+export function purchasesExportTable(rows: readonly PurchaseExportRow[], from: string, to: string): ExportTable {
+  const total = rows.reduce((s, r) => s + r.total_cost_paisa, 0);
+  return {
+    title: "Purchases Report",
+    subtitle: `Goods received notes ${from} to ${to}. Draft notes are not yet stock — only received notes add stock.`,
+    columns: [
+      { key: "grn_no", header: "GRN No" },
+      { key: "created_at", header: "Date" },
+      { key: "supplier_name", header: "Supplier" },
+      { key: "status", header: "Status" },
+      { key: "item_count", header: "Items", format: "int" },
+      { key: "total_cost_paisa", header: "Total Cost (Rs)", format: "money" },
+      { key: "received_at", header: "Received At" },
+    ],
+    rows: rows.map((r) => [
+      r.grn_no, r.created_at, r.supplier_name, r.status,
+      r.item_count, r.total_cost_paisa, r.received_at ?? "",
+    ]),
+    totals: ["Total", "", "", "", "", total, ""],
+  };
+}
+
+export interface ExpenseExportRow {
+  expense_date: string;
+  category_name: string;
+  account_name: string;
+  branch_name: string;
+  amount_paisa: number;
+  paid_from: string;
+  note: string | null;
+  status: string;
+  created_by_name: string | null;
+}
+
+export function expensesExportTable(
+  rows: readonly ExpenseExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const total = rows
+    .filter((r) => r.status === "active")
+    .reduce((s, r) => s + r.amount_paisa, 0);
+  return {
+    title: "Shop Accounting Transaction / Expense Report (A-06)",
+    subtitle: `Shop expenses ${from} to ${to}. Voided rows stay listed for the audit trail but are excluded from the total.`,
+    columns: [
+      { key: "expense_date", header: "Date" },
+      { key: "category_name", header: "Category" },
+      { key: "account_name", header: "Account" },
+      { key: "branch_name", header: "Branch" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "paid_from", header: "Paid From" },
+      { key: "note", header: "Note" },
+      { key: "status", header: "Status" },
+      { key: "created_by_name", header: "Recorded By" },
+    ],
+    rows: rows.map((r) => [
+      r.expense_date, r.category_name, r.account_name, r.branch_name,
+      r.amount_paisa, r.paid_from, r.note ?? "", r.status, r.created_by_name ?? "",
+    ]),
+    totals: ["Total (active)", "", "", "", total, "", "", "", ""],
+  };
+}
+
+export function manualProfitsExportTable(
+  records: readonly ManualProfitRecord[],
+  from: string,
+  to: string,
+): ExportTable {
+  const total = records.reduce((s, r) => s + r.amount_paisa, 0);
+  return {
+    title: "Manual Profits",
+    subtitle: `Hand-recorded profit ${from} to ${to}. These are the owner's own records, not derived from sales.`,
+    columns: [
+      { key: "profit_date", header: "Date" },
+      { key: "source", header: "Source" },
+      { key: "note", header: "Note" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "created_by_name", header: "Recorded By" },
+      { key: "created_at", header: "Recorded At" },
+    ],
+    rows: records.map((r) => [
+      r.profit_date, r.source, r.note ?? "", r.amount_paisa,
+      r.created_by_name ?? "", r.created_at,
+    ]),
+    totals: ["Total", "", "", total, "", ""],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Candela C6 (175) — the formal A-suite report tables. Each takes the
+// same data its report route returns, so the file, the PDF, the
+// Excel sheet and the screen can never disagree.
+// ---------------------------------------------------------------------------
+
+export interface CustomerAgeingExportRow {
+  name: string;
+  phone: string;
+  credit_limit_paisa: number;
+  outstanding_paisa: number;
+  current_paisa: number;
+  days31to60_paisa: number;
+  days61to90_paisa: number;
+  over90_paisa: number;
+  last_payment_at: string | null;
+}
+
+export function customerAgeingExportTable(
+  rows: readonly CustomerAgeingExportRow[],
+  asOf: string,
+): ExportTable {
+  const totals = rows.reduce(
+    (s, r) => ({
+      outstanding: s.outstanding + r.outstanding_paisa,
+      current: s.current + r.current_paisa,
+      d31: s.d31 + r.days31to60_paisa,
+      d61: s.d61 + r.days61to90_paisa,
+      over90: s.over90 + r.over90_paisa,
+    }),
+    { outstanding: 0, current: 0, d31: 0, d61: 0, over90: 0 },
+  );
+  return {
+    title: "Ageing Receivable Report (A-25)",
+    subtitle: `Customer balances aged FIFO as of ${asOf}. Bucket totals tie exactly to the total outstanding, which ties to the credit ledger.`,
+    columns: [
+      { key: "name", header: "Customer" },
+      { key: "phone", header: "Phone" },
+      { key: "credit_limit_paisa", header: "Credit Limit (Rs)", format: "money" },
+      { key: "outstanding_paisa", header: "Outstanding (Rs)", format: "money" },
+      { key: "current_paisa", header: "Current 0-30 (Rs)", format: "money" },
+      { key: "days31to60_paisa", header: "31-60 Days (Rs)", format: "money" },
+      { key: "days61to90_paisa", header: "61-90 Days (Rs)", format: "money" },
+      { key: "over90_paisa", header: "Over 90 Days (Rs)", format: "money" },
+      { key: "last_payment_at", header: "Last Payment" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.credit_limit_paisa, r.outstanding_paisa,
+      r.current_paisa, r.days31to60_paisa, r.days61to90_paisa, r.over90_paisa,
+      r.last_payment_at ?? "",
+    ]),
+    totals: ["Total", "", 0, totals.outstanding, totals.current, totals.d31, totals.d61, totals.over90, ""],
+  };
+}
+
+export interface CardBankExportRow {
+  date: string;
+  bank_name: string;
+  amount_paisa: number;
+  bills: number;
+}
+
+export function cardBanksExportTable(
+  byDay: readonly { date: string; banks: CardBankExportRow[] }[],
+  byBank: readonly CardBankExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const rows: unknown[][] = [];
+  for (const day of byDay) {
+    for (const b of day.banks) {
+      rows.push([day.date, b.bank_name, b.amount_paisa, b.bills]);
+    }
+  }
+  const grandTotal = byBank.reduce((s, b) => s + b.amount_paisa, 0);
+  const grandBills = byBank.reduce((s, b) => s + b.bills, 0);
+  return {
+    title: "Credit Card Banks Report (A-22 / A-26)",
+    subtitle: `Day-wise card and bank-transfer sales by bank, ${from} to ${to}. "Unassigned (no bank recorded)" is money from before the bank field existed, or from sales made while no banks were defined.`,
+    columns: [
+      { key: "date", header: "Day" },
+      { key: "bank_name", header: "Bank" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "bills", header: "Bills", format: "int" },
+    ],
+    rows,
+    totals: ["Total", "", grandTotal, grandBills],
+  };
+}
+
+export interface BankSummaryExportRow {
+  date: string;
+  bank_name: string;
+  card_paisa: number;
+  bank_transfer_paisa: number;
+  deposit_paisa: number;
+  total_paisa: number;
+}
+
+export function bankSummaryExportTable(
+  rows: readonly BankSummaryExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const totals = rows.reduce(
+    (s, r) => ({
+      card: s.card + r.card_paisa,
+      transfer: s.transfer + r.bank_transfer_paisa,
+      deposit: s.deposit + r.deposit_paisa,
+      total: s.total + r.total_paisa,
+    }),
+    { card: 0, transfer: 0, deposit: 0, total: 0 },
+  );
+  return {
+    title: "Day Wise Bank Summary Report (A-27)",
+    subtitle: `What reached each bank each day — card sales, bank transfers and bank deposits, ${from} to ${to}.`,
+    columns: [
+      { key: "date", header: "Day" },
+      { key: "bank_name", header: "Bank" },
+      { key: "card_paisa", header: "Card (Rs)", format: "money" },
+      { key: "bank_transfer_paisa", header: "Bank Transfer (Rs)", format: "money" },
+      { key: "deposit_paisa", header: "Deposits (Rs)", format: "money" },
+      { key: "total_paisa", header: "Total (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.date, r.bank_name, r.card_paisa, r.bank_transfer_paisa, r.deposit_paisa, r.total_paisa,
+    ]),
+    totals: ["Total", "", totals.card, totals.transfer, totals.deposit, totals.total],
+  };
+}
+
+export interface IncomeStatementExportLine {
+  label: string;
+  amount_paisa: number;
+}
+
+export function incomeStatementExportTable(
+  lines: readonly IncomeStatementExportLine[],
+  from: string,
+  to: string,
+): ExportTable {
+  return {
+    title: "Shop Income Statement Report (A-01)",
+    subtitle: `Formal income statement, ${from} to ${to}. Revenue is ex-tax; COGS is at actual batch cost, net of returns.`,
+    columns: [
+      { key: "label", header: "Line" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+    ],
+    rows: lines.map((l) => [l.label, l.amount_paisa]),
+  };
+}
+
+export interface InventoryWorthExportRow {
+  sku: string;
+  name: string;
+  unit: string;
+  qty_on_hand: number;
+  cost_value_paisa: number;
+  retail_value_paisa: number;
+  margin_paisa: number;
+  margin_percent: number | null;
+}
+
+export function inventoryWorthExportTable(
+  rows: readonly InventoryWorthExportRow[],
+): ExportTable {
+  const totals = rows.reduce(
+    (s, r) => ({
+      cost: s.cost + r.cost_value_paisa,
+      retail: s.retail + r.retail_value_paisa,
+      margin: s.margin + r.margin_paisa,
+    }),
+    { cost: 0, retail: 0, margin: 0 },
+  );
+  return {
+    title: "Net Inventory Worth Report (A-02)",
+    subtitle: "Stock on hand: what it cost (batch cost), what it would sell for at the retail price, and the margin between them.",
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Product" },
+      { key: "unit", header: "Unit" },
+      { key: "qty_on_hand", header: "On Hand", format: "qty" },
+      { key: "cost_value_paisa", header: "Cost Value (Rs)", format: "money" },
+      { key: "retail_value_paisa", header: "Retail Value (Rs)", format: "money" },
+      { key: "margin_paisa", header: "Margin (Rs)", format: "money" },
+      { key: "margin_percent", header: "Margin %", format: "percent" },
+    ],
+    rows: rows.map((r) => [
+      r.sku, r.name, r.unit, r.qty_on_hand, r.cost_value_paisa,
+      r.retail_value_paisa, r.margin_paisa, r.margin_percent ?? "",
+    ]),
+    totals: ["Total", "", "", 0, totals.cost, totals.retail, totals.margin, ""],
+  };
+}
+
+export interface ReceivablePayableExportRow {
+  name: string;
+  phone: string;
+  billed_paisa: number;
+  paid_paisa: number;
+  outstanding_paisa: number;
+  /** (185) Customer group — customers only; suppliers blank. */
+  group_name?: string | null;
+}
+
+export function receivablePayableExportTable(
+  customers: readonly ReceivablePayableExportRow[],
+  suppliers: readonly ReceivablePayableExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const rows: unknown[][] = [];
+  for (const c of customers) {
+    rows.push(["Receivable — " + c.name, c.phone, c.group_name ?? "", c.billed_paisa, c.paid_paisa, c.outstanding_paisa]);
+  }
+  for (const s of suppliers) {
+    rows.push(["Payable — " + s.name, s.phone, "", s.billed_paisa, s.paid_paisa, s.outstanding_paisa]);
+  }
+  const receivable = customers.reduce((s, c) => s + c.outstanding_paisa, 0);
+  const payable = suppliers.reduce((s, p) => s + p.outstanding_paisa, 0);
+  return {
+    title: "Receivable and Payable Report (A-05)",
+    subtitle: `What customers owe the shop and what the shop owes suppliers, ${from} to ${to}. Billed/paid are the range's activity; outstanding is always all-time, so it reconciles with the ledgers. Net position: receivable minus payable.`,
+    columns: [
+      { key: "name", header: "Party" },
+      { key: "phone", header: "Phone" },
+      { key: "group_name", header: "Group" },
+      { key: "billed_paisa", header: `Billed (${from} to ${to}) (Rs)`, format: "money" },
+      { key: "paid_paisa", header: `Paid (${from} to ${to}) (Rs)`, format: "money" },
+      { key: "outstanding_paisa", header: "Outstanding — All Time (Rs)", format: "money" },
+    ],
+    rows,
+    totals: ["Net position (receivable - payable)", "", "", 0, 0, receivable - payable],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Candela C7 — the audit extras. Same rule as C6: each builder takes
+// the rows its report route returns and produces the table the
+// screen, the CSV, the PDF and the Excel file all share.
+// ---------------------------------------------------------------------------
+
+export interface BankDepositExportRow {
+  date: string;
+  bank_name: string;
+  amount_paisa: number;
+  note: string | null;
+  counter_no: number;
+  created_by_name: string | null;
+}
+
+export function bankDepositsExportTable(
+  rows: readonly BankDepositExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const total = rows.reduce((s, r) => s + r.amount_paisa, 0);
+  return {
+    title: "Bank Deposit Summary Report (A-21)",
+    subtitle: `Every bank deposit in the range, ${from} to ${to}. A deposit with no bank recorded reads "Unassigned (no bank recorded)".`,
+    columns: [
+      { key: "date", header: "Day" },
+      { key: "bank_name", header: "Bank" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "counter_no", header: "Counter", format: "int" },
+      { key: "created_by_name", header: "Recorded By" },
+      { key: "note", header: "Note" },
+    ],
+    rows: rows.map((r) => [
+      r.date, r.bank_name, r.amount_paisa, r.counter_no, r.created_by_name ?? "", r.note ?? "",
+    ]),
+    totals: ["Total", "", total, null, "", ""],
+  };
+}
+
+export interface CustomerReceiptExportRow {
+  date: string;
+  customer_name: string;
+  kind: string;
+  amount_paisa: number;
+  balance_paisa: number;
+  note: string | null;
+}
+
+export function customerReceiptsExportTable(
+  rows: readonly CustomerReceiptExportRow[],
+  from: string,
+  to: string,
+  openingBalancePaisa: number,
+): ExportTable {
+  const billed = rows.reduce((s, r) => s + (r.kind === "credit_sale" ? r.amount_paisa : 0), 0);
+  const received = rows.reduce((s, r) => s + (r.kind === "payment" ? -r.amount_paisa : 0), 0);
+  const closing = rows.length > 0 ? rows[rows.length - 1].balance_paisa : openingBalancePaisa;
+  return {
+    title: "Date Wise Customer Receipt/Payment Report (A-09)",
+    subtitle: `Credit-ledger entries, ${from} to ${to}. Opening outstanding before the range: Rs ${(openingBalancePaisa / 100).toFixed(2)}. Billed ${billed} paisa, received ${received} paisa in the range; the running balance after the last row is the outstanding at the end of the range.`,
+    columns: [
+      { key: "date", header: "Day" },
+      { key: "customer_name", header: "Customer" },
+      { key: "kind", header: "Type" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "balance_paisa", header: "Balance (Rs)", format: "money" },
+      { key: "note", header: "Note" },
+    ],
+    rows: rows.map((r) => [
+      r.date, r.customer_name, r.kind, r.amount_paisa, r.balance_paisa, r.note ?? "",
+    ]),
+    totals: ["Total", "", "", closing - openingBalancePaisa, closing, ""],
+  };
+}
+
+export interface SupplierPaymentExportRow {
+  date: string;
+  supplier_name: string;
+  amount_paisa: number;
+  note: string | null;
+  created_by_name: string | null;
+}
+
+export function supplierPaymentsExportTable(
+  rows: readonly SupplierPaymentExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const total = rows.reduce((s, r) => s + r.amount_paisa, 0);
+  return {
+    title: "Date Wise Supplier Payments Report (A-10)",
+    subtitle: `Money paid to suppliers, ${from} to ${to}. Purchases are not here — a received GRN is the purchase truth and lives on the purchases report.`,
+    columns: [
+      { key: "date", header: "Day" },
+      { key: "supplier_name", header: "Supplier" },
+      { key: "amount_paisa", header: "Paid (Rs)", format: "money" },
+      { key: "created_by_name", header: "Recorded By" },
+      { key: "note", header: "Note" },
+    ],
+    rows: rows.map((r) => [
+      r.date, r.supplier_name, r.amount_paisa, r.created_by_name ?? "", r.note ?? "",
+    ]),
+    totals: ["Total", "", total, "", ""],
+  };
+}
+
+export interface CashPositionExportRow {
+  date: string;
+  float_paisa: number;
+  cash_sales_paisa: number;
+  split_cash_paisa: number;
+  customer_receipts_paisa: number;
+  cash_refunds_paisa: number;
+  supplier_payments_paisa: number;
+  expenses_paisa: number;
+  safe_drops_paisa: number;
+  bank_deposits_paisa: number;
+  expected_closing_paisa: number;
+  counted_cash_paisa: number | null;
+  variance_paisa: number | null;
+}
+
+export function cashPositionExportTable(
+  rows: readonly CashPositionExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (f: (r: CashPositionExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const last = rows.length > 0 ? rows[rows.length - 1] : null;
+  return {
+    title: "Daily Cash Position Report (A-23)",
+    subtitle: `Cash that should be in the drawer at the end of each day, ${from} to ${to}. Expected closing = float + cash sales + split cash legs + customer receipts − cash refunds − supplier payments − expenses − safe drops − bank deposits. The totals row sums the flows; the closing, counted and variance totals are the last day's values.`,
+    columns: [
+      { key: "date", header: "Day" },
+      { key: "float_paisa", header: "Float (Rs)", format: "money" },
+      { key: "cash_sales_paisa", header: "Cash Sales (Rs)", format: "money" },
+      { key: "split_cash_paisa", header: "Split Cash Legs (Rs)", format: "money" },
+      { key: "customer_receipts_paisa", header: "Customer Receipts (Rs)", format: "money" },
+      { key: "cash_refunds_paisa", header: "Cash Refunds (Rs)", format: "money" },
+      { key: "supplier_payments_paisa", header: "Supplier Payments (Rs)", format: "money" },
+      { key: "expenses_paisa", header: "Expenses (Rs)", format: "money" },
+      { key: "safe_drops_paisa", header: "Safe Drops (Rs)", format: "money" },
+      { key: "bank_deposits_paisa", header: "Bank Deposits (Rs)", format: "money" },
+      { key: "expected_closing_paisa", header: "Expected Closing (Rs)", format: "money" },
+      { key: "counted_cash_paisa", header: "Counted (Rs)", format: "money" },
+      { key: "variance_paisa", header: "Variance (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.date, r.float_paisa, r.cash_sales_paisa, r.split_cash_paisa, r.customer_receipts_paisa,
+      r.cash_refunds_paisa, r.supplier_payments_paisa, r.expenses_paisa, r.safe_drops_paisa,
+      r.bank_deposits_paisa, r.expected_closing_paisa,
+      r.counted_cash_paisa ?? null, r.variance_paisa ?? null,
+    ]),
+    totals: [
+      "Total", last?.float_paisa ?? 0, sum((r) => r.cash_sales_paisa), sum((r) => r.split_cash_paisa),
+      sum((r) => r.customer_receipts_paisa), sum((r) => r.cash_refunds_paisa),
+      sum((r) => r.supplier_payments_paisa), sum((r) => r.expenses_paisa),
+      sum((r) => r.safe_drops_paisa), sum((r) => r.bank_deposits_paisa),
+      last?.expected_closing_paisa ?? 0, last?.counted_cash_paisa ?? null, last?.variance_paisa ?? null,
+    ],
+  };
+}
+
+export interface ProductProfitExportRow {
+  name: string;
+  sku: string;
+  unit: string;
+  qty_sold: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  returns_paisa: number;
+  net_revenue_paisa: number;
+  net_cogs_paisa: number;
+  gross_profit_paisa: number;
+  margin_percent: number | null;
+}
+
+export function productProfitExportTable(
+  rows: readonly ProductProfitExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (f: (r: ProductProfitExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const netRevenue = sum((r) => r.net_revenue_paisa);
+  const profit = sum((r) => r.gross_profit_paisa);
+  return {
+    title: "Product Profit / Margin (G)",
+    subtitle: `Per-product profit, ${from} to ${to}. Revenue is net of the bill discount allocated to the product and of returns; COGS is at actual batch cost, net of returned batches. Totals tie to the income statement (A-01) when sales tax and receipt adjustments are 0 — both are bill-level, never product-level.`,
+    columns: [
+      { key: "name", header: "Product" },
+      { key: "sku", header: "SKU" },
+      { key: "unit", header: "Unit" },
+      { key: "qty_sold", header: "Qty Sold", format: "qty" },
+      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
+      { key: "returns_paisa", header: "Returns (Rs)", format: "money" },
+      { key: "net_revenue_paisa", header: "Net Revenue (Rs)", format: "money" },
+      { key: "net_cogs_paisa", header: "COGS (Rs)", format: "money" },
+      { key: "gross_profit_paisa", header: "Gross Profit (Rs)", format: "money" },
+      { key: "margin_percent", header: "Margin %" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.sku, r.unit, r.qty_sold, r.gross_paisa, r.discount_paisa, r.returns_paisa,
+      r.net_revenue_paisa, r.net_cogs_paisa, r.gross_profit_paisa,
+      r.margin_percent === null ? "—" : `${r.margin_percent}%`,
+    ]),
+    totals: [
+      "Total", "", "", sum((r) => r.qty_sold), sum((r) => r.gross_paisa),
+      sum((r) => r.discount_paisa), sum((r) => r.returns_paisa), netRevenue,
+      sum((r) => r.net_cogs_paisa), profit,
+      netRevenue > 0 ? `${Math.round((profit / netRevenue) * 1000) / 10}%` : "—",
+    ],
+  };
+}
+
+export interface CustomerSalesExportRow {
+  customer_name: string;
+  is_walk_in: boolean;
+  visits: number;
+  total_spent_paisa: number;
+  avg_bill_paisa: number;
+  first_visit: string;
+  last_visit: string;
+}
+
+export function customerSalesExportTable(
+  rows: readonly CustomerSalesExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (f: (r: CustomerSalesExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const visits = sum((r) => r.visits);
+  const spent = sum((r) => r.total_spent_paisa);
+  return {
+    title: "Customer Sales / Visit Analysis (H)",
+    subtitle: `Per-customer sales in ${from} to ${to}. Visits are completed bills (one bill is one visit); spent is bill totals net of returns; the average bill is spent / visits. Bills with no customer attached are one "Walking Customer" row, so the totals tie to the completed sales in the range.`,
+    columns: [
+      { key: "customer_name", header: "Customer" },
+      { key: "visits", header: "Visits (Bills)", format: "qty" },
+      { key: "total_spent_paisa", header: "Total Spent (Rs)", format: "money" },
+      { key: "avg_bill_paisa", header: "Avg Bill (Rs)", format: "money" },
+      { key: "first_visit", header: "First Visit" },
+      { key: "last_visit", header: "Last Visit" },
+    ],
+    rows: rows.map((r) => [
+      r.is_walk_in ? "Walking Customer" : r.customer_name,
+      r.visits,
+      r.total_spent_paisa,
+      r.avg_bill_paisa,
+      r.first_visit,
+      r.last_visit,
+    ]),
+    totals: [
+      "Total",
+      visits,
+      spent,
+      visits > 0 ? Math.round(spent / visits) : 0,
+      "",
+      "",
+    ],
+  };
+}
+
+export interface SalespersonSalesExportRow {
+  salesperson_name: string;
+  salesperson_code: string | null;
+  is_none: boolean;
+  bills: number;
+  lines: number;
+  qty: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  net_paisa: number;
+}
+
+export function salespersonSalesExportTable(
+  rows: readonly SalespersonSalesExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (f: (r: SalespersonSalesExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  return {
+    title: "Sales by Salesperson (C-11)",
+    subtitle: `Per-salesperson sales in ${from} to ${to}. A line belongs to its own salesperson (SP Code) when it has one, else to the bill's salesperson; lines with neither are one "No salesperson" row. Gross is the line total plus its line discount; bill-level discount and tax are not spread. A bill split across two salespersons counts once in each row, so Bills can sum above the distinct-bill total.`,
+    columns: [
+      { key: "salesperson_code", header: "SP Code" },
+      { key: "salesperson_name", header: "Salesperson" },
+      { key: "bills", header: "Bills", format: "qty" },
+      { key: "lines", header: "Lines", format: "qty" },
+      { key: "qty", header: "Qty Sold", format: "qty" },
+      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
+      { key: "net_paisa", header: "Net (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.salesperson_code ?? "",
+      r.is_none ? "No salesperson" : r.salesperson_name,
+      r.bills,
+      r.lines,
+      r.qty,
+      r.gross_paisa,
+      r.discount_paisa,
+      r.net_paisa,
+    ]),
+    totals: [
+      "",
+      "Total",
+      sum((r) => r.bills),
+      sum((r) => r.lines),
+      sum((r) => r.qty),
+      sum((r) => r.gross_paisa),
+      sum((r) => r.discount_paisa),
+      sum((r) => r.net_paisa),
+    ],
+  };
+}
+
+export interface AuditTrailExportRow {
+  created_at: string;
+  actor_name: string | null;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  details: string;
+}
+
+export function auditTrailExportTable(
+  rows: readonly AuditTrailExportRow[],
+  from: string,
+  to: string,
+  total: number,
+): ExportTable {
+  return {
+    title: "Audit Trail (B)",
+    subtitle: `Sensitive actions recorded for this shop, ${from} to ${to}. Showing ${rows.length} of ${total} matching rows (latest first, capped at 500).`,
+    columns: [
+      { key: "created_at", header: "Date/Time" },
+      { key: "actor_name", header: "Actor" },
+      { key: "action", header: "Action" },
+      { key: "entity_type", header: "Entity" },
+      { key: "entity_id", header: "Entity ID" },
+      { key: "details", header: "Details" },
+    ],
+    rows: rows.map((r) => [
+      r.created_at, r.actor_name ?? "System", r.action, r.entity_type ?? "", r.entity_id ?? "", r.details,
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// DoE Train B — the Retail Dashboard export + the per-branch
+// supplier payables export. Same rule as C6/C7: each builder takes
+// the rows its report route returns and produces the table the
+// screen, the CSV, the PDF and the Excel file all share.
+// ---------------------------------------------------------------------------
+
+export interface DashboardExportBranchRow {
+  branch_id: string | null;
+  branch_name: string | null;
+  bills: number;
+  total_paisa: number;
+  cash_paisa: number;
+}
+
+export interface DashboardExportRecentSale {
+  id: string;
+  created_at: string;
+  branch_name: string | null;
+  counter_no: number;
+  cashier_name: string | null;
+  payment_method: string;
+  split_legs?: SplitLeg[] | null;
+  total_paisa: number;
+}
+
+export interface DashboardExportInput {
+  date: string;
+  branch_label: string;
+  today_bills: number;
+  today_total_paisa: number;
+  today_gross_paisa: number;
+  today_discount_paisa: number;
+  today_cash_paisa: number;
+  today_card_paisa: number;
+  today_credit_paisa: number;
+  today_split_paisa: number;
+  gross_profit_estimate_paisa: number;
+  month_total_sale_paisa: number;
+  month_total_profit_estimate_paisa: number;
+  month_total_expense_paisa: number;
+  customers_to_get_paisa: number;
+  suppliers_to_give_paisa: number;
+  stock_value_paisa: number;
+  credit_outstanding_paisa: number;
+  by_branch: readonly DashboardExportBranchRow[];
+  recent_sales: readonly DashboardExportRecentSale[];
+}
+
+/**
+ * The dashboard as a file: today's summary, this month's Xona
+ * figures, the balances and the per-branch + recent-sales tables
+ * the screen shows — one flat table with a Section column, so the
+ * CSV, PDF and Excel all carry the same rows in the same order.
+ * Profit is the gross-profit ESTIMATE everywhere (sales minus
+ * sold lines at current product cost), as on the screen.
+ */
+export function dashboardExportTable(input: DashboardExportInput): ExportTable {
+  const rows: unknown[][] = [
+    ["Today's summary", "Total sales", input.today_bills, input.today_total_paisa],
+    ["Today's summary", "Gross profit (estimate)", "", input.gross_profit_estimate_paisa],
+    ["Today's summary", "Gross sales", "", input.today_gross_paisa],
+    ["Today's summary", "Discount", "", input.today_discount_paisa],
+    ["Today's summary", "Cash", "", input.today_cash_paisa],
+    ["Today's summary", "Card", "", input.today_card_paisa],
+    ["Today's summary", "Credit", "", input.today_credit_paisa],
+    ["Today's summary", "Split bills (in Cash/Card/Credit above)", "", input.today_split_paisa],
+    ["This month", "Total sale", "", input.month_total_sale_paisa],
+    ["This month", "Total profit (estimate)", "", input.month_total_profit_estimate_paisa],
+    ["This month", "Total expense", "", input.month_total_expense_paisa],
+    ["Balances", "Customers to get", "", input.customers_to_get_paisa],
+    ["Balances", "Payable", "", input.suppliers_to_give_paisa],
+    ["Balances", "Stock value (at cost)", "", input.stock_value_paisa],
+    ["Balances", "Credit outstanding", "", input.credit_outstanding_paisa],
+  ];
+  for (const b of input.by_branch) {
+    rows.push([
+      "Today · Per branch",
+      b.branch_name ?? "Unknown branch",
+      b.bills,
+      b.total_paisa,
+    ]);
+  }
+  for (const s of input.recent_sales) {
+    rows.push([
+      "Recent sales",
+      `#${s.id.slice(0, 8)} · ${s.branch_name ?? "Unknown branch"} · Counter ${s.counter_no} · ${s.cashier_name ?? "—"} · ${s.payment_method === "split" && s.split_legs && s.split_legs.length > 0 ? saleMethodDisplay(s.payment_method, s.split_legs, formatPaisa) : s.payment_method} · ${s.created_at}`,
+      1,
+      s.total_paisa,
+    ]);
+  }
+  return {
+    title: "Retail Dashboard",
+    subtitle: `Today's money, this month's figures and balances for ${input.branch_label}, ${input.date}. Same figures as the Retail Dashboard screen — profit is the gross-profit estimate (sales minus sold lines at current product cost).`,
+    columns: [
+      { key: "section", header: "Section" },
+      { key: "item", header: "Item" },
+      { key: "bills", header: "Bills", format: "int" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+    ],
+    rows,
+    totals: ["Today's total", "", input.today_bills, input.today_total_paisa],
+  };
+}
+
+export interface SupplierPayablesExportBranch {
+  branch_id: string;
+  branch_name: string;
+  suppliers: readonly {
+    id: string;
+    name: string;
+    phone: string;
+    payable_paisa: number;
+  }[];
+  total_payable_paisa: number;
+}
+
+/**
+ * Per-branch supplier payables (177) as a file: one row per
+ * supplier per branch, with the branch in the row — the same
+ * table the Reports section shows, so the file can never
+ * disagree with the screen. A negative payable is money the
+ * supplier owes the shop and stays negative.
+ */
+export function supplierPayablesExportTable(
+  branches: readonly SupplierPayablesExportBranch[],
+  consolidatedTotalPaisa: number,
+  unattributedPaisa: number,
+): ExportTable {
+  const rows: unknown[][] = [];
+  for (const b of branches) {
+    for (const s of b.suppliers) {
+      rows.push([b.branch_name, s.name, s.phone, s.payable_paisa]);
+    }
+  }
+  const branchesTotal = branches.reduce((s, b) => s + b.total_payable_paisa, 0);
+  return {
+    title: "Supplier Payables by Branch",
+    subtitle: `What the shop owes each supplier, per branch (exact per-branch payable, migration 177). Branches total Rs ${(branchesTotal / 100).toLocaleString("en-PK")} · Consolidated Rs ${(consolidatedTotalPaisa / 100).toLocaleString("en-PK")}${unattributedPaisa !== 0 ? ` · Unattributed (legacy rows, no branch) Rs ${(unattributedPaisa / 100).toLocaleString("en-PK")}` : ""}.`,
+    columns: [
+      { key: "branch_name", header: "Branch" },
+      { key: "supplier_name", header: "Supplier" },
+      { key: "phone", header: "Phone" },
+      { key: "payable_paisa", header: "Payable (Rs)", format: "money" },
+    ],
+    rows,
+    totals: ["Branches total", "", "", branchesTotal],
+  };
+}
+
+export interface DiscountedItemExportRow {
+  sale_date: string;
+  product_name: string;
+  unit_name: string | null;
+  qty: number;
+  unit_price_paisa: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  line_total_paisa: number;
+  cashier_name: string;
+}
+
+// Return Items Report (owner Dec 3, 2026) — same rows as the
+// Return Items Report section: every returned item line from all
+// return sources (bill / exchange / manual / bill line).
+export interface ReturnItemExportRow {
+  return_date: string;
+  return_no: string;
+  product_name: string;
+  unit_name: string | null;
+  qty: number;
+  rate_paisa: number;
+  amount_paisa: number;
+  customer_name: string;
+  return_type_label: string;
+  reason: string;
+}
+
+export function returnItemsExportTable(
+  rows: readonly ReturnItemExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (f: (r: ReturnItemExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  return {
+    title: "Return Items Report",
+    subtitle: `Every item returned by customers in ${from} to ${to} — bill returns, returns on a new bill (exchange), manual returns without a bill, and return lines on bills.`,
+    columns: [
+      { key: "return_date", header: "Date" },
+      { key: "return_no", header: "Return #" },
+      { key: "product_name", header: "Item" },
+      { key: "unit_name", header: "Unit" },
+      { key: "qty", header: "Qty Returned", format: "qty" },
+      { key: "rate_paisa", header: "Rate (Rs)", format: "money" },
+      { key: "amount_paisa", header: "Amount Returned (Rs)", format: "money" },
+      { key: "customer_name", header: "Customer" },
+      { key: "return_type_label", header: "Type" },
+      { key: "reason", header: "Reason" },
+    ],
+    rows: rows.map((r) => [
+      r.return_date,
+      r.return_no,
+      r.product_name,
+      r.unit_name ?? "",
+      r.qty,
+      r.rate_paisa,
+      r.amount_paisa,
+      r.customer_name,
+      r.return_type_label,
+      r.reason,
+    ]),
+    totals: [
+      "",
+      "Total",
+      "",
+      "",
+      sum((r) => r.qty),
+      "",
+      sum((r) => r.amount_paisa),
+      "",
+      "",
+      "",
+    ],
+  };
+}
+
+/** Discounted Items Detail (190, Candela completion T7 —
+ *  Candela J23): every completed sale line in the range whose
+ *  stored per-line discount is above zero. Gross is the line
+ *  total plus its discount; bill-level discounts are not
+ *  spread. */
+export function discountedItemsExportTable(
+  rows: readonly DiscountedItemExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (f: (r: DiscountedItemExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  return {
+    title: "Discounted Items Detail (J23)",
+    subtitle: `Bill lines sold below their rate in ${from} to ${to}. Gross is the line total plus its line discount; bill-level discount and tax are not spread.`,
+    columns: [
+      { key: "sale_date", header: "Date" },
+      { key: "product_name", header: "Product" },
+      { key: "unit_name", header: "Unit" },
+      { key: "qty", header: "Qty", format: "qty" },
+      { key: "unit_price_paisa", header: "Rate (Rs)", format: "money" },
+      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
+      { key: "line_total_paisa", header: "Net (Rs)", format: "money" },
+      { key: "cashier_name", header: "Cashier" },
+    ],
+    rows: rows.map((r) => [
+      r.sale_date,
+      r.product_name,
+      r.unit_name ?? "",
+      r.qty,
+      r.unit_price_paisa,
+      r.gross_paisa,
+      r.discount_paisa,
+      r.line_total_paisa,
+      r.cashier_name,
+    ]),
+    totals: [
+      "",
+      "Total",
+      "",
+      sum((r) => r.qty),
+      "",
+      sum((r) => r.gross_paisa),
+      sum((r) => r.discount_paisa),
+      sum((r) => r.line_total_paisa),
+      "",
+    ],
+  };
+}

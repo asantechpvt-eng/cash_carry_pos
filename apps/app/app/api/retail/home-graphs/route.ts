@@ -1,0 +1,260 @@
+import { NextResponse } from "next/server";
+import { splitLegsFromStored } from "@/lib/retail-split";
+import { withTenant } from "@asantech/db";
+import {
+  forbidden,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { resolveReportScope } from "@/lib/retail-counter-session";
+import {
+  buildXonaDailySeries,
+  shiftDate,
+  sumXonaMonth,
+  summarizeRetailSales,
+  todayItemsSold,
+  topXonaProducts,
+  xonaMonthBounds,
+  type RetailReportSaleRow,
+  type XonaDailyItemRow,
+  type XonaDailySaleRow,
+} from "@/lib/retail-dashboard";
+
+// GET /api/retail/home-graphs — the light aggregate behind the
+// Retail Home premium graphs (owner Dec 6 2026). Everything here
+// derives from the SAME lib/retail-dashboard functions and the
+// SAME Karachi day boundary as /api/retail/dashboard, over a
+// narrow range (previous month's 1st .. today), so a Home figure
+// can never disagree with the Retail Dashboard:
+//   today.*      today's totals incl. every tender (Cash, Card,
+//                Credit, JazzCash, Easypaisa, Bank Transfer, COD —
+//                split legs are already attributed into the
+//                methods; split_paisa is the split-bill total,
+//                counted inside them, exactly as the dashboard's
+//                "Split Today" card says).
+//   yesterday.*  yesterday's point from the daily series.
+//   daily        the last 14 days of the series (sales, profit
+//                ESTIMATE, bills) — the trend chart.
+//   top_products top 5 by revenue over the last 30 days.
+//   month.*      this month vs last month (the dashboard's
+//                change_pct rounding).
+// Gates mirror the dashboard exactly (retail_counter feature,
+// dashboard module, owner/supervisor — plus the D2 chain cashier
+// scoped to their own branch + sales), so Home never shows a
+// figure the role could not see on the Retail Dashboard. No
+// branch param: Home is the chain view (scoped for cashiers).
+const ROLES = ["owner", "supervisor"] as const;
+const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+/** Today in the tenant timezone (Asia/Karachi, as everywhere here)
+ *  — copied from the dashboard/day-close APIs so all three always
+ *  agree on which sales are "today". */
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET() {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "dashboard");
+  if (moduleDenied) return moduleDenied;
+
+  const meta = await withTenant(session.tenantId, async (client) => {
+    const bt = await client.query<{ business_type: string | null }>(
+      "SELECT business_type FROM tenants WHERE id = $1",
+      [session.tenantId],
+    );
+    const user = await client.query<{ branch_id: string | null }>(
+      "SELECT branch_id FROM users WHERE id = $1",
+      [session.userId],
+    );
+    return {
+      businessType: bt.rows[0]?.business_type ?? null,
+      userBranchId: user.rows[0]?.branch_id ?? null,
+    };
+  });
+
+  const isChain =
+    meta.businessType === "bakery" ||
+    meta.businessType === "department_store";
+  const denied = await requireRole(
+    session,
+    isChain ? [...CHAIN_ROLES] : [...ROLES],
+  );
+  if (denied) return denied;
+
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId: null,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const scope = scoped.scope;
+
+  const date = todayInTenantTz();
+
+  const data = await withTenant(session.tenantId, async (client) => {
+    // The scope predicate the sales queries share (same shape as
+    // the dashboard's): a scoped (cashier) view filters to the
+    // cashier's own branch AND their own sales.
+    const scopeWhere = (values: unknown[], alias = "s"): string => {
+      let sql = "";
+      if (scope.branchId !== null) {
+        values.push(scope.branchId);
+        sql += ` AND ${alias}.branch_id = $${values.length}`;
+      }
+      if (scope.cashierUserId !== null) {
+        values.push(scope.cashierUserId);
+        sql += ` AND ${alias}.cashier_user_id = $${values.length}`;
+      }
+      return sql;
+    };
+
+    // Today's rows → the day-close totals incl. payment mix.
+    const todayParams: unknown[] = [date];
+    const salesRes = await client.query(
+      `SELECT s.counter_no, s.cashier_user_id, u.full_name AS cashier_name,
+              s.status, s.payment_method, s.split_legs,
+              s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+              s.branch_id, b.name AS branch_name
+         FROM retail_sales s
+         LEFT JOIN branches b ON b.id = s.branch_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${scopeWhere(todayParams)}`,
+      todayParams,
+    );
+    const rows: RetailReportSaleRow[] = salesRes.rows.map((r) => ({
+      counter_no: num(r.counter_no),
+      cashier_user_id: r.cashier_user_id as string,
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      status: r.status as string,
+      payment_method: r.payment_method as string,
+      split_legs: splitLegsFromStored(r.split_legs),
+      subtotal_paisa: num(r.subtotal_paisa),
+      discount_paisa: num(r.discount_paisa),
+      total_paisa: num(r.total_paisa),
+      branch_id: r.branch_id as string,
+      branch_name: (r.branch_name as string | null) ?? null,
+      sale_date: date,
+    }));
+    const totals = summarizeRetailSales(rows, "branch").totals;
+
+    // The narrow range: previous month's 1st (for the month
+    // comparison) or 29 days back (for the 30-day top products),
+    // whichever starts earlier — one row set feeds the daily
+    // series, the month totals and the top products.
+    const bounds = xonaMonthBounds(date);
+    const thirtyDaysAgo = shiftDate(date, -29);
+    const rangeStart =
+      bounds.prevMonthStart < thirtyDaysAgo
+        ? bounds.prevMonthStart
+        : thirtyDaysAgo;
+    const rangeParams: unknown[] = [rangeStart, date];
+    const rangeSalesRes = await client.query(
+      `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+              status, total_paisa
+         FROM retail_sales
+        WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+          AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${scopeWhere(rangeParams, "retail_sales")}`,
+      rangeParams,
+    );
+    const rangeSales: XonaDailySaleRow[] = rangeSalesRes.rows.map((r) => ({
+      date: String(r.sale_date).slice(0, 10),
+      status: r.status as string,
+      total_paisa: num(r.total_paisa),
+    }));
+    const rangeItemsParams: unknown[] = [rangeStart, date];
+    const rangeItemsRes = await client.query(
+      `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+              i.product_id, i.product_name, i.base_qty,
+              p.cost_paisa, i.line_total_paisa
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+         JOIN products p ON p.id = i.product_id
+        WHERE s.status = 'completed'
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${scopeWhere(rangeItemsParams)}`,
+      rangeItemsParams,
+    );
+    const rangeItems: XonaDailyItemRow[] = rangeItemsRes.rows.map((r) => ({
+      date: String(r.sale_date).slice(0, 10),
+      product_id: r.product_id as string,
+      product_name: r.product_name as string,
+      base_qty: num(r.base_qty),
+      cost_paisa: num(r.cost_paisa),
+      line_total_paisa: num(r.line_total_paisa),
+    }));
+    const dailySeries = buildXonaDailySeries({
+      sales: rangeSales,
+      items: rangeItems,
+      from: rangeStart,
+      to: date,
+    });
+    const monthPrefix = date.slice(0, 7);
+    const monthTotal = sumXonaMonth(dailySeries, monthPrefix);
+    const prevMonthTotal = sumXonaMonth(
+      dailySeries,
+      bounds.prevMonthStart.slice(0, 7),
+    );
+    const yesterday =
+      dailySeries.find((p) => p.date === shiftDate(date, -1)) ?? null;
+
+    return {
+      date,
+      today: {
+        total_paisa: totals.total_paisa,
+        bills: totals.bills,
+        gross_paisa: totals.gross_paisa,
+        discount_paisa: totals.discount_paisa,
+        cash_paisa: totals.cash_paisa,
+        card_paisa: totals.card_paisa,
+        credit_paisa: totals.credit_paisa,
+        jazzcash_paisa: totals.jazzcash_paisa,
+        easypaisa_paisa: totals.easypaisa_paisa,
+        bank_transfer_paisa: totals.bank_transfer_paisa,
+        cash_on_delivery_paisa: totals.cash_on_delivery_paisa,
+        split_paisa: totals.split_paisa,
+        items_sold: todayItemsSold(rangeItems, date),
+      },
+      yesterday: {
+        total_paisa: yesterday?.sales_paisa ?? 0,
+        bills: yesterday?.bills ?? 0,
+      },
+      daily: dailySeries.slice(-14),
+      top_products: topXonaProducts(rangeItems, thirtyDaysAgo, 5),
+      month: {
+        total_sale_paisa: monthTotal.sales_paisa,
+        bills: monthTotal.bills,
+        prev_month_sale_paisa: prevMonthTotal.sales_paisa,
+        change_pct:
+          prevMonthTotal.sales_paisa === 0
+            ? null
+            : Math.round(
+                ((monthTotal.sales_paisa - prevMonthTotal.sales_paisa) /
+                  prevMonthTotal.sales_paisa) *
+                  1000,
+              ) / 10,
+      },
+    };
+  });
+
+  return NextResponse.json(data);
+}

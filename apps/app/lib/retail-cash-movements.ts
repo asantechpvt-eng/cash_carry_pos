@@ -1,0 +1,125 @@
+// Retail cash movements — pure logic (165, Phase 2).
+// Safe drops and bank deposits: cash leaving a till drawer during a
+// business day. The chain, in exact paisa:
+//   expected drawer = opening float + cash sales − safe drops
+//   cash retained at close = counted cash − bank deposit
+// A movement is never allowed to exceed the cash the drawer actually
+// holds — the route enforces the cap with the live figures, this
+// module owns the arithmetic and the body parsing. Client-safe
+// (no server imports).
+
+export type CashMovementKind = "safe_drop" | "bank_deposit";
+
+export interface CashMovementInput {
+  kind: CashMovementKind;
+  business_date: string;
+  counter_no: number;
+  branch_id: string | null;
+  amount_paisa: number;
+  note: string | null;
+  /** (175, Candela C6) The bank receiving a bank deposit
+   *  (retail_banks id) — null for safe drops, which have no bank. */
+  bank_id: string | null;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPaisa(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v > 0;
+}
+
+/**
+ * Parse a cash-movement submit body:
+ *   { kind: "safe_drop" | "bank_deposit", businessDate, counterNo?,
+ *     branchId?, amountPaisa, note? }
+ */
+export function parseCashMovementBody(
+  body: Record<string, unknown>,
+): { input: CashMovementInput } | { error: string } {
+  const kind = body.kind;
+  if (kind !== "safe_drop" && kind !== "bank_deposit") {
+    return { error: "kind must be safe_drop or bank_deposit" };
+  }
+  const date = body.businessDate ?? body.business_date;
+  if (typeof date !== "string" || !DATE_RE.test(date)) {
+    return { error: "businessDate must be in YYYY-MM-DD format" };
+  }
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
+    return { error: "businessDate must be a valid date" };
+  }
+  let counterNo = 1;
+  const rawCounter = body.counterNo ?? body.counter_no;
+  if (rawCounter !== undefined && rawCounter !== null) {
+    if (typeof rawCounter !== "number" || !Number.isInteger(rawCounter) || rawCounter < 1 || rawCounter > 999) {
+      return { error: "counterNo must be a whole number between 1 and 999" };
+    }
+    counterNo = rawCounter;
+  }
+  const rawAmount = body.amountPaisa ?? body.amount_paisa;
+  if (!isPaisa(rawAmount)) {
+    return { error: "amountPaisa must be a whole amount in paisa greater than 0" };
+  }
+  let branchId: string | null = null;
+  const rawBranch = body.branchId ?? body.branch_id;
+  if (rawBranch !== undefined && rawBranch !== null && rawBranch !== "") {
+    if (typeof rawBranch !== "string" || !UUID_RE.test(rawBranch)) {
+      return { error: "branchId must be a valid id" };
+    }
+    branchId = rawBranch;
+  }
+  let note: string | null = null;
+  if (body.note !== undefined && body.note !== null && body.note !== "") {
+    if (typeof body.note !== "string" || body.note.length > 300) {
+      return { error: "note must be text up to 300 characters" };
+    }
+    note = body.note;
+  }
+  let bankId: string | null = null;
+  const rawBank = body.bankId ?? body.bank_id;
+  if (rawBank !== undefined && rawBank !== null && rawBank !== "") {
+    if (typeof rawBank !== "string" || !UUID_RE.test(rawBank)) {
+      return { error: "bankId must be a valid id" };
+    }
+    if (kind === "safe_drop") {
+      return { error: "A safe drop has no bank — only a bank deposit names one" };
+    }
+    bankId = rawBank;
+  }
+  return {
+    input: {
+      kind,
+      business_date: date,
+      counter_no: counterNo,
+      branch_id: branchId,
+      amount_paisa: rawAmount,
+      note,
+      bank_id: bankId,
+    },
+  };
+}
+
+/**
+ * Expected cash in the drawer right now: the opening float plus the
+ * counter's cash sales for the day, less every safe drop already
+ * taken. Bank deposits do NOT reduce it — a deposit is the
+ * disposition of the counted cash at close (see cashRetainedPaisa).
+ */
+export function computeExpectedDrawerPaisa(
+  floatPaisa: number,
+  cashSalesPaisa: number,
+  safeDropsPaisa: number,
+): number {
+  return Math.max(floatPaisa, 0) + Math.max(cashSalesPaisa, 0) - Math.max(safeDropsPaisa, 0);
+}
+
+/** Cash left in the drawer after the bank deposit at close. */
+export function computeCashRetainedPaisa(countedPaisa: number, bankDepositPaisa: number): number {
+  return countedPaisa - Math.max(bankDepositPaisa, 0);
+}
+
+/** A movement is allowed only while the drawer holds at least that much. */
+export function movementWithinDrawerPaisa(amountPaisa: number, expectedDrawerPaisa: number): boolean {
+  return amountPaisa > 0 && amountPaisa <= expectedDrawerPaisa;
+}

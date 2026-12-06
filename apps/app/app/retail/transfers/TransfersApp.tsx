@@ -1,0 +1,707 @@
+"use client";
+
+// Stock Transfers screen (041, Retail POS C3) — locations first:
+// a card per location (plus the Main Store pool) showing the total
+// quantity tracked there, and a small form to add a location. Below,
+// the transfers table with its status flow — Draft -> In Transit ->
+// Received, Cancel available from Draft and In Transit — and the
+// New Transfer dialog: source / destination selects and product
+// lines with an optional specific batch (otherwise FEFO decides at
+// dispatch).
+//
+// Location semantics (docs/retail-locations-design.md): a batch
+// with no location is the Main Store. Counter sales and GRN
+// receiving do not filter by location in this phase — locations are
+// the tracking and transfer layer, and this screen is where stock
+// is formally moved between them. All UI text is English.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiGet, apiPost } from "@/lib/client";
+import { useRetailRefresh } from "@/lib/retail-refresh";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import Modal from "../../components/Modal";
+import {
+  Card,
+  EmptyNote,
+  ErrorBox,
+  Field,
+  PageHeader,
+  Pill,
+  StatCard,
+  btnCls,
+  btnDangerCls,
+  btnGhostCls,
+  DialogCloseButton,
+  inputCls,
+  selectCls,
+  tableWrapCls,
+  tdCls,
+  tdNumCls,
+  thCls,
+  thNumCls,
+  theadCls,
+  trCls,
+  useEscapeClose,
+} from "../../components/ui";
+
+interface LocationRow {
+  id: string;
+  name: string;
+  kind: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  is_active: boolean;
+  total_qty: number;
+  batch_count: number;
+}
+interface LocationsResponse {
+  locations: LocationRow[];
+  main_store: { total_qty: number; batch_count: number };
+}
+interface TransferRow {
+  id: string;
+  transfer_no: string;
+  from_location_id: string | null;
+  to_location_id: string | null;
+  from_location_name: string;
+  to_location_name: string;
+  from_branch_id?: string | null;
+  to_branch_id?: string | null;
+  status: string;
+  item_count: number;
+  total_qty: number;
+  created_at: string;
+  dispatched_at: string | null;
+  received_at: string | null;
+}
+interface BatchRow {
+  id: string;
+  batch_no: string;
+  expiry_date: string | null;
+  qty_on_hand: string | number;
+  location_id: string | null;
+}
+interface StockRow {
+  product_id: string;
+  sku: string;
+  name: string;
+  base_unit: string;
+  total_qty: number;
+  batches: BatchRow[];
+}
+interface BranchRow {
+  id: string;
+  name: string;
+  is_active: boolean;
+}
+
+const STATUS_PILL: Record<
+  string,
+  { tone: "neutral" | "blue" | "green" | "red"; label: string }
+> = {
+  draft: { tone: "neutral", label: "Draft" },
+  in_transit: { tone: "blue", label: "In Transit" },
+  received: { tone: "green", label: "Received" },
+  cancelled: { tone: "red", label: "Cancelled" },
+};
+
+const KIND_LABELS: Record<string, string> = {
+  store: "Store",
+  godown: "Godown",
+};
+
+/** Location select value: "" is the Main Store (NULL). */
+const MAIN_STORE = "";
+
+function fmtQty(qty: number | string): string {
+  const n = Number(qty);
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
+}
+
+function fmtDate(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-PK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+interface DraftLine {
+  productId: string;
+  qty: string;
+  batchId: string;
+}
+
+export default function TransfersApp() {
+  const [locationsData, setLocationsData] = useState<LocationsResponse | null>(null);
+  const [transfers, setTransfers] = useState<TransferRow[]>([]);
+  const [stock, setStock] = useState<StockRow[]>([]);
+  const [branches, setBranches] = useState<BranchRow[]>([]);
+  // (Phase B/D3) Branch filter for the transfers list — head office
+  // only; hidden when the tenant has one branch (bakery), and a
+  // branch-scoped reader never sees the picker because the API
+  // already limits their list to their own branch.
+  const [branchFilter, setBranchFilter] = useState("all");
+  const [error, setError] = useState<string | null>(null);
+  // Search (Nov 2026): the list is capped server-side at the 100
+  // most recent, so the search runs in SQL (?q=) before that cap.
+  // Debounced 300ms so typing does not refetch on every keystroke.
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Add-location form.
+  const [locName, setLocName] = useState("");
+  const [locKind, setLocKind] = useState("godown");
+  const [locBranch, setLocBranch] = useState("");
+  const [locBusy, setLocBusy] = useState(false);
+
+  // New Transfer dialog.
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [fromLoc, setFromLoc] = useState(MAIN_STORE);
+  const [toLoc, setToLoc] = useState(MAIN_STORE);
+  const [lines, setLines] = useState<DraftLine[]>([
+    { productId: "", qty: "1", batchId: "" },
+  ]);
+  const [wizardBusy, setWizardBusy] = useState(false);
+  const [wizardError, setWizardError] = useState<string | null>(null);
+  // New Transfer popup (owner Dec 6): Esc closes it — never
+  // mid-create.
+  useEscapeClose(wizardOpen, () => {
+    if (!wizardBusy) setWizardOpen(false);
+  });
+
+  const load = useCallback(async () => {
+    const transferParams = new URLSearchParams();
+    if (branchFilter !== "all") transferParams.set("branch", branchFilter);
+    if (debouncedQuery.trim() !== "") transferParams.set("q", debouncedQuery.trim());
+    const transferQs = transferParams.toString();
+    const [locRes, trRes, stockRes, branchRes] = await Promise.all([
+      apiGet<LocationsResponse>("/api/retail/locations"),
+      apiGet<{ transfers: TransferRow[] }>(
+        transferQs ? `/api/retail/transfers?${transferQs}` : "/api/retail/transfers",
+      ),
+      apiGet<{ stock: StockRow[] }>("/api/retail/stock"),
+      apiGet<{ branches: BranchRow[] }>("/api/branches"),
+    ]);
+    setLocationsData(locRes);
+    setTransfers(trRes.transfers);
+    setStock(stockRes.stock);
+    setBranches(branchRes.branches.filter((b) => b.is_active));
+  }, [branchFilter, debouncedQuery]);
+
+  useEffect(() => {
+    let live = true;
+    load().catch((e) => {
+      if (live) setError((e as Error).message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [load, reloadKey]);
+
+  // Header refresh button: re-fetch transfers in place.
+  useRetailRefresh(() => setReloadKey((k) => k + 1));
+
+  const locations = locationsData?.locations ?? [];
+  const locationOptions = useMemo(
+    () => [
+      { value: MAIN_STORE, label: "Main Store" },
+      ...locations
+        .filter((l) => l.is_active)
+        .map((l) => ({ value: l.id, label: l.name })),
+    ],
+    [locations],
+  );
+
+  async function addLocation() {
+    setLocBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiPost("/api/retail/locations", {
+        name: locName.trim(),
+        kind: locKind,
+        branchId: locBranch || null,
+      });
+      setLocName("");
+      setLocBranch("");
+      setNotice("Location added.");
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLocBusy(false);
+    }
+  }
+
+  async function transferAction(id: string, action: "dispatch" | "receive" | "cancel") {
+    setBusyId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiPost(`/api/retail/transfers/${id}/${action}`, {});
+      setNotice(
+        action === "dispatch"
+          ? "Transfer dispatched — stock has left the source location."
+          : action === "receive"
+            ? "Transfer received — stock is now at the destination location."
+            : "Transfer cancelled.",
+      );
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function openWizard() {
+    setFromLoc(MAIN_STORE);
+    setToLoc(locations.find((l) => l.is_active)?.id ?? MAIN_STORE);
+    setLines([{ productId: "", qty: "1", batchId: "" }]);
+    setWizardError(null);
+    setWizardOpen(true);
+  }
+
+  /** Batches of a product that sit at the selected source location. */
+  function sourceBatches(productId: string): BatchRow[] {
+    const row = stock.find((s) => s.product_id === productId);
+    if (!row) return [];
+    const wanted = fromLoc === MAIN_STORE ? null : fromLoc;
+    return row.batches.filter(
+      (b) => b.location_id === wanted && Number(b.qty_on_hand) > 0,
+    );
+  }
+
+  async function createTransfer() {
+    setWizardBusy(true);
+    setWizardError(null);
+    try {
+      const items = lines
+        .filter((l) => l.productId)
+        .map((l) => ({
+          productId: l.productId,
+          qty: Number(l.qty),
+          ...(l.batchId ? { batchId: l.batchId } : {}),
+        }));
+      if (items.length === 0) {
+        setWizardError("Add at least one product line.");
+        return;
+      }
+      if (items.some((i) => !Number.isFinite(i.qty) || i.qty <= 0)) {
+        setWizardError("Every line quantity must be above 0.");
+        return;
+      }
+      await apiPost("/api/retail/transfers", {
+        fromLocationId: fromLoc || null,
+        toLocationId: toLoc || null,
+        items,
+      });
+      setWizardOpen(false);
+      setNotice("Transfer created as a draft. Dispatch it when the stock is ready to move.");
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      setWizardError((e as Error).message);
+    } finally {
+      setWizardBusy(false);
+    }
+  }
+
+  const mainStore = locationsData?.main_store;
+
+  return (
+    <div className="retail-neat retail-fit space-y-4">
+      <PageHeader
+        title="Stock Transfers"
+        subtitle="Move stock between the Main Store and your stores or godowns. A transfer is dispatched from the source, then received at the destination. Counter sales sell from the pooled stock across all locations."
+        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        tone="light"
+        actions={
+          <button type="button" className={btnCls} onClick={openWizard}>
+            New Transfer
+          </button>
+        }
+      />
+      <div className="retail-scroll space-y-4">
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {notice && (
+        <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300">
+          {notice}
+        </p>
+      )}
+
+      {/* ---------- Locations ---------- */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard
+          label="Main Store"
+          value={mainStore ? fmtQty(mainStore.total_qty) : "—"}
+          sub={
+            mainStore
+              ? `Base units across ${mainStore.batch_count} batch${mainStore.batch_count === 1 ? "" : "es"} with no location`
+              : "Loading"
+          }
+          icon={<span aria-hidden>▦</span>}
+        />
+        {locations.map((loc) => (
+          <StatCard
+            key={loc.id}
+            label={loc.name}
+            value={fmtQty(loc.total_qty)}
+            sub={`${KIND_LABELS[loc.kind] ?? loc.kind}${loc.branch_name ? ` — ${loc.branch_name}` : ""} · ${loc.batch_count} batch${loc.batch_count === 1 ? "" : "es"}${loc.is_active ? "" : " · Inactive"}`}
+            icon={<span aria-hidden>{loc.kind === "godown" ? "▤" : "▦"}</span>}
+          />
+        ))}
+      </div>
+
+      <Card title="Add a Location">
+        <div className="grid gap-3 sm:grid-cols-[1fr_180px_1fr_auto] sm:items-end">
+          <Field label="Location Name">
+            <input
+              className={inputCls}
+              value={locName}
+              onChange={(e) => setLocName(e.target.value)}
+              placeholder="e.g. City Godown"
+            />
+          </Field>
+          <Field label="Type">
+            <select
+              className={selectCls}
+              value={locKind}
+              onChange={(e) => setLocKind(e.target.value)}
+            >
+              <option value="godown">Godown</option>
+              <option value="store">Store</option>
+            </select>
+          </Field>
+          <Field label="Branch (optional)">
+            <select
+              className={selectCls}
+              value={locBranch}
+              onChange={(e) => setLocBranch(e.target.value)}
+            >
+              <option value="">No branch</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <button
+            type="button"
+            className={btnCls}
+            disabled={locBusy || locName.trim().length === 0}
+            onClick={() => void addLocation()}
+          >
+            {locBusy ? "Adding…" : "Add Location"}
+          </button>
+        </div>
+      </Card>
+
+      {/* ---------- Transfers ---------- */}
+      <Card title="Transfers">
+        {branches.length > 1 && (
+          <div className="mb-3 flex items-center gap-2 text-sm">
+            <label htmlFor="transfer-branch-filter" className="text-muted">
+              Branch
+            </label>
+            <select
+              id="transfer-branch-filter"
+              className={selectCls}
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+            >
+              <option value="all">All branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="text-sm text-muted">
+            Search
+            <input
+              type="text"
+              className={inputCls}
+              value={query}
+              placeholder="Search by transfer no, location or status"
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search transfers"
+            />
+          </label>
+          {debouncedQuery.trim() !== "" && transfers.length > 0 && (
+            <span className="text-xs text-muted">
+              {transfers.length} transfer{transfers.length === 1 ? "" : "s"} match
+            </span>
+          )}
+        </div>
+        {transfers.length === 0 ? (
+          <EmptyNote>
+            {debouncedQuery.trim() !== ""
+              ? "No transfers match this search."
+              : "No transfers yet. Create one to move stock between locations."}
+          </EmptyNote>
+        ) : (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>Transfer</th>
+                  <th className={thCls}>From</th>
+                  <th className={thCls}>To</th>
+                  <th className={thNumCls}>Items</th>
+                  <th className={thNumCls}>Total Qty</th>
+                  <th className={thCls}>Status</th>
+                  <th className={thCls}>Created</th>
+                  <th className={thCls}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transfers.map((t) => {
+                  const pill = STATUS_PILL[t.status] ?? STATUS_PILL.draft;
+                  const busy = busyId === t.id;
+                  return (
+                    <tr key={t.id} className={trCls}>
+                      <td className={tdCls}>
+                        <span className="font-semibold text-ink">{t.transfer_no}</span>
+                      </td>
+                      <td className={tdCls}>{t.from_location_name}</td>
+                      <td className={tdCls}>{t.to_location_name}</td>
+                      <td className={tdNumCls}>{t.item_count}</td>
+                      <td className={tdNumCls}>{fmtQty(t.total_qty)}</td>
+                      <td className={tdCls}>
+                        <Pill tone={pill.tone}>{pill.label}</Pill>
+                      </td>
+                      <td className={tdCls}>{fmtDate(t.created_at)}</td>
+                      <td className={tdCls}>
+                        <div className="flex flex-wrap gap-1.5">
+                          {t.status === "draft" && (
+                            <button
+                              type="button"
+                              className={btnGhostCls}
+                              disabled={busy}
+                              onClick={() => void transferAction(t.id, "dispatch")}
+                            >
+                              Dispatch
+                            </button>
+                          )}
+                          {t.status === "in_transit" && (
+                            <button
+                              type="button"
+                              className={btnGhostCls}
+                              disabled={busy}
+                              onClick={() => void transferAction(t.id, "receive")}
+                            >
+                              Receive
+                            </button>
+                          )}
+                          {(t.status === "draft" || t.status === "in_transit") && (
+                            <button
+                              type="button"
+                              className={btnDangerCls}
+                              disabled={busy}
+                              onClick={() => void transferAction(t.id, "cancel")}
+                            >
+                              Cancel
+                            </button>
+                          )}
+                          {busy && <span className="text-xs text-faint">Working…</span>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      </div>
+
+      {/* ---------- New Transfer dialog ---------- */}
+      {wizardOpen && (
+        <Modal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div
+              className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onKeyDown={(e) => handleEnterToNextField(e, () => void createTransfer())}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-ink">New Transfer</h2>
+                <DialogCloseButton
+                  onClose={() => {
+                    if (!wizardBusy) setWizardOpen(false);
+                  }}
+                  label="Close new transfer"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                The transfer is saved as a draft — no stock moves until you dispatch it.
+                Leave the batch as First Expiry First Out, or pick a specific batch.
+              </p>
+              {wizardError && (
+                <div className="mt-3">
+                  <ErrorBox error={wizardError} onDismiss={() => setWizardError(null)} />
+                </div>
+              )}
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <Field label="From">
+                  <select
+                    className={selectCls}
+                    value={fromLoc}
+                    onChange={(e) => {
+                      setFromLoc(e.target.value);
+                      setLines((ls) => ls.map((l) => ({ ...l, batchId: "" })));
+                    }}
+                  >
+                    {locationOptions.map((o) => (
+                      <option key={o.value || "main"} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="To">
+                  <select
+                    className={selectCls}
+                    value={toLoc}
+                    onChange={(e) => setToLoc(e.target.value)}
+                  >
+                    {locationOptions.map((o) => (
+                      <option key={o.value || "main"} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                {lines.map((line, idx) => {
+                  const batches = line.productId ? sourceBatches(line.productId) : [];
+                  const product = stock.find((s) => s.product_id === line.productId);
+                  return (
+                    <div
+                      key={idx}
+                      className="grid gap-3 rounded-xl border border-line bg-inset/40 p-3 sm:grid-cols-[1fr_110px_1fr_auto] sm:items-end"
+                    >
+                      <Field label="Product">
+                        <select
+                          className={selectCls}
+                          value={line.productId}
+                          onChange={(e) =>
+                            setLines((ls) =>
+                              ls.map((l, i) =>
+                                i === idx
+                                  ? { ...l, productId: e.target.value, batchId: "" }
+                                  : l,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="">Select a product</option>
+                          {stock.map((s) => (
+                            <option key={s.product_id} value={s.product_id}>
+                              {s.name} ({s.sku})
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label={`Quantity${product ? ` (${product.base_unit})` : ""}`}>
+                        <input
+                          className={inputCls}
+                          type="number"
+                          min="0"
+                          step="0.001"
+                          value={line.qty}
+                          onChange={(e) =>
+                            setLines((ls) =>
+                              ls.map((l, i) =>
+                                i === idx ? { ...l, qty: e.target.value } : l,
+                              ),
+                            )
+                          }
+                        />
+                      </Field>
+                      <Field label="Batch">
+                        <select
+                          className={selectCls}
+                          value={line.batchId}
+                          onChange={(e) =>
+                            setLines((ls) =>
+                              ls.map((l, i) =>
+                                i === idx ? { ...l, batchId: e.target.value } : l,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="">First Expiry First Out</option>
+                          {batches.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.batch_no}
+                              {b.expiry_date ? ` — expires ${b.expiry_date}` : ""} —{" "}
+                              {fmtQty(b.qty_on_hand)} available
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <button
+                        type="button"
+                        className={btnDangerCls}
+                        disabled={lines.length === 1}
+                        onClick={() =>
+                          setLines((ls) => ls.filter((_, i) => i !== idx))
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className={`${btnGhostCls} mt-3`}
+                onClick={() =>
+                  setLines((ls) => [...ls, { productId: "", qty: "1", batchId: "" }])
+                }
+              >
+                Add Another Product
+              </button>
+
+              <div className="mt-5 flex gap-2">
+                <button
+                  type="button"
+                  className={`${btnCls} flex-1`}
+                  disabled={wizardBusy}
+                  onClick={() => void createTransfer()}
+                >
+                  {wizardBusy ? "Creating…" : "Create Draft Transfer"}
+                </button>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  onClick={() => setWizardOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

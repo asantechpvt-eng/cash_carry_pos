@@ -1,0 +1,173 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  audit,
+  badRequest,
+  forbidden,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
+import { parseCashCountBody, parseCashCountsBranchParam } from "@/lib/retail-cash-counts";
+import { fetchCashCounts, submitCashCount } from "@/lib/retail-cash-counts-store";
+import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
+import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
+import { pgErrorResponse } from "@/lib/pg-errors";
+
+// Blind cash counts (062, Wave 2 k3). Behind retail_counter (035
+// gate first). The feature only exists when the tenant's
+// retail_blind_close_enabled setting is on:
+//   * POST — owner/supervisor/cashier submit a count for their
+//     counter. A float-only submit (no countedCashPaisa) records the
+//     opening float. A counted submit snapshots expected + variance
+//     server-side and reveals them in the response. Nothing in any
+//     earlier response exposes the expected figure — that is the
+//     blind property.
+//   * GET — owner/supervisor read the day's counts (expected and
+//     variance included, since reading happens after the close).
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET(req: Request) {
+  // The withTenant callback returns a success object or an
+  // { error } object; TS normalises that union by adding the
+  // other side's properties as optional-undefined, so without
+  // this annotation `"error" in data` would leave data.error as
+  // string | undefined. The explicit union keeps the error arm
+  // a plain string.
+  type GetOutcome =
+    | {
+        counts: Record<string, unknown>[];
+        settings: Awaited<ReturnType<typeof fetchRetailWave2Settings>>;
+        cashSettings: Awaited<ReturnType<typeof fetchRetailCashSettings>>;
+      }
+    | { error: string };
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "day_close");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, ["owner", "supervisor"]);
+  if (denied) return denied;
+  const dateParam = new URL(req.url).searchParams.get("date");
+  if (dateParam !== null && !DATE_RE.test(dateParam)) {
+    return badRequest("date must be in YYYY-MM-DD format");
+  }
+  const date = dateParam ?? todayInTenantTz();
+  // (178, DoE Train B) ?branch=<id|all> scopes the list to one
+  // branch's counts; the default lists the whole chain, as before.
+  const branchParam = new URL(req.url).searchParams.get("branch");
+  // Malformed branch values are a 400 here, before any SQL runs:
+  // the branch-existence query below casts to uuid, so an
+  // unvalidated value threw in Postgres and surfaced as a 500.
+  const parsedBranch = parseCashCountsBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  const data: GetOutcome = await withTenant(session.tenantId, async (client) => {
+    if (requestedBranchId !== null) {
+      const br = await client.query<{ id: string }>(
+        "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+        [requestedBranchId],
+      );
+      if (br.rowCount === 0) return { error: "Unknown branch" } as const;
+    }
+    return {
+      counts: await fetchCashCounts(client, date, requestedBranchId),
+      settings: await fetchRetailWave2Settings(client),
+      // Phase 2 (165): the default opening float the Day Close form
+      // prefills — the owner's configured float for the shop.
+      cashSettings: await fetchRetailCashSettings(client),
+    };
+  });
+  if ("error" in data) return badRequest(data.error);
+  return NextResponse.json({
+    date,
+    branch_filter: requestedBranchId ?? "all",
+    blind_close_enabled: data.settings.retail_blind_close_enabled,
+    default_float_paisa: data.cashSettings.retail_default_float_paisa,
+    counts: data.counts,
+  });
+}
+
+export async function POST(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "day_close");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  if (denied) return denied;
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const parsed = parseCashCountBody(body);
+  if ("error" in parsed) return badRequest(parsed.error);
+  try {
+    type Outcome = { count: Record<string, unknown> } | { error: string };
+    // (178, DoE Train B) Branch resolution: a cashier counts only
+    // their own branch (resolveReportScope enforces it — a cashier
+    // naming another branch is refused, and no branch named means
+    // their own); owner/supervisor count the branch they name, or
+    // unscoped when they name none. The resolved branch is what
+    // the count is stored under — never the raw body value alone.
+    const meta = await withTenant(session.tenantId, (client) =>
+      fetchReportScopeMeta(client, session.tenantId, session.userId),
+    );
+    if (
+      parsed.input.branch_id !== null &&
+      !meta.branches.some((b) => b.id === parsed.input.branch_id && b.is_active)
+    ) {
+      return badRequest("Unknown branch");
+    }
+    const role = await sessionRole(session);
+    const scoped = resolveReportScope({
+      role,
+      businessType: meta.businessType,
+      userBranchId: meta.userBranchId,
+      userId: session.userId,
+      requestedBranchId: parsed.input.branch_id,
+    });
+    if ("error" in scoped) return forbidden(scoped.error);
+    const effectiveBranchId = scoped.scope.branchId;
+    const outcome: Outcome = await withTenant(session.tenantId, async (client) => {
+      const settings = await fetchRetailWave2Settings(client);
+      if (!settings.retail_blind_close_enabled) {
+        return { error: "Blind cash handling is not enabled for this shop. Enable it in Retail Settings." };
+      }
+      const count = await submitCashCount(client, session.tenantId, session.userId, {
+        ...parsed.input,
+        branch_id: effectiveBranchId,
+      });
+      await audit(client, session, "retail.cash_count.submit", "retail_cash_count", count.id as string, {
+        counter_no: parsed.input.counter_no,
+        business_date: parsed.input.business_date,
+        branch_id: effectiveBranchId,
+        counted: parsed.input.counted_cash_paisa !== null,
+      });
+      return { count };
+    });
+    if ("error" in outcome) return badRequest(outcome.error);
+    return NextResponse.json(outcome, { status: 201 });
+  } catch (err) {
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}

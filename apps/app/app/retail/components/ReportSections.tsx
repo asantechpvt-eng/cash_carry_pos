@@ -1,0 +1,1513 @@
+"use client";
+
+// Retail report sections shared by /retail/reports and the dedicated
+// Xona-parity pages (Xona full-parity, Nov 2026) — ONE component, ONE
+// home: the Sales, Top Selling, Purchases and Manual Profits pages
+// render these same sections, so a figure can never disagree between
+// Reports and its own tab. Moving the code changed no query: every
+// figure still comes from the same API the section already used.
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { apiGet, apiPost } from "@/lib/client";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import { formatPaisa } from "@/lib/money";
+import {
+  reportPrintGeneratedAt,
+  reportPrintPeriod,
+} from "@/lib/retail-report-print";
+import {
+  filterManualProfits,
+  filterPurchaseGrns,
+  filterTopSelling,
+} from "@/lib/retail-list-search";
+import { sortTopSellingByUnits } from "@/lib/retail-top-selling";
+import { karachiMonthRange } from "@/lib/retail-dates";
+import {
+  Card,
+  EmptyNote,
+  ErrorBox,
+  StatCard,
+  btnCls,
+  btnGhostCls,
+  inputCls,
+  tableWrapCls,
+  tdCls,
+  tdNumCls,
+  thCls,
+  thNumCls,
+  theadCls,
+  trCls,
+} from "../../components/ui";
+
+// ---------------------------------------------------------------------------
+// Shared export buttons (Phase 5, Xona parity) — every report section
+// offers the same three downloads of the SAME table the screen shows:
+// CSV (the pre-existing format), PDF and Excel. The buttons are plain
+// links to GET /api/retail/exports/[kind]?format=… with the section's
+// own filters in the query string, so the file always matches the
+// figures on screen.
+// ---------------------------------------------------------------------------
+
+export function ExportButtons({ base, query }: { base: string; query?: string }) {
+  const href = (format: string) => {
+    const params = new URLSearchParams(query ?? "");
+    params.set("format", format);
+    return `${base}?${params.toString()}`;
+  };
+  // Print (owner Dec 3, 2026: "hr reports ka print nikal skyn") —
+  // the button only appears where the page carries a
+  // .report-print-area (ReportPrintShell), so it never offers a
+  // whole-page print with the sidebar in it. The whole export row
+  // is .no-print: the links themselves never reach the paper.
+  const [canPrint, setCanPrint] = useState(false);
+  useEffect(() => {
+    setCanPrint(!!document.querySelector(".report-print-area"));
+  }, []);
+  return (
+    <span className="no-print ml-auto flex flex-wrap items-center gap-2">
+      <span className="text-xs text-muted">Export:</span>
+      <a href={href("csv")} className={btnGhostCls}>CSV</a>
+      <a href={href("pdf")} className={btnGhostCls}>PDF</a>
+      <a href={href("xlsx")} className={btnGhostCls}>Excel</a>
+      {canPrint && (
+        <button type="button" onClick={() => window.print()} className={btnGhostCls}>
+          Print
+        </button>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Report print shell (owner Dec 3, 2026: "hr reports ka print
+// nikal skyn") — the ONE shared print mechanism for every retail
+// report. Wrapping a report section in this shell makes
+// window.print() print ONLY that report, on A4: the print rules in
+// app/globals.css (.report-print-area) hide the app chrome and
+// every control, force black on white, and show the print header
+// below — shop name (the tenant's own name from /api/me, never
+// invented), the report's exact title, the period read from the
+// section's own date/month inputs at print time, and the
+// printed-at line. On screen the header is invisible and the
+// section renders exactly as before.
+// ---------------------------------------------------------------------------
+
+export function ReportPrintShell({
+  title,
+  children,
+}: {
+  /** The report's exact title (the hub catalog's wording). */
+  title: string;
+  children: ReactNode;
+}) {
+  const [shopName, setShopName] = useState<string | null>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
+  const periodRef = useRef<HTMLSpanElement>(null);
+  const generatedRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (live) setShopName((d?.tenant?.name as string | undefined) ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Fill the period + printed-at lines the moment printing starts,
+  // from the inputs on screen right then — written straight to the
+  // DOM nodes so the print snapshot always carries them.
+  useEffect(() => {
+    const fill = () => {
+      const area = areaRef.current;
+      if (!area) return;
+      const dates = [...area.querySelectorAll<HTMLInputElement>('input[type="date"]')]
+        .map((i) => i.value)
+        .filter(Boolean);
+      const month =
+        area.querySelector<HTMLInputElement>('input[type="month"]')?.value || null;
+      if (periodRef.current) {
+        periodRef.current.textContent = reportPrintPeriod({ dates, month }) ?? "";
+      }
+      if (generatedRef.current) {
+        generatedRef.current.textContent = reportPrintGeneratedAt(new Date());
+      }
+    };
+    window.addEventListener("beforeprint", fill);
+    return () => window.removeEventListener("beforeprint", fill);
+  }, []);
+
+  return (
+    <div ref={areaRef} className="report-print-area">
+      <div className="report-print-header" aria-hidden>
+        {shopName && <div className="report-print-shop">{shopName}</div>}
+        <div className="report-print-title">{title}</div>
+        <div className="report-print-meta">
+          <span ref={periodRef} />
+          <span ref={generatedRef} />
+        </div>
+      </div>
+      <div className="space-y-4">{children}</div>
+    </div>
+  );
+}
+
+export function monthRangeDefaults(): { from: string; to: string } {
+  // (DoE Train B, Nov 2026) Karachi, not UTC: the old body built
+  // "today" from toISOString(), so a Karachi evening was already
+  // tomorrow in UTC and the default range dropped same-day sales
+  // made after midnight PKT. This is now the same Karachi month
+  // the C6/C7 sections already used (karachiMonthRangeDefaults
+  // below) — one definition, so the older Sales / Top Selling /
+  // Purchases / Manual Profits sections can never disagree with
+  // them about the month.
+  return karachiMonthRangeDefaults();
+}
+
+// Karachi-correct month defaults (175, Candela C6) — the C6
+// report sections use this, and monthRangeDefaults above now
+// delegates to it as well (DoE Train B): one Karachi definition
+// for every section, so no section's default can drop same-day
+// sales made after midnight PKT.
+export function karachiMonthRangeDefaults(): { from: string; to: string } {
+  return karachiMonthRange();
+}
+
+export function karachiToday(): string {
+  return karachiMonthRangeDefaults().to;
+}
+
+// Monthly sales / profit chart (Phase 5, Xona parity) — Jan–Dec bars
+// for the picked year: sales (emerald) beside profit (dark green;
+// red below the line when a month loses money). The dashboard owns
+// no chart component in this base (DashboardApp draws no charts),
+// so this is a small bespoke SVG chart — see the Phase 5 notes for
+// the duplication risk if a shared chart lands later. Profit is the
+// gross-profit ESTIMATE (revenue − lines at current cost).
+// ---------------------------------------------------------------------------
+
+interface MonthlyRow {
+  month: string;
+  label: string;
+  revenue_paisa: number;
+  cost_paisa: number;
+  profit_paisa: number;
+  bills: number;
+}
+
+export function MonthlyChartSection() {
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [months, setMonths] = useState<MonthlyRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{ months: MonthlyRow[] }>(`/api/retail/reports/monthly?year=${year}`);
+        if (live) {
+          setMonths(res.months);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => { live = false; };
+  }, [year]);
+
+  const totals = months?.reduce(
+    (t, m) => ({
+      revenue: t.revenue + m.revenue_paisa,
+      profit: t.profit + m.profit_paisa,
+      bills: t.bills + m.bills,
+    }),
+    { revenue: 0, profit: 0, bills: 0 },
+  );
+
+  // SVG geometry: 720×260, left gutter for rupee labels, 24px below
+  // the zero line for loss months. LEFT widened 58 -> 96 (Dec 5,
+  // owner screenshot): Y-axis labels are end-anchored at LEFT-6 and
+  // a value like "Rs 67,900.50" is ~68px wide at 10px font, so the
+  // old 52px of room clipped the "Rs" at the SVG's left edge.
+  const W = 720;
+  const H = 260;
+  const LEFT = 96;
+  const TOP = 12;
+  const BOTTOM = 30;
+  const NEG_H = 24;
+  const chartH = H - TOP - BOTTOM;
+  const maxVal = Math.max(1, ...(months ?? []).map((m) => Math.max(m.revenue_paisa, Math.abs(m.profit_paisa))));
+  const scale = (chartH - NEG_H) / maxVal;
+  const zeroY = TOP + (chartH - NEG_H);
+  const slotW = (W - LEFT - 16) / 12;
+  const barW = 16;
+
+  return (
+    <Card title="Monthly sales & profit">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <label className="text-sm text-muted">
+          Year
+          <input
+            type="number"
+            className={inputCls}
+            value={year}
+            min={2000}
+            max={2100}
+            onChange={(e) => setYear(Number(e.target.value))}
+          />
+        </label>
+        <ExportButtons base="/api/retail/exports/monthly" query={`year=${year}`} />
+        <span className="text-xs text-muted">
+          Completed sales only. Profit is an estimate — revenue minus lines valued at current product cost.
+        </span>
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {months === null && !error && <p className="text-sm text-muted">Loading monthly chart…</p>}
+      {months && totals && (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-3">
+            <StatCard label={`Sales ${year}`} value={formatPaisa(totals.revenue)} sub={`${totals.bills} completed bills`} icon={<span aria-hidden>Rs</span>} />
+            <StatCard label={`Profit (est.) ${year}`} value={formatPaisa(totals.profit)} sub="Revenue minus cost at current prices" icon={<span aria-hidden>◈</span>} />
+            <StatCard label="Best month" value={months.reduce((b, m) => (m.revenue_paisa > b.revenue_paisa ? m : b), months[0]).label} sub={formatPaisa(Math.max(...months.map((m) => m.revenue_paisa)))} icon={<span aria-hidden>▤</span>} />
+          </div>
+          {totals.bills === 0 ? (
+            <EmptyNote>No completed sales in {year} yet — the chart fills in as bills are paid.</EmptyNote>
+          ) : (
+            <div className="overflow-x-auto">
+              <svg viewBox={`0 0 ${W} ${H}`} className="min-w-[640px] w-full" role="img" aria-label={`Monthly sales and profit chart for ${year}`}>
+                {/* Premium (Dec 1): theme-aware grid + gradient
+                    bars. The old hardcoded light grays (#e5e7eb /
+                    #6b7280) were invisible in the dark theme;
+                    profit moves from near-black green to the same
+                    amber the dashboard uses. Data identical. */}
+                <defs>
+                  <linearGradient id="retail-monthly-sales" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#34d399" />
+                    <stop offset="100%" stopColor="#059669" />
+                  </linearGradient>
+                  <linearGradient id="retail-monthly-profit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fbbf24" />
+                    <stop offset="100%" stopColor="#d97706" />
+                  </linearGradient>
+                </defs>
+                {[0, 0.5, 1].map((f) => {
+                  const y = zeroY - maxVal * f * scale;
+                  return (
+                    <g key={f}>
+                      <line x1={LEFT} y1={y} x2={W - 16} y2={y} stroke="var(--color-line, #2a2f3a)" strokeOpacity="0.6" strokeDasharray={f === 0 ? undefined : "3 4"} strokeWidth="1" />
+                      <text x={LEFT - 6} y={y + 3} textAnchor="end" fontSize="10" fill="var(--color-faint, #8a93a6)">
+                        {formatPaisa(Math.round(maxVal * f))}
+                      </text>
+                    </g>
+                  );
+                })}
+                <line x1={LEFT} y1={zeroY} x2={W - 16} y2={zeroY} stroke="var(--color-line2, #3a4152)" strokeWidth="1" />
+                {months.map((m, i) => {
+                  const x = LEFT + i * slotW + (slotW - barW * 2 - 4) / 2;
+                  const revH = m.revenue_paisa * scale;
+                  const profH = Math.abs(m.profit_paisa) * scale;
+                  const isPeak = m.revenue_paisa > 0 && m.revenue_paisa === Math.max(...months.map((mm) => mm.revenue_paisa));
+                  return (
+                    <g key={m.month}>
+                      <rect x={x} y={zeroY - revH} width={barW} height={Math.max(revH, 0)} fill="url(#retail-monthly-sales)" rx="3">
+                        <title>{`${m.label}: Sales ${formatPaisa(m.revenue_paisa)} · ${m.bills} bills`}</title>
+                      </rect>
+                      {isPeak && (
+                        <text x={x + barW / 2} y={Math.max(10, zeroY - revH - 4)} textAnchor="middle" fontSize="10" fontWeight="700" fill="#34d399">
+                          {formatPaisa(m.revenue_paisa)}
+                        </text>
+                      )}
+                      <rect
+                        x={x + barW + 4}
+                        y={m.profit_paisa >= 0 ? zeroY - profH : zeroY}
+                        width={barW}
+                        height={Math.max(profH, 0)}
+                        fill={m.profit_paisa >= 0 ? "url(#retail-monthly-profit)" : "#dc2626"}
+                        rx="3"
+                      >
+                        <title>{`${m.label}: Profit (est.) ${formatPaisa(m.profit_paisa)}`}</title>
+                      </rect>
+                      <text x={x + barW + 2} y={H - 10} textAnchor="middle" fontSize="10" fill="var(--color-faint, #8a93a6)">{m.label}</text>
+                    </g>
+                  );
+                })}
+              </svg>
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span className="flex items-center gap-1.5 rounded-full bg-inset px-2 py-0.5 ring-1 ring-inset ring-line"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500" />Sales</span>
+                <span className="flex items-center gap-1.5 rounded-full bg-inset px-2 py-0.5 ring-1 ring-inset ring-line"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-amber-400" />Profit (est.)</span>
+                <span>Red below the line is a loss month</span>
+              </p>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// Purchases report (Phase 5) — goods received notes in the range.
+// A GRN is a purchase once POSTED (180); drafts and received-but-
+// unposted notes are listed with their status and only posted notes
+// add stock. Draft rows carry a Receive button — the same POST the
+// Stock page uses — so a draft can be received from the list
+// without rebuilding GRN entry; a received note is posted from
+// Goods Receipts Posting, linked from the Stock screen.
+// ---------------------------------------------------------------------------
+
+interface PurchaseGrn {
+  id: string;
+  grn_no: string;
+  created_at: string;
+  supplier_name: string;
+  status: string;
+  item_count: number;
+  total_cost_paisa: number;
+  received_at: string | null;
+  posted_at: string | null;
+}
+
+export function PurchasesSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [report, setReport] = useState<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number } } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [receiving, setReceiving] = useState<string | null>(null);
+  const [receiveError, setReceiveError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [query, setQuery] = useState("");
+  const visible = useMemo(
+    () => filterPurchaseGrns(report?.grns ?? [], query),
+    [report, query],
+  );
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number } }>(
+          `/api/retail/reports/purchases?from=${range.from}&to=${range.to}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => { live = false; };
+  }, [range, reloadKey]);
+
+  async function receiveDraft(id: string) {
+    setReceiving(id);
+    setReceiveError(null);
+    try {
+      await apiPost(`/api/retail/grns/${id}/receive`, {});
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      setReceiveError((e as Error).message);
+    } finally {
+      setReceiving(null);
+    }
+  }
+
+  return (
+    <Card title="Purchases report">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          From
+          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+        </label>
+        <ExportButtons base="/api/retail/exports/purchases" query={`from=${range.from}&to=${range.to}`} />
+        <span className="text-xs text-muted">
+          {report ? `${report.totals.count} notes (${report.totals.posted_count} posted) · ${formatPaisa(report.totals.total_cost_paisa)} total cost` : ""}
+        </span>
+        <label className="text-sm text-muted">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by GRN no, supplier or status"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search purchases"
+          />
+        </label>
+        {report && query.trim() !== "" && (
+          <span className="text-xs text-muted">
+            {visible.length} of {report.grns.length} notes shown
+          </span>
+        )}
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      <ErrorBox error={receiveError} onDismiss={() => setReceiveError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading purchases…</p>}
+      {report && (
+        report.grns.length === 0 ? (
+          <EmptyNote>No goods received notes in this range.</EmptyNote>
+        ) : visible.length === 0 ? (
+          <EmptyNote>No goods received notes match this search.</EmptyNote>
+        ) : (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>GRN No</th>
+                  <th className={thCls}>Date</th>
+                  <th className={thCls}>Supplier</th>
+                  <th className={thCls}>Status</th>
+                  <th className={thNumCls}>Items</th>
+                  <th className={thNumCls}>Total Cost</th>
+                  <th className={thCls}>Received</th>
+                  <th className={thCls}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((g) => (
+                  <tr key={g.grn_no} className={`border-t border-line ${trCls}`}>
+                    <td className={`${tdCls} font-medium text-ink`}>{g.grn_no}</td>
+                    <td className={tdCls}>{g.created_at.slice(0, 10)}</td>
+                    <td className={tdCls}>{g.supplier_name}</td>
+                    <td className={tdCls}>{g.status}</td>
+                    <td className={tdNumCls}>{g.item_count}</td>
+                    <td className={tdNumCls}>{formatPaisa(g.total_cost_paisa)}</td>
+                    <td className={tdCls}>{g.received_at?.slice(0, 10) ?? "—"}</td>
+                    <td className={tdCls}>
+                      {g.status === "draft" ? (
+                        <button
+                          type="button"
+                          className={btnGhostCls}
+                          disabled={receiving === g.id}
+                          onClick={() => void receiveDraft(g.id)}
+                        >
+                          {receiving === g.id ? "Receiving…" : "Receive"}
+                        </button>
+                      ) : g.status === "received" ? (
+                        <Link href="/retail/stock/posting" className={btnGhostCls}>Post</Link>
+                      ) : (
+                        <span className="text-xs text-muted">Posted</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      )}
+    </Card>
+  );
+}
+
+// Top Selling ranking (Phase 5, Xona parity) — ranked by revenue over
+// the window's completed sales, with units, bills, average price and
+// profit (est.) per product. The dedicated /retail/top-selling page
+// renders this same section; its By units view re-sorts the SAME
+// rows (sortTopSellingByUnits) — a display order, never a second
+// definition of "top selling".
+// ---------------------------------------------------------------------------
+
+interface TopSellingRow {
+  rank: number;
+  product_id: string;
+  product_name: string;
+  units_sold: number;
+  bills: number;
+  avg_price_paisa: number;
+  revenue_paisa: number;
+  cost_paisa: number;
+  profit_paisa: number;
+}
+
+export function TopSellingSection() {
+  const [days, setDays] = useState(30);
+  const [rankBy, setRankBy] = useState<"revenue" | "units">("revenue");
+  const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } }>(
+          `/api/retail/reports/top-selling?days=${days}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => { live = false; };
+  }, [days]);
+
+  const rows = report === null ? [] : rankBy === "units" ? sortTopSellingByUnits(report.rows) : report.rows;
+  const visible = useMemo(() => filterTopSelling(rows, query), [rows, query]);
+
+  return (
+    <Card title="Top selling products">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted">Period:</span>
+        {[7, 30, 90].map((d) => (
+          <button
+            key={d}
+            type="button"
+            onClick={() => setDays(d)}
+            className={days === d ? btnCls : btnGhostCls}
+            aria-pressed={days === d}
+          >
+            Last {d} days
+          </button>
+        ))}
+        <span className="text-sm text-muted">Ranked by:</span>
+        <button
+          type="button"
+          onClick={() => setRankBy("revenue")}
+          className={rankBy === "revenue" ? btnCls : btnGhostCls}
+          aria-pressed={rankBy === "revenue"}
+        >
+          Revenue
+        </button>
+        <button
+          type="button"
+          onClick={() => setRankBy("units")}
+          className={rankBy === "units" ? btnCls : btnGhostCls}
+          aria-pressed={rankBy === "units"}
+        >
+          Units sold
+        </button>
+        <ExportButtons base="/api/retail/exports/top-selling" query={`days=${days}`} />
+        <label className="text-sm text-muted">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by product name"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search top selling products"
+          />
+        </label>
+        <span className="text-xs text-muted">Ranked by {rankBy === "units" ? "units sold" : "revenue"} — the same products, the same figures, only the order changes. Profit is an estimate — revenue minus lines valued at current product cost.</span>
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading top sellers…</p>}
+      {report && (
+        report.rows.length === 0 ? (
+          <EmptyNote>No completed sales in this period.</EmptyNote>
+        ) : visible.length === 0 ? (
+          <EmptyNote>No products match this search.</EmptyNote>
+        ) : (
+          <>
+            <p className="mb-3 text-sm text-muted">
+              Top {rows.length} products: {formatPaisa(report.totals.revenue_paisa)} revenue · {formatPaisa(report.totals.profit_paisa)} profit (est.) · {report.totals.units_sold} units
+              {query.trim() !== "" && ` · ${visible.length} shown`}
+            </p>
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thNumCls}>Rank</th>
+                    <th className={thCls}>Product</th>
+                    <th className={thNumCls}>Units Sold</th>
+                    <th className={thNumCls}>Bills</th>
+                    <th className={thNumCls}>Avg Price</th>
+                    <th className={thNumCls}>Revenue</th>
+                    <th className={thNumCls}>Profit (est.)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((r) => (
+                    <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
+                      <td className={`${tdNumCls} font-semibold text-ink`}>{r.rank}</td>
+                      <td className={tdCls}>{r.product_name}</td>
+                      <td className={tdNumCls}>{r.units_sold}</td>
+                      <td className={tdNumCls}>{r.bills}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.avg_price_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.revenue_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.profit_paisa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Slow / Dead Stock (T9 3.7) — the Top Selling page's second tab.
+// One ranked list from the SAME stock-health report Reports shows
+// (dead stock first — never-sold, then longest idle — then the
+// slowest sellers of the last 30 days), so the two screens can
+// never disagree. Each row carries its last sale, days since
+// sale, quantity + value locked on the shelf, and a Markdown
+// link for clearance pricing.
+// ---------------------------------------------------------------------------
+
+interface SlowStockRow {
+  product_id: string;
+  sku: string;
+  name: string;
+  base_unit: string;
+  stock_qty: number;
+  stock_value_paisa: number;
+  last_sale_date: string | null;
+  units_sold_30d: number;
+  days_since_last_sale: number | null;
+  dead: boolean;
+}
+
+export function SlowStockSection() {
+  const [report, setReport] = useState<{
+    slow_stock: SlowStockRow[];
+    settings: { retail_dead_stock_days: number };
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{
+          report: {
+            slow_stock: SlowStockRow[];
+            settings: { retail_dead_stock_days: number };
+          };
+        }>("/api/retail/reports/stock-health");
+        if (live) {
+          setReport(res.report);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const rows = report?.slow_stock ?? [];
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (r) => r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q),
+    );
+  }, [rows, query]);
+  const deadDays = report?.settings.retail_dead_stock_days ?? 90;
+  const lockedValue = rows.reduce((s, r) => s + r.stock_value_paisa, 0);
+
+  return (
+    <Card title="Slow / Dead Stock">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Stock that is not moving: dead stock first (no sale in {deadDays} days, or
+        never sold), then the slowest sellers of the last 30 days. Value is at batch
+        cost — the money locked on the shelf. Use Markdown to clear it.
+      </p>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="text-sm text-muted">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by product name or SKU"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search slow stock products"
+          />
+        </label>
+        <Link href="/retail/stock/markdown" className={btnGhostCls}>
+          Open Markdown
+        </Link>
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading slow stock…</p>}
+      {report && (
+        rows.length === 0 ? (
+          <EmptyNote>Every stocked product has sold recently — no slow or dead stock.</EmptyNote>
+        ) : visible.length === 0 ? (
+          <EmptyNote>No products match this search.</EmptyNote>
+        ) : (
+          <>
+            <p className="mb-3 text-sm text-muted">
+              {rows.length} slow/dead product{rows.length === 1 ? "" : "s"} ·{" "}
+              {formatPaisa(lockedValue)} locked at batch cost
+              {query.trim() !== "" && ` · ${visible.length} shown`}
+            </p>
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Product</th>
+                    <th className={thCls}>Status</th>
+                    <th className={thCls}>Last Sale</th>
+                    <th className={thNumCls}>Days Since Sale</th>
+                    <th className={thNumCls}>Sold (30d)</th>
+                    <th className={thNumCls}>On Hand</th>
+                    <th className={thNumCls}>Value Locked</th>
+                    <th className={thCls}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((r) => (
+                    <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>
+                        <span className="block font-medium text-ink">{r.name}</span>
+                        <span className="block text-xs text-muted">{r.sku}</span>
+                      </td>
+                      <td className={tdCls}>
+                        {r.dead ? (
+                          <span className="font-semibold text-red-400">Dead</span>
+                        ) : (
+                          <span className="font-semibold text-amber-400">Slow</span>
+                        )}
+                      </td>
+                      <td className={tdCls}>{r.last_sale_date ?? "Never sold"}</td>
+                      <td className={tdNumCls}>
+                        {r.days_since_last_sale === null ? "—" : r.days_since_last_sale}
+                      </td>
+                      <td className={tdNumCls}>{r.units_sold_30d}</td>
+                      <td className={tdNumCls}>
+                        {r.stock_qty} {r.base_unit}
+                      </td>
+                      <td className={tdNumCls}>{formatPaisa(r.stock_value_paisa)}</td>
+                      <td className={tdCls}>
+                        <Link
+                          href="/retail/stock/markdown"
+                          className="font-semibold text-emerald-400 hover:underline"
+                        >
+                          Markdown →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )
+      )}
+    </Card>
+  );
+}
+
+interface ManualProfit {
+  id: string;
+  profit_date: string;
+  source: string;
+  note: string | null;
+  amount_paisa: number;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export function ManualProfitsSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [records, setRecords] = useState<ManualProfit[] | null>(null);
+  const [totals, setTotals] = useState<{ count: number; total_paisa: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [source, setSource] = useState("");
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [query, setQuery] = useState("");
+  const visible = useMemo(
+    () => filterManualProfits(records ?? [], query),
+    [records, query],
+  );
+
+  const load = async () => {
+    try {
+      const res = await apiGet<{ records: ManualProfit[]; totals: { count: number; total_paisa: number } }>(
+        `/api/retail/reports/manual-profits?from=${range.from}&to=${range.to}`,
+      );
+      setRecords(res.records);
+      setTotals(res.totals);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    let live = true;
+    (async () => { if (live) await load(); })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setSaving(true);
+    try {
+      await apiPost("/api/retail/reports/manual-profits", {
+        profitDate: date,
+        source,
+        note: note || undefined,
+        amount,
+      });
+      setSource("");
+      setAmount("");
+      setNote("");
+      await load();
+    } catch (err) {
+      setFormError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card title="Manual profits">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          From
+          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+        </label>
+        <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}`} />
+        <span className="text-xs text-muted">
+          Hand-recorded profit, not from sales — {totals ? `${totals.count} records · ${formatPaisa(totals.total_paisa)} total` : ""}
+        </span>
+        <label className="text-sm text-muted">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by source, note or recorded by"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search manual profits"
+          />
+        </label>
+        {records && query.trim() !== "" && (
+          <span className="text-xs text-muted">
+            {visible.length} of {records.length} records shown
+          </span>
+        )}
+      </div>
+      <form onKeyDown={handleEnterToNextField} onSubmit={submit} className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-inset/50 px-3.5 py-3">
+        <label className="text-sm text-muted">
+          Date
+          <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} required />
+        </label>
+        <label className="text-sm text-muted">
+          Source
+          <input type="text" className={inputCls} value={source} onChange={(e) => setSource(e.target.value)} placeholder="e.g. Side sale — counter" maxLength={120} required />
+        </label>
+        <label className="text-sm text-muted">
+          Amount (Rs)
+          <input type="text" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1250.50" inputMode="decimal" required />
+        </label>
+        <label className="text-sm text-muted">
+          Note
+          <input type="text" className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" maxLength={500} />
+        </label>
+        <button type="submit" className={btnCls} disabled={saving}>{saving ? "Saving…" : "Add profit"}</button>
+      </form>
+      <ErrorBox error={formError} onDismiss={() => setFormError(null)} />
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {records === null && !error && <p className="text-sm text-muted">Loading manual profits…</p>}
+      {records && (
+        records.length === 0 ? (
+          <EmptyNote>No manual profit records in this range. Add one above when the shop earns profit outside the till.</EmptyNote>
+        ) : visible.length === 0 ? (
+          <EmptyNote>No manual profit records match this search.</EmptyNote>
+        ) : (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>Date</th>
+                  <th className={thCls}>Source</th>
+                  <th className={thCls}>Note</th>
+                  <th className={thNumCls}>Amount</th>
+                  <th className={thCls}>Recorded By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((r) => (
+                  <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                    <td className={tdCls}>{r.profit_date}</td>
+                    <td className={tdCls}>{r.source}</td>
+                    <td className={tdCls}>{r.note ?? "—"}</td>
+                    <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
+                    <td className={tdCls}>{r.created_by_name ?? "—"}</td>
+                  </tr>
+                ))}
+                <tr className={`border-t border-line ${trCls} font-semibold`}>
+                  <td className={tdCls}>Total</td>
+                  <td className={tdCls}>{totals?.count} records</td>
+                  <td className={tdCls} />
+                  <td className={tdNumCls}>{formatPaisa(totals?.total_paisa ?? 0)}</td>
+                  <td className={tdCls} />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cashier exceptions (165, Phase 2) — voids, discounts and supervisor
+// overrides per cashier per day. Owner/supervisor only (the API
+// refuses cashiers): a cashier must never see another cashier's
+// voids. An override is a supervisor-PIN void, read from the audit
+// trail, so the count can never be edited after the fact.
+// ---------------------------------------------------------------------------
+
+interface ExceptionRow {
+  cashier_user_id: string;
+  cashier_name: string | null;
+  business_date: string;
+  voids_count: number;
+  voids_paisa: number;
+  discounts_count: number;
+  discounts_paisa: number;
+  overrides_count: number;
+  overrides_paisa: number;
+}
+
+export function ExceptionsSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [rows, setRows] = useState<ExceptionRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      const res = await apiGet<{ rows: ExceptionRow[] }>(
+        `/api/retail/reports/exceptions?from=${range.from}&to=${range.to}`,
+      );
+      setRows(res.rows);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    let live = true;
+    (async () => { if (live) await load(); })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range]);
+
+  const totals = (rows ?? []).reduce(
+    (t, r) => ({
+      voids_count: t.voids_count + r.voids_count,
+      voids_paisa: t.voids_paisa + r.voids_paisa,
+      discounts_count: t.discounts_count + r.discounts_count,
+      discounts_paisa: t.discounts_paisa + r.discounts_paisa,
+      overrides_count: t.overrides_count + r.overrides_count,
+      overrides_paisa: t.overrides_paisa + r.overrides_paisa,
+    }),
+    { voids_count: 0, voids_paisa: 0, discounts_count: 0, discounts_paisa: 0, overrides_count: 0, overrides_paisa: 0 },
+  );
+
+  return (
+    <Card title="Cashier exceptions">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          From
+          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+        </label>
+        <span className="text-xs text-muted">
+          Voids, discounts and supervisor overrides per cashier per day — {rows === null ? "" : `${rows.length} rows · `}
+          {totals.voids_count} voids · {formatPaisa(totals.voids_paisa)} · {totals.discounts_count} discounts ·{" "}
+          {formatPaisa(totals.discounts_paisa)}
+        </span>
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {rows !== null && rows.length === 0 && (
+        <EmptyNote>No voids, discounts or supervisor overrides in this period.</EmptyNote>
+      )}
+      {rows !== null && rows.length > 0 && (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Cashier</th>
+                <th className={thNumCls}>Voids</th>
+                <th className={thNumCls}>Void amount</th>
+                <th className={thNumCls}>Discounts</th>
+                <th className={thNumCls}>Discount amount</th>
+                <th className={thNumCls}>Overrides</th>
+                <th className={thNumCls}>Override amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.cashier_user_id}::${r.business_date}`} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{r.business_date}</td>
+                  <td className={tdCls}>{r.cashier_name ?? "—"}</td>
+                  <td className={tdNumCls}>{r.voids_count === 0 ? <span className="text-faint">0</span> : <span className="font-semibold text-red-300">{r.voids_count}</span>}</td>
+                  <td className={tdNumCls}>{r.voids_paisa === 0 ? "—" : formatPaisa(r.voids_paisa)}</td>
+                  <td className={tdNumCls}>{r.discounts_count === 0 ? <span className="text-faint">0</span> : r.discounts_count}</td>
+                  <td className={tdNumCls}>{r.discounts_paisa === 0 ? "—" : formatPaisa(r.discounts_paisa)}</td>
+                  <td className={tdNumCls}>{r.overrides_count === 0 ? <span className="text-faint">0</span> : r.overrides_count}</td>
+                  <td className={tdNumCls}>{r.overrides_paisa === 0 ? "—" : formatPaisa(r.overrides_paisa)}</td>
+                </tr>
+              ))}
+              <tr className={`border-t border-line ${trCls} font-semibold`}>
+                <td className={tdCls}>Total</td>
+                <td className={tdCls} />
+                <td className={tdNumCls}>{totals.voids_count}</td>
+                <td className={tdNumCls}>{formatPaisa(totals.voids_paisa)}</td>
+                <td className={tdNumCls}>{totals.discounts_count}</td>
+                <td className={tdNumCls}>{formatPaisa(totals.discounts_paisa)}</td>
+                <td className={tdNumCls}>{totals.overrides_count}</td>
+                <td className={tdNumCls}>{formatPaisa(totals.overrides_paisa)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Missed sales (Dec 1, Candela completion T3 — Candela O6):
+// items customers asked for that the shop could not sell,
+// recorded from the counter's Product List popup. The purchasing
+// demand signal: what to stock next, and how often it was asked.
+// ---------------------------------------------------------------------------
+
+interface MissedSaleReportRow {
+  id: string;
+  product_id: string | null;
+  product_name: string;
+  qty: string;
+  note: string | null;
+  cashier_name: string | null;
+  created_at: string;
+}
+
+interface MissedSaleTopRow {
+  product_name: string;
+  times: number;
+  total_qty: string;
+}
+
+function missedDateTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Karachi",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
+
+export function MissedSalesSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [rows, setRows] = useState<MissedSaleReportRow[] | null>(null);
+  const [top, setTop] = useState<MissedSaleTopRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{
+          rows: MissedSaleReportRow[];
+          top: MissedSaleTopRow[];
+        }>(`/api/retail/missed-sales?from=${range.from}&to=${range.to}`);
+        if (live) {
+          setRows(res.rows);
+          setTop(res.top);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range]);
+
+  return (
+    <Card title="Missed Sales">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          From
+          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+        </label>
+        <span className="text-xs text-muted">
+          Items customers asked for that could not be sold — recorded at the counter.
+          {rows !== null && ` ${rows.length} recorded in this period.`}
+        </span>
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {rows !== null && rows.length === 0 && (
+        <EmptyNote>No missed sales recorded in this period.</EmptyNote>
+      )}
+      {top.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {top.map((t) => (
+            <span
+              key={t.product_name}
+              className="rounded-full border border-line bg-inset/50 px-2.5 py-1 text-xs font-semibold text-ink"
+              title="Most asked — a purchasing signal"
+            >
+              {t.product_name} · asked {t.times}× · qty {t.total_qty}
+            </span>
+          ))}
+        </div>
+      )}
+      {rows !== null && rows.length > 0 && (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>When</th>
+                <th className={thCls}>Product asked</th>
+                <th className={thNumCls}>Qty</th>
+                <th className={thCls}>Note</th>
+                <th className={thCls}>Cashier</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{missedDateTime(r.created_at)}</td>
+                  <td className={tdCls}>
+                    {r.product_name}
+                    {r.product_id && (
+                      <span className="ml-1.5 rounded-full bg-amber-500/15 px-1.5 py-px text-[10px] font-bold text-amber-300">
+                        In catalog
+                      </span>
+                    )}
+                  </td>
+                  <td className={tdNumCls}>{r.qty}</td>
+                  <td className={tdCls}>{r.note ?? "—"}</td>
+                  <td className={tdCls}>{r.cashier_name ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Discounted items detail (190, Candela completion T7 — Candela
+// J23): every completed sale line in the period whose per-line
+// discount is above zero — product, qty, rate before the
+// discount, the discount and the net line total, with the
+// bill's cashier. Figures are the stored line values (gross =
+// net + discount); bill-level discounts are not spread.
+// ---------------------------------------------------------------------------
+
+interface DiscountedItemRow {
+  sale_id: string;
+  sale_date: string;
+  cashier_name: string;
+  product_name: string;
+  unit_name: string | null;
+  qty: number;
+  unit_price_paisa: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  line_total_paisa: number;
+}
+
+interface DiscountedItemsTotals {
+  lines: number;
+  bills: number;
+  qty: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  net_paisa: number;
+}
+
+export function DiscountedItemsSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [rows, setRows] = useState<DiscountedItemRow[] | null>(null);
+  const [totals, setTotals] = useState<DiscountedItemsTotals | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{
+          rows: DiscountedItemRow[];
+          totals: DiscountedItemsTotals;
+        }>(`/api/retail/reports/discounted-items?from=${range.from}&to=${range.to}`);
+        if (live) {
+          setRows(res.rows);
+          setTotals(res.totals);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range]);
+
+  return (
+    <Card title="Discounted Items Detail">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          From
+          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+        </label>
+        <span className="text-xs text-muted">
+          Every bill line sold below its rate in this period.
+          {totals !== null && ` ${totals.lines} lines on ${totals.bills} bills · ${formatPaisa(totals.discount_paisa)} given in line discounts.`}
+        </span>
+        <span className="ml-auto">
+          <ExportButtons base="/api/retail/exports/discounted-items" query={`from=${range.from}&to=${range.to}`} />
+        </span>
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {rows !== null && rows.length === 0 && (
+        <EmptyNote>No discounted lines in this period.</EmptyNote>
+      )}
+      {rows !== null && rows.length > 0 && totals !== null && (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Product</th>
+                <th className={thNumCls}>Qty</th>
+                <th className={thNumCls}>Rate</th>
+                <th className={thNumCls}>Gross</th>
+                <th className={thNumCls}>Discount</th>
+                <th className={thNumCls}>Net</th>
+                <th className={thCls}>Cashier</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.sale_id}-${i}`} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{r.sale_date}</td>
+                  <td className={tdCls}>
+                    {r.product_name}
+                    {r.unit_name && <span className="text-faint"> · {r.unit_name}</span>}
+                  </td>
+                  <td className={tdNumCls}>{r.qty}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.unit_price_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.discount_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.line_total_paisa)}</td>
+                  <td className={tdCls}>{r.cashier_name}</td>
+                </tr>
+              ))}
+              <tr className={`border-t border-line ${trCls} font-semibold`}>
+                <td className={tdCls}>Total</td>
+                <td className={tdCls} />
+                <td className={tdNumCls}>{totals.qty}</td>
+                <td className={tdNumCls} />
+                <td className={tdNumCls}>{formatPaisa(totals.gross_paisa)}</td>
+                <td className={tdNumCls}>{formatPaisa(totals.discount_paisa)}</td>
+                <td className={tdNumCls}>{formatPaisa(totals.net_paisa)}</td>
+                <td className={tdCls} />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Return Items Report (owner Dec 3, 2026: "reports mn mjy clearly
+// kahi b pta ni lg raha return items ki report ka") — every item
+// customers returned in the period, from all return sources:
+// bill returns, returns on a new bill (exchange), manual returns
+// without a bill, and return lines on bills. Same table as the
+// CSV / PDF / Excel export; printable through ReportPrintShell.
+// ---------------------------------------------------------------------------
+
+interface ReturnItemRow {
+  return_date: string;
+  return_no: string;
+  product_name: string;
+  unit_name: string | null;
+  qty: number;
+  rate_paisa: number;
+  amount_paisa: number;
+  customer_name: string;
+  return_type: string;
+  return_type_label: string;
+  reason: string;
+}
+
+interface ReturnItemsTotals {
+  lines: number;
+  returns: number;
+  qty: number;
+  amount_paisa: number;
+}
+
+export function ReturnItemsSection() {
+  const [range, setRange] = useState(() => {
+    const today = karachiToday();
+    return { from: today, to: today };
+  });
+  const [search, setSearch] = useState("");
+  const [rows, setRows] = useState<ReturnItemRow[] | null>(null);
+  const [totals, setTotals] = useState<ReturnItemsTotals | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const q = search.trim() ? `&q=${encodeURIComponent(search.trim())}` : "";
+        const res = await apiGet<{
+          rows: ReturnItemRow[];
+          totals: ReturnItemsTotals;
+        }>(`/api/retail/reports/return-items?from=${range.from}&to=${range.to}${q}`);
+        if (live) {
+          setRows(res.rows);
+          setTotals(res.totals);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range, search]);
+
+  const exportQuery = `from=${range.from}&to=${range.to}${search.trim() ? `&q=${encodeURIComponent(search.trim())}` : ""}`;
+
+  return (
+    <Card title="Return Items Report">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          From
+          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+        </label>
+        <label className="text-sm text-muted">
+          Search item
+          <input
+            type="search"
+            className={inputCls}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Item name"
+            aria-label="Search returned item by name"
+          />
+        </label>
+        <span className="text-xs text-muted">
+          Every item customers returned in this period — bill returns, exchanges, manual returns and return lines on bills.
+          {totals !== null && ` ${totals.lines} item lines on ${totals.returns} returns · ${formatPaisa(totals.amount_paisa)} returned in total.`}
+        </span>
+        <span className="ml-auto">
+          <ExportButtons base="/api/retail/exports/return-items" query={exportQuery} />
+        </span>
+      </div>
+      <ErrorBox error={error} />
+      {rows !== null && rows.length === 0 && (
+        <EmptyNote>No items were returned in this period.</EmptyNote>
+      )}
+      {rows !== null && rows.length > 0 && totals !== null && (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Return #</th>
+                <th className={thCls}>Item</th>
+                <th className={thNumCls}>Qty Returned</th>
+                <th className={thNumCls}>Rate</th>
+                <th className={thNumCls}>Amount Returned</th>
+                <th className={thCls}>Customer</th>
+                <th className={thCls}>Type</th>
+                <th className={thCls}>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.return_no}-${r.return_date}-${i}`} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{r.return_date}</td>
+                  <td className={tdCls}>{r.return_no}</td>
+                  <td className={tdCls}>
+                    {r.product_name}
+                    {r.unit_name && <span className="text-faint"> · {r.unit_name}</span>}
+                  </td>
+                  <td className={tdNumCls}>{r.qty}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.rate_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
+                  <td className={tdCls}>{r.customer_name}</td>
+                  <td className={tdCls}>{r.return_type_label}</td>
+                  <td className={tdCls}>{r.reason}</td>
+                </tr>
+              ))}
+              <tr className={`border-t border-line ${trCls} font-semibold`}>
+                <td className={tdCls}>Total</td>
+                <td className={tdCls} />
+                <td className={tdCls} />
+                <td className={tdNumCls}>{totals.qty}</td>
+                <td className={tdNumCls} />
+                <td className={tdNumCls}>{formatPaisa(totals.amount_paisa)}</td>
+                <td className={tdCls} />
+                <td className={tdCls} />
+                <td className={tdCls} />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}

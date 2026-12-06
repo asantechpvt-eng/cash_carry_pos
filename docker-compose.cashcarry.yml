@@ -1,0 +1,79 @@
+# Cashcarry Retail POS — separate single-tenant stack (cashcarry.asanaipos.com)
+#
+# Owner model (Oct 25, 2026): ONE Contabo VPS, but each business gets its
+# OWN setup (own code line, own database, own subdomain) so no business's
+# POS code or data mixes with another's. This file is Cashcarry's own stack.
+#
+# What it shares with the live system (by design — no tenant data):
+#   - the asantech_posnet Docker network
+#   - the shared Postgres SERVER (own DATABASE asantech_pos_cashcarry inside it)
+#   - the shared proxy (asantech-pos-proxy-1) — Caddy blocks live in
+#     /opt/asantech-pos/infra/Caddyfile, see infra/Caddyfile.cashcarry-snippet
+#   - the shared ollama + piper services (no tenant data, phrasing/voice only)
+# What is Cashcarry's own:
+#   - app container (cashcarry-app) + realtime container (cashcarry-realtime)
+#   - database asantech_pos_cashcarry (restored from the shared DB, purged to Cashcarry)
+#   - AUTH_SECRET + REALTIME_PUBLISH_KEY (generated for Cashcarry, never shared)
+#   - media volume cashcarry_media_data
+#
+# Deploy: docker compose -p cashcarry-pos -f docker-compose.cashcarry.yml up -d
+# (.env lives in the project dir /opt/cashcarry-pos/.env, mode 600, root-only.)
+
+services:
+  cashcarry-app:
+    build:
+      context: .
+      dockerfile: apps/app/Dockerfile
+      args:
+        NEXT_PUBLIC_REALTIME_URL: ${NEXT_PUBLIC_REALTIME_URL:?Set NEXT_PUBLIC_REALTIME_URL in .env}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: ${CASHCARRY_DATABASE_URL:?Set CASHCARRY_DATABASE_URL in .env}
+      DATABASE_URL_APP: ${CASHCARRY_DATABASE_URL_APP:?Set CASHCARRY_DATABASE_URL_APP in .env}
+      AUTH_SECRET: ${CASHCARRY_AUTH_SECRET:?Set CASHCARRY_AUTH_SECRET in .env}
+      REALTIME_URL: http://cashcarry-realtime:4000
+      REALTIME_PUBLISH_KEY: ${CASHCARRY_REALTIME_PUBLISH_KEY:?Set CASHCARRY_REALTIME_PUBLISH_KEY in .env}
+      PG_POOL_MAX: ${PG_POOL_MAX:-25}
+      MEDIA_DIR: /repo/uploads
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      AI_MODEL: ${AI_MODEL:-llama3.2:3b}
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AGENT_LLM_BASE_URL: ${AGENT_LLM_BASE_URL:-}
+      AGENT_LLM_API_KEY: ${AGENT_LLM_API_KEY:-}
+      AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-}
+      PIPER_TTS_URL: ${PIPER_TTS_URL:-}
+      PEXELS_API_KEY: ${PEXELS_API_KEY:-}
+    volumes:
+      - cashcarry_media_data:/repo/uploads
+    depends_on:
+      cashcarry-realtime:
+        condition: service_started
+    mem_limit: 1536m
+    networks:
+      - posnet
+    ports:
+      - "127.0.0.1:3327:3000"
+
+  cashcarry-realtime:
+    build:
+      context: ./apps/realtime
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      REALTIME_PUBLISH_KEY: ${CASHCARRY_REALTIME_PUBLISH_KEY:?Set CASHCARRY_REALTIME_PUBLISH_KEY in .env}
+    mem_limit: 256m
+    networks:
+      - posnet
+    ports:
+      - "127.0.0.1:4427:4000"
+
+volumes:
+  cashcarry_media_data:
+
+networks:
+  posnet:
+    external: true
+    name: asantech_posnet

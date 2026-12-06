@@ -1,0 +1,111 @@
+// Session handling: a single httpOnly JWT cookie (jose, HS256, AUTH_SECRET).
+// Claims: sub = user_id, tid = tenant_id, pin = PIN verified in this session,
+// role = the user's per-tenant role name (lowercase), resolved at login.
+// Password login issues pin=false; the /pin step re-issues with pin=true.
+//
+// Backward compatibility: tokens issued before the role claim existed
+// carry no role — readSession() then yields role=null and the API layer
+// (lib/api.ts sessionRole) resolves the role from the DB on demand, so
+// nobody is locked out by an old cookie; the claim appears on the next
+// PIN re-issue or login.
+
+import { SignJWT, jwtVerify } from "jose";
+import { cookies } from "next/headers";
+import { withTenant } from "@asantech/db";
+
+export const SESSION_COOKIE = "asantech_session";
+const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours — one long shift
+
+function secret(): Uint8Array {
+  const value = process.env.AUTH_SECRET;
+  if (!value) throw new Error("AUTH_SECRET is not set");
+  return new TextEncoder().encode(value);
+}
+
+export interface SessionClaims {
+  userId: string;
+  tenantId: string;
+  pinVerified: boolean;
+  /** Per-tenant role name (lowercase), or null for pre-role tokens. */
+  role: string | null;
+}
+
+export async function createSessionToken(
+  claims: SessionClaims,
+): Promise<string> {
+  return new SignJWT({
+    tid: claims.tenantId,
+    pin: claims.pinVerified,
+    role: claims.role,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(claims.userId)
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
+    .sign(secret());
+}
+
+export async function readSession(): Promise<SessionClaims | null> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    if (!payload.sub || typeof payload.tid !== "string") return null;
+    return {
+      userId: payload.sub,
+      tenantId: payload.tid,
+      pinVerified: payload.pin === true,
+      role: typeof payload.role === "string" ? payload.role : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The user's role name (lowercase) inside their own tenant, read under
+ * RLS. Used at login/PIN time to fill the session claim, and by the API
+ * layer as the on-demand fallback for pre-role tokens.
+ */
+export async function resolveUserRole(
+  tenantId: string,
+  userId: string,
+): Promise<string | null> {
+  return withTenant(tenantId, async (client) => {
+    const { rows } = await client.query<{ role_name: string | null }>(
+      `SELECT lower(r.name) AS role_name
+         FROM users u
+         LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
+      [userId],
+    );
+    return rows[0]?.role_name ?? null;
+  });
+}
+
+export async function setSessionCookie(token: string): Promise<void> {
+  const store = await cookies();
+  store.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    // Staging is reached over plain HTTP inside the Docker network and via
+    // Caddy's internal CA; only send Secure cookies when explicitly enabled.
+    secure: process.env.COOKIE_SECURE === "true",
+    maxAge: SESSION_TTL_SECONDS,
+  });
+}
+
+/** Clear the session cookie (logout). Same attributes as
+ *  setSessionCookie so the browser matches and drops it. */
+export async function clearSessionCookie(): Promise<void> {
+  const store = await cookies();
+  store.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.COOKIE_SECURE === "true",
+    maxAge: 0,
+  });
+}

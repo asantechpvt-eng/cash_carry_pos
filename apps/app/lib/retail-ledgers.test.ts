@@ -1,0 +1,275 @@
+// Unit tests for the retail ledgers core (lib/retail-ledgers.ts,
+// Xona parity Phase 4): date ranges, customer summary +
+// reconciliation with the credit ledger, supplier payable rule,
+// row status and the CSV report builders.
+// Run: node --test lib/retail-ledgers.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  LEDGER_RANGE_LABELS,
+  ageSupplierPayable,
+  buildCustomerLedgerCsv,
+  buildSupplierLedgerCsv,
+  inRangeBounds,
+  isLedgerRange,
+  ledgerRangeBounds,
+  ledgerReportFilename,
+  ledgerRowStatus,
+  summarizeCustomerLedger,
+  summarizeSupplierLedger,
+  supplierPayableFromFacts,
+  type LedgerRange,
+} from "./retail-ledgers.ts";
+
+// A Monday mid-month, local time — ranges are local-day bounds.
+const NOW = new Date(2026, 10, 9, 12, 0, 0); // Mon 9 Nov 2026 12:00
+
+test("ledger ranges parse and label exactly the seven Xona filters", () => {
+  assert.equal(isLedgerRange("today"), true);
+  assert.equal(isLedgerRange("last-year"), true);
+  assert.equal(isLedgerRange("last-30-days"), false);
+  assert.equal(isLedgerRange(""), false);
+  assert.deepEqual(Object.keys(LEDGER_RANGE_LABELS), [
+    "all-time",
+    "today",
+    "yesterday",
+    "last-7-days",
+    "this-month",
+    "this-year",
+    "last-year",
+  ]);
+});
+
+test("range bounds are local-day [from, to) windows", () => {
+  const today = ledgerRangeBounds("today", NOW)!;
+  assert.equal(today.from.getHours(), 0);
+  assert.equal(today.from.getDate(), 9);
+  assert.equal(today.to.getDate(), 10);
+  const yesterday = ledgerRangeBounds("yesterday", NOW)!;
+  assert.equal(yesterday.from.getDate(), 8);
+  assert.equal(yesterday.to.getDate(), 9);
+  const last7 = ledgerRangeBounds("last-7-days", NOW)!;
+  assert.equal(last7.from.getDate(), 3);
+  assert.equal(last7.to.getDate(), 10);
+  const month = ledgerRangeBounds("this-month", NOW)!;
+  assert.equal(month.from.getDate(), 1);
+  assert.equal(month.to.getDate(), 1);
+  assert.equal(month.to.getMonth(), 11); // Dec 1
+  const year = ledgerRangeBounds("this-year", NOW)!;
+  assert.equal(year.from.getMonth(), 0);
+  assert.equal(year.from.getDate(), 1);
+  assert.equal(year.to.getFullYear(), 2027);
+  const lastYear = ledgerRangeBounds("last-year", NOW)!;
+  assert.equal(lastYear.from.getFullYear(), 2025);
+  assert.equal(lastYear.to.getFullYear(), 2026);
+  assert.equal(ledgerRangeBounds("all-time", NOW), null);
+  // Bounds are half-open: midnight at the end is out, a minute
+  // before midnight is in.
+  assert.equal(inRangeBounds("2026-11-09T23:59:00", today), true);
+  assert.equal(inRangeBounds("2026-11-10T00:00:00", today), false);
+  assert.equal(inRangeBounds("2026-11-09T00:00:00", today), true);
+  assert.equal(inRangeBounds("2025-01-01T00:00:00", null), true);
+});
+
+test("customer summary splits activity by kind and keeps the all-time remaining", () => {
+  const entries = [
+    { kind: "opening", amount_paisa: 50000, created_at: "2026-09-01T10:00:00" },
+    { kind: "credit_sale", amount_paisa: 120000, created_at: "2026-11-09T09:00:00" },
+    { kind: "payment", amount_paisa: -40000, created_at: "2026-11-09T10:00:00" },
+    { kind: "adjustment", amount_paisa: 5000, created_at: "2026-11-08T10:00:00" },
+    { kind: "payment", amount_paisa: -20000, created_at: "2026-11-08T11:00:00" },
+  ];
+  const today = summarizeCustomerLedger(
+    entries,
+    ledgerRangeBounds("today", NOW),
+  );
+  // Today only: one credit sale + one payment; the opening, the
+  // adjustment and the older payment are out of range.
+  assert.equal(today.salesPendingPaisa, 120000);
+  assert.equal(today.manualPendingPaisa, 0);
+  assert.equal(today.manualPaidPaisa, 40000);
+  assert.equal(today.totalBilledPaisa, 120000);
+  // Remaining is ALL-TIME: 50000 + 120000 + 5000 - 40000 - 20000.
+  assert.equal(today.remainingBalancePaisa, 115000);
+
+  const all = summarizeCustomerLedger(entries, null);
+  assert.equal(all.salesPendingPaisa, 120000);
+  assert.equal(all.manualPendingPaisa, 55000);
+  assert.equal(all.manualPaidPaisa, 60000);
+  assert.equal(all.totalBilledPaisa, 175000);
+  assert.equal(all.remainingBalancePaisa, 115000);
+  // Total billed - paid in range == remaining only when the range
+  // is all-time (the reconciliation identity).
+  assert.equal(all.totalBilledPaisa - all.manualPaidPaisa, all.remainingBalancePaisa);
+});
+
+test("customer summary reconciles with the credit ledger's signed sum", () => {
+  // The credit ledger says outstanding = SUM(entries). The ledger
+  // page must show the same number for every range.
+  const entries = [
+    { kind: "credit_sale", amount_paisa: 30000, created_at: "2026-01-05T10:00:00" },
+    { kind: "payment", amount_paisa: -30000, created_at: "2026-02-05T10:00:00" },
+    { kind: "credit_sale", amount_paisa: 7000, created_at: "2026-11-09T10:00:00" },
+  ];
+  const signedSum = entries.reduce((a, e) => a + e.amount_paisa, 0);
+  for (const range of ["all-time", "today", "this-year"] as LedgerRange[]) {
+    const s = summarizeCustomerLedger(entries, ledgerRangeBounds(range, NOW));
+    assert.equal(s.remainingBalancePaisa, signedSum, range);
+  }
+  // Fully paid in the past, one open sale today.
+  const today = summarizeCustomerLedger(entries, ledgerRangeBounds("today", NOW));
+  assert.equal(today.salesPendingPaisa, 7000);
+  assert.equal(today.manualPaidPaisa, 0);
+});
+
+test("supplier payable rule: opening + purchases - payments - returns", () => {
+  assert.equal(
+    supplierPayableFromFacts({
+      openingAndAdjustmentsPaisa: 10000,
+      purchasesPaisa: 250000,
+      paidPaisa: 100000,
+      returnsPaisa: 20000,
+    }),
+    140000,
+  );
+  // Overpayment goes negative (supplier owes the shop) — never
+  // clamped to zero, the ledger must show the truth.
+  assert.equal(
+    supplierPayableFromFacts({
+      openingAndAdjustmentsPaisa: 0,
+      purchasesPaisa: 5000,
+      paidPaisa: 9000,
+      returnsPaisa: 0,
+    }),
+    -4000,
+  );
+});
+
+test("supplier summary splits range activity and keeps the all-time payable", () => {
+  const activity = [
+    { kind: "opening" as const, amount_paisa: 10000, created_at: "2026-09-01T10:00:00" },
+    { kind: "purchase" as const, amount_paisa: 200000, created_at: "2026-11-09T09:00:00" },
+    { kind: "purchase" as const, amount_paisa: 50000, created_at: "2026-10-20T09:00:00" },
+    { kind: "payment" as const, amount_paisa: 80000, created_at: "2026-11-09T10:00:00" },
+    { kind: "return" as const, amount_paisa: 15000, created_at: "2026-11-09T11:00:00" },
+    { kind: "adjustment" as const, amount_paisa: -3000, created_at: "2026-11-08T10:00:00" },
+  ];
+  const today = summarizeSupplierLedger(activity, ledgerRangeBounds("today", NOW));
+  assert.equal(today.purchasePendingPaisa, 200000);
+  assert.equal(today.manualPendingPaisa, 0);
+  // Payments AND sent returns both leave the payable today.
+  assert.equal(today.manualPaidPaisa, 95000);
+  assert.equal(today.totalPaisa, 200000);
+  // All-time: 10000 + 250000 - 3000 - 80000 - 15000.
+  assert.equal(today.remainingBalancePaisa, 162000);
+
+  const all = summarizeSupplierLedger(activity, null);
+  assert.equal(all.purchasePendingPaisa, 250000);
+  assert.equal(all.manualPendingPaisa, 7000); // 10000 opening - 3000 adjustment
+  assert.equal(all.manualPaidPaisa, 95000);
+  assert.equal(all.remainingBalancePaisa, 162000);
+});
+
+test("ledger row status: Paid at zero/negative, Over Limit above the limit", () => {
+  assert.equal(ledgerRowStatus(0), "Paid");
+  assert.equal(ledgerRowStatus(-500), "Paid");
+  assert.equal(ledgerRowStatus(100), "Due");
+  assert.equal(ledgerRowStatus(100, 0), "Due"); // no limit = no over-limit
+  assert.equal(ledgerRowStatus(100000, 100000), "Due"); // at the limit is due
+  assert.equal(ledgerRowStatus(100001, 100000), "Over Limit");
+});
+
+test("report filenames and CSV builders quote and total honestly", () => {
+  assert.equal(ledgerReportFilename("customers", "today"), "retail-customers-ledger-today.csv");
+  assert.equal(ledgerReportFilename("suppliers", "last-year"), "retail-suppliers-ledger-last-year.csv");
+  const csv = buildCustomerLedgerCsv(
+    [
+      {
+        name: 'Ali "The Shop", Traders',
+        phone: "03001234567",
+        customer_type: "retail",
+        total_billed_paisa: 120000,
+        sales_pending_paisa: 120000,
+        manual_pending_paisa: 0,
+        manual_paid_paisa: 40000,
+        remaining_balance_paisa: 80000,
+        status: "Due",
+      },
+    ],
+    "Today",
+  );
+  assert.match(csv, /"Ali ""The Shop"", Traders"/);
+  assert.match(csv, /1200\.00/);
+  assert.match(csv, /Remaining Balance \(All Time\)/);
+  const supplierCsv = buildSupplierLedgerCsv(
+    [
+      {
+        name: "Bilal Bros",
+        phone: "",
+        total_paisa: 200000,
+        purchase_pending_paisa: 200000,
+        manual_pending_paisa: 0,
+        manual_paid_paisa: 95000,
+        remaining_balance_paisa: 105000,
+        status: "Due",
+      },
+    ],
+    "Today",
+  );
+  assert.match(supplierCsv, /Bilal Bros,,2000\.00,2000\.00,0\.00,950\.00,1050\.00,Due/);
+});
+
+// Supplier ageing (167, Phase 1) — FIFO: a payment pays off the
+// OLDEST debt first, and the buckets always sum to the ledger's
+// remaining balance.
+test("ageSupplierPayable buckets by debt age and ties to the ledger", () => {
+  const activity = [
+    { kind: "purchase", amount_paisa: 100000, created_at: "2026-08-01T10:00:00Z" },
+    { kind: "purchase", amount_paisa: 50000, created_at: "2026-10-20T10:00:00Z" },
+    { kind: "purchase", amount_paisa: 30000, created_at: "2026-11-05T10:00:00Z" },
+    { kind: "payment", amount_paisa: 120000, created_at: "2026-11-08T10:00:00Z" },
+  ] as const;
+  const now = new Date("2026-11-09T12:00:00Z");
+  const aged = ageSupplierPayable(activity, now);
+  // FIFO: the 120000 payment clears the 100000 Aug debt and 20000
+  // of the 20 Oct debt. Remaining: 30000 (20 Oct, 20 days old →
+  // current) + 30000 (5 Nov, 4 days → current) = 60000 current.
+  assert.equal(aged.totalPaisa, 60000);
+  assert.equal(aged.buckets.find((b) => b.key === "current")?.amountPaisa, 60000);
+  assert.equal(aged.buckets.find((b) => b.key === "over_90")?.amountPaisa, 0);
+  assert.equal(
+    aged.totalPaisa,
+    summarizeSupplierLedger(activity, null).remainingBalancePaisa,
+  );
+});
+
+test("ageSupplierPayable leaves old unpaid debt in the old bucket", () => {
+  const activity = [
+    { kind: "purchase", amount_paisa: 100000, created_at: "2026-08-01T10:00:00Z" },
+    { kind: "purchase", amount_paisa: 50000, created_at: "2026-11-05T10:00:00Z" },
+    { kind: "payment", amount_paisa: 20000, created_at: "2026-11-08T10:00:00Z" },
+  ] as const;
+  const now = new Date("2026-11-09T12:00:00Z");
+  const aged = ageSupplierPayable(activity, now);
+  // Payment eats 20000 of the oldest debt: 80000 stays over 90 days,
+  // 50000 is current. Total 130000 ties to the ledger.
+  assert.equal(aged.buckets.find((b) => b.key === "over_90")?.amountPaisa, 80000);
+  assert.equal(aged.buckets.find((b) => b.key === "current")?.amountPaisa, 50000);
+  assert.equal(aged.totalPaisa, 130000);
+  assert.equal(
+    aged.totalPaisa,
+    summarizeSupplierLedger(activity, null).remainingBalancePaisa,
+  );
+});
+
+test("ageSupplierPayable: openings age by their own date, nothing owed → zeros", () => {
+  const aged = ageSupplierPayable(
+    [
+      { kind: "opening", amount_paisa: 40000, created_at: "2026-09-01T10:00:00Z" },
+      { kind: "payment", amount_paisa: 40000, created_at: "2026-09-02T10:00:00Z" },
+    ],
+    new Date("2026-11-09T12:00:00Z"),
+  );
+  assert.equal(aged.totalPaisa, 0);
+  assert.ok(aged.buckets.every((b) => b.amountPaisa === 0));
+});

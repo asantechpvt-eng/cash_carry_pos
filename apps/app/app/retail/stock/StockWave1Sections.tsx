@@ -1,0 +1,1201 @@
+"use client";
+
+// Stock screen Wave 1 sections (057/059) — stock counts with entry
+// and finalization, the standalone Adjust Stock action plus the
+// adjustment ledger, and purchase returns (RTV). Rendered inside
+// StockApp below the product stock table. All writes go through the
+// retail APIs; every figure shown comes from those responses.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiGet, apiPost } from "@/lib/client";
+import { useRetailRefresh } from "@/lib/retail-refresh";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import {
+  filterPurchaseReturns,
+  filterStockAdjustments,
+} from "@/lib/retail-list-search";
+import {
+  Card,
+  EmptyNote,
+  Pill,
+  btnCls,
+  btnGhostCls,
+  inputCls,
+  tableWrapCls,
+  tdCls,
+  tdNumCls,
+  thCls,
+  thNumCls,
+  theadCls,
+  trCls,
+} from "../../components/ui";
+
+export interface Wave1Product {
+  product_id: string;
+  name: string;
+  sku: string;
+  base_unit: string;
+  batches: { id: string; batch_no: string; qty_on_hand: string | number; bin_code?: string | null }[];
+}
+
+async function apiPatch<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? "The request could not be completed.");
+  return data;
+}
+
+// ---------------------------------------------------------------------
+// Bin code editor (058) — one batch row's shelf/rack code.
+// ---------------------------------------------------------------------
+
+export function BinEditor({
+  batchId,
+  binCode,
+  onSaved,
+}: {
+  batchId: string;
+  binCode: string | null;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(binCode ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setValue(binCode ?? ""); }, [binCode]);
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await apiPatch("/api/retail/stock/batches", { batchId, binCode: value.trim() });
+      onSaved();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        className="w-24 rounded-lg border border-line bg-inset px-2 py-1 text-xs text-ink"
+        placeholder="Bin"
+        aria-label="Bin code"
+      />
+      <button type="button" className={btnGhostCls} disabled={busy} onClick={() => void save()}>
+        {busy ? "…" : "Save"}
+      </button>
+      {err && (
+        <span className="inline-flex items-center gap-1 text-xs text-red-300">
+          <span className="min-w-0 flex-1">{err}</span>
+          <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Stock counts (057)
+// ---------------------------------------------------------------------
+
+interface CountRow {
+  id: string;
+  count_type: string;
+  blind: boolean;
+  status: string;
+  line_count: number;
+  created_at: string;
+}
+interface CountLine {
+  id: string;
+  product_name: string;
+  product_sku: string;
+  base_unit: string;
+  batch_no: string | null;
+  expected_qty: number | null;
+  counted_qty: number | null;
+  variance_qty: number | null;
+}
+interface CountDetail extends CountRow {
+  lines: CountLine[];
+}
+interface LocationRow { id: string; name: string; kind: string }
+
+function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
+  const [counts, setCounts] = useState<CountRow[]>([]);
+  const [locations, setLocations] = useState<LocationRow[]>([]);
+  const [detail, setDetail] = useState<CountDetail | null>(null);
+  const [entry, setEntry] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [locId, setLocId] = useState("");
+  const [countType, setCountType] = useState("full");
+  const [entryQuery, setEntryQuery] = useState("");
+  // Phone-first counting mode (Wave 2 g6): one product at a time,
+  // a large counted-qty input, Next/Previous, and a scan/search jump.
+  const [countingMode, setCountingMode] = useState(false);
+  const [countIdx, setCountIdx] = useState(0);
+  const [jumpQuery, setJumpQuery] = useState("");
+  // Count variance approval (165, Phase 2): when the largest line
+  // difference is worth more than the owner's limit, finalizing
+  // needs a supervisor PIN. The 409 response carries the figures;
+  // the PIN retry goes through the same endpoint.
+  const [approvalNeeded, setApprovalNeeded] = useState<{
+    maxVariancePaisa: number;
+    thresholdPaisa: number;
+  } | null>(null);
+  const [approvalPin, setApprovalPin] = useState("");
+  const [approvalErr, setApprovalErr] = useState<string | null>(null);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const res = await apiGet<{ counts: CountRow[] }>("/api/retail/stock/counts");
+      setCounts(res.counts ?? []);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, []);
+  // Header refresh button: re-fetch the counts in place.
+  useRetailRefresh(() => loadCounts());
+
+  useEffect(() => {
+    void loadCounts();
+    apiGet<{ locations: LocationRow[] }>("/api/retail/locations")
+      .then((r) => setLocations(r.locations ?? []))
+      .catch(() => {});
+  }, [loadCounts]);
+
+  async function openCount(id: string) {
+    setErr(null);
+    try {
+      const res = await apiGet<{ count: CountDetail }>(`/api/retail/stock/counts/${id}`);
+      setDetail(res.count);
+      setEntry(Object.fromEntries(res.count.lines.map((l) => [l.id, l.counted_qty === null ? "" : String(l.counted_qty)])));
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  async function create() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await apiPost<{ count: CountDetail }>("/api/retail/stock/counts", {
+        locationId: locId || undefined,
+        countType,
+      });
+      await loadCounts();
+      setDetail(res.count);
+      setEntry(Object.fromEntries(res.count.lines.map((l) => [l.id, ""])));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEntry() {
+    if (!detail) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const lines = detail.lines
+        .filter((l) => (entry[l.id] ?? "") !== "")
+        .map((l) => ({ lineId: l.id, countedQty: Number(entry[l.id]) }));
+      if (lines.length === 0) {
+        setErr("Enter a counted quantity for at least one line first.");
+        return;
+      }
+      const res = await apiPatch<{ count: CountDetail }>(`/api/retail/stock/counts/${detail.id}`, { lines });
+      setDetail(res.count);
+      setEntry(Object.fromEntries(res.count.lines.map((l) => [l.id, l.counted_qty === null ? "" : String(l.counted_qty)])));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finalize(approvalPin?: string) {
+    if (!detail) return;
+    if (!approvalPin && !confirm("Finalize this count? Variances will be applied to stock and recorded in the adjustment ledger.")) return;
+    setBusy(true);
+    setErr(null);
+    setApprovalErr(null);
+    try {
+      // Raw fetch, not apiPost: the 409 approval response carries
+      // the variance figures the PIN prompt shows, and apiPost
+      // throws away everything but the error message.
+      const res = await fetch(`/api/retail/stock/counts/${detail.id}/finalize`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(approvalPin ? { approvalPin } : {}),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        approvalRequired?: boolean;
+        maxVariancePaisa?: number;
+        thresholdPaisa?: number;
+      };
+      if (res.status === 409 && data.approvalRequired) {
+        setApprovalNeeded({
+          maxVariancePaisa: data.maxVariancePaisa ?? 0,
+          thresholdPaisa: data.thresholdPaisa ?? 0,
+        });
+        return;
+      }
+      if (!res.ok) throw new Error(data.error ?? "The count could not be finalized.");
+      setApprovalNeeded(null);
+      setApprovalPin("");
+      setDetail(null);
+      await loadCounts();
+      onStockChanged();
+    } catch (e) {
+      if (approvalPin) setApprovalErr((e as Error).message);
+      else setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const visibleLines = useMemo(() => {
+    if (!detail) return [];
+    const q = entryQuery.trim().toLowerCase();
+    if (!q) return detail.lines;
+    return detail.lines.filter((l) => l.product_name.toLowerCase().includes(q) || l.product_sku.toLowerCase().includes(q));
+  }, [detail, entryQuery]);
+
+  return (
+    <Card title="Stock Counts">
+      {err && (
+        <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{err}</span>
+          <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      {!detail ? (
+        <>
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm text-muted">
+              Location
+              <select className={inputCls} value={locId} onChange={(e) => setLocId(e.target.value)}>
+                <option value="">All locations</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name} ({l.kind})</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Count type
+              <select className={inputCls} value={countType} onChange={(e) => setCountType(e.target.value)}>
+                <option value="full">Full count</option>
+                <option value="cycle">Cycle count</option>
+              </select>
+            </label>
+            <button type="button" className={btnCls} disabled={busy} onClick={() => void create()}>
+              {busy ? "Starting…" : "Start count"}
+            </button>
+          </div>
+          {counts.length === 0 ? (
+            <EmptyNote>No stock counts yet. Start a count to record counted quantities against the expected stock.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Started</th>
+                    <th className={thCls}>Type</th>
+                    <th className={thCls}>Blind</th>
+                    <th className={thCls}>Status</th>
+                    <th className={thNumCls}>Lines</th>
+                    <th className={thCls}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {counts.map((c) => (
+                    <tr key={c.id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>{new Date(c.created_at).toLocaleString("en-PK")}</td>
+                      <td className={tdCls}>{c.count_type === "cycle" ? "Cycle" : "Full"}</td>
+                      <td className={tdCls}>{c.blind ? "Yes" : "No"}</td>
+                      <td className={tdCls}><Pill tone={c.status === "finalized" ? "green" : "amber"}>{c.status === "finalized" ? "Finalized" : "Draft"}</Pill></td>
+                      <td className={tdNumCls}>{c.line_count}</td>
+                      <td className={tdCls}>
+                        <button type="button" className={btnGhostCls} onClick={() => void openCount(c.id)}>
+                          {c.status === "finalized" ? "View" : "Enter counts"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <button type="button" className={btnGhostCls} onClick={() => setDetail(null)}>← All counts</button>
+            <Pill tone={detail.status === "finalized" ? "green" : "amber"}>{detail.status === "finalized" ? "Finalized" : "Draft"}</Pill>
+            {detail.blind && detail.status !== "finalized" && (
+              <span className="text-xs text-muted">Blind count — expected quantities are hidden until finalization.</span>
+            )}
+            {detail.status !== "finalized" && (
+              <button
+                type="button"
+                className={countingMode ? btnCls : btnGhostCls}
+                aria-pressed={countingMode}
+                onClick={() => setCountingMode((v) => !v)}
+              >
+                {countingMode ? "List Mode" : "Counting Mode"}
+              </button>
+            )}
+            <input className={`${inputCls} ml-auto max-w-xs`} placeholder="Search lines by product or SKU" value={entryQuery} onChange={(e) => setEntryQuery(e.target.value)} aria-label="Search count lines" />
+          </div>
+          {countingMode && detail.status !== "finalized" ? (
+            <CountingModePanel
+              lines={detail.lines}
+              entry={entry}
+              setEntry={setEntry}
+              idx={countIdx}
+              setIdx={setCountIdx}
+              jumpQuery={jumpQuery}
+              setJumpQuery={setJumpQuery}
+            />
+          ) : (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>Product</th>
+                  <th className={thCls}>Batch</th>
+                  <th className={thNumCls}>Expected</th>
+                  <th className={thNumCls}>Counted</th>
+                  <th className={thNumCls}>Variance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleLines.map((l) => (
+                  <tr key={l.id} className={`border-t border-line ${trCls}`}>
+                    <td className={tdCls}><span className="font-medium text-ink">{l.product_name}</span> <span className="text-xs text-faint">{l.product_sku}</span></td>
+                    <td className={tdCls}>{l.batch_no ?? "Pooled"}</td>
+                    <td className={tdNumCls}>{l.expected_qty === null ? "—" : `${l.expected_qty} ${l.base_unit}`}</td>
+                    <td className={tdNumCls}>
+                      {detail.status === "finalized" ? (
+                        l.counted_qty ?? "—"
+                      ) : (
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={entry[l.id] ?? ""}
+                          onChange={(e) => setEntry((cur) => ({ ...cur, [l.id]: e.target.value }))}
+                          className="w-28 rounded-lg border border-line bg-inset px-2 py-1.5 text-right text-ink"
+                          aria-label={`Counted quantity for ${l.product_name}`}
+                        />
+                      )}
+                    </td>
+                    <td className={tdNumCls}>{l.variance_qty === null || l.variance_qty === undefined ? "—" : l.variance_qty}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          )}
+          {detail.status !== "finalized" && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className={btnGhostCls} disabled={busy} onClick={() => void saveEntry()}>Save counted quantities</button>
+              <button type="button" className={btnCls} disabled={busy} onClick={() => void finalize()}>Finalize count</button>
+            </div>
+          )}
+          {approvalNeeded && detail.status !== "finalized" && (
+            <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3">
+              <p className="text-sm font-semibold text-amber-200">Supervisor approval needed</p>
+              <p className="mt-1 text-sm text-ink2">
+                The largest difference in this count is worth {formatPaisa(approvalNeeded.maxVariancePaisa)} —
+                more than the {formatPaisa(approvalNeeded.thresholdPaisa)} approval limit set for this
+                shop. A supervisor PIN is required before the variances can be applied.
+              </p>
+              <form onKeyDown={handleEnterToNextField}
+                className="mt-3 flex flex-wrap items-end gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!/^\d{4,6}$/.test(approvalPin)) {
+                    setApprovalErr("Enter a 4–6 digit supervisor PIN.");
+                    return;
+                  }
+                  void finalize(approvalPin);
+                }}
+              >
+                <label className="text-sm text-muted">
+                  Supervisor PIN
+                  <input
+                    className={inputCls}
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={approvalPin}
+                    onChange={(e) => setApprovalPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="4–6 digit PIN"
+                  />
+                </label>
+                <button type="submit" className={btnCls} disabled={busy}>
+                  {busy ? "Finalizing…" : "Approve & finalize"}
+                </button>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={busy}
+                  onClick={() => {
+                    setApprovalNeeded(null);
+                    setApprovalPin("");
+                    setApprovalErr(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </form>
+              {approvalErr && (
+                <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
+                  <span className="min-w-0 flex-1">{approvalErr}</span>
+                  <button type="button" onClick={() => setApprovalErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+                </p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Counting mode (Wave 2 g6) — phone-first, one product at a time.
+// Works on the same entry state as the list view; blind counts stay
+// blind because a blind draft's lines carry no expected quantity.
+// ---------------------------------------------------------------------
+
+function CountingModePanel({
+  lines,
+  entry,
+  setEntry,
+  idx,
+  setIdx,
+  jumpQuery,
+  setJumpQuery,
+}: {
+  lines: CountLine[];
+  entry: Record<string, string>;
+  setEntry: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  idx: number;
+  setIdx: (n: number) => void;
+  jumpQuery: string;
+  setJumpQuery: (v: string) => void;
+}) {
+  if (lines.length === 0) return <EmptyNote>This count has no lines.</EmptyNote>;
+  const safeIdx = Math.min(Math.max(idx, 0), lines.length - 1);
+  const line = lines[safeIdx];
+  const countedCount = lines.filter((l) => (entry[l.id] ?? "") !== "").length;
+
+  function jump() {
+    const q = jumpQuery.trim().toLowerCase();
+    if (!q) return;
+    const found = lines.findIndex(
+      (l) => l.product_name.toLowerCase().includes(q) || l.product_sku.toLowerCase().includes(q),
+    );
+    if (found >= 0) setIdx(found);
+  }
+
+  return (
+    <div className="rounded-2xl border border-line bg-inset/40 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className={`${inputCls} max-w-xs flex-1`}
+          placeholder="Scan or search to jump to a product"
+          value={jumpQuery}
+          onChange={(e) => setJumpQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              jump();
+            }
+          }}
+          aria-label="Scan or search to jump to a count line"
+        />
+        <button type="button" className={btnGhostCls} onClick={jump}>Go to Match</button>
+        <span className="ml-auto text-sm text-muted">
+          Line {safeIdx + 1} of {lines.length} · {countedCount} counted
+        </span>
+      </div>
+      <div className="mt-5 text-center">
+        <p className="text-xl font-bold text-ink">{line.product_name}</p>
+        <p className="mt-1 text-sm text-muted">
+          {line.product_sku}
+          {line.batch_no ? ` · Batch ${line.batch_no}` : " · Pooled"}
+          {line.expected_qty !== null && line.expected_qty !== undefined
+            ? ` · Expected ${line.expected_qty} ${line.base_unit}`
+            : ""}
+        </p>
+        <label className="mt-4 block text-sm text-muted">
+          Counted quantity ({line.base_unit})
+          <input
+            type="number"
+            min={0}
+            step="any"
+            inputMode="decimal"
+            value={entry[line.id] ?? ""}
+            onChange={(e) => setEntry((cur) => ({ ...cur, [line.id]: e.target.value }))}
+            className="mx-auto mt-2 block w-full max-w-xs rounded-2xl border border-line bg-panel px-4 py-4 text-center text-3xl font-bold text-ink"
+            aria-label={`Counted quantity for ${line.product_name}`}
+            autoFocus
+          />
+        </label>
+      </div>
+      <div className="mt-5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          className={btnGhostCls}
+          disabled={safeIdx <= 0}
+          onClick={() => setIdx(safeIdx - 1)}
+        >
+          ← Previous
+        </button>
+        <button
+          type="button"
+          className={btnCls}
+          disabled={safeIdx >= lines.length - 1}
+          onClick={() => setIdx(safeIdx + 1)}
+        >
+          Next →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Adjust stock + ledger (057)
+// ---------------------------------------------------------------------
+
+interface AdjustmentRow {
+  id: string;
+  product_name: string;
+  product_sku: string;
+  base_unit: string;
+  batch_no: string | null;
+  qty_delta: number;
+  reason_code: string;
+  note: string | null;
+  created_at: string;
+}
+
+const REASONS = [
+  ["damage", "Damage"],
+  ["expiry", "Expiry"],
+  ["theft", "Theft"],
+  ["correction", "Correction"],
+  ["other", "Other"],
+] as const;
+
+function adjustmentReasonLabel(reasonCode: string): string {
+  return (
+    REASONS.find(([v]) => v === reasonCode)?.[1] ??
+    (reasonCode === "count_variance" ? "Count variance" : reasonCode)
+  );
+}
+
+function AdjustmentsSection({ products, onStockChanged }: { products: Wave1Product[]; onStockChanged: () => void }) {
+  const [rows, setRows] = useState<AdjustmentRow[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [productId, setProductId] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [delta, setDelta] = useState("");
+  const [reason, setReason] = useState("correction");
+  const [note, setNote] = useState("");
+  const [query, setQuery] = useState("");
+  const visible = useMemo(
+    () =>
+      filterStockAdjustments(
+        rows.map((r) => ({
+          ...r,
+          reason_label: adjustmentReasonLabel(r.reason_code),
+        })),
+        query,
+      ),
+    [rows, query],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      const res = await apiGet<{ adjustments: AdjustmentRow[] }>("/api/retail/stock/adjustments");
+      setRows(res.adjustments ?? []);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  // Header refresh button: re-fetch this section in place.
+  useRetailRefresh(() => load());
+
+  const product = products.find((p) => p.product_id === productId);
+
+  async function submit() {
+    setErr(null);
+    setNotice(null);
+    const qtyDelta = Number(delta);
+    if (!productId) { setErr("Choose a product first."); return; }
+    if (!Number.isFinite(qtyDelta) || qtyDelta === 0) { setErr("Quantity change must be a non-zero number (use a negative value to remove stock)."); return; }
+    setBusy(true);
+    try {
+      await apiPost("/api/retail/stock/adjustments", {
+        productId,
+        batchId: batchId || undefined,
+        qtyDelta,
+        reasonCode: reason,
+        note: note.trim() || undefined,
+      });
+      setNotice("Stock adjustment recorded.");
+      setDelta("");
+      setNote("");
+      await load();
+      onStockChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Stock Adjustments">
+      {err && (
+        <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{err}</span>
+          <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      {notice && (
+        <p className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      <div className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <label className="text-sm text-muted">
+          Product
+          <select className={inputCls} value={productId} onChange={(e) => { setProductId(e.target.value); setBatchId(""); }}>
+            <option value="">Select a product…</option>
+            {products.map((p) => (
+              <option key={p.product_id} value={p.product_id}>{p.name} ({p.sku})</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Batch (optional)
+          <select className={inputCls} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
+            <option value="">Pooled (across batches)</option>
+            {(product?.batches ?? []).map((b) => (
+              <option key={b.id} value={b.id}>Batch {b.batch_no} — {String(b.qty_on_hand)} on hand</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Quantity change (base units)
+          <input className={inputCls} type="number" step="any" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="-2 or 5" />
+        </label>
+        <label className="text-sm text-muted">
+          Reason
+          <select className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)}>
+            {REASONS.map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Note (optional)
+          <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What happened" />
+        </label>
+        <div className="flex items-end">
+          <button type="button" className={btnCls} disabled={busy} onClick={() => void submit()}>
+            {busy ? "Recording…" : "Adjust Stock"}
+          </button>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyNote>No adjustments recorded yet. Count variances and manual adjustments will appear here.</EmptyNote>
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm text-muted">
+              Search
+              <input
+                type="text"
+                className={inputCls}
+                value={query}
+                placeholder="Search by product, SKU, reason or note"
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search stock adjustments"
+              />
+            </label>
+            <span className="text-xs text-muted">
+              {visible.length} of {rows.length} adjustments shown
+            </span>
+          </div>
+          {visible.length === 0 ? (
+            <EmptyNote>No adjustments match this search.</EmptyNote>
+          ) : (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Product</th>
+                <th className={thCls}>Batch</th>
+                <th className={thNumCls}>Change</th>
+                <th className={thCls}>Reason</th>
+                <th className={thCls}>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{new Date(r.created_at).toLocaleString("en-PK")}</td>
+                  <td className={tdCls}>{r.product_name} <span className="text-xs text-faint">{r.product_sku}</span></td>
+                  <td className={tdCls}>{r.batch_no ?? "—"}</td>
+                  <td className={tdNumCls}>{r.qty_delta > 0 ? `+${r.qty_delta}` : r.qty_delta} {r.base_unit}</td>
+                  <td className={tdCls}>{REASONS.find(([v]) => v === r.reason_code)?.[1] ?? (r.reason_code === "count_variance" ? "Count variance" : r.reason_code)}</td>
+                  <td className={tdCls}>{r.note ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Purchase returns (059)
+// ---------------------------------------------------------------------
+
+interface ReturnRow {
+  id: string;
+  return_no: string;
+  supplier_name: string;
+  status: string;
+  total_claim_paisa: number;
+  line_count: number;
+  created_at: string;
+}
+
+function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]; onStockChanged: () => void }) {
+  const [rows, setRows] = useState<ReturnRow[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [supplier, setSupplier] = useState("");
+  const [productId, setProductId] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [qty, setQty] = useState("");
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const visible = useMemo(
+    () => filterPurchaseReturns(rows, query),
+    [rows, query],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      const res = await apiGet<{ purchaseReturns: ReturnRow[] }>("/api/retail/purchase-returns");
+      setRows(res.purchaseReturns ?? []);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  // Header refresh button: re-fetch this section in place.
+  useRetailRefresh(() => load());
+
+  const product = products.find((p) => p.product_id === productId);
+
+  async function create() {
+    setErr(null);
+    if (!supplier.trim()) { setErr("Supplier name is required."); return; }
+    if (!productId || !(Number(qty) > 0)) { setErr("Choose a product and a quantity above 0."); return; }
+    setBusy(true);
+    try {
+      await apiPost("/api/retail/purchase-returns", {
+        supplierName: supplier.trim(),
+        items: [{ productId, batchId: batchId || undefined, qty: Number(qty) }],
+      });
+      setQty("");
+      await load();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function send(id: string) {
+    if (!confirm("Send this return to the supplier? The stock will be deducted and the claim amount will stand against the supplier.")) return;
+    setSendingId(id);
+    setErr(null);
+    try {
+      await apiPost(`/api/retail/purchase-returns/${id}/send`, {});
+      await load();
+      onStockChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSendingId(null);
+    }
+  }
+
+  return (
+    <Card title="Purchase Returns">
+      {err && (
+        <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{err}</span>
+          <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      <div className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <label className="text-sm text-muted">
+          Supplier name
+          <input className={inputCls} value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Ali Traders" />
+        </label>
+        <label className="text-sm text-muted">
+          Product
+          <select className={inputCls} value={productId} onChange={(e) => { setProductId(e.target.value); setBatchId(""); }}>
+            <option value="">Select a product…</option>
+            {products.map((p) => (
+              <option key={p.product_id} value={p.product_id}>{p.name} ({p.sku})</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Batch (optional)
+          <select className={inputCls} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
+            <option value="">Pooled (first-expiry first)</option>
+            {(product?.batches ?? []).map((b) => (
+              <option key={b.id} value={b.id}>Batch {b.batch_no} — {String(b.qty_on_hand)} on hand</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Quantity to return (base units)
+          <input className={inputCls} type="number" step="any" min={0} value={qty} onChange={(e) => setQty(e.target.value)} placeholder="10" />
+        </label>
+        <div className="flex items-end">
+          <button type="button" className={btnCls} disabled={busy} onClick={() => void create()}>
+            {busy ? "Creating…" : "Create draft return"}
+          </button>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyNote>No purchase returns yet. Create a draft, check it, then send it to deduct the stock and record the supplier claim.</EmptyNote>
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm text-muted">
+              Search
+              <input
+                type="text"
+                className={inputCls}
+                value={query}
+                placeholder="Search by return no, supplier or status"
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search purchase returns"
+              />
+            </label>
+            <span className="text-xs text-muted">
+              {visible.length} of {rows.length} returns shown
+            </span>
+          </div>
+          {visible.length === 0 ? (
+            <EmptyNote>No purchase returns match this search.</EmptyNote>
+          ) : (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Return</th>
+                <th className={thCls}>Supplier</th>
+                <th className={thCls}>Status</th>
+                <th className={thNumCls}>Lines</th>
+                <th className={thNumCls}>Claim</th>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                  <td className={`${tdCls} font-medium text-ink`}>{r.return_no}</td>
+                  <td className={tdCls}>{r.supplier_name}</td>
+                  <td className={tdCls}><Pill tone={r.status === "sent" ? "green" : "amber"}>{r.status === "sent" ? "Sent" : "Draft"}</Pill></td>
+                  <td className={tdNumCls}>{r.line_count}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.total_claim_paisa)}</td>
+                  <td className={tdCls}>{new Date(r.created_at).toLocaleDateString("en-PK")}</td>
+                  <td className={tdCls}>
+                    {r.status === "draft" && (
+                      <button type="button" className={btnGhostCls} disabled={sendingId === r.id} onClick={() => void send(r.id)}>
+                        {sendingId === r.id ? "Sending…" : "Send to supplier"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Vendor scheme / benefit tracking on GRNs (061, Wave 2 b4).
+// Recording only — a benefit record never moves stock. Free
+// quantities enter stock as ordinary GRN lines (at zero cost) when
+// the user adds them on the receive screen; this section is the
+// tracking layer: what each supplier gave, and what is still due.
+// ---------------------------------------------------------------------
+
+interface GrnOption { id: string; grn_no: string; supplier_name: string }
+interface BenefitRow {
+  id: string;
+  grn_no: string;
+  supplier_name: string;
+  benefit_type: string;
+  description: string;
+  amount_paisa: number;
+  qty: number | null;
+  created_at: string;
+}
+interface SupplierTotals {
+  supplier_name: string;
+  records: number;
+  discount_paisa: number;
+  rebate_due_paisa: number;
+  free_qty: number;
+}
+
+const BENEFIT_TYPE_LABELS: Record<string, string> = {
+  free_qty: "Free Quantity",
+  discount: "Discount",
+  rebate_due: "Rebate Due",
+};
+
+function VendorBenefitsSection() {
+  const [grns, setGrns] = useState<GrnOption[]>([]);
+  const [benefits, setBenefits] = useState<BenefitRow[]>([]);
+  const [bySupplier, setBySupplier] = useState<SupplierTotals[]>([]);
+  const [grnId, setGrnId] = useState("");
+  const [benefitType, setBenefitType] = useState("rebate_due");
+  const [description, setDescription] = useState("");
+  const [amountRs, setAmountRs] = useState("");
+  const [qty, setQty] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [g, b] = await Promise.all([
+        apiGet<{ grns: GrnOption[] }>("/api/retail/grns"),
+        apiGet<{ benefits: BenefitRow[]; by_supplier: SupplierTotals[] }>("/api/retail/grns/vendor-benefits"),
+      ]);
+      setGrns(g.grns ?? []);
+      setBenefits(b.benefits ?? []);
+      setBySupplier(b.by_supplier ?? []);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  // Header refresh button: re-fetch this section in place.
+  useRetailRefresh(() => load());
+
+  async function submit() {
+    setErr(null);
+    setNotice(null);
+    if (!grnId) {
+      setErr("Select the GRN this benefit belongs to.");
+      return;
+    }
+    const amountPaisa = amountRs.trim() === "" ? 0 : rupeesToPaisa(amountRs);
+    if (amountPaisa === null || amountPaisa < 0) {
+      setErr("Enter a valid amount in rupees, or leave it empty.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiPost("/api/retail/grns/vendor-benefits", {
+        grnId,
+        benefitType,
+        description: description.trim(),
+        amountPaisa,
+        qty: qty.trim() === "" ? undefined : Number(qty),
+      });
+      setDescription("");
+      setAmountRs("");
+      setQty("");
+      setNotice("Vendor benefit recorded. It is tracked here for rebate follow-up; stock is not changed by this record.");
+      await load();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Vendor Schemes & Benefits (on GRNs)">
+      {err && (
+        <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{err}</span>
+          <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      {notice && (
+        <p className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2 text-sm text-emerald-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      <p className="max-w-3xl text-sm leading-relaxed text-muted">
+        Record what a supplier gave on a goods received note — free quantity, a discount, or a
+        rebate still due — so it can be followed up later. This record does not change stock:
+        free quantities are added as GRN lines on the receive screen.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm text-muted">
+          GRN
+          <select className={inputCls} value={grnId} onChange={(e) => setGrnId(e.target.value)}>
+            <option value="">— Select a GRN —</option>
+            {grns.map((g) => (
+              <option key={g.id} value={g.id}>{g.grn_no} · {g.supplier_name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Benefit type
+          <select className={inputCls} value={benefitType} onChange={(e) => setBenefitType(e.target.value)}>
+            <option value="free_qty">Free Quantity</option>
+            <option value="discount">Discount</option>
+            <option value="rebate_due">Rebate Due</option>
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Description
+          <input className={inputCls} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Festive offer on GRN" />
+        </label>
+        <label className="text-sm text-muted">
+          Amount (Rs)
+          <input className={inputCls} type="text" inputMode="decimal" value={amountRs} onChange={(e) => setAmountRs(e.target.value)} placeholder="0" />
+        </label>
+        <label className="text-sm text-muted">
+          Free quantity
+          <input className={inputCls} type="text" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="—" />
+        </label>
+        <button type="button" className={btnCls} disabled={busy} onClick={() => void submit()}>
+          {busy ? "Recording…" : "Record Benefit"}
+        </button>
+      </div>
+
+      {bySupplier.length > 0 && (
+        <div className={`${tableWrapCls} mt-5`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Supplier</th>
+                <th className={thNumCls}>Records</th>
+                <th className={thNumCls}>Discounts</th>
+                <th className={thNumCls}>Rebates Due</th>
+                <th className={thNumCls}>Free Quantity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bySupplier.map((s) => (
+                <tr key={s.supplier_name} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}><span className="font-medium text-ink">{s.supplier_name}</span></td>
+                  <td className={tdNumCls}>{s.records}</td>
+                  <td className={tdNumCls}>{formatPaisa(s.discount_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(s.rebate_due_paisa)}</td>
+                  <td className={tdNumCls}>{s.free_qty}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {benefits.length === 0 ? (
+        <div className="mt-4"><EmptyNote>No vendor benefits recorded yet.</EmptyNote></div>
+      ) : (
+        <div className={`${tableWrapCls} mt-4`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>GRN</th>
+                <th className={thCls}>Supplier</th>
+                <th className={thCls}>Type</th>
+                <th className={thCls}>Description</th>
+                <th className={thNumCls}>Amount</th>
+                <th className={thNumCls}>Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+              {benefits.slice(0, 30).map((b) => (
+                <tr key={b.id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{new Date(b.created_at).toLocaleDateString("en-PK")}</td>
+                  <td className={tdCls}>{b.grn_no}</td>
+                  <td className={tdCls}>{b.supplier_name}</td>
+                  <td className={tdCls}>{BENEFIT_TYPE_LABELS[b.benefit_type] ?? b.benefit_type}</td>
+                  <td className={tdCls}>{b.description || "—"}</td>
+                  <td className={tdNumCls}>{b.amount_paisa ? formatPaisa(b.amount_paisa) : "—"}</td>
+                  <td className={tdNumCls}>{b.qty ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function StockWave1Sections({
+  products,
+  onStockChanged,
+}: {
+  products: Wave1Product[];
+  onStockChanged: () => void;
+}) {
+  return (
+    <>
+      <CountsSection onStockChanged={onStockChanged} />
+      <AdjustmentsSection products={products} onStockChanged={onStockChanged} />
+      <ReturnsSection products={products} onStockChanged={onStockChanged} />
+      <VendorBenefitsSection />
+    </>
+  );
+}

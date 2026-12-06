@@ -1,0 +1,171 @@
+// DB access for the printed Z report (165, Phase 2). All queries
+// run inside the caller's withTenant transaction.
+//
+// The Z slip is the printed day-close: the SAME sales aggregation
+// the day-close screen shows (lib/retail-day-close.ts, same row
+// query as GET /api/retail/day-close) plus the cash chain for every
+// counter in scope — float, cash sales, safe drops, expected,
+// counted, variance, bank deposit, cash retained. Every figure on
+// the slip is a plain sum of the figures below it, so the slip
+// always ties exactly with the day-close screen and the cash count.
+import type { PoolClient } from "pg";
+import {
+  summarizeDayClose,
+  type DayCloseSaleRow,
+  type DayCloseSummary,
+} from "@/lib/retail-day-close";
+import { fetchCashCounts } from "@/lib/retail-cash-counts-store";
+import {
+  fetchCashMovements,
+  fetchCounterBankDepositsPaisa,
+  fetchCounterSafeDropsPaisa,
+} from "@/lib/retail-cash-movements-store";
+import {
+  computeCashRetainedPaisa,
+  computeExpectedDrawerPaisa,
+} from "@/lib/retail-cash-movements";
+import { fetchCounterCashSalesPaisa } from "@/lib/retail-cash-counts-store";
+import { splitLegsFromStored } from "@/lib/retail-split";
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+export interface ZReportCounter {
+  counter_no: number;
+  branch_id: string | null;
+  branch_name: string | null;
+  float_paisa: number;
+  cash_sales_paisa: number;
+  safe_drops_paisa: number;
+  expected_paisa: number;
+  counted_paisa: number | null;
+  variance_paisa: number | null;
+  bank_deposits_paisa: number;
+  cash_retained_paisa: number | null;
+  counted_by_name: string | null;
+}
+
+export interface ZReport {
+  business_name: string | null;
+  business_date: string;
+  summary: DayCloseSummary;
+  counters: ZReportCounter[];
+  movements: Record<string, unknown>[];
+}
+
+export async function fetchZReport(
+  client: PoolClient,
+  tenantId: string,
+  businessDate: string,
+  scope: { branchId: string | null; counterNo: number | null; cashierUserId: string | null },
+): Promise<ZReport> {
+  const nameRes = await client.query<{ name: string | null }>(
+    "SELECT name FROM tenants WHERE id = $1",
+    [tenantId],
+  );
+  const businessName = nameRes.rows[0]?.name ?? null;
+
+  const conditions: string[] = [
+    "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+  ];
+  const values: unknown[] = [businessDate];
+  if (scope.branchId !== null) {
+    values.push(scope.branchId);
+    conditions.push(`s.branch_id = $${values.length}`);
+  }
+  if (scope.cashierUserId !== null) {
+    values.push(scope.cashierUserId);
+    conditions.push(`s.cashier_user_id = $${values.length}`);
+  }
+  if (scope.counterNo !== null) {
+    values.push(scope.counterNo);
+    conditions.push(`s.counter_no = $${values.length}`);
+  }
+  const res = await client.query(
+    `SELECT s.id, s.branch_id, b.name AS branch_name,
+            s.counter_no, s.cashier_user_id,
+            u.full_name AS cashier_name,
+            s.status, s.payment_method,
+            s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+            s.amount_received_paisa, s.split_legs
+       FROM retail_sales s
+       LEFT JOIN branches b ON b.id = s.branch_id
+       LEFT JOIN users u ON u.id = s.cashier_user_id
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY s.created_at ASC, s.id ASC`,
+    values,
+  );
+  const rows: DayCloseSaleRow[] = res.rows.map((r) => ({
+    branch_id: (r.branch_id as string | null) ?? null,
+    branch_name: (r.branch_name as string | null) ?? null,
+    counter_no: num(r.counter_no),
+    cashier_user_id: r.cashier_user_id as string,
+    cashier_name: (r.cashier_name as string | null) ?? null,
+    status: r.status as string,
+    payment_method: r.payment_method as string,
+    subtotal_paisa: num(r.subtotal_paisa),
+    discount_paisa: num(r.discount_paisa),
+    total_paisa: num(r.total_paisa),
+    amount_received_paisa: num(r.amount_received_paisa),
+    split_legs: splitLegsFromStored(r.split_legs),
+  }));
+  const summary = summarizeDayClose(rows);
+
+  const counts = await fetchCashCounts(client, businessDate);
+  const movements = await fetchCashMovements(client, businessDate, {
+    branchId: scope.branchId,
+    counterNo: scope.counterNo,
+  });
+
+  // One drawer section per counter that sold, counted or moved cash
+  // today (in scope). A counter with no sales, no count and no
+  // movements has nothing to print.
+  const counterKeys = new Map<string, { counter_no: number; branch_id: string | null; branch_name: string | null }>();
+  const addKey = (counterNo: number, branchId: string | null, branchName: string | null) => {
+    const k = `${branchId ?? ""}::${counterNo}`;
+    if (!counterKeys.has(k)) counterKeys.set(k, { counter_no: counterNo, branch_id: branchId, branch_name: branchName });
+  };
+  for (const c of summary.counters) addKey(c.counter_no, c.branch_id, c.branch_name);
+  for (const c of counts) {
+    if (scope.counterNo !== null && num(c.counter_no) !== scope.counterNo) continue;
+    if (scope.branchId !== null && (c.branch_id as string | null) !== scope.branchId) continue;
+    addKey(num(c.counter_no), (c.branch_id as string | null) ?? null, null);
+  }
+  for (const m of movements) {
+    addKey(num(m.counter_no), (m.branch_id as string | null) ?? null, null);
+  }
+
+  const counters: ZReportCounter[] = [];
+  for (const k of counterKeys.values()) {
+    const countRow = counts.find(
+      (c) => num(c.counter_no) === k.counter_no && ((c.branch_id as string | null) ?? null) === k.branch_id,
+    );
+    const floatPaisa = countRow ? num(countRow.float_paisa) : 0;
+    const counted =
+      countRow && countRow.counted_cash_paisa !== null && countRow.counted_cash_paisa !== undefined
+        ? num(countRow.counted_cash_paisa)
+        : null;
+    const cashSales = await fetchCounterCashSalesPaisa(client, businessDate, k.counter_no, k.branch_id);
+    const drops = await fetchCounterSafeDropsPaisa(client, businessDate, k.counter_no, k.branch_id);
+    const deposits = await fetchCounterBankDepositsPaisa(client, businessDate, k.counter_no, k.branch_id);
+    const expected = computeExpectedDrawerPaisa(floatPaisa, cashSales, drops);
+    counters.push({
+      counter_no: k.counter_no,
+      branch_id: k.branch_id,
+      branch_name: k.branch_name,
+      float_paisa: floatPaisa,
+      cash_sales_paisa: cashSales,
+      safe_drops_paisa: drops,
+      expected_paisa: expected,
+      counted_paisa: counted,
+      variance_paisa: counted === null ? null : counted - expected,
+      bank_deposits_paisa: deposits,
+      cash_retained_paisa: counted === null ? null : computeCashRetainedPaisa(counted, deposits),
+      counted_by_name: countRow ? ((countRow.counted_by_name as string | null) ?? null) : null,
+    });
+  }
+  counters.sort((a, b) => a.counter_no - b.counter_no);
+
+  return { business_name: businessName, business_date: businessDate, summary, counters, movements };
+}

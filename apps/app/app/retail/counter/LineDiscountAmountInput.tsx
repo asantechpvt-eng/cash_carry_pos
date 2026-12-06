@@ -1,0 +1,56 @@
+"use client";
+
+// Disc cell (Dec 2, Candela grid columns — owner: "ham ny b
+// bss yahi column show krvany hn": Sr# | Item Name | Price |
+// Qty | Disc | Total): the line's discount AMOUNT in rupees
+// (the total discount on the line), typeable like the old
+// U.Dist cell — raw text while focused (the UnitDiscountInput
+// pattern) so a half-typed "5." never fights the live figure;
+// every keystroke forwards the text to the counter, which
+// converts the typed total to the line's discount percent
+// (the same percent the server recomputes from). Blur
+// resyncs to the line's live discount amount. Empty clears
+// the discount, exactly like the Disc % / U.Dist cells. The
+// per-unit U.Dist entry stays reachable from the Columns
+// chooser (U.Dist column, off by default).
+
+import { useState } from "react";
+
+export default function LineDiscountAmountInput({
+  lineDiscPaisa,
+  onInput,
+  ariaLabel,
+  disabled = false,
+  title,
+  className,
+}: {
+  /** The line's live total discount in paisa. */
+  lineDiscPaisa: number;
+  onInput: (input: string) => void;
+  ariaLabel: string;
+  disabled?: boolean;
+  title?: string;
+  className: string;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const liveText =
+    lineDiscPaisa > 0 ? String(Math.round(lineDiscPaisa) / 100) : "";
+  return (
+    <input
+      className={className}
+      type="text"
+      inputMode="decimal"
+      value={text ?? liveText}
+      placeholder="0"
+      onFocus={() => setText(liveText)}
+      onBlur={() => setText(null)}
+      onChange={(e) => {
+        setText(e.target.value);
+        onInput(e.target.value);
+      }}
+      aria-label={ariaLabel}
+      title={title}
+      disabled={disabled}
+    />
+  );
+}

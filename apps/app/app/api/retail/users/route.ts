@@ -1,0 +1,207 @@
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { withTenant } from "@asantech/db";
+import {
+  audit,
+  badRequest,
+  forbidden,
+  isUuid,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+  type SessionClaims,
+} from "@/lib/api";
+import { isValidPinFormat } from "@/lib/pin";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  RETAIL_MATRIX_ROLES,
+  RETAIL_MATRIX_ROLE_LABELS,
+} from "@/lib/retail-roles-core";
+import {
+  canRetailActorCreateRole,
+  parseRetailUserCreate,
+} from "@/lib/retail-users";
+import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
+import { pgErrorResponse } from "@/lib/pg-errors";
+
+// /api/retail/users — owner user management for retail tenants
+// (owner order, Dec 3 2026: "user add krny ka option b ho khud owner
+// k pas role k hisb sy"). The retail twin of the staff registration
+// family (/api/staff): same mechanics (bcrypt password + PIN into
+// user_credentials, find-or-create role row, staff code by DB
+// trigger, duplicate email a loud 409, audit-logged), retail-scoped:
+// only retail-family roles, gated by retail_catalog + the "users"
+// module + the retail staff matrix (owner any retail role; the
+// manager/supervisor every retail role except owner — Dec 5, 2026
+// complete-access order, lib/retail-users). Passwords and PINs are
+// SET ONLY — never returned, never logged.
+
+async function gates(session: SessionClaims) {
+  const featureDenied = await requireFeature(session, "retail_catalog");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "users");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ATTENDANCE_MANAGER_ROLES]);
+  if (denied) return denied;
+  return null;
+}
+
+// GET /api/retail/users — the tenant's users for the Users screen:
+// identity + role + branch + active + whether a PIN is set (never
+// the PIN or password, hashed or otherwise). Also returns the
+// branches for the add form and the roles THIS actor may create.
+export async function GET() {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await gates(session);
+  if (denied) return denied;
+
+  const data = await withTenant(session.tenantId, async (client) => {
+    const res = await client.query(
+      `SELECT u.id AS user_id, u.full_name, u.email, u.phone,
+              u.staff_code, u.is_active, u.branch_id,
+              r.name AS role_name, b.name AS branch_name,
+              (c.pin_hash IS NOT NULL) AS has_pin,
+              u.created_at
+         FROM users u
+         LEFT JOIN roles r ON r.id = u.role_id
+         LEFT JOIN branches b ON b.id = u.branch_id
+         LEFT JOIN user_credentials c ON c.user_id = u.id
+        ORDER BY u.is_active DESC, u.full_name`,
+    );
+    const branches = await client.query(
+      "SELECT id, name FROM branches WHERE is_active = true ORDER BY created_at",
+    );
+    return { users: res.rows, branches: branches.rows };
+  });
+  return NextResponse.json({
+    users: data.users,
+    branches: data.branches,
+    myRole: session.role,
+    myUserId: session.userId,
+    // Roles THIS actor may register (retail staff matrix): the owner
+    // every retail role; the supervisor every retail role except owner.
+    creatableRoles: RETAIL_MATRIX_ROLES.filter((r) =>
+      canRetailActorCreateRole(session.role, r),
+    ).map((r) => ({ role: r, label: RETAIL_MATRIX_ROLE_LABELS[r] })),
+  });
+}
+
+// POST /api/retail/users — add a user (owner any retail role;
+// supervisor every retail role except owner). Login is the email,
+// exactly like every other account on the platform.
+export async function POST(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const denied = await gates(session);
+  if (denied) return denied;
+
+  const body = await readJson(req);
+  const parsed = parseRetailUserCreate(body);
+  if ("error" in parsed) return badRequest(parsed.error);
+  if (!canRetailActorCreateRole(session.role, parsed.role)) {
+    return forbidden(
+      session.role === "supervisor" && parsed.role === "owner"
+        ? "Managers cannot add an owner account"
+        : "You cannot add users with this role",
+    );
+  }
+  if (parsed.password.length < 8) {
+    return NextResponse.json(
+      { error: "Password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { status: 400 },
+    );
+  }
+  if (parsed.pin !== null && !isValidPinFormat(parsed.pin)) {
+    return NextResponse.json(
+      { error: "PIN must be 4–6 digits", code: "PIN_INVALID" },
+      { status: 400 },
+    );
+  }
+  if (parsed.branchId !== null && !isUuid(parsed.branchId)) {
+    return badRequest("branchId is invalid");
+  }
+
+  const passwordHash = await bcrypt.hash(parsed.password, 10);
+  const pinHash = parsed.pin ? await bcrypt.hash(parsed.pin, 10) : null;
+
+  try {
+    const result = await withTenant(session.tenantId, async (client) => {
+      const dupe = await client.query(
+        "SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1",
+        [parsed.email],
+      );
+      if (dupe.rowCount && dupe.rowCount > 0) return { conflict: true as const };
+      let branch = parsed.branchId;
+      if (branch) {
+        const b = await client.query(
+          "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+          [branch],
+        );
+        if (b.rowCount === 0) return { badBranch: true as const };
+      } else {
+        const b = await client.query(
+          "SELECT id FROM branches ORDER BY created_at ASC LIMIT 1",
+        );
+        branch = b.rows[0]?.id ?? null;
+      }
+      const roleRes = await client.query<{ id: string }>(
+        `INSERT INTO roles (tenant_id, name, permissions)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, name) DO UPDATE SET name = EXCLUDED.name
+         RETURNING id`,
+        [session.tenantId, parsed.role, parsed.role === "owner" ? { all: true } : {}],
+      );
+      const userRes = await client.query<{ id: string; staff_code: string | null }>(
+        `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email, phone)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, staff_code`,
+        [session.tenantId, branch, roleRes.rows[0].id, parsed.name, parsed.email, parsed.phone],
+      );
+      const userId = userRes.rows[0].id;
+      await client.query(
+        `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
+         VALUES ($1, $2, $3, $4)`,
+        [userId, session.tenantId, passwordHash, pinHash],
+      );
+      await audit(client, session, "staff.create", "users", userId, {
+        name: parsed.name,
+        email: parsed.email,
+        role: parsed.role,
+        pin_set: parsed.pin !== null,
+        created_by_role: session.role,
+        surface: "retail_users",
+      });
+      return {
+        conflict: false as const,
+        user: {
+          user_id: userId,
+          full_name: parsed.name,
+          email: parsed.email,
+          role_name: parsed.role,
+          staff_code: userRes.rows[0].staff_code,
+          pin_set: parsed.pin !== null,
+        },
+      };
+    });
+    if ("conflict" in result && result.conflict) {
+      return NextResponse.json(
+        {
+          error: `A user with login email "${parsed.email}" already exists in this shop`,
+          code: "EMAIL_TAKEN",
+        },
+        { status: 409 },
+      );
+    }
+    if ("badBranch" in result && result.badBranch) return badRequest("Branch not found");
+    return NextResponse.json(
+      { user: result.user, user_id: result.user.user_id },
+      { status: 201 },
+    );
+  } catch (err) {
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}

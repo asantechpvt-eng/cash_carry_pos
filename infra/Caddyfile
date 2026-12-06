@@ -1,0 +1,43 @@
+# AsanTech POS — Caddy reverse proxy
+#
+# Placeholder hostnames for Phase 0. Real domains/subdomains replace the
+# .local names when the production domain is pointed at the VPS
+# (Caddy then issues free Let's Encrypt certificates automatically).
+#
+# The proxy is the ONLY service that publishes ports (80/443).
+#
+# Oct 11, 2026: production is also served on the public hostname
+# pos.sheco.pk (free subdomain of the owner's existing sheco.pk) with a
+# public Let's Encrypt certificate. The .local names keep Caddy's
+# internal CA automatically (Caddy uses it for non-public hostnames).
+
+{
+	email asantechpvt@gmail.com
+}
+
+app.asantech.local {
+	reverse_proxy app:3000
+}
+
+pos.sheco.pk {
+	reverse_proxy app:3000
+}
+
+# Oct 12, 2026: public realtime endpoint. Browsers on pos.sheco.pk
+# derive this host themselves (first label swapped for "realtime" in
+# lib/useRealtime.ts) and open their Socket.IO connection here, so
+# KDS/waiter/rider screens update instantly instead of relying on the
+# 30 s polling safety net. Caddy's reverse_proxy passes the websocket
+# upgrade through to the realtime service (Socket.IO default path).
+realtime.sheco.pk {
+	reverse_proxy realtime:4000
+}
+
+realtime.asantech.local {
+	reverse_proxy realtime:4000
+}
+
+# --- Staging (docker-compose.staging.yml) ---
+staging.asantech.local {
+	reverse_proxy app_staging:3000
+}

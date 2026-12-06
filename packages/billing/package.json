@@ -1,0 +1,1 @@
+{"description":"The single billing engine — every total in the system is computed here, nowhere else.","exports":{".":"./src/index.ts"},"main":"src/index.ts","name":"@asantech/billing","private":true,"scripts":{"test":"node --test src/index.test.ts"},"type":"module","types":"src/index.ts","version":"0.1.0"}

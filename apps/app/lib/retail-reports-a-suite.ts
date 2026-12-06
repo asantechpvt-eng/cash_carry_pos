@@ -1,0 +1,466 @@
+// Retail Reports A-suite (Candela C6, 175) — the pure core for the
+// formal A-reports: customer ageing (A-25), card-by-bank (A-22 /
+// A-26), bank summary (A-27), income statement (A-01), net inventory
+// worth (A-02) and combined receivable/payable (A-05). No DB, no
+// server imports, so lib/retail-reports-a-suite.test.ts can cover
+// this file directly with node --test. The stores and the API routes
+// share exactly one set of rules with the UI.
+//
+// Money is integer paisa everywhere. Every report carries its
+// reconciliation rule in its header comment — a report total that
+// disagreed with its source ledger would be a lie about what is
+// owed or earned, so the tests pin each tie.
+
+import {
+  ageSupplierPayable,
+  type AgeingBucket,
+  type SupplierLedgerActivityLike,
+} from "./retail-ledgers.ts";
+
+// ---------------------------------------------------------------------------
+// A-25 — Customer ageing (receivable)
+// ---------------------------------------------------------------------------
+
+export interface CreditEntryLike {
+  kind: string;
+  amount_paisa: number;
+  created_at: string | Date;
+}
+
+export const CUSTOMER_AGEING_LABELS: Record<AgeingBucket["key"], string> = {
+  current: "Current (0–30 days)",
+  "31_60": "31–60 days",
+  "61_90": "61–90 days",
+  over_90: "Over 90 days",
+};
+
+/**
+ * Age one customer's receivable with the SAME FIFO rule as the
+ * supplier ageing (A-24, lib/retail-ledgers.ts ageSupplierPayable):
+ * payments settle the OLDEST open lots first, so a payment made
+ * today never hides a 90-day-old bill. Credit entries map onto the
+ * supplier-activity shape — a credit_sale is a debt, a payment is a
+ * credit (stored negative, so its magnitude is taken), openings and
+ * adjustments are signed debts/credits at their own date.
+ *
+ * The four buckets always sum exactly to the all-time outstanding
+ * (SUM of the signed entries) when it is positive; a customer who
+ * has overpaid ages to all-zero buckets.
+ */
+export function ageCustomerReceivable(
+  entries: readonly CreditEntryLike[],
+  now: Date = new Date(),
+): { buckets: AgeingBucket[]; totalPaisa: number } {
+  const activity: SupplierLedgerActivityLike[] = [];
+  for (const e of entries) {
+    const amount = Number(e.amount_paisa);
+    if (e.kind === "credit_sale") {
+      activity.push({ kind: "purchase", amount_paisa: amount, created_at: e.created_at });
+    } else if (e.kind === "payment") {
+      activity.push({ kind: "payment", amount_paisa: -amount, created_at: e.created_at });
+    } else if (e.kind === "opening" || e.kind === "adjustment") {
+      activity.push({ kind: e.kind, amount_paisa: amount, created_at: e.created_at });
+    }
+    // Unknown kinds are ignored — the ledger only ever writes the
+    // four kinds above; an unknown kind must not age money that
+    // does not exist.
+  }
+  const aged = ageSupplierPayable(activity, now);
+  return {
+    buckets: aged.buckets.map((b) => ({
+      key: b.key,
+      label: CUSTOMER_AGEING_LABELS[b.key],
+      amountPaisa: b.amountPaisa,
+    })),
+    totalPaisa: aged.totalPaisa,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A-22 / A-26 — Card sales by bank
+// ---------------------------------------------------------------------------
+
+export interface CardBankRow {
+  /** Business date (PKT) of the sale leg, YYYY-MM-DD. */
+  date: string;
+  /** Bank id, or null for a card / bank-transfer leg with no bank recorded. */
+  bank_id: string | null;
+  bank_name: string | null;
+  amount_paisa: number;
+  bills: number;
+}
+
+export const UNASSIGNED_BANK_ID = "__unassigned__";
+export const UNASSIGNED_BANK_LABEL = "Unassigned (no bank recorded)";
+
+export interface CardBankTotal {
+  bank_id: string;
+  bank_name: string;
+  amount_paisa: number;
+  bills: number;
+}
+
+export interface CardBankDay {
+  date: string;
+  banks: CardBankTotal[];
+  day_total_paisa: number;
+  day_bills: number;
+}
+
+export interface CardBankGrouped {
+  by_day: CardBankDay[];
+  by_bank: CardBankTotal[];
+  grand_total_paisa: number;
+  grand_bills: number;
+}
+
+function bankKey(row: CardBankRow): string {
+  return row.bank_id ?? UNASSIGNED_BANK_ID;
+}
+
+function bankLabel(row: CardBankRow): string {
+  return row.bank_id ? (row.bank_name ?? "Unknown bank") : UNASSIGNED_BANK_LABEL;
+}
+
+/**
+ * Group flattened card / bank-transfer legs (one row per leg —
+ * the store flattens single-method sales and split legs) into the
+ * day-wise view (A-22) and the per-bank view (A-26). The two views
+ * are the same rows grouped two ways, so their grand totals can
+ * never disagree: Σ by_day == Σ by_bank == Σ rows.
+ */
+export function groupCardSalesByBank(
+  rows: readonly CardBankRow[],
+): CardBankGrouped {
+  const byDayMap = new Map<string, Map<string, CardBankTotal>>();
+  const byBankMap = new Map<string, CardBankTotal>();
+  let grandTotal = 0;
+  let grandBills = 0;
+  for (const row of rows) {
+    const amount = Number(row.amount_paisa);
+    const bills = Number(row.bills);
+    grandTotal += amount;
+    grandBills += bills;
+    const key = bankKey(row);
+    const label = bankLabel(row);
+    const day = byDayMap.get(row.date) ?? new Map<string, CardBankTotal>();
+    const dayBank = day.get(key) ?? { bank_id: key, bank_name: label, amount_paisa: 0, bills: 0 };
+    dayBank.amount_paisa += amount;
+    dayBank.bills += bills;
+    day.set(key, dayBank);
+    byDayMap.set(row.date, day);
+    const bank = byBankMap.get(key) ?? { bank_id: key, bank_name: label, amount_paisa: 0, bills: 0 };
+    bank.amount_paisa += amount;
+    bank.bills += bills;
+    byBankMap.set(key, bank);
+  }
+  const by_day: CardBankDay[] = [...byDayMap.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([date, banks]) => {
+      const list = [...banks.values()].sort((x, y) => y.amount_paisa - x.amount_paisa);
+      return {
+        date,
+        banks: list,
+        day_total_paisa: list.reduce((s, b) => s + b.amount_paisa, 0),
+        day_bills: list.reduce((s, b) => s + b.bills, 0),
+      };
+    });
+  const by_bank: CardBankTotal[] = [...byBankMap.values()].sort(
+    (x, y) => y.amount_paisa - x.amount_paisa,
+  );
+  return { by_day, by_bank, grand_total_paisa: grandTotal, grand_bills: grandBills };
+}
+
+// ---------------------------------------------------------------------------
+// A-27 — Day-wise bank summary
+// ---------------------------------------------------------------------------
+
+export interface BankMovementRow {
+  /** Business date (PKT), YYYY-MM-DD. */
+  date: string;
+  bank_id: string | null;
+  bank_name: string | null;
+  /** What reached the bank: "card" (card sale leg), "bank_transfer" or "deposit". */
+  kind: "card" | "bank_transfer" | "deposit";
+  amount_paisa: number;
+}
+
+export interface BankDaySummary {
+  date: string;
+  bank_id: string;
+  bank_name: string;
+  card_paisa: number;
+  bank_transfer_paisa: number;
+  deposit_paisa: number;
+  total_paisa: number;
+}
+
+export interface BankSummaryGrouped {
+  by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
+  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; total_paisa: number };
+}
+
+/**
+ * Day-wise bank summary: for each day, each bank, what reached it —
+ * card sales, bank transfers and bank deposits. A deposit or a
+ * card/transfer leg with no bank recorded lands under "Unassigned
+ * (no bank recorded)" so the summary still ties to the day's money.
+ * Σ day totals == Σ rows, pinned by tests.
+ */
+export function summarizeBankDays(
+  rows: readonly BankMovementRow[],
+): BankSummaryGrouped {
+  const map = new Map<string, BankDaySummary>();
+  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, total_paisa: 0 };
+  for (const row of rows) {
+    const amount = Number(row.amount_paisa);
+    const key = `${row.date}::${row.bank_id ?? UNASSIGNED_BANK_ID}`;
+    const entry = map.get(key) ?? {
+      date: row.date,
+      bank_id: row.bank_id ?? UNASSIGNED_BANK_ID,
+      bank_name: row.bank_id ? (row.bank_name ?? "Unknown bank") : UNASSIGNED_BANK_LABEL,
+      card_paisa: 0,
+      bank_transfer_paisa: 0,
+      deposit_paisa: 0,
+      total_paisa: 0,
+    };
+    if (row.kind === "card") entry.card_paisa += amount;
+    else if (row.kind === "bank_transfer") entry.bank_transfer_paisa += amount;
+    else entry.deposit_paisa += amount;
+    entry.total_paisa += amount;
+    map.set(key, entry);
+    if (row.kind === "card") totals.card_paisa += amount;
+    else if (row.kind === "bank_transfer") totals.bank_transfer_paisa += amount;
+    else totals.deposit_paisa += amount;
+    totals.total_paisa += amount;
+  }
+  const byDayMap = new Map<string, BankDaySummary[]>();
+  for (const entry of map.values()) {
+    const list = byDayMap.get(entry.date) ?? [];
+    list.push(entry);
+    byDayMap.set(entry.date, list);
+  }
+  const by_day = [...byDayMap.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([date, banks]) => {
+      const sorted = banks.sort((x, y) => y.total_paisa - x.total_paisa);
+      return {
+        date,
+        banks: sorted,
+        day_total_paisa: sorted.reduce((s, b) => s + b.total_paisa, 0),
+      };
+    });
+  return { by_day, totals };
+}
+
+// ---------------------------------------------------------------------------
+// A-01 — Formal income statement
+// ---------------------------------------------------------------------------
+
+export interface IncomeStatementFigures {
+  /** Completed, non-void bills in the range. */
+  bills: number;
+  /** Σ subtotal_paisa — the gross of every bill before discounts. */
+  gross_paisa: number;
+  /** Σ discount_paisa — line + bill + scheme + loyalty discounts, ALL folded into this one column by the sale store (037 identity). */
+  discount_paisa: number;
+  /** Σ scheme_discount_paisa — informational only: already inside discount_paisa, shown as a breakdown line, never subtracted twice. */
+  scheme_discount_paisa: number;
+  /** Σ loyalty_redeem_paisa — informational only: already inside discount_paisa. */
+  loyalty_redeem_paisa: number;
+  /** Σ returned_paisa — returns netting the range's sales (C5 denormalized). */
+  returns_paisa: number;
+  /** Σ tax_paisa — sales tax collected on the range's bills. */
+  tax_paisa: number;
+  /** Σ receipt_adjustment_paisa — signed receipt tweaks (C5). */
+  adjustments_paisa: number;
+  /** Cost of the goods sold, at actual batch cost. */
+  cogs_paisa: number;
+  /** Batch cost of the goods returned (nets the COGS). */
+  cogs_returned_paisa: number;
+  /** Expenses in the range by category (active rows only). */
+  expenses_by_category: { category: string; total_paisa: number }[];
+  /** Manual profits in the range (hand-entered profit the till did not capture). */
+  manual_profits_paisa: number;
+}
+
+export interface IncomeStatementLine {
+  label: string;
+  amount_paisa: number;
+  /** A subtotal / total row (bold in the formal layout). */
+  bold?: boolean;
+  /** A note under the line (e.g. the returns tax-share footnote). */
+  note?: string;
+}
+
+export interface IncomeStatement {
+  lines: IncomeStatementLine[];
+  net_revenue_paisa: number;
+  gross_profit_paisa: number;
+  total_expenses_paisa: number;
+  net_income_paisa: number;
+}
+
+/**
+ * The formal income statement over store-supplied figures.
+ * Revenue is ex-tax: tax collected is its own line (the shop files
+ * it separately). Returns net the range's sales — the returned
+ * figure includes any sales-tax share on the returned lines, so
+ * with GST off (the usual retail setting) the statement is exact;
+ * the footnote says so plainly when tax is involved.
+ */
+export function buildIncomeStatement(
+  f: IncomeStatementFigures,
+): IncomeStatement {
+  // discount_paisa already folds in scheme + loyalty (the sale
+  // store's combinedDiscountPaisa) — the two are breakdown lines
+  // only and are NEVER subtracted a second time.
+  const totalDiscounts = f.discount_paisa;
+  const netRevenue =
+    f.gross_paisa - totalDiscounts - f.returns_paisa - f.tax_paisa + f.adjustments_paisa;
+  const netCogs = f.cogs_paisa - f.cogs_returned_paisa;
+  const grossProfit = netRevenue - netCogs;
+  const totalExpenses = f.expenses_by_category.reduce(
+    (s, e) => s + e.total_paisa,
+    0,
+  );
+  const netIncome = grossProfit - totalExpenses + f.manual_profits_paisa;
+  const lines: IncomeStatementLine[] = [
+    { label: "Gross sales", amount_paisa: f.gross_paisa },
+    { label: "Less: Discounts", amount_paisa: -totalDiscounts },
+    { label: "  of which: Scheme discounts", amount_paisa: -f.scheme_discount_paisa, note: "Included in Discounts above — shown for detail, not subtracted twice." },
+    { label: "  of which: Loyalty redeemed", amount_paisa: -f.loyalty_redeem_paisa, note: "Included in Discounts above — shown for detail, not subtracted twice." },
+    { label: "Less: Returns", amount_paisa: -f.returns_paisa, note: "Returns include any sales-tax share on the returned lines; with GST off the figure is exact." },
+    { label: "Less: Sales tax collected", amount_paisa: -f.tax_paisa },
+    { label: "Receipt adjustments", amount_paisa: f.adjustments_paisa },
+    { label: "Net revenue", amount_paisa: netRevenue, bold: true },
+    { label: "Less: Cost of goods sold", amount_paisa: -netCogs },
+    { label: "Gross profit", amount_paisa: grossProfit, bold: true },
+    ...f.expenses_by_category.map((e) => ({
+      label: `Less: ${e.category}`,
+      amount_paisa: -e.total_paisa,
+    })),
+    { label: "Total expenses", amount_paisa: -totalExpenses, bold: true },
+    { label: "Add: Manual profits", amount_paisa: f.manual_profits_paisa },
+    { label: "Net income", amount_paisa: netIncome, bold: true },
+  ];
+  return {
+    lines,
+    net_revenue_paisa: netRevenue,
+    gross_profit_paisa: grossProfit,
+    total_expenses_paisa: totalExpenses,
+    net_income_paisa: netIncome,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A-02 — Net inventory worth
+// ---------------------------------------------------------------------------
+
+export interface InventoryWorthRow {
+  product_id: string;
+  name: string;
+  sku: string;
+  unit: string;
+  qty_on_hand: number;
+  cost_value_paisa: number;
+  retail_price_paisa: number;
+}
+
+export interface InventoryWorthLine extends InventoryWorthRow {
+  retail_value_paisa: number;
+  margin_paisa: number;
+  margin_percent: number | null;
+}
+
+export interface InventoryWorthSummary {
+  lines: InventoryWorthLine[];
+  total_qty: number;
+  total_cost_paisa: number;
+  total_retail_paisa: number;
+  total_margin_paisa: number;
+}
+
+/**
+ * Net inventory worth: what the stock on hand cost, what it would
+ * sell for at the retail price, and the margin between them. Retail
+ * value is qty × current retail price (rounded per line); the totals
+ * are Σ lines, so the footer ties exactly to the rows above it.
+ */
+export function summarizeInventoryWorth(
+  rows: readonly InventoryWorthRow[],
+): InventoryWorthSummary {
+  const lines: InventoryWorthLine[] = rows.map((r) => {
+    const retailValue = Math.round(r.qty_on_hand * r.retail_price_paisa);
+    const margin = retailValue - r.cost_value_paisa;
+    return {
+      ...r,
+      retail_value_paisa: retailValue,
+      margin_paisa: margin,
+      margin_percent:
+        retailValue > 0 ? Math.round((margin / retailValue) * 1000) / 10 : null,
+    };
+  });
+  return {
+    lines,
+    total_qty: lines.reduce((s, l) => s + l.qty_on_hand, 0),
+    total_cost_paisa: lines.reduce((s, l) => s + l.cost_value_paisa, 0),
+    total_retail_paisa: lines.reduce((s, l) => s + l.retail_value_paisa, 0),
+    total_margin_paisa: lines.reduce((s, l) => s + l.margin_paisa, 0),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A-05 — Combined receivable / payable
+// ---------------------------------------------------------------------------
+
+export interface ReceivablePayableFigures {
+  receivable_paisa: number;
+  payable_paisa: number;
+}
+
+/**
+ * The combined position: what customers owe the shop, what the shop
+ * owes suppliers, and the net. A positive net means the shop is
+ * owed more than it owes.
+ */
+export function combineReceivablePayable(
+  f: ReceivablePayableFigures,
+): { receivable_paisa: number; payable_paisa: number; net_position_paisa: number } {
+  return {
+    receivable_paisa: f.receivable_paisa,
+    payable_paisa: f.payable_paisa,
+    net_position_paisa: f.receivable_paisa - f.payable_paisa,
+  };
+}
+
+/** (185, Candela completion T2) One customer group's receivable
+ *  subtotal — Candela's group-wise outstanding on A-05. */
+export interface ReceivableGroupSummary {
+  /** The group name, or "No group" for customers without one. */
+  group: string;
+  customers: number;
+  outstanding_paisa: number;
+}
+
+/**
+ * Group-wise receivable: subtotals per customer group over the
+ * SAME rows the A-05 customer table shows (so the subtotals sum
+ * to the receivable total exactly). Blank groups collect under
+ * "No group". Sorted by outstanding, largest first.
+ */
+export function summarizeReceivableByGroup(
+  rows: readonly { group_name?: string | null; outstanding_paisa: number }[],
+): ReceivableGroupSummary[] {
+  const byGroup = new Map<string, ReceivableGroupSummary>();
+  for (const r of rows) {
+    const key = (r.group_name ?? "").trim() || "No group";
+    const cur = byGroup.get(key) ?? { group: key, customers: 0, outstanding_paisa: 0 };
+    cur.customers += 1;
+    cur.outstanding_paisa += r.outstanding_paisa;
+    byGroup.set(key, cur);
+  }
+  return [...byGroup.values()].sort(
+    (a, b) => b.outstanding_paisa - a.outstanding_paisa || a.group.localeCompare(b.group),
+  );
+}

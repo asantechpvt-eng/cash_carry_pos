@@ -1,0 +1,99 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  forbidden,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { fetchZReport } from "@/lib/retail-z-report-store";
+import {
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
+
+// GET /api/retail/day-close/z-report?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
+// — the printed Z slip (165, Phase 2): the day-close summary plus
+// the cash chain per counter (float, cash sales, safe drops,
+// expected, counted, variance, bank deposit, cash retained). The
+// screen already exists on the day-close page; this is the
+// dedicated printable slip the screen was missing. Roles + scope
+// mirror GET /api/retail/day-close exactly: owner/supervisor all;
+// cashier only bakery / department_store, own branch + own sales.
+
+const ROLES = ["owner", "supervisor"] as const;
+const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "day_close");
+  if (moduleDenied) return moduleDenied;
+
+  const params = new URL(req.url).searchParams;
+  const dateParam = params.get("date");
+  if (dateParam !== null && !DATE_RE.test(dateParam)) {
+    return badRequest("date must be in YYYY-MM-DD format");
+  }
+  const date = dateParam ?? todayInTenantTz();
+  const branchParam = params.get("branch");
+  const counterParam = params.get("counter");
+  if (counterParam !== null && !/^\d+$/.test(counterParam)) {
+    return badRequest("counter must be a whole number of 1 or more");
+  }
+  const requestedCounterNo = counterParam === null ? null : Number(counterParam);
+  if (requestedCounterNo !== null && requestedCounterNo < 1) {
+    return badRequest("counter must be a whole number of 1 or more");
+  }
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  const isChain = meta.businessType === "bakery" || meta.businessType === "department_store";
+  const denied = await requireRole(session, isChain ? [...CHAIN_ROLES] : [...ROLES]);
+  if (denied) return denied;
+  if (requestedBranchId !== null && !meta.branches.some((b) => b.id === requestedBranchId)) {
+    return badRequest("Unknown branch");
+  }
+
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+    requestedCounterNo,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const scope = scoped.scope;
+
+  const report = await withTenant(session.tenantId, (client) =>
+    fetchZReport(client, session.tenantId, date, {
+      branchId: scope.branchId,
+      counterNo: scope.counterNo,
+      cashierUserId: scope.cashierUserId,
+    }),
+  );
+  return NextResponse.json(report);
+}

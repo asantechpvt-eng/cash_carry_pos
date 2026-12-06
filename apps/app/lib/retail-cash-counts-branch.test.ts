@@ -1,0 +1,285 @@
+// Per-branch blind cash counts (178, DoE Train B).
+// retail_cash_counts has carried branch_id since 062, but nothing
+// ever scoped by it: the float-only lookup matched on
+// (business_date, counter_no) alone, the expected-cash query
+// summed a counter's cash sales across ALL branches, and the list
+// had no branch filter — so branch B counter 1 silently updated
+// branch A's float-only row and both branches' cash mixed into
+// one expected figure. These tests drive the REAL store functions
+// against a fake PoolClient and pin the scoping: two branches
+// sharing counter 1 keep separate rows, and each branch's
+// expected cash is its own float + its own cash sales − its own
+// safe drops.
+//
+// Pinned figures, 2026-11-24, counter 1 (paisa):
+//   Main: float 50000 + cash sales 100000 − drops 10000 = 140000.
+//   Br2:  float 70000 + cash sales  60000 − drops  5000 = 125000.
+// A chain-wide expected would read 215000 for Branch 2 — the bug.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { PoolClient } from "pg";
+import {
+  fetchCashCounts,
+  submitCashCount,
+} from "./retail-cash-counts-store.ts";
+
+const MAIN = "11111111-1111-4111-8111-111111111111";
+const BR2 = "22222222-2222-4222-8222-222222222222";
+const DATE = "2026-11-24";
+
+type Row = Record<string, unknown>;
+
+function karachiDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
+class FakeDb {
+  counts: Row[] = [];
+  sales: Row[] = [
+    { status: "completed", payment_method: "cash", counter_no: 1, branch_id: MAIN, created_at: "2026-11-24T10:00:00+05:00", total_paisa: 100000, amount_received_paisa: 100000 },
+    { status: "completed", payment_method: "cash", counter_no: 1, branch_id: BR2, created_at: "2026-11-24T11:00:00+05:00", total_paisa: 60000, amount_received_paisa: 60000 },
+  ];
+  movements: Row[] = [
+    { kind: "safe_drop", counter_no: 1, branch_id: MAIN, business_date: DATE, amount_paisa: 10000 },
+    { kind: "safe_drop", counter_no: 1, branch_id: BR2, business_date: DATE, amount_paisa: 5000 },
+  ];
+
+  asClient(): PoolClient {
+    return this as unknown as PoolClient;
+  }
+  private q(rows: Row[]) {
+    return Promise.resolve({ rows, rowCount: rows.length });
+  }
+  async query(text: string, params?: unknown[]) {
+    const s = String(text);
+    const p = (params ?? []) as unknown[];
+    if (s.includes("UPDATE retail_cash_counts")) {
+      const row = this.counts.find((c) => c.id === p[0]);
+      assert.ok(row, "updated row exists");
+      row!.float_paisa = p[1];
+      row!.counted_cash_paisa = p[2];
+      row!.expected_cash_paisa = p[3];
+      row!.variance_paisa = p[4];
+      row!.counted_by = p[5];
+      if (p[6] !== null && p[6] !== undefined) row!.note = p[6] as string | null;
+      if (p[7] !== null && p[7] !== undefined) row!.branch_id = p[7];
+      return this.q([{ ...row!, counted_by_name: null }]);
+    }
+    if (s.includes("INSERT INTO retail_cash_counts")) {
+      const row: Row = {
+        id: `count-${this.counts.length + 1}`,
+        tenant_id: p[0],
+        branch_id: p[1],
+        counter_no: p[2],
+        business_date: p[3],
+        float_paisa: p[4],
+        counted_cash_paisa: p[5],
+        expected_cash_paisa: p[6],
+        variance_paisa: p[7],
+        counted_by: p[8],
+        note: p[9],
+        created_at: `2026-11-24T0${this.counts.length + 1}:00:00Z`,
+        updated_at: `2026-11-24T0${this.counts.length + 1}:00:00Z`,
+      };
+      this.counts.push(row);
+      return this.q([{ ...row, counted_by_name: null }]);
+    }
+    if (s.includes("FROM retail_cash_counts") && s.includes("counted_cash_paisa IS NULL")) {
+      const [date, counterNo, branchId] = p as [string, number, string | null];
+      const found = this.counts
+        .filter(
+          (c) =>
+            c.business_date === date &&
+            c.counter_no === counterNo &&
+            (c.branch_id ?? null) === (branchId ?? null) &&
+            c.counted_cash_paisa === null,
+        )
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      return this.q(found.slice(0, 1).map((r) => ({ ...r })));
+    }
+    if (s.includes("split_cash_paisa")) {
+      // (Dec 3, split clarity) The split cash-legs query: sum
+      // the cash legs of split sales, same scoping.
+      const [date, counterNo, branchId] = p as [string, number, string | undefined];
+      let sum = 0;
+      for (const sale of this.sales) {
+        if (sale.status !== "completed" || sale.payment_method !== "split") continue;
+        if (sale.counter_no !== counterNo) continue;
+        if (branchId !== undefined && sale.branch_id !== branchId) continue;
+        if (karachiDate(sale.created_at as string) !== date) continue;
+        for (const leg of (sale.split_legs as { method: string; amountPaisa: number }[] | undefined) ?? []) {
+          if (leg.method === "cash") sum += leg.amountPaisa;
+        }
+      }
+      return this.q([{ split_cash_paisa: sum }]);
+    }
+    if (s.includes("FROM retail_sales")) {
+      const [date, counterNo, branchId] = p as [string, number, string | undefined];
+      let sum = 0;
+      for (const sale of this.sales) {
+        if (sale.status !== "completed" || sale.payment_method !== "cash") continue;
+        if (sale.counter_no !== counterNo) continue;
+        if (branchId !== undefined && sale.branch_id !== branchId) continue;
+        if (karachiDate(sale.created_at as string) !== date) continue;
+        const total = sale.total_paisa as number;
+        const received = (sale.amount_received_paisa as number | null) ?? total;
+        sum += Math.min(received, total);
+      }
+      return this.q([{ cash_paisa: sum }]);
+    }
+    if (s.includes("FROM retail_cash_movements")) {
+      const [date, counterNo, branchId] = p as [string, number, string | undefined];
+      let sum = 0;
+      for (const m of this.movements) {
+        if (m.kind !== "safe_drop" || m.counter_no !== counterNo) continue;
+        if (branchId !== undefined && m.branch_id !== branchId) continue;
+        if (m.business_date !== date) continue;
+        sum += m.amount_paisa as number;
+      }
+      return this.q([{ drops_paisa: sum }]);
+    }
+    if (s.includes("FROM retail_cash_counts")) {
+      const [date, branchId] = p as [string, string | undefined];
+      const rows = this.counts
+        .filter(
+          (c) =>
+            c.business_date === date &&
+            (branchId === undefined || c.branch_id === branchId),
+        )
+        .sort(
+          (a, b) =>
+            (a.counter_no as number) - (b.counter_no as number) ||
+            String(a.created_at).localeCompare(String(b.created_at)),
+        );
+      return this.q(rows.map((r) => ({ ...r, counted_by_name: null })));
+    }
+    throw new Error(`FakeDb: unexpected query: ${s.slice(0, 120)}`);
+  }
+}
+
+test("two branches sharing counter 1 keep separate float rows", async () => {
+  const db = new FakeDb();
+  const client = db.asClient();
+  const main = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1,
+    business_date: DATE,
+    branch_id: MAIN,
+    float_paisa: 50000,
+    counted_cash_paisa: null,
+    note: null,
+  });
+  const br2 = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1,
+    business_date: DATE,
+    branch_id: BR2,
+    float_paisa: 70000,
+    counted_cash_paisa: null,
+    note: null,
+  });
+  assert.notEqual(main.id, br2.id);
+  assert.equal(main.branch_id, MAIN);
+  assert.equal(br2.branch_id, BR2);
+  assert.equal(db.counts.length, 2);
+});
+
+test("expected cash is the branch's own sales minus its own drops", async () => {
+  const db = new FakeDb();
+  const client = db.asClient();
+  await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: MAIN,
+    float_paisa: 50000, counted_cash_paisa: null, note: null,
+  });
+  await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: BR2,
+    float_paisa: 70000, counted_cash_paisa: null, note: null,
+  });
+  // Branch 2: 70000 + 60000 − 5000 = 125000 (chain-wide would be
+  // 70000 + 160000 − 15000 = 215000 — the bug).
+  const br2 = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: BR2,
+    float_paisa: 70000, counted_cash_paisa: 125000, note: null,
+  });
+  assert.equal(br2.expected_cash_paisa, 125000);
+  assert.equal(br2.variance_paisa, 0);
+  // Main: 50000 + 100000 − 10000 = 140000; counted 130000 → −10000.
+  const main = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: MAIN,
+    float_paisa: 50000, counted_cash_paisa: 130000, note: null,
+  });
+  assert.equal(main.expected_cash_paisa, 140000);
+  assert.equal(main.variance_paisa, -10000);
+});
+
+test("expected cash includes a split bill's cash leg (Dec 3)", async () => {
+  const db = new FakeDb();
+  db.sales.push({
+    status: "completed",
+    payment_method: "split",
+    counter_no: 1,
+    branch_id: MAIN,
+    created_at: "2026-11-24T12:00:00+05:00",
+    total_paisa: 50000,
+    amount_received_paisa: 50000,
+    split_legs: [
+      { method: "cash", amountPaisa: 20000 },
+      { method: "card", amountPaisa: 30000 },
+    ],
+  });
+  const client = db.asClient();
+  const main = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: MAIN,
+    float_paisa: 50000, counted_cash_paisa: 160000, note: null,
+  });
+  // 50000 float + 100000 cash sales + 20000 split cash leg − 10000 drops.
+  assert.equal(main.expected_cash_paisa, 160000);
+  assert.equal(main.variance_paisa, 0);
+});
+
+test("the count list filters by branch", async () => {
+  const db = new FakeDb();
+  const client = db.asClient();
+  for (const branchId of [MAIN, BR2]) {
+    await submitCashCount(client, "tenant-1", "user-1", {
+      counter_no: 1, business_date: DATE, branch_id: branchId,
+      float_paisa: 10000, counted_cash_paisa: null, note: null,
+    });
+  }
+  const mainOnly = await fetchCashCounts(client, DATE, MAIN);
+  assert.equal(mainOnly.length, 1);
+  assert.equal(mainOnly[0].branch_id, MAIN);
+  const br2Only = await fetchCashCounts(client, DATE, BR2);
+  assert.equal(br2Only.length, 1);
+  assert.equal(br2Only[0].branch_id, BR2);
+  assert.equal((await fetchCashCounts(client, DATE)).length, 2);
+});
+
+test("a legacy NULL-branch float row is updated in place, not claimed by a branch", async () => {
+  const db = new FakeDb();
+  const client = db.asClient();
+  const legacy = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 2, business_date: DATE, branch_id: null,
+    float_paisa: 30000, counted_cash_paisa: null, note: null,
+  });
+  // A counted submit with no branch carries the float forward on
+  // the SAME row.
+  const counted = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 2, business_date: DATE, branch_id: null,
+    float_paisa: 0, counted_cash_paisa: 30000, note: null,
+  });
+  assert.equal(counted.id, legacy.id);
+  assert.equal(counted.float_paisa, 30000);
+  assert.equal(counted.expected_cash_paisa, 30000);
+  // A branch-scoped submit for the same counter does NOT touch
+  // the legacy row — it records its own.
+  const branched = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 2, business_date: DATE, branch_id: MAIN,
+    float_paisa: 10000, counted_cash_paisa: null, note: null,
+  });
+  assert.notEqual(branched.id, legacy.id);
+  assert.equal(db.counts.length, 2);
+});

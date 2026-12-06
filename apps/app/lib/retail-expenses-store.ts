@@ -1,0 +1,276 @@
+// DB access for the retail Expenses report (Phase 5) + the
+// retail Expenses page (Xona full-parity, Nov 2026). A read-only
+// retail view over the shared expenses table — the same LIST_COLS
+// the accounting API lists — shared by the report route and the
+// export route so a download can never disagree with the screen.
+// Creating, editing and voiding stay on the accounting API —
+// EXCEPT a retail expense created from the retail Expenses page,
+// which lands here through createRetailExpense (the same table,
+// the same journal, a 3-field form).
+import type { PoolClient } from "pg";
+import { audit, type SessionClaims } from "@/lib/api";
+import {
+  assertPeriodOpen,
+  ensureChartOfAccounts,
+  isFailure,
+  type ApiFailure,
+} from "@/lib/accounting";
+import { ensureExpenseCategories } from "@/lib/expense-management";
+import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
+import { journalExpense } from "@/lib/expenses";
+import { fail } from "@/lib/till";
+import {
+  EXPENSE_NAME_MAX,
+  buildManualExpenseTotalQuery,
+  buildRetailExpensesListQuery,
+  summarizeRetailExpenseRows,
+  type ExpenseCategoryTotal,
+} from "@/lib/retail-expenses";
+// Re-exported so existing importers of the store's
+// ExpenseCategoryTotal keep working (one type, one home).
+export type { ExpenseCategoryTotal };
+
+/**
+ * A retail-created expense lands in the "Other" category (seeded
+ * for every tenant by ensureExpenseCategories; "Miscellaneous"
+ * covers it where a tenant already has that name instead). The
+ * 3-field form has no category picker — the name goes in `note`,
+ * the category is always this default, paid from cash.
+ */
+const RETAIL_DEFAULT_CATEGORY_SQL = `
+  SELECT id, account_id, is_active FROM expense_categories
+   WHERE lower(btrim(name)) IN ('other', 'miscellaneous')
+   ORDER BY CASE WHEN lower(btrim(name)) = 'other' THEN 0 ELSE 1 END
+   LIMIT 1`;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+export interface RetailExpenseRow {
+  id: string;
+  expense_date: string;
+  category_name: string;
+  account_name: string;
+  branch_name: string;
+  amount_paisa: number;
+  paid_from: string;
+  note: string | null;
+  status: string;
+  created_by_name: string | null;
+}
+
+const LIST_COLS = `e.id, e.tenant_id, e.branch_id, e.category_id, e.account_id,
+  e.amount_paisa, e.expense_date::text AS expense_date, e.note, e.status,
+  e.paid_from, e.journal_entry_id, e.created_by, e.created_at, e.updated_at,
+  b.name AS branch_name, c.name AS category_name,
+  a.code AS account_code, a.name AS account_name, u.full_name AS created_by_name`;
+
+export async function fetchRetailExpenses(
+  client: PoolClient,
+  args: { from: string; to: string; manualOnly?: boolean },
+): Promise<{
+  expenses: RetailExpenseRow[];
+  by_category: ExpenseCategoryTotal[];
+  total_paisa: number;
+}> {
+  // manualOnly (the Expenses page + its export): AUTO categories
+  // are excluded from the rows themselves, so the list, the
+  // by-category totals and the footer total all agree — and agree
+  // with the dashboard's month total for the same range. The
+  // Reports section + its export keep the default (all rows) so
+  // their by-category view is unchanged. The query text comes
+  // from lib/retail-expenses.ts (pure, tested) so the predicate
+  // cannot drift from the dashboard's.
+  const { text, values } = buildRetailExpensesListQuery({
+    listCols: LIST_COLS,
+    from: args.from,
+    to: args.to,
+    manualOnly: args.manualOnly,
+  });
+  const res = await client.query(text, values);
+  const expenses: RetailExpenseRow[] = res.rows.map((r) => ({
+    id: r.id as string,
+    expense_date: r.expense_date as string,
+    category_name: r.category_name as string,
+    account_name: r.account_name as string,
+    branch_name: r.branch_name as string,
+    amount_paisa: num(r.amount_paisa),
+    paid_from: r.paid_from as string,
+    note: (r.note as string | null) ?? null,
+    status: r.status as string,
+    created_by_name: (r.created_by_name as string | null) ?? null,
+  }));
+  const { by_category, total_paisa } = summarizeRetailExpenseRows(expenses);
+  return { expenses, by_category, total_paisa };
+}
+
+/**
+ * The dashboard TOTAL EXPENSE KPI, as a direct SUM — the same
+ * definition as fetchRetailExpenses({ manualOnly: true })'s
+ * total_paisa, so no row cap can undercount it and the two
+ * surfaces cannot disagree: active manual expenses in [from, to].
+ * The dashboard route calls this instead of inlining the SQL.
+ * Reconciliation test: lib/retail-expenses-store.test.ts asserts
+ * both queries carry MANUAL_EXPENSE_CATEGORY_SQL and return the
+ * same total for the same stubbed rows.
+ */
+export async function fetchManualExpenseTotalPaisa(
+  client: PoolClient,
+  args: { from: string; to: string },
+): Promise<number> {
+  const { text, values } = buildManualExpenseTotalQuery(args);
+  const res = await client.query(text, values);
+  return num(res.rows[0]?.total_paisa ?? 0);
+}
+
+// ---------------------------------------------------------------------------
+// Create (retail Expenses page only)
+// ---------------------------------------------------------------------------
+
+export interface CreateRetailExpenseInput {
+  /** Expense name — stored in `note` (the shared table has no name column). */
+  name: string;
+  amountPaisa: number;
+  /** YYYY-MM-DD. */
+  expenseDate: string;
+}
+
+/**
+ * Create one manual expense from the retail Expenses page's
+ * 3-field form. The row lands in the SAME shared `expenses`
+ * table the accounting API writes, with the SAME journal
+ * (Dr the "Other" category's expense account / Cr Cash) and the
+ * SAME closed-period guard — so the dashboard TOTAL EXPENSE,
+ * the P&L and the audit trail all see it exactly like an
+ * accounting-created expense. Differences from the accounting
+ * POST, all deliberate: no category picker (always "Other" /
+ * "Miscellaneous"), no paid-from choice (always cash), the name
+ * goes in `note`, and the branch resolves like a retail sale
+ * (the user's branch, else the first active branch).
+ *
+ * Returns { expense } or an ApiFailure ({ status, payload } —
+ * the route answers with the payload at that status).
+ */
+export async function createRetailExpense(
+  client: PoolClient,
+  session: SessionClaims,
+  input: CreateRetailExpenseInput,
+): Promise<{ expense: RetailExpenseRow } | ApiFailure> {
+  const name = input.name.trim();
+  if (!name || name.length > EXPENSE_NAME_MAX) {
+    return fail(400, {
+      error: `Expense name is required and must be ${EXPENSE_NAME_MAX} characters or fewer`,
+    });
+  }
+  if (!Number.isInteger(input.amountPaisa) || input.amountPaisa <= 0) {
+    return fail(400, { error: "amount must be a positive amount" });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expenseDate)) {
+    return fail(400, { error: "expenseDate must be YYYY-MM-DD" });
+  }
+
+  // Branch: the user's own branch, else the first active branch
+  // (the retail-sale fallback — a single-branch shop never has
+  // to think about it).
+  const user = await client.query<{ branch_id: string | null }>(
+    "SELECT branch_id FROM users WHERE id = $1",
+    [session.userId],
+  );
+  let branchId = user.rows[0]?.branch_id ?? null;
+  if (!branchId) {
+    const first = await client.query(
+      "SELECT id FROM branches WHERE is_active = true ORDER BY created_at LIMIT 1",
+    );
+    branchId = (first.rows[0]?.id as string) ?? null;
+  }
+  if (!branchId) return fail(400, { error: "No active branch found" });
+
+  const closed = await assertPeriodOpen(client, branchId, input.expenseDate);
+  if (closed) return closed;
+  // Month closing (183): the retail closed-month guard sits next
+  // to the accounting one — an expense dated inside a closed
+  // retail month is refused the same way.
+  const retailClosed = await assertRetailMonthOpen(client, input.expenseDate);
+  if (retailClosed) {
+    return fail(409, { error: retailClosed, code: "MONTH_CLOSED" });
+  }
+
+  // Default category: seed first (idempotent), then resolve
+  // "Other" (preferring it over a pre-existing "Miscellaneous").
+  await ensureChartOfAccounts(client, session.tenantId);
+  await ensureExpenseCategories(client, session.tenantId);
+  const cat = await client.query<{
+    id: string;
+    account_id: string;
+    is_active: boolean;
+  }>(RETAIL_DEFAULT_CATEGORY_SQL);
+  if (!cat.rows[0]) {
+    return fail(400, { error: "No default expense category found" });
+  }
+  if (!cat.rows[0].is_active) {
+    return fail(400, { error: "The default expense category is inactive" });
+  }
+
+  const id = crypto.randomUUID();
+  const entry = await journalExpense(client, session, {
+    id,
+    branch_id: branchId,
+    account_id: cat.rows[0].account_id,
+    amount_paisa: input.amountPaisa,
+    expense_date: input.expenseDate,
+    paid_from: "cash",
+  });
+  if (isFailure(entry)) return entry;
+  await client.query(
+    `INSERT INTO expenses
+       (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
+        expense_date, note, paid_from, journal_entry_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [
+      id,
+      session.tenantId,
+      branchId,
+      cat.rows[0].id,
+      cat.rows[0].account_id,
+      input.amountPaisa,
+      input.expenseDate,
+      name,
+      "cash",
+      entry.id,
+      session.userId,
+    ],
+  );
+  await audit(client, session, "retail.expense.create", "expense", id, {
+    branch_id: branchId,
+    category_id: cat.rows[0].id,
+    amount_paisa: input.amountPaisa,
+    expense_date: input.expenseDate,
+    paid_from: "cash",
+  });
+  const full = await client.query(
+    `SELECT ${LIST_COLS}
+       FROM expenses e
+       JOIN branches b ON b.id = e.branch_id
+       JOIN expense_categories c ON c.id = e.category_id
+       JOIN accounts a ON a.id = e.account_id
+       JOIN users u ON u.id = e.created_by
+      WHERE e.id = $1`,
+    [id],
+  );
+  const r = full.rows[0];
+  return {
+    expense: {
+      id: r.id as string,
+      expense_date: r.expense_date as string,
+      category_name: r.category_name as string,
+      account_name: r.account_name as string,
+      branch_name: r.branch_name as string,
+      amount_paisa: num(r.amount_paisa),
+      paid_from: r.paid_from as string,
+      note: (r.note as string | null) ?? null,
+      status: r.status as string,
+      created_by_name: (r.created_by_name as string | null) ?? null,
+    },
+  };
+}

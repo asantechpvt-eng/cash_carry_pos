@@ -1,0 +1,138 @@
+import { NextResponse } from "next/server";
+import { splitLegsFromStored } from "@/lib/retail-split";
+import { withTenant } from "@asantech/db";
+import {
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  grossProfitEstimatePaisa,
+  summarizeRetailSales,
+  type RetailReportSaleRow,
+} from "@/lib/retail-dashboard";
+import { fetchStock } from "@/lib/retail-stock-store";
+import { fetchTenantName } from "@/lib/retail-report-route";
+import { waNumber } from "@/lib/retail-whatsapp";
+
+// GET /api/retail/daily-summary — the figures behind the owner's
+// one-tap WhatsApp daily summary (T9 advanced, 3.5). Owner /
+// supervisor only, gated on retail_counter (dashboard family).
+//
+// Every figure is the dashboard's own, computed the dashboard's
+// way, so the WhatsApp message can never disagree with the
+// screen it was tapped from:
+//   sales/profit/cash/bills  today's retail_sales aggregated by
+//     lib/retail-dashboard (the day-close figures); profit is
+//     the ESTIMATE (sales − lines at current product cost).
+//   low_stock/expiring       fetchStock's flags (same rows).
+//   khata_outstanding        SUM(credit_transactions.amount_paisa)
+//     — the credit ledger IS the balance (039).
+//   owner_whatsapp           the tenant OWNER user's phone
+//     (users.phone — the existing home for the number; there is
+//     no tenant_settings column for it), wa.me-normalised, or
+//     null when unset — the button then hides. One-tap only:
+//     nothing here sends anything.
+const ROLES = ["owner", "supervisor"] as const;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function GET() {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "dashboard");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ROLES]);
+  if (denied) return denied;
+
+  const date = todayInTenantTz();
+  const data = await withTenant(session.tenantId, async (client) => {
+    const salesRes = await client.query(
+      `SELECT s.counter_no, s.cashier_user_id, s.status,
+              s.payment_method, s.split_legs, s.subtotal_paisa, s.discount_paisa,
+              s.total_paisa, s.branch_id
+         FROM retail_sales s
+        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+        ORDER BY s.created_at ASC, s.id ASC`,
+      [date],
+    );
+    const rows: RetailReportSaleRow[] = salesRes.rows.map((r) => ({
+      counter_no: num(r.counter_no),
+      cashier_user_id: r.cashier_user_id as string,
+      cashier_name: null,
+      status: r.status as string,
+      payment_method: r.payment_method as string,
+      split_legs: splitLegsFromStored(r.split_legs),
+      subtotal_paisa: num(r.subtotal_paisa),
+      discount_paisa: num(r.discount_paisa),
+      total_paisa: num(r.total_paisa),
+      branch_id: r.branch_id as string,
+      branch_name: null,
+      sale_date: date,
+    }));
+    const totals = summarizeRetailSales(rows, "branch").totals;
+
+    const itemsRes = await client.query(
+      `SELECT i.base_qty, p.cost_paisa
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+         JOIN products p ON p.id = i.product_id
+        WHERE s.status = 'completed'
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+      [date],
+    );
+    const profit = grossProfitEstimatePaisa(
+      totals.total_paisa,
+      itemsRes.rows.map((r) => ({
+        base_qty: num(r.base_qty),
+        cost_paisa: num(r.cost_paisa),
+      })),
+    );
+
+    const stockRows = await fetchStock(client);
+    const khataRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa), 0) AS total FROM credit_transactions`,
+    );
+    const ownerRes = await client.query<{ phone: string | null }>(
+      `SELECT u.phone
+         FROM users u
+         JOIN roles r ON r.id = u.role_id AND r.name = 'owner'
+        WHERE u.is_active = true
+        ORDER BY u.created_at ASC
+        LIMIT 1`,
+    );
+    const ownerPhone = ownerRes.rows[0]?.phone ?? null;
+    const ownerWhatsapp = ownerPhone ? waNumber(ownerPhone) : "";
+    const businessName = await fetchTenantName(client, session.tenantId);
+
+    return {
+      date,
+      business_name: businessName,
+      sales_paisa: totals.total_paisa,
+      profit_paisa: profit,
+      cash_paisa: totals.cash_paisa,
+      bills: totals.bills,
+      low_stock_count: stockRows.filter((s) => s.low_stock).length,
+      expiring_count: stockRows.filter((s) => s.expiring_soon).length,
+      khata_outstanding_paisa: num(khataRes.rows[0]?.total ?? 0),
+      owner_whatsapp: ownerWhatsapp.length >= 10 ? ownerWhatsapp : null,
+    };
+  });
+
+  return NextResponse.json(data);
+}

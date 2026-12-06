@@ -1,0 +1,352 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { fetchCounterCatalog } from "@/lib/retail-sale-store";
+import { resolveBranchStockScope } from "@/lib/branch-stock";
+import { fetchDepartments } from "@/lib/retail-departments-store";
+import { fetchTierPricingEnabled } from "@/lib/retail-tiers-store";
+import { fetchActiveSchemes } from "@/lib/retail-schemes-store";
+import { resolveDefaultDiscountByProduct } from "@/lib/retail-schemes";
+import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
+import { canRoleBackdate, canRoleEditPrice } from "@/lib/retail-counter-settings";
+import { fetchActiveCoupons } from "@/lib/retail-coupons-store";
+import { fetchRetailCounterSettings } from "@/lib/retail-counter-settings-store";
+import { listCustomerTypes } from "@/lib/retail-customer-types-store";
+import { fetchRetailWave3Settings } from "@/lib/retail-wave3-settings-store";
+import { fetchRetailPaymentSettings } from "@/lib/retail-payment-settings-store";
+import { fetchRetailReceiptSettings } from "@/lib/retail-receipt-settings-store";
+import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
+import { fetchMarkdownBatches } from "@/lib/retail-stock-truth-store";
+import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
+import { fetchRetailPhase4SettingsSafe } from "@/lib/retail-phase4-settings-store";
+import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+import { type BranchPriceOverride } from "@/lib/retail-branch-prices";
+import {
+  resolveRetailTaxSettings,
+  type RetailTaxSettingsRow,
+} from "@/lib/retail-tax-settings";
+
+// GET /api/retail/counter — the counter screen's one load: active
+// products with their sellable units and summed batch stock, plus the
+// tenant's branches. Gated on retail_counter (not retail_catalog):
+// the counter is a selling surface, and a tenant may run it without
+// the catalog admin module.
+//
+// Optional query: ?branchId=<uuid>&counterNo=<n>. The counter page
+// passes its picked branch + counter so the preview follows them:
+// branch prices (168) are resolved for that branch, and a department
+// till (168) filters the catalog to its department. Without the
+// params the session defaults apply (the cashier's branch, counter
+// 1) — exactly as before.
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "counter");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [
+    "owner",
+    "supervisor",
+    "cashier",
+  ]);
+  if (denied) return denied;
+  const params = new URL(req.url).searchParams;
+  const branchIdParam = params.get("branchId");
+  const counterRaw = params.get("counterNo");
+  let counterNo = 1;
+  if (counterRaw !== null) {
+    counterNo = Number(counterRaw);
+    if (!Number.isInteger(counterNo) || counterNo < 1) {
+      return badRequest("counterNo must be a positive whole number");
+    }
+  }
+
+  const data = await withTenant(session.tenantId, async (client) => {
+    const user = await client.query<{ branch_id: string | null }>(
+      "SELECT branch_id FROM users WHERE id = $1",
+      [session.userId],
+    );
+    const userBranchId = user.rows[0]?.branch_id ?? null;
+    // The preview branch: the page's pick wins, else the cashier's
+    // own branch (an explicit other branch is a plain 400, never a
+    // silent pool — same rule as the sale transaction).
+    let previewBranchId = userBranchId;
+    if (branchIdParam) {
+      const branch = await client.query(
+        "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+        [branchIdParam],
+      );
+      if (branch.rowCount === 0) return { error: "Branch not found", status: 400 };
+      previewBranchId = branchIdParam;
+    }
+    if (!previewBranchId) {
+      const first = await client.query(
+        "SELECT id FROM branches WHERE is_active = true ORDER BY created_at LIMIT 1",
+      );
+      previewBranchId = (first.rows[0]?.id as string) ?? null;
+    }
+    // (157) Branch-scoped stock: a bakery / department_store
+    // counter sees ONLY its own branch's stock — the other
+    // branch's batches never enter the catalog sums or the sale
+    // FEFO pool. Retail resolves unscoped and keeps pooled stock.
+    const stockScope = await resolveBranchStockScope(
+      client,
+      session.tenantId,
+      previewBranchId,
+    );
+    let products = await fetchCounterCatalog(client, stockScope);
+    // (167, Phase 1) Near-expiry markdown: each catalog product
+    // carries the effective markdown percent of its FEFO batch
+    // (manual wins, else the owner's rule — off by default). The
+    // counter shows the marked price and pre-fills the line discount
+    // with it; the sale transaction applies the discount through
+    // the existing per-line discountPercent path and never trusts
+    // the preview.
+    const phase1 = await fetchRetailPhase1Settings(client);
+    const marked = await fetchMarkdownBatches(client, {
+      enabled: phase1.retail_markdown_enabled,
+      percent: phase1.retail_markdown_percent,
+      hoursBeforeExpiry: phase1.retail_markdown_hours_before_expiry,
+    });
+    const markdownByProduct = new Map<string, number>();
+    for (const b of marked) {
+      // The markdown list is expiry-ordered, so the first batch per
+      // product IS the FEFO batch the sale will draw from — keep it
+      // and ignore later batches of the same product.
+      if (!markdownByProduct.has(b.product_id)) {
+        markdownByProduct.set(b.product_id, b.effective_percent);
+      }
+    }
+    const phase4 = await fetchRetailPhase4SettingsSafe(client);
+    // Phase 4 (168): branch prices ride along as overrides for the
+    // preview branch (the sale transaction re-resolves them
+    // server-side and remains the source of truth).
+    let branchPriceOverrides: BranchPriceOverride[] = [];
+    if (phase4.retail_branch_pricing_enabled && previewBranchId) {
+      const rows = await client.query(
+        `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
+           FROM retail_branch_prices WHERE branch_id = $1`,
+        [previewBranchId],
+      );
+      branchPriceOverrides = rows.rows.map((r) => ({
+        branch_id: r.branch_id as string,
+        product_id: r.product_id as string,
+        unit_id: (r.unit_id as string | null) ?? null,
+        retail_price_paisa:
+          r.retail_price_paisa === null ? null : Number(r.retail_price_paisa),
+        wholesale_price_paisa:
+          r.wholesale_price_paisa === null ? null : Number(r.wholesale_price_paisa),
+      }));
+    }
+    // Phase 4 (168): a department till filters the catalog to its
+    // department's products. Branch-specific bindings win over
+    // chain-wide ones.
+    let departmentTill: { id: string; name: string } | null = null;
+    if (phase4.retail_department_tills_enabled) {
+      const dept = await client.query(
+        `SELECT id, name FROM departments
+          WHERE counter_no = $1 AND is_active = true
+            AND (branch_id IS NULL OR branch_id = $2)
+          ORDER BY branch_id NULLS LAST LIMIT 1`,
+        [counterNo, previewBranchId],
+      );
+      if (dept.rowCount && dept.rowCount > 0) {
+        departmentTill = {
+          id: dept.rows[0].id as string,
+          name: dept.rows[0].name as string,
+        };
+        products = products.filter(
+          (p) => (p as { department_id?: string | null }).department_id === departmentTill?.id,
+        );
+      }
+    }
+    // (owner Dec 6) Each product's standing Default Discount rides
+    // the catalog so EVERY price display (search dropdown,
+    // Product List, Cards tiles, the no-bill return rate) shows
+    // the net price the customer actually pays — the discount is
+    // dynamic across the software, not just the bill grid.
+    // Resolved from the SAME active schemes the sale transaction
+    // evaluates, and only while schemes are enabled (the sale
+    // applies nothing when the switch is off, so no display may
+    // promise a saving then either). Same shape as the product
+    // detail read.
+    const wave2 = await fetchRetailWave2Settings(client);
+    const activeSchemes = wave2.retail_schemes_enabled
+      ? await fetchActiveSchemes(client, new Date())
+      : [];
+    const defaultDiscountByProduct =
+      resolveDefaultDiscountByProduct(activeSchemes);
+    const productsWithMarkdown = products.map((p) => {
+      // Schemes never see a Not For Discount line at sale time,
+      // so its price displays never promise the saving either.
+      const dd =
+        (p as { not_for_discount?: boolean }).not_for_discount === true
+          ? undefined
+          : defaultDiscountByProduct.get(p.id as string);
+      return {
+        ...p,
+        markdown_percent: markdownByProduct.get(p.id as string) ?? 0,
+        default_discount:
+          dd === undefined
+            ? null
+            : dd.type === "flat_off"
+              ? { type: "flat_off" as const, amount_paisa: dd.amountPaisa }
+              : { type: "percent_off" as const, percent: dd.percent },
+      };
+    });
+    // (173, Candela C5) Margin gate — the SAME rule as C4's GRN
+    // margin columns (owner / supervisor only), enforced
+    // SERVER-side: a cashier's catalog carries cost_paisa: null on
+    // every product, so no cost or margin data ever reaches a
+    // cashier-role browser at all. The counter hides the margin
+    // columns + the Show Profit estimate when canViewMargin is
+    // false (the server transaction still enforces below-cost +
+    // price-lock from its own catalog read).
+    const role = await sessionRole(session);
+    const canViewMargin = role === "owner" || role === "supervisor";
+    const gatedProducts = canViewMargin
+      ? productsWithMarkdown
+      : productsWithMarkdown.map((p) => ({ ...p, cost_paisa: null }));
+    const branches = await client.query(
+      // (Dec 2, slip design) address + phone ride along so the
+      // printed slip can show them under the shop name.
+      "SELECT id, name, code, is_active, address, phone FROM branches WHERE is_active = true ORDER BY name",
+    );
+    // (155) Departments for the counter's filter chips — empty for
+    // tenants without the module (retail has none; the feature gate
+    // keeps the module off there, and the list is just data).
+    const departments = await fetchDepartments(client);
+    const wave3 = await fetchRetailWave3Settings(client);
+    // (187, Candela completion T4) Counter behaviour settings.
+    const counterSettings = await fetchRetailCounterSettings(client);
+    // GST preview figures (Wave 3 i1): the counter shows the tax the
+    // server WILL store; the sale transaction recomputes it and
+    // remains the source of truth.
+    const taxRowRes = await client.query(
+      `SELECT retail_tax_inclusive, retail_gst_rate FROM tenant_settings LIMIT 1`,
+    );
+    const profileRes = await client.query(
+      "SELECT rate_percent FROM tax_profiles WHERE is_default = true AND is_active = true LIMIT 1",
+    );
+    const taxSettings = resolveRetailTaxSettings(
+      (taxRowRes.rows[0] ?? null) as RetailTaxSettingsRow | null,
+      (profileRes.rows[0]?.rate_percent as string | undefined) ?? null,
+    );
+    return {
+      products: gatedProducts,
+      // (173, Candela C5) Whether the caller may see cost / margin
+      // (owner / supervisor only). The counter hides the margin
+      // columns + Show Profit when this is false.
+      canViewMargin,
+      branches: branches.rows,
+      userBranchId,
+      departments,
+      // Wave 1 (b3): lets the counter preview tier prices only when
+      // the tenant has quantity-break pricing switched on.
+      tierPricingEnabled: await fetchTierPricingEnabled(client),
+      // Wave 2 (b4/b6): active schemes for the bill preview (the sale
+      // transaction re-evaluates them server-side) + loyalty
+      // settings so the counter can show balances and redemption.
+      schemes: activeSchemes,
+      schemesEnabled: wave2.retail_schemes_enabled,
+      // (190, Candela completion T7) Active gift coupons for the
+      // counter preview (the sale transaction re-evaluates the
+      // typed code server-side). Coupons are NOT gated by the
+      // schemes switch — a tenant with no schemes may still run
+      // coupons.
+      coupons: await fetchActiveCoupons(client, new Date()),
+      loyalty: {
+        enabled: wave2.retail_loyalty_enabled,
+        pointsPer100Rs: wave2.retail_loyalty_points_per_100rs,
+        paisaPerPoint: wave2.retail_loyalty_paisa_per_point,
+      },
+      // (185, Candela completion T2) Customer types for the
+      // add-customer popup's picker + Security On for the customer
+      // search lists (hide names, show card + phone tail).
+      customerTypes: await listCustomerTypes(client),
+      customerSecurityOn: wave2.retail_customer_security_on,
+      // (187, Candela completion T4) Counter behaviour: the
+      // negative-stock mode for the warn popup, auto-hold for
+      // New Bill, the default salesperson — plus THIS user's
+      // price-edit right, resolved server-side (the sale
+      // transaction enforces it again).
+      counterSettings,
+      canEditPrice: canRoleEditPrice(role, counterSettings),
+      // (190, Candela O3) THIS user's back-date right, resolved
+      // server-side — the checkout date picker disables past
+      // dates when false (the sale transaction enforces it).
+      canBackdate: canRoleBackdate(role, counterSettings),
+      // Wave 3: scale barcodes (g2a) + GST-on-bills preview (i1).
+      scaleBarcode: {
+        enabled: wave3.retail_scale_barcode_enabled,
+        prefix: wave3.retail_scale_barcode_prefix,
+      },
+      gst: {
+        enabled: wave3.retail_gst_on_bills_enabled,
+        ratePercent: taxSettings.retail_gst_rate,
+        inclusive: taxSettings.retail_tax_inclusive,
+        authority: wave3.retail_tax_authority,
+      },
+      // Phase 2 (139): which counter tenders are switched on —
+      // Card / JazzCash / EasyPaisa default OFF; cash + udhaar
+      // (credit) are never gated.
+      payments: await fetchRetailPaymentSettings(client),
+      // Receipt customisation (092, Xona parity Phase 6): the
+      // logo / thank-you note / "Scan to Pay" QR the counter prints
+      // on every receipt. Resolved with defaults, so a tenant that
+      // never set anything gets today's receipt exactly.
+      receipt: await fetchRetailReceiptSettings(client),
+      // Phase 2 (165): cash handling for the counter — the drawer
+      // kick + idle lock settings, and the invoice (cashier)
+      // printer name the drawer is attached to. The printer name
+      // comes from printer_settings (branch row, else the tenant
+      // default) because cashiers cannot read /api/settings/printers
+      // (owner/supervisor only). Null = no drawer configured; the
+      // counter then never attempts a kick.
+      cash: await fetchRetailCashSettings(client),
+      printer: await (async () => {
+        const own = userBranchId
+          ? await client.query(
+              "SELECT invoice_printer FROM printer_settings WHERE branch_id = $1",
+              [userBranchId],
+            )
+          : { rowCount: 0, rows: [] as { invoice_printer: string | null }[] };
+        if (own.rowCount && own.rowCount > 0 && own.rows[0].invoice_printer) {
+          return { invoice: own.rows[0].invoice_printer as string };
+        }
+        const fallback = await client.query(
+          "SELECT invoice_printer FROM printer_settings WHERE branch_id IS NULL",
+        );
+        const name = fallback.rows[0]?.invoice_printer as string | null | undefined;
+        return { invoice: name ?? null };
+      })(),
+      // Phase 4 (168): branch price overrides for the preview
+      // branch + the department this counter is bound to (null when
+      // the feature is off or the counter is unbound). The sale
+      // transaction re-resolves both server-side.
+      branchPriceOverrides,
+      departmentTill,
+      previewBranchId,
+      // (Payable everywhere, Nov 2026) Total outstanding supplier
+      // payable — the A-05 figure, chain-wide and all-time. The
+      // counter header shows it next to Receivable. Same gate as
+      // the rest of this load (owner / supervisor / cashier on
+      // retail_counter), so the header field's role-gating matches
+      // Receivable exactly.
+      payable_paisa: await fetchTotalPayablePaisa(client),
+    };
+  });
+  if ("error" in data && "status" in data) {
+    return NextResponse.json({ error: data.error }, { status: data.status });
+  }
+  return NextResponse.json(data);
+}

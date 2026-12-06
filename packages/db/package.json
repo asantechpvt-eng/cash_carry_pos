@@ -1,0 +1,1 @@
+{"dependencies":{"@types/pg":"^8.15.5","pg":"^8.16.3"},"description":"Database layer — PostgreSQL client, tenant/RLS session context, migration helpers.","exports":{".":"./src/index.ts"},"main":"src/index.ts","name":"@asantech/db","private":true,"type":"module","types":"src/index.ts","version":"0.1.0"}

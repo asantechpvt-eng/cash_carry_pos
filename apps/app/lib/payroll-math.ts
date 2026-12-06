@@ -1,0 +1,315 @@
+// Staff-pack payroll arithmetic (migration 031) — pure, dependency-
+// free helpers so the exact paisa rules are unit-testable with plain
+// `node --test` (lib/payroll.test.ts) without a database or the app
+// module graph. lib/payroll.ts re-exports these and is the only
+// caller; keep ALL commission / tracked-advance math here so the
+// salary sheet, the finalize reconciliation and the Commission view
+// can never drift apart.
+
+/** How much of a tracked-advance balance a run may deduct: the whole
+ *  balance when the net can absorb it, otherwise only what the net
+ *  holds — never more than the net, never below zero. The remainder
+ *  stays outstanding and carries forward to the next run. */
+export function computeAdvanceDeduction(
+  outstandingPaisa: number,
+  netBeforeAdvancePaisa: number,
+): number {
+  return Math.min(
+    Math.max(Math.trunc(outstandingPaisa), 0),
+    Math.max(Math.trunc(netBeforeAdvancePaisa), 0),
+  );
+}
+
+/** Commission on attributable sales: round(sales × percent / 100),
+ *  half-up like every other payroll rounding. Zero sales or a 0%
+ *  setting (the default — commission OFF) yields exactly 0. */
+export function computeCommissionPaisa(
+  salesPaisa: number,
+  percent: number,
+): number {
+  if (!(salesPaisa > 0) || !(percent > 0)) return 0;
+  return Math.round((salesPaisa * percent) / 100);
+}
+
+/** Whether a tracked advance may still be edited or deleted
+ *  (Accounting Dashboard build — advances adjustability). An advance
+ *  becomes HISTORY the moment a FINALIZED salary sheet has settled
+ *  any part of it: staff_advance_settlements rows exist only after
+ *  finalize, so settled > 0 is the exact lock condition. A locked
+ *  advance is never silently edited or deleted — corrections ride a
+ *  new advance/adjustment in the next open period. An advance that
+ *  has only appeared on DRAFT sheets has no settlements and stays
+ *  fully adjustable; the next finalize recomputes from live rows. */
+export function advanceIsLocked(settledPaisa: number): boolean {
+  return Math.trunc(settledPaisa) > 0;
+}
+
+/** Salary arrangement of an HR profile (072): a fixed monthly salary
+ *  or a per-day wage. Existing profiles are all 'fixed'. */
+export type SalaryType = "fixed" | "per_day";
+
+export interface SalaryCoreInput {
+  salaryType: SalaryType;
+  /** Fixed monthly base (paisa). Meaningful for 'fixed'. */
+  monthlySalaryPaisa: number;
+  /** Per-day wage (paisa). Meaningful for 'per_day'. */
+  dailyRatePaisa: number;
+  /** Denominator of the fixed absence deduction (default 30). */
+  salaryBasisDays: number;
+  presentDays: number;
+  halfDays: number;
+  absentDays: number;
+  leaveDays: number;
+}
+
+export interface SalaryCore {
+  /** Presence as the sheet reports it: present + 0.5 × half. */
+  days_present: number;
+  /** Absence as the sheet reports it: absent + 0.5 × half. */
+  days_absent: number;
+  days_leave: number;
+  /** The line's gross: the monthly base for 'fixed'; days worked ×
+   *  daily rate for 'per_day'. */
+  base_paisa: number;
+  /** 'fixed': round(base × absence / basis) — the 011 rule, leave
+   *  never counts. 'per_day': always 0 — an absent day earns nothing,
+   *  there is nothing to deduct from. */
+  absence_deduction_paisa: number;
+}
+
+/** The gross + absence-deduction heart of a salary line — THE one
+ *  computation both the salary sheet (lib/payroll.ts
+ *  computeSalaryLine) and the employee detail view use, so the popup
+ *  and the sheet can never disagree. Adjustments, commission and the
+ *  tracked-balance deductions compose on top of this core unchanged
+ *  for both types.
+ *
+ *  LEAVE RULE (from the 011 leaves model): leave_requests carries no
+ *  paid/unpaid flag and an approved leave writes plain 'leave'
+ *  attendance rows — leave is never an absence and never deducts from
+ *  a fixed salary. No leave day is marked "paid" anywhere in the
+ *  data, so for a per-day employee a leave day is not a worked day
+ *  and adds nothing to the gross (it is still reported in
+ *  days_leave). */
+export function computeSalaryCore(input: SalaryCoreInput): SalaryCore {
+  const presentEquiv = input.presentDays + input.halfDays * 0.5;
+  const absentEquiv = input.absentDays + input.halfDays * 0.5;
+  if (input.salaryType === "per_day") {
+    return {
+      days_present: presentEquiv,
+      days_absent: absentEquiv,
+      days_leave: input.leaveDays,
+      base_paisa: Math.round(presentEquiv * Math.max(0, Math.trunc(input.dailyRatePaisa))),
+      absence_deduction_paisa: 0,
+    };
+  }
+  const base = Math.max(0, Math.trunc(input.monthlySalaryPaisa));
+  const basis = Math.max(1, Math.trunc(input.salaryBasisDays) || 30);
+  return {
+    days_present: presentEquiv,
+    days_absent: absentEquiv,
+    days_leave: input.leaveDays,
+    base_paisa: base,
+    absence_deduction_paisa: Math.round((base * absentEquiv) / basis),
+  };
+}
+
+/** One day's pay, for display: a per-day employee's rate itself; a
+ *  fixed employee's monthly base ÷ basis days. Returned in paisa with
+ *  paisa-hundredths precision (66666.67) so the UI can show the figure
+ *  to the paisa (Rs 666.67) instead of a silently rounded rupee. */
+export function perDayRatePaisa(
+  salaryType: SalaryType,
+  monthlySalaryPaisa: number,
+  dailyRatePaisa: number,
+  salaryBasisDays: number,
+): number {
+  if (salaryType === "per_day") return Math.max(0, Math.trunc(dailyRatePaisa));
+  const basis = Math.max(1, Math.trunc(salaryBasisDays) || 30);
+  return Math.round((Math.max(0, Math.trunc(monthlySalaryPaisa)) / basis) * 100) / 100;
+}
+
+// ---------------------------------------------------------------------------
+// Advanced payroll (191, T10) — duty / overtime / refreshment / advance
+// cap. Owner defaults (Dec 2, 2026): duty = 12h in-to-out INCLUDING a
+// 1h break; overtime beyond that at 1x; refreshment per present day;
+// late grace 15 min, NO fine; weekly off Friday; advance recovery in
+// instalments capped at 25% of the monthly salary per run.
+//
+// Every helper here is OFF by construction until the tenant enables
+// advanced payroll AND (for overtime) the employee's tick is ON — with
+// the defaults untouched the sheet math is byte-identical to the 011
+// rule above. lib/payroll.ts is the only caller (plus the register).
+// ---------------------------------------------------------------------------
+
+export type RefreshmentMode = "monthly" | "per_day";
+
+/** One day's worked + overtime minutes from its clock pair.
+ *  worked = span (last OUT − first IN) − break, never below 0.
+ *  overtime = the part of the SPAN beyond the duty span
+ *  (duty_hours × 60) — algebraically worked − (duty − break), the
+ *  break cancels out, so OT starts exactly when the in-to-out span
+ *  passes the duty span. A day missing either punch contributes 0
+ *  worked / 0 overtime (the register shows the gap; a manager
+ *  regularization supplies the missing punch). Times are epoch
+ *  milliseconds — timezone-free. */
+export function computeDayWork(input: {
+  clockInMs: number | null;
+  clockOutMs: number | null;
+  dutyHours: number;
+  breakMinutes: number;
+  overtimeEnabled: boolean;
+}): { workedMinutes: number; overtimeMinutes: number } {
+  const { clockInMs, clockOutMs } = input;
+  if (clockInMs === null || clockOutMs === null || !(clockOutMs > clockInMs)) {
+    return { workedMinutes: 0, overtimeMinutes: 0 };
+  }
+  const spanMinutes = Math.floor((clockOutMs - clockInMs) / 60_000);
+  const breakMinutes = Math.max(0, Math.trunc(input.breakMinutes) || 0);
+  const workedMinutes = Math.max(0, spanMinutes - breakMinutes);
+  const dutyMinutes = Math.round((Number(input.dutyHours) || 0) * 60);
+  const overtimeMinutes =
+    input.overtimeEnabled && dutyMinutes > 0
+      ? Math.max(0, spanMinutes - dutyMinutes)
+      : 0;
+  return { workedMinutes, overtimeMinutes };
+}
+
+/** Overtime pay for the month, paisa-exact with ONE rounding at the
+ *  end: OT hours × (monthly ÷ basis days ÷ duty hours) × multiplier.
+ *  Per-day employees: the daily rate replaces monthly ÷ basis
+ *  (hourly = daily rate ÷ duty hours). Zero OT minutes, a zero
+ *  salary, or a non-positive duty/multiplier pays exactly 0. */
+export function computeOvertimePaisa(input: {
+  overtimeMinutes: number;
+  salaryType: SalaryType;
+  monthlySalaryPaisa: number;
+  dailyRatePaisa: number;
+  salaryBasisDays: number;
+  dutyHours: number;
+  multiplier: number;
+}): number {
+  const minutes = Math.max(0, Math.trunc(input.overtimeMinutes) || 0);
+  const dutyHours = Number(input.dutyHours) || 0;
+  const multiplier = Number(input.multiplier) || 0;
+  if (minutes <= 0 || dutyHours <= 0 || multiplier <= 0) return 0;
+  if (input.salaryType === "per_day") {
+    const daily = Math.max(0, Math.trunc(input.dailyRatePaisa) || 0);
+    if (daily <= 0) return 0;
+    return Math.round((minutes * daily * multiplier) / (dutyHours * 60));
+  }
+  const monthly = Math.max(0, Math.trunc(input.monthlySalaryPaisa) || 0);
+  if (monthly <= 0) return 0;
+  const basis = Math.max(1, Math.trunc(input.salaryBasisDays) || 30);
+  return Math.round((minutes * monthly * multiplier) / (basis * dutyHours * 60));
+}
+
+/** Refreshment pay for the month. 'per_day' pays the amount for each
+ *  present-equivalent day (present + 0.5 × half — the sheet's own
+ *  presence measure); 'monthly' pays the flat amount once. A zero
+ *  amount (the default) pays exactly 0 in both modes. */
+export function computeRefreshmentPaisa(input: {
+  mode: RefreshmentMode;
+  amountPaisa: number;
+  presentEquivDays: number;
+}): number {
+  const amount = Math.max(0, Math.trunc(input.amountPaisa) || 0);
+  if (amount <= 0) return 0;
+  if (input.mode === "monthly") return amount;
+  const days = Math.max(0, Number(input.presentEquivDays) || 0);
+  return Math.round(amount * days);
+}
+
+/** The tracked-advance deduction with the owner's instalment cap
+ *  (191): never more than capPercent of the line's gross
+ *  (base_paisa — the monthly salary for fixed staff, the month's
+ *  earned gross for per-day staff) in one run. capPercent >= 100
+ *  reproduces computeAdvanceDeduction exactly (today's behaviour —
+ *  the advanced-off path never calls this). The remainder stays
+ *  outstanding and carries forward, as before. */
+export function computeAdvanceDeductionCapped(
+  outstandingPaisa: number,
+  netBeforeAdvancePaisa: number,
+  capReferencePaisa: number,
+  capPercent: number,
+): number {
+  const pct = Math.min(100, Math.max(0, Math.trunc(capPercent) || 0));
+  const cap = Math.round((Math.max(0, Math.trunc(capReferencePaisa) || 0) * pct) / 100);
+  return Math.min(
+    Math.max(Math.trunc(outstandingPaisa) || 0, 0),
+    Math.max(Math.trunc(netBeforeAdvancePaisa) || 0, 0),
+    cap,
+  );
+}
+
+/** Minutes since midnight for an 'HH:MM' duty-start setting, or null
+ *  when the value is not a valid 24h time. */
+export function dutyStartMinutesOfDay(startTime: string | null | undefined): number | null {
+  if (typeof startTime !== "string") return null;
+  const m = /^(\d{2}):(\d{2})$/.exec(startTime);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/** Late = clocked in (Karachi minutes-of-day) after duty start +
+ *  grace. No fine ever attaches (owner default) — the register only
+ *  flags it. A missing start or clock-in is never late. */
+export function isLateArrival(input: {
+  clockInMinutesOfDay: number | null;
+  dutyStartMinutes: number | null;
+  graceMinutes: number;
+}): boolean {
+  if (input.clockInMinutesOfDay === null || input.dutyStartMinutes === null) return false;
+  const grace = Math.max(0, Math.trunc(input.graceMinutes) || 0);
+  return input.clockInMinutesOfDay > input.dutyStartMinutes + grace;
+}
+
+/** The month-register cell code for one staff-day (191):
+ *  'P' present, 'L' late (present but past grace), 'H' half,
+ *  'A' absent, 'LV' on leave, 'OFF' weekly off (no record),
+ *  '' no record. A present day on the weekly off still reads P/L —
+ *  working the off day is real work, never hidden. */
+export type RegisterDayCode = "P" | "L" | "H" | "A" | "LV" | "OFF" | "";
+
+export function registerDayCode(input: {
+  status: string | null;
+  late: boolean;
+  isWeeklyOff: boolean;
+}): RegisterDayCode {
+  switch (input.status) {
+    case "present":
+      return input.late ? "L" : "P";
+    case "half":
+      return "H";
+    case "absent":
+      return "A";
+    case "leave":
+      return "LV";
+    default:
+      return input.isWeeklyOff ? "OFF" : "";
+  }
+}
+
+/** Split a settlement amount across open advances, OLDEST first
+ *  (the caller passes them in given_on order). Returns one part per
+ *  advance touched; the parts always sum to
+ *  min(amount, Σ outstanding) — never a paisa more. */
+export function allocateSettlement(
+  openAdvances: readonly { id: string; outstanding_paisa: number }[],
+  amountPaisa: number,
+): { advance_id: string; amount_paisa: number }[] {
+  const parts: { advance_id: string; amount_paisa: number }[] = [];
+  let remaining = Math.max(Math.trunc(amountPaisa), 0);
+  for (const a of openAdvances) {
+    if (remaining <= 0) break;
+    const take = Math.min(remaining, Math.max(Math.trunc(a.outstanding_paisa), 0));
+    if (take > 0) {
+      parts.push({ advance_id: a.id, amount_paisa: take });
+      remaining -= take;
+    }
+  }
+  return parts;
+}

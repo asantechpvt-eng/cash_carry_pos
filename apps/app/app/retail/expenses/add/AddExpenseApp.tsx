@@ -1,0 +1,202 @@
+"use client";
+
+// Add Expense (Xona full-parity, Nov 2026) — /retail/expenses/add:
+// EXACTLY THREE fields, all required — Expense Name (100-char
+// limit, live n/100 counter), Expense Amount, Expense Date
+// (defaults today). NO category, NO payment-method, NO note, NO
+// receipt field. Save stays DISABLED while any required field is
+// empty (real validation, lib/retail-expenses.ts — the API route
+// re-runs the same check server-side). Two-column layout: the
+// left info card (~430px), the form (~850px) with its NEW badge.
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { apiPost } from "@/lib/client";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import {
+  EXPENSE_NAME_MAX,
+  isExpenseFormComplete,
+  validateExpenseForm,
+} from "@/lib/retail-expenses";
+import {
+  Card,
+  ErrorBox,
+  Field,
+  PageHeader,
+  btnCls,
+  btnGhostCls,
+  inputCls,
+} from "../../../components/ui";
+import { IconBanknote } from "../../../components/icons";
+
+function todayKarachi(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+const CHECKLIST = [
+  "Expense Management",
+  "Track Spending",
+  "Accurate Records",
+];
+
+export default function AddExpenseApp() {
+  const router = useRouter();
+  const today = useMemo(() => todayKarachi(), []);
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(today);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const input = { name, amount, date };
+  const errors = validateExpenseForm(input, today);
+  const complete = isExpenseFormComplete(input, today);
+
+  const save = async () => {
+    if (!complete || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost("/api/retail/expenses", {
+        name: name.trim(),
+        amount: Number(amount),
+        expenseDate: date,
+      });
+      router.push("/retail/expenses");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="retail-neat retail-fit mx-auto w-full max-w-[1210px] space-y-4">
+      <PageHeader
+        title="Add Expense"
+        subtitle="Record a new manual expense for this shop"
+        back={{ href: "/retail/expenses", label: "Expenses" }}
+        tone="light"
+      />
+
+      <div className="retail-scroll grid gap-4 lg:grid-cols-[430px_minmax(0,1fr)]">
+        {/* Left info card ~430px. */}
+        <Card title="Expenses">
+          <div className="flex flex-col items-start gap-4">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-300 ring-1 ring-inset ring-white/10">
+              <IconBanknote className="h-7 w-7" />
+            </span>
+            <ul className="space-y-2.5 text-sm text-ink2">
+              {CHECKLIST.map((item) => (
+                <li key={item} className="flex items-center gap-2.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-300">
+                    ✓
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <p className="text-[13px] leading-relaxed text-muted">
+              The expense is recorded under the shop&apos;s default
+              category and paid from cash. It appears in the Expenses
+              list and in the dashboard&apos;s Total Expense for its
+              month immediately.
+            </p>
+          </div>
+        </Card>
+
+        {/* Right form ~850px. */}
+        <Card
+          title={
+            <span className="flex items-center gap-2.5">
+              New Expense
+              <span className="rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-300 ring-1 ring-inset ring-violet-400/20">
+                New
+              </span>
+            </span>
+          }
+        >
+          <form onKeyDown={handleEnterToNextField}
+            className="space-y-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <Field label="Expense Name *">
+              <input
+                className={inputCls}
+                type="text"
+                value={name}
+                maxLength={EXPENSE_NAME_MAX}
+                placeholder="e.g. Office Rent"
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+              />
+              <span className="mt-1 block text-right text-xs text-faint">
+                {name.length}/{EXPENSE_NAME_MAX}
+              </span>
+              {errors.name && (
+                <span className="mt-1 block text-xs text-red-300">
+                  {errors.name}
+                </span>
+              )}
+            </Field>
+
+            <Field label="Expense Amount *">
+              <input
+                className={inputCls}
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                value={amount}
+                placeholder="e.g. 5000"
+                onChange={(e) => setAmount(e.target.value)}
+              />
+              {errors.amount && (
+                <span className="mt-1 block text-xs text-red-300">
+                  {errors.amount}
+                </span>
+              )}
+            </Field>
+
+            <Field label="Expense Date *">
+              <input
+                className={inputCls}
+                type="date"
+                value={date}
+                max={today}
+                onChange={(e) => setDate(e.target.value)}
+              />
+              {errors.date && (
+                <span className="mt-1 block text-xs text-red-300">
+                  {errors.date}
+                </span>
+              )}
+            </Field>
+
+            <ErrorBox error={error} onDismiss={() => setError(null)} />
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="submit"
+                className={btnCls}
+                disabled={!complete || busy}
+              >
+                {busy ? "Saving…" : "Save Expense"}
+              </button>
+              <Link href="/retail/expenses" className={btnGhostCls}>
+                Cancel
+              </Link>
+            </div>
+          </form>
+        </Card>
+      </div>
+    </div>
+  );
+}

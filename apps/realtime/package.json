@@ -1,0 +1,13 @@
+{
+  "name": "@asantech/realtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Socket.IO realtime server — live orders to KDS/boards.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.1"
+  }
+}

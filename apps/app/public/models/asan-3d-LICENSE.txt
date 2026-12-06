@@ -1,0 +1,12 @@
+3D model credit (required by the model's license)
+
+Model: "Cesium Man" by Cesium (https://cesium.com)
+Source: KhronosGroup glTF Sample Assets —
+        https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+         https://creativecommons.org/licenses/by/4.0/
+
+Modification made by AsanTech: the Cesium logo disc in the model's
+texture atlas was painted over (the Cesium trademark is not part of
+the CC license grant, and the avatar represents AsanTech's own
+assistant, "Asan"). No geometry, rig or animation data was changed.
