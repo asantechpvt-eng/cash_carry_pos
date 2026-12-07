@@ -295,3 +295,139 @@ test("movement kinds: sale_return exists and the Return tab covers only return k
   assert.ok(!RETURN_MOVEMENT_KINDS.includes("sale" as never));
   assert.ok(!RETURN_MOVEMENT_KINDS.includes("grn" as never));
 });
+
+// (Dec 8, owner order) Movement screen tabs — Sale, Purchase and
+// Purchase Return each cover exactly their own kinds: Sale is only
+// the order-punch sale kind (negative-qty return lines are not
+// sales), Purchase is only GRN receipts, Purchase Return is only
+// goods sent back to the supplier.
+test("movement tabs: Sale / Purchase / Purchase Return cover exactly their own kinds", async () => {
+  const {
+    MOVEMENT_KIND_LABELS,
+    PURCHASE_MOVEMENT_KINDS,
+    PURCHASE_RETURN_MOVEMENT_KINDS,
+    RETURN_MOVEMENT_KINDS,
+    SALE_MOVEMENT_KINDS,
+  } = await import("./retail-stock.ts");
+  assert.deepEqual([...SALE_MOVEMENT_KINDS].sort(), ["sale"]);
+  assert.deepEqual([...PURCHASE_MOVEMENT_KINDS].sort(), ["grn"]);
+  assert.deepEqual([...PURCHASE_RETURN_MOVEMENT_KINDS].sort(), [
+    "purchase_return",
+  ]);
+  for (const kind of [
+    ...SALE_MOVEMENT_KINDS,
+    ...PURCHASE_MOVEMENT_KINDS,
+    ...PURCHASE_RETURN_MOVEMENT_KINDS,
+  ]) {
+    assert.ok(MOVEMENT_KIND_LABELS[kind], `label missing for ${kind}`);
+  }
+  // The three new tabs never overlap each other, and Sale never
+  // claims a return kind.
+  assert.ok(!SALE_MOVEMENT_KINDS.includes("sale_return" as never));
+  assert.ok(!SALE_MOVEMENT_KINDS.includes("sale_void" as never));
+  assert.ok(!SALE_MOVEMENT_KINDS.includes("purchase_return" as never));
+  assert.ok(!PURCHASE_MOVEMENT_KINDS.includes("purchase_return" as never));
+  // Purchase Return is a subset of the Return tab (it stays there
+  // too, as the owner ordered).
+  assert.ok(
+    PURCHASE_RETURN_MOVEMENT_KINDS.every((k) =>
+      (RETURN_MOVEMENT_KINDS as string[]).includes(k),
+    ),
+  );
+});
+
+// (Dec 8, owner order) Movement screen tabs — EVERY movement kind
+// gets a tab: Sale Return, Voided Sales, Adjustments, Transfer In,
+// Transfer Out and Production (karkhana use + produced).
+test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
+  const {
+    ADJUSTMENT_MOVEMENT_KINDS,
+    MOVEMENT_KIND_LABELS,
+    PRODUCTION_MOVEMENT_KINDS,
+    PRODUCTION_USE_MOVEMENT_KINDS,
+    PURCHASE_MOVEMENT_KINDS,
+    PURCHASE_RETURN_MOVEMENT_KINDS,
+    RETURN_MOVEMENT_KINDS,
+    SALE_MOVEMENT_KINDS,
+    SALE_RETURN_MOVEMENT_KINDS,
+    TRANSFER_IN_MOVEMENT_KINDS,
+    TRANSFER_OUT_MOVEMENT_KINDS,
+    VOIDED_SALE_MOVEMENT_KINDS,
+  } = await import("./retail-stock.ts");
+  assert.deepEqual([...SALE_RETURN_MOVEMENT_KINDS].sort(), ["sale_return"]);
+  assert.deepEqual([...VOIDED_SALE_MOVEMENT_KINDS].sort(), ["sale_void"]);
+  assert.deepEqual([...ADJUSTMENT_MOVEMENT_KINDS].sort(), ["adjustment"]);
+  assert.deepEqual([...TRANSFER_IN_MOVEMENT_KINDS].sort(), ["transfer_in"]);
+  assert.deepEqual([...TRANSFER_OUT_MOVEMENT_KINDS].sort(), ["transfer_out"]);
+  // Production Use and Production are SEPARATE tabs (owner Dec 8):
+  // karkhana consumption is not the same as finished production.
+  assert.deepEqual([...PRODUCTION_USE_MOVEMENT_KINDS].sort(), [
+    "production_use",
+  ]);
+  assert.deepEqual([...PRODUCTION_MOVEMENT_KINDS].sort(), ["production"]);
+  // Every single-kind tab covers exactly one kind, so tabs never
+  // overlap each other.
+  for (const group of [
+    SALE_MOVEMENT_KINDS,
+    PURCHASE_MOVEMENT_KINDS,
+    PURCHASE_RETURN_MOVEMENT_KINDS,
+    SALE_RETURN_MOVEMENT_KINDS,
+    VOIDED_SALE_MOVEMENT_KINDS,
+    ADJUSTMENT_MOVEMENT_KINDS,
+    TRANSFER_IN_MOVEMENT_KINDS,
+    TRANSFER_OUT_MOVEMENT_KINDS,
+    PRODUCTION_USE_MOVEMENT_KINDS,
+    PRODUCTION_MOVEMENT_KINDS,
+  ]) {
+    assert.equal(group.length, 1);
+    assert.ok(MOVEMENT_KIND_LABELS[group[0]], `label missing for ${group[0]}`);
+  }
+  // Completeness: every kind the API can return has a tab — no
+  // kind is hidden behind "All" only.
+  const tabbed = new Set<string>([
+    ...SALE_MOVEMENT_KINDS,
+    ...PURCHASE_MOVEMENT_KINDS,
+    ...PURCHASE_RETURN_MOVEMENT_KINDS,
+    ...SALE_RETURN_MOVEMENT_KINDS,
+    ...VOIDED_SALE_MOVEMENT_KINDS,
+    ...ADJUSTMENT_MOVEMENT_KINDS,
+    ...TRANSFER_IN_MOVEMENT_KINDS,
+    ...TRANSFER_OUT_MOVEMENT_KINDS,
+    ...PRODUCTION_USE_MOVEMENT_KINDS,
+    ...PRODUCTION_MOVEMENT_KINDS,
+  ]);
+  for (const kind of Object.keys(MOVEMENT_KIND_LABELS)) {
+    assert.ok(tabbed.has(kind), `no tab covers kind ${kind}`);
+  }
+  // The Return tab still covers exactly the return kinds.
+  assert.deepEqual([...RETURN_MOVEMENT_KINDS].sort(), [
+    "purchase_return",
+    "sale_return",
+    "sale_void",
+  ]);
+});
+
+// (Dec 8, owner order — Movement History screenshot: "idr stock m
+// back jny ka option e ni h") The PageHeader back arrow on the
+// banner is a bare "←" with no text, so the owner could not see
+// any way back to Stock. The Movement screen carries its own
+// clear labeled "← Stock" link instead.
+test("movement screen: clear labeled back link to Stock, no bare PageHeader arrow", async () => {
+  const { readFileSync } = await import("node:fs");
+  const movementApp = readFileSync(
+    new URL(
+      "../app/retail/stock/movement/MovementApp.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.ok(
+    movementApp.includes('href="/retail/stock"') &&
+      movementApp.includes("← Stock"),
+    "the Movement screen must carry a labeled ← Stock link to /retail/stock",
+  );
+  assert.ok(
+    !movementApp.includes('back={{ href: "/retail/stock"'),
+    "the bare PageHeader back arrow must be gone from the Movement screen",
+  );
+});

@@ -45,6 +45,31 @@ export const RETURN_MOVEMENT_KINDS: MovementKind[] = [
   "purchase_return",
 ];
 
+/** Kinds for the Movement screen's per-type tabs (owner Dec 8, 2026):
+ *  "Sale" = only order-punch sales (a sale is a completed bill line
+ *  with base_qty >= 0 — negative-qty return lines are NOT sales,
+ *  they belong to the Return tab); "Purchase" = only GRN receipts;
+ *  "Purchase Return" = only goods sent back to the supplier. */
+export const SALE_MOVEMENT_KINDS: MovementKind[] = ["sale"];
+export const PURCHASE_MOVEMENT_KINDS: MovementKind[] = ["grn"];
+export const PURCHASE_RETURN_MOVEMENT_KINDS: MovementKind[] = [
+  "purchase_return",
+];
+/** More per-kind tabs (owner Dec 8, 2026 — every movement kind
+ *  gets a tab): sale returns, voided sales, stock adjustments,
+ *  transfers in/out, and karkhana production — "Production Use"
+ *  (stock consumed in production) and "Production" (finished
+ *  goods produced) are SEPARATE tabs, so no kind is ever hidden. */
+export const SALE_RETURN_MOVEMENT_KINDS: MovementKind[] = ["sale_return"];
+export const VOIDED_SALE_MOVEMENT_KINDS: MovementKind[] = ["sale_void"];
+export const ADJUSTMENT_MOVEMENT_KINDS: MovementKind[] = ["adjustment"];
+export const TRANSFER_IN_MOVEMENT_KINDS: MovementKind[] = ["transfer_in"];
+export const TRANSFER_OUT_MOVEMENT_KINDS: MovementKind[] = ["transfer_out"];
+export const PRODUCTION_USE_MOVEMENT_KINDS: MovementKind[] = [
+  "production_use",
+];
+export const PRODUCTION_MOVEMENT_KINDS: MovementKind[] = ["production"];
+
 export const MOVEMENT_KIND_LABELS: Record<MovementKind, string> = {
   grn: "Purchase received",
   sale: "Sale",

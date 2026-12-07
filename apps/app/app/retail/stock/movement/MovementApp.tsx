@@ -7,6 +7,7 @@
 // returned), adjustments, transfers in/out, purchase returns,
 // karkhana use + production. Quantities are signed (+ in, − out).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
 import {
@@ -26,7 +27,20 @@ import {
   theadCls,
   trCls,
 } from "../../../components/ui";
-import { MOVEMENT_KIND_LABELS, RETURN_MOVEMENT_KINDS } from "@/lib/retail-stock";
+import {
+  ADJUSTMENT_MOVEMENT_KINDS,
+  MOVEMENT_KIND_LABELS,
+  PRODUCTION_MOVEMENT_KINDS,
+  PRODUCTION_USE_MOVEMENT_KINDS,
+  PURCHASE_MOVEMENT_KINDS,
+  PURCHASE_RETURN_MOVEMENT_KINDS,
+  RETURN_MOVEMENT_KINDS,
+  SALE_MOVEMENT_KINDS,
+  SALE_RETURN_MOVEMENT_KINDS,
+  TRANSFER_IN_MOVEMENT_KINDS,
+  TRANSFER_OUT_MOVEMENT_KINDS,
+  VOIDED_SALE_MOVEMENT_KINDS,
+} from "@/lib/retail-stock";
 import {
   FilterDateRange,
   FilterPicker,
@@ -75,10 +89,72 @@ export default function MovementApp() {
   // it filters the rows already loaded, on screen.
   const [range, setRange] = useState({ from: "2000-01-01", to: karachiToday() });
   const [kind, setKind] = useState("all");
-  // Movement tabs (owner Dec 7, 2026): "All movements" and "Return
-  // movement" — returns only (sale returns, voided sales, purchase
-  // returns). The date + item filters above apply to both tabs.
-  const [tab, setTab] = useState<"all" | "returns">("all");
+  // Movement tabs (owner Dec 7 + Dec 8, 2026): one tab per
+  // movement kind — "All movements", "Sale" (order-punch sales
+  // only), "Purchase" (GRN receipts only), "Purchase Return"
+  // (goods sent back to the supplier only), "Sale Return",
+  // "Voided Sales", "Adjustments", "Transfer In", "Transfer Out",
+  // "Production Use" (stock consumed in karkhana), "Production"
+  // (finished goods produced) and "Return movement" (returns
+  // only: sale returns, voided sales, purchase returns). Zero
+  // counts stay visible — no tab is ever hidden. The date +
+  // item filters above apply to every tab.
+  type MovementTab =
+    | "all"
+    | "sale"
+    | "purchase"
+    | "purchase_return"
+    | "sale_return"
+    | "sale_void"
+    | "adjustment"
+    | "transfer_in"
+    | "transfer_out"
+    | "production_use"
+    | "production"
+    | "returns";
+  const TAB_KINDS: Record<MovementTab, string[] | null> = {
+    all: null,
+    sale: SALE_MOVEMENT_KINDS as string[],
+    purchase: PURCHASE_MOVEMENT_KINDS as string[],
+    purchase_return: PURCHASE_RETURN_MOVEMENT_KINDS as string[],
+    sale_return: SALE_RETURN_MOVEMENT_KINDS as string[],
+    sale_void: VOIDED_SALE_MOVEMENT_KINDS as string[],
+    adjustment: ADJUSTMENT_MOVEMENT_KINDS as string[],
+    transfer_in: TRANSFER_IN_MOVEMENT_KINDS as string[],
+    transfer_out: TRANSFER_OUT_MOVEMENT_KINDS as string[],
+    production_use: PRODUCTION_USE_MOVEMENT_KINDS as string[],
+    production: PRODUCTION_MOVEMENT_KINDS as string[],
+    returns: RETURN_MOVEMENT_KINDS as string[],
+  };
+  const TAB_ALL_KINDS_LABEL: Record<MovementTab, string> = {
+    all: "All kinds",
+    sale: "All sale kinds",
+    purchase: "All purchase kinds",
+    purchase_return: "All purchase return kinds",
+    sale_return: "All sale return kinds",
+    sale_void: "All voided sale kinds",
+    adjustment: "All adjustment kinds",
+    transfer_in: "All transfer in kinds",
+    transfer_out: "All transfer out kinds",
+    production_use: "All production use kinds",
+    production: "All production kinds",
+    returns: "All return kinds",
+  };
+  const TAB_EMPTY_NOTE: Record<MovementTab, string> = {
+    all: "No movements match these filters.",
+    sale: "No sale movements match these filters.",
+    purchase: "No purchase movements match these filters.",
+    purchase_return: "No purchase return movements match these filters.",
+    sale_return: "No sale return movements match these filters.",
+    sale_void: "No voided sale movements match these filters.",
+    adjustment: "No adjustment movements match these filters.",
+    transfer_in: "No transfer in movements match these filters.",
+    transfer_out: "No transfer out movements match these filters.",
+    production_use: "No production use movements match these filters.",
+    production: "No production movements match these filters.",
+    returns: "No return movements match these filters.",
+  };
+  const [tab, setTab] = useState<MovementTab>("all");
   // No-bakery sweep (Dec 7 2026): "production" movements exist
   // only for bakery tenants — a retail subtitle must not name them.
   // Unresolved → retail wording (fail closed).
@@ -138,32 +214,45 @@ export default function MovementApp() {
     () => Array.from(new Set((data?.movements ?? []).map((m) => m.kind))),
     [data],
   );
-  // Kinds offered in the dropdown follow the active tab: the
-  // Returns tab only offers return kinds.
+  // Kinds offered in the dropdown follow the active tab: each tab
+  // only offers its own kinds.
   const kindOptions = useMemo(
     () =>
-      tab === "returns"
-        ? kinds.filter((k) =>
-            (RETURN_MOVEMENT_KINDS as string[]).includes(k),
-          )
+      TAB_KINDS[tab]
+        ? kinds.filter((k) => (TAB_KINDS[tab] as string[]).includes(k))
         : kinds,
     [kinds, tab],
   );
-  const returnCount = useMemo(
-    () =>
-      (data?.movements ?? []).filter((m) =>
-        (RETURN_MOVEMENT_KINDS as string[]).includes(m.kind),
-      ).length,
-    [data],
-  );
+  const tabCounts = useMemo(() => {
+    const counts: Record<MovementTab, number> = {
+      all: 0,
+      sale: 0,
+      purchase: 0,
+      purchase_return: 0,
+      sale_return: 0,
+      sale_void: 0,
+      adjustment: 0,
+      transfer_in: 0,
+      transfer_out: 0,
+      production_use: 0,
+      production: 0,
+      returns: 0,
+    };
+    for (const m of data?.movements ?? []) {
+      counts.all += 1;
+      (Object.keys(TAB_KINDS) as MovementTab[]).forEach((t) => {
+        if (t !== "all" && (TAB_KINDS[t] as string[]).includes(m.kind)) {
+          counts[t] += 1;
+        }
+      });
+    }
+    return counts;
+  }, [data]);
   const visible = useMemo(
     () =>
       (data?.movements ?? []).filter((m) => {
-        if (
-          tab === "returns" &&
-          !(RETURN_MOVEMENT_KINDS as string[]).includes(m.kind)
-        )
-          return false;
+        const tabKinds = TAB_KINDS[tab];
+        if (tabKinds && !tabKinds.includes(m.kind)) return false;
         const day = String(m.at).slice(0, 10);
         if (day < range.from || day > range.to) return false;
         if (kind !== "all" && m.kind !== kind) return false;
@@ -174,6 +263,17 @@ export default function MovementApp() {
 
   return (
     <div className="retail-neat retail-fit space-y-4">
+      {/* Back to Stock (owner Dec 8, 2026 — the PageHeader back
+          arrow on the banner is a bare "←" with no text, so the
+          owner could not see any way back to Stock: this screen
+          carries its own clear labeled link instead). */}
+      <Link
+        href="/retail/stock"
+        aria-label="Back to Stock"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-inset/40 px-4 text-sm font-semibold text-ink2 transition hover:border-emerald-500/50 hover:text-ink"
+      >
+        ← Stock
+      </Link>
       <PageHeader
         title="Movement history"
         subtitle={
@@ -181,7 +281,6 @@ export default function MovementApp() {
             ? "Every stock movement for one product — receipts, sales, voids, adjustments, transfers, returns and production."
             : "Every stock movement for one product — receipts, sales, voids, adjustments, transfers and returns."
         }
-        back={{ href: "/retail/stock", label: "Stock" }}
         tone="light"
       />
       <div className="retail-scroll space-y-4">
@@ -217,7 +316,7 @@ export default function MovementApp() {
             value={kind}
             onChange={setKind}
             options={[
-              { value: "all", label: tab === "returns" ? "All return kinds" : "All kinds" },
+              { value: "all", label: TAB_ALL_KINDS_LABEL[tab] },
               ...kindOptions.map((k) => ({
                 value: k,
                 label: MOVEMENT_KIND_LABELS[k as keyof typeof MOVEMENT_KIND_LABELS] ?? k,
@@ -235,35 +334,46 @@ export default function MovementApp() {
       {data && (
         <>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter movements by type">
-            <button
-              type="button"
-              onClick={() => setTab("all")}
-              aria-pressed={tab === "all"}
-              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
-                tab === "all"
-                  ? "bg-grad-primary text-white"
-                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
-              }`}
-            >
-              All movements ({data.movements.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab("returns");
-                if (kind !== "all" && !(RETURN_MOVEMENT_KINDS as string[]).includes(kind)) {
-                  setKind("all");
-                }
-              }}
-              aria-pressed={tab === "returns"}
-              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
-                tab === "returns"
-                  ? "bg-grad-primary text-white"
-                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
-              }`}
-            >
-              Return movement ({returnCount})
-            </button>
+            {(
+              [
+                ["all", "All movements"],
+                ["sale", "Sale"],
+                ["purchase", "Purchase"],
+                ["purchase_return", "Purchase Return"],
+                ["sale_return", "Sale Return"],
+                ["sale_void", "Voided Sales"],
+                ["adjustment", "Adjustments"],
+                ["transfer_in", "Transfer In"],
+                ["transfer_out", "Transfer Out"],
+                ["production_use", "Production Use"],
+                ["production", "Production"],
+                ["returns", "Return movement"],
+              ] as [MovementTab, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setTab(key);
+                  const tabKinds = TAB_KINDS[key];
+                  if (
+                    kind !== "all" &&
+                    tabKinds &&
+                    !tabKinds.includes(kind)
+                  ) {
+                    setKind("all");
+                  }
+                }}
+                aria-pressed={tab === key}
+                className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+                  tab === key
+                    ? "bg-grad-primary text-white"
+                    : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+                }`}
+              >
+                {label} ({tabCounts[key]})
+              </button>
+            ))}
           </div>
           <Card
             title={`${data.product.name} — ${data.product.sku}`}
@@ -274,11 +384,7 @@ export default function MovementApp() {
             }
           >
           {visible.length === 0 ? (
-            <EmptyNote>
-              {tab === "returns"
-                ? "No return movements match these filters."
-                : "No movements match these filters."}
-            </EmptyNote>
+            <EmptyNote>{TAB_EMPTY_NOTE[tab]}</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
