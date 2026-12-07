@@ -1805,6 +1805,15 @@ function Phase4Card() {
   const [branchPricing, setBranchPricing] = useState(false);
   const [deptTills, setDeptTills] = useState(false);
   const [roles, setRoles] = useState(false);
+  // No-bakery sweep (Dec 7 2026): per-branch pricing and department
+  // tills are chain / department-store features — a plain retail
+  // tenant has no branches and no departments, so the card shows
+  // only Roles & access for one. Unresolved → retail (fail closed).
+  // The save still sends all three values, so hiding the rows
+  // never changes a stored setting.
+  const [businessType, setBusinessType] = useState<string | null>(null);
+  const showChainRows =
+    businessType === "bakery" || businessType === "department_store";
 
   const apply = useCallback((s: RetailPhase4Settings) => {
     setBranchPricing(s.retail_branch_pricing_enabled);
@@ -1823,6 +1832,11 @@ function Phase4Card() {
         setLoaded(true);
       }
     })();
+    apiGet<{ businessType?: string }>("/api/me")
+      .then((d) => {
+        if (d?.businessType) setBusinessType(d.businessType);
+      })
+      .catch(() => {});
   }, [apply]);
 
   async function onSave(e: FormEvent) {
@@ -1843,7 +1857,7 @@ function Phase4Card() {
       const data = (await res.json().catch(() => ({}))) as { settings?: RetailPhase4Settings; error?: string };
       if (!res.ok || !data.settings) throw new Error(data.error ?? "The settings could not be saved.");
       apply(data.settings);
-      setNotice("Branch, till & roles settings saved.");
+      setNotice(showChainRows ? "Branch, till & roles settings saved." : "Roles settings saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The settings could not be saved.");
     } finally {
@@ -1852,12 +1866,13 @@ function Phase4Card() {
   }
 
   return (
-    <Card title="Branches, Department Tills & Roles">
+    <Card title={showChainRows ? "Branches, Department Tills & Roles" : "Roles & Access"}>
       {!loaded ? (
-        <p className="text-sm text-muted">Loading branch, till &amp; roles settings…</p>
+        <p className="text-sm text-muted">{showChainRows ? "Loading branch, till & roles settings…" : "Loading roles settings…"}</p>
       ) : (
         <form onKeyDown={handleEnterToNextField} onSubmit={onSave} className="space-y-5">
           <div className="space-y-3">
+            {showChainRows && (
             <label className="flex items-start gap-2 text-sm text-ink2">
               <input type="checkbox" className="mt-0.5" checked={branchPricing} onChange={(e) => setBranchPricing(e.target.checked)} />
               <span>
@@ -1871,6 +1886,8 @@ function Phase4Card() {
                 </span>
               </span>
             </label>
+            )}
+            {showChainRows && (
             <label className="flex items-start gap-2 text-sm text-ink2">
               <input type="checkbox" className="mt-0.5" checked={deptTills} onChange={(e) => setDeptTills(e.target.checked)} />
               <span>
@@ -1884,6 +1901,7 @@ function Phase4Card() {
                 </span>
               </span>
             </label>
+            )}
             <label className="flex items-start gap-2 text-sm text-ink2">
               <input type="checkbox" className="mt-0.5" checked={roles} onChange={(e) => setRoles(e.target.checked)} />
               <span>
@@ -1906,7 +1924,7 @@ function Phase4Card() {
           )}
           <ErrorBox error={error} onDismiss={() => setError(null)} />
           <button type="submit" className={btnCls} disabled={busy}>
-            {busy ? "Saving…" : "Save branch, till & roles settings"}
+            {busy ? "Saving…" : showChainRows ? "Save branch, till & roles settings" : "Save roles settings"}
           </button>
         </form>
       )}

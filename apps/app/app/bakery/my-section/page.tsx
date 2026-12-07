@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import MySectionApp from "./MySectionApp";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +8,6 @@ export const dynamic = "force-dynamic";
 // Signed in AND PIN-verified like every back-office screen; the API
 // returns a plain message when the user has no department assigned.
 export default async function BakeryMySectionPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <MySectionApp />;
 }

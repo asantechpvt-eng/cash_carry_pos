@@ -46,3 +46,44 @@ export async function requireRestaurantSuitePage(): Promise<SessionClaims> {
   if (!restaurantSuiteAllowed(businessType)) redirect("/settings");
   return session;
 }
+
+/** Admin page guard for BAKERY pages (no-bakery sweep, owner Dec 7
+ *  2026): every /bakery/* screen (karkhana, raw materials, recipes,
+ *  production, advance orders, bake plan, cakes, deliveries,
+ *  leftovers, settings, sections, demands, my section,
+ *  performance). A non-bakery tenant has no such surface — its
+ *  screens live under /retail/* — so it is sent back Home instead
+ *  of meeting a bakery screen (or its bakery-named API 403) by
+ *  direct URL. Bakery tenants pass through untouched (role gates
+ *  still apply inside the pages / APIs). */
+export async function requireBakeryPage(): Promise<SessionClaims> {
+  const session = await requireAdminSession();
+  const businessType = await sessionBusinessType(session);
+  if (businessType !== "bakery") redirect("/");
+  return session;
+}
+
+/** Admin page guard for BAKERY-OR-DEPARTMENT pages (no-bakery
+ *  sweep): /retail/departments and /staff/roster. A plain retail
+ *  (or restaurant) tenant has no departments / roster surface, so
+ *  it is sent back Home by direct URL. Bakery and department_store
+ *  tenants pass through untouched. */
+export async function requireBakeryOrDepartmentPage(): Promise<SessionClaims> {
+  const session = await requireAdminSession();
+  const businessType = await sessionBusinessType(session);
+  if (businessType !== "bakery" && businessType !== "department_store")
+    redirect("/");
+  return session;
+}
+
+/** Admin page guard for the DEPARTMENT-STORE-only page (no-bakery
+ *  sweep): /retail/branches. A bakery is single-shop
+ *  (multi_branch OFF) and a plain retail tenant has no branches, so
+ *  both are sent back Home by direct URL. Only department_store
+ *  passes through. */
+export async function requireDepartmentStorePage(): Promise<SessionClaims> {
+  const session = await requireAdminSession();
+  const businessType = await sessionBusinessType(session);
+  if (businessType !== "department_store") redirect("/");
+  return session;
+}

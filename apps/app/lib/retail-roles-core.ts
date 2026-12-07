@@ -140,6 +140,91 @@ export function isRetailMatrixRole(value: unknown): value is RetailMatrixRole {
 }
 
 // ---------------------------------------------------------------------------
+// No-bakery sweep (owner order, Dec 7 2026: "cash and carry pr bakery
+// ka kuch ni show krvana ... cash and carry pr sirf cash carry ka e
+// ho") — which modules / roles a business type may see at all. The
+// sidebar allowlist (lib/business-type.ts) already hides the bakery
+// NAV entries for a retail tenant, but the Roles matrix, the Users
+// role lists and the server-side creatable-roles list all render
+// from RETAIL_MODULES / RETAIL_MATRIX_ROLES directly, so a retail
+// owner still saw Karkhana / Production / Recipes / Advance Orders
+// columns, a Karigar row, and a Karigar role to assign. These
+// helpers are the single source for that filtering:
+//   * retail           → retail modules only (no bakery keys, no
+//                         departments, no branches) and no karigar
+//   * bakery           → everything except branches (single-shop)
+//   * department_store → retail modules + departments + branches,
+//                         no bakery keys, no karigar
+//   * anything else / unresolved → the retail set (fail closed —
+//     an unknown type can never gain a bakery module or role).
+// A bakery tenant's view is byte-identical to before (all bakery
+// modules + karigar stay).
+// ---------------------------------------------------------------------------
+
+/** Module keys that belong to the bakery (karkhana) family. */
+export const BAKERY_MODULE_KEYS = [
+  "karkhana",
+  "raw_materials",
+  "production",
+  "recipes",
+  "section_stock",
+  "sections",
+  "demands",
+  "my_section",
+  "advance_orders",
+] as const;
+
+/** Module keys that belong to the department-store family. */
+export const DEPARTMENT_MODULE_KEYS = [
+  "departments",
+  "branches",
+] as const;
+
+/** The retail-family modules this business type may see. */
+export function retailModulesForBusinessType(
+  businessType: string | null | undefined,
+): (typeof RETAIL_MODULES)[number][] {
+  if (businessType === "bakery") {
+    return RETAIL_MODULES.filter((m) => m.key !== "branches");
+  }
+  if (businessType === "department_store") {
+    return RETAIL_MODULES.filter(
+      (m) => !(BAKERY_MODULE_KEYS as readonly string[]).includes(m.key),
+    );
+  }
+  // retail + anything unresolved: fail closed.
+  return RETAIL_MODULES.filter(
+    (m) =>
+      !(BAKERY_MODULE_KEYS as readonly string[]).includes(m.key) &&
+      !(DEPARTMENT_MODULE_KEYS as readonly string[]).includes(m.key),
+  );
+}
+
+/** The retail-family roles this business type may use. The karigar
+ *  exists only for a bakery (his whole world is the karkhana) — a
+ *  retail or department-store tenant never sees, creates or assigns
+ *  one. */
+export function retailMatrixRolesForBusinessType(
+  businessType: string | null | undefined,
+): RetailMatrixRole[] {
+  if (businessType === "bakery") return [...RETAIL_MATRIX_ROLES];
+  return RETAIL_MATRIX_ROLES.filter((r) => r !== "karigar");
+}
+
+/** May this business type use this matrix role at all? Single-role
+ *  counterpart of retailMatrixRolesForBusinessType, for the server
+ *  routes (user create + role change) that must refuse a karigar
+ *  for a non-bakery tenant even when called directly. */
+export function isRetailMatrixRoleAllowedForBusinessType(
+  role: string | null | undefined,
+  businessType: string | null | undefined,
+): boolean {
+  if (!isRetailMatrixRole(role)) return false;
+  if (role === "karigar") return businessType === "bakery";
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Pure decision — no DB, no server imports beyond the gate below.
 // ---------------------------------------------------------------------------
 

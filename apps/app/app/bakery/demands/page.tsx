@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import DemandsApp from "./DemandsApp";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 // may raise / decide / issue (a karigar sees only their own
 // department's demands).
 export default async function BakeryDemandsPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <DemandsApp />;
 }

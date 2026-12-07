@@ -46,6 +46,10 @@ export default function StockMatrixApp() {
   const [rows, setRows] = useState<MatrixRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  // No-bakery sweep (Dec 7 2026): the subtitle names Karkhana — a
+  // bakery location a retail tenant never has. Unresolved → retail
+  // wording (fail closed).
+  const [businessType, setBusinessType] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +66,11 @@ export default function StockMatrixApp() {
 
   useEffect(() => {
     void load();
+    apiGet<{ businessType?: string }>("/api/me")
+      .then((d) => {
+        if (d?.businessType) setBusinessType(d.businessType);
+      })
+      .catch(() => {});
   }, [load]);
 
   // Header refresh button: re-fetch the stock matrix in place.
@@ -78,7 +87,11 @@ export default function StockMatrixApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Stock by location"
-        subtitle="How much of each product sits where — Main Store, Karkhana, branches and godowns — in one view."
+        subtitle={
+          businessType === "bakery" || businessType === "department_store"
+            ? "How much of each product sits where — Main Store, Karkhana, branches and godowns — in one view."
+            : "How much of each product sits where — Main Store, branches and godowns — in one view."
+        }
         back={{ href: "/retail/stock", label: "Stock" }}
         tone="light"
       />

@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import PerformanceApp from "./PerformanceApp";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 // (bakery tenants, behind the bakery_karkhana module switch; full
 // access for now, no role gate — roles come later, separately).
 export default async function BakeryPerformancePage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <PerformanceApp />;
 }

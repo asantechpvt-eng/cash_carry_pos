@@ -16,9 +16,9 @@ import { api, apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
-  RETAIL_MATRIX_ROLES,
   RETAIL_MATRIX_ROLE_LABELS,
   isRetailMatrixRole,
+  retailMatrixRolesForBusinessType,
 } from "@/lib/retail-roles-core";
 import {
   Card,
@@ -78,6 +78,11 @@ export default function UsersApp() {
   const [myRole, setMyRole] = useState<string>("");
   const [myUserId, setMyUserId] = useState<string>("");
   const [creatableRoles, setCreatableRoles] = useState<{ role: string; label: string }[]>([]);
+  // No-bakery sweep (Dec 7 2026): the per-row role list is the
+  // business-type set — a retail tenant never sees Karigar here.
+  // (The add form uses the server's creatableRoles, filtered the
+  // same way.) Unresolved → retail set (fail closed).
+  const [businessType, setBusinessType] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,12 +108,16 @@ export default function UsersApp() {
 
   const load = useCallback(async () => {
     try {
-      const d = await apiGet<UsersResponse>("/api/retail/users");
+      const [d, me] = await Promise.all([
+        apiGet<UsersResponse>("/api/retail/users"),
+        apiGet<{ businessType?: string }>("/api/me").catch(() => null),
+      ]);
       setUsers(d.users ?? []);
       setBranches(d.branches ?? []);
       setMyRole(d.myRole ?? "");
       setMyUserId(d.myUserId ?? "");
       setCreatableRoles(d.creatableRoles ?? []);
+      if (me?.businessType) setBusinessType(me.businessType);
       setLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Load failed");
@@ -486,7 +495,7 @@ export default function UsersApp() {
                                     value={editRole}
                                     onChange={(e) => setEditRole(e.target.value)}
                                   >
-                                    {RETAIL_MATRIX_ROLES.filter(
+                                    {retailMatrixRolesForBusinessType(businessType).filter(
                                       (r) => isOwner || r !== "owner",
                                     ).map((r) => (
                                       <option key={r} value={r}>
@@ -589,9 +598,11 @@ export default function UsersApp() {
             <li>
               <strong className="text-ink">Accountant</strong> — reports, ledgers, expenses.
             </li>
-            <li>
-              <strong className="text-ink">Karigar</strong> — karkhana and production.
-            </li>
+            {businessType === "bakery" && (
+              <li>
+                <strong className="text-ink">Karigar</strong> — karkhana and production.
+              </li>
+            )}
           </ul>
           <p className="mt-3 text-sm text-muted">
             Which screens each role can open is set in Security Users.

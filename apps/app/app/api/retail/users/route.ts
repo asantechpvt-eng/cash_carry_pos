@@ -16,14 +16,16 @@ import {
 import { isValidPinFormat } from "@/lib/pin";
 import { requireRetailModule } from "@/lib/retail-roles";
 import {
-  RETAIL_MATRIX_ROLES,
+  isRetailMatrixRoleAllowedForBusinessType,
   RETAIL_MATRIX_ROLE_LABELS,
+  retailMatrixRolesForBusinessType,
 } from "@/lib/retail-roles-core";
 import {
   canRetailActorCreateRole,
   parseRetailUserCreate,
 } from "@/lib/retail-users";
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
+import { getTenantBusinessType } from "@/lib/features";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // /api/retail/users — owner user management for retail tenants
@@ -46,6 +48,14 @@ async function gates(session: SessionClaims) {
   const denied = await requireRole(session, [...ATTENDANCE_MANAGER_ROLES]);
   if (denied) return denied;
   return null;
+}
+
+/** The session tenant's business type (no-bakery sweep) — the
+ *  karigar role exists only for a bakery tenant. */
+async function tenantBusinessType(session: SessionClaims) {
+  return withTenant(session.tenantId, (client) =>
+    getTenantBusinessType(client, session.tenantId),
+  );
 }
 
 // GET /api/retail/users — the tenant's users for the Users screen:
@@ -74,7 +84,11 @@ export async function GET() {
     const branches = await client.query(
       "SELECT id, name FROM branches WHERE is_active = true ORDER BY created_at",
     );
-    return { users: res.rows, branches: branches.rows };
+    // No-bakery sweep: the karigar role exists only for a bakery
+    // tenant, so a retail / department-store tenant never sees it
+    // in the add form either.
+    const businessType = await getTenantBusinessType(client, session.tenantId);
+    return { users: res.rows, branches: branches.rows, businessType };
   });
   return NextResponse.json({
     users: data.users,
@@ -83,7 +97,7 @@ export async function GET() {
     myUserId: session.userId,
     // Roles THIS actor may register (retail staff matrix): the owner
     // every retail role; the supervisor every retail role except owner.
-    creatableRoles: RETAIL_MATRIX_ROLES.filter((r) =>
+    creatableRoles: retailMatrixRolesForBusinessType(data.businessType).filter((r) =>
       canRetailActorCreateRole(session.role, r),
     ).map((r) => ({ role: r, label: RETAIL_MATRIX_ROLE_LABELS[r] })),
   });
@@ -107,6 +121,16 @@ export async function POST(req: Request) {
         ? "Managers cannot add an owner account"
         : "You cannot add users with this role",
     );
+  }
+  // No-bakery sweep: the karigar role exists only for a bakery
+  // tenant — a direct call must not create one for retail.
+  if (
+    !isRetailMatrixRoleAllowedForBusinessType(
+      parsed.role,
+      await tenantBusinessType(session),
+    )
+  ) {
+    return forbidden("The Karigar role is only available for bakery tenants");
   }
   if (parsed.password.length < 8) {
     return NextResponse.json(

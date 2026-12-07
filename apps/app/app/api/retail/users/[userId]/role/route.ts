@@ -15,8 +15,10 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import {
   isRetailMatrixRole,
+  isRetailMatrixRoleAllowedForBusinessType,
   RETAIL_MATRIX_ROLE_LABELS,
 } from "@/lib/retail-roles-core";
+import { getTenantBusinessType } from "@/lib/features";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // PUT /api/retail/users/[userId]/role — change a retail user's role.
@@ -54,6 +56,14 @@ export async function PUT(
   const newRole = body.role;
   if (session.role === "supervisor" && newRole === "owner") {
     return forbidden("Managers cannot promote anyone to owner");
+  }
+  // No-bakery sweep: the karigar role exists only for a bakery
+  // tenant — a direct call must not promote anyone to it for retail.
+  const businessType = await withTenant(session.tenantId, (client) =>
+    getTenantBusinessType(client, session.tenantId),
+  );
+  if (!isRetailMatrixRoleAllowedForBusinessType(newRole, businessType)) {
+    return forbidden("The Karigar role is only available for bakery tenants");
   }
 
   try {

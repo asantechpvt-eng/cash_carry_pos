@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import RawMaterialsApp from "./RawMaterialsApp";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 // is enforced by the API itself (owner / supervisor / karigar,
 // behind the bakery_karkhana feature key).
 export default async function BakeryRawMaterialsPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <RawMaterialsApp />;
 }

@@ -1121,7 +1121,7 @@ export default function ProductsCatalog({
                         !draft.userPrice ? "No user price" : "",
                       ].filter(Boolean).join(" · ") || "None"}
                     </SummaryRow>
-                    <SummaryRow label="Sellable">{draft.isSellable ? "Yes — on the counter" : "No — raw material, never sold"}</SummaryRow>
+                    <SummaryRow label="Sellable">{draft.isSellable ? "Yes — on the counter" : "No — not sold at the counter"}</SummaryRow>
                     <SummaryRow label="Cost price">
                       {draft.costPrice.trim() ? formatPaisa(rupeesToPaisa(draft.costPrice.trim()) ?? 0) : "—"}
                     </SummaryRow>
@@ -2205,7 +2205,7 @@ export default function ProductsCatalog({
                 ].filter(Boolean).join(" · ") || "None"}
               </SummaryRow>
               <SummaryRow label="Sellable">
-                {detail.product.is_sellable !== false ? "Yes — on the counter" : "No — raw material, never sold"}
+                {detail.product.is_sellable !== false ? "Yes — on the counter" : "No — not sold at the counter"}
               </SummaryRow>
               <SummaryRow label="Cost price">{formatPaisa(detail.product.cost_paisa)}</SummaryRow>
               <SummaryRow label="Retail Price (Unit)">

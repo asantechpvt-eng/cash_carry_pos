@@ -377,6 +377,18 @@ function ConsolidatedReportSection() {
   const [error, setError] = useState<string | null>(null);
   const [branch, setBranch] = useState<string>("all");
   const [department, setDepartment] = useState<string>("all");
+  // No-bakery sweep (Dec 7 2026): the "(Settings → Bakery /
+  // Department Store)" hint points at a card a retail tenant never
+  // sees — show it only for bakery / department-store tenants.
+  const [businessType, setBusinessType] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiGet<{ businessType?: string }>("/api/me")
+      .then((d) => {
+        if (d?.businessType) setBusinessType(d.businessType);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -438,7 +450,10 @@ function ConsolidatedReportSection() {
             <StatCard label="Credit outstanding" value={formatPaisa(report.credit_total_outstanding_paisa)} sub="All customers, all branches" icon={<span aria-hidden>◈</span>} />
           </div>
           <p className="text-xs text-muted">
-            Schemes: {report.scopes.scheme}-wide · Loyalty: {report.scopes.loyalty}-wide (Settings → Bakery / Department Store).
+            Schemes: {report.scopes.scheme}-wide · Loyalty: {report.scopes.loyalty}-wide
+            {(businessType === "bakery" || businessType === "department_store") &&
+              " (Settings → Bakery / Department Store)"}
+            .
           </p>
           {report.per_branch.length > 0 && (
             <div className={tableWrapCls}>

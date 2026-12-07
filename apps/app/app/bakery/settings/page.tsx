@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import BakerySettingsApp from "./BakerySettingsApp";
 import KarkhanaSettingsApp from "./KarkhanaSettingsApp";
 
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 // access for now (owner decision, Nov 2026) — no role gate, roles
 // are decided later.
 export default async function BakerySettingsPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return (
     <div className="space-y-8">
       <BakerySettingsApp />

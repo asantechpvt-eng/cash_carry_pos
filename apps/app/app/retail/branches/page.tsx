@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireDepartmentStorePage } from "@/lib/guard";
 import BranchesApp from "./BranchesApp";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +11,6 @@ export const dynamic = "force-dynamic";
 // single-branch tenant gets a 403 from the API and never sees the
 // sidebar entry).
 export default async function RetailBranchesPage() {
-  await requireAdminSession();
+  await requireDepartmentStorePage();
   return <BranchesApp />;
 }

@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import SectionsApp from "./SectionsApp";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +8,6 @@ export const dynamic = "force-dynamic";
 // actually read/write is enforced by the APIs themselves (owner /
 // supervisor / karigar, behind the bakery_karkhana feature key).
 export default async function BakerySectionsPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <SectionsApp />;
 }

@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import LeftoversApp from "./LeftoversApp";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +8,6 @@ export const dynamic = "force-dynamic";
 // may actually read/write is enforced by the APIs themselves
 // (bakery tenant, behind the bakery_karkhana feature key).
 export default async function BakeryLeftoversPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <LeftoversApp />;
 }

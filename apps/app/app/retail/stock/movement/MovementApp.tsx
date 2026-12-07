@@ -75,6 +75,18 @@ export default function MovementApp() {
   // movement" — returns only (sale returns, voided sales, purchase
   // returns). The date + item filters above apply to both tabs.
   const [tab, setTab] = useState<"all" | "returns">("all");
+  // No-bakery sweep (Dec 7 2026): "production" movements exist
+  // only for bakery tenants — a retail subtitle must not name them.
+  // Unresolved → retail wording (fail closed).
+  const [businessType, setBusinessType] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiGet<{ businessType?: string }>("/api/me")
+      .then((d) => {
+        if (d?.businessType) setBusinessType(d.businessType);
+      })
+      .catch(() => {});
+  }, []);
 
   const load = useCallback(async (id: string) => {
     try {
@@ -138,7 +150,11 @@ export default function MovementApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Movement history"
-        subtitle="Every stock movement for one product — receipts, sales, voids, adjustments, transfers, returns and production."
+        subtitle={
+          businessType === "bakery" || businessType === "department_store"
+            ? "Every stock movement for one product — receipts, sales, voids, adjustments, transfers, returns and production."
+            : "Every stock movement for one product — receipts, sales, voids, adjustments, transfers and returns."
+        }
         back={{ href: "/retail/stock", label: "Stock" }}
         tone="light"
       />

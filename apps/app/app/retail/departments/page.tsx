@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryOrDepartmentPage } from "@/lib/guard";
 import DepartmentsApp from "./DepartmentsApp";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +11,6 @@ export const dynamic = "force-dynamic";
 // behind the business-type gate — a plain retail tenant gets a 403
 // from the API and never sees the sidebar entry).
 export default async function RetailDepartmentsPage() {
-  await requireAdminSession();
+  await requireBakeryOrDepartmentPage();
   return <DepartmentsApp />;
 }

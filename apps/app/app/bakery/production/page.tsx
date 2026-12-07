@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryPage } from "@/lib/guard";
 import ProductionApp from "./ProductionApp";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +10,6 @@ export const dynamic = "force-dynamic";
 // feature key — a department_store or retail tenant gets a 403
 // from the API and never sees the sidebar entry).
 export default async function BakeryProductionPage() {
-  await requireAdminSession();
+  await requireBakeryPage();
   return <ProductionApp />;
 }

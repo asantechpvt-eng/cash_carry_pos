@@ -16,9 +16,9 @@ import { api, apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
-  RETAIL_MODULES,
-  RETAIL_MATRIX_ROLES,
   RETAIL_MATRIX_ROLE_LABELS,
+  retailMatrixRolesForBusinessType,
+  retailModulesForBusinessType,
   type RolePermissionRow,
 } from "@/lib/retail-roles-core";
 import {
@@ -47,12 +47,21 @@ export default function RolesApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const [rolesOffDismissed, setRolesOffDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // No-bakery sweep (Dec 7 2026): the matrix shows only this
+  // tenant's modules / roles — a retail tenant never sees a
+  // Karkhana column or a Karigar row. Unresolved → retail set
+  // (fail closed).
+  const [businessType, setBusinessType] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const d = await apiGet<RolesResponse>("/api/retail/roles");
+      const [d, me] = await Promise.all([
+        apiGet<RolesResponse>("/api/retail/roles"),
+        apiGet<{ businessType?: string }>("/api/me").catch(() => null),
+      ]);
       setRolesEnabled(d.rolesEnabled);
       setPermissions(d.permissions ?? []);
+      if (me?.businessType) setBusinessType(me.businessType);
       setLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Load failed");
@@ -110,8 +119,16 @@ export default function RolesApp() {
 
   // Roles the owner may restrict, in the order the market lists
   // them: manager first, then the till and floor roles, then the
-  // back-office roles.
-  const rows = RETAIL_MATRIX_ROLES.filter((r) => r !== "owner");
+  // back-office roles. Modules + roles are the business-type sets
+  // (no-bakery sweep) — a retail tenant sees retail screens only,
+  // and no Karigar row; a bakery keeps its karkhana modules.
+  const modules = useMemo(
+    () => retailModulesForBusinessType(businessType),
+    [businessType],
+  );
+  const rows = retailMatrixRolesForBusinessType(businessType).filter(
+    (r) => r !== "owner",
+  );
 
   return (
     <div className="retail-neat retail-fit space-y-4">
@@ -151,7 +168,7 @@ export default function RolesApp() {
                 <thead className={theadCls}>
                   <tr>
                     <th className={thCls}>Role</th>
-                    {RETAIL_MODULES.map((m) => (
+                    {modules.map((m) => (
                       <th key={m.key} className={`${thCls} text-center`}>
                         {m.label}
                       </th>
@@ -166,7 +183,7 @@ export default function RolesApp() {
                         Always full access
                       </span>
                     </td>
-                    {RETAIL_MODULES.map((m) => (
+                    {modules.map((m) => (
                       <td key={m.key} className={`${tdCls} text-center text-muted`}>
                         ✓
                       </td>
@@ -177,7 +194,7 @@ export default function RolesApp() {
                       <td className={`${tdCls} font-medium`}>
                         {RETAIL_MATRIX_ROLE_LABELS[role]}
                       </td>
-                      {RETAIL_MODULES.map((m) => (
+                      {modules.map((m) => (
                         <td key={m.key} className={`${tdCls} text-center`}>
                           <input
                             type="checkbox"
@@ -221,10 +238,12 @@ export default function RolesApp() {
             <strong className="text-ink">Stock Keeper</strong> — stock, purchases, and
             transfers only; no counter, no money.
           </li>
-          <li>
-            <strong className="text-ink">Karigar</strong> — karkhana, raw materials, and
-            production only.
-          </li>
+          {businessType === "bakery" && (
+            <li>
+              <strong className="text-ink">Karigar</strong> — karkhana, raw materials, and
+              production only.
+            </li>
+          )}
           <li>
             <strong className="text-ink">Accountant</strong> — reports, ledgers, expenses,
             and day-close; no counter or stock changes.

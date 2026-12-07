@@ -1,4 +1,4 @@
-import { requireAdminSession } from "@/lib/guard";
+import { requireBakeryOrDepartmentPage } from "@/lib/guard";
 import RosterApp from "./RosterApp";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 // (bakery / department-store tenants; full access for now, no role
 // gate — roles come later, separately).
 export default async function StaffRosterPage() {
-  await requireAdminSession();
+  await requireBakeryOrDepartmentPage();
   return <RosterApp />;
 }
