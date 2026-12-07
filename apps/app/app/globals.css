@@ -45,6 +45,16 @@
      light theme so figures keep contrast on white. */
   --color-accent: #3ecf6f;
 
+  /* Success (schema 200, Color Scheme builder) — the shared Pill's
+     green tone (ui.tsx) reads these two variables: the base green
+     (emerald-500) at 12% for the pill background and the text step
+     (emerald-300) for its label. Defaults are EXACTLY the literals
+     the Pill carried, in both themes, so with no scheme saved every
+     pill renders pixel-identically to before; a saved scheme
+     restates them per mode from AppShell. */
+  --color-success: #10b981;
+  --color-success-text: #6ee7b7;
+
   /* Self-hosted type (Phase 4, @fontsource — no runtime CDN):
      Inter carries UI text; Manrope is the display voice for
      headings and big figures. font-display: swap + system
@@ -213,6 +223,10 @@ html[data-theme="light"] {
   --color-faint: #87a08d;
   --color-shimmer: #e0f1e6;
   --color-accent: #0d9a47;
+  /* Success (schema 200) — the same literals as the dark theme, so
+     the shared Pill renders exactly as before in light mode too. */
+  --color-success: #10b981;
+  --color-success-text: #6ee7b7;
   /* Brand variables whose defaults are theme-dependent: the
      wordmark gradient's deep steps, the quieter body glows, and
      the accent-chip / avatar text tones (the same values the
@@ -740,6 +754,11 @@ button:active:not(:disabled):not(.am-no-press) {
 .bg-grad-primary {
   background-color: var(--brand-solid);
   background-image: linear-gradient(135deg, var(--brand-grad-1) 0%, var(--brand-grad-2) 52%, var(--brand-grad-3) 100%);
+  /* Schema 200 (Color Scheme builder): the text on primary buttons
+     follows the scheme's button text; the default #ffffff is exactly
+     the text-white every usage pairs with today, so with no scheme
+     saved nothing changes. */
+  color: var(--brand-button-text, #ffffff);
 }
 .bg-grad-primary:hover {
   background-image: linear-gradient(135deg, var(--brand-grad-1h) 0%, var(--brand-grad-2h) 52%, var(--brand-grad-3h) 100%);

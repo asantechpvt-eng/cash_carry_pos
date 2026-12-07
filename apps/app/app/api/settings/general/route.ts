@@ -37,7 +37,7 @@ const COLS = `tenant_id, currency_code, currency_symbol, rounding_rule,
   rider_fee_paisa, receipt_paper, receipt_logo_url, receipt_logo_width_px,
   receipt_logo_align, receipt_logo_border, receipt_show_amount_words,
   receipt_show_menu_qr, receipt_show_token, till_panel_layout,
-  est_prep_by_type, home_widgets, brand_color, desi_sticky_panel, kitchen_mode,
+  est_prep_by_type, home_widgets, brand_color, color_scheme, desi_sticky_panel, kitchen_mode,
   charges_dine_in_only, kitchen_printer_name, cashier_printer_name,
   created_at, updated_at`;
 
@@ -71,6 +71,10 @@ const DEFAULTS = {
   home_widgets: null,
   // Desi till brand colour (045): null = the default orange #F97316.
   brand_color: null,
+  // Retail color scheme builder (200): null = no custom scheme (the
+  // current Alkareem look). A saved value is the lib/color-scheme.ts
+  // shape { light: {...}, dark: {...} }.
+  color_scheme: null,
   // Desi till sticky order panel (082): true = the owner-approved
   // sticky panel is the default — a tenant that never saved the
   // switch gets the sticky panel; false is an explicit opt-out.
@@ -127,7 +131,11 @@ export async function GET() {
     const { desi_sticky_panel: _desiStickyPanel, ...rest } = out;
     out = rest;
     if (!isRetailFamilyBusinessType(businessType)) {
-      const { brand_color: _brandColor, ...rest2 } = out;
+      const {
+        brand_color: _brandColor,
+        color_scheme: _colorScheme,
+        ...rest2
+      } = out;
       out = rest2;
     }
   }
@@ -606,7 +614,8 @@ export async function PUT(req: Request) {
   });
   // Same disclosure rules as GET: non-desi tenants never see the
   // brand colour or sticky panel keys; retail tenants never see the
-  // kitchen mode key.
+  // kitchen mode key. The color scheme follows the GET rule (desi +
+  // retail-family keep it; everyone else never sees the key).
   let out: Record<string, unknown> = row;
   if (businessType !== "desi_restaurant") {
     const {
@@ -615,6 +624,10 @@ export async function PUT(req: Request) {
       ...rest
     } = out;
     out = rest;
+    if (!isRetailFamilyBusinessType(businessType)) {
+      const { color_scheme: _colorScheme, ...rest2 } = out;
+      out = rest2;
+    }
   }
   if (businessType === "retail") {
     const {

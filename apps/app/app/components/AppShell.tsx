@@ -104,6 +104,14 @@ import {
   resolveBrandTheme,
   saveCachedBrandColor,
 } from "@/lib/brand-theme";
+import {
+  COLOR_SCHEME_CHANGED_EVENT,
+  loadCachedColorScheme,
+  parseColorScheme,
+  resolveColorSchemeVars,
+  saveCachedColorScheme,
+  type ColorSchemeValue,
+} from "@/lib/color-scheme";
 import ThemeToggle from "./ThemeToggle";
 import BranchSwitcher from "@/app/retail/components/BranchSwitcher";
 import InstallPrompt from "./InstallPrompt";
@@ -1370,6 +1378,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // literals, so a tenant with NO colour saved renders exactly as
   // before — this block then resolves null and sets nothing.
   const [brandColor, setBrandColor] = useState<string | null>(null);
+  // Color scheme (schema 199, owner order 8 Dec 2026): the owner
+  // builds the light + dark scheme himself in Settings -> System
+  // Configuration; the shell applies it per mode over the
+  // brand-colour derivation (see the applier effect below). null =
+  // no custom scheme (the current Alkareem look).
+  const [colorScheme, setColorScheme] = useState<ColorSchemeValue | null>(
+    null,
+  );
   useEffect(() => {
     if (bare) return;
     // Desi tenants (045) and — since the Alkareem branding order
@@ -1381,6 +1397,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         !isRetailFamilyBusinessType(me?.businessType))
     ) {
       setBrandColor(null);
+      setColorScheme(null);
       return;
     }
     const slug = me.tenant?.slug ?? null;
@@ -1391,17 +1408,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       loadCachedBrandColor(bootStorage, slug) ??
       readTillSnapshotBrandColor(bootStorage);
     if (cached) setBrandColor(cached);
+    const cachedScheme = loadCachedColorScheme(bootStorage, slug);
+    if (cachedScheme) setColorScheme(cachedScheme);
     let cancelled = false;
     void (async () => {
       try {
         // The same channel the till uses: /api/settings/general
-        // carries brand_color for desi + retail-family tenants.
-        // Roles the endpoint refuses (kitchen, rider) keep the
-        // cached colour.
+        // carries brand_color (and, for desi + retail-family,
+        // color_scheme) for the tenant. Roles the endpoint
+        // refuses (kitchen, rider) keep the cached colour.
         const r = await fetch("/api/settings/general");
         if (!r.ok) return;
         const d = (await r.json()) as {
-          settings?: { brand_color?: unknown };
+          settings?: { brand_color?: unknown; color_scheme?: unknown };
         };
         if (cancelled) return;
         const live =
@@ -1410,6 +1429,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             : null;
         setBrandColor(live);
         saveCachedBrandColor(bootStorage, slug, live);
+        const liveScheme = parseColorScheme(d.settings?.color_scheme);
+        setColorScheme(liveScheme);
+        saveCachedColorScheme(bootStorage, slug, liveScheme);
       } catch {
         /* offline — the cached colour (if any) already applied */
       }
@@ -1422,19 +1444,42 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const themeMode = useAppTheme();
   useEffect(() => {
     if (bare) return;
-    const vars = resolveBrandTheme({
-      businessType: me?.businessType,
-      brandColor,
-      mode: themeMode,
-    });
+    // The color scheme wins when it carries this mode; otherwise
+    // the existing brand-colour derivation applies (a light-only
+    // scheme never repaints dark mode, and a tenant with no scheme
+    // renders exactly as before). The scheme's variables are a
+    // superset of the brand derivation's, so the same cleanup
+    // removes whichever set was applied.
+    const vars =
+      resolveColorSchemeVars({
+        businessType: me?.businessType,
+        colorScheme,
+        brandColor,
+        mode: themeMode,
+      }) ??
+      resolveBrandTheme({
+        businessType: me?.businessType,
+        brandColor,
+        mode: themeMode,
+      });
     if (!vars) return;
     const root = document.documentElement;
     const names = Object.keys(vars);
     for (const name of names) root.style.setProperty(name, vars[name]);
+    // Re-apply immediately when the Color Scheme card saves or
+    // resets (no reload): the card fires this event with the new
+    // scheme in the detail.
+    const onChange = (e: Event) => {
+      const next = parseColorScheme((e as CustomEvent).detail);
+      setColorScheme(next);
+      saveCachedColorScheme(bootStorage, me?.tenant?.slug ?? null, next);
+    };
+    window.addEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
     return () => {
+      window.removeEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
       for (const name of names) root.style.removeProperty(name);
     };
-  }, [bare, me?.businessType, brandColor, themeMode]);
+  }, [bare, me?.businessType, brandColor, colorScheme, themeMode]);
 
   // Per-tenant branding (lib/tenant-branding.ts; owner order
   // 6 Dec 2026): a branded tenant (cashcarry → Alkareem Cash and

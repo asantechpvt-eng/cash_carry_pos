@@ -22,6 +22,7 @@ import { api, apiGet, apiPatch, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import HoursEditor from "../../components/HoursEditor";
+import ColorSchemeCard from "./ColorSchemeCard";
 import {
   emptyOpeningHours,
   isOpenNow,
@@ -2916,6 +2917,8 @@ export default function RetailSettingsApp() {
       <Phase4Card />
 
       <ReceiptCard />
+
+      <ColorSchemeCard />
 
       <Wave2Card />
       <CounterBehaviourCard />

@@ -227,6 +227,11 @@ export interface TenantSettingsRow {
    *  AppShell's whole-dashboard theming (lib/brand-theme.ts) —
    *  desi_restaurant tenants only; other payloads omit the key. */
   brand_color?: string | null;
+  /** Schema 200: the retail color scheme ({ light: {...}, dark:
+   *  {...} } per lib/color-scheme.ts); null/absent = no custom
+   *  scheme (the current Alkareem look). Read by AppShell, which
+   *  applies it per mode over the brand-colour derivation. */
+  color_scheme?: unknown;
   /** Schema 050: kitchen handling mode — 'kds' (default) or 'paper'
    *  (no kitchen screen; tickets auto-acknowledge). Absent on retail
    *  payloads and on snapshots written before 050. */

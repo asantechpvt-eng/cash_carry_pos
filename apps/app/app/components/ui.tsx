@@ -382,7 +382,13 @@ export function Pill({
 }) {
   const tones: Record<string, string> = {
     neutral: "bg-inset text-ink2 ring-line",
-    green: "bg-emerald-500/12 text-emerald-300 ring-emerald-400/20",
+    // Green (schema 200, Color Scheme builder): the success colours
+    // read --color-success / --color-success-text, whose defaults
+    // are EXACTLY the emerald literals below, so with no scheme
+    // saved every green pill renders pixel-identically to before;
+    // a saved scheme restates them per mode from AppShell.
+    green:
+      "bg-[color-mix(in_oklab,var(--color-success)_12%,transparent)] text-[var(--color-success-text)] ring-[color-mix(in_oklab,var(--color-success)_20%,transparent)]",
     amber: "bg-amber-500/12 text-amber-300 ring-amber-400/20",
     red: "bg-red-500/12 text-red-300 ring-red-400/20",
     blue: "bg-sky-500/12 text-sky-300 ring-sky-400/20",
