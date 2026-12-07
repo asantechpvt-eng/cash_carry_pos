@@ -1149,8 +1149,6 @@ export default function CreditApp() {
         </Modal>
       )}
 
-      {/* Opening Balance dialog */}
-
       {/* Opening balance dialog */}
       {openingOpen && selected && (
         <Modal>
