@@ -168,31 +168,37 @@ export function PageHeader({
             // Retail back arrow (owner rule, 9 Nov 2026; toggle Nov 22):
             // toggles the sidebar IN PLACE — same page, no navigation.
             // Label is "Open sidebar", never a Dashboard link.
+            // Owner order 8 Dec 2026: the control must be LABELED and
+            // visible — icon-only was missed ("back jny ka option e
+            // ni h"). Visible text names the parent ("← Stock");
+            // aria-label keeps the function ("Open sidebar").
             <button
               type="button"
               onClick={toggleRetailSidebar}
               aria-label="Open sidebar"
               title="Open sidebar"
-              className={`mr-4 flex shrink-0 items-center justify-center text-lg transition ${
+              className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
                 dark
-                  ? "h-10 w-10 rounded-full border border-white/35 bg-white/10 text-white hover:bg-white/20"
-                  : "h-[45px] w-10 rounded-lg border border-line bg-inset text-muted hover:text-ink"
+                  ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
+                  : "border-line bg-inset text-muted hover:text-ink"
               }`}
             >
-              ←
+              <span aria-hidden="true">←</span>
+              <span>{back.label}</span>
             </button>
           ) : (
             <Link
               href={back.href}
               aria-label={`Back to ${back.label}`}
               title={`Back to ${back.label}`}
-              className={`mr-4 flex shrink-0 items-center justify-center text-lg transition ${
+              className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
                 dark
-                  ? "h-10 w-10 rounded-full border border-white/35 bg-white/10 text-white hover:bg-white/20"
-                  : "h-[45px] w-10 rounded-lg border border-line bg-inset text-muted hover:text-ink"
+                  ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
+                  : "border-line bg-inset text-muted hover:text-ink"
               }`}
             >
-              ←
+              <span aria-hidden="true">←</span>
+              <span>{back.label}</span>
             </Link>
           )
         ) : null}
@@ -228,6 +234,9 @@ export function PageHeader({
         backOpensSidebar(back.href) ? (
           // Retail back arrow (owner rule, 9 Nov 2026; toggle Nov 22):
           // toggles the sidebar IN PLACE — same page, no navigation.
+          // Owner order 8 Dec 2026: visible text names the parent
+          // ("← Stock") like the banner headers; aria-label keeps
+          // the function ("Open sidebar").
           <button
             type="button"
             onClick={toggleRetailSidebar}
@@ -235,7 +244,7 @@ export function PageHeader({
             title="Open sidebar"
             className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"
           >
-            ← Open sidebar
+            ← {back.label}
           </button>
         ) : (
           <Link

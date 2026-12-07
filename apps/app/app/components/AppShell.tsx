@@ -97,6 +97,12 @@ import {
   filterSidebarItems,
   firstSidebarMatch,
 } from "@/lib/sidebar-search";
+import {
+  clampSidebarNavScroll,
+  isElementVisibleInScrollParent,
+  readSidebarNavScroll,
+  writeSidebarNavScroll,
+} from "@/lib/sidebar-scroll";
 import { currentTheme } from "@/lib/theme";
 import {
   loadCachedBrandColor,
@@ -1562,6 +1568,53 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, []);
 
+  // Sidebar scroll restore (owner order 8 Dec 2026, live repro:
+  // Movement History se back karke Stock khola to sidebar top par
+  // chala gaya tha, Stock tab dobara scroll karke dhoondna para).
+  // The <nav> remounts whenever the sidebar hides/shows (every
+  // retail page except the Dashboard hides it on entry), so its
+  // scrollTop resets to 0 unless saved + restored. The position
+  // is saved on scroll (rAF-throttled) and restored whenever the
+  // nav (re)mounts or its content settles; the active item is then
+  // scrolled into view if it is still outside the viewport, so the
+  // tab the user is on is always visible. While Find is filtering
+  // the list the restore stays out of the way.
+  // NOTE (Rules of Hooks, React #310, Oct 25 2026): these hooks
+  // MUST sit above the `if (bare) return` below — on /login and
+  // /pin the shell returns bare, and a hook below the return
+  // renders more hooks on the next page and crashes React. The
+  // gate uses meStatus directly because navLoading is declared
+  // below the bare return.
+  const navScrollRef = useRef<HTMLElement | null>(null);
+  const navScrollSaveQueued = useRef(false);
+  const saveNavScrollTop = (scrollTop: number) => {
+    if (navScrollSaveQueued.current) return;
+    navScrollSaveQueued.current = true;
+    requestAnimationFrame(() => {
+      navScrollSaveQueued.current = false;
+      writeSidebarNavScroll(scrollTop);
+    });
+  };
+  useEffect(() => {
+    if (meStatus === "loading" || navQuery !== "") return;
+    const nav = navScrollRef.current;
+    if (!nav) return;
+    const saved = clampSidebarNavScroll(
+      readSidebarNavScroll(),
+      nav.scrollHeight,
+      nav.clientHeight,
+    );
+    if (saved > 0) nav.scrollTop = saved;
+    const active = nav.querySelector('[data-active="true"]');
+    if (active instanceof HTMLElement) {
+      const navRect = nav.getBoundingClientRect();
+      const rect = active.getBoundingClientRect();
+      if (!isElementVisibleInScrollParent(rect, navRect)) {
+        active.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }, [pathname, meStatus, hideRetailSidebar, navQuery]);
+
   if (bare) return <>{children}</>;
 
   const navLoading = meStatus === "loading";
@@ -1630,6 +1683,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           href={item.href}
           title={item.label}
           aria-label={item.label}
+          aria-current={active ? "page" : undefined}
+          data-active={active ? "true" : undefined}
           onClick={() => setMobileNavOpen(false)}
           className={`shell-navlink group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
             active
@@ -1669,6 +1724,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         href={item.href}
         title={item.label}
         aria-label={item.label}
+        aria-current={active ? "page" : undefined}
+        data-active={active ? "true" : undefined}
         onClick={() => setMobileNavOpen(false)}
         className={`shell-navlink group relative flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
           active
@@ -1882,7 +1939,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </div>
-        <nav className="shell-nav flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <nav
+          ref={navScrollRef}
+          onScroll={(e) => saveNavScrollTop(e.currentTarget.scrollTop)}
+          className="shell-nav flex-1 space-y-1 overflow-y-auto px-3 py-4"
+        >
           {navLoading ? (
             <NavSkeletonRows />
           ) : searchedNavItems.length === 0 ? (

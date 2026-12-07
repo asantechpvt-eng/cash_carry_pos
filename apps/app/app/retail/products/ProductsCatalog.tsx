@@ -2133,7 +2133,7 @@ export default function ProductsCatalog({
               {detail.product.is_active && (
                 <button type="button" className={btnDangerCls} onClick={() => void onDeactivate(detail.product)}>Deactivate</button>
               )}
-              <button type="button" className={btnGhostCls} onClick={() => setDetail(null)}>Close</button>
+              <button type="button" className={btnGhostCls} onClick={() => setDetail(null)}>← Back to products</button>
             </div>
           }
         >
