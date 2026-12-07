@@ -83,6 +83,10 @@ export async function GET() {
          LEFT JOIN roles r ON r.id = u.role_id
          LEFT JOIN branches b ON b.id = u.branch_id
          LEFT JOIN user_credentials c ON c.user_id = u.id
+        -- Record-only staff (owner Dec 8, 2026: email NULL + role NULL)
+        -- are payroll records, not login accounts — they never appear
+        -- on the Users screen; they live under Payroll & HR.
+        WHERE NOT (u.email IS NULL AND u.role_id IS NULL)
         ORDER BY u.is_active DESC, u.full_name`,
     );
     const branches = await client.query(
@@ -128,7 +132,75 @@ export async function POST(req: Request) {
   const body = await readJson(req);
   const parsed = parseRetailUserCreate(body);
   if ("error" in parsed) return badRequest(parsed.error);
-  if (!canRetailActorCreateRole(session.role, parsed.role)) {
+
+  // Record-only (owner order Dec 8, 2026): "Create login account?"
+  // unticked — no email, no role, no password, no PIN, no credentials
+  // row, so this person can never log in. The users row is only the
+  // identity payroll keys off (attendance, sheets, advances all join
+  // user_id). Staff code uses the X series — the trigger's role
+  // prefixes (O/S/C/…) never apply here because there is no role —
+  // and the trigger keeps a pre-set code, so the X number is computed
+  // in the same transaction.
+  if (parsed.recordOnly) {
+    if (parsed.branchId !== null && !isUuid(parsed.branchId)) {
+      return badRequest("branchId is invalid");
+    }
+    try {
+      const result = await withTenant(session.tenantId, async (client) => {
+        let branch = parsed.branchId;
+        if (branch) {
+          const b = await client.query(
+            "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+            [branch],
+          );
+          if (b.rowCount === 0) return { badBranch: true as const };
+        } else {
+          const b = await client.query(
+            "SELECT id FROM branches ORDER BY created_at ASC LIMIT 1",
+          );
+          branch = b.rows[0]?.id ?? null;
+        }
+        const next = await client.query<{ next_n: string }>(
+          `SELECT coalesce(max(substring(staff_code from 2)::integer), 0) + 1 AS next_n
+             FROM users WHERE tenant_id = $1 AND staff_code ~ '^X[0-9]+$'`,
+          [session.tenantId],
+        );
+        const staffCode = `X${String(next.rows[0].next_n).padStart(3, "0")}`;
+        const userRes = await client.query<{ id: string; staff_code: string | null }>(
+          `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email, phone, is_active, staff_code)
+           VALUES ($1, $2, NULL, $3, NULL, $4, false, $5) RETURNING id, staff_code`,
+          [session.tenantId, branch, parsed.name, parsed.phone, staffCode],
+        );
+        const userId = userRes.rows[0].id;
+        await audit(client, session, "staff.create_record_only", "users", userId, {
+          name: parsed.name,
+          record_only: true,
+          surface: "retail_users",
+        });
+        return {
+          user: {
+            user_id: userId,
+            full_name: parsed.name,
+            email: null,
+            role_name: null,
+            staff_code: userRes.rows[0].staff_code,
+            pin_set: false,
+          },
+        };
+      });
+      if ("badBranch" in result && result.badBranch) return badRequest("Branch not found");
+      return NextResponse.json(
+        { user: result.user, user_id: result.user.user_id },
+        { status: 201 },
+      );
+    } catch (err) {
+      const mapped = pgErrorResponse(err);
+      if (mapped) return mapped;
+      throw err;
+    }
+  }
+
+  if (!parsed.role || !canRetailActorCreateRole(session.role, parsed.role)) {
     return forbidden(
       session.role === "supervisor" && parsed.role === "owner"
         ? "Managers cannot add an owner account"

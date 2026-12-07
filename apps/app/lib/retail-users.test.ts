@@ -30,6 +30,7 @@ test("create: a clean cashier body parses with trimmed/lowercased fields", () =>
     password: "secret123",
     pin: "1234",
     branchId: "11111111-1111-1111-1111-111111111111",
+    recordOnly: false,
   });
 });
 
@@ -49,7 +50,27 @@ test("create: empty pin/phone/branch become null", () => {
     password: "secret123",
     pin: null,
     branchId: null,
+    recordOnly: false,
   });
+});
+
+test("create: record-only needs just a name — no email, role or password", () => {
+  const parsed = parseRetailUserCreate({ name: "  Bilal Ahmed ", phone: "0300", recordOnly: true });
+  assert.deepEqual(parsed, {
+    name: "Bilal Ahmed",
+    email: "",
+    phone: "0300",
+    role: null,
+    password: "",
+    pin: null,
+    branchId: null,
+    recordOnly: true,
+  });
+  // Even a garbage email/role is ignored when record-only is ticked.
+  assert.ok(
+    !("error" in parseRetailUserCreate({ name: "X", email: "not-an-email", role: "bogus", recordOnly: true })),
+  );
+  assert.ok("error" in parseRetailUserCreate({ recordOnly: true }));
 });
 
 test("create: every retail role parses", () => {

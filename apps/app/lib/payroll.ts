@@ -427,6 +427,17 @@ export function karachiMinutesOfDay(at: Date): number {
 export const EMPLOYEE_COLUMNS = `
   u.id AS user_id, u.full_name, u.email, u.phone, u.branch_id,
   u.staff_code, r.name AS role_name, u.is_active AS user_active,
+  -- Record-only (owner Dec 8, 2026): no login account was made —
+  -- email NULL + role NULL is the signature; every login user was
+  -- created with both, so this can never match a real account.
+  (u.email IS NULL AND u.role_id IS NULL) AS record_only,
+  -- Owner-defined custom fields (migration 198): this employee's
+  -- values as [{ field_id, label, value }], active fields only.
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('field_id', f.id, 'label', f.label, 'value', v.value_text) ORDER BY f.sort_order, f.label)
+              FROM employee_custom_field_values v
+              JOIN employee_custom_fields f ON f.id = v.field_id
+             WHERE v.user_id = u.id AND v.tenant_id = u.tenant_id AND f.is_active),
+           '[]'::jsonb) AS custom_values,
   p.id AS profile_id, p.designation, p.monthly_salary_paisa,
   p.salary_basis_days, p.join_date::text AS join_date,
   COALESCE(p.employment_status, 'active') AS employment_status,
@@ -450,6 +461,60 @@ export async function listEmployees(client: PoolClient) {
       ORDER BY u.full_name`,
   );
   return res.rows;
+}
+
+// ---------------------------------------------------------------------------
+// Owner-defined custom employee fields (migration 198, owner Dec 8,
+// 2026): definitions the owner creates himself, values per employee.
+// ---------------------------------------------------------------------------
+export interface CustomFieldRow {
+  id: string;
+  label: string;
+  field_type: string;
+  options: string[];
+  sort_order: number;
+}
+
+export async function listCustomFields(client: PoolClient): Promise<CustomFieldRow[]> {
+  const res = await client.query<CustomFieldRow>(
+    `SELECT id, label, field_type, COALESCE(options, '[]'::jsonb) AS options, sort_order
+       FROM employee_custom_fields
+      WHERE is_active = true
+      ORDER BY sort_order, label`,
+  );
+  return res.rows.map((r) => ({
+    ...r,
+    options: Array.isArray(r.options) ? (r.options as string[]) : [],
+  }));
+}
+
+/** Upsert one employee's custom-field values (already validated by
+ *  parseCustomValues in the route). An empty value deletes the row —
+ *  a cleared field stores nothing. Runs inside the caller's
+ *  transaction (the employees PUT passes its client). */
+export async function saveCustomFieldValues(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  values: Record<string, string>,
+): Promise<void> {
+  for (const [fieldId, value] of Object.entries(values)) {
+    if (value === "") {
+      await client.query(
+        `DELETE FROM employee_custom_field_values
+          WHERE tenant_id = $1 AND user_id = $2 AND field_id = $3`,
+        [tenantId, userId, fieldId],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO employee_custom_field_values (tenant_id, user_id, field_id, value_text)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (tenant_id, user_id, field_id) DO UPDATE SET
+           value_text = EXCLUDED.value_text, updated_at = now()`,
+        [tenantId, userId, fieldId, value],
+      );
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

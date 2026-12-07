@@ -29,10 +29,16 @@ export interface RetailUserCreate {
   name: string;
   email: string;
   phone: string | null;
-  role: RetailMatrixRole;
+  /** Null exactly when recordOnly is true — a record-only member has no role. */
+  role: RetailMatrixRole | null;
   password: string;
   pin: string | null;
   branchId: string | null;
+  /** Record-only (owner order Dec 8, 2026): no login account is made —
+   *  email/role/password are all empty and the route creates an inert
+   *  users row (email NULL, role NULL, inactive, no credentials row)
+   *  that payroll keys off but nobody can log in with. */
+  recordOnly: boolean;
 }
 
 export interface RetailUserUpdate {
@@ -51,6 +57,14 @@ export function parseRetailUserCreate(
   if (!body || typeof body !== "object") return { error: "Invalid JSON body" };
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name || name.length > 160) return { error: "User name is required" };
+  const phone = typeof body.phone === "string" ? body.phone.trim() || null : null;
+  const branchId = typeof body.branchId === "string" && body.branchId !== "" ? body.branchId : null;
+  // Record-only (owner order Dec 8, 2026): "Create login account?"
+  // unticked — just the name (and optional phone) is needed; there is
+  // no email, no role, no password and no PIN to validate.
+  if (body.recordOnly === true) {
+    return { name, email: "", phone, role: null, password: "", pin: null, branchId, recordOnly: true };
+  }
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!RETAIL_USER_EMAIL_RE.test(email)) {
     return { error: "Login email is invalid" };
@@ -62,9 +76,7 @@ export function parseRetailUserCreate(
   }
   const password = typeof body.password === "string" ? body.password : "";
   const pin = typeof body.pin === "string" && body.pin !== "" ? body.pin : null;
-  const phone = typeof body.phone === "string" ? body.phone.trim() || null : null;
-  const branchId = typeof body.branchId === "string" && body.branchId !== "" ? body.branchId : null;
-  return { name, email, phone, role: body.role, password, pin, branchId };
+  return { name, email, phone, role: body.role, password, pin, branchId, recordOnly: false };
 }
 
 /** Parse PATCH /api/retail/users/[userId] — name + phone only. Role,

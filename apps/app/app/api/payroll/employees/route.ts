@@ -13,7 +13,8 @@ import {
 } from "@/lib/api";
 import { requirePayrollRole } from "@/lib/payroll-gate";
 import { DATE_RE } from "@/lib/accounting";
-import { EMPLOYEE_COLUMNS, listEmployees } from "@/lib/payroll";
+import { EMPLOYEE_COLUMNS, listCustomFields, listEmployees, saveCustomFieldValues } from "@/lib/payroll";
+import { parseCustomValues } from "@/lib/payroll-custom-fields";
 
 // GET /api/payroll/employees — every login user with their HR profile
 // (profile fields are null until a profile is saved).
@@ -40,7 +41,10 @@ export async function GET() {
 //         joinDate?, employmentStatus?, commissionPercent?,
 //         salaryType?, dailyRatePaisa?, leaveAllowanceDays?,
 //         dutyHours?, breakMinutes?, overtimeEnabled?,
-//         refreshmentPaisa?, refreshmentMode? }
+//         refreshmentPaisa?, refreshmentMode?, customValues? }
+// customValues (198): { [fieldId]: value } for the owner's custom
+// fields — validated against the tenant's active definitions; an
+// empty value clears that field.
 // commissionPercent (staff pack, 031): percent of the staff member's
 // own attributable sales paid as commission in salary runs; 0 (the
 // column default) means commission OFF. When the field is absent from
@@ -145,6 +149,18 @@ export async function PUT(req: Request) {
   ) {
     return badRequest("refreshmentMode must be 'per_day' or 'monthly'");
   }
+  // Owner-defined custom fields (migration 198): validated against
+  // the tenant's active definitions — unknown field ids are refused,
+  // never silently stored. Empty values clear the field.
+  const customFields = await withTenant(session.tenantId, (client) => listCustomFields(client));
+  const customParsed = parseCustomValues(body.customValues, customFields.map((f) => ({
+    id: f.id,
+    label: f.label,
+    field_type: f.field_type as "text" | "number" | "date" | "select",
+    options: f.options,
+    sort_order: f.sort_order,
+  })));
+  if ("error" in customParsed) return badRequest(customParsed.error);
 
   const result = await withTenant(session.tenantId, async (client) => {
     const user = await client.query("SELECT id FROM users WHERE id = $1", [body.userId]);
@@ -226,6 +242,9 @@ export async function PUT(req: Request) {
        effectiveDuty, effectiveBreak, effectiveOt, effectiveRefreshment,
        effectiveRefreshmentMode],
     );
+    // Owner-defined custom fields (198): save alongside the profile
+    // so the two never drift apart.
+    await saveCustomFieldValues(client, session.tenantId, body.userId as string, customParsed);
     await audit(client, session, "payroll.profile_save", "user", body.userId as string, {
       monthly_salary_paisa: salary,
       salary_basis_days: basis,

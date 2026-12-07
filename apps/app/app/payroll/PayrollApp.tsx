@@ -18,11 +18,28 @@ import Modal from "../components/Modal";
 import BarcodeSvg from "../components/BarcodeSvg";
 import { SalarySlipOverlay, type SalarySlipData } from "./SalarySlip";
 
+interface CustomField {
+  id: string;
+  label: string;
+  field_type: string;
+  options: string[];
+  sort_order: number;
+}
+
+interface CustomFieldValue {
+  field_id: string;
+  label: string;
+  value: string;
+}
+
 interface Employee {
   user_id: string; full_name: string; email: string | null;
   staff_code: string | null;
   user_active: boolean;
   role_name: string | null; profile_id: string | null;
+  // Record-only (owner Dec 8, 2026): no login account was made.
+  record_only: boolean;
+  custom_values: CustomFieldValue[] | null;
   designation: string | null; monthly_salary_paisa: number | null;
   salary_basis_days: number | null; join_date: string | null;
   employment_status: string;
@@ -40,6 +57,8 @@ interface DetailProfile {
   user_id: string; full_name: string; email: string | null;
   phone: string | null; staff_code: string | null;
   role_name: string | null; user_active: boolean;
+  record_only: boolean;
+  custom_values: CustomFieldValue[] | null;
   profile_id: string | null; designation: string | null;
   employment_status: string; join_date: string | null;
 }
@@ -368,12 +387,133 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
   const [overtimeOn, setOvertimeOn] = useState(false);
   const [refreshment, setRefreshment] = useState("");
   const [refreshmentMode, setRefreshmentMode] = useState<"per_day" | "monthly">("per_day");
+  // Record-only add (owner Dec 8, 2026): "Create login account?"
+  // ticked (default) = login email + password, an account is made;
+  // unticked = no account, just the payroll record.
+  const [createLogin, setCreateLogin] = useState(true);
+  // Owner-defined custom fields (migration 198): definitions + this
+  // form's values keyed by field id.
+  const [customFields, setCustomFields] = useState<CustomField[]>([]);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  const [showAddField, setShowAddField] = useState(false);
+  const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [newFieldType, setNewFieldType] = useState<"text" | "number" | "date" | "select">("text");
+  const [newFieldOptions, setNewFieldOptions] = useState("");
   const [cardFor, setCardFor] = useState<Employee | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const reloadCustomFields = useCallback(async () => {
+    try {
+      const d = await apiGet<{ fields: CustomField[] }>("/api/payroll/custom-fields");
+      setCustomFields(d.fields ?? []);
+    } catch {
+      // Custom fields are additive — a load failure must not block
+      // the employee form; the inputs simply stay hidden.
+    }
+  }, []);
+  useEffect(() => { void reloadCustomFields(); }, [reloadCustomFields]);
+
+  /** Defaults for a fresh add form, from Payroll Settings (the gate
+   *  values the owner already set — duty 12h, break 60, refreshment 0
+   *  — so the add form never invents its own defaults). */
+  async function loadAddDefaults() {
+    try {
+      const d = await apiGet<{ settings: PayrollSettingsData }>("/api/payroll/settings");
+      setDutyHours(String(Number(d.settings.duty_hours ?? 12)));
+      setBreakMinutes(String(Number(d.settings.break_minutes ?? 60)));
+      setRefreshment(d.settings.refreshment_default_paisa ? String(d.settings.refreshment_default_paisa / 100) : "");
+      setRefreshmentMode(d.settings.refreshment_mode === "monthly" ? "monthly" : "per_day");
+    } catch {
+      setDutyHours("12");
+      setBreakMinutes("60");
+      setRefreshment("");
+      setRefreshmentMode("per_day");
+    }
+  }
+
+  function resetAddForm() {
+    setNewName(""); setNewEmail(""); setNewPhone("");
+    setNewPassword(""); setNewPin("");
+    setCreateLogin(true);
+    setDesignation(""); setSalary(""); setDailyRate("");
+    setBasis("30"); setStatus("active"); setCommission("0");
+    setSalaryType("fixed"); setLeaveAllowance("");
+    setDutyHours("12"); setBreakMinutes("60"); setOvertimeOn(false);
+    setRefreshment(""); setRefreshmentMode("per_day");
+    setCustomValues({});
+    setShowAddField(false); setNewFieldLabel(""); setNewFieldOptions("");
+  }
+
+  /** Shared profile validation for the add form and the edit form —
+   *  the same rules, one place, so the two can never drift apart. */
+  function profileValidationError(): string | null {
+    const salaryPaisa = rupeesToPaisa(salary);
+    const dailyPaisa = rupeesToPaisa(dailyRate);
+    if (salaryType === "fixed" && (salaryPaisa === null || salaryPaisa <= 0)) {
+      return "Enter the monthly salary in rupees";
+    }
+    if (salaryType === "per_day" && (dailyPaisa === null || dailyPaisa <= 0)) {
+      return "Enter the daily rate in rupees";
+    }
+    if (leaveAllowance.trim() !== "") {
+      const n = Number(leaveAllowance);
+      if (!Number.isInteger(n) || n < 0 || n > 366) {
+        return "Leave allowance must be a whole number of days per year";
+      }
+    }
+    const commissionPct = Number(commission);
+    if (!Number.isFinite(commissionPct) || commissionPct < 0 || commissionPct > 100) {
+      return "Commission must be between 0 and 100 percent";
+    }
+    const duty = Number(dutyHours);
+    if (!Number.isFinite(duty) || duty <= 0 || duty > 24) {
+      return "Duty hours must be between 0 and 24";
+    }
+    const brk = Number(breakMinutes);
+    if (!Number.isInteger(brk) || brk < 0 || brk >= 1440) {
+      return "Break must be a whole number of minutes";
+    }
+    if (refreshment.trim() !== "") {
+      const r = rupeesToPaisa(refreshment);
+      if (r === null || r < 0) return "Enter the refreshment amount in rupees";
+    }
+    return null;
+  }
+
+  /** The profile PUT body from the shared add/edit form states. */
+  function profilePayload(userId: string) {
+    let salaryPaisa = rupeesToPaisa(salary);
+    let dailyPaisa = rupeesToPaisa(dailyRate);
+    if (salaryType === "fixed") {
+      if (dailyPaisa === null) dailyPaisa = 0;
+    } else if (salaryPaisa === null) salaryPaisa = 0;
+    let leaveDays: number | null = null;
+    if (leaveAllowance.trim() !== "") leaveDays = Number(leaveAllowance);
+    let refreshmentPaisa = 0;
+    if (refreshment.trim() !== "") refreshmentPaisa = rupeesToPaisa(refreshment) ?? 0;
+    return {
+      userId,
+      designation: designation || null,
+      monthlySalaryPaisa: salaryPaisa,
+      salaryBasisDays: Number(basis) || 30,
+      employmentStatus: status,
+      commissionPercent: Number(commission),
+      salaryType,
+      dailyRatePaisa: dailyPaisa,
+      leaveAllowanceDays: leaveDays,
+      dutyHours: Number(dutyHours),
+      breakMinutes: Number(breakMinutes),
+      overtimeEnabled: overtimeOn,
+      refreshmentPaisa,
+      refreshmentMode,
+      customValues,
+    };
+  }
+
   function startEdit(e: Employee) {
     setEditing(e);
+    setAdding(false);
     setDetailId(null);
     setSalary(e.monthly_salary_paisa ? String(e.monthly_salary_paisa / 100) : "");
     setDesignation(e.designation ?? "");
@@ -388,66 +528,19 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
     setOvertimeOn(e.overtime_enabled === true);
     setRefreshment(e.refreshment_paisa ? String(e.refreshment_paisa / 100) : "");
     setRefreshmentMode(e.refreshment_mode === "monthly" ? "monthly" : "per_day");
+    setCustomValues(Object.fromEntries((e.custom_values ?? []).map((v) => [v.field_id, v.value])));
   }
 
   async function save(ev: FormEvent) {
     ev.preventDefault();
     if (!editing) return;
-    let salaryPaisa = rupeesToPaisa(salary);
-    let dailyPaisa = rupeesToPaisa(dailyRate);
-    if (salaryType === "fixed") {
-      if (salaryPaisa === null || salaryPaisa <= 0) { setError("Enter the monthly salary in rupees"); return; }
-      if (dailyPaisa === null) dailyPaisa = 0;
-    } else {
-      if (dailyPaisa === null || dailyPaisa <= 0) { setError("Enter the daily rate in rupees"); return; }
-      if (salaryPaisa === null) salaryPaisa = 0;
-    }
-    let leaveDays: number | null = null;
-    if (leaveAllowance.trim() !== "") {
-      const n = Number(leaveAllowance);
-      if (!Number.isInteger(n) || n < 0 || n > 366) {
-        setError("Leave allowance must be a whole number of days per year"); return;
-      }
-      leaveDays = n;
-    }
-    const commissionPct = Number(commission);
-    if (!Number.isFinite(commissionPct) || commissionPct < 0 || commissionPct > 100) {
-      setError("Commission must be between 0 and 100 percent"); return;
-    }
-    const duty = Number(dutyHours);
-    if (!Number.isFinite(duty) || duty <= 0 || duty > 24) {
-      setError("Duty hours must be between 0 and 24"); return;
-    }
-    const brk = Number(breakMinutes);
-    if (!Number.isInteger(brk) || brk < 0 || brk >= 1440) {
-      setError("Break must be a whole number of minutes"); return;
-    }
-    let refreshmentPaisa = 0;
-    if (refreshment.trim() !== "") {
-      const r = rupeesToPaisa(refreshment);
-      if (r === null || r < 0) { setError("Enter the refreshment amount in rupees"); return; }
-      refreshmentPaisa = r;
-    }
+    const validationError = profileValidationError();
+    if (validationError) { setError(validationError); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       await api("/api/payroll/employees", {
         method: "PUT",
-        body: JSON.stringify({
-          userId: editing.user_id,
-          designation: designation || null,
-          monthlySalaryPaisa: salaryPaisa,
-          salaryBasisDays: Number(basis) || 30,
-          employmentStatus: status,
-          commissionPercent: commissionPct,
-          salaryType,
-          dailyRatePaisa: dailyPaisa,
-          leaveAllowanceDays: leaveDays,
-          dutyHours: duty,
-          breakMinutes: brk,
-          overtimeEnabled: overtimeOn,
-          refreshmentPaisa,
-          refreshmentMode,
-        }),
+        body: JSON.stringify(profilePayload(editing.user_id)),
       });
       setNotice(`Profile saved for ${editing.full_name}`);
       setEditing(null);
@@ -459,7 +552,11 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
 
   async function openAddForm() {
     setError(null); setNotice(null);
+    setEditing(null);
+    resetAddForm();
     setAdding(true);
+    void loadAddDefaults();
+    void reloadCustomFields();
     try {
       const d = await apiGet<{
         creatableRoles?: { role: string; label: string }[];
@@ -475,30 +572,62 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
   async function createStaff(ev: FormEvent) {
     ev.preventDefault();
     if (!newName.trim()) { setError("Enter the staff member's name"); return; }
-    if (!newEmail.trim()) { setError("Enter the login email"); return; }
-    if (!newRole) { setError("Choose a role"); return; }
-    if (newPassword.length < 8) { setError("Password must be at least 8 characters"); return; }
-    if (newPin && !/^\d{4,6}$/.test(newPin)) { setError("PIN must be 4–6 digits"); return; }
+    if (createLogin) {
+      if (!newEmail.trim()) { setError("Enter the login email"); return; }
+      if (!newRole) { setError("Choose a role"); return; }
+      if (newPassword.length < 8) { setError("Password must be at least 8 characters"); return; }
+      if (newPin && !/^\d{4,6}$/.test(newPin)) { setError("PIN must be 4–6 digits"); return; }
+    }
+    const validationError = profileValidationError();
+    if (validationError) { setError(validationError); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       const d = await api<{ user_id?: string }>("/api/retail/users", {
         method: "POST",
-        body: JSON.stringify({
-          name: newName.trim(),
-          email: newEmail.trim(),
-          phone: newPhone.trim() || null,
-          role: newRole,
-          password: newPassword,
-          pin: newPin || null,
-        }),
+        body: JSON.stringify(createLogin
+          ? {
+              name: newName.trim(),
+              email: newEmail.trim(),
+              phone: newPhone.trim() || null,
+              role: newRole,
+              password: newPassword,
+              pin: newPin || null,
+            }
+          : {
+              name: newName.trim(),
+              phone: newPhone.trim() || null,
+              recordOnly: true,
+            }),
       });
+      const name = newName.trim();
+      // Capture the profile payload BEFORE resetting the form —
+      // resetAddForm clears the salary/duty states the PUT reads.
+      const payload = d.user_id ? profilePayload(d.user_id) : null;
       setAdding(false);
-      setNewName(""); setNewEmail(""); setNewPhone("");
-      setNewPassword(""); setNewPin("");
-      setNotice(`Staff member added: ${newName.trim()} — now set the salary profile`);
+      resetAddForm();
+      // The salary + duty + custom fields ride the same submit: save
+      // the HR profile straight away so the member is fully set up.
+      let profileSaved = false;
+      if (payload) {
+        try {
+          await api("/api/payroll/employees", {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+          profileSaved = true;
+        } catch {
+          profileSaved = false;
+        }
+      }
+      setNotice(profileSaved
+        ? (createLogin
+            ? `Staff member added: ${name} — salary and duty set`
+            : `Staff member added: ${name} — record only, no login account; salary and duty set`)
+        : `Staff member added: ${name} — now set the salary profile`);
       await reload();
-      // Open the salary profile form for the new member straight away.
-      if (d.user_id) {
+      if (!profileSaved && d.user_id) {
+        // Fall back to the old two-step flow: open the profile form
+        // for the new member so nothing is left half-done.
         const fresh = await apiGet<{ employees: Employee[] }>("/api/payroll/employees");
         const emp = fresh.employees.find((x) => x.user_id === d.user_id);
         if (emp) startEdit(emp);
@@ -513,7 +642,19 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
   // and attendance history stays intact. Reactivate reverses both.
   async function setStaffActive(e: Employee, active: boolean) {
     const verb = active ? "Reactivate" : "Delete";
-    if (
+    // Record-only members have no login account to switch off — only
+    // their HR record is marked Left / Active again.
+    if (e.record_only) {
+      if (
+        !window.confirm(
+          active
+            ? `Reactivate ${e.full_name}? Their record will be marked Active again (still no login account).`
+            : `Delete ${e.full_name}? They have no login account — only their record will be marked as Left. Salary and attendance history stays saved.`,
+        )
+      ) {
+        return;
+      }
+    } else if (
       !window.confirm(
         active
           ? `Reactivate ${e.full_name}? They will be able to log in again.`
@@ -524,10 +665,12 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
     }
     setBusy(true); setError(null); setNotice(null);
     try {
-      await api(`/api/retail/users/${e.user_id}/active`, {
-        method: "PUT",
-        body: JSON.stringify({ isActive: active }),
-      });
+      if (!e.record_only) {
+        await api(`/api/retail/users/${e.user_id}/active`, {
+          method: "PUT",
+          body: JSON.stringify({ isActive: active }),
+        });
+      }
       if (e.profile_id) {
         await api("/api/payroll/employees", {
           method: "PUT",
@@ -546,13 +689,16 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
             overtimeEnabled: e.overtime_enabled === true,
             refreshmentPaisa: e.refreshment_paisa ?? 0,
             refreshmentMode: e.refreshment_mode === "monthly" ? "monthly" : "per_day",
+            customValues: Object.fromEntries((e.custom_values ?? []).map((v) => [v.field_id, v.value])),
           }),
         });
       }
       setNotice(
         active
           ? `${e.full_name} reactivated`
-          : `${e.full_name} deleted (login off, marked Left)`,
+          : e.record_only
+            ? `${e.full_name} deleted (record marked Left)`
+            : `${e.full_name} deleted (login off, marked Left)`,
       );
       void verb;
       await reload();
@@ -573,31 +719,126 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
       {canManageStaff && adding && (
         <form onSubmit={createStaff} onKeyDown={handleEnterToNextField} className="mb-4 grid gap-3 rounded-xl border border-line bg-gradient-to-b from-raised/70 to-panel p-4 shadow-sm sm:grid-cols-2">
           <p className="font-medium sm:col-span-2">Add staff member</p>
+          <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-line bg-inset/30 px-3 py-2 sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={createLogin}
+              onChange={(e) => setCreateLogin(e.target.checked)}
+              className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
+            />
+            <span className="text-sm">
+              <span className="font-medium">Create login account</span>
+              <span className="block text-xs text-muted">
+                {createLogin
+                  ? "This person gets a login email and password and can open the POS."
+                  : "Unticked — no login account is made. The person is added to the records only (attendance + payroll) and cannot log in."}
+              </span>
+            </span>
+          </label>
           <Field label="Full name">
             <input className={inputCls} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Ali Raza" required />
-          </Field>
-          <Field label="Role">
-            <select className={inputCls} value={newRole} onChange={(e) => setNewRole(e.target.value)} required>
-              {creatableRoles.map((r) => (
-                <option key={r.role} value={r.role}>{r.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Login email">
-            <input className={inputCls} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="name@shop.pk" required />
           </Field>
           <Field label="Phone (optional)">
             <input className={inputCls} value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="03xx-xxxxxxx" />
           </Field>
-          <Field label="Password" hint="At least 8 characters — the staff member logs in with this.">
-            <input className={inputCls} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+          {createLogin && (
+            <>
+              <Field label="Role">
+                <select className={inputCls} value={newRole} onChange={(e) => setNewRole(e.target.value)} required>
+                  {creatableRoles.map((r) => (
+                    <option key={r.role} value={r.role}>{r.label}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Login email">
+                <input className={inputCls} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="name@shop.pk" required />
+              </Field>
+              <Field label="Password" hint="At least 8 characters — the staff member logs in with this.">
+                <input className={inputCls} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+              </Field>
+              <Field label="PIN (optional)" hint="4–6 digits for till approvals. Leave blank for none.">
+                <input className={inputCls} value={newPin} onChange={(e) => setNewPin(e.target.value)} inputMode="numeric" placeholder="e.g. 1234" />
+              </Field>
+            </>
+          )}
+          <p className="mt-1 text-sm font-medium sm:col-span-2">Salary &amp; duty — set here, no second step</p>
+          <Field label="Designation">
+            <input className={inputCls} value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder={retail ? "e.g. Salesman" : "e.g. Cashier"} />
           </Field>
-          <Field label="PIN (optional)" hint="4–6 digits for till approvals. Leave blank for none.">
-            <input className={inputCls} value={newPin} onChange={(e) => setNewPin(e.target.value)} inputMode="numeric" placeholder="e.g. 1234" />
+          <Field label="Salary type">
+            <div className="flex gap-2">
+              {(
+                [
+                  ["fixed", "Fixed monthly"],
+                  ["per_day", "Per day"],
+                ] as const
+              ).map(([t, label]) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setSalaryType(t)}
+                  className={`rounded-xl px-3 py-2 text-sm font-medium transition duration-200 ${salaryType === t ? "bg-grad-primary text-white shadow-lg brand-sel-shadow-lg ring-1 ring-inset ring-white/15" : "border border-line bg-gradient-to-b from-raised/80 to-panel text-ink2 shadow-sm brand-ghost-hover hover:bg-raised hover:text-ink"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </Field>
+          {salaryType === "fixed" ? (
+            <>
+              <Field label="Monthly salary (Rs)">
+                <input className={inputCls} value={salary} onChange={(e) => setSalary(e.target.value)} inputMode="decimal" placeholder="e.g. 30000" required />
+              </Field>
+              <Field label="Salary basis days" hint="Absence deduction = salary × absent ÷ basis">
+                <input className={inputCls} value={basis} onChange={(e) => setBasis(e.target.value)} inputMode="numeric" />
+              </Field>
+            </>
+          ) : (
+            <Field label="Daily rate (Rs)" hint="Earned for each day worked — a half day earns half the rate. Absent days earn nothing.">
+              <input className={inputCls} value={dailyRate} onChange={(e) => setDailyRate(e.target.value)} inputMode="decimal" placeholder="e.g. 1000" required />
+            </Field>
+          )}
+          <Field label="Shift hours (duty)" hint="The full duty span including the break — overtime starts beyond it. Default from Payroll Settings.">
+            <input className={inputCls} value={dutyHours} onChange={(e) => setDutyHours(e.target.value)} inputMode="decimal" />
+          </Field>
+          <Field label="Break (minutes)" hint="Meal/refreshment break inside the duty span.">
+            <input className={inputCls} value={breakMinutes} onChange={(e) => setBreakMinutes(e.target.value)} inputMode="numeric" />
+          </Field>
+          <Field label="Overtime" hint="Pay overtime beyond duty hours for this person (needs Advanced payroll ON in Payroll Settings).">
+            <button
+              type="button"
+              onClick={() => setOvertimeOn((v) => !v)}
+              className={`mt-1 block rounded-xl px-3 py-2 text-sm font-medium transition duration-200 ${overtimeOn ? "bg-grad-primary text-white shadow-lg brand-sel-shadow-lg ring-1 ring-inset ring-white/15" : "border border-line bg-gradient-to-b from-raised/80 to-panel text-ink2 shadow-sm brand-ghost-hover hover:bg-raised hover:text-ink"}`}
+            >
+              {overtimeOn ? "Overtime ON" : "Overtime OFF"}
+            </button>
+          </Field>
+          <Field label="Refreshment allowance (Rs)" hint="Its own line on the salary slip — never part of the base salary. Blank or 0 = off.">
+            <input className={inputCls} value={refreshment} onChange={(e) => setRefreshment(e.target.value)} inputMode="decimal" placeholder="e.g. 100" />
+          </Field>
+          <Field label="Refreshment paid">
+            <select className={inputCls} value={refreshmentMode} onChange={(e) => setRefreshmentMode(e.target.value as "per_day" | "monthly")}>
+              <option value="per_day">Per present day</option>
+              <option value="monthly">Fixed monthly</option>
+            </select>
+          </Field>
+          <Field label="Commission % on own sales" hint="Percent of this person's own paid sales added into salary runs. 0 = off.">
+            <input className={inputCls} value={commission} onChange={(e) => setCommission(e.target.value)} inputMode="decimal" />
+          </Field>
+          <Field label="Leave allowance (days / year)" hint="Optional — leave blank when there is no fixed yearly quota.">
+            <input className={inputCls} value={leaveAllowance} onChange={(e) => setLeaveAllowance(e.target.value)} inputMode="numeric" placeholder="e.g. 24" />
+          </Field>
+          <CustomFieldsEditor
+            fields={customFields}
+            values={customValues}
+            onChange={setCustomValues}
+            onFieldsChanged={reloadCustomFields}
+            setError={setError}
+            setNotice={setNotice}
+          />
           <div className="flex gap-2 sm:col-span-2">
             <button className={btnCls} disabled={busy}>Add staff member</button>
-            <button type="button" className={btnGhostCls} onClick={() => setAdding(false)}>Cancel</button>
+            <button type="button" className={btnGhostCls} onClick={() => { setAdding(false); resetAddForm(); }}>Cancel</button>
           </div>
         </form>
       )}
@@ -620,10 +861,15 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
                     {e.staff_code}
                   </span>
                 )}
+                {e.record_only && (
+                  <span className="ml-2 rounded-md bg-amber-500/15 px-1.5 py-0.5 align-middle text-xs font-semibold text-amber-300">
+                    Record only
+                  </span>
+                )}
                 <span className="ml-2 text-sm font-normal text-muted">
-                  {e.role_name ?? "no role"} · {e.email ?? ""}
+                  {e.record_only ? "no login account" : `${e.role_name ?? "no role"} · ${e.email ?? ""}`}
                 </span>
-                {!e.user_active && (
+                {!e.user_active && !e.record_only && (
                   <span className="ml-2 rounded-md bg-red-500/15 px-1.5 py-0.5 align-middle text-xs font-semibold text-red-300">
                     Inactive
                   </span>
@@ -632,8 +878,8 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               <p className="text-sm text-muted">
                 {e.profile_id
                   ? e.salary_type === "per_day"
-                    ? `${e.designation ?? "Staff"} · ${formatPaisa(e.daily_rate_paisa ?? 0)}/day · per-day wage · ${e.employment_status}${Number(e.commission_percent ?? 0) > 0 ? ` · commission ${Number(e.commission_percent)}% on own sales` : ""}`
-                    : `${e.designation ?? "Staff"} · ${formatPaisa(e.monthly_salary_paisa ?? 0)}/month · basis ${e.salary_basis_days} days · ${e.employment_status}${Number(e.commission_percent ?? 0) > 0 ? ` · commission ${Number(e.commission_percent)}% on own sales` : ""}`
+                    ? `${e.designation ?? "Staff"} · ${formatPaisa(e.daily_rate_paisa ?? 0)}/day · per-day wage · ${Number(e.duty_hours ?? 12)}h duty · ${e.employment_status}${Number(e.commission_percent ?? 0) > 0 ? ` · commission ${Number(e.commission_percent)}% on own sales` : ""}`
+                    : `${e.designation ?? "Staff"} · ${formatPaisa(e.monthly_salary_paisa ?? 0)}/month · basis ${e.salary_basis_days} days · ${Number(e.duty_hours ?? 12)}h duty · ${e.employment_status}${Number(e.commission_percent ?? 0) > 0 ? ` · commission ${Number(e.commission_percent)}% on own sales` : ""}`
                   : "No HR profile yet"}
               </p>
             </div>
@@ -650,7 +896,9 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
                 {e.profile_id ? "Edit profile" : "Add profile"}
               </button>
               {canManageStaff && e.role_name !== "owner" && e.user_id !== myUserId && (
-                e.user_active ? (
+                // Record-only members have no login switch — their
+                // Delete/Reactivate follows the HR record's status.
+                (e.record_only ? e.employment_status !== "left" : e.user_active) ? (
                   <button
                     className={btnGhostCls}
                     disabled={busy}
@@ -747,6 +995,14 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               <option value="monthly">Fixed monthly</option>
             </select>
           </Field>
+          <CustomFieldsEditor
+            fields={customFields}
+            values={customValues}
+            onChange={setCustomValues}
+            onFieldsChanged={reloadCustomFields}
+            setError={setError}
+            setNotice={setNotice}
+          />
           <div className="flex gap-2 sm:col-span-2">
             <button className={btnCls} disabled={busy}>Save profile</button>
             <button type="button" className={btnGhostCls} onClick={() => setEditing(null)}>Cancel</button>
@@ -765,6 +1021,134 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
         />
       )}
     </Card>
+  );
+}
+
+/** Owner-defined custom employee fields (migration 198, owner Dec 8,
+ *  2026): the inputs for this form's values plus the "Add field"
+ *  creator, so the owner builds his own fields while completing the
+ *  form. Shared by the add form and the profile edit form. */
+function CustomFieldsEditor({ fields, values, onChange, onFieldsChanged, setError, setNotice }: {
+  fields: CustomField[];
+  values: Record<string, string>;
+  onChange: (v: Record<string, string>) => void;
+  onFieldsChanged: () => Promise<void>;
+  setError: (e: string | null) => void;
+  setNotice: (n: string | null) => void;
+}) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [label, setLabel] = useState("");
+  const [type, setType] = useState<"text" | "number" | "date" | "select">("text");
+  const [options, setOptions] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function createField() {
+    if (!label.trim()) { setError("Enter a name for the new field"); return; }
+    const parsedOptions = options.split(",").map((o) => o.trim()).filter(Boolean);
+    setBusy(true);
+    try {
+      await api("/api/payroll/custom-fields", {
+        method: "POST",
+        body: JSON.stringify({ label: label.trim(), fieldType: type, options: parsedOptions }),
+      });
+      setNotice(`Field added: ${label.trim()}`);
+      setLabel(""); setOptions(""); setType("text"); setShowAdd(false);
+      await onFieldsChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not add the field");
+    } finally { setBusy(false); }
+  }
+
+  async function deleteField(f: CustomField) {
+    if (!window.confirm(`Delete the "${f.label}" field? Its saved values will be removed too.`)) return;
+    setBusy(true);
+    try {
+      await api(`/api/payroll/custom-fields/${f.id}`, { method: "DELETE" });
+      setNotice(`Field deleted: ${f.label}`);
+      await onFieldsChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete the field");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="sm:col-span-2">
+      <p className="text-sm font-medium">Extra fields</p>
+      {fields.length === 0 && !showAdd && (
+        <p className="mt-1 text-xs text-muted">No extra fields yet — add your own below if you need one.</p>
+      )}
+      {fields.length > 0 && (
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          {fields.map((f) => (
+            <Field key={f.id} label={f.label}>
+              <div className="flex items-center gap-2">
+                {f.field_type === "select" ? (
+                  <select
+                    className={inputCls}
+                    value={values[f.id] ?? ""}
+                    onChange={(e) => onChange({ ...values, [f.id]: e.target.value })}
+                  >
+                    <option value="">—</option>
+                    {f.options.map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    className={inputCls}
+                    type={f.field_type === "number" ? "number" : f.field_type === "date" ? "date" : "text"}
+                    value={values[f.id] ?? ""}
+                    onChange={(e) => onChange({ ...values, [f.id]: e.target.value })}
+                    inputMode={f.field_type === "number" ? "decimal" : undefined}
+                  />
+                )}
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  title={`Delete the "${f.label}" field`}
+                  onClick={() => void deleteField(f)}
+                  disabled={busy}
+                >
+                  ×
+                </button>
+              </div>
+            </Field>
+          ))}
+        </div>
+      )}
+      {!showAdd ? (
+        <button type="button" className={`${btnGhostCls} mt-2`} onClick={() => setShowAdd(true)}>
+          + Add field
+        </button>
+      ) : (
+        <div className="mt-2 grid gap-3 rounded-xl border border-line bg-inset/30 p-3 sm:grid-cols-2">
+          <Field label="Field name">
+            <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Father name" />
+          </Field>
+          <Field label="Field type">
+            <select className={inputCls} value={type} onChange={(e) => setType(e.target.value as "text" | "number" | "date" | "select")}>
+              <option value="text">Text</option>
+              <option value="number">Number</option>
+              <option value="date">Date</option>
+              <option value="select">Dropdown</option>
+            </select>
+          </Field>
+          {type === "select" && (
+            <Field label="Dropdown options" hint="Separate options with commas.">
+              <input className={inputCls} value={options} onChange={(e) => setOptions(e.target.value)} placeholder="e.g. Morning, Evening, Night" />
+            </Field>
+          )}
+          <div className="flex items-end gap-2 sm:col-span-2">
+            <button type="button" className={btnCls} disabled={busy} onClick={() => void createField()}>
+              Add this field
+            </button>
+            <button type="button" className={btnGhostCls} onClick={() => { setShowAdd(false); setLabel(""); setOptions(""); }}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -927,9 +1311,9 @@ function EmployeeDetailModal({ userId, onClose, onEdit }: {
               </h2>
               {p && (
                 <p className="text-sm capitalize text-muted">
-                  {p.role_name ?? "no role"}
+                  {p.record_only ? "Record only — no login account" : (p.role_name ?? "no role")}
                   {p.profile_id ? ` · ${p.employment_status}` : ""}
-                  {!p.user_active ? " · login disabled" : ""}
+                  {!p.user_active && !p.record_only ? " · login disabled" : ""}
                 </p>
               )}
             </div>
@@ -945,11 +1329,17 @@ function EmployeeDetailModal({ userId, onClose, onEdit }: {
                 {p.designation && <DetailRow label="Designation" value={p.designation} />}
                 {p.email && <DetailRow label="Email" value={p.email} />}
                 {p.phone && <DetailRow label="Phone" value={p.phone} />}
+                {p.record_only && (
+                  <DetailRow label="Login account" value="No login account — record only" />
+                )}
                 <DetailRow
                   label="Status"
                   value={p.profile_id ? (p.employment_status === "left" ? "Left" : "Active") : "No HR profile yet"}
                 />
                 {p.join_date && <DetailRow label="Joined" value={p.join_date} />}
+                {(p.custom_values ?? []).map((v) => (
+                  <DetailRow key={v.field_id} label={v.label} value={v.value} />
+                ))}
               </DetailSection>
 
               {s ? (
