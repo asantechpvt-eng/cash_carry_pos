@@ -32,6 +32,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { apiGet } from "@/lib/client";
 import { btnGhostCls, inputCls, selectCls } from "../../components/ui";
 
@@ -214,6 +215,49 @@ export function FilterPicker({
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  // Dropdown anchor (fixed position in the viewport). The list is
+  // rendered through a portal to document.body — see below.
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const [anchor, setAnchor] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    width: number;
+  } | null>(null);
+
+  const updateAnchor = useCallback(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const listH = 264; // max-h-64 + margin
+    const spaceBelow = window.innerHeight - r.bottom;
+    const openUp = spaceBelow < 180 && r.top > listH;
+    setAnchor(
+      openUp
+        ? { bottom: window.innerHeight - r.top + 4, left: r.left, width: r.width }
+        : { top: r.bottom + 4, left: r.left, width: r.width },
+    );
+  }, []);
+
+  // Keep the portal list glued to the input while it is open (page
+  // scroll, window resize, layout shifts).
+  useEffect(() => {
+    if (!open) return;
+    updateAnchor();
+    window.addEventListener("scroll", updateAnchor, true);
+    window.addEventListener("resize", updateAnchor);
+    return () => {
+      window.removeEventListener("scroll", updateAnchor, true);
+      window.removeEventListener("resize", updateAnchor);
+    };
+  }, [open, updateAnchor]);
+
+  // Keep the highlighted row visible inside the list while arrowing.
+  useEffect(() => {
+    if (!open) return;
+    const el = dropdownRef.current?.querySelector<HTMLElement>("[data-highlight='true']");
+    el?.scrollIntoView({ block: "nearest" });
+  }, [highlight, open]);
 
   const matches = useMemo(() => {
     if (!options) return [];
@@ -232,11 +276,15 @@ export function FilterPicker({
     setHighlight(0);
   }, [text]);
 
-  // Close on outside click.
+  // Close on outside click (the list lives in a portal, so it is
+  // outside boxRef — check both).
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (boxRef.current && boxRef.current.contains(t)) return;
+      if (dropdownRef.current && dropdownRef.current.contains(t)) return;
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
@@ -325,40 +373,67 @@ export function FilterPicker({
         aria-label={ariaLabel ?? label}
         autoComplete="off"
       />
-      {open && (
-        <div className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-line bg-panel shadow-lg">
-          {options === null ? (
-            <p className="px-3 py-2 text-sm text-muted">Loading…</p>
-          ) : matches.length === 0 ? (
-            <p className="px-3 py-2 text-sm text-muted">
-              No match for “{text.trim()}”. Try a shorter word.
-            </p>
-          ) : (
-            matches.map((o, i) => (
-              <button
-                key={o.id}
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(o);
-                }}
-                onMouseEnter={() => setHighlight(i)}
-                className={`block w-full px-3 py-2 text-left text-sm ${
-                  i === highlight ? "bg-raised text-ink" : "text-ink2"
-                }`}
-              >
-                <span className="font-medium">{o.label}</span>
-                {o.sub ? <span className="ml-2 text-xs text-muted">{o.sub}</span> : null}
-              </button>
-            ))
-          )}
-          {f1Opens && (
-            <p className="border-t border-line px-3 py-1.5 text-[11px] text-faint">
-              Tip: press F1 to open this list, ↑ ↓ to move, Enter to pick.
-            </p>
-          )}
-        </div>
-      )}
+      {/* The dropdown list is rendered through a portal to
+          document.body (fixed position, anchored to the input).
+          It used to be an absolute child of the picker, so every
+          overflow-hidden ancestor clipped it — the PremiumFilterBar
+          card shell (overflow-hidden for its rounded gradient edge)
+          cut the list off at the card's bottom edge and only the
+          first row showed (owner Dec 7: "dropdown nechy chupa hua
+          h"). In the portal nothing can clip it; it flips upward
+          when there is no room below. */}
+      {open &&
+        typeof document !== "undefined" &&
+        anchor &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            role="listbox"
+            aria-label={ariaLabel ?? label}
+            className="fixed z-[90] max-h-64 overflow-auto rounded-xl border border-line bg-panel shadow-lg"
+            style={{
+              top: anchor.top,
+              bottom: anchor.bottom,
+              left: anchor.left,
+              width: anchor.width,
+            }}
+          >
+            {options === null ? (
+              <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+            ) : matches.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-muted">
+                No match for “{text.trim()}”. Try a shorter word.
+              </p>
+            ) : (
+              matches.map((o, i) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="option"
+                  aria-selected={i === highlight}
+                  data-highlight={i === highlight ? "true" : undefined}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(o);
+                  }}
+                  onMouseEnter={() => setHighlight(i)}
+                  className={`block w-full px-3 py-2 text-left text-sm ${
+                    i === highlight ? "bg-raised text-ink" : "text-ink2"
+                  }`}
+                >
+                  <span className="font-medium">{o.label}</span>
+                  {o.sub ? <span className="ml-2 text-xs text-muted">{o.sub}</span> : null}
+                </button>
+              ))
+            )}
+            {f1Opens && (
+              <p className="border-t border-line px-3 py-1.5 text-[11px] text-faint">
+                Tip: press F1 to open this list, ↑ ↓ to move, Enter to pick.
+              </p>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
