@@ -25,6 +25,7 @@ import { asPaisa, rupeesToPaisa } from "./money.ts";
 export type MovementKind =
   | "grn"
   | "sale"
+  | "sale_return"
   | "sale_void"
   | "adjustment"
   | "transfer_out"
@@ -33,9 +34,20 @@ export type MovementKind =
   | "production_use"
   | "production";
 
+/** Kinds that count as a return of stock — shown on the Movement
+ *  screen's "Return movement" tab (owner Dec 7, 2026): goods that
+ *  came back from a customer (sale returns + voided sales) and
+ *  goods sent back to the supplier (purchase returns). */
+export const RETURN_MOVEMENT_KINDS: MovementKind[] = [
+  "sale_return",
+  "sale_void",
+  "purchase_return",
+];
+
 export const MOVEMENT_KIND_LABELS: Record<MovementKind, string> = {
   grn: "Purchase received",
   sale: "Sale",
+  sale_return: "Sale return — stock returned",
   sale_void: "Sale voided — stock returned",
   adjustment: "Stock adjustment",
   transfer_out: "Transfer out",

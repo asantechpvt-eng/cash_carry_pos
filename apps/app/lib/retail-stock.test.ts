@@ -277,3 +277,21 @@ test("effectiveLowStockThreshold: per-product level wins, null follows the tenan
   assert.equal(effectiveLowStockThreshold(0), 0);
   assert.equal(effectiveLowStockThreshold(0, 10), 0);
 });
+
+// (Dec 7, owner order) Movement screen — sale returns are a real
+// movement kind, and the Return tab covers exactly the return
+// kinds (sale returns, voided sales, purchase returns).
+test("movement kinds: sale_return exists and the Return tab covers only return kinds", async () => {
+  const { MOVEMENT_KIND_LABELS, RETURN_MOVEMENT_KINDS } = await import("./retail-stock.ts");
+  assert.equal(MOVEMENT_KIND_LABELS.sale_return, "Sale return — stock returned");
+  assert.deepEqual([...RETURN_MOVEMENT_KINDS].sort(), [
+    "purchase_return",
+    "sale_return",
+    "sale_void",
+  ]);
+  for (const kind of RETURN_MOVEMENT_KINDS) {
+    assert.ok(MOVEMENT_KIND_LABELS[kind], `label missing for ${kind}`);
+  }
+  assert.ok(!RETURN_MOVEMENT_KINDS.includes("sale" as never));
+  assert.ok(!RETURN_MOVEMENT_KINDS.includes("grn" as never));
+});

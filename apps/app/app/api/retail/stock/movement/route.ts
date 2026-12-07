@@ -39,7 +39,20 @@ export async function GET(req: Request) {
       );
       if (product.rowCount === 0) return null;
       const movements = await fetchProductMovement(client, productId);
-      return { product: product.rows[0], movements };
+      // Current stock (owner Dec 7, 2026) — the product's present
+      // on-hand right now, the same SUM(stock_batches.qty_on_hand)
+      // the Stock screen totals, so the column always matches it.
+      const stock = await client.query(
+        "SELECT COALESCE(SUM(qty_on_hand), 0) AS stock FROM stock_batches WHERE product_id = $1",
+        [productId],
+      );
+      return {
+        product: {
+          ...product.rows[0],
+          current_stock: Number(stock.rows[0]?.stock ?? 0),
+        },
+        movements,
+      };
     });
     if (!data) return notFound("Product not found");
     return NextResponse.json(data);

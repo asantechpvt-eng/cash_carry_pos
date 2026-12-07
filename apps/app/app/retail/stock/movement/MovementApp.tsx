@@ -22,7 +22,7 @@ import {
   theadCls,
   trCls,
 } from "../../../components/ui";
-import { MOVEMENT_KIND_LABELS } from "@/lib/retail-stock";
+import { MOVEMENT_KIND_LABELS, RETURN_MOVEMENT_KINDS } from "@/lib/retail-stock";
 import {
   FilterDateRange,
   FilterPicker,
@@ -46,7 +46,15 @@ interface MovementRow {
 }
 
 interface MovementResponse {
-  product: { id: string; name: string; sku: string; base_unit: string };
+  product: {
+    id: string;
+    name: string;
+    sku: string;
+    base_unit: string;
+    // Present on-hand right now (SUM of batch qty_on_hand) — the
+    // same number the Stock screen shows for this product.
+    current_stock: number;
+  };
   movements: MovementRow[];
 }
 
@@ -63,6 +71,10 @@ export default function MovementApp() {
   // it filters the rows already loaded, on screen.
   const [range, setRange] = useState({ from: "2000-01-01", to: karachiToday() });
   const [kind, setKind] = useState("all");
+  // Movement tabs (owner Dec 7, 2026): "All movements" and "Return
+  // movement" — returns only (sale returns, voided sales, purchase
+  // returns). The date + item filters above apply to both tabs.
+  const [tab, setTab] = useState<"all" | "returns">("all");
 
   const load = useCallback(async (id: string) => {
     try {
@@ -88,15 +100,38 @@ export default function MovementApp() {
     () => Array.from(new Set((data?.movements ?? []).map((m) => m.kind))),
     [data],
   );
+  // Kinds offered in the dropdown follow the active tab: the
+  // Returns tab only offers return kinds.
+  const kindOptions = useMemo(
+    () =>
+      tab === "returns"
+        ? kinds.filter((k) =>
+            (RETURN_MOVEMENT_KINDS as string[]).includes(k),
+          )
+        : kinds,
+    [kinds, tab],
+  );
+  const returnCount = useMemo(
+    () =>
+      (data?.movements ?? []).filter((m) =>
+        (RETURN_MOVEMENT_KINDS as string[]).includes(m.kind),
+      ).length,
+    [data],
+  );
   const visible = useMemo(
     () =>
       (data?.movements ?? []).filter((m) => {
+        if (
+          tab === "returns" &&
+          !(RETURN_MOVEMENT_KINDS as string[]).includes(m.kind)
+        )
+          return false;
         const day = String(m.at).slice(0, 10);
         if (day < range.from || day > range.to) return false;
         if (kind !== "all" && m.kind !== kind) return false;
         return true;
       }),
-    [data, range, kind],
+    [data, range, kind, tab],
   );
 
   return (
@@ -134,14 +169,14 @@ export default function MovementApp() {
           f1Opens
         />
         <FilterDateRange range={range} onChange={setRange} />
-        {kinds.length > 0 && (
+        {kindOptions.length > 0 && (
           <FilterSelect
             label="Movement kind"
             value={kind}
             onChange={setKind}
             options={[
-              { value: "all", label: "All kinds" },
-              ...kinds.map((k) => ({
+              { value: "all", label: tab === "returns" ? "All return kinds" : "All kinds" },
+              ...kindOptions.map((k) => ({
                 value: k,
                 label: MOVEMENT_KIND_LABELS[k as keyof typeof MOVEMENT_KIND_LABELS] ?? k,
               })),
@@ -156,9 +191,52 @@ export default function MovementApp() {
         </Card>
       )}
       {data && (
-        <Card title={`${data.product.name} — ${data.product.sku}`}>
+        <>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter movements by type">
+            <button
+              type="button"
+              onClick={() => setTab("all")}
+              aria-pressed={tab === "all"}
+              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+                tab === "all"
+                  ? "bg-grad-primary text-white"
+                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+              }`}
+            >
+              All movements ({data.movements.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("returns");
+                if (kind !== "all" && !(RETURN_MOVEMENT_KINDS as string[]).includes(kind)) {
+                  setKind("all");
+                }
+              }}
+              aria-pressed={tab === "returns"}
+              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+                tab === "returns"
+                  ? "bg-grad-primary text-white"
+                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+              }`}
+            >
+              Return movement ({returnCount})
+            </button>
+          </div>
+          <Card
+            title={`${data.product.name} — ${data.product.sku}`}
+            action={
+              <span className="rounded-full bg-grad-primary px-3 py-1.5 text-[13px] font-semibold text-white">
+                Current stock: {data.product.current_stock} {data.product.base_unit}
+              </span>
+            }
+          >
           {visible.length === 0 ? (
-            <EmptyNote>No movements match these filters.</EmptyNote>
+            <EmptyNote>
+              {tab === "returns"
+                ? "No return movements match these filters."
+                : "No movements match these filters."}
+            </EmptyNote>
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
@@ -168,6 +246,7 @@ export default function MovementApp() {
                     <th className={thCls}>What</th>
                     <th className={thCls}>Reference</th>
                     <th className={thNumCls}>Qty</th>
+                    <th className={thNumCls}>Current stock</th>
                     <th className={thCls}>Batch</th>
                     <th className={thCls}>Where</th>
                     <th className={thCls}>Note</th>
@@ -186,6 +265,9 @@ export default function MovementApp() {
                           {m.qtyDelta > 0 ? `+${m.qtyDelta}` : m.qtyDelta} {data.product.base_unit}
                         </strong>
                       </td>
+                      <td className={tdNumCls}>
+                        {data.product.current_stock} {data.product.base_unit}
+                      </td>
                       <td className={tdCls}>{m.batchNo ?? "—"}</td>
                       <td className={tdCls}>{m.locationName ?? "—"}</td>
                       <td className={tdCls}>{m.note ?? "—"}</td>
@@ -196,6 +278,7 @@ export default function MovementApp() {
             </div>
           )}
         </Card>
+        </>
       )}
       </div>
     </div>

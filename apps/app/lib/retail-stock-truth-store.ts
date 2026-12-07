@@ -77,7 +77,9 @@ export async function fetchProductMovement(
         LEFT JOIN stock_locations bl ON bl.id = lb.location_id
        WHERE g.status = 'posted' AND i.product_id = $1
       UNION ALL
-      -- Completed sales (stock out, base units).
+      -- Completed sales (stock out, base units). A negative-qty
+      -- line is NOT a sale — it rides the sale_return branch
+      -- below, so it never shows here as a positive "Sale".
       SELECT 'sale'::text,
              'Sale · Counter ' || s.counter_no,
              s.created_at, -i.base_qty, NULL, NULL,
@@ -87,7 +89,45 @@ export async function fetchProductMovement(
         FROM retail_sale_items i
         JOIN retail_sales s ON s.id = i.sale_id
         LEFT JOIN customers c ON c.id = s.customer_id
-       WHERE s.status = 'completed' AND i.product_id = $1
+       WHERE s.status = 'completed' AND i.product_id = $1 AND i.base_qty >= 0
+      UNION ALL
+      -- Sale returns, from every return source (owner Dec 7, 2026 —
+      -- sold AND return movements must both show, with the date
+      -- filter): (a) return records — bill returns, returns
+      -- carried on a new bill and bill-less manual returns — whose
+      -- restock is recorded per batch in base units in
+      -- retail_sale_return_batches (the counter's minus-qty line
+      -- becomes exactly such a record, so it lands here too);
+      -- (b) any negative-qty line still stored on a completed bill
+      -- itself, unless that bill already has a return record
+      -- carrying it (new_sale_id) — never count one physical
+      -- return twice.
+      SELECT 'sale_return'::text,
+             'Return ' || r.return_no,
+             r.created_at, rb.qty, b.batch_no,
+             COALESCE(loc.name, 'Main Store'),
+             CASE WHEN r.sale_id IS NULL THEN 'Manual return — stock returned'
+                  ELSE 'Return of sale — stock returned' END,
+             r.id, 'sale_return'::text
+        FROM retail_sale_return_batches rb
+        JOIN retail_sale_return_items ri ON ri.id = rb.return_item_id
+        JOIN retail_sale_returns r ON r.id = ri.return_id
+        LEFT JOIN retail_sale_items i ON i.id = ri.sale_item_id
+        LEFT JOIN stock_batches b ON b.id = rb.batch_id
+        LEFT JOIN stock_locations loc ON loc.id = b.location_id
+       WHERE COALESCE(i.product_id, ri.product_id) = $1
+      UNION ALL
+      SELECT 'sale_return'::text,
+             'Sale · Counter ' || s.counter_no,
+             s.created_at, -i.base_qty, NULL, NULL,
+             'Return line on bill — stock returned',
+             s.id, 'sale_return'::text
+        FROM retail_sale_items i
+        JOIN retail_sales s ON s.id = i.sale_id
+       WHERE s.status = 'completed' AND i.product_id = $1 AND i.base_qty < 0
+         AND NOT EXISTS (
+           SELECT 1 FROM retail_sale_returns r2 WHERE r2.new_sale_id = s.id
+         )
       UNION ALL
       -- Voided sales: the stock came back (see voidRetailSale —
       -- every batch quantity returns to its original batch).

@@ -32,3 +32,4 @@ STAGING_TEST_USERS.txt
 # Misc
 *.tsbuildinfo
 .turbo/
+node_modules/
