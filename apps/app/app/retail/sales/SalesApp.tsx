@@ -19,6 +19,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+} from "@/lib/retail-branch-selection";
 import { formatPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
@@ -65,6 +69,23 @@ export default function SalesApp() {
   const [customerQuery, setCustomerQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "void">("all");
   const [reloadKey, setReloadKey] = useState(0);
+  // Branch (Dec 8, 2026 — Branch Switcher): the header switcher
+  // owns the selection; this screen follows it. "" = server decides
+  // (cashier: own branch; head office: all) until resolved.
+  const [branch, setBranch] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "";
+  });
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranch(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   // Premium filter (owner Dec 7): specific item — the server
   // returns only bills containing that item (SKU/barcode match).
   const [item, setItem] = useState<PickerOption | null>(null);
@@ -140,6 +161,7 @@ export default function SalesApp() {
     try {
       const query = new URLSearchParams({ summary: "1", from: range.from, to: range.to, limit: "200" });
       if (item) query.set("itemId", item.sub ?? item.label);
+      if (branch !== "" && branch !== "all") query.set("branch", branch);
       const res = await apiGet<{ sales: RetailSaleSummaryRow[] }>(
         `/api/retail/sales?${query.toString()}`,
       );
@@ -150,7 +172,7 @@ export default function SalesApp() {
     } finally {
       setLoading(false);
     }
-  }, [range, item, reloadKey]);
+  }, [range, item, reloadKey, branch]);
 
   useEffect(() => {
     void load();

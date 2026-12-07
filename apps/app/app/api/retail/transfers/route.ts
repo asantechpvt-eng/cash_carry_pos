@@ -39,9 +39,9 @@ const WRITE_ROLES = ["owner", "supervisor"] as const;
 // (Phase B/D3) Branch visibility via resolveReportScope: a branch
 // cashier / stock-keeper sees only transfers touching their branch
 // (branch filter in SQL); head office sees all, or one branch with
-// ?branch=<id>. Plain retail is not branch-scoped, so the list
-// stays whole there. Response carries branch_filter + all_branches
-// for the picker.
+// ?branch=<id>. Retail is branch-scoped since Dec 8, 2026 (owner
+// order: two branches), so the list narrows per branch there too.
+// Response carries branch_filter + all_branches for the picker.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();

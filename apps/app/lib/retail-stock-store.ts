@@ -11,8 +11,11 @@ import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
 import {
+  branchBatchWhereClause,
   branchOfLocation,
+  effectiveActorBranchId,
   isBranchScopedBusinessType,
+  type BranchStockScope,
 } from "@/lib/branch-stock";
 import {
   EXPIRING_SOON_DAYS,
@@ -527,18 +530,29 @@ export async function createGrn(
     if (b.rowCount === 0) return { error: "Branch not found" };
   }
   // (D3) A branch-bound creator may only raise a GRN for their own
-  // branch. Head-office staff (no branch) may raise for any branch.
-  // Plain retail is not branch-scoped: the check does not run there.
+  // branch. Head-office staff (owner/supervisor — the role, not the
+  // user row) may raise for any branch, even when their user row
+  // carries a branch_id (the live owner row does). Retail is
+  // branch-scoped since Dec 8, 2026 (owner order: two branches),
+  // so the check runs there too.
   const btCreate = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",
     [session.tenantId],
   );
   if (isBranchScopedBusinessType(btCreate.rows[0]?.business_type ?? null)) {
-    const creator = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
+    const creator = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
       [session.userId],
     );
-    const creatorBranchId = creator.rows[0]?.branch_id ?? null;
+    const creatorBranchId = effectiveActorBranchId(
+      creator.rows[0]?.role_name ?? null,
+      creator.rows[0]?.branch_id ?? null,
+    );
     if (
       creatorBranchId !== null &&
       input.branch_id !== null &&
@@ -810,14 +824,24 @@ export async function postGrn(
     }
     // (D3) A branch-bound poster may only post a GRN of their
     // own branch, into a location of their own branch. Head-office
-    // staff (no branch) may post any GRN. A NULL-branch GRN is
-    // the legacy / unassigned case: the location's branch decides,
-    // so it must still be the poster's branch.
-    const receiver = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
+    // staff (owner/supervisor — the role, not the user row) may post
+    // any GRN, even when their user row carries a branch_id. A
+    // NULL-branch GRN is the legacy / unassigned case: the
+    // location's branch decides, so it must still be the poster's
+    // branch.
+    const receiver = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
       [session.userId],
     );
-    const receiverBranchId = receiver.rows[0]?.branch_id ?? null;
+    const receiverBranchId = effectiveActorBranchId(
+      receiver.rows[0]?.role_name ?? null,
+      receiver.rows[0]?.branch_id ?? null,
+    );
     if (receiverBranchId !== null) {
       if (grnBranchId !== null && grnBranchId !== receiverBranchId) {
         return {
@@ -979,6 +1003,11 @@ export async function fetchStock(
   client: PoolClient,
   today = todayIso(),
   threshold = LOW_STOCK_THRESHOLD,
+  /** Branch scope (Dec 8, 2026 — branch-wise stock): when scoped,
+   *  only that branch's locations (+ the legacy NULL pool for the
+   *  Main Branch) count toward on-hand / value / alerts. Absent =
+   *  pooled, exactly as before. */
+  scope?: BranchStockScope | null,
 ): Promise<StockRow[]> {
   const products = await client.query(
     `SELECT p.id, p.sku, p.barcode, p.name, p.base_unit, p.retail_price_paisa, p.is_active,
@@ -987,11 +1016,15 @@ export async function fetchStock(
        LEFT JOIN departments d ON d.id = p.department_id
       ORDER BY p.name`,
   );
+  const clause =
+    scope && scope.scoped ? branchBatchWhereClause(scope, 1) : null;
   const batches = await client.query(
     `SELECT id, product_id, batch_no,
             expiry_date::text AS expiry_date,
             qty_on_hand, cost_paisa, received_at, location_id, bin_code
-       FROM stock_batches ORDER BY expiry_date NULLS LAST, received_at`,
+       FROM stock_batches ${clause ? `WHERE 1 = 1 ${clause.sql}` : ""}
+      ORDER BY expiry_date NULLS LAST, received_at`,
+    clause ? clause.params : [],
   );
   const byProduct = new Map<string, Record<string, unknown>[]>();
   for (const b of batches.rows) {
@@ -1093,7 +1126,14 @@ export async function fetchSupplierProductIds(
  * An ESTIMATE by definition (037 stores no sale-time cost snapshot);
  * the API field and the screen label say so.
  */
-export async function fetchStockSalesProfit(client: PoolClient): Promise<{
+export async function fetchStockSalesProfit(
+  client: PoolClient,
+  /** Branch filter (Dec 8, 2026 — branch-wise stock): when set,
+   *  the sales + profit KPI count only that branch's completed
+   *  sales, so a single-branch view never shows chain-wide profit.
+   *  Null = all branches, exactly as before. */
+  branchId?: string | null,
+): Promise<{
   total_sales_paisa: number;
   gross_profit_estimate_paisa: number;
   completed_bills: number;
@@ -1101,14 +1141,18 @@ export async function fetchStockSalesProfit(client: PoolClient): Promise<{
   const totals = await client.query(
     `SELECT COALESCE(SUM(total_paisa), 0) AS total_paisa,
             COUNT(*)::int AS bills
-       FROM retail_sales WHERE status = 'completed'`,
+       FROM retail_sales WHERE status = 'completed'
+         AND ($1::uuid IS NULL OR branch_id = $1)`,
+    [branchId ?? null],
   );
   const itemsRes = await client.query(
     `SELECT i.base_qty, p.cost_paisa
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
        JOIN products p ON p.id = i.product_id
-      WHERE s.status = 'completed'`,
+      WHERE s.status = 'completed'
+        AND ($1::uuid IS NULL OR s.branch_id = $1)`,
+    [branchId ?? null],
   );
   const total = Number(totals.rows[0].total_paisa);
   return {
@@ -1128,15 +1172,24 @@ export async function fetchStockAlerts(
   client: PoolClient,
   today = todayIso(),
   threshold = LOW_STOCK_THRESHOLD,
+  /** Branch scope (Dec 8, 2026 — branch-wise stock): when scoped,
+   *  the low-stock / expiring / expired lists count only that
+   *  branch's batches, so the alerts always agree with the Stock
+   *  screen's per-branch table. Absent = pooled, as before. */
+  scope?: BranchStockScope | null,
 ) {
-  const stock = await fetchStock(client, today, threshold);
+  const stock = await fetchStock(client, today, threshold, scope);
   // Batch-level expiry lists need the batch rows, not just summaries.
+  const clause =
+    scope && scope.scoped ? branchBatchWhereClause(scope, 1) : null;
   const batches = await client.query(
     `SELECT b.id, b.product_id, p.name AS product_name, b.batch_no,
             b.expiry_date::text AS expiry_date, b.qty_on_hand, b.cost_paisa
        FROM stock_batches b JOIN products p ON p.id = b.product_id
       WHERE b.qty_on_hand > 0 AND b.expiry_date IS NOT NULL
+        ${clause ? clause.sql.replaceAll("location_id", "b.location_id") : ""}
       ORDER BY b.expiry_date`,
+    clause ? clause.params : [],
   );
   const expiring: Record<string, unknown>[] = [];
   const expired: Record<string, unknown>[] = [];

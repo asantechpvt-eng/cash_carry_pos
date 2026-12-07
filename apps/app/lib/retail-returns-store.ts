@@ -11,12 +11,15 @@
 // detail expose that derived branch; sending a return deducts ONLY
 // from the return's branch (named batches must all sit there, and
 // unnamed lines draw FEFO from that branch's locations via the
-// scoped applyStockDelta). Plain retail keeps the pooled behaviour.
+// scoped applyStockDelta). Retail is branch-scoped since Dec 8,
+// 2026 (owner order: Cash & Carry runs two branches), so the
+// scoped send runs there too.
 import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
 import {
   branchOfLocation,
+  effectiveActorBranchId,
   isBranchScopedBusinessType,
   resolveBranchStockScope,
   type BranchStockScope,
@@ -275,8 +278,9 @@ export async function sendPurchaseReturn(
   // The deduction then runs inside that branch's stock only (the
   // scoped applyStockDelta): a named batch outside the branch is
   // refused, and unnamed lines draw FEFO from the branch's
-  // locations — never from another branch's batches. Plain retail
-  // keeps the pooled send exactly as before.
+  // locations — never from another branch's batches. Retail is
+  // branch-scoped since Dec 8, 2026, so the scoped send runs there
+  // too.
   let scope: BranchStockScope | undefined;
   const btSend = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",
@@ -333,12 +337,22 @@ export async function sendPurchaseReturn(
     // A branch-bound sender may only send a return of their own
     // branch — a Branch 2 supervisor cannot send a Main Branch
     // return even when its batches name that branch. Head-office
-    // staff (no branch) may send any branch's return.
-    const senderBranch = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
+    // staff (owner/supervisor — the role, not the user row) may send
+    // any branch's return, even when their user row carries a
+    // branch_id.
+    const senderBranch = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
       [session.userId],
     );
-    const senderBranchId = senderBranch.rows[0]?.branch_id ?? null;
+    const senderBranchId = effectiveActorBranchId(
+      senderBranch.rows[0]?.role_name ?? null,
+      senderBranch.rows[0]?.branch_id ?? null,
+    );
     if (senderBranchId !== null && senderBranchId !== effective) {
       return {
         error: "This return belongs to another branch — branch staff can only send returns for their own branch",
@@ -363,8 +377,9 @@ export async function sendPurchaseReturn(
         SET status = 'sent', sent_by = $1, sent_at = now(), updated_at = now(),
             -- (177, DoE Train B) Stamp the send-time branch so the
             -- per-branch supplier payable reads the stored branch
-            -- instead of re-deriving it from batches. Plain-retail
-            -- sends stay NULL (unscoped, consolidated-only).
+            -- instead of re-deriving it from batches. (Dec 8, 2026:
+            -- retail is branch-scoped too, so its sends stamp the
+            -- branch as well.)
             branch_id = $3
       WHERE id = $2`,
     [session.userId, returnId, scope?.branchId ?? null],

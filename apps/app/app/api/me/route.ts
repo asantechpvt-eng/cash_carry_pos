@@ -19,7 +19,7 @@ export async function GET() {
     );
     const user = await client.query(
       `SELECT u.id, u.full_name, u.email, lower(r.name) AS role_name,
-              u.section_id, s.name AS section_name
+              u.branch_id, u.section_id, s.name AS section_name
          FROM users u
          LEFT JOIN roles r ON r.id = u.role_id
          LEFT JOIN inventory_sections s ON s.id = u.section_id

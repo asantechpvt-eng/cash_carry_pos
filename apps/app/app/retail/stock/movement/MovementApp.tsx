@@ -10,6 +10,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
 import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+} from "@/lib/retail-branch-selection";
+import {
   Card,
   EmptyNote,
   ErrorBox,
@@ -88,10 +92,32 @@ export default function MovementApp() {
       .catch(() => {});
   }, []);
 
+  // Branch (Dec 8, 2026 — Branch Switcher): the header switcher
+  // owns the selection; this screen follows it via the URL (?branch=,
+  // which the switcher keeps in sync), the stored value, or the
+  // broadcast event. "" = server decides (cashier: own branch;
+  // head office: all) until the switcher resolves.
+  const urlBranch = searchParams.get("branch");
+  const [branchOverride, setBranchOverride] = useState<string | null>(null);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchOverride(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+  const branch = branchOverride ?? urlBranch ?? readStoredRetailBranch() ?? "";
+
   const load = useCallback(async (id: string) => {
     try {
+      const query =
+        branch !== "" && branch !== "all"
+          ? `&branch=${encodeURIComponent(branch)}`
+          : "";
       const res = await apiGet<MovementResponse>(
-        `/api/retail/stock/movement?product_id=${encodeURIComponent(id)}`,
+        `/api/retail/stock/movement?product_id=${encodeURIComponent(id)}${query}`,
       );
       setData(res);
       setError(null);
@@ -99,7 +125,7 @@ export default function MovementApp() {
       setError((e as Error).message);
       setData(null);
     }
-  }, []);
+  }, [branch]);
 
   useEffect(() => {
     if (productId) void load(productId);

@@ -27,6 +27,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+  writeRetailBranchSelection,
+} from "@/lib/retail-branch-selection";
 import { formatPaisa } from "@/lib/money";
 import { saleMethodDisplay } from "@/lib/retail-sales-page";
 import {
@@ -649,8 +654,29 @@ export default function DashboardApp() {
   // the tenant has more than one branch — a single-branch bakery
   // never sees a picker. It filters the dashboard's sales figures
   // and the sales report below (stock value, credit and expenses
-  // stay chain-wide — see the API header note).
-  const [branch, setBranch] = useState<string>("all");
+  // stay chain-wide — see the API header note). (Dec 8, 2026 —
+  // Branch Switcher) The header switcher owns the selection: this
+  // picker follows it and writes through the same shared selection
+  // so the header badge stays in sync. A fresh device starts on
+  // "all" until the switcher resolves Branch 1.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);

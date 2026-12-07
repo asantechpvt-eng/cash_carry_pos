@@ -5,10 +5,17 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { fetchPurchases } from "@/lib/retail-purchases-store";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  effectiveListBranchId,
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 
 // GET /api/retail/reports/purchases?from=YYYY-MM-DD&to=YYYY-MM-DD —
 // the retail purchases report (Phase 5, Xona parity): goods received
@@ -18,6 +25,11 @@ import { fetchPurchases } from "@/lib/retail-purchases-store";
 // A GRN is a purchase once received; draft notes are listed with
 // their status so the screen can say so — only received notes add
 // stock. Defaults to the current calendar month.
+//
+// (Dec 8, 2026 — branch-wise stock) ?branch=<id|all> narrows the
+// notes to one branch's GRNs (a NULL branch_id is a legacy row and
+// counts as the Main Branch). Response carries branch_filter +
+// all_branches for the picker.
 const ROLES = ["owner", "supervisor"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -57,9 +69,50 @@ export async function GET(req: Request) {
   }
   if (from > to) return badRequest("from must be on or before to");
 
-  const { grns, totals } = await withTenant(session.tenantId, (client) =>
-    fetchPurchases(client, { from, to }),
+  const parsedBranch = parseRetailBranchParam(params.get("branch"));
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
   );
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+  });
+  if ("error" in scoped) {
+    return NextResponse.json({ error: scoped.error }, { status: 403 });
+  }
+  const branchId = effectiveListBranchId({
+    businessType: meta.businessType,
+    scope: scoped.scope,
+  });
 
-  return NextResponse.json({ from, to, grns, totals });
+  const { grns, totals } = await withTenant(session.tenantId, async (client) => {
+    const mainRow = await client.query(
+      "SELECT id FROM branches WHERE is_active = true ORDER BY created_at LIMIT 1",
+    );
+    const mainBranchId = (mainRow.rows[0]?.id as string | null) ?? null;
+    return fetchPurchases(client, { from, to, branchId, mainBranchId });
+  });
+
+  return NextResponse.json({
+    from,
+    to,
+    grns,
+    totals,
+    branch_filter: branchId ?? "all",
+    all_branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+  });
 }

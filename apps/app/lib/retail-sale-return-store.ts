@@ -48,6 +48,7 @@ import { todayInKarachi } from "./customers.ts";
 import { assertRetailMonthOpen } from "./retail-month-close-store.ts";
 import {
   branchBatchWhereClause,
+  effectiveActorBranchId,
   resolveBranchStockScope,
 } from "./branch-stock.ts";
 import { resolveUnitPricePaisa } from "./retail-sale.ts";
@@ -970,6 +971,33 @@ export async function createManualReturn(
     );
     if (custRes.rowCount === 0) {
       return { error: "Customer not found", status: 400 };
+    }
+  }
+
+  // (Dec 8, 2026 — branch-wise stock) A branch-bound recorder may
+  // only restore stock into THEIR OWN branch: an explicit other
+  // branch is a plain 403, never a silent restore into the wrong
+  // branch. Head-office staff (owner/supervisor — the role, not the
+  // user row) may return into any branch.
+  if (input.branchId) {
+    const actor = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
+      [input.createdBy],
+    );
+    const actorBranchId = effectiveActorBranchId(
+      actor.rows[0]?.role_name ?? null,
+      actor.rows[0]?.branch_id ?? null,
+    );
+    if (actorBranchId !== null && actorBranchId !== input.branchId) {
+      return {
+        error: "This return belongs to another branch — a cashier can only return stock into their own branch",
+        status: 403,
+      };
     }
   }
 

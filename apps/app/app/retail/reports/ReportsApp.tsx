@@ -6,9 +6,14 @@
 // GET /api/retail/reports/stock-health; the reorder suggestion is a
 // plain sales-velocity rule and is labelled exactly that way.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+  writeRetailBranchSelection,
+} from "@/lib/retail-branch-selection";
 import {
   findReport,
   defaultClosedGroups,
@@ -150,8 +155,28 @@ function SalesReportSection() {
   const [error, setError] = useState<string | null>(null);
   // (D2) Branch picker: "all" or one branch id. Shown only when
   // the tenant has more than one branch — a single-branch bakery
-  // never sees a picker.
-  const [branch, setBranch] = useState<string>("all");
+  // never sees a picker. (Dec 8, 2026 — Branch Switcher) The header
+  // switcher owns the selection: this picker follows it and writes
+  // through the same shared selection so the header badge stays in
+  // sync.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   // (D5) Department filter: "all", one department id, or "general"
   // (lines carrying no department). Departments load best-effort —
   // a tenant without the module gets a 403 and no filter renders.
@@ -375,7 +400,27 @@ function ConsolidatedReportSection() {
   const [range, setRange] = useState(monthRangeDefaults);
   const [report, setReport] = useState<ConsolidatedData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [branch, setBranch] = useState<string>("all");
+  // (Dec 8, 2026 — Branch Switcher) The header switcher owns the
+  // selection: this picker follows it and writes through the same
+  // shared selection so the header badge stays in sync.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   const [department, setDepartment] = useState<string>("all");
   // No-bakery sweep (Dec 7 2026): the "(Settings → Bakery /
   // Department Store)" hint points at a card a retail tenant never
@@ -2018,7 +2063,27 @@ interface SupplierPayablesBranch {
 }
 
 function SupplierPayablesSection() {
-  const [branch, setBranch] = useState<string>("all");
+  // (Dec 8, 2026 — Branch Switcher) The header switcher owns the
+  // selection: this picker follows it and writes through the same
+  // shared selection so the header badge stays in sync.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   const [report, setReport] = useState<{
     business_name: string | null;

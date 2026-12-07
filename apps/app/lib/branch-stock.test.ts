@@ -10,9 +10,11 @@ import {
   branchBatchWhereClause,
   branchOfLocation,
   crossBranchSaleRefused,
+  effectiveActorBranchId,
   fetchBranchFefoBatches,
   filterBatchesToBranch,
   isBranchScopedBusinessType,
+  isHeadOfficeRole,
   resolveBranchStockScope,
   resolveBranchStockScopePure,
   type BranchBatchRow,
@@ -33,32 +35,46 @@ const LOCATIONS = [
   { id: LOC_B, branch_id: BRANCH_B },
 ];
 
-test("only bakery and department_store are branch-scoped", () => {
+test("bakery, department_store AND retail are branch-scoped — restaurant and desi are not", () => {
   assert.equal(isBranchScopedBusinessType("bakery"), true);
   assert.equal(isBranchScopedBusinessType("department_store"), true);
-  assert.equal(isBranchScopedBusinessType("retail"), false);
+  // (Dec 8, 2026 — owner order: Cash & Carry runs two branches.)
+  assert.equal(isBranchScopedBusinessType("retail"), true);
   assert.equal(isBranchScopedBusinessType("restaurant"), false);
   assert.equal(isBranchScopedBusinessType("desi_restaurant"), false);
   assert.equal(isBranchScopedBusinessType(null), false);
 });
 
-test("retail resolves unscoped — its pooled query is untouched", () => {
+test("retail resolves to its branch scope — never pooled, never another branch's locations", () => {
+  // (Dec 8, 2026 — owner order: Cash & Carry runs two branches.)
   const scope = resolveBranchStockScopePure({
     businessType: "retail",
     branchId: BRANCH_A,
     mainBranchId: MAIN,
     locations: LOCATIONS,
   });
-  assert.equal(scope.scoped, false);
-  assert.deepEqual(scope.locationIds, []);
+  assert.equal(scope.scoped, true);
+  assert.deepEqual([...scope.locationIds].sort(), [LOC_A, LOC_A2].sort());
   assert.equal(scope.includeNullPool, false);
-  assert.deepEqual(branchBatchWhereClause(scope, 2), { sql: "", params: [] });
-  // Unscoped filter returns the pool as-is.
+  assert.deepEqual(branchBatchWhereClause(scope, 2), {
+    sql: " AND location_id = ANY($2)",
+    params: [[LOC_A, LOC_A2]],
+  });
+  // A scoped filter keeps only the branch's own batches.
   const batches: BranchBatchRow[] = [
     { id: "1", qty_on_hand: 5, location_id: LOC_A },
     { id: "2", qty_on_hand: 7, location_id: LOC_B },
   ];
-  assert.deepEqual(filterBatchesToBranch(batches, scope), batches);
+  assert.deepEqual(filterBatchesToBranch(batches, scope), [batches[0]]);
+  // The Main Branch (Branch 1) keeps the legacy NULL pool.
+  const mainScope = resolveBranchStockScopePure({
+    businessType: "retail",
+    branchId: MAIN,
+    mainBranchId: MAIN,
+    locations: LOCATIONS,
+  });
+  assert.equal(mainScope.scoped, true);
+  assert.equal(mainScope.includeNullPool, true);
 });
 
 test("a scoped branch resolves to exactly its own locations", () => {
@@ -206,15 +222,41 @@ test("cross-branch sale is refused with a plain message; HO staff are exempt", (
     }),
     null,
   );
-  // Retail never refuses (pooled stock by design).
+  // Retail refuses too (Dec 8, 2026 — branch-wise stock; a Branch 1
+  // cashier can never sell Branch 2 stock).
+  assert.match(
+    crossBranchSaleRefused({
+      businessType: "retail",
+      requestedBranchId: BRANCH_B,
+      cashierBranchId: BRANCH_A,
+    }) ?? "",
+    /another branch/,
+  );
+  // ...but head-office roles are never refused — even when their
+  // user row carries a branch_id (the live owner row does).
   assert.equal(
     crossBranchSaleRefused({
       businessType: "retail",
       requestedBranchId: BRANCH_B,
       cashierBranchId: BRANCH_A,
+      role: "owner",
     }),
     null,
   );
+  assert.equal(
+    crossBranchSaleRefused({
+      businessType: "retail",
+      requestedBranchId: BRANCH_B,
+      cashierBranchId: BRANCH_A,
+      role: "supervisor",
+    }),
+    null,
+  );
+  assert.equal(isHeadOfficeRole("owner"), true);
+  assert.equal(isHeadOfficeRole("supervisor"), true);
+  assert.equal(isHeadOfficeRole("cashier"), false);
+  assert.equal(effectiveActorBranchId("owner", BRANCH_A), null);
+  assert.equal(effectiveActorBranchId("cashier", BRANCH_A), BRANCH_A);
 });
 
 // ---- Fake-client tests: the filter must be IN the SQL -------------
@@ -247,15 +289,20 @@ test("resolveBranchStockScope reads business type, Main Branch and locations, th
   assert.equal(scope.includeNullPool, false);
 });
 
-test("resolveBranchStockScope is unscoped for a retail tenant without touching locations", async () => {
+test("resolveBranchStockScope is scoped for a retail tenant and reads its locations", async () => {
+  // (Dec 8, 2026 — owner order: Cash & Carry runs two branches.)
   const { client, seen } = fakeClient((sql) => {
     if (sql.includes("FROM tenants")) return { rows: [{ business_type: "retail" }] };
+    if (sql.includes("FROM branches")) return { rows: [{ id: MAIN }] };
+    if (sql.includes("FROM stock_locations")) return { rows: LOCATIONS };
     return { rows: [] };
   });
   const scope = await resolveBranchStockScope(client, "tenant-1", BRANCH_A);
-  assert.equal(scope.scoped, false);
-  // Only the business-type read ran; no locations query.
-  assert.equal(seen.length, 1);
+  assert.equal(scope.scoped, true);
+  assert.deepEqual([...scope.locationIds].sort(), [LOC_A, LOC_A2].sort());
+  assert.equal(scope.includeNullPool, false);
+  // Business-type read + branches read + locations read.
+  assert.equal(seen.length, 3);
 });
 
 test("fetchBranchFefoBatches puts the branch filter in the SQL and binds the location array", async () => {

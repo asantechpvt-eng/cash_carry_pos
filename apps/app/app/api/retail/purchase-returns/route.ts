@@ -28,7 +28,8 @@ import { createPurchaseReturn, fetchReturns } from "@/lib/retail-returns-store";
 // resolveReportScope — a branch-bound supervisor sees only returns
 // derived to their branch (named batches there, or created by
 // their branch when no line names a batch); head office sees all.
-// Plain retail is not branch-scoped, so the list stays whole there.
+// Retail is branch-scoped since Dec 8, 2026 (owner order: two
+// branches), so the list narrows per branch there too.
 const ROLES = ["owner", "supervisor"] as const;
 
 export async function GET(req: Request) {

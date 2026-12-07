@@ -105,6 +105,7 @@ import {
   saveCachedBrandColor,
 } from "@/lib/brand-theme";
 import ThemeToggle from "./ThemeToggle";
+import BranchSwitcher from "@/app/retail/components/BranchSwitcher";
 import InstallPrompt from "./InstallPrompt";
 import { ToastStack } from "./alerts";
 import NotificationCenter from "./NotificationCenter";
@@ -269,6 +270,10 @@ interface Me {
   user: {
     full_name: string;
     email: string;
+    /** The user's own branch (branch-bound staff); null = head
+     *  office / unbound. (Dec 8, 2026 — Branch Switcher: the header
+     *  badge shows a cashier's own branch, never a switcher.) */
+    branch_id?: string | null;
     /** Assigned inventory section (069); null/absent = none. */
     section_id?: string | null;
     section_name?: string | null;
@@ -2038,6 +2043,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         className={`h-[18px] w-[18px]${refreshing ? " animate-spin" : ""}`}
                       />
                     </button>
+                  )}
+                  {/* Branch switcher (owner order, Dec 8, 2026):
+                      the current branch — "Branch 1" / "Branch 2" /
+                      "All branches" — is ALWAYS visible in the header
+                      and switches the whole screen for owner /
+                      supervisor; a cashier sees only their own branch
+                      as a static pill. Retail-family header only. */}
+                  {retailCompact && (
+                    <BranchSwitcher
+                      role={me?.role ?? null}
+                      userBranchId={me?.user?.branch_id ?? null}
+                      multiBranchEnabled={me?.features?.multi_branch === true}
+                    />
                   )}
                   <ThemeToggle />
                   <NotificationCenter businessType={me?.businessType} />

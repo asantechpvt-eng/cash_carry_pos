@@ -22,7 +22,11 @@
 import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
-import { branchOfLocation, isBranchScopedBusinessType } from "@/lib/branch-stock";
+import {
+  branchOfLocation,
+  effectiveActorBranchId,
+  isBranchScopedBusinessType,
+} from "@/lib/branch-stock";
 import {
   batchesAtLocation,
   canTransferAction,
@@ -259,11 +263,12 @@ export async function transferTouchesBranch(
 
 /**
  * The actor rule for transfer writes (D3, spec §6): a branch-bound
- * user (owner/supervisor with a branch_id on their user row) may
- * only create / dispatch / receive / cancel a transfer that touches
- * their own branch. Head-office staff (no branch) may act on any
- * transfer. Returns an error outcome when refused, null when the
- * actor may proceed.
+ * user may only create / dispatch / receive / cancel a transfer
+ * that touches their own branch. Head-office staff (owner /
+ * supervisor — the role, not the user row) may act on any transfer,
+ * even when their user row carries a branch_id (the live owner row
+ * does). Returns an error outcome when refused, null when the actor
+ * may proceed.
  */
 async function actorTransferRefusal(
   client: PoolClient,
@@ -271,8 +276,9 @@ async function actorTransferRefusal(
   fromLocationId: string | null,
   toLocationId: string | null,
 ): Promise<{ error: string; status: number } | null> {
-  // Plain retail (and restaurant / desi) is not branch-scoped:
-  // branch-bound staff there keep the old, unchecked behaviour.
+  // Restaurant / desi tenants are not branch-scoped: branch-bound
+  // staff there keep the old, unchecked behaviour. (Retail IS
+  // branch-scoped since Dec 8, 2026 — owner order: two branches.)
   const bt = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",
     [session.tenantId],
@@ -280,11 +286,19 @@ async function actorTransferRefusal(
   if (!isBranchScopedBusinessType(bt.rows[0]?.business_type ?? null)) {
     return null;
   }
-  const user = await client.query<{ branch_id: string | null }>(
-    "SELECT branch_id FROM users WHERE id = $1",
+  const user = await client.query<{
+    branch_id: string | null;
+    role_name: string | null;
+  }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1`,
     [session.userId],
   );
-  const userBranchId = user.rows[0]?.branch_id ?? null;
+  const userBranchId = effectiveActorBranchId(
+    user.rows[0]?.role_name ?? null,
+    user.rows[0]?.branch_id ?? null,
+  );
   if (userBranchId === null) return null;
   const fromBranch = await branchOfLocation(
     client,

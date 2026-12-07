@@ -49,7 +49,19 @@ export async function fetchProductMovement(
   client: PoolClient,
   productId: string,
   limit = 100,
+  /** Branch filter (Dec 8, 2026 — branch-wise stock): when set,
+   *  only movements belonging to that branch show. Each leg
+   *  derives its branch its own way — the sale/GRN/RTV header's
+   *  branch_id, the restored batch's location branch for sale
+   *  returns, the location branch for adjustments/transfers. A
+   *  NULL branch/location counts as the Main Branch
+   *  (`mainBranchId` — legacy rows predate branches, and the NULL
+   *  pool belongs to Branch 1). Null branchId = all branches,
+   *  exactly as before. */
+  opts?: { branchId?: string | null; mainBranchId?: string | null },
 ): Promise<MovementRow[]> {
+  const branchId = opts?.branchId ?? null;
+  const mainBranchId = opts?.mainBranchId ?? null;
   const res = await client.query(
     `
     SELECT kind, ref, at, qty_delta, batch_no, location_name, note, link_id, link_kind FROM (
@@ -76,6 +88,7 @@ export async function fetchProductMovement(
         ) lb ON true
         LEFT JOIN stock_locations bl ON bl.id = lb.location_id
        WHERE g.status = 'posted' AND i.product_id = $1
+         AND ($2::uuid IS NULL OR g.branch_id = $2 OR (g.branch_id IS NULL AND $2 = $3))
       UNION ALL
       -- Completed sales (stock out, base units). A negative-qty
       -- line is NOT a sale — it rides the sale_return branch
@@ -90,6 +103,7 @@ export async function fetchProductMovement(
         JOIN retail_sales s ON s.id = i.sale_id
         LEFT JOIN customers c ON c.id = s.customer_id
        WHERE s.status = 'completed' AND i.product_id = $1 AND i.base_qty >= 0
+         AND ($2::uuid IS NULL OR s.branch_id = $2)
       UNION ALL
       -- Sale returns, from every return source (owner Dec 7, 2026 —
       -- sold AND return movements must both show, with the date
@@ -116,6 +130,7 @@ export async function fetchProductMovement(
         LEFT JOIN stock_batches b ON b.id = rb.batch_id
         LEFT JOIN stock_locations loc ON loc.id = b.location_id
        WHERE COALESCE(i.product_id, ri.product_id) = $1
+         AND ($2::uuid IS NULL OR loc.branch_id = $2 OR (loc.branch_id IS NULL AND $2 = $3))
       UNION ALL
       SELECT 'sale_return'::text,
              'Sale · Counter ' || s.counter_no,
@@ -128,6 +143,7 @@ export async function fetchProductMovement(
          AND NOT EXISTS (
            SELECT 1 FROM retail_sale_returns r2 WHERE r2.new_sale_id = s.id
          )
+         AND ($2::uuid IS NULL OR s.branch_id = $2)
       UNION ALL
       -- Voided sales: the stock came back (see voidRetailSale —
       -- every batch quantity returns to its original batch).
@@ -139,6 +155,7 @@ export async function fetchProductMovement(
         FROM retail_sale_items i
         JOIN retail_sales s ON s.id = i.sale_id
        WHERE s.status = 'void' AND i.product_id = $1
+         AND ($2::uuid IS NULL OR s.branch_id = $2)
       UNION ALL
       -- Manual adjustments (signed qty_delta already).
       SELECT 'adjustment'::text,
@@ -150,6 +167,7 @@ export async function fetchProductMovement(
         LEFT JOIN stock_batches b ON b.id = a.batch_id
         LEFT JOIN stock_locations l ON l.id = a.location_id
        WHERE a.product_id = $1
+         AND ($2::uuid IS NULL OR l.branch_id = $2 OR (l.branch_id IS NULL AND $2 = $3))
       UNION ALL
       -- Transfers out (dispatched) — stock leaves the source.
       SELECT 'transfer_out'::text,
@@ -164,6 +182,7 @@ export async function fetchProductMovement(
         LEFT JOIN stock_locations tl ON tl.id = t.to_location_id
        WHERE ti.product_id = $1 AND t.status IN ('in_transit', 'received')
          AND t.dispatched_at IS NOT NULL
+         AND ($2::uuid IS NULL OR fl.branch_id = $2 OR (fl.branch_id IS NULL AND $2 = $3))
       UNION ALL
       -- Transfers in (received) — stock arrives at the destination.
       SELECT 'transfer_in'::text,
@@ -177,6 +196,7 @@ export async function fetchProductMovement(
         LEFT JOIN stock_locations fl ON fl.id = t.from_location_id
         LEFT JOIN stock_locations tl ON tl.id = t.to_location_id
        WHERE ti.product_id = $1 AND t.status = 'received'
+         AND ($2::uuid IS NULL OR tl.branch_id = $2 OR (tl.branch_id IS NULL AND $2 = $3))
       UNION ALL
       -- Purchase returns sent back to the supplier.
       SELECT 'purchase_return'::text,
@@ -189,6 +209,7 @@ export async function fetchProductMovement(
         LEFT JOIN stock_batches b ON b.id = l.batch_id
         LEFT JOIN stock_locations loc ON loc.id = b.location_id
        WHERE l.product_id = $1 AND r.status = 'sent'
+         AND ($2::uuid IS NULL OR r.branch_id = $2 OR (r.branch_id IS NULL AND $2 = $3))
       UNION ALL
       -- Karkhana: raw material consumed by a production order.
       SELECT 'production_use'::text,
@@ -201,10 +222,14 @@ export async function fetchProductMovement(
         LEFT JOIN stock_batches b ON b.id = c.batch_id
         LEFT JOIN stock_locations loc ON loc.id = b.location_id
        WHERE c.ingredient_product_id = $1
+         AND ($2::uuid IS NULL OR loc.branch_id = $2 OR (loc.branch_id IS NULL AND $2 = $3))
       UNION ALL
       -- Karkhana: finished goods produced (the finished batch itself
       -- carries no order link, so this row has no batch number — the
-      -- batch is visible in the matrix and in lot recall).
+      -- batch is visible in the matrix and in lot recall). No
+      -- location to attribute a branch to, so a branch filter
+      -- cannot narrow this leg — bakery-only, and a retail tenant
+      -- never has production rows.
       SELECT 'production'::text,
              o.order_no, o.completed_at, o.actual_yield_qty, NULL,
              'Karkhana',
@@ -216,9 +241,9 @@ export async function fetchProductMovement(
          AND r.finished_product_id = $1 AND o.actual_yield_qty IS NOT NULL
     ) m
     ORDER BY at DESC, kind, ref
-    LIMIT $2
+    LIMIT $4
     `,
-    [productId, Math.min(Math.max(limit, 1), 200)],
+    [productId, branchId, mainBranchId, Math.min(Math.max(limit, 1), 200)],
   );
   return res.rows.map((r) => ({
     kind: r.kind as MovementKind,

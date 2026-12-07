@@ -10,7 +10,11 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { fetchCounterCatalog } from "@/lib/retail-sale-store";
-import { resolveBranchStockScope } from "@/lib/branch-stock";
+import {
+  crossBranchSaleRefused,
+  effectiveActorBranchId,
+  resolveBranchStockScope,
+} from "@/lib/branch-stock";
 import { fetchDepartments } from "@/lib/retail-departments-store";
 import { fetchTierPricingEnabled } from "@/lib/retail-tiers-store";
 import { fetchActiveSchemes } from "@/lib/retail-schemes-store";
@@ -76,16 +80,33 @@ export async function GET(req: Request) {
       [session.userId],
     );
     const userBranchId = user.rows[0]?.branch_id ?? null;
-    // The preview branch: the page's pick wins, else the cashier's
-    // own branch (an explicit other branch is a plain 400, never a
-    // silent pool — same rule as the sale transaction).
-    let previewBranchId = userBranchId;
+    // The preview branch: the page's pick wins, else the actor's
+    // own branch. Head-office staff (owner/supervisor) are never
+    // branch-bound — the role, not the user row, decides (Dec 8,
+    // 2026: the live owner row carries a branch_id but may work
+    // either branch). A branch-bound cashier asking for another
+    // branch is a plain 400, never a silent pool — same rule as the
+    // sale transaction.
+    const role = await sessionRole(session);
+    const actorBranchId = effectiveActorBranchId(role, userBranchId);
+    let previewBranchId = actorBranchId;
     if (branchIdParam) {
       const branch = await client.query(
         "SELECT id FROM branches WHERE id = $1 AND is_active = true",
         [branchIdParam],
       );
       if (branch.rowCount === 0) return { error: "Branch not found", status: 400 };
+      const businessTypeRow = await client.query<{ business_type: string | null }>(
+        "SELECT business_type FROM tenants WHERE id = $1",
+        [session.tenantId],
+      );
+      const refused = crossBranchSaleRefused({
+        businessType: businessTypeRow.rows[0]?.business_type ?? null,
+        requestedBranchId: branchIdParam,
+        cashierBranchId: userBranchId,
+        role,
+      });
+      if (refused) return { error: refused, status: 400 };
       previewBranchId = branchIdParam;
     }
     if (!previewBranchId) {
@@ -94,10 +115,11 @@ export async function GET(req: Request) {
       );
       previewBranchId = (first.rows[0]?.id as string) ?? null;
     }
-    // (157) Branch-scoped stock: a bakery / department_store
-    // counter sees ONLY its own branch's stock — the other
+    // (157) Branch-scoped stock: a bakery / department_store /
+    // retail counter sees ONLY its own branch's stock — the other
     // branch's batches never enter the catalog sums or the sale
-    // FEFO pool. Retail resolves unscoped and keeps pooled stock.
+    // FEFO pool. Retail is branch-scoped since Dec 8, 2026 (owner
+    // order: Cash & Carry runs two branches).
     const stockScope = await resolveBranchStockScope(
       client,
       session.tenantId,
@@ -210,8 +232,8 @@ export async function GET(req: Request) {
     // cashier-role browser at all. The counter hides the margin
     // columns + the Show Profit estimate when canViewMargin is
     // false (the server transaction still enforces below-cost +
-    // price-lock from its own catalog read).
-    const role = await sessionRole(session);
+    // price-lock from its own catalog read). `role` was resolved
+    // above for the branch check and is reused here.
     const canViewMargin = role === "owner" || role === "supervisor";
     const gatedProducts = canViewMargin
       ? productsWithMarkdown

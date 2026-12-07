@@ -1,8 +1,9 @@
 // Branch-scoped stock (144/147, Phase B/D1, spec §3.1) — the one
 // hard change of the pack. Until 041, sales sold pooled stock across
 // ALL locations and GRN receive landed in the main store (NULL
-// location). A chain cannot run on pooled stock, so for bakery and
-// department_store tenants:
+// location). A chain cannot run on pooled stock, so for bakery,
+// department_store AND retail tenants (Dec 8, 2026 — owner order:
+// Cash & Carry runs two branches, Branch 1 / Branch 2):
 //   * every stock_locations row belongs to exactly one branch
 //     (147 backfilled a "Main Store" location per branch and mapped
 //     the legacy NULL-location pool onto the Main Branch's store);
@@ -10,8 +11,12 @@
 //     (users.branch_id); a cross-branch sale is refused with a plain
 //     403, never a silent pool;
 //   * GRN receive lands in a location of the receiving branch.
-// Plain retail is UNCHANGED: its FEFO stays pooled and its GRN
-// receive stays location-free.
+// Plain retail was UNCHANGED until Dec 8, 2026: its FEFO stayed
+// pooled and its GRN receive stayed location-free. That changes
+// with the branch switcher — retail is now branch-scoped exactly
+// like bakery / department_store. Single-branch retail tenants
+// are unaffected in practice: their one branch IS the Main Branch,
+// whose scope includes the legacy NULL pool (see below).
 //
 // This file holds the pure scope rules plus the small DB readers the
 // stores use. The pure parts are unit-testable without a database
@@ -25,7 +30,36 @@ import { isRetailFamilyBusinessType } from "./business-type.ts";
 
 /** Business types whose stock is branch-scoped (never pooled). */
 export function isBranchScopedBusinessType(value: unknown): boolean {
-  return value === "bakery" || value === "department_store";
+  return (
+    value === "bakery" || value === "department_store" || value === "retail"
+  );
+}
+
+/**
+ * Head-office roles are never branch-bound: owner / supervisor see
+ * and work ALL branches (owner order, Dec 8, 2026 — the owner sees
+ * Branch 1, Branch 2 and the consolidated view). Branch binding
+ * applies to branch staff (cashiers and other limited roles).
+ * The user row may still carry a branch_id for a head-office user
+ * (the live owner row does) — the binding rules below must ignore
+ * it, never refuse on it.
+ */
+export function isHeadOfficeRole(role: string | null | undefined): boolean {
+  const r = (role ?? "").toLowerCase();
+  return r === "owner" || r === "supervisor";
+}
+
+/**
+ * The effective branch binding for one actor: head-office roles
+ * resolve to null (unbound — may work any branch); everyone else
+ * keeps their user-row branch. Every store that reads
+ * `users.branch_id` for an actor passes it through here first.
+ */
+export function effectiveActorBranchId(
+  role: string | null | undefined,
+  userBranchId: string | null,
+): string | null {
+  return isHeadOfficeRole(role) ? null : userBranchId;
 }
 
 /** A batch row as the FEFO queries return it. */
@@ -132,17 +166,21 @@ export function branchBatchWhereClause(
 /**
  * Cross-branch sale rule (spec §3.1): a cashier whose user row
  * carries a branch may only sell for THAT branch. Head-office staff
- * (owner/supervisor with no branch on their user row) may sell for
- * any branch. A missing explicit branch means "the cashier's own
- * branch" and is never a refusal. Pure — the sale store calls it
- * before any stock moves.
+ * (owner/supervisor — `role`, or no branch on their user row) may
+ * sell for any branch. A missing explicit branch means "the
+ * cashier's own branch" and is never a refusal. Pure — the sale
+ * store calls it before any stock moves.
  */
 export function crossBranchSaleRefused(args: {
   businessType: string | null;
   requestedBranchId: string | null;
   cashierBranchId: string | null;
+  /** The actor's role (lowercase); owner/supervisor are never
+   *  refused even when their user row carries a branch_id. */
+  role?: string | null;
 }): string | null {
   if (!isBranchScopedBusinessType(args.businessType)) return null;
+  if (isHeadOfficeRole(args.role ?? null)) return null;
   if (!args.requestedBranchId) return null;
   if (!args.cashierBranchId) return null;
   if (args.requestedBranchId === args.cashierBranchId) return null;

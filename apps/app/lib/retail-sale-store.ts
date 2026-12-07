@@ -142,9 +142,10 @@ function priceRow<T extends Record<string, unknown>>(row: T): T {
  *  (156) Raw materials never appear here: is_sellable = false rows
  *  are filtered out for every business type — plain retail rows are
  *  all sellable by default, so retail is unchanged. (157) When a
- *  branch scope is passed (bakery / department_store counter), the
- *  stock sum counts ONLY that branch's locations — the other
- *  branch's stock is invisible at this counter, never pooled in. */
+ *  branch scope is passed (bakery / department_store / retail
+ *  counter), the stock sum counts ONLY that branch's locations —
+ *  the other branch's stock is invisible at this counter, never
+ *  pooled in. */
 export async function fetchCounterCatalog(
   client: PoolClient,
   scope?: BranchStockScope | null,
@@ -432,14 +433,20 @@ export async function createRetailSale(
     if (!branchId) return { error: "No active branch found", status: 400 };
   }
 
-  // Branch-scoped stock (147, Phase B/D1): a cashier whose user
-  // row carries a branch may only sell for THAT branch — an
-  // explicit other branch is a plain 403, never a silent pool.
-  // Head-office staff (owner/supervisor with no branch on their
-  // user row) may sell for any branch. Retail tenants skip this
-  // entirely (their stock is pooled, as before).
-  const cashierRow = await client.query<{ branch_id: string | null }>(
-    "SELECT branch_id FROM users WHERE id = $1",
+  // Branch-scoped stock (147, Phase B/D1; retail branch-scoped
+  // since Dec 8, 2026 — owner order: Cash & Carry runs two
+  // branches): a branch-bound cashier may only sell for THAT
+  // branch — an explicit other branch is a plain 403, never a
+  // silent pool. Head-office staff (owner/supervisor) may sell for
+  // any branch even when their user row carries a branch_id (the
+  // live owner row does) — the role, not the row, decides.
+  const cashierRow = await client.query<{
+    branch_id: string | null;
+    role_name: string | null;
+  }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1`,
     [cashierUserId],
   );
   const cashierBranchId = cashierRow.rows[0]?.branch_id ?? null;
@@ -452,6 +459,7 @@ export async function createRetailSale(
     businessType,
     requestedBranchId: input.branchId ?? null,
     cashierBranchId,
+    role: cashierRow.rows[0]?.role_name ?? null,
   });
   if (refused) return { error: refused, status: 403 };
   const stockScope = await resolveBranchStockScope(client, tenantId, branchId);
@@ -1404,9 +1412,10 @@ export async function createRetailSale(
   // FEFO stock check + allocation, per product, batches locked.
   // Requirements are aggregated per product first: two lines of the
   // same product (base + carton) draw from one batch pool.
-  // (157) For bakery / department_store tenants the pool is the
-  // cashier's branch ONLY — Branch B's batches are never in it, so
-  // a Branch A sale leaves Branch B stock exact. Retail stays pooled.
+  // (157) For bakery / department_store / retail tenants the pool
+  // is the cashier's branch ONLY — Branch B's batches are never in
+  // it, so a Branch A sale leaves Branch B stock exact. (Retail is
+  // branch-scoped since Dec 8, 2026 — owner order: two branches.)
   const requiredByProduct = new Map<string, number>();
   for (const line of lines) {
     requiredByProduct.set(
@@ -2286,6 +2295,9 @@ export async function fetchRetailSaleSummaries(
     itemId?: string | null;
     itemName?: string | null;
     offset?: number;
+    /** (Dec 8, 2026 — branch-wise stock) When set, only this
+     *  branch's bills. Null = all branches, exactly as before. */
+    branchId?: string | null;
   },
 ): Promise<RetailSaleSummary[]> {
   const values: unknown[] = [];
@@ -2305,6 +2317,9 @@ export async function fetchRetailSaleSummaries(
   }
   if (args.counterNo !== null) {
     where.push(`s.counter_no = ${push(args.counterNo)}`);
+  }
+  if (args.branchId) {
+    where.push(`s.branch_id = ${push(args.branchId)}`);
   }
   where.push(...saleSearchClauses(push, "s", args));
   const limitPh = push(args.limit);

@@ -24,7 +24,16 @@ export interface PurchaseReportGrn {
 
 export async function fetchPurchases(
   client: PoolClient,
-  args: { from: string; to: string },
+  args: {
+    from: string;
+    to: string;
+    /** (Dec 8, 2026 — branch-wise stock) When set, only this
+     *  branch's GRNs. A NULL branch_id is a legacy row and counts
+     *  as the Main Branch (`mainBranchId`). Null = all branches,
+     *  exactly as before. */
+    branchId?: string | null;
+    mainBranchId?: string | null;
+  },
 ): Promise<{
   grns: PurchaseReportGrn[];
   totals: { count: number; posted_count: number; total_cost_paisa: number };
@@ -38,9 +47,10 @@ export async function fetchPurchases(
        FROM retail_grns g
       WHERE (g.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
         AND (g.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ($3::uuid IS NULL OR g.branch_id = $3 OR (g.branch_id IS NULL AND $3 = $4))
       ORDER BY g.created_at DESC
       LIMIT 500`,
-    [args.from, args.to],
+    [args.from, args.to, args.branchId ?? null, args.mainBranchId ?? null],
   );
   const grns: PurchaseReportGrn[] = res.rows.map((r) => ({
     id: r.id as string,

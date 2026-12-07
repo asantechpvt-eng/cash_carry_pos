@@ -15,9 +15,11 @@
 //      exist for the tenant at all;
 //   2. the per-tenant feature rows — switch modules within the
 //      families the gate allowed.
-// The five-type rule (035/042/144):
+// The five-type rule (035/042/144; retail multi_branch Dec 8, 2026):
 //   * retail          → restaurant-only keys OFF + desi keys OFF
-//                       + bakery keys OFF + department keys OFF
+//                       + bakery keys OFF + `departments` OFF;
+//                       `multi_branch` passes through (owner order:
+//                       Cash & Carry runs two branches)
 //   * bakery          → restaurant-only keys OFF + desi keys OFF
 //                       + multi_branch OFF (the retail family
 //                       passes through — a bakery IS the retail
@@ -151,8 +153,11 @@ export const BAKERY_FEATURE_KEYS = [
  *  `departments` takes effect for bakery AND department_store
  *  (spec §7 Q8 — the owner's locked decision; the D1 gate row that
  *  forced the whole family OFF for bakery was a deviation,
- *  corrected in D2); `multi_branch` only for department_store —
- *  a bakery is single-shop, so the chain key stays OFF there. */
+ *  corrected in D2); `multi_branch` takes effect for
+ *  department_store AND retail (Dec 8, 2026 — owner order: Cash &
+ *  Carry runs two branches; `departments` still stays OFF for
+ *  retail) — a bakery is single-shop, so the chain key stays OFF
+ *  there. */
 export const DEPARTMENT_FEATURE_KEYS = [
   "departments",
   "multi_branch",
@@ -163,6 +168,15 @@ export const DEPARTMENT_FEATURE_KEYS = [
  *  departments module with the chain. */
 export const DEPARTMENT_CHAIN_ONLY_KEYS = [
   "multi_branch",
+] as const satisfies readonly FeatureKey[];
+
+/** The department keys that stay OFF for a retail tenant: the
+ *  whole department family EXCEPT the chain key. (Dec 8, 2026 —
+ *  owner order: Cash & Carry runs two branches, so `multi_branch`
+ *  passes the gate for `retail` while `departments` stays OFF; the
+ *  shop type stays `retail`, never `department_store`.) */
+export const DEPARTMENT_NON_CHAIN_KEYS = [
+  "departments",
 ] as const satisfies readonly FeatureKey[];
 
 /** The retail-engine family (154): retail, bakery and
@@ -205,7 +219,10 @@ export function isDesiFeatureKey(key: FeatureKey): boolean {
 /**
  * Apply the business-type gate to an effective feature set:
  *   * retail          → restaurant-only keys OFF + desi keys OFF
- *                       + bakery keys OFF + department keys OFF
+ *                       + bakery keys OFF + `departments` OFF;
+ *                       `multi_branch` passes through (Dec 8, 2026
+ *                       — owner order: Cash & Carry runs two
+ *                       branches; the shop type stays `retail`)
  *   * bakery          → restaurant-only keys OFF + desi keys OFF
  *                       + multi_branch OFF; retail family, the
  *                       bakery keys AND departments pass through
@@ -234,7 +251,10 @@ export function applyBusinessTypeGate(
     for (const key of RESTAURANT_ONLY_FEATURE_KEYS) gated[key] = false;
     for (const key of DESI_FEATURE_KEYS) gated[key] = false;
     for (const key of BAKERY_FEATURE_KEYS) gated[key] = false;
-    for (const key of DEPARTMENT_FEATURE_KEYS) gated[key] = false;
+    // (Dec 8, 2026 — owner order: Cash & Carry runs two branches)
+    // only the NON-chain department keys are forced off for retail:
+    // `multi_branch` passes through, `departments` stays OFF.
+    for (const key of DEPARTMENT_NON_CHAIN_KEYS) gated[key] = false;
   } else if (businessType === "bakery") {
     for (const key of RESTAURANT_ONLY_FEATURE_KEYS) gated[key] = false;
     for (const key of DESI_FEATURE_KEYS) gated[key] = false;
@@ -271,7 +291,13 @@ export function gateFeatureKey(
     if (isRestaurantOnlyFeatureKey(key)) return false;
     if (isDesiFeatureKey(key)) return false;
     if (isBakeryFeatureKey(key)) return false;
-    if (isDepartmentFeatureKey(key)) return false;
+    // (Dec 8, 2026 — owner order) only the NON-chain department
+    // keys are forced off for retail: `multi_branch` passes through
+    // (its stored row decides), `departments` stays OFF.
+    if (
+      (DEPARTMENT_NON_CHAIN_KEYS as readonly string[]).includes(key)
+    )
+      return false;
     return enabled;
   }
   if (businessType === "bakery") {
@@ -527,6 +553,14 @@ export const RETAIL_NAV_ALLOWLIST = [
   // permission matrix. Bakery and department_store inherit both
   // through the spread allowlists below.
   "/retail/branch-prices",
+  // (Dec 8, 2026 — owner order: Cash & Carry runs two branches)
+  // Branch Management — the Branches page. It also stays behind
+  // the `multi_branch` feature key in the shell, so a tenant with
+  // the key off never sees it; the allowlist only decides suite
+  // membership. Bakery inherits this entry through the spread
+  // below but still never sees it: the gate forces `multi_branch`
+  // OFF for a bakery (single-shop by design).
+  "/retail/branches",
   "/retail/roles",
   // Owner user management (Dec 3 2026) — the owner adds users with
   // roles from the retail shell. Bakery / department_store inherit
@@ -575,8 +609,11 @@ export function isRetailNavAllowed(href: string): boolean {
  * in P1, 164) — the retail allowlist plus the bakery module's own entries
  * plus /retail/departments. Bakery uses the SAME /retail/* pages for
  * counter/dashboard/stock/etc. (one engine, one set of pages).
- * /retail/branches stays OUT: a bakery is single-shop (multi_branch
- * OFF), so it has no branch management.
+ * /retail/branches arrives via the retail spread (Dec 8, 2026) but
+ * stays hidden for a bakery: the shell gates it behind the
+ * `multi_branch` feature key and the gate forces that key OFF for
+ * a bakery (single-shop, multi_branch OFF — store hours live in
+ * Retail Settings instead), so a bakery has no branch management.
  */
 export const BAKERY_NAV_ALLOWLIST = [
   ...RETAIL_NAV_ALLOWLIST,
@@ -597,9 +634,9 @@ export const BAKERY_NAV_ALLOWLIST = [
   "/bakery/my-section",
   // (166, Phase 3 People/Shop) — the roster (shared with the chain)
   // and karigar performance. "/staff" is the staff surface the
-  // roster links from; "/retail/branches" stays OUT (single-shop,
-  // multi_branch OFF — store hours live in Retail Settings
-  // instead). "/payroll" used to be listed here explicitly; it now
+  // roster links from ("/retail/branches" arrives via the retail
+  // spread but stays hidden for a bakery — see the allowlist
+  // header). "/payroll" used to be listed here explicitly; it now
   // arrives via the retail spread above (Dec 3 2026).
   "/staff",
   "/staff/roster",
@@ -619,7 +656,8 @@ export function isBakeryNavAllowed(href: string): boolean {
 export const DEPARTMENT_NAV_ALLOWLIST = [
   ...RETAIL_NAV_ALLOWLIST,
   "/retail/departments",
-  "/retail/branches",
+  // "/retail/branches" arrives via the retail spread above
+  // (Dec 8, 2026 — retail runs two branches too).
   // (166, Phase 3 People/Shop) — the roster, shared with the bakery.
   // "/staff" is the staff surface the roster links from.
   "/staff",
@@ -706,9 +744,13 @@ export function navPayrollManagerAllowed(
  * having to know the gate exists). Writing them goes through the
  * same tenant_features upsert the platform features route uses.
  *
- * Per type (042; bakery + department_store 144):
+ * Per type (042; bakery + department_store 144; retail
+ * multi_branch Dec 8, 2026):
  *   * retail          → RESTAURANT_ONLY keys + all DESI keys
- *                       + all BAKERY keys + all DEPARTMENT keys
+ *                       + all BAKERY keys + `departments` only
+ *                       (`multi_branch` stays absence-means-enabled
+ *                       for retail — owner order Dec 8, 2026: Cash
+ *                       & Carry runs two branches)
  *   * bakery          → RESTAURANT_ONLY keys + all DESI keys
  *                       + multi_branch only (D2 correction, spec
  *                       §7 Q8: departments is ON for bakery, so it
@@ -737,7 +779,7 @@ export function offRowsForBusinessType(
       ...RESTAURANT_ONLY_FEATURE_KEYS,
       ...DESI_FEATURE_KEYS,
       ...BAKERY_FEATURE_KEYS,
-      ...DEPARTMENT_FEATURE_KEYS,
+      ...DEPARTMENT_NON_CHAIN_KEYS,
     ];
   } else if (businessType === "bakery") {
     keys = [

@@ -25,6 +25,12 @@ import {
   saleSearchClauses,
 } from "@/lib/retail-sale-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  effectiveListBranchId,
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 
 // Retail sales API (037, Retail POS C1 counter). Every route is
 // behind requireFeature("retail_counter"), whose check runs the
@@ -51,6 +57,10 @@ const ROLES = ["owner", "supervisor", "cashier"] as const;
 // number; ?itemId=<text> / ?itemName=<text> keep only bills
 // containing a matching item; ?offset=<n> pages the same ordered
 // list (the Searching-and-Printing screen's Back / Next walk).
+// (Dec 8, 2026 — branch-wise stock) ?branch=<id|all> narrows both
+// shapes to one branch's bills; a branch cashier sees only their
+// own branch, head office sees all or one branch by request.
+// Response carries branch_filter + all_branches for the picker.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -110,6 +120,36 @@ export async function GET(req: Request) {
   }
   const summary = params.get("summary") === "1";
 
+  // (Dec 8, 2026 — branch-wise stock) ?branch=<id|all> narrows the
+  // list to one branch's bills: a branch cashier sees only their
+  // own branch, head office sees all or one branch by request. An
+  // unknown branch is a plain 400 ("Unknown branch").
+  const parsedBranch = parseRetailBranchParam(params.get("branch"));
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+  });
+  if ("error" in scoped) return error(403, scoped.error);
+  const branchId = effectiveListBranchId({
+    businessType: meta.businessType,
+    scope: scoped.scope,
+  });
+
   if (summary) {
     const sales = await withTenant(session.tenantId, (client) =>
       fetchRetailSaleSummaries(client, {
@@ -122,9 +162,16 @@ export async function GET(req: Request) {
         itemId,
         itemName,
         offset,
+        branchId,
       }),
     );
-    return NextResponse.json({ sales });
+    return NextResponse.json({
+      sales,
+      branch_filter: branchId ?? "all",
+      all_branches: meta.branches
+        .filter((b) => b.is_active)
+        .map((b) => ({ id: b.id, name: b.name })),
+    });
   }
 
   const sales = await withTenant(session.tenantId, async (client) => {
@@ -134,6 +181,9 @@ export async function GET(req: Request) {
       return `$${values.length}`;
     };
     const where: string[] = [];
+    if (branchId) {
+      where.push(`branch_id = ${push(branchId)}`);
+    }
     if (date) {
       where.push(`(created_at AT TIME ZONE 'Asia/Karachi')::date = ${push(date)}::date`);
     }
@@ -163,7 +213,13 @@ export async function GET(req: Request) {
       res.rows.map((r) => r.id as string),
     );
   });
-  return NextResponse.json({ sales });
+  return NextResponse.json({
+    sales,
+    branch_filter: branchId ?? "all",
+    all_branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+  });
 }
 
 // POST /api/retail/sales — complete a counter sale.

@@ -11,7 +11,7 @@
 // location rules for branch-scoped tenants).
 import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "@/lib/api";
-import { fetchBranchFefoBatches, branchOfLocation, isBranchScopedBusinessType, resolveBranchStockScope } from "@/lib/branch-stock";
+import { fetchBranchFefoBatches, branchOfLocation, effectiveActorBranchId, isBranchScopedBusinessType, resolveBranchStockScope } from "@/lib/branch-stock";
 import { allocateFefo } from "@/lib/retail-sale";
 import {
   rollUpAssemblyCost,
@@ -267,11 +267,19 @@ async function resolveStockLocation(
   if (locationBranchId === null) {
     return { ok: false, error: "Receiving location has no branch", status: 400 };
   }
-  const receiver = await client.query<{ branch_id: string | null }>(
-    "SELECT branch_id FROM users WHERE id = $1",
+  const receiver = await client.query<{
+    branch_id: string | null;
+    role_name: string | null;
+  }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1`,
     [session.userId],
   );
-  const receiverBranchId = receiver.rows[0]?.branch_id ?? null;
+  const receiverBranchId = effectiveActorBranchId(
+    receiver.rows[0]?.role_name ?? null,
+    receiver.rows[0]?.branch_id ?? null,
+  );
   if (receiverBranchId !== null && locationBranchId !== receiverBranchId) {
     return { ok: false, error: "The receiving location belongs to another branch", status: 400 };
   }
@@ -393,15 +401,19 @@ export async function assemble(
     return { ok: false, error: `"${finished.name}" has no bill of materials yet`, status: 400 };
   }
 
-  // The acting user's branch decides the FEFO pool (same as a sale).
-  const user = await client.query<{ branch_id: string | null }>(
-    "SELECT branch_id FROM users WHERE id = $1",
-    [session.userId],
-  );
+  // The RECEIVING location's branch decides the FEFO pool (Dec 8,
+  // 2026): components come from the branch the finished goods land
+  // in — never the actor's user-row branch (an owner working Branch
+  // 2 must draw Branch 2 components). Unscoped tenants resolve
+  // unscoped as before (location is null there).
+  const scopeBranchId =
+    location.value !== null
+      ? await branchOfLocation(client, session.tenantId, location.value)
+      : null;
   const scope = await resolveBranchStockScope(
     client,
     session.tenantId,
-    user.rows[0]?.branch_id ?? null,
+    scopeBranchId,
   );
 
   // Allocate every component FEFO before writing anything.

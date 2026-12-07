@@ -43,8 +43,9 @@ import {
 // per-branch balance is now the EXACT per-branch payable — see
 // GET /api/retail/reports/supplier-payables for the per-branch
 // report with its reconciliation. Branch cashiers see only their
-// own branch; head office sees all (or one branch). Plain retail
-// is not branch-scoped, so the ledger stays whole there.
+// own branch; head office sees all (or one branch). Retail is
+// branch-scoped since Dec 8, 2026 (owner order: two branches), so
+// the ledger narrows per branch there too.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();

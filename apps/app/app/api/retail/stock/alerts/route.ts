@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
+  badRequest,
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { fetchLowStockThreshold, fetchStockAlerts } from "@/lib/retail-stock-store";
+import { resolveBranchStockScope } from "@/lib/branch-stock";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  effectiveListBranchId,
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 
 // GET /api/retail/stock/alerts — the three stock alert lists:
 //   low_stock     — products at or below the tenant's low-stock
@@ -19,9 +28,14 @@ import { fetchLowStockThreshold, fetchStockAlerts } from "@/lib/retail-stock-sto
 // Gated on retail_catalog (NOT a separate inventory key) for
 // consistency with every other retail stock route — the retail pack
 // has no "inventory" feature key of its own.
+//
+// (Dec 8, 2026 — branch-wise stock) ?branch=<id|all> narrows the
+// lists to one branch's batches, so the alerts always agree with
+// the Stock screen's per-branch table. A branch cashier sees only
+// their own branch; head office sees all or one branch by request.
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
@@ -30,9 +44,48 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const url = new URL(req.url);
+  const parsedBranch = parseRetailBranchParam(url.searchParams.get("branch"));
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+  });
+  if ("error" in scoped) {
+    return NextResponse.json({ error: scoped.error }, { status: 403 });
+  }
+  const branchId = effectiveListBranchId({
+    businessType: meta.businessType,
+    scope: scoped.scope,
+  });
   const alerts = await withTenant(session.tenantId, async (client) => {
     const threshold = await fetchLowStockThreshold(client, session.tenantId);
-    return fetchStockAlerts(client, undefined, threshold);
+    const stockScope = await resolveBranchStockScope(
+      client,
+      session.tenantId,
+      branchId,
+    );
+    return fetchStockAlerts(client, undefined, threshold, stockScope);
   });
-  return NextResponse.json({ alerts });
+  return NextResponse.json({
+    alerts,
+    branch_filter: branchId ?? "all",
+    all_branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+  });
 }

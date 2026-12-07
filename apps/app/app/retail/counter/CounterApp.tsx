@@ -17,6 +17,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { formatPaisa, formatPaisaDigits, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+} from "@/lib/retail-branch-selection";
 import { useUnsavedWorkProbe } from "@/lib/unsaved-work";
 import {
   computeLineTotalPaisa,
@@ -1308,7 +1312,24 @@ export default function CounterApp() {
     if (data.printer) setInvoicePrinter(data.printer.invoice ?? null);
     setTierPricingEnabled(data.tierPricingEnabled !== false);
     setBranches(data.branches ?? []);
-    setBranchId((prev) => prev || data.userBranchId || data.branches?.[0]?.id || "");
+    // Branch (Dec 8, 2026 — Branch Switcher): the header switcher's
+    // shared selection wins when it names a real branch ("all" is
+    // never valid at the counter — a sale needs ONE branch, so it
+    // falls through); else the user's own branch, else the first
+    // branch (Branch 1).
+    setBranchId((prev) => {
+      if (prev) return prev;
+      const url =
+        typeof window === "undefined"
+          ? null
+          : new URLSearchParams(window.location.search).get("branch");
+      const stored = url ?? readStoredRetailBranch();
+      const list = (data.branches ?? []) as { id: string }[];
+      if (stored && stored !== "all" && list.some((b) => b.id === stored)) {
+        return stored;
+      }
+      return data.userBranchId || data.branches?.[0]?.id || "";
+    });
     // Phase 4 (168): branch overrides for the preview branch + the
     // department this counter is bound to (null when unbound).
     setBranchPrices(
@@ -1329,10 +1350,30 @@ export default function CounterApp() {
   }, []);
 
   const loadRecent = useCallback(async () => {
-    const res = await fetch("/api/retail/sales?limit=10");
+    const query = branchId
+      ? `?limit=10&branch=${encodeURIComponent(branchId)}`
+      : "?limit=10";
+    const res = await fetch(`/api/retail/sales${query}`);
     if (!res.ok) return;
     const data = await res.json().catch(() => ({}));
     setRecentSales(data.sales ?? []);
+  }, [branchId]);
+
+  // Branch switch (Dec 8, 2026 — Branch Switcher): the header
+  // switcher broadcasts the new branch; the counter follows it at
+  // once (catalog + recent bills reload via the branch effect).
+  // A cashier never receives another branch here — the switcher
+  // only ever writes their own branch for them.
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "" && detail !== "all") {
+        setBranchId(detail);
+      }
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
   }, []);
 
   // (173, Candela C5) Salesperson master — the list behind both

@@ -35,9 +35,9 @@ const WRITE_ROLES = ["owner", "supervisor"] as const;
 // flow / fetchGrnDetail.
 // (Phase B/D3) Branch visibility via resolveReportScope: a branch
 // cashier / stock-keeper sees only their branch's GRNs; head office
-// sees all, or one branch with ?branch=<id>. Plain retail is not
-// branch-scoped, so the list stays whole there. Response carries
-// branch_filter + all_branches for the picker.
+// sees all, or one branch with ?branch=<id>. Retail IS branch-scoped
+// since Dec 8, 2026, so the list narrows for retail too. Response
+// carries branch_filter + all_branches for the picker.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();

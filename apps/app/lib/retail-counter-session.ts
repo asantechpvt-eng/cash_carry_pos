@@ -24,14 +24,20 @@
 //   * any other role → refused here (the routes' role gate runs
 //     first; this is the second lock).
 //
-// Plain retail / restaurant / desi tenants are NOT branch-scoped:
-// their stock is pooled (D1) and their day-close/dashboard role
-// sets are unchanged — the routes only widen the role set for
-// bakery / department_store, so this scope function sees owner /
-// supervisor for them and returns "all", exactly as before.
+// Plain restaurant / desi tenants are NOT branch-scoped: their
+// stock is pooled (D1) and their day-close/dashboard role sets are
+// unchanged. Retail IS branch-scoped since Dec 8, 2026 (owner
+// order: Cash & Carry runs two branches) — the routes only widen
+// the role set for bakery / department_store / retail, so this scope
+// function sees owner / supervisor for them and returns "all",
+// exactly as before.
 
 import type { PoolClient } from "pg";
-import { crossBranchSaleRefused, isBranchScopedBusinessType } from "./branch-stock.ts";
+import {
+  crossBranchSaleRefused,
+  effectiveActorBranchId,
+  isBranchScopedBusinessType,
+} from "./branch-stock.ts";
 
 /** One counter session: the triple a sale records. */
 export interface CounterSession {
@@ -68,9 +74,10 @@ function parseCounterNo(value: unknown): number | null {
  * A branch-bound cashier asking for another branch is refused with
  * the same plain message the sale store refuses a cross-branch sale
  * with (one message for "cannot sell / cannot work there"). Head-
- * office staff (no branch on their user row) may pick any branch.
- * The counter defaults to 1; a non-integer or < 1 counter is an
- * error, never a silent default.
+ * office staff (owner/supervisor — `role`) may pick any branch even
+ * when their user row carries a branch_id (the live owner row does):
+ * the role, not the row, decides. The counter defaults to 1; a
+ * non-integer or < 1 counter is an error, never a silent default.
  */
 export function resolveCounterSession(args: {
   businessType: string | null;
@@ -78,6 +85,9 @@ export function resolveCounterSession(args: {
   userId: string;
   requestedBranchId?: string | null;
   requestedCounterNo?: unknown;
+  /** The actor's role (lowercase); owner/supervisor are never
+   *  branch-bound. */
+  role?: string | null;
 }): SessionResult {
   const requested = args.requestedCounterNo ?? null;
   const parsed = parseCounterNo(requested);
@@ -85,17 +95,19 @@ export function resolveCounterSession(args: {
     return { error: "Counter number must be a whole number of 1 or more" };
   }
   const counterNo = parsed ?? 1;
+  const actorBranchId = effectiveActorBranchId(args.role ?? null, args.userBranchId);
   if (isBranchScopedBusinessType(args.businessType)) {
     const refused = crossBranchSaleRefused({
       businessType: args.businessType,
       requestedBranchId: args.requestedBranchId ?? null,
       cashierBranchId: args.userBranchId,
+      role: args.role ?? null,
     });
     if (refused) return { error: refused };
   }
   return {
     session: {
-      branchId: args.userBranchId ?? args.requestedBranchId ?? null,
+      branchId: actorBranchId ?? args.requestedBranchId ?? null,
       counterNo,
       cashierUserId: args.userId,
     },
@@ -168,10 +180,11 @@ export function resolveReportScope(args: {
  * purchase returns are branch-visible, not cashier-visible — a
  * branch cashier sees everything touching their branch, and the
  * scope's cashierUserId is deliberately NOT applied to them (a
- * transfer / GRN / return has no single cashier). Plain retail
- * (and restaurant / desi) is not branch-scoped, so the scope's
- * branch is ignored there and the list stays whole — the pooled
- * behaviour is unchanged.
+ * transfer / GRN / return has no single cashier). Restaurant / desi
+ * are not branch-scoped, so the scope's branch is ignored there and
+ * the list stays whole — the pooled behaviour is unchanged. Retail
+ * IS branch-scoped since Dec 8, 2026 (owner order: two branches),
+ * so the scope's branch applies there too.
  */
 export function effectiveListBranchId(args: {
   businessType: string | null;

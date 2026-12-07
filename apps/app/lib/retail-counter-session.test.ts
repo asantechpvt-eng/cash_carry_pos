@@ -75,15 +75,40 @@ test("an invalid counter number is an error, never a silent default", () => {
   }
 });
 
-test("plain retail is not branch-bound: a cashier may work any branch (pooled stock, as before)", () => {
+test("retail is branch-bound too (Dec 8, 2026 — owner order: Cash & Carry runs two branches)", () => {
   const r = resolveCounterSession({
     businessType: "retail",
     userBranchId: MAIN,
     userId: ALI,
     requestedBranchId: NORTH,
+    role: "cashier",
+  });
+  assert.ok("error" in r);
+  assert.match(r.error, /only sell stock from their own branch/);
+});
+
+// (Dec 8, 2026) Head-office roles are never branch-bound, even
+// when their user row carries a branch_id — the live owner row
+// does, and the owner must be able to work Branch 2.
+test("an owner with a branch on their user row may still work the other branch", () => {
+  const r = resolveCounterSession({
+    businessType: "retail",
+    userBranchId: MAIN,
+    userId: ALI,
+    requestedBranchId: NORTH,
+    role: "owner",
   });
   assert.ok("session" in r);
-  assert.equal(r.session.branchId, MAIN);
+  assert.equal(r.session.branchId, NORTH);
+  const supervisor = resolveCounterSession({
+    businessType: "retail",
+    userBranchId: MAIN,
+    userId: ALI,
+    requestedBranchId: NORTH,
+    role: "supervisor",
+  });
+  assert.ok("session" in supervisor);
+  assert.equal(supervisor.session.branchId, NORTH);
 });
 
 test("report scope: a cashier sees only their own branch and their own sales", () => {

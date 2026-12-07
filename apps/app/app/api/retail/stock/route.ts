@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  forbidden,
   isUuid,
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -17,6 +19,13 @@ import {
   fetchSupplierProductIds,
 } from "@/lib/retail-stock-store";
 import { computeStockKpis } from "@/lib/retail-stock";
+import { resolveBranchStockScope } from "@/lib/branch-stock";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  effectiveListBranchId,
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 
 // GET /api/retail/stock — per-product stock summary for every product
 // in the tenant's catalog (products with no batches appear with a
@@ -27,6 +36,15 @@ import { computeStockKpis } from "@/lib/retail-stock";
 // that never set one classify exactly as before). Gated on
 // retail_catalog for consistency with the GRN routes (see the note
 // there).
+//
+// (Dec 8, 2026 — branch-wise stock) ?branch=<id|all> narrows the
+// rows to one branch's stock: a branch cashier sees only their own
+// branch (their user row's branch), head office sees all branches
+// or one branch by request. The KPIs (incl. the sales-profit KPI)
+// are computed from the SAME narrowed rows, so a Branch 2 view
+// never shows Branch 1 stock or profit. Response carries
+// branch_filter + all_branches for the picker. An unknown branch is
+// a plain 400 ("Unknown branch"), never a silent whole list.
 //
 // Summary — the 7 Xona Stock Management KPI cards, all computed from
 // the same rows the table renders (lib/retail-stock.computeStockKpis),
@@ -81,10 +99,42 @@ export async function GET(req: Request) {
   if (category !== null && category.length > 120) {
     return badRequest("category must be at most 120 characters");
   }
+  // Branch (Dec 8, 2026): ?branch=<id|all> narrows the rows to one
+  // branch's stock — applied BEFORE the item/supplier filters above,
+  // so the filters only ever narrow the branch's own rows.
+  const parsedBranch = parseRetailBranchParam(url.searchParams.get("branch"));
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    userId: session.userId,
+    requestedBranchId,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const branchId = effectiveListBranchId({
+    businessType: meta.businessType,
+    scope: scoped.scope,
+  });
   const { stock, summary } = await withTenant(session.tenantId, async (client) => {
     const threshold = await fetchLowStockThreshold(client, session.tenantId);
-    const all = await fetchStock(client, undefined, threshold);
-    let stock = all;
+    const stockScope = await resolveBranchStockScope(
+      client,
+      session.tenantId,
+      branchId,
+    );
+    let stock = await fetchStock(client, undefined, threshold, stockScope);
     if (productId !== null) {
       stock = stock.filter((r) => r.product_id === productId);
     }
@@ -95,7 +145,7 @@ export async function GET(req: Request) {
     if (category !== null) {
       stock = stock.filter((r) => matchesCategory(r.category, category));
     }
-    const profit = await fetchStockSalesProfit(client);
+    const profit = await fetchStockSalesProfit(client, branchId);
     // The KPI cards are computed from the same (filtered) rows the
     // table renders, so cards and list always agree — with no filter
     // params this is exactly the old unfiltered summary.
@@ -112,5 +162,12 @@ export async function GET(req: Request) {
       },
     };
   });
-  return NextResponse.json({ stock, summary });
+  return NextResponse.json({
+    stock,
+    summary,
+    branch_filter: branchId ?? "all",
+    all_branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+  });
 }

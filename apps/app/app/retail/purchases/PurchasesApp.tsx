@@ -21,6 +21,10 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+} from "@/lib/retail-branch-selection";
 import { formatPaisa } from "@/lib/money";
 import {
   groupPurchasesByMonth,
@@ -42,18 +46,39 @@ export default function PurchasesApp() {
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [grns, setGrns] = useState<PurchaseReportGrn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Branch (Dec 8, 2026 — Branch Switcher): the header switcher
+  // owns the selection; this screen follows it. "" = server decides
+  // until resolved.
+  const [branch, setBranch] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "";
+  });
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranch(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
 
   const load = useCallback(async (y: number) => {
     try {
+      const query =
+        branch !== "" && branch !== "all"
+          ? `&branch=${encodeURIComponent(branch)}`
+          : "";
       const res = await apiGet<{ grns: PurchaseReportGrn[] }>(
-        `/api/retail/reports/purchases?from=${y}-01-01&to=${y}-12-31`,
+        `/api/retail/reports/purchases?from=${y}-01-01&to=${y}-12-31${query}`,
       );
       setGrns(res.grns);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [branch]);
 
   useEffect(() => {
     void load(year);

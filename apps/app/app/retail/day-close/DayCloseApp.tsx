@@ -11,6 +11,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+  writeRetailBranchSelection,
+} from "@/lib/retail-branch-selection";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { discountPercent } from "@/lib/retail-day-close";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -439,7 +444,27 @@ export default function DayCloseApp() {
   // (D2) Branch picker: "all" or one branch id. Shown only when
   // the tenant has more than one branch — a single-branch bakery
   // never sees a picker. The counter filter narrows to one till.
-  const [branch, setBranch] = useState<string>("all");
+  // (Dec 8, 2026 — Branch Switcher) The header switcher owns the
+  // selection: this picker follows it and writes through the same
+  // shared selection so the header badge stays in sync.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   const [counter, setCounter] = useState<string>("");
   // Search (Nov 2026): the Sales list is capped server-side at the
   // 200 most recent, so the search runs in the API (?q=) over the

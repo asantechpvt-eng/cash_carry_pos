@@ -8,6 +8,10 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+} from "@/lib/retail-branch-selection";
 import { BinEditor, StockWave1Sections, type StockWave1Section } from "./StockWave1Sections";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
@@ -210,27 +214,53 @@ export default function StockApp() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [kpiOpen, setKpiOpen] = useState(false);
 
+  // Branch (Dec 8, 2026 — Branch Switcher): the header switcher
+  // owns the selection; this screen follows it. "" = not yet
+  // resolved — fetch without a branch param and let the server
+  // decide (a cashier sees their own branch, head office sees all)
+  // until the switcher resolves and broadcasts the branch.
+  const [branch, setBranch] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "";
+  });
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranch(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+
   // Server-side item/supplier/category filter: the fetch URL
   // carries the picked values, so the list (and the KPI cards,
   // which are computed from the same rows) is exactly the
-  // filtered set.
+  // filtered set. The branch rides the same URL so the filters
+  // only ever narrow the branch's own rows.
   const stockUrl = useMemo(() => {
     const params = new URLSearchParams();
+    if (branch !== "" && branch !== "all") params.set("branch", branch);
     if (item) params.set("product_id", item.id);
     if (supplier) params.set("supplier_id", supplier.id);
     if (categoryFilter !== null) params.set("category", categoryFilter);
     const s = params.toString();
     return s ? `/api/retail/stock?${s}` : "/api/retail/stock";
-  }, [item, supplier, categoryFilter]);
+  }, [branch, item, supplier, categoryFilter]);
 
   useEffect(() => {
     let live = true;
+    const query =
+      branch !== "" && branch !== "all"
+        ? `?branch=${encodeURIComponent(branch)}`
+        : "";
     (async () => {
       try {
         const [stockRes, alertsRes, grnsRes] = await Promise.all([
           apiGet<StockResponse>(stockUrl),
-          apiGet<AlertsResponse>("/api/retail/stock/alerts"),
-          apiGet<{ grns: GrnRow[] }>("/api/retail/grns"),
+          apiGet<AlertsResponse>(`/api/retail/stock/alerts${query}`),
+          apiGet<{ grns: GrnRow[] }>(`/api/retail/grns${query}`),
         ]);
         if (!live) return;
         setData(stockRes);
@@ -243,7 +273,7 @@ export default function StockApp() {
     return () => {
       live = false;
     };
-  }, [reloadKey, stockUrl]);
+  }, [reloadKey, stockUrl, branch]);
 
   // Header refresh button: re-fetch stock, alerts and GRNs in place.
   useRetailRefresh(() => setReloadKey((k) => k + 1));

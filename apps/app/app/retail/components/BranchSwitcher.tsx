@@ -1,0 +1,184 @@
+// Branch switcher (Dec 8, 2026 — owner order: Branch 1 / Branch 2
+// switch in the header, current branch ALWAYS visible and dynamic).
+// Lives in the AppShell header on retail-family screens: a pill
+// showing the current branch ("Branch 1", "Branch 2" or "All
+// branches") and, for owner/supervisor with more than one branch,
+// a dropdown to switch. A cashier sees a static pill with their own
+// branch — no dropdown, no switching (the server enforces this too).
+// Switching writes the shared selection (localStorage + ?branch= in
+// the URL + a window event) so every branch-aware screen follows at
+// once. Simple English labels only; no KKR / restaurant / bakery
+// wording anywhere.
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  isBranchSwitchAllowed,
+  readStoredRetailBranch,
+  resolveRetailBranchSelection,
+  writeRetailBranchSelection,
+  type BranchListRow,
+} from "@/lib/retail-branch-selection";
+
+export default function BranchSwitcher({
+  role,
+  userBranchId,
+  multiBranchEnabled,
+}: {
+  role: string | null;
+  userBranchId: string | null | undefined;
+  multiBranchEnabled: boolean;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [branches, setBranches] = useState<BranchListRow[]>([]);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!multiBranchEnabled) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/branches", { credentials: "same-origin" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { branches?: BranchListRow[] };
+        if (cancelled) return;
+        setBranches(
+          (data.branches ?? []).map((b) => ({ id: b.id, name: b.name })),
+        );
+      } catch {
+        // Branches stay hidden when the list cannot load — the
+        // screens keep their own branch state; never a crash.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [multiBranchEnabled]);
+
+  // Resolve the selection once the list lands, and follow the
+  // shared selection when a page picker changes it.
+  useEffect(() => {
+    if (branches.length === 0) return;
+    const urlBranch = searchParams.get("branch");
+    const resolved = resolveRetailBranchSelection({
+      branches,
+      userBranchId,
+      role,
+      stored: urlBranch ?? readStoredRetailBranch(),
+    });
+    setSelection(resolved);
+  }, [branches, userBranchId, role, searchParams]);
+
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setSelection(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+
+  // Close the dropdown on an outside tap.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open ]);
+
+  const pick = useCallback(
+    (next: string) => {
+      setSelection(next);
+      setOpen(false);
+      writeRetailBranchSelection(next);
+      // Mirror into the URL so report sections that read
+      // searchParams follow the switch, and the view is shareable.
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "all") params.delete("branch");
+      else params.set("branch", next);
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
+  if (!multiBranchEnabled || branches.length === 0 || selection === null) {
+    return null;
+  }
+  const currentName =
+    selection === "all"
+      ? "All branches"
+      : (branches.find((b) => b.id === selection)?.name ?? branches[0].name);
+  const canSwitch = isBranchSwitchAllowed(role) && branches.length > 1;
+
+  return (
+    <div ref={boxRef} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => (canSwitch ? setOpen((v) => !v) : undefined)}
+        aria-label={`Current branch: ${currentName}${canSwitch ? " — tap to switch branch" : ""}`}
+        title={
+          canSwitch
+            ? `Current branch: ${currentName} — tap to switch`
+            : `Current branch: ${currentName}`
+        }
+        className="flex h-9 min-h-11 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-600 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+      >
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+        <span className="max-w-[110px] truncate">{currentName}</span>
+        {canSwitch && (
+          <span aria-hidden="true" className="text-[9px] leading-none">
+            ▾
+          </span>
+        )}
+      </button>
+      {open && canSwitch && (
+        <div
+          role="menu"
+          className="absolute right-0 top-[calc(100%+6px)] z-50 w-48 overflow-hidden rounded-xl border border-line bg-panel shadow-xl"
+        >
+          {branches.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              role="menuitem"
+              onClick={() => pick(b.id)}
+              className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-[13px] transition hover:bg-raised ${
+                selection === b.id ? "font-bold text-ink" : "text-muted"
+              }`}
+            >
+              <span>{b.name}</span>
+              {selection === b.id && (
+                <span aria-hidden="true" className="text-emerald-500">✓</span>
+              )}
+            </button>
+          ))}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => pick("all")}
+            className={`flex w-full items-center justify-between border-t border-line px-3 py-2.5 text-left text-[13px] transition hover:bg-raised ${
+              selection === "all" ? "font-bold text-ink" : "text-muted"
+            }`}
+          >
+            <span>All branches</span>
+            {selection === "all" && (
+              <span aria-hidden="true" className="text-emerald-500">✓</span>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
