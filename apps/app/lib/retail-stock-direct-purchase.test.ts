@@ -71,10 +71,17 @@ test("batch edit: metadata only, quantity goes through adjustments", () => {
 });
 
 // Both popups close on Esc through the shared stack and carry the
-// shared 40px close chip.
+// shared 40px close chip. (Owner Dec 7 price confirmation: Batch
+// Edit's Esc first dismisses the cost-change confirmation and only
+// then closes the popup — the close behaviour itself is unchanged.)
 test("direct purchase popups: Esc closes, shared close chip", () => {
   assert.ok(popup.includes("useEscapeClose(true, onClose)"), "Add Purchase closes on Esc");
-  assert.ok(editPopup.includes("useEscapeClose(true, onClose)"), "Batch Edit closes on Esc");
+  assert.ok(
+    editPopup.includes("useEscapeClose(true,") &&
+      editPopup.includes("if (confirmCost) setConfirmCost(null)") &&
+      editPopup.includes("else onClose()"),
+    "Batch Edit closes on Esc (confirm first, then close)",
+  );
   assert.ok(popup.includes("<DialogCloseButton"), "Add Purchase carries the shared close chip");
   assert.ok(editPopup.includes("<DialogCloseButton"), "Batch Edit carries the shared close chip");
 });
