@@ -21,6 +21,7 @@
 import { useState } from "react";
 import { apiPost } from "@/lib/client";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
+import { costChangeSummary } from "@/lib/retail-price-confirm";
 import { ADJUSTMENT_REASON_LABELS } from "@/lib/retail-stock-counts";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
@@ -64,7 +65,6 @@ export default function BatchEditPopup({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  useEscapeClose(true, onClose);
   const oldQty = Number(batch.qty_on_hand);
   const [qtyStr, setQtyStr] = useState(String(Number.isInteger(oldQty) ? oldQty : Math.round(oldQty * 1000) / 1000));
   const [costRs, setCostRs] = useState(paisaToRupeesInput(batch.cost_paisa));
@@ -75,9 +75,19 @@ export default function BatchEditPopup({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  // (owner Dec 7) A cost change reprices the whole pile on hand,
+  // so it never saves silently: when the cost differs, the form
+  // first shows a confirmation (old cost → new cost, difference
+  // per unit and on the stock on hand) and only saves once the
+  // user confirms. Esc / Back returns to the form, nothing saved.
+  const [confirmCost, setConfirmCost] = useState<{ oldCost: number; newCost: number } | null>(null);
+  useEscapeClose(true, () => {
+    if (confirmCost) setConfirmCost(null);
+    else onClose();
+  });
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
+  async function save(e: React.FormEvent | null, confirmed = false) {
+    if (e) e.preventDefault();
     const newQty = Number(qtyStr);
     if (!Number.isFinite(newQty) || newQty < 0 || Math.abs(newQty * 1000 - Math.round(newQty * 1000)) > 1e-6) {
       setError("Quantity must be 0 or above (up to 3 decimals).");
@@ -94,6 +104,13 @@ export default function BatchEditPopup({
       return;
     }
     const qtyDelta = roundQty3(newQty - oldQty);
+    // A cost change never saves silently (owner Dec 7): show the
+    // confirmation first — old cost → new cost, difference per
+    // unit and on the stock on hand — and save only on confirm.
+    if (newCost !== batch.cost_paisa && !confirmed) {
+      setConfirmCost({ oldCost: batch.cost_paisa, newCost });
+      return;
+    }
     // Only changed fields travel to the API, so the audit log
     // records real changes and nothing else.
     const patchBody: Record<string, unknown> = { batchId: batch.id };
@@ -163,7 +180,13 @@ export default function BatchEditPopup({
               is corrected here, never silently rewritten.
             </p>
           </div>
-          <DialogCloseButton onClose={onClose} label="Close batch edit" />
+          <DialogCloseButton
+            onClose={() => {
+              if (confirmCost) setConfirmCost(null);
+              else onClose();
+            }}
+            label="Close batch edit"
+          />
         </div>
 
         {savedNote ? (
@@ -175,6 +198,19 @@ export default function BatchEditPopup({
               </button>
             </div>
           </div>
+        ) : confirmCost ? (
+          <ConfirmCostChange
+            batchNo={batch.batch_no}
+            productName={productName}
+            baseUnit={baseUnit}
+            oldCost={confirmCost.oldCost}
+            newCost={confirmCost.newCost}
+            qtyOnHand={oldQty}
+            qtyDelta={roundQty3(Number(qtyStr) - oldQty)}
+            busy={busy}
+            onConfirm={() => void save(null, true)}
+            onBack={() => setConfirmCost(null)}
+          />
         ) : (
           <form onSubmit={save} onKeyDown={handleEnterToNextField} className="mt-4 space-y-3">
             <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -216,6 +252,94 @@ export default function BatchEditPopup({
             </div>
           </form>
         )}
+      </div>
+    </div>
+  );
+}
+
+// (owner Dec 7) Cost-change confirmation: the old cost and the new
+// cost side by side, the difference per unit, and what the change
+// does to the value of the stock on hand — nothing saves until
+// "Confirm cost change" is pressed. Qty/bin/expiry changes do not
+// get this step; they save straight from the form as before.
+function ConfirmCostChange({
+  batchNo,
+  productName,
+  baseUnit,
+  oldCost,
+  newCost,
+  qtyOnHand,
+  qtyDelta,
+  busy,
+  onConfirm,
+  onBack,
+}: {
+  batchNo: string;
+  productName: string;
+  baseUnit: string;
+  oldCost: number;
+  newCost: number;
+  qtyOnHand: number;
+  qtyDelta: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onBack: () => void;
+}) {
+  const { deltaPaisa: delta, valueDeltaPaisa: valueDelta, direction } = costChangeSummary(oldCost, newCost, qtyOnHand);
+  const signed = (paisa: number) =>
+    `${paisa > 0 ? "+" : paisa < 0 ? "−" : ""}${formatPaisa(Math.abs(paisa))}`;
+  const up = direction === "up";
+  return (
+    <div className="mt-4 space-y-4">
+      <p className="text-sm">
+        The cost price of <strong>{productName}</strong> · batch {batchNo} is{" "}
+        {up ? "going up" : delta < 0 ? "going down" : "not changing"} — please
+        confirm before it changes.
+      </p>
+      <dl className="space-y-2 rounded-lg border border-line bg-inset/50 p-3 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-muted">Cost per unit</dt>
+          <dd className="tnum">
+            {formatPaisa(oldCost)} → <strong>{formatPaisa(newCost)}</strong>
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-muted">Change per unit</dt>
+          <dd className={`tnum font-semibold ${up ? "text-rose-600" : "text-emerald-600"}`}>
+            {signed(delta)} / {baseUnit}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-muted">On hand</dt>
+          <dd className="tnum">
+            {qtyOnHand} {baseUnit}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-muted">Stock value change</dt>
+          <dd className={`tnum font-semibold ${valueDelta > 0 ? "text-rose-600" : valueDelta < 0 ? "text-emerald-600" : ""}`}>
+            {signed(valueDelta)}
+          </dd>
+        </div>
+        {qtyDelta !== 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <dt className="text-muted">Quantity also changes</dt>
+            <dd className="tnum">
+              {qtyOnHand} → {qtyOnHand + qtyDelta} {baseUnit} (recorded as an adjustment)
+            </dd>
+          </div>
+        )}
+      </dl>
+      <p className="text-sm text-muted">
+        Repricing revalues the whole pile on hand at the new cost.
+      </p>
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} onClick={onConfirm} className={`${btnCls} min-h-11 flex-1`}>
+          {busy ? "Saving…" : "Confirm cost change"}
+        </button>
+        <button type="button" onClick={onBack} className={`${btnGhostCls} min-h-11`}>
+          Back
+        </button>
       </div>
     </div>
   );

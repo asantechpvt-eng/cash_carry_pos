@@ -13,13 +13,16 @@ import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa } from "@/lib/money";
+import { markdownChangeSummary, markedPricePaisa } from "@/lib/retail-price-confirm";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   Card,
+  DialogCloseButton,
   EmptyNote,
   ErrorBox,
   PageHeader,
   Pill,
+  btnCls,
   btnGhostCls,
   inputCls,
   tableWrapCls,
@@ -29,6 +32,7 @@ import {
   thNumCls,
   theadCls,
   trCls,
+  useEscapeClose,
 } from "../../../components/ui";
 
 interface MarkdownBatch {
@@ -58,6 +62,12 @@ export default function MarkdownApp() {
   const [error, setError] = useState<string | null>(null);
   const [manual, setManual] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // (owner Dec 7) A markdown changes the price customers pay, so
+  // Set / Clear never posts silently: it first shows a
+  // confirmation (old marked price → new marked price) and posts
+  // only on confirm. Esc / Cancel goes back, nothing saved.
+  const [confirmMd, setConfirmMd] = useState<{ batch: MarkdownBatch; percent: number | null } | null>(null);
+  useEscapeClose(confirmMd !== null, () => setConfirmMd(null));
 
   const load = useCallback(async () => {
     try {
@@ -75,6 +85,27 @@ export default function MarkdownApp() {
 
   // Header refresh button: re-fetch markdown batches in place.
   useRetailRefresh(() => load());
+
+  // Ask first: show the old marked price → new marked price and
+  // post only when the user confirms the change.
+  function requestMarkdown(batch: MarkdownBatch, percent: number | null) {
+    if (percent !== null && (!Number.isFinite(percent) || percent < 0 || percent > 100)) {
+      setError("Markdown percent must be between 0 and 100.");
+      return;
+    }
+    const { oldMarkedPaisa: oldMarked, newMarkedPaisa: newMarked } = markdownChangeSummary(
+      batch.retail_price_paisa,
+      batch.effective_percent,
+      percent,
+    );
+    if (newMarked === oldMarked) {
+      setError(
+        `Marked price is already ${formatPaisa(oldMarked)} for ${batch.product_name} batch ${batch.batch_no}.`,
+      );
+      return;
+    }
+    setConfirmMd({ batch, percent });
+  }
 
   async function setMarkdown(batchId: string, percent: number | null) {
     setBusy(batchId);
@@ -142,9 +173,7 @@ export default function MarkdownApp() {
                 </thead>
                 <tbody>
                   {data.batches.map((b) => {
-                    const markedPrice = Math.round(
-                      b.retail_price_paisa * (100 - (b.effective_percent ?? 0)) / 100,
-                    );
+                    const markedPrice = markedPricePaisa(b.retail_price_paisa, b.effective_percent);
                     return (
                       <tr key={b.batch_id} className={trCls}>
                         <td className={tdCls}>
@@ -177,7 +206,7 @@ export default function MarkdownApp() {
                               type="button"
                               className={btnGhostCls}
                               disabled={busy === b.batch_id || manual[b.batch_id] === undefined || manual[b.batch_id] === ""}
-                              onClick={() => void setMarkdown(b.batch_id, Number(manual[b.batch_id]))}
+                              onClick={() => requestMarkdown(b, Number(manual[b.batch_id]))}
                             >
                               Set
                             </button>
@@ -186,7 +215,7 @@ export default function MarkdownApp() {
                                 type="button"
                                 className={btnGhostCls}
                                 disabled={busy === b.batch_id}
-                                onClick={() => void setMarkdown(b.batch_id, null)}
+                                onClick={() => requestMarkdown(b, null)}
                               >
                                 Clear
                               </button>
@@ -202,6 +231,93 @@ export default function MarkdownApp() {
           )}
         </Card>
       )}
+      </div>
+      {confirmMd !== null && (
+        <MarkdownConfirm
+          batch={confirmMd.batch}
+          percent={confirmMd.percent}
+          busy={busy !== null}
+          onConfirm={() => {
+            const c = confirmMd;
+            setConfirmMd(null);
+            void setMarkdown(c.batch.batch_id, c.percent);
+          }}
+          onCancel={() => setConfirmMd(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// (owner Dec 7) Markdown confirmation: the marked price customers
+// pay, old → new, with the percent that produces it — nothing posts
+// until "Confirm price change" is pressed.
+function MarkdownConfirm({
+  batch,
+  percent,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  batch: MarkdownBatch;
+  percent: number | null;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { oldMarkedPaisa: oldMarked, newMarkedPaisa: newMarked, deltaPaisa: delta } =
+    markdownChangeSummary(batch.retail_price_paisa, batch.effective_percent, percent);
+  const signed =
+    delta > 0 ? `+${formatPaisa(delta)}` : delta < 0 ? `−${formatPaisa(-delta)}` : formatPaisa(0);
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 sm:p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Confirm marked price change">
+      <div className="w-full max-w-md rounded-xl bg-panel p-5 shadow-xl sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold tracking-tight text-ink">Confirm price change</h3>
+            <p className="mt-0.5 text-sm text-muted">
+              {batch.product_name} · batch {batch.batch_no}
+            </p>
+          </div>
+          <DialogCloseButton onClose={onCancel} label="Close price confirmation" />
+        </div>
+        <div className="mt-4 space-y-4">
+          <p className="text-sm">
+            The marked price customers pay is {delta < 0 ? "going down" : "going up"} — please confirm before it changes.
+          </p>
+          <dl className="space-y-2 rounded-lg border border-line bg-inset/50 p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">Marked price</dt>
+              <dd className="tnum">
+                {formatPaisa(oldMarked)} → <strong>{formatPaisa(newMarked)}</strong>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">Change</dt>
+              <dd className={`tnum font-semibold ${delta < 0 ? "text-emerald-600" : "text-rose-600"}`}>{signed}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">Markdown</dt>
+              <dd className="tnum">
+                {percent === null ? "Cleared (full price)" : `${percent}% off`}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-muted">On hand</dt>
+              <dd className="tnum">
+                {batch.qty_on_hand} {batch.base_unit}
+              </dd>
+            </div>
+          </dl>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={onConfirm} className={`${btnCls} min-h-11 flex-1`}>
+              {busy ? "Saving…" : "Confirm price change"}
+            </button>
+            <button type="button" onClick={onCancel} className={`${btnGhostCls} min-h-11`}>
+              Cancel
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
