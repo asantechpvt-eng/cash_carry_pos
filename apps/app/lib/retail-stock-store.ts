@@ -1049,6 +1049,34 @@ export async function fetchStock(
 }
 
 /**
+ * Stock Nimbus filter (owner Dec 7, 2026) — product ids that have
+ * >=1 on-hand batch received from this supplier.
+ *
+ * stock_batches carries no supplier: the link is product + batch_no
+ * to a posted GRN line (retail_grn_items -> retail_grns.supplier_id).
+ * A batch merged across receipts from two suppliers matches either
+ * supplier — the filter means "stock here came from this supplier",
+ * not "this batch belongs only to this supplier". Draft/received
+ * (unposted) GRNs add no stock, so only posted GRNs count.
+ */
+export async function fetchSupplierProductIds(
+  client: PoolClient,
+  supplierId: string,
+): Promise<Set<string>> {
+  const res = await client.query<{ product_id: string }>(
+    `SELECT DISTINCT b.product_id
+       FROM stock_batches b
+       JOIN retail_grn_items i
+         ON i.product_id = b.product_id AND i.batch_no = b.batch_no
+       JOIN retail_grns g
+         ON g.id = i.grn_id AND g.supplier_id = $1 AND g.status = 'posted'
+      WHERE b.qty_on_hand > 0`,
+    [supplierId],
+  );
+  return new Set(res.rows.map((r) => r.product_id));
+}
+
+/**
  * All-time sales profit for the Stock Management KPIs (Xona's
  * "Total Sales Profit"): completed retail_sales only (voids
  * contribute nothing — the day-close rule), profit via

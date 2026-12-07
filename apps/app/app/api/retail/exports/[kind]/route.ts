@@ -113,6 +113,12 @@ import {
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 import { fetchPurchases } from "@/lib/retail-purchases-store";
+import {
+  fetchLowStockThreshold,
+  fetchStock,
+  fetchSupplierProductIds,
+} from "@/lib/retail-stock-store";
+import { filterStockRows, type StockFilter } from "@/lib/retail-stock";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
 import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
@@ -324,6 +330,30 @@ export async function GET(req: Request, { params }: Ctx) {
   if (premiumAccountId !== null && !isUuid(premiumAccountId)) {
     return badRequest("account_id must be a valid id");
   }
+  // Stock Nimbus filter (owner Dec 7, 2026): the Stock screen's
+  // item/supplier/status/text filters thread through the stock
+  // export too, so the file matches the filtered screen. Department
+  // + branch already flow through deptFilter/branchFilter below.
+  const stockSupplierId = url.searchParams.get("supplier_id");
+  if (kind === "stock" && stockSupplierId !== null && !isUuid(stockSupplierId)) {
+    return badRequest("supplier_id must be a valid id");
+  }
+  const stockStatusRaw = url.searchParams.get("status");
+  const stockStatus: StockFilter | null =
+    kind === "stock" && stockStatusRaw !== null && stockStatusRaw !== "all"
+      ? (stockStatusRaw as StockFilter)
+      : null;
+  if (
+    kind === "stock" &&
+    stockStatusRaw !== null &&
+    !["all", "in_stock", "low", "out", "expired"].includes(stockStatusRaw)
+  ) {
+    return badRequest("status must be all, in_stock, low, out or expired");
+  }
+  const stockQ = url.searchParams.get("q");
+  if (kind === "stock" && stockQ !== null && stockQ.length > 128) {
+    return badRequest("q must be at most 128 characters");
+  }
   // Store Wise (owner Dec 7, 2026): the sales-report export also
   // groups by store or counter — validated here, before any DB
   // work, so the handler below never returns a response object
@@ -460,8 +490,46 @@ export async function GET(req: Request, { params }: Ctx) {
         "SELECT id FROM branches ORDER BY created_at, name LIMIT 1",
       );
       const mainBranchId = mainRes.rows[0]?.id ?? null;
+      // Stock Nimbus filter (owner Dec 7, 2026): the file carries
+      // only the products the filtered screen shows. The batch rows
+      // are per-batch, so the screen filters are applied at product
+      // level (fetchStock + the same status/text rules the screen
+      // uses), then batch rows are restricted to those products.
+      // Branch/department stay with filterExportRows below.
+      const stockFilterActive =
+        premiumProductId !== null ||
+        stockSupplierId !== null ||
+        stockStatus !== null ||
+        stockQ !== null;
+      let allowedProductIds: Set<string> | null = null;
+      if (stockFilterActive) {
+        const threshold = await fetchLowStockThreshold(client, session.tenantId);
+        let stockRows = await fetchStock(client, undefined, threshold);
+        if (premiumProductId !== null) {
+          stockRows = stockRows.filter((r) => r.product_id === premiumProductId);
+        }
+        if (stockStatus !== null) {
+          stockRows = filterStockRows(stockRows, stockStatus, threshold);
+        }
+        if (stockQ !== null) {
+          const needle = stockQ.trim().toLowerCase();
+          if (needle) {
+            stockRows = stockRows.filter(
+              (r) =>
+                r.name.toLowerCase().includes(needle) ||
+                r.sku.toLowerCase().includes(needle) ||
+                (r.barcode ?? "").toLowerCase().includes(needle),
+            );
+          }
+        }
+        if (stockSupplierId !== null) {
+          const ids = await fetchSupplierProductIds(client, stockSupplierId);
+          stockRows = stockRows.filter((r) => ids.has(r.product_id));
+        }
+        allowedProductIds = new Set(stockRows.map((r) => r.product_id));
+      }
       const res = await client.query(
-        `SELECT p.sku, p.name, p.department_id, b.batch_no, b.expiry_date::text AS expiry_date,
+        `SELECT p.id AS product_id, p.sku, p.name, p.department_id, b.batch_no, b.expiry_date::text AS expiry_date,
                 b.qty_on_hand, b.cost_paisa, l.name AS location_name,
                 COALESCE(l.branch_id, $1) AS branch_id, b.bin_code
            FROM stock_batches b
@@ -470,13 +538,18 @@ export async function GET(req: Request, { params }: Ctx) {
           ORDER BY p.name, b.expiry_date NULLS LAST, b.received_at`,
         [mainBranchId],
       );
-      const rows: (ExportFilterRow & { row: Record<string, unknown> })[] =
+      const rows: (ExportFilterRow & { row: Record<string, unknown>; product_id: string })[] =
         res.rows.map((r) => ({
           branch_id: (r.branch_id as string | null) ?? null,
           department_ids: [(r.department_id as string | null) ?? null],
+          product_id: r.product_id as string,
           row: r,
         }));
-      const kept = filterExportRows(rows, {
+      const inScope =
+        allowedProductIds === null
+          ? rows
+          : rows.filter((r) => allowedProductIds.has(r.product_id));
+      const kept = filterExportRows(inScope, {
         branchId: branchFilter,
         departmentId: deptFilter,
       });

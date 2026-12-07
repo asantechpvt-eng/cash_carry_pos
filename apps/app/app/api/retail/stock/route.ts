@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
+  badRequest,
+  isUuid,
   requireFeature,
   requireRole,
   requireSession,
@@ -11,6 +13,7 @@ import {
   fetchLowStockThreshold,
   fetchStock,
   fetchStockSalesProfit,
+  fetchSupplierProductIds,
 } from "@/lib/retail-stock-store";
 import { computeStockKpis } from "@/lib/retail-stock";
 
@@ -45,7 +48,7 @@ import { computeStockKpis } from "@/lib/retail-stock";
 // figure under the Xona card name.
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
@@ -54,10 +57,35 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  // Stock Nimbus filter (owner Dec 7, 2026): the item + supplier
+  // pickers on the Stock screen filter server-side, so the list the
+  // screen renders is exactly the filtered set (status/department/
+  // text search stay client-side, as before). No date range: stock
+  // is a point-in-time snapshot; dates belong to Movement.
+  const url = new URL(req.url);
+  const productId = url.searchParams.get("product_id");
+  if (productId !== null && !isUuid(productId)) {
+    return badRequest("product_id must be a valid id");
+  }
+  const supplierId = url.searchParams.get("supplier_id");
+  if (supplierId !== null && !isUuid(supplierId)) {
+    return badRequest("supplier_id must be a valid id");
+  }
   const { stock, summary } = await withTenant(session.tenantId, async (client) => {
     const threshold = await fetchLowStockThreshold(client, session.tenantId);
-    const stock = await fetchStock(client, undefined, threshold);
+    const all = await fetchStock(client, undefined, threshold);
+    let stock = all;
+    if (productId !== null) {
+      stock = stock.filter((r) => r.product_id === productId);
+    }
+    if (supplierId !== null) {
+      const ids = await fetchSupplierProductIds(client, supplierId);
+      stock = stock.filter((r) => ids.has(r.product_id));
+    }
     const profit = await fetchStockSalesProfit(client);
+    // The KPI cards are computed from the same (filtered) rows the
+    // table renders, so cards and list always agree — with no filter
+    // params this is exactly the old unfiltered summary.
     const kpis = computeStockKpis(stock, profit.gross_profit_estimate_paisa);
     return {
       stock,

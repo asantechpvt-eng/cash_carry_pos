@@ -18,9 +18,13 @@ import {
   type StockFilter,
 } from "@/lib/retail-stock";
 import {
+  FilterPicker,
   FilterSelect,
   PremiumFilterBar,
   useRetailDepartments,
+  useRetailProducts,
+  useRetailSuppliers,
+  type PickerOption,
 } from "../components/PremiumFilterBar";
 import {
   Card,
@@ -148,6 +152,17 @@ export default function StockApp() {
   // server already returns department_id/name per row).
   const [department, setDepartment] = useState("all");
   const departments = useRetailDepartments();
+  // Stock Nimbus filter (owner Dec 7, 2026): searchable item picker
+  // (F1) + supplier picker. Both filter server-side (see the stock
+  // API: product_id / supplier_id) — the supplier rule is "product
+  // has >=1 on-hand batch received from this supplier" (batches
+  // carry no supplier; the link is product + batch_no to a posted
+  // GRN). The supplier list is owner/supervisor-only on the API,
+  // so for a cashier it loads empty and the picker stays hidden.
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [supplier, setSupplier] = useState<PickerOption | null>(null);
+  const products = useRetailProducts();
+  const suppliers = useRetailSuppliers();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [receivingId, setReceivingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -159,12 +174,23 @@ export default function StockApp() {
   const [expiringDismissed, setExpiringDismissed] = useState(false);
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
 
+  // Server-side item/supplier filter: the fetch URL carries the
+  // picked ids, so the list (and the KPI cards, which are computed
+  // from the same rows) is exactly the filtered set.
+  const stockUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (item) params.set("product_id", item.id);
+    if (supplier) params.set("supplier_id", supplier.id);
+    const s = params.toString();
+    return s ? `/api/retail/stock?${s}` : "/api/retail/stock";
+  }, [item, supplier]);
+
   useEffect(() => {
     let live = true;
     (async () => {
       try {
         const [stockRes, alertsRes, grnsRes] = await Promise.all([
-          apiGet<StockResponse>("/api/retail/stock"),
+          apiGet<StockResponse>(stockUrl),
           apiGet<AlertsResponse>("/api/retail/stock/alerts"),
           apiGet<{ grns: GrnRow[] }>("/api/retail/grns"),
         ]);
@@ -179,7 +205,7 @@ export default function StockApp() {
     return () => {
       live = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, stockUrl]);
 
   // Header refresh button: re-fetch stock, alerts and GRNs in place.
   useRetailRefresh(() => setReloadKey((k) => k + 1));
@@ -214,15 +240,18 @@ export default function StockApp() {
         department === "all" ||
         (department === "general" ? r.department_id === null : r.department_id === department),
     );
+    // Item is also filtered server-side; the client-side check keeps
+    // a stale (pre-refetch) list from showing the wrong product.
+    const picked = item ? all.filter((r) => r.product_id === item.id) : all;
     const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
+    if (!q) return picked;
+    return picked.filter(
       (r) =>
         r.name.toLowerCase().includes(q) ||
         r.sku.toLowerCase().includes(q) ||
         (r.barcode ?? "").toLowerCase().includes(q),
     );
-  }, [data, query, filter, department, threshold]);
+  }, [data, query, filter, department, item, threshold]);
   // (speed-2000, owner Dec 6) Render cap: at 2000 products the
   // stock table built 2000 rows on open. First 300 render;
   // search/filter narrows the rest. Under the cap: unchanged.
@@ -238,6 +267,22 @@ export default function StockApp() {
   }
 
   const summary = data?.summary;
+
+  // Download = screen (owner Dec 7, 2026): the header export links
+  // carry every active filter, and the stock export applies them
+  // server-side — the file is the filtered screen, not the whole
+  // stock list. No date range: stock is a point-in-time snapshot.
+  const exportQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    if (item) params.set("product_id", item.id);
+    if (supplier) params.set("supplier_id", supplier.id);
+    if (filter !== "all") params.set("status", filter);
+    if (department !== "all") params.set("department", department);
+    if (query.trim()) params.set("q", query.trim());
+    return params.toString();
+  }, [item, supplier, filter, department, query]);
+  const exportHref = (format: string) =>
+    `/api/retail/exports/stock?format=${format}${exportQuery ? `&${exportQuery}` : ""}`;
 
   return (
     <div className="retail-neat retail-fit space-y-4">
@@ -274,13 +319,13 @@ export default function StockApp() {
             </Link>
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted">Export:</span>
-              <a href="/api/retail/exports/stock?format=csv" className={btnGhostCls}>
+              <a href={exportHref("csv")} className={btnGhostCls}>
                 CSV
               </a>
-              <a href="/api/retail/exports/stock?format=pdf" className={btnGhostCls}>
+              <a href={exportHref("pdf")} className={btnGhostCls}>
                 PDF
               </a>
-              <a href="/api/retail/exports/stock?format=xlsx" className={btnGhostCls}>
+              <a href={exportHref("xlsx")} className={btnGhostCls}>
                 Excel
               </a>
             </span>
@@ -358,11 +403,13 @@ export default function StockApp() {
       <Card title="Product Stock">
         <PremiumFilterBar
           title="Filter stock"
-          hasActiveFilters={filter !== "all" || department !== "all" || query.trim() !== ""}
+          hasActiveFilters={filter !== "all" || department !== "all" || query.trim() !== "" || item !== null || supplier !== null}
           onClear={() => {
             setFilter("all");
             setDepartment("all");
             setQuery("");
+            setItem(null);
+            setSupplier(null);
           }}
           resultText={`${rows.length} ${rows.length === 1 ? "product" : "products"}`}
           defaultCollapsed
@@ -371,6 +418,8 @@ export default function StockApp() {
             ...(department !== "all"
               ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
               : []),
+            ...(item ? [{ key: "item", label: `Item: ${item.label}${item.sub ? ` · ${item.sub}` : ""}`, onRemove: () => setItem(null) }] : []),
+            ...(supplier ? [{ key: "supplier", label: `Supplier: ${supplier.label}`, onRemove: () => setSupplier(null) }] : []),
           ]}
         >
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter products by stock status">
@@ -400,6 +449,27 @@ export default function StockApp() {
                 { value: "general", label: "General (no department)" },
                 ...departments.map((d) => ({ value: d.id, label: d.label })),
               ]}
+            />
+          )}
+          <FilterPicker
+            label="Item"
+            placeholder="Type code, name or SKU, or press F1"
+            options={products}
+            value={item}
+            onPick={setItem}
+            onClear={() => setItem(null)}
+            f1Opens
+            ariaLabel="Filter stock by item"
+          />
+          {suppliers !== null && suppliers.length > 0 && (
+            <FilterPicker
+              label="Supplier"
+              placeholder="Type supplier name"
+              options={suppliers}
+              value={supplier}
+              onPick={setSupplier}
+              onClear={() => setSupplier(null)}
+              ariaLabel="Filter stock by supplier"
             />
           )}
           <input
