@@ -1839,14 +1839,30 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // old per-line "Cost Rs X" used), now shown below Balance in
   // the rail instead of under every item name. Null for a
   // cashier (cost_paisa is null in their catalog).
+  // (Dec 7, owner: F6 cost in Wholesale) The figure is the
+  // FOCUS item's unit cost. A Wholesale Enter (or a dropdown
+  // click) only SELECTS the item into the entry row until its
+  // price is typed, so with an empty bill there is no line and
+  // F6 showed nothing. The pending entry pick is the focus item
+  // then — its cost, same source × the picked unit's factor.
+  // A pick never outlives its add (commitPick clears it), so
+  // Retail behaviour after an add is unchanged.
+  const entryPickUnitCostPaisa =
+    entryPick?.product.cost_paisa != null
+      ? Math.round(
+          entryPick.product.cost_paisa *
+            (entryPick.unit?.factor_to_base ?? 1),
+        )
+      : null;
   const selectedUnitCostPaisa =
-    selectedProduct?.cost_paisa != null && selectedLine
+    entryPickUnitCostPaisa ??
+    (selectedProduct?.cost_paisa != null && selectedLine
       ? Math.round(
           selectedProduct.cost_paisa *
             (selectedProduct.units.find((u) => u.id === selectedLine.unitId)
               ?.factor_to_base ?? 1),
         )
-      : null;
+      : null);
   // (187, Candela completion T4) Warn mode: the selected
   // product's total bill quantity (base units) vs its on-hand —
   // the On Hand figure flags red when the bill needs more.
@@ -4756,9 +4772,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       : " invisible"
                   }`}
                   title={
-                    selectedUnitCostPaisa !== null && selectedLine
-                      ? `Line cost ${formatPaisa(Math.round(selectedUnitCostPaisa * selectedLine.qty))} — F6 hides cost`
-                      : undefined
+                    entryPickUnitCostPaisa !== null
+                      ? `Item cost ${formatPaisa(Math.round(entryPickUnitCostPaisa * pickQty))} — F6 hides cost`
+                      : selectedUnitCostPaisa !== null && selectedLine
+                        ? `Line cost ${formatPaisa(Math.round(selectedUnitCostPaisa * selectedLine.qty))} — F6 hides cost`
+                        : undefined
                   }
                 >
                   {formatPaisaDigits(selectedUnitCostPaisa ?? 0)}
