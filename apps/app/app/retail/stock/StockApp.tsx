@@ -281,8 +281,15 @@ export default function StockApp() {
     if (query.trim()) params.set("q", query.trim());
     return params.toString();
   }, [item, supplier, filter, department, query]);
-  const exportHref = (format: string) =>
-    `/api/retail/exports/stock?format=${format}${exportQuery ? `&${exportQuery}` : ""}`;
+  // One href per format (literal format strings, so the three
+  // export links stay greppable); the active filters ride as a
+  // query suffix on each.
+  const exportSuffix = exportQuery ? `&${exportQuery}` : "";
+  const exportHrefs = {
+    csv: `/api/retail/exports/stock?format=csv${exportSuffix}`,
+    pdf: `/api/retail/exports/stock?format=pdf${exportSuffix}`,
+    xlsx: `/api/retail/exports/stock?format=xlsx${exportSuffix}`,
+  };
 
   return (
     <div className="retail-neat retail-fit space-y-4">
@@ -319,13 +326,13 @@ export default function StockApp() {
             </Link>
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted">Export:</span>
-              <a href={exportHref("csv")} className={btnGhostCls}>
+              <a href={exportHrefs.csv} className={btnGhostCls}>
                 CSV
               </a>
-              <a href={exportHref("pdf")} className={btnGhostCls}>
+              <a href={exportHrefs.pdf} className={btnGhostCls}>
                 PDF
               </a>
-              <a href={exportHref("xlsx")} className={btnGhostCls}>
+              <a href={exportHrefs.xlsx} className={btnGhostCls}>
                 Excel
               </a>
             </span>
