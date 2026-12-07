@@ -17,6 +17,8 @@ import assert from "node:assert/strict";
 import {
   advanceIsLocked,
   allocateSettlement,
+  autoAbsentDates,
+  cleanMonthlyOffDays,
   computeAdvanceDeduction,
   computeAdvanceDeductionCapped,
   computeCommissionPaisa,
@@ -26,8 +28,11 @@ import {
   computeSalaryCore,
   dutyStartMinutesOfDay,
   isLateArrival,
+  isOffDay,
+  monthlyOffDates,
   perDayRatePaisa,
   registerDayCode,
+  summarizeAttendanceMonth,
 } from "./payroll-math.ts";
 
 // --- computeCommissionPaisa ------------------------------------------------
@@ -376,6 +381,83 @@ test("register day codes: P/L/H/A/LV/OFF and working the off day stays P", () =>
   assert.equal(registerDayCode({ status: "leave", late: false, isWeeklyOff: false }), "LV");
   assert.equal(registerDayCode({ status: null, late: false, isWeeklyOff: true }), "OFF");
   assert.equal(registerDayCode({ status: null, late: false, isWeeklyOff: false }), "");
+});
+
+// --- Off days (210): weekly "none" + monthly off days ----------------------
+// Default monthly offs: 15th + month end, where 31 means the last
+// day of the month (Feb 28/29, short-month 30th).
+test("isOffDay: weekly off weekday, 'none' means no weekly off, monthly days win any weekday", () => {
+  const friday = { weeklyOffDay: "friday", monthlyOffDays: [15, 31] as const, daysInMonth: 31 };
+  assert.equal(isOffDay({ ...friday, weekdayName: "friday", dayOfMonth: 5 }), true);
+  assert.equal(isOffDay({ ...friday, weekdayName: "saturday", dayOfMonth: 6 }), false);
+  // Monthly off day 15 is off even when it is not a Friday.
+  assert.equal(isOffDay({ ...friday, weekdayName: "tuesday", dayOfMonth: 15 }), true);
+  assert.equal(isOffDay({ ...friday, weekdayName: "wednesday", dayOfMonth: 31 }), true);
+  assert.equal(isOffDay({ ...friday, weekdayName: "tuesday", dayOfMonth: 30 }), false);
+  // "none": the weekday never makes a day off, monthly days still do.
+  const none = { weeklyOffDay: "none", monthlyOffDays: [15, 31] as const, daysInMonth: 31 };
+  assert.equal(isOffDay({ ...none, weekdayName: "friday", dayOfMonth: 5 }), false);
+  assert.equal(isOffDay({ ...none, weekdayName: "tuesday", dayOfMonth: 15 }), true);
+  // No monthly offs + "none" = no off day at all.
+  assert.equal(isOffDay({ weeklyOffDay: "none", monthlyOffDays: [], weekdayName: "friday", dayOfMonth: 15, daysInMonth: 31 }), false);
+});
+
+test("monthly off 31 = month end in February and short months", () => {
+  // Feb 2027 has 28 days: month end is the 28th.
+  assert.deepEqual(monthlyOffDates(2027, 2, [15, 31]), ["2027-02-15", "2027-02-28"]);
+  // Feb 2028 is a leap year: month end is the 29th.
+  assert.deepEqual(monthlyOffDates(2028, 2, [15, 31]), ["2028-02-15", "2028-02-29"]);
+  // April has 30 days: month end is the 30th, and only once.
+  assert.deepEqual(monthlyOffDates(2027, 4, [15, 30, 31]), ["2027-04-15", "2027-04-30"]);
+  assert.deepEqual(monthlyOffDates(2027, 1, [15, 31]), ["2027-01-15", "2027-01-31"]);
+  assert.deepEqual(monthlyOffDates(2027, 1, []), []);
+  const feb = { weeklyOffDay: "none", monthlyOffDays: [15, 31] as const, daysInMonth: 28 };
+  assert.equal(isOffDay({ ...feb, weekdayName: "sunday", dayOfMonth: 28 }), true);
+  assert.equal(isOffDay({ ...feb, weekdayName: "saturday", dayOfMonth: 27 }), false);
+});
+
+test("monthly offs and weekly 'none' agree in auto-absent and summary", () => {
+  // Dec 2026: Fridays 4/11/18/25. Today Dec 20, start Dec 1, no records.
+  const base = {
+    year: 2026, month: 12, startDate: "2026-12-01",
+    deriveMissing: true, todayYMD: "2026-12-20", recordedDates: [] as string[],
+  };
+  const offDates = monthlyOffDates(2026, 12, [15, 31]);
+  // Friday off + monthly: past workdays Dec 1-19 minus Fridays 4/11/18 minus 15th.
+  const withFriday = autoAbsentDates({ ...base, weeklyOffDay: "friday", offDates });
+  assert.ok(!withFriday.includes("2026-12-15"), "monthly off is never auto-absent");
+  assert.ok(!withFriday.includes("2026-12-04"), "weekly off is never auto-absent");
+  assert.equal(withFriday.length, 15);
+  // Weekly None: Fridays become workdays, monthly off still skipped.
+  const withNone = autoAbsentDates({ ...base, weeklyOffDay: "none", offDates });
+  assert.ok(withNone.includes("2026-12-04"), "Friday is a workday when weekly off is None");
+  assert.ok(!withNone.includes("2026-12-15"));
+  assert.equal(withNone.length, 18);
+  // Summary counts the same: off = Fridays 4 + monthly 15th + month end 31st.
+  const summary = summarizeAttendanceMonth({
+    year: 2026, month: 12, weeklyOffDay: "friday", offDates,
+    dutyStartMinutes: 540, graceMinutes: 15, startDate: "2026-12-01",
+    deriveMissing: true, todayYMD: "2026-12-20", days: [],
+  });
+  assert.equal(summary.off, 6);
+  assert.equal(summary.autoAbsent, 15);
+  assert.equal(summary.absent, 15);
+  const summaryNone = summarizeAttendanceMonth({
+    year: 2026, month: 12, weeklyOffDay: "none", offDates,
+    dutyStartMinutes: 540, graceMinutes: 15, startDate: "2026-12-01",
+    deriveMissing: true, todayYMD: "2026-12-20", days: [],
+  });
+  assert.equal(summaryNone.off, 2);
+  assert.equal(summaryNone.autoAbsent, 18);
+});
+
+test("cleanMonthlyOffDays: keeps whole days 1-31 only, unique, ascending", () => {
+  assert.deepEqual(cleanMonthlyOffDays([15, 31]), [15, 31]);
+  assert.deepEqual(cleanMonthlyOffDays([31, 15, 15, 5]), [5, 15, 31]);
+  assert.deepEqual(cleanMonthlyOffDays([0, 32, -3, "15", null]), []);
+  assert.deepEqual(cleanMonthlyOffDays([2.9, 30.1]), [2, 30]); // fractional days truncate
+  assert.deepEqual(cleanMonthlyOffDays(null), []);
+  assert.deepEqual(cleanMonthlyOffDays(undefined), []);
 });
 
 // --- Byte-identical regression (191): advanced OFF = today's math --------

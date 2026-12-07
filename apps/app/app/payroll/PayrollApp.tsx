@@ -167,6 +167,7 @@ interface PayrollSettingsData {
   duty_start_time: string;
   late_grace_minutes: number;
   weekly_off_day: string;
+  monthly_off_days: number[];
   ot_multiplier: number;
   refreshment_default_paisa: number;
   refreshment_mode: string;
@@ -192,7 +193,7 @@ interface RegisterEmployeeRow {
   };
 }
 interface RegisterData {
-  month: string; days_in_month: number; weekly_off_day: string;
+  month: string; days_in_month: number; weekly_off_day: string; monthly_off_days: number[];
   employees: RegisterEmployeeRow[];
 }
 interface Sheet {
@@ -1988,7 +1989,7 @@ function RegisterTab({ setError, setNotice }: {
           <p className="mt-3 text-xs text-muted">
             P present · L late (past duty start + grace, no fine) · H half day · A absent ·
             AA auto absent (past workday, no punch — deducts one day&rsquo;s salary) · LV on leave ·
-            · weekly off ({data.weekly_off_day}). A present day with only an IN punch shows
+            · off day (weekly: {data.weekly_off_day === "none" ? "none" : data.weekly_off_day}; monthly: {(data.monthly_off_days ?? []).length ? (data.monthly_off_days ?? []).map((d) => d === 31 ? "month end" : d).join(", ") : "none"}). A present day with only an IN punch shows
             “OUT missing” when you click it — it still counts present, never absent. Click any
             day to see its punches or correct it with a reason + supervisor PIN; a correction
             always wins over auto absent.
@@ -2129,7 +2130,9 @@ function SettingsTab({ setError, setNotice }: {
   useEffect(() => {
     apiGet<{ settings: PayrollSettingsData }>("/api/payroll/settings")
       .then((d) => {
-        setS(d.settings);
+        // Rows from before this setting have no monthly_off_days —
+        // default to the 15th + month end until the owner changes it.
+        setS({ ...d.settings, monthly_off_days: d.settings.monthly_off_days ?? [15, 31] });
         setRefreshmentRs(d.settings.refreshment_default_paisa ? String(d.settings.refreshment_default_paisa / 100) : "");
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load payroll settings"));
@@ -2155,6 +2158,7 @@ function SettingsTab({ setError, setNotice }: {
           dutyStartTime: s.duty_start_time,
           lateGraceMinutes: s.late_grace_minutes,
           weeklyOffDay: s.weekly_off_day,
+          monthlyOffDays: s.monthly_off_days ?? [],
           otMultiplier: s.ot_multiplier,
           refreshmentDefaultPaisa: refreshmentPaisa,
           refreshmentMode: s.refreshment_mode,
@@ -2197,10 +2201,28 @@ function SettingsTab({ setError, setNotice }: {
         <Field label="Late grace (minutes)">
           <input className={inputCls} inputMode="numeric" value={s.late_grace_minutes} onChange={(e) => set({ late_grace_minutes: Number(e.target.value) })} />
         </Field>
-        <Field label="Weekly off day">
+        <Field label="Weekly off day" hint="None means there is no weekly off — every weekday is a working day.">
           <select className={inputCls} value={s.weekly_off_day} onChange={(e) => set({ weekly_off_day: e.target.value })}>
+            <option value="none">None</option>
             {WEEKDAYS.map((d) => <option key={d} value={d}>{d[0].toUpperCase() + d.slice(1)}</option>)}
           </select>
+        </Field>
+        <Field label="Monthly off days" hint="Tap days of the month that are off. Default: 15th and month end (2 offs a month). End means the last day of the month, also in February. Off days show · in the register and never count as absent.">
+          <div className="flex flex-wrap gap-1">
+            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => {
+              const on = (s.monthly_off_days ?? []).includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => set({ monthly_off_days: on ? (s.monthly_off_days ?? []).filter((x) => x !== d) : [...(s.monthly_off_days ?? []), d].sort((a, b) => a - b) })}
+                  className={`${d === 31 ? "w-11" : "w-8"} rounded-lg px-1 py-1 text-xs font-medium transition duration-150 ${on ? "bg-grad-primary text-white shadow-sm ring-1 ring-inset ring-white/15" : "border border-line bg-gradient-to-b from-raised/80 to-panel text-ink2 shadow-sm brand-ghost-hover hover:bg-raised"}`}
+                >
+                  {d === 31 ? "End" : d}
+                </button>
+              );
+            })}
+          </div>
         </Field>
         <Field label="Overtime rate" hint="1 = single rate (salary ÷ 30 ÷ duty hours), 2 = double.">
           <select className={inputCls} value={s.ot_multiplier} onChange={(e) => set({ ot_multiplier: Number(e.target.value) })}>

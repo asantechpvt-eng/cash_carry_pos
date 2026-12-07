@@ -275,6 +275,67 @@ export function isLateArrival(input: {
  *  reads P/L — working the off day is real work, never hidden. */
 export type RegisterDayCode = "P" | "L" | "H" | "A" | "AA" | "LV" | "OFF" | "";
 
+/** Whether one calendar day is an off day (210): the tenant's
+ *  weekly off weekday — "none" means there is no weekly off — OR
+ *  one of the tenant's monthly off days (day-of-month numbers 1-31;
+ *  31 means the LAST day of the month, so the default month-end off
+ *  lands on Feb 28/29 and on the 30th in short months; any other
+ *  day that does not exist in the month simply never matches).
+ *  Off days read OFF in the register when unmarked and never count
+ *  as absent or auto-absent; a present day on an off day still
+ *  reads P/L — working the off day is real work, never hidden. */
+export function isOffDay(input: {
+  weeklyOffDay: string;
+  monthlyOffDays: readonly number[];
+  weekdayName: string;
+  dayOfMonth: number;
+  daysInMonth?: number;
+}): boolean {
+  if (input.monthlyOffDays.includes(input.dayOfMonth)) return true;
+  if (
+    input.monthlyOffDays.includes(31) &&
+    input.daysInMonth !== undefined &&
+    input.dayOfMonth === input.daysInMonth
+  ) {
+    return true;
+  }
+  return input.weeklyOffDay !== "none" && input.weekdayName === input.weeklyOffDay;
+}
+
+/** The concrete YYYY-MM-DD dates of one month's monthly off days
+ *  (210) — the offDates hook autoAbsentDates and
+ *  summarizeAttendanceMonth already accept, so monthly offs skip
+ *  auto-absent and its deduction everywhere. 31 resolves to the
+ *  month's last day (Feb 28/29, short-month 30th). */
+export function monthlyOffDates(
+  year: number,
+  month: number, // 1-12
+  monthlyOffDays: readonly number[],
+): string[] {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const days = new Set<number>();
+  for (const d of cleanMonthlyOffDays([...monthlyOffDays])) {
+    days.add(d === 31 ? daysInMonth : d);
+  }
+  return [...days]
+    .filter((d) => d >= 1 && d <= daysInMonth)
+    .sort((a, b) => a - b)
+    .map((d) => `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+}
+
+/** The month's monthly-off days, cleaned: whole days 1-31 only,
+ *  unique, ascending. Anything else (bad values, nulls) is dropped;
+ *  an empty or missing list means no monthly offs. */
+export function cleanMonthlyOffDays(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const days = new Set<number>();
+  for (const v of value) {
+    const n = typeof v === "number" ? Math.trunc(v) : NaN;
+    if (Number.isFinite(n) && n >= 1 && n <= 31) days.add(n);
+  }
+  return [...days].sort((a, b) => a - b);
+}
+
 export function registerDayCode(input: {
   status: string | null;
   late: boolean;

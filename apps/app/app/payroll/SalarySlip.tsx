@@ -61,6 +61,7 @@ const WEEKDAY_UR: Record<string, string> = {
   friday: "جمعہ",
   saturday: "ہفتہ",
   sunday: "اتوار",
+  none: "کوئی نہیں",
 };
 
 const formatPaisaExact = (paisa: number) =>
@@ -147,7 +148,7 @@ export function SalarySlipPaper({
           )}
           <InfoRow
             label={L.duty}
-            value={`${formatHours(s.duty_hours)} ${L.hrs} · ${L.weeklyOff}: ${lang === "ur" ? WEEKDAY_UR[s.weekly_off_day] ?? s.weekly_off_day : s.weekly_off_day}`}
+            value={`${formatHours(s.duty_hours)} ${L.hrs} · ${L.weeklyOff}: ${lang === "ur" ? WEEKDAY_UR[s.weekly_off_day] ?? s.weekly_off_day : s.weekly_off_day === "none" ? "None" : s.weekly_off_day}`}
           />
         </div>
       </div>

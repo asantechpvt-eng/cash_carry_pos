@@ -105,6 +105,8 @@ export function periodEnd(period: string): string {
 export {
   advanceIsLocked,
   allocateSettlement,
+  cleanMonthlyOffDays,
+  monthlyOffDates,
   computeAdvanceDeduction,
   computeAdvanceDeductionCapped,
   computeCommissionPaisa,
@@ -114,6 +116,7 @@ export {
   computeSalaryCore,
   dutyStartMinutesOfDay,
   isLateArrival,
+  isOffDay,
   perDayRatePaisa,
   registerDayCode,
   summarizeAttendanceMonth,
@@ -127,6 +130,8 @@ export {
 import {
   allocateSettlement,
   autoAbsentDates,
+  cleanMonthlyOffDays,
+  monthlyOffDates,
   computeAdvanceDeduction,
   computeAdvanceDeductionCapped,
   computeCommissionPaisa,
@@ -137,6 +142,7 @@ import {
   dutyStartMinutesOfDay,
   incompleteDayLabel,
   isLateArrival,
+  isOffDay,
   perDayRatePaisa,
   registerDayCode,
   summarizeAttendanceMonth,
@@ -321,7 +327,12 @@ export interface PayrollSettings {
   break_minutes: number;
   duty_start_time: string;
   late_grace_minutes: number;
+  /** Weekly off weekday, or "none" (210) — no weekly off at all. */
   weekly_off_day: string;
+  /** Days of the month that are off (210) — day-of-month numbers
+   *  1-31, where 31 means the last day of the month. Default
+   *  [15, 31]: the 15th and month end, 2 offs a month. */
+  monthly_off_days: number[];
   ot_multiplier: number;
   refreshment_default_paisa: number;
   refreshment_mode: RefreshmentMode;
@@ -335,6 +346,7 @@ export const PAYROLL_SETTINGS_DEFAULTS: PayrollSettings = {
   duty_start_time: "09:00",
   late_grace_minutes: 15,
   weekly_off_day: "friday",
+  monthly_off_days: [15, 31],
   ot_multiplier: 1,
   refreshment_default_paisa: 0,
   refreshment_mode: "per_day",
@@ -344,7 +356,7 @@ export const PAYROLL_SETTINGS_DEFAULTS: PayrollSettings = {
 export const PAYROLL_SETTINGS_COLS = `
   payroll_advanced_enabled, payroll_duty_hours, payroll_break_minutes,
   payroll_duty_start_time, payroll_late_grace_minutes,
-  payroll_weekly_off_day, payroll_ot_multiplier,
+  payroll_weekly_off_day, payroll_monthly_off_days, payroll_ot_multiplier,
   payroll_refreshment_default_paisa, payroll_refreshment_mode,
   payroll_advance_cap_percent
 `;
@@ -376,6 +388,10 @@ export function resolvePayrollSettings(
       typeof row.payroll_weekly_off_day === "string" && row.payroll_weekly_off_day
         ? row.payroll_weekly_off_day
         : d.weekly_off_day,
+    monthly_off_days:
+      row.payroll_monthly_off_days === null || row.payroll_monthly_off_days === undefined
+        ? [...d.monthly_off_days]
+        : cleanMonthlyOffDays(row.payroll_monthly_off_days),
     ot_multiplier: num(row.payroll_ot_multiplier) || d.ot_multiplier,
     refreshment_default_paisa: num(row.payroll_refreshment_default_paisa),
     refreshment_mode: mode === "monthly" ? "monthly" : "per_day",
@@ -675,6 +691,7 @@ export async function computeSalaryLine(
       year: y,
       month: mo,
       weeklyOffDay: settings.weekly_off_day,
+      offDates: monthlyOffDates(y, mo, settings.monthly_off_days),
       approvedLeaveDates: leaveByUser.get(userId) ?? [],
       startDate: p.join_date ?? p.created_date,
       deriveMissing: true,
@@ -1934,7 +1951,7 @@ const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "
 export async function payrollRegister(
   client: PoolClient,
   month: string,
-): Promise<{ month: string; days_in_month: number; weekly_off_day: string; employees: RegisterEmployee[] }> {
+): Promise<{ month: string; days_in_month: number; weekly_off_day: string; monthly_off_days: number[]; employees: RegisterEmployee[] }> {
   const settings = await payrollSettingsOfSession(client);
   const daysInMonth = MONTH_DAYS(month);
   const [y, m] = month.split("-").map(Number);
@@ -1942,10 +1959,19 @@ export async function payrollRegister(
   for (let d = 1; d <= daysInMonth; d++) {
     dates.push(`${month}-${String(d).padStart(2, "0")}`);
   }
-  const isOff = (date: string) =>
-    settings.weekly_off_day !== "none" &&
-    WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, Number(date.slice(8, 10)))).getUTCDay()] ===
-      settings.weekly_off_day;
+  // Off day (210): the weekly off weekday — "none" means no weekly
+  // off — or one of the tenant's monthly off days (31 = month end).
+  const offDateSet = new Set(monthlyOffDates(y, m, settings.monthly_off_days));
+  const isOff = (date: string) => {
+    const day = Number(date.slice(8, 10));
+    return isOffDay({
+      weeklyOffDay: settings.weekly_off_day,
+      monthlyOffDays: settings.monthly_off_days,
+      weekdayName: WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, day)).getUTCDay()],
+      dayOfMonth: day,
+      daysInMonth,
+    });
+  };
   const startMinutes = dutyStartMinutesOfDay(settings.duty_start_time);
   const todayYMD = await karachiTodayYMD(client);
   const leaveByUser = await approvedLeaveDatesByUser(client, month);
@@ -2010,6 +2036,7 @@ export async function payrollRegister(
             year: y,
             month: m,
             weeklyOffDay: settings.weekly_off_day,
+            offDates: [...offDateSet],
             approvedLeaveDates: leaveByUser.get(e.user_id) ?? [],
             startDate: e.join_date ?? e.created_date,
             deriveMissing: true,
@@ -2091,6 +2118,7 @@ export async function payrollRegister(
     month,
     days_in_month: daysInMonth,
     weekly_off_day: settings.weekly_off_day,
+    monthly_off_days: settings.monthly_off_days,
     employees,
   };
 }
@@ -2160,6 +2188,7 @@ export async function employeeAttendanceSummaries(
       year: y,
       month: mo,
       weeklyOffDay: settings.weekly_off_day,
+      offDates: monthlyOffDates(y, mo, settings.monthly_off_days),
       dutyStartMinutes: startMinutes,
       graceMinutes: settings.late_grace_minutes,
       startDate: e.join_date ?? e.created_date,

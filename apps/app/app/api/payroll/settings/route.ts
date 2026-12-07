@@ -24,6 +24,20 @@ import {
 // audit-logged with before/after.
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+// Weekly off "none" (210): no weekly off at all.
+const WEEKLY_OFF_DAYS = [...WEEKDAYS, "none"];
+
+/** Monthly off days (210): day-of-month numbers 1-31, unique,
+ *  ascending. An empty list means no monthly offs. */
+function parseMonthlyOffDays(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const days = new Set<number>();
+  for (const v of value) {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 31) return null;
+    days.add(v);
+  }
+  return [...days].sort((a, b) => a - b);
+}
 
 export async function GET() {
   const session = await requireSession();
@@ -69,8 +83,12 @@ export async function PUT(req: Request) {
     return badRequest("lateGraceMinutes must be between 0 and 240");
   }
   const weeklyOff = body.weeklyOffDay;
-  if (typeof weeklyOff !== "string" || !WEEKDAYS.includes(weeklyOff)) {
-    return badRequest(`weeklyOffDay must be one of: ${WEEKDAYS.join(", ")}`);
+  if (typeof weeklyOff !== "string" || !WEEKLY_OFF_DAYS.includes(weeklyOff)) {
+    return badRequest(`weeklyOffDay must be one of: ${WEEKLY_OFF_DAYS.join(", ")}`);
+  }
+  const monthlyOffDays = parseMonthlyOffDays(body.monthlyOffDays);
+  if (monthlyOffDays === null) {
+    return badRequest("monthlyOffDays must be a list of days of the month (1-31)");
   }
   const multiplier = body.otMultiplier;
   if (typeof multiplier !== "number" || !Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 5) {
@@ -96,9 +114,10 @@ export async function PUT(req: Request) {
          (tenant_id, payroll_advanced_enabled, payroll_duty_hours,
           payroll_break_minutes, payroll_duty_start_time,
           payroll_late_grace_minutes, payroll_weekly_off_day,
+          payroll_monthly_off_days,
           payroll_ot_multiplier, payroll_refreshment_default_paisa,
           payroll_refreshment_mode, payroll_advance_cap_percent)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        ON CONFLICT (tenant_id) DO UPDATE SET
          payroll_advanced_enabled = EXCLUDED.payroll_advanced_enabled,
          payroll_duty_hours = EXCLUDED.payroll_duty_hours,
@@ -106,6 +125,7 @@ export async function PUT(req: Request) {
          payroll_duty_start_time = EXCLUDED.payroll_duty_start_time,
          payroll_late_grace_minutes = EXCLUDED.payroll_late_grace_minutes,
          payroll_weekly_off_day = EXCLUDED.payroll_weekly_off_day,
+         payroll_monthly_off_days = EXCLUDED.payroll_monthly_off_days,
          payroll_ot_multiplier = EXCLUDED.payroll_ot_multiplier,
          payroll_refreshment_default_paisa = EXCLUDED.payroll_refreshment_default_paisa,
          payroll_refreshment_mode = EXCLUDED.payroll_refreshment_mode,
@@ -113,7 +133,7 @@ export async function PUT(req: Request) {
          updated_at = now()`,
       [
         session.tenantId, advancedEnabled, dutyHours, breakMinutes,
-        dutyStartTime, lateGrace, weeklyOff, multiplier,
+        dutyStartTime, lateGrace, weeklyOff, monthlyOffDays, multiplier,
         refreshmentDefault, refreshmentMode, capPercent,
       ],
     );
@@ -124,6 +144,7 @@ export async function PUT(req: Request) {
       duty_start_time: dutyStartTime,
       late_grace_minutes: lateGrace,
       weekly_off_day: weeklyOff,
+      monthly_off_days: monthlyOffDays,
       ot_multiplier: multiplier,
       refreshment_default_paisa: refreshmentDefault,
       refreshment_mode: refreshmentMode,
