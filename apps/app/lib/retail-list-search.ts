@@ -173,9 +173,12 @@ export interface PurchaseReturnSearchRow {
   return_no: string;
   supplier_name: string;
   status: string;
+  /** (197) Searchable too: reason + linked GRN. */
+  reason?: string | null;
+  grn_no?: string | null;
 }
 
-/** Purchase returns history: return no / supplier / status. */
+/** Purchase returns history: return no / supplier / status / reason / GRN. */
 export function filterPurchaseReturns<T extends PurchaseReturnSearchRow>(
   rows: readonly T[],
   query: string,
@@ -184,6 +187,8 @@ export function filterPurchaseReturns<T extends PurchaseReturnSearchRow>(
     r.return_no,
     r.supplier_name,
     r.status,
+    r.reason ?? "",
+    r.grn_no ?? "",
   ]);
 }
 

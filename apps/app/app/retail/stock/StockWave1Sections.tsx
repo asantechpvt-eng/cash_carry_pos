@@ -17,6 +17,7 @@ import {
 } from "@/lib/retail-list-search";
 import {
   Card,
+  DialogCloseButton,
   EmptyNote,
   Pill,
   btnCls,
@@ -798,7 +799,66 @@ interface ReturnRow {
   total_claim_paisa: number;
   line_count: number;
   created_at: string;
+  /** (197) Why it went back + the GRN it came from. */
+  reason: string | null;
+  grn_no: string | null;
 }
+
+interface ReturnDetailLine {
+  product_name: string;
+  product_sku: string;
+  base_unit: string;
+  batch_no: string | null;
+  qty: number;
+  cost_paisa: number;
+  claim_paisa: number;
+}
+interface ReturnDetail {
+  id: string;
+  return_no: string;
+  supplier_name: string;
+  status: string;
+  total_claim_paisa: number;
+  reason: string | null;
+  grn_no: string | null;
+  sent_at: string | null;
+  created_at: string;
+  items: ReturnDetailLine[];
+}
+
+// (197) Print isolation for the return slip — same pattern as the
+// GRN printout (LabelsApp): the scoped style removes everything
+// else only when printing.
+const RTV_PRINT_CSS = `
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  body:has(.retail-rtv-print) *:not(:has(.retail-rtv-print)):not(.retail-rtv-print):not(.retail-rtv-print *) {
+    display: none !important;
+  }
+  body:has(.retail-rtv-print) *:has(.retail-rtv-print) {
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+    overflow: visible !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .retail-rtv-print { display: block !important; color: #000 !important; background: #fff !important; }
+  .retail-rtv-print table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .retail-rtv-print th, .retail-rtv-print td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+  .retail-rtv-print th.num, .retail-rtv-print td.num { text-align: right; }
+}
+@media screen {
+  .retail-rtv-print { background: #fff; color: #111; border-radius: 12px; padding: 20px; }
+  .retail-rtv-print table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .retail-rtv-print th, .retail-rtv-print td { border: 1px solid #ddd; padding: 5px 8px; text-align: left; }
+  .retail-rtv-print th.num, .retail-rtv-print td.num { text-align: right; }
+}
+`;
 
 function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]; onStockChanged: () => void }) {
   const [rows, setRows] = useState<ReturnRow[]>([]);
@@ -808,8 +868,13 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
   const [productId, setProductId] = useState("");
   const [batchId, setBatchId] = useState("");
   const [qty, setQty] = useState("");
+  // (197) Reason is required on every return, free-form or GRN.
+  const [reason, setReason] = useState("");
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // (197) Detail + printable slip for one return.
+  const [detail, setDetail] = useState<ReturnDetail | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
   const visible = useMemo(
     () => filterPurchaseReturns(rows, query),
     [rows, query],
@@ -834,18 +899,34 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
     setErr(null);
     if (!supplier.trim()) { setErr("Supplier name is required."); return; }
     if (!productId || !(Number(qty) > 0)) { setErr("Choose a product and a quantity above 0."); return; }
+    if (!reason.trim()) { setErr("Reason is required — why is this stock going back?"); return; }
     setBusy(true);
     try {
       await apiPost("/api/retail/purchase-returns", {
         supplierName: supplier.trim(),
+        reason: reason.trim(),
         items: [{ productId, batchId: batchId || undefined, qty: Number(qty) }],
       });
       setQty("");
+      setReason("");
       await load();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openDetail(id: string) {
+    setDetailBusy(true);
+    setErr(null);
+    try {
+      const res = await apiGet<{ purchaseReturn: ReturnDetail }>(`/api/retail/purchase-returns/${id}`);
+      setDetail(res.purchaseReturn);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setDetailBusy(false);
     }
   }
 
@@ -899,6 +980,10 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
           Quantity to return (base units)
           <input className={inputCls} type="number" step="any" min={0} value={qty} onChange={(e) => setQty(e.target.value)} placeholder="10" />
         </label>
+        <label className="text-sm text-muted">
+          Reason (required)
+          <input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="e.g. Damaged goods, expired stock" />
+        </label>
         <div className="flex items-end">
           <button type="button" className={btnCls} disabled={busy} onClick={() => void create()}>
             {busy ? "Creating…" : "Create draft return"}
@@ -916,7 +1001,7 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
                 type="text"
                 className={inputCls}
                 value={query}
-                placeholder="Search by return no, supplier or status"
+                placeholder="Search by return no, supplier, GRN, reason or status"
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Search purchase returns"
               />
@@ -934,6 +1019,8 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
               <tr>
                 <th className={thCls}>Return</th>
                 <th className={thCls}>Supplier</th>
+                <th className={thCls}>GRN</th>
+                <th className={thCls}>Reason</th>
                 <th className={thCls}>Status</th>
                 <th className={thNumCls}>Lines</th>
                 <th className={thNumCls}>Claim</th>
@@ -944,8 +1031,14 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
             <tbody>
               {visible.map((r) => (
                 <tr key={r.id} className={`border-t border-line ${trCls}`}>
-                  <td className={`${tdCls} font-medium text-ink`}>{r.return_no}</td>
+                  <td className={`${tdCls} font-medium text-ink`}>
+                    <button type="button" className="font-medium text-emerald-300 hover:underline" disabled={detailBusy} onClick={() => void openDetail(r.id)}>
+                      {r.return_no}
+                    </button>
+                  </td>
                   <td className={tdCls}>{r.supplier_name}</td>
+                  <td className={tdCls}>{r.grn_no ?? "—"}</td>
+                  <td className={tdCls}>{r.reason || "—"}</td>
                   <td className={tdCls}><Pill tone={r.status === "sent" ? "green" : "amber"}>{r.status === "sent" ? "Sent" : "Draft"}</Pill></td>
                   <td className={tdNumCls}>{r.line_count}</td>
                   <td className={tdNumCls}>{formatPaisa(r.total_claim_paisa)}</td>
@@ -964,6 +1057,70 @@ function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]
         </div>
           )}
         </>
+      )}
+      {/* (197) Return detail + printable slip. */}
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label={`Purchase return ${detail.return_no}`}>
+          <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5">
+            <style>{RTV_PRINT_CSS}</style>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-ink">Purchase Return — {detail.return_no}</h2>
+              <DialogCloseButton onClose={() => setDetail(null)} label="Close return detail" />
+            </div>
+            <div className="retail-rtv-print mt-4">
+              <h3 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Purchase Return — {detail.return_no}</h3>
+              <p style={{ margin: "2px 0 12px", fontSize: 12 }}>
+                Supplier: {detail.supplier_name}
+                {detail.grn_no ? ` · GRN: ${detail.grn_no}` : ""}
+                {` · Date: ${new Date(detail.created_at).toLocaleDateString("en-PK")}`}
+                {detail.sent_at ? ` · Sent: ${new Date(detail.sent_at).toLocaleDateString("en-PK")}` : " · Draft — stock not deducted yet"}
+              </p>
+              <p style={{ margin: "0 0 12px", fontSize: 13 }}>Reason: {detail.reason || "—"}</p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Batch</th>
+                    <th className="num">Qty</th>
+                    <th className="num">Cost</th>
+                    <th className="num">Claim</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.items.map((line, i) => (
+                    <tr key={`${line.product_sku}-${i}`}>
+                      <td>{line.product_name} ({line.product_sku})</td>
+                      <td>{line.batch_no ?? "—"}</td>
+                      <td className="num">{line.qty} {line.base_unit}</td>
+                      <td className="num">{formatPaisa(line.cost_paisa)}</td>
+                      <td className="num">{formatPaisa(line.claim_paisa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p style={{ marginTop: 12, fontSize: 14, textAlign: "right", fontWeight: 700 }}>
+                Total claim: {formatPaisa(detail.total_claim_paisa)}
+              </p>
+              <p style={{ marginTop: 14, fontSize: 11, color: "#555" }}>
+                Status: {detail.status} · Printed {new Date().toLocaleDateString("en-PK")}
+              </p>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className={btnCls} onClick={() => window.print()}>Print return slip</button>
+              {detail.status === "draft" && (
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={sendingId === detail.id}
+                  onClick={async () => { await send(detail.id); setDetail(null); }}
+                >
+                  {sendingId === detail.id ? "Sending…" : "Send to supplier"}
+                </button>
+              )}
+              <button type="button" className={btnGhostCls} onClick={() => setDetail(null)}>Close</button>
+            </div>
+          </div>
+        </div>
       )}
     </Card>
   );

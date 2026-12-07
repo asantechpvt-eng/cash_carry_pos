@@ -157,6 +157,25 @@ function netRetailPaisa(info: LineInfo | undefined): number | null {
     defaultDiscountValueFromPayload(info.default_discount),
   );
 }
+interface ReturnableLine {
+  id: string;
+  product_id: string;
+  qty: number;
+  cost_paisa: number;
+  batch_no: string | null;
+  expiry_date: string | null;
+  product_name: string;
+  product_sku: string;
+  base_unit: string;
+  returned_qty: number;
+  draft_qty: number;
+  remaining_qty: number;
+}
+interface ReturnableResponse {
+  grn: { id: string; grn_no: string; supplier_id: string | null; supplier_name: string; status: string };
+  items: ReturnableLine[];
+}
+
 interface PoHistory {
   linked_po: { id: string; po_no: string; status: string; supplier_name: string; total_cost_paisa: number } | null;
   prior_supplier_grns: { id: string; grn_no: string; status: string; total_cost_paisa: number; grand_total_paisa: number; created_at: string }[];
@@ -216,6 +235,79 @@ export default function GrnDetailApp() {
     if (!busy) setEditOpen(false);
   });
   const [editError, setEditError] = useState<string | null>(null);
+
+  // (197) Return items to the supplier — from this posted GRN.
+  // Only a posted GRN has stock to return; the popup shows what
+  // is still returnable per line (received − already returned)
+  // and requires a reason. Owner/supervisor only (canViewMargin
+  // is exactly that gate); the API enforces it again.
+  const [returnOpen, setReturnOpen] = useState(false);
+  useEscapeClose(returnOpen, () => {
+    if (!returnBusy) setReturnOpen(false);
+  });
+  const [returnable, setReturnable] = useState<ReturnableResponse | null>(null);
+  const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
+  const [returnReason, setReturnReason] = useState("");
+  const [returnError, setReturnError] = useState<string | null>(null);
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [createdReturn, setCreatedReturn] = useState<{ id: string; return_no: string; status: string; total_claim_paisa: number } | null>(null);
+
+  async function openReturn() {
+    if (!grn) return;
+    setReturnOpen(true);
+    setReturnError(null);
+    setCreatedReturn(null);
+    setReturnQtys({});
+    setReturnReason("");
+    try {
+      const res = await apiGet<ReturnableResponse>(`/api/retail/grns/${grn.id}/returnable`);
+      setReturnable(res);
+    } catch (e) {
+      setReturnError((e as Error).message);
+    }
+  }
+
+  async function createReturn() {
+    if (!grn || !returnable) return;
+    const items = returnable.items
+      .map((line) => ({ line, qty: Number(returnQtys[line.id] ?? "") }))
+      .filter((x) => x.qty > 0)
+      .map((x) => ({ productId: x.line.product_id, grnItemId: x.line.id, qty: x.qty }));
+    if (items.length === 0) { setReturnError("Enter a quantity above 0 on at least one line."); return; }
+    if (!returnReason.trim()) { setReturnError("Reason is required — why is this stock going back?"); return; }
+    setReturnBusy(true);
+    setReturnError(null);
+    try {
+      const res = await apiPost<{ purchaseReturn: { id: string; return_no: string; status: string; total_claim_paisa: number } }>(
+        "/api/retail/purchase-returns",
+        { supplierName: grn.supplier_name, supplierId: grn.supplier_id ?? undefined, reason: returnReason.trim(), grnId: grn.id, items },
+      );
+      setCreatedReturn(res.purchaseReturn);
+    } catch (e) {
+      setReturnError((e as Error).message);
+    } finally {
+      setReturnBusy(false);
+    }
+  }
+
+  async function sendReturn() {
+    if (!createdReturn) return;
+    if (!confirm("Send this return to the supplier? The stock will be deducted and the claim amount will stand against the supplier.")) return;
+    setReturnBusy(true);
+    setReturnError(null);
+    try {
+      const res = await apiPost<{ purchaseReturn: { id: string; return_no: string; status: string; total_claim_paisa: number } }>(
+        `/api/retail/purchase-returns/${createdReturn.id}/send`,
+        {},
+      );
+      setCreatedReturn(res.purchaseReturn);
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      setReturnError((e as Error).message);
+    } finally {
+      setReturnBusy(false);
+    }
+  }
 
   // Edit form state (drafts only).
   const [eInvoiceNo, setEInvoiceNo] = useState("");
@@ -538,6 +630,13 @@ export default function GrnDetailApp() {
         <Link href={`/retail/stock/labels?grn=${grn.id}`} className={btnGhostCls}>
           Print labels in GRN sequence
         </Link>
+        {/* (197) Return stock to the supplier from this GRN — only
+            once it is posted (received-only GRNs hold no stock). */}
+        {grn.status === "posted" && canViewMargin && (
+          <button type="button" className={btnGhostCls} onClick={() => void openReturn()}>
+            Return items to supplier
+          </button>
+        )}
       </div>
 
       <Card title="GRN Details">
@@ -812,6 +911,115 @@ export default function GrnDetailApp() {
               </button>
               <button type="button" className={btnGhostCls} onClick={() => setEditOpen(false)} disabled={busy}>Cancel</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* (197) Return items to the supplier from this posted GRN. */}
+      {returnOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Return items to supplier">
+          <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-ink">Return items to supplier — {grn.grn_no}</h2>
+              <DialogCloseButton
+                onClose={() => {
+                  if (!returnBusy) setReturnOpen(false);
+                }}
+                label="Close return items"
+              />
+            </div>
+            <p className="mt-1 text-sm text-muted">
+              Supplier: {grn.supplier_name} · Only what this GRN still has returnable can go back — never more than received, and stock already sold cannot be returned. Sending deducts the stock and reduces what is owed to the supplier.
+            </p>
+            <ErrorBox error={returnError} onDismiss={() => setReturnError(null)} />
+            {!returnable ? (
+              <p className="mt-4 text-sm text-muted">Loading returnable quantities…</p>
+            ) : createdReturn ? (
+              <div className="mt-4 space-y-3">
+                <p className="text-sm">
+                  <span className="text-muted">Return:</span>{" "}
+                  <strong className="text-ink">{createdReturn.return_no}</strong>{" "}
+                  <Pill tone={createdReturn.status === "sent" ? "green" : "amber"}>{createdReturn.status === "sent" ? "Sent" : "Draft"}</Pill>
+                </p>
+                <p className="text-sm"><span className="text-muted">Claim against supplier:</span> <strong className="text-ink">{formatPaisa(createdReturn.total_claim_paisa)}</strong></p>
+                <p className="text-sm"><span className="text-muted">Reason:</span> <strong className="text-ink">{returnReason}</strong></p>
+                {createdReturn.status === "draft" ? (
+                  <p className="text-sm text-muted">Draft saved — stock is NOT deducted yet. Send it to deduct the stock and record the supplier claim.</p>
+                ) : (
+                  <p className="text-sm text-muted">Sent — stock deducted and the supplier claim recorded. The return slip is in Stock → Purchase Returns.</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {createdReturn.status === "draft" && (
+                    <button type="button" className={btnCls} onClick={() => void sendReturn()} disabled={returnBusy}>
+                      {returnBusy ? "Sending…" : "Send to supplier"}
+                    </button>
+                  )}
+                  <Link href="/retail/stock" className={btnGhostCls}>Open Stock → Purchase Returns</Link>
+                  <button type="button" className={btnGhostCls} onClick={() => setReturnOpen(false)} disabled={returnBusy}>Close</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className={`mt-4 ${tableWrapCls}`}>
+                  <table className="w-full text-sm">
+                    <thead className={theadCls}>
+                      <tr>
+                        <th className={thCls}>Product</th>
+                        <th className={thNumCls}>Received</th>
+                        <th className={thNumCls}>Returned</th>
+                        <th className={thNumCls}>Returnable</th>
+                        <th className={thNumCls}>Return qty</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {returnable.items.map((line) => (
+                        <tr key={line.id} className={`border-t border-line ${trCls}`}>
+                          <td className={tdCls}>
+                            <span className="font-medium text-ink">{line.product_name}</span>
+                            <span className="block text-xs text-muted">{line.product_sku}{line.batch_no ? ` · Batch ${line.batch_no}` : ""} · {formatPaisa(line.cost_paisa)} each</span>
+                            {line.draft_qty > 0 && <span className="block text-xs text-amber-200">{line.draft_qty} in a draft return (not sent yet)</span>}
+                          </td>
+                          <td className={tdNumCls}>{line.qty} {line.base_unit}</td>
+                          <td className={tdNumCls}>{line.returned_qty}</td>
+                          <td className={tdNumCls}>{line.remaining_qty}</td>
+                          <td className={tdNumCls}>
+                            <input
+                              className={inputCls}
+                              type="number"
+                              step="any"
+                              min={0}
+                              max={line.remaining_qty}
+                              value={returnQtys[line.id] ?? ""}
+                              disabled={line.remaining_qty <= 0}
+                              placeholder="0"
+                              aria-label={`Return quantity for ${line.product_name}`}
+                              onChange={(e) => setReturnQtys((cur) => ({ ...cur, [line.id]: e.target.value }))}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-4">
+                  <Field label="Reason (required)">
+                    <input
+                      className={inputCls}
+                      value={returnReason}
+                      onChange={(e) => setReturnReason(e.target.value)}
+                      maxLength={200}
+                      placeholder="e.g. Damaged goods, expired stock, wrong item delivered"
+                    />
+                  </Field>
+                </div>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button type="button" className={btnCls} onClick={() => void createReturn()} disabled={returnBusy}>
+                    {returnBusy ? "Creating…" : "Create draft return"}
+                  </button>
+                  <button type="button" className={btnGhostCls} onClick={() => setReturnOpen(false)} disabled={returnBusy}>Cancel</button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

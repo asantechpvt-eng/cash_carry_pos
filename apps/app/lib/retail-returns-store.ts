@@ -27,6 +27,7 @@ import {
 } from "@/lib/branch-stock";
 import {
   attributeReturnBranch,
+  grnLineRemainingQty,
   returnLineClaimPaisa,
   returnTotalClaimPaisa,
   type PurchaseReturnInput,
@@ -48,18 +49,25 @@ function moneyRow<T extends Record<string, unknown>>(row: T): T {
 }
 
 const HEAD_COLS =
-  "id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, sent_by, sent_at, created_at, updated_at";
-const LINE_COLS = "id, return_id, product_id, batch_id, qty, cost_paisa, claim_paisa, created_at, updated_at";
+  "id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, sent_by, sent_at, created_at, updated_at, reason, grn_id";
+const LINE_COLS = "id, return_id, product_id, batch_id, qty, cost_paisa, claim_paisa, created_at, updated_at, grn_item_id";
 // JOINed reads must qualify every column: products, stock_batches and
 // stock_locations all carry id/created_at/updated_at, so the bare
 // LINE_COLS list 500s with 42702 "column reference is ambiguous"
 // (same root cause as the Stock Adjustments 500, Nov 9 2026).
 // LINE_COLS itself stays bare for the single-table reads below.
 const LINE_SELECT_COLS =
-  "l.id, l.return_id, l.product_id, l.batch_id, l.qty, l.cost_paisa, l.claim_paisa, l.created_at, l.updated_at";
+  "l.id, l.return_id, l.product_id, l.batch_id, l.qty, l.cost_paisa, l.claim_paisa, l.created_at, l.updated_at, l.grn_item_id";
 
 export async function fetchReturnDetail(client: PoolClient, returnId: string) {
-  const head = await client.query(`SELECT ${HEAD_COLS} FROM retail_purchase_returns WHERE id = $1`, [returnId]);
+  const head = await client.query(
+    // HEAD_COLS is bare — qualify it here: the grn join makes
+    // bare id/created_at/updated_at ambiguous (42702).
+    `SELECT ${HEAD_COLS.split(", ").map((c) => `r.${c}`).join(", ")}, g.grn_no AS grn_no
+       FROM retail_purchase_returns r
+       LEFT JOIN retail_grns g ON g.id = r.grn_id WHERE r.id = $1`,
+    [returnId],
+  );
   if (head.rowCount === 0) return null;
   const lines = await client.query(
     `SELECT ${LINE_SELECT_COLS}, COALESCE(p.name, l.product_name) AS product_name,
@@ -120,9 +128,11 @@ export async function fetchReturns(
   opts?: { branchId?: string | null },
 ) {
   const res = await client.query(
-    `SELECT ${HEAD_COLS},
+    `SELECT ${HEAD_COLS.split(", ").map((c) => `r.${c}`).join(", ")}, g.grn_no AS grn_no,
             (SELECT count(*)::int FROM retail_purchase_return_lines l WHERE l.return_id = r.id) AS line_count
-       FROM retail_purchase_returns r ORDER BY created_at DESC LIMIT 100`,
+       FROM retail_purchase_returns r
+       LEFT JOIN retail_grns g ON g.id = r.grn_id
+      ORDER BY r.created_at DESC LIMIT 100`,
   );
   const rows = res.rows.map((r) => moneyRow(r));
   const branchId = opts?.branchId ?? null;
@@ -168,6 +178,82 @@ export async function fetchReturns(
   });
 }
 
+/**
+ * (197) Already-returned qty for one GRN line: the sum of its
+ * lines on SENT returns only. Drafts deduct nothing, so they do
+ * not count — the send-time re-check below is what stops two
+ * drafts from both going through on the same remaining stock.
+ */
+async function sentReturnedQtyForGrnItem(
+  client: PoolClient,
+  grnItemId: string,
+): Promise<number> {
+  const res = await client.query(
+    `SELECT COALESCE(SUM(l.qty), 0) AS returned
+       FROM retail_purchase_return_lines l
+       JOIN retail_purchase_returns r ON r.id = l.return_id
+      WHERE l.grn_item_id = $1 AND r.status = 'sent'`,
+    [grnItemId],
+  );
+  return num(res.rows[0].returned);
+}
+
+/**
+ * (197) Refuse a GRN-linked line whose qty exceeds what its GRN
+ * line still has returnable. Returns the error string, or null.
+ */
+async function grnLineCapError(
+  client: PoolClient,
+  grnItem: { id: string; qty: number; product_id: string; product_name: string },
+  qty: number,
+): Promise<string | null> {
+  const already = await sentReturnedQtyForGrnItem(client, grnItem.id);
+  const remaining = grnLineRemainingQty(num(grnItem.qty), already);
+  if (qty > remaining) {
+    return `Only ${remaining} of "${grnItem.product_name}" is still returnable from this GRN (received ${num(grnItem.qty)}, already returned ${already})`;
+  }
+  return null;
+}
+
+/**
+ * (197) What can still be returned from one GRN: its received
+ * lines with already-returned (sent) and in-draft qtys, so the
+ * GRN-detail popup can show remaining per line and refuse
+ * over-returns before they reach the server.
+ */
+export async function fetchGrnReturnable(client: PoolClient, grnId: string) {
+  const grn = await client.query(
+    `SELECT id, grn_no, supplier_id, supplier_name, status, total_cost_paisa
+       FROM retail_grns WHERE id = $1`,
+    [grnId],
+  );
+  if (grn.rowCount === 0) return null;
+  const items = await client.query(
+    `SELECT i.id, i.product_id, i.qty, i.cost_paisa, i.batch_no, i.expiry_date,
+            p.name AS product_name, p.sku AS product_sku, p.base_unit,
+            COALESCE((SELECT SUM(l.qty) FROM retail_purchase_return_lines l
+                       JOIN retail_purchase_returns r ON r.id = l.return_id
+                      WHERE l.grn_item_id = i.id AND r.status = 'sent'), 0) AS returned_qty,
+            COALESCE((SELECT SUM(l.qty) FROM retail_purchase_return_lines l
+                       JOIN retail_purchase_returns r ON r.id = l.return_id
+                      WHERE l.grn_item_id = i.id AND r.status = 'draft'), 0) AS draft_qty
+       FROM retail_grn_items i
+       JOIN products p ON p.id = i.product_id
+      WHERE i.grn_id = $1 ORDER BY i.created_at, i.id`,
+    [grnId],
+  );
+  return {
+    grn: grn.rows[0],
+    items: items.rows.map((r) => ({
+      ...r,
+      qty: num(r.qty),
+      returned_qty: num(r.returned_qty),
+      draft_qty: num(r.draft_qty),
+      remaining_qty: grnLineRemainingQty(num(r.qty), num(r.returned_qty)),
+    })),
+  };
+}
+
 export async function createPurchaseReturn(
   client: PoolClient,
   session: SessionClaims,
@@ -177,6 +263,37 @@ export async function createPurchaseReturn(
   if (input.supplier_id) {
     const s = await client.query("SELECT id FROM suppliers WHERE id = $1", [input.supplier_id]);
     if (s.rowCount === 0) return { error: "Supplier not found" };
+  }
+  // (197) A GRN-linked return must name a real, POSTED GRN of
+  // this tenant, from the same supplier — only a posted GRN has
+  // stock to return (receive is record-only; posting lands the
+  // stock and the payable), and another supplier's GRN is never
+  // returnable under this supplier's name.
+  let grnNo: string | null = null;
+  if (input.grn_id) {
+    const g = await client.query(
+      `SELECT id, grn_no, supplier_id, supplier_name, status
+         FROM retail_grns WHERE id = $1 AND tenant_id = $2`,
+      [input.grn_id, session.tenantId],
+    );
+    if (g.rowCount === 0) return { error: "GRN not found" };
+    if (g.rows[0].status !== "posted") {
+      return { error: "Only a posted GRN can be returned against — post it first so the stock and payable exist" };
+    }
+    if (
+      input.supplier_id !== null &&
+      (g.rows[0].supplier_id as string | null) !== null &&
+      (g.rows[0].supplier_id as string) !== input.supplier_id
+    ) {
+      return { error: "This GRN belongs to a different supplier" };
+    }
+    if (
+      input.supplier_id === null &&
+      (g.rows[0].supplier_name as string).trim() !== input.supplier_name.trim()
+    ) {
+      return { error: "This GRN belongs to a different supplier" };
+    }
+    grnNo = g.rows[0].grn_no as string;
   }
   // Resolve each line's cost: explicit cost wins, else the chosen
   // batch's cost, else the product's catalog cost.
@@ -199,18 +316,55 @@ export async function createPurchaseReturn(
     );
     creatorBranchId = creator.rows[0]?.branch_id ?? null;
   }
-  const resolved: { product_id: string; batch_id: string | null; qty: number; cost_paisa: number }[] = [];
+  const resolved: { product_id: string; batch_id: string | null; qty: number; cost_paisa: number; grn_item_id: string | null }[] = [];
   for (const item of input.items) {
     const product = await client.query("SELECT id, name, cost_paisa FROM products WHERE id = $1", [item.product_id]);
     if (product.rowCount === 0) return { error: "One of the selected products no longer exists" };
     let cost = item.cost_paisa ?? num(product.rows[0].cost_paisa);
-    if (item.batch_id) {
+    let batchId = item.batch_id;
+    // (197) GRN-line link: the line must belong to this GRN and
+    // name the same product, and the qty must fit what is still
+    // returnable (received − already sent back). When the GRN
+    // line names a batch, the return deducts from that batch —
+    // resolved here from the batch_no the stock landed in — so a
+    // return follows the GRN's own batches instead of FEFO
+    // pooling across other GRNs.
+    if (item.grn_item_id) {
+      if (!input.grn_id) return { error: "A GRN line needs its GRN" };
+      const gi = await client.query(
+        `SELECT i.id, i.qty, i.product_id, i.batch_no, i.cost_paisa, p.name AS product_name
+           FROM retail_grn_items i JOIN products p ON p.id = i.product_id
+          WHERE i.id = $1 AND i.grn_id = $2 AND i.tenant_id = $3`,
+        [item.grn_item_id, input.grn_id, session.tenantId],
+      );
+      if (gi.rowCount === 0) return { error: "One of the selected GRN lines was not found on this GRN" };
+      if ((gi.rows[0].product_id as string) !== item.product_id) {
+        return { error: "One of the selected GRN lines is for a different product" };
+      }
+      const capError = await grnLineCapError(client, {
+        id: gi.rows[0].id as string,
+        qty: num(gi.rows[0].qty),
+        product_id: gi.rows[0].product_id as string,
+        product_name: gi.rows[0].product_name as string,
+      }, item.qty);
+      if (capError) return { error: capError };
+      if (item.cost_paisa === null) cost = num(gi.rows[0].cost_paisa);
+      if (!batchId && (gi.rows[0].batch_no as string | null)) {
+        const b = await client.query(
+          `SELECT id FROM stock_batches
+            WHERE tenant_id = $1 AND product_id = $2 AND batch_no = $3`,
+          [session.tenantId, item.product_id, gi.rows[0].batch_no as string],
+        );
+        if (b.rowCount === 1) batchId = b.rows[0].id as string;
+      }
+    }
+    if (batchId) {
       const batch = await client.query(
         "SELECT id, cost_paisa, location_id FROM stock_batches WHERE id = $1 AND product_id = $2",
-        [item.batch_id, item.product_id],
+        [batchId, item.product_id],
       );
       if (batch.rowCount === 0) return { error: "One of the selected batches was not found for its product" };
-      if (item.cost_paisa === null) cost = num(batch.rows[0].cost_paisa);
+      if (item.cost_paisa === null && !item.grn_item_id) cost = num(batch.rows[0].cost_paisa);
       if (scopedCreate && creatorBranchId !== null) {
         const batchBranch = await branchOfLocation(
           client,
@@ -224,7 +378,7 @@ export async function createPurchaseReturn(
         }
       }
     }
-    resolved.push({ product_id: item.product_id, batch_id: item.batch_id, qty: item.qty, cost_paisa: cost });
+    resolved.push({ product_id: item.product_id, batch_id: batchId, qty: item.qty, cost_paisa: cost, grn_item_id: item.grn_item_id });
   }
   const seq = await client.query<{ n: string }>(
     `SELECT COALESCE(MAX((substring(return_no FROM 5))::bigint), 0) + 1 AS n
@@ -234,17 +388,17 @@ export async function createPurchaseReturn(
   const total = returnTotalClaimPaisa(resolved);
   const head = await client.query(
     `INSERT INTO retail_purchase_returns
-       (tenant_id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by)
-     VALUES ($1,$2,$3,$4,'draft',$5,$6) RETURNING id`,
-    [session.tenantId, input.supplier_id, input.supplier_name, returnNo, total, session.userId],
+       (tenant_id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, reason, grn_id)
+     VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8) RETURNING id`,
+    [session.tenantId, input.supplier_id, input.supplier_name, returnNo, total, session.userId, input.reason, input.grn_id],
   );
   const returnId = head.rows[0].id as string;
   for (const line of resolved) {
     await client.query(
       `INSERT INTO retail_purchase_return_lines
-         (tenant_id, return_id, product_id, batch_id, qty, cost_paisa, claim_paisa)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [session.tenantId, returnId, line.product_id, line.batch_id, line.qty, line.cost_paisa, returnLineClaimPaisa(line.qty, line.cost_paisa)],
+         (tenant_id, return_id, product_id, batch_id, qty, cost_paisa, claim_paisa, grn_item_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [session.tenantId, returnId, line.product_id, line.batch_id, line.qty, line.cost_paisa, returnLineClaimPaisa(line.qty, line.cost_paisa), line.grn_item_id],
     );
   }
   await audit(client, session, "retail.purchase_return.create", "retail_purchase_return", returnId, {
@@ -252,6 +406,8 @@ export async function createPurchaseReturn(
     supplier_name: input.supplier_name,
     total_claim_paisa: total,
     lines: resolved.length,
+    reason: input.reason,
+    grn_no: grnNo,
   });
   return { purchaseReturn: await fetchReturnDetail(client, returnId) };
 }
@@ -365,6 +521,29 @@ export async function sendPurchaseReturn(
   }
   for (const raw of lines.rows) {
     const line = moneyRow(raw);
+    // (197) GRN-linked lines are re-capped at send time: another
+    // return may have been sent since this draft was created, and
+    // the draft must not push the GRN past what it received.
+    // (Already-sold stock is refused just below by
+    // applyStockDelta — on-hand below the return qty fails the
+    // whole send.)
+    const grnItemId = (line.grn_item_id as string | null) ?? null;
+    if (grnItemId !== null) {
+      const gi = await client.query(
+        `SELECT i.qty, p.name AS product_name
+           FROM retail_grn_items i JOIN products p ON p.id = i.product_id
+          WHERE i.id = $1`,
+        [grnItemId],
+      );
+      if (gi.rowCount === 0) return { error: "One of the returned GRN lines no longer exists" };
+      const capError = await grnLineCapError(client, {
+        id: grnItemId,
+        qty: num(gi.rows[0].qty),
+        product_id: line.product_id as string,
+        product_name: gi.rows[0].product_name as string,
+      }, num(line.qty));
+      if (capError) return { error: capError };
+    }
     const applied = await applyStockDelta(client, session.tenantId, {
       productId: line.product_id as string,
       batchId: (line.batch_id as string | null) ?? null,
@@ -392,6 +571,8 @@ export async function sendPurchaseReturn(
     total_claim_paisa: num(head.rows[0].total_claim_paisa),
     lines: lines.rows.length,
     branch_id: scope?.branchId ?? null,
+    reason: head.rows[0].reason,
+    grn_id: head.rows[0].grn_id,
   });
   return { purchaseReturn: await fetchReturnDetail(client, returnId) };
 }
