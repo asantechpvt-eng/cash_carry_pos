@@ -1183,19 +1183,27 @@ function VendorBenefitsSection() {
   );
 }
 
+/** Stock page redesign (owner Dec 7, 2026): the page is tabbed now —
+ *  one section visible at a time — so a tab renders only its own
+ *  section instead of all four stacked down one long scroll. */
+export type StockWave1Section = "counts" | "adjustments" | "returns" | "vendor";
+
 export function StockWave1Sections({
   products,
   onStockChanged,
+  section,
 }: {
   products: Wave1Product[];
   onStockChanged: () => void;
+  /** Omit to render every section (old behaviour); a tab passes one. */
+  section?: StockWave1Section;
 }) {
   return (
     <>
-      <CountsSection onStockChanged={onStockChanged} />
-      <AdjustmentsSection products={products} onStockChanged={onStockChanged} />
-      <ReturnsSection products={products} onStockChanged={onStockChanged} />
-      <VendorBenefitsSection />
+      {(!section || section === "counts") && <CountsSection onStockChanged={onStockChanged} />}
+      {(!section || section === "adjustments") && <AdjustmentsSection products={products} onStockChanged={onStockChanged} />}
+      {(!section || section === "returns") && <ReturnsSection products={products} onStockChanged={onStockChanged} />}
+      {(!section || section === "vendor") && <VendorBenefitsSection />}
     </>
   );
 }

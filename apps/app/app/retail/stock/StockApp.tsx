@@ -8,7 +8,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
-import { BinEditor, StockWave1Sections } from "./StockWave1Sections";
+import { BinEditor, StockWave1Sections, type StockWave1Section } from "./StockWave1Sections";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
@@ -173,6 +173,14 @@ export default function StockApp() {
   const [expiredDismissed, setExpiredDismissed] = useState(false);
   const [expiringDismissed, setExpiringDismissed] = useState(false);
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
+  // Stock page redesign (owner Dec 7, 2026): one tab visible at a
+  // time — no more scroll-upon-scroll. "Stock" is the main tab;
+  // the rest (GRNs, adjustments, returns, counts, vendor schemes)
+  // live behind their own tabs. KPI boxes sit collapsed behind one
+  // summary line (KKR-style) so they stop eating the page.
+  const [tab, setTab] = useState<"stock" | "grns" | StockWave1Section>("stock");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [kpiOpen, setKpiOpen] = useState(false);
 
   // Server-side item/supplier filter: the fetch URL carries the
   // picked ids, so the list (and the KPI cards, which are computed
@@ -295,63 +303,118 @@ export default function StockApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Stock"
-        subtitle="Retail stock by product and batch. Stock enters through a Goods Receipt Note (GRN) — add one here with Add Purchase, or from the receive wizard; batches are consumed first-expiry-first-out at the counter."
+        subtitle="Stock by product and batch — first-expiry-first-out at the counter. Add stock with Add Purchase or a Goods Receipt Note."
         back={{ href: "/retail/dashboard", label: "Dashboard" }}
         tone="light"
         actions={
           <>
-            <Link href="/retail/stock/matrix" className={btnGhostCls}>
-              Stock by Location
-            </Link>
-            <Link href="/retail/stock/markdown" className={btnGhostCls}>
-              Markdown
-            </Link>
-            <Link href="/retail/stock/movement" className={btnGhostCls}>
-              Movement History
-            </Link>
-            <Link href="/retail/stock/recall" className={btnGhostCls}>
-              Lot Recall
-            </Link>
-            <Link href="/retail/reports" className={btnGhostCls}>
-              Stock Reports
-            </Link>
-            <Link href="/retail/stock/labels" className={btnGhostCls}>
-              Print Labels
-            </Link>
-            <Link href="/retail/stock/assembly" className={btnGhostCls}>
-              Product Assembly
-            </Link>
-            <Link href="/retail/stock/opening" className={btnGhostCls}>
-              Opening Stock
-            </Link>
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-muted">Export:</span>
-              <a href={exportHrefs.csv} className={btnGhostCls}>
-                CSV
-              </a>
-              <a href={exportHrefs.pdf} className={btnGhostCls}>
-                PDF
-              </a>
-              <a href={exportHrefs.xlsx} className={btnGhostCls}>
-                Excel
-              </a>
-            </span>
-            <Link href="/retail/stock/purchase-counter" className={btnGhostCls}>
-              Purchase Counter
-            </Link>
             <button type="button" className={btnCls} onClick={() => setDirectPurchaseOpen(true)}>
               Add Purchase
             </button>
             <Link href="/retail/stock/receive" className={btnCls}>
               Goods Receipt Note
             </Link>
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => setToolsOpen((o) => !o)}
+              aria-expanded={toolsOpen}
+              aria-controls="stock-tools"
+            >
+              Stock tools {toolsOpen ? "▴" : "▾"}
+            </button>
           </>
         }
       />
+      {/* Stock tools — the sub-pages used to sit in a long header
+          button row that pushed everything down. They live here now,
+          collapsed behind one line. */}
+      {toolsOpen && (
+        <div id="stock-tools" className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-panel p-3 shadow-lg">
+          <Link href="/retail/stock/matrix" className={btnGhostCls}>
+            Stock by Location
+          </Link>
+          <Link href="/retail/stock/markdown" className={btnGhostCls}>
+            Markdown
+          </Link>
+          <Link href="/retail/stock/movement" className={btnGhostCls}>
+            Movement History
+          </Link>
+          <Link href="/retail/stock/recall" className={btnGhostCls}>
+            Lot Recall
+          </Link>
+          <Link href="/retail/reports" className={btnGhostCls}>
+            Stock Reports
+          </Link>
+          <Link href="/retail/stock/labels" className={btnGhostCls}>
+            Print Labels
+          </Link>
+          <Link href="/retail/stock/assembly" className={btnGhostCls}>
+            Product Assembly
+          </Link>
+          <Link href="/retail/stock/opening" className={btnGhostCls}>
+            Opening Stock
+          </Link>
+          <Link href="/retail/stock/purchase-counter" className={btnGhostCls}>
+            Purchase Counter
+          </Link>
+        </div>
+      )}
+      {/* Tabs — one section visible at a time, so the page fits
+          without scrolling past everything else to reach the list. */}
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Stock sections">
+        {(
+          [
+            { key: "stock", label: "Stock" },
+            { key: "grns", label: `GRNs${grns.filter((g) => g.status === "received" || g.status === "draft").length > 0 ? ` (${grns.filter((g) => g.status === "received" || g.status === "draft").length})` : ""}` },
+            { key: "adjustments", label: "Adjustments" },
+            { key: "returns", label: "Purchase Returns" },
+            { key: "counts", label: "Stock Counts" },
+            { key: "vendor", label: "Vendor Schemes" },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
+              tab === t.key
+                ? "bg-grad-primary text-white"
+                : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+      {tab === "stock" && (
+      <>
+      {/* KPI summary, KKR-style: collapsed to one line by default —
+          the 7 boxes used to eat the whole first screen. Tap to
+          open the full boxes. */}
+      <section className="panel-sheen rounded-2xl border border-line bg-panel shadow-lg">
+        <button
+          type="button"
+          onClick={() => setKpiOpen((o) => !o)}
+          aria-expanded={kpiOpen}
+          className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-6 py-4 text-left"
+        >
+          <span className="h-4 w-1 shrink-0 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" aria-hidden />
+          <span className="text-base font-semibold tracking-tight text-ink">Stock summary</span>
+          <span className="text-sm text-muted">
+            {summary
+              ? `${summary.total_products} products · ${summary.low_stock_count} low stock · ${summary.out_of_stock_count} out of stock · ${summary.expired_count} expired · Stock value ${formatPaisa(summary.stock_retail_value_paisa)}`
+              : "Loading summary…"}
+          </span>
+          <span className="ml-auto text-sm text-muted" aria-hidden>{kpiOpen ? "▴" : "▾"}</span>
+        </button>
+        {kpiOpen && (
+      <div className="grid grid-cols-2 gap-4 px-6 pb-6 md:grid-cols-3 xl:grid-cols-4">
         <StatCard label="Total Products" value={summary ? String(summary.total_products) : "—"} sub="Products in the retail catalog" icon={<span aria-hidden>▦</span>} />
         <StatCard label="Low Stock Alerts" value={summary ? String(summary.low_stock_count) : "—"} sub={`At or below ${threshold} base units`} icon={<span aria-hidden>⚠</span>} alert={Boolean(summary && summary.low_stock_count > 0)} />
         <StatCard label="Out of Stock" value={summary ? String(summary.out_of_stock_count) : "—"} sub="No stock on hand" icon={<span aria-hidden>∅</span>} alert={Boolean(summary && summary.out_of_stock_count > 0)} />
@@ -360,6 +423,8 @@ export default function StockApp() {
         <StatCard label="Stock Value" value={summary ? formatPaisa(summary.stock_retail_value_paisa) : "—"} sub="Stock on hand at retail price" icon={<span aria-hidden>Rs</span>} />
         <StatCard label="Total Sales Profit" value={summary ? formatPaisa(summary.total_sales_profit_paisa) : "—"} sub="All-time gross profit (estimate)" icon={<span aria-hidden>↗</span>} />
       </div>
+        )}
+      </section>
 
       {alerts && ((alerts.low_stock.length > 0 && !lowStockDismissed) || (alerts.expiring_soon.length > 0 && !expiringDismissed) || (alerts.expired.length > 0 && !expiredDismissed)) && (
         <Card title="Stock Alerts">
@@ -407,7 +472,23 @@ export default function StockApp() {
         </Card>
       )}
 
-      <Card title="Product Stock">
+      <Card
+        title="Product Stock"
+        action={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">Export:</span>
+            <a href={exportHrefs.csv} className={btnGhostCls}>
+              CSV
+            </a>
+            <a href={exportHrefs.pdf} className={btnGhostCls}>
+              PDF
+            </a>
+            <a href={exportHrefs.xlsx} className={btnGhostCls}>
+              Excel
+            </a>
+          </span>
+        }
+      >
         <PremiumFilterBar
           title="Filter stock"
           hasActiveFilters={filter !== "all" || department !== "all" || query.trim() !== "" || item !== null || supplier !== null}
@@ -566,7 +647,14 @@ export default function StockApp() {
           </p>
         )}
       </Card>
+      </>
+      )}
 
+      {tab === "grns" && (
+      <>
+      {grns.filter((g) => g.status === "received" || g.status === "draft").length === 0 && (
+        <EmptyNote>No GRNs awaiting action — received notes appear here for posting, and drafts under hold.</EmptyNote>
+      )}
       {/* (180, Candela final) Goods Receipts Posting — received
           GRNs are posted here: posting is what adds the stock and
           moves the supplier payable. The count is the unposted
@@ -703,7 +791,12 @@ export default function StockApp() {
         </Card>
       )}
 
+      </>
+      )}
+
+      {tab !== "stock" && tab !== "grns" && (
       <StockWave1Sections
+        section={tab}
         products={(data?.stock ?? []).map((r) => ({
           product_id: r.product_id,
           name: r.name,
@@ -713,6 +806,7 @@ export default function StockApp() {
         }))}
         onStockChanged={() => setReloadKey((k) => k + 1)}
       />
+      )}
       </div>
       {directPurchaseOpen && (
         <DirectPurchasePopup
