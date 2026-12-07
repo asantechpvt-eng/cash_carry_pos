@@ -575,9 +575,13 @@ export function salesReportExportTable(
     totals: DayCloseBucket;
     split_breakdown?: readonly { label: string; amount_paisa: number }[];
   },
+  // Store Wise (owner Dec 7, 2026): groupBy=branch prints branch
+  // NAMES, not ids — the caller maps each row key to its label.
+  opts?: { keyLabels?: Record<string, string>; keyHeader?: string; title?: string },
 ): ExportTable {
+  const label = (key: string) => opts?.keyLabels?.[key] ?? key;
   const row = (key: string, r: DayCloseBucket): unknown[] => [
-    key,
+    label(key),
     r.bills ?? 0,
     r.gross_paisa ?? 0,
     r.discount_paisa ?? 0,
@@ -596,11 +600,12 @@ export function salesReportExportTable(
     breakdown.length > 0
       ? ` Split bills were paid by: ${breakdown.map((e) => `${e.label} Rs ${(e.amount_paisa / 100).toFixed(2)}`).join(" · ")} (these portions make up the Split column).`
       : "";
+  const keyHeader = opts?.keyHeader ?? "Day";
   return {
-    title: "Sales Report by Day",
-    subtitle: `Grouped by day — bills, gross, discount, total and payment split. Reconciles with day close.${breakdownText}`,
+    title: opts?.title ?? "Sales Report by Day",
+    subtitle: `Grouped by ${keyHeader.toLowerCase()} — bills, gross, discount, total and payment split. Reconciles with day close.${breakdownText}`,
     columns: [
-      { key: "key", header: "Day" },
+      { key: "key", header: keyHeader },
       { key: "bills", header: "Bills", format: "int" },
       { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
       { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
@@ -1174,6 +1179,105 @@ export interface ProductProfitExportRow {
   net_cogs_paisa: number;
   gross_profit_paisa: number;
   margin_percent: number | null;
+}
+
+export interface AccountLedgerExportRow {
+  account_id: string;
+  code: string;
+  name: string;
+  type: string;
+  opening_paisa: number;
+  debit_paisa: number;
+  credit_paisa: number;
+  closing_paisa: number;
+}
+
+export interface AccountLedgerLineExportRow {
+  entry_date: string;
+  source: string;
+  source_ref: string | null;
+  memo: string | null;
+  debit_paisa: number;
+  credit_paisa: number;
+  balance_paisa: number;
+}
+
+// Account Ledger Report (Nimbus A-05 parity, owner Dec 7, 2026).
+// Without a picked account the file is the per-account summary
+// (opening / period debit / credit / closing); with one picked
+// account it is that account's entry lines with running balance.
+export function accountLedgerExportTable(
+  accounts: readonly AccountLedgerExportRow[],
+  lines: readonly AccountLedgerLineExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  if (lines.length > 0) {
+    return {
+      title: "Account Ledger Report",
+      subtitle: `Entry lines ${from} to ${to}. Balances are signed by account type: debit-normal accounts (asset, expense) show Dr − Cr; credit-normal accounts (liability, income, equity) show Cr − Dr.`,
+      columns: [
+        { key: "entry_date", header: "Date" },
+        { key: "source", header: "Source" },
+        { key: "source_ref", header: "Reference" },
+        { key: "memo", header: "Memo" },
+        { key: "debit_paisa", header: "Debit (Rs)", format: "money" },
+        { key: "credit_paisa", header: "Credit (Rs)", format: "money" },
+        { key: "balance_paisa", header: "Balance (Rs)", format: "money" },
+      ],
+      rows: lines.map((l) => [
+        l.entry_date,
+        l.source,
+        l.source_ref ?? "",
+        l.memo ?? "",
+        l.debit_paisa,
+        l.credit_paisa,
+        l.balance_paisa,
+      ]),
+      totals: [
+        "",
+        "",
+        "",
+        "Total",
+        lines.reduce((s, l) => s + l.debit_paisa, 0),
+        lines.reduce((s, l) => s + l.credit_paisa, 0),
+        "",
+      ],
+    };
+  }
+  const sum = (f: (r: AccountLedgerExportRow) => number) =>
+    accounts.reduce((s, r) => s + f(r), 0);
+  return {
+    title: "Account Ledger Report",
+    subtitle: `Every accounting account ${from} to ${to} — opening balance, period debits and credits, closing balance. Read from the accounting journal, the same postings the income statement (A-01) is built from.`,
+    columns: [
+      { key: "code", header: "Code" },
+      { key: "name", header: "Account" },
+      { key: "type", header: "Type" },
+      { key: "opening_paisa", header: "Opening (Rs)", format: "money" },
+      { key: "debit_paisa", header: "Debit (Rs)", format: "money" },
+      { key: "credit_paisa", header: "Credit (Rs)", format: "money" },
+      { key: "closing_paisa", header: "Closing (Rs)", format: "money" },
+    ],
+    rows: accounts.map((r) => [
+      r.code,
+      r.name,
+      r.type,
+      r.opening_paisa,
+      r.debit_paisa,
+      r.credit_paisa,
+      r.closing_paisa,
+    ]),
+    totals: [
+      "",
+      "Total",
+      "",
+      sum((r) => r.opening_paisa),
+      sum((r) => r.debit_paisa),
+      sum((r) => r.credit_paisa),
+      sum((r) => r.closing_paisa),
+    ],
+  };
 }
 
 export function productProfitExportTable(

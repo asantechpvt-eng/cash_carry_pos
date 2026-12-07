@@ -18,6 +18,11 @@ import {
   type StockFilter,
 } from "@/lib/retail-stock";
 import {
+  FilterSelect,
+  PremiumFilterBar,
+  useRetailDepartments,
+} from "../components/PremiumFilterBar";
+import {
   Card,
   EmptyNote,
   ErrorBox,
@@ -64,6 +69,9 @@ interface StockRow {
   expiring_soon: boolean;
   status: "ok" | "attention" | "alert";
   batches: BatchRow[];
+  /** Premium filters (owner Dec 7): department, from the server. */
+  department_id: string | null;
+  department_name: string | null;
 }
 // The 7 Xona Stock Management KPI cards — every figure is computed
 // server-side from the same rows the table renders
@@ -136,6 +144,10 @@ export default function StockApp() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StockFilter>("all");
+  // Premium filter (owner Dec 7): department, on screen (the
+  // server already returns department_id/name per row).
+  const [department, setDepartment] = useState("all");
+  const departments = useRetailDepartments();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [receivingId, setReceivingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -197,7 +209,11 @@ export default function StockApp() {
   }, [data, threshold]);
 
   const rows = useMemo(() => {
-    const all = filterStockRows(data?.stock ?? [], filter, threshold);
+    const all = filterStockRows(data?.stock ?? [], filter, threshold).filter(
+      (r) =>
+        department === "all" ||
+        (department === "general" ? r.department_id === null : r.department_id === department),
+    );
     const q = query.trim().toLowerCase();
     if (!q) return all;
     return all.filter(
@@ -206,7 +222,7 @@ export default function StockApp() {
         r.sku.toLowerCase().includes(q) ||
         (r.barcode ?? "").toLowerCase().includes(q),
     );
-  }, [data, query, filter, threshold]);
+  }, [data, query, filter, department, threshold]);
   // (speed-2000, owner Dec 6) Render cap: at 2000 products the
   // stock table built 2000 rows on open. First 300 render;
   // search/filter narrows the rest. Under the cap: unchanged.
@@ -340,24 +356,52 @@ export default function StockApp() {
       )}
 
       <Card title="Product Stock">
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter products by stock status">
-          {STOCK_FILTERS.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => setFilter(f.key)}
-              aria-pressed={filter === f.key}
-              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
-                filter === f.key
-                  ? "bg-grad-primary text-white"
-                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
-              }`}
-            >
-              {f.label} ({filterCounts[f.key] ?? 0})
-            </button>
-          ))}
-        </div>
-        <div className="mb-4 max-w-md">
+        <PremiumFilterBar
+          title="Filter stock"
+          hasActiveFilters={filter !== "all" || department !== "all" || query.trim() !== ""}
+          onClear={() => {
+            setFilter("all");
+            setDepartment("all");
+            setQuery("");
+          }}
+          resultText={`${rows.length} ${rows.length === 1 ? "product" : "products"}`}
+          defaultCollapsed
+          activeChips={[
+            ...(filter !== "all" ? [{ key: "status", label: `Status: ${STOCK_FILTERS.find((f) => f.key === filter)?.label ?? filter}`, onRemove: () => setFilter("all") }] : []),
+            ...(department !== "all"
+              ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
+              : []),
+          ]}
+        >
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter products by stock status">
+            {STOCK_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setFilter(f.key)}
+                aria-pressed={filter === f.key}
+                className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+                  filter === f.key
+                    ? "bg-grad-primary text-white"
+                    : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+                }`}
+              >
+                {f.label} ({filterCounts[f.key] ?? 0})
+              </button>
+            ))}
+          </div>
+          {departments !== null && departments.length > 0 && (
+            <FilterSelect
+              label="Department"
+              value={department}
+              onChange={setDepartment}
+              options={[
+                { value: "all", label: "All departments" },
+                { value: "general", label: "General (no department)" },
+                ...departments.map((d) => ({ value: d.id, label: d.label })),
+              ]}
+            />
+          )}
           <input
             className={inputCls}
             placeholder="Search by name, SKU or barcode"
@@ -365,7 +409,7 @@ export default function StockApp() {
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search stock"
           />
-        </div>
+        </PremiumFilterBar>
         {data === null && !error && <p className="text-sm text-muted">Loading stock…</p>}
         {data !== null && rows.length === 0 && (
           <EmptyNote>

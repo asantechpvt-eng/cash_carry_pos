@@ -943,6 +943,10 @@ export interface StockRow {
   /** Per-product low-stock alert level (migration 144); null = the
    *  tenant default applies to this product. */
   low_stock_alert: number | null;
+  /** Premium filters (owner Dec 7, 2026): the product's department
+   *  (category) — null when the product has none. */
+  department_id: string | null;
+  department_name: string | null;
   total_qty: number;
   batch_count: number;
   nearest_expiry: string | null;
@@ -972,9 +976,11 @@ export async function fetchStock(
   threshold = LOW_STOCK_THRESHOLD,
 ): Promise<StockRow[]> {
   const products = await client.query(
-    `SELECT id, sku, barcode, name, base_unit, retail_price_paisa, is_active,
-            low_stock_alert
-       FROM products ORDER BY name`,
+    `SELECT p.id, p.sku, p.barcode, p.name, p.base_unit, p.retail_price_paisa, p.is_active,
+            p.low_stock_alert, p.department_id, d.name AS department_name
+       FROM products p
+       LEFT JOIN departments d ON d.id = p.department_id
+      ORDER BY p.name`,
   );
   const batches = await client.query(
     `SELECT id, product_id, batch_no,
@@ -1025,6 +1031,8 @@ export async function fetchStock(
       retail_price_paisa: Number(p.retail_price_paisa),
       is_active: p.is_active,
       low_stock_alert: (p.low_stock_alert as number | null) ?? null,
+      department_id: (p.department_id as string | null) ?? null,
+      department_name: (p.department_name as string | null) ?? null,
       total_qty: total,
       batch_count: list.length,
       nearest_expiry: nearest,

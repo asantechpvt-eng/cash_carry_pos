@@ -31,12 +31,17 @@ export async function fetchReturnItems(
   from: string,
   to: string,
   search?: string | null,
+  // Premium filters (owner Dec 7, 2026): narrow to one department
+  // ("general" = lines carrying no department). Manual returns
+  // carry no product, so they drop out of a department view.
+  departmentId?: string | null,
 ): Promise<ReturnType<typeof summarizeReturnItems>> {
   const records = await client.query(
     `SELECT (r.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS return_date,
             r.return_no,
             COALESCE(i.product_name, ri.product_name) AS product_name,
             COALESCE(i.unit_name, ri.unit_label) AS unit_name,
+            p.department_id AS department_id,
             ri.qty,
             COALESCE(ri.rate_paisa, i.unit_price_paisa, 0) AS rate_paisa,
             ri.amount_paisa,
@@ -50,6 +55,7 @@ export async function fetchReturnItems(
        FROM retail_sale_returns r
        JOIN retail_sale_return_items ri ON ri.return_id = r.id
        LEFT JOIN retail_sale_items i ON i.id = ri.sale_item_id
+       LEFT JOIN products p ON p.id = i.product_id
        LEFT JOIN retail_sales s_orig ON s_orig.id = r.sale_id
        LEFT JOIN customers c_orig ON c_orig.id = s_orig.customer_id
        LEFT JOIN retail_sales s_new ON s_new.id = r.new_sale_id
@@ -72,6 +78,7 @@ export async function fetchReturnItems(
             NULL::text AS return_no,
             i.product_name,
             i.unit_name,
+            p.department_id AS department_id,
             ABS(i.qty) AS qty,
             i.unit_price_paisa AS rate_paisa,
             ABS(i.line_total_paisa) AS amount_paisa,
@@ -80,6 +87,7 @@ export async function fetchReturnItems(
             NULL::text AS reason
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
+       JOIN products p ON p.id = i.product_id
        LEFT JOIN customers c ON c.id = s.customer_id
       WHERE i.qty < 0
         AND s.status = 'completed'
@@ -100,6 +108,7 @@ export async function fetchReturnItems(
     customer_name: (row.customer_name as string | null) ?? null,
     return_type: row.return_type as ReturnItemType,
     reason: (row.reason as string | null) ?? null,
+    department_id: (row.department_id as string | null) ?? null,
   });
 
   let inputs: ReturnItemLineInput[] = [
@@ -110,6 +119,14 @@ export async function fetchReturnItems(
       ? (a.return_no ?? "").localeCompare(b.return_no ?? "")
       : a.return_date.localeCompare(b.return_date),
   );
+
+  // Premium department filter ("general" = no department).
+  const dept = departmentId ?? null;
+  if (dept === "general") {
+    inputs = inputs.filter((l) => (l.department_id ?? null) === null);
+  } else if (dept) {
+    inputs = inputs.filter((l) => l.department_id === dept);
+  }
 
   const q = (search ?? "").trim().toLowerCase();
   if (q) {

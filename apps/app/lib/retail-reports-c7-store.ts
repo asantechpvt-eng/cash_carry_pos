@@ -404,6 +404,15 @@ export async function fetchProductProfit(
   client: PoolClient,
   from: string,
   to: string,
+  // Premium filters (owner Dec 7, 2026): narrow G to one product
+  // and/or one department. The narrowing happens at the per-product
+  // aggregation, AFTER the per-sale discount allocation — the
+  // allocation must see the sale's FULL lines, or the bill discount
+  // would land entirely on the one filtered product. The four
+  // queries stay unfiltered on purpose; only the aggregation drops
+  // rows outside the filter, so the totals always tie to the lines
+  // shown.
+  opts?: { productId?: string | null; departmentId?: string | null },
 ): Promise<ReturnType<typeof summarizeProductProfit>> {
   // Sale lines of completed sales in the range, with the sale's
   // bill discount and the product's Not-For-Discount flag (the
@@ -411,6 +420,7 @@ export async function fetchProductProfit(
   // too, or the per-product discount would exceed the bill's).
   const lines = await client.query(
     `SELECT i.id AS item_id, i.sale_id, i.product_id, p.name, p.sku, p.base_unit,
+            p.department_id,
             i.base_qty, i.line_total_paisa, p.not_for_discount,
             s.discount_paisa AS sale_discount_paisa
        FROM retail_sale_items i
@@ -510,6 +520,18 @@ export async function fetchProductProfit(
   >();
   for (const row of lines.rows) {
     const pid = row.product_id as string;
+    // Premium filters: drop lines outside the picked product /
+    // department here (after allocation, see above). "general"
+    // means lines carrying no department.
+    if (opts?.productId && pid !== opts.productId) continue;
+    if (opts?.departmentId === "general") {
+      if ((row.department_id as string | null) !== null) continue;
+    } else if (
+      opts?.departmentId &&
+      (row.department_id as string | null) !== opts.departmentId
+    ) {
+      continue;
+    }
     const agg = byProduct.get(pid) ?? {
       product_id: pid,
       name: row.name as string,
@@ -543,6 +565,11 @@ export async function fetchCustomerSales(
   client: PoolClient,
   from: string,
   to: string,
+  // Premium filters (owner Dec 7, 2026): narrow H to one customer.
+  // The narrowing happens on the per-sale inputs before the pure
+  // summariser — each sale's own returns travel with it, so the
+  // filtered totals still tie.
+  customerId?: string | null,
 ): Promise<ReturnType<typeof summarizeCustomerSales>> {
   // Completed bills in the range, by PKT business date — the same
   // range rule as G. A bill with no customer attached aggregates
@@ -583,7 +610,135 @@ export async function fetchCustomerSales(
     total_paisa: num(row.total_paisa),
     returns_paisa: returnsBySale.get(row.sale_id as string) ?? 0,
   }));
-  return summarizeCustomerSales(inputs);
+  // Premium filter: keep only this customer's bills (their own
+  // returns travel with them, so the totals still tie).
+  const filtered =
+    customerId != null && customerId !== ""
+      ? inputs.filter((i) => i.customer_id === customerId)
+      : inputs;
+  return summarizeCustomerSales(filtered);
+}
+
+// ---------------------------------------------------------------------------
+// Account Ledger (Nimbus A-05 parity, owner Dec 7, 2026) — every
+// accounting account with its opening balance (before `from`),
+// period debits/credits and closing balance, plus the entry lines
+// for one picked account. Reads the accounting journal
+// (journal_entries / journal_lines) — the same postings the P&L
+// (A-01) is built from, so the ledger and the P&L can never
+// disagree. Balance sign: debit-normal accounts (asset, expense)
+// show Dr − Cr; credit-normal (liability, income, equity) show
+// Cr − Dr. Reversed entries stay listed (the books keep the trail);
+// a reversal nets its own mirror entry, as everywhere else.
+// ---------------------------------------------------------------------------
+
+export interface AccountLedgerRow {
+  account_id: string;
+  code: string;
+  name: string;
+  type: string;
+  opening_paisa: number;
+  debit_paisa: number;
+  credit_paisa: number;
+  closing_paisa: number;
+}
+
+export interface AccountLedgerLine {
+  entry_id: string;
+  entry_date: string;
+  source: string;
+  source_ref: string | null;
+  memo: string | null;
+  debit_paisa: number;
+  credit_paisa: number;
+  balance_paisa: number;
+}
+
+export async function fetchAccountLedger(
+  client: PoolClient,
+  from: string,
+  to: string,
+  accountId?: string | null,
+): Promise<{
+  accounts: AccountLedgerRow[];
+  lines: AccountLedgerLine[];
+  totals: { debit_paisa: number; credit_paisa: number };
+}> {
+  const isDebitNormal = (type: string) => type === "asset" || type === "expense";
+  const signed = (type: string, dr: number, cr: number) =>
+    isDebitNormal(type) ? dr - cr : cr - dr;
+  // One query for every account's opening + period figures: the
+  // opening is the pre-`from` movement, the period is [from, to].
+  const res = await client.query(
+    `SELECT a.id AS account_id, a.code, a.name, a.type,
+            COALESCE(SUM(CASE WHEN e.entry_date < $1::date THEN l.debit_paisa ELSE 0 END), 0)::int AS opening_dr,
+            COALESCE(SUM(CASE WHEN e.entry_date < $1::date THEN l.credit_paisa ELSE 0 END), 0)::int AS opening_cr,
+            COALESCE(SUM(CASE WHEN e.entry_date >= $1::date AND e.entry_date <= $2::date THEN l.debit_paisa ELSE 0 END), 0)::int AS period_dr,
+            COALESCE(SUM(CASE WHEN e.entry_date >= $1::date AND e.entry_date <= $2::date THEN l.credit_paisa ELSE 0 END), 0)::int AS period_cr
+       FROM accounts a
+       LEFT JOIN journal_lines l ON l.account_id = a.id
+       LEFT JOIN journal_entries e ON e.id = l.entry_id
+      GROUP BY a.id, a.code, a.name, a.type
+      ORDER BY a.code`,
+    [from, to],
+  );
+  const accounts: AccountLedgerRow[] = res.rows.map((r) => {
+    const type = r.type as string;
+    const opening = signed(type, num(r.opening_dr), num(r.opening_cr));
+    const dr = num(r.period_dr);
+    const cr = num(r.period_cr);
+    return {
+      account_id: r.account_id as string,
+      code: r.code as string,
+      name: r.name as string,
+      type,
+      opening_paisa: opening,
+      debit_paisa: dr,
+      credit_paisa: cr,
+      closing_paisa: opening + signed(type, dr, cr),
+    };
+  });
+  // Detail lines for one picked account, with a running balance.
+  let lines: AccountLedgerLine[] = [];
+  if (accountId) {
+    const picked = accounts.find((a) => a.account_id === accountId);
+    const detail = await client.query(
+      `SELECT e.id AS entry_id, e.entry_date::text AS entry_date,
+              e.source, e.source_ref, e.memo,
+              l.debit_paisa, l.credit_paisa
+         FROM journal_lines l
+         JOIN journal_entries e ON e.id = l.entry_id
+        WHERE l.account_id = $1
+          AND e.entry_date >= $2::date AND e.entry_date <= $3::date
+        ORDER BY e.entry_date, e.created_at, e.id`,
+      [accountId, from, to],
+    );
+    let running = picked?.opening_paisa ?? 0;
+    const type = picked?.type ?? "asset";
+    lines = detail.rows.map((r) => {
+      const dr = num(r.debit_paisa);
+      const cr = num(r.credit_paisa);
+      running += signed(type, dr, cr);
+      return {
+        entry_id: r.entry_id as string,
+        entry_date: r.entry_date as string,
+        source: r.source as string,
+        source_ref: (r.source_ref as string | null) ?? null,
+        memo: (r.memo as string | null) ?? null,
+        debit_paisa: dr,
+        credit_paisa: cr,
+        balance_paisa: running,
+      };
+    });
+  }
+  const totals = accounts.reduce(
+    (t, a) => ({
+      debit_paisa: t.debit_paisa + a.debit_paisa,
+      credit_paisa: t.credit_paisa + a.credit_paisa,
+    }),
+    { debit_paisa: 0, credit_paisa: 0 },
+  );
+  return { accounts, lines, totals };
 }
 
 // ---------------------------------------------------------------------------

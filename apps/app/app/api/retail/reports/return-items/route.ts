@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireSession,
   unauthorized,
 } from "@/lib/api";
@@ -28,9 +29,16 @@ export async function GET(req: Request) {
   const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);
   const search = params.get("q");
+  // Premium filters (owner Dec 7, 2026): ?department=<uuid>|general
+  // narrows to one department (manual returns carry no product, so
+  // they drop out of a department view).
+  const department = params.get("department");
+  if (department !== null && department !== "general" && !isUuid(department)) {
+    return badRequest("department must be a valid id or 'general'");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchReturnItems(client, parsed.from, parsed.to, search)),
+    ...(await fetchReturnItems(client, parsed.from, parsed.to, search, department ?? null)),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });
 }

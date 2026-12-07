@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireSession,
   unauthorized,
 } from "@/lib/api";
@@ -20,16 +21,23 @@ import {
 // customer attached aggregate into one "Walking Customer" row, so
 // the totals tie: Σ visits == the completed bills in the range,
 // Σ spent == Σ bill totals − Σ returns.
+// Premium filters (owner Dec 7, 2026): ?customer_id=<uuid> narrows
+// to one customer — screen, totals and export all follow it.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session);
   if (denied) return denied;
-  const parsed = parseReportRange(new URL(req.url).searchParams);
+  const params = new URL(req.url).searchParams;
+  const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);
+  const customerId = params.get("customer_id");
+  if (customerId !== null && !isUuid(customerId)) {
+    return badRequest("customer_id must be a valid id");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchCustomerSales(client, parsed.from, parsed.to)),
+    ...(await fetchCustomerSales(client, parsed.from, parsed.to, customerId ?? null)),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });
 }

@@ -39,6 +39,12 @@ import {
   btnGhostCls,
   inputCls,
 } from "../../components/ui";
+import {
+  FilterDateRange,
+  FilterSelect,
+  PremiumFilterBar,
+  karachiMonthRange,
+} from "../components/PremiumFilterBar";
 
 interface ExpensesResponse {
   filter: ExpenseFilter;
@@ -55,6 +61,14 @@ export default function ExpensesApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // Premium filters (owner Dec 7): a custom From/To range and a
+  // category dropdown. The API only takes presets, so a custom
+  // range loads everything (filter=all) and narrows on screen by
+  // expense_date + category — the footer total and the PDF export
+  // both follow the effective range, so the file still matches
+  // the screen.
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
+  const [category, setCategory] = useState("all");
 
   const load = useCallback(async (f: ExpenseFilter) => {
     setLoading(true);
@@ -72,21 +86,39 @@ export default function ExpensesApp() {
   }, []);
 
   useEffect(() => {
-    void load(filter);
-  }, [filter, load]);
+    void load(customRange ? "all" : filter);
+  }, [filter, customRange, load]);
 
   // Header refresh button: re-fetch expenses for the current filter.
-  useRetailRefresh(() => load(filter));
+  useRetailRefresh(() => load(customRange ? "all" : filter));
 
   const expenses = data?.expenses ?? [];
-  const visible = useMemo(
-    () => filterExpenses(expenses, query),
-    [expenses, query],
+  const categories = useMemo(
+    () => Array.from(new Set(expenses.map((e) => e.category_name).filter(Boolean))).sort(),
+    [expenses],
   );
-  const totalPaisa = data?.total_paisa ?? 0;
-  const count = data?.count ?? expenses.length;
+  // Rows after the effective date/category filter (the search box
+  // narrows further, below). Without a custom range the server's
+  // preset already filtered them.
+  const effectiveRows = useMemo(() => {
+    if (!customRange) return expenses;
+    return expenses.filter(
+      (e) =>
+        e.expense_date >= customRange.from &&
+        e.expense_date <= customRange.to &&
+        (category === "all" || e.category_name === category),
+    );
+  }, [expenses, customRange, category]);
+  const visible = useMemo(
+    () => filterExpenses(effectiveRows, query),
+    [effectiveRows, query],
+  );
+  const totalPaisa = customRange
+    ? effectiveRows.reduce((s, e) => s + e.amount_paisa, 0)
+    : (data?.total_paisa ?? 0);
+  const count = customRange ? effectiveRows.length : (data?.count ?? expenses.length);
   const exportHref = data
-    ? `/api/retail/exports/expenses?format=pdf&manual=1&from=${data.from}&to=${data.to}`
+    ? `/api/retail/exports/expenses?format=pdf&manual=1&from=${customRange ? customRange.from : data.from}&to=${customRange ? customRange.to : data.to}`
     : undefined;
 
   return (
@@ -100,7 +132,7 @@ export default function ExpensesApp() {
           <button
             type="button"
             className={`${btnGhostCls} inline-flex min-h-12 items-center gap-1.5`}
-            onClick={() => void load(filter)}
+            onClick={() => void load(customRange ? "all" : filter)}
             disabled={loading}
           >
             ↻ {loading ? "Refreshing…" : "Refresh"}
@@ -130,7 +162,7 @@ export default function ExpensesApp() {
         />
         <StatCard
           label="Current Filter"
-          value={EXPENSE_FILTER_LABELS[filter]}
+          value={customRange ? `${customRange.from} to ${customRange.to}` : EXPENSE_FILTER_LABELS[filter]}
           sub="Date filter in effect"
           tone="text-emerald-300 bg-emerald-500/15"
           icon={<span className="text-base font-extrabold">✓</span>}
@@ -158,21 +190,40 @@ export default function ExpensesApp() {
         </span>
       </Link>
 
-      {/* Expense Overview: the 8 date-filter chips. Clicking a
-          chip changes the KPI card, the list and the footer. */}
-      <Card title="Expense Overview">
+      {/* Expense Overview: the 8 date-filter chips, plus a custom
+          From/To range and a category filter on the same premium
+          bar. Clicking a chip changes the KPI card, the list and
+          the footer; picking a custom range clears the chip. */}
+      <PremiumFilterBar
+        title="Filter expenses"
+        hasActiveFilters={customRange !== null || category !== "all" || query.trim() !== ""}
+        onClear={() => {
+          setCustomRange(null);
+          setCategory("all");
+          setQuery("");
+          setFilter("all");
+        }}
+        resultText={`${count} ${count === 1 ? "expense" : "expenses"}`}
+        activeChips={[
+          ...(customRange ? [{ key: "range", label: `Range: ${customRange.from} to ${customRange.to}`, onRemove: () => setCustomRange(null) }] : []),
+          ...(category !== "all" ? [{ key: "category", label: `Category: ${category}`, onRemove: () => setCategory("all") }] : []),
+        ]}
+      >
         <div
           className="flex flex-wrap gap-2"
           role="group"
           aria-label="Date filter"
         >
           {EXPENSE_FILTERS.map((f) => {
-            const active = f === filter;
+            const active = f === filter && customRange === null;
             return (
               <button
                 key={f}
                 type="button"
-                onClick={() => setFilter(f)}
+                onClick={() => {
+                  setCustomRange(null);
+                  setFilter(f);
+                }}
                 aria-pressed={active}
                 className={`min-h-[38px] rounded-full px-4 text-sm font-semibold transition active:scale-[0.97] ${
                   active
@@ -185,7 +236,30 @@ export default function ExpensesApp() {
             );
           })}
         </div>
-      </Card>
+        <FilterDateRange
+          range={customRange ?? karachiMonthRange()}
+          onChange={(r) => setCustomRange(r)}
+        />
+        {categories.length > 0 && (
+          <FilterSelect
+            label="Category"
+            value={category}
+            onChange={setCategory}
+            options={[{ value: "all", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]}
+          />
+        )}
+        <label className="text-sm text-muted">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by expense name or category"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search expenses"
+          />
+        </label>
+      </PremiumFilterBar>
 
       {/* Expenses List: date + name + amount, newest first. */}
       <Card
@@ -198,23 +272,12 @@ export default function ExpensesApp() {
         }
       >
         <div className="mb-3 flex flex-wrap items-end gap-3">
-          <label className="text-sm text-muted">
-            Search
-            <input
-              type="text"
-              className={inputCls}
-              value={query}
-              placeholder="Search by expense name or category"
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search expenses"
-            />
-          </label>
           <span className="text-xs text-muted">
             {count} {count === 1 ? "expense" : "expenses"} found
             {query.trim() !== "" && ` · ${visible.length} shown`}
           </span>
         </div>
-        {expenses.length === 0 ? (
+        {effectiveRows.length === 0 ? (
           <EmptyNote>
             <span className="block text-[15px] font-semibold text-ink">
               No Expenses Found
@@ -262,7 +325,7 @@ export default function ExpensesApp() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-panel px-6 py-4 shadow-lg">
         <p className="text-sm">
           <span className="font-semibold uppercase tracking-wider text-faint">
-            {EXPENSE_FILTER_FOOTER_LABELS[filter]}
+            {customRange ? "Custom range" : EXPENSE_FILTER_FOOTER_LABELS[filter]}
           </span>{" "}
           <span className="ml-2 text-[15px] font-bold text-ink">
             {formatPKR(totalPaisa)}
@@ -273,7 +336,7 @@ export default function ExpensesApp() {
             href={exportHref}
             className={`${btnGhostCls} inline-flex items-center gap-1.5`}
           >
-            PDF Generate {EXPENSE_FILTER_LABELS[filter]} Shop Accounting Transaction / Expense Report (A-06) →
+            PDF Generate {customRange ? "Custom range" : EXPENSE_FILTER_LABELS[filter]} Shop Accounting Transaction / Expense Report (A-06) →
           </a>
         )}
       </div>

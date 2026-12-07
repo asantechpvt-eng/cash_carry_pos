@@ -7,15 +7,13 @@
 // returned), adjustments, transfers in/out, purchase returns,
 // karkhana use + production. Quantities are signed (+ in, − out).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
 import {
   Card,
   EmptyNote,
   ErrorBox,
   PageHeader,
-  inputCls,
   tableWrapCls,
   tdCls,
   tdNumCls,
@@ -25,6 +23,15 @@ import {
   trCls,
 } from "../../../components/ui";
 import { MOVEMENT_KIND_LABELS } from "@/lib/retail-stock";
+import {
+  FilterDateRange,
+  FilterPicker,
+  FilterSelect,
+  PremiumFilterBar,
+  karachiToday,
+  useRetailProducts,
+  type PickerOption,
+} from "../../components/PremiumFilterBar";
 
 interface MovementRow {
   kind: string;
@@ -43,19 +50,19 @@ interface MovementResponse {
   movements: MovementRow[];
 }
 
-interface CatalogProduct {
-  id: string;
-  name: string;
-  sku: string;
-}
-
 export default function MovementApp() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const productId = searchParams.get("product_id") ?? "";
   const [data, setData] = useState<MovementResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [products, setProducts] = useState<CatalogProduct[] | null>(null);
-  const [productSearch, setProductSearch] = useState("");
+  const products = useRetailProducts();
+  // Premium filters (owner Dec 7): specific item (the picker),
+  // date range and movement kind — all on one bar. The range
+  // defaults to all time so no movement is ever hidden; narrowing
+  // it filters the rows already loaded, on screen.
+  const [range, setRange] = useState({ from: "2000-01-01", to: karachiToday() });
+  const [kind, setKind] = useState("all");
 
   const load = useCallback(async (id: string) => {
     try {
@@ -74,23 +81,23 @@ export default function MovementApp() {
     if (productId) void load(productId);
   }, [productId, load]);
 
-  useEffect(() => {
-    apiGet<{ products: CatalogProduct[] }>("/api/retail/counter")
-      .then((r) => setProducts(r.products ?? []))
-      .catch(() => setProducts([]));
-  }, []);
-
-  const filteredProducts = useMemo(() => {
-    if (!products || !productSearch.trim()) return [];
-    const needle = productSearch.trim().toLowerCase();
-    return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(needle) ||
-          p.sku.toLowerCase().includes(needle),
-      )
-      .slice(0, 8);
-  }, [products, productSearch]);
+  const picked: PickerOption | null = data
+    ? { id: data.product.id, label: data.product.name, sub: data.product.sku }
+    : null;
+  const kinds = useMemo(
+    () => Array.from(new Set((data?.movements ?? []).map((m) => m.kind))),
+    [data],
+  );
+  const visible = useMemo(
+    () =>
+      (data?.movements ?? []).filter((m) => {
+        const day = String(m.at).slice(0, 10);
+        if (day < range.from || day > range.to) return false;
+        if (kind !== "all" && m.kind !== kind) return false;
+        return true;
+      }),
+    [data, range, kind],
+  );
 
   return (
     <div className="retail-neat retail-fit space-y-4">
@@ -101,33 +108,57 @@ export default function MovementApp() {
         tone="light"
       />
       <div className="retail-scroll space-y-4">
-      <Card title="Choose a product">
-        <input
-          value={productSearch}
-          onChange={(e) => setProductSearch(e.target.value)}
-          className={inputCls}
-          placeholder="Search products by name or SKU…"
-          aria-label="Search products"
+      <PremiumFilterBar
+        title="Filter movements"
+        hasActiveFilters={picked !== null || kind !== "all" || range.from !== "2000-01-01"}
+        onClear={() => {
+          setKind("all");
+          setRange({ from: "2000-01-01", to: karachiToday() });
+          router.push("/retail/stock/movement");
+        }}
+        resultText={data ? `${visible.length} of ${data.movements.length} movements` : undefined}
+        activeChips={[
+          ...(picked ? [{ key: "item", label: `Item: ${picked.label}`, onRemove: () => router.push("/retail/stock/movement") }] : []),
+          ...(kind !== "all"
+            ? [{ key: "kind", label: `Kind: ${MOVEMENT_KIND_LABELS[kind as keyof typeof MOVEMENT_KIND_LABELS] ?? kind}`, onRemove: () => setKind("all") }]
+            : []),
+        ]}
+      >
+        <FilterPicker
+          label="Item"
+          placeholder="Type code, name or SKU — or press F1"
+          options={products}
+          value={picked}
+          onPick={(p) => router.push(`/retail/stock/movement?product_id=${p.id}`)}
+          onClear={() => router.push("/retail/stock/movement")}
+          f1Opens
         />
-        {filteredProducts.length > 0 && (
-          <div className="mt-2 divide-y divide-line rounded-lg border border-line">
-            {filteredProducts.map((p) => (
-              <Link
-                key={p.id}
-                href={`/retail/stock/movement?product_id=${p.id}`}
-                className="block px-3 py-2 hover:bg-white/5"
-              >
-                {p.name} <span className="text-ink3">· {p.sku}</span>
-              </Link>
-            ))}
-          </div>
+        <FilterDateRange range={range} onChange={setRange} />
+        {kinds.length > 0 && (
+          <FilterSelect
+            label="Movement kind"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "all", label: "All kinds" },
+              ...kinds.map((k) => ({
+                value: k,
+                label: MOVEMENT_KIND_LABELS[k as keyof typeof MOVEMENT_KIND_LABELS] ?? k,
+              })),
+            ]}
+          />
         )}
-      </Card>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {!data && !error && (
+        <Card title="Movement history">
+          <EmptyNote>Choose a product above to see its movements.</EmptyNote>
+        </Card>
+      )}
       {data && (
         <Card title={`${data.product.name} — ${data.product.sku}`}>
-          {data.movements.length === 0 ? (
-            <EmptyNote>No movements recorded for this product yet.</EmptyNote>
+          {visible.length === 0 ? (
+            <EmptyNote>No movements match these filters.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
@@ -143,7 +174,7 @@ export default function MovementApp() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.movements.map((m, i) => (
+                  {visible.map((m, i) => (
                     <tr key={`${m.at}-${m.kind}-${i}`} className={trCls}>
                       <td className={tdCls}>{new Date(m.at).toLocaleString()}</td>
                       <td className={tdCls}>

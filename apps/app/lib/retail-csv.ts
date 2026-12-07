@@ -49,6 +49,8 @@ export const RETAIL_EXPORT_KINDS = [
   "discounted-items",
   // Owner Dec 3, 2026: Return Items Report (every returned item line).
   "return-items",
+  // Owner Dec 7, 2026: Account Ledger Report (Nimbus A-05 parity).
+  "account-ledger",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

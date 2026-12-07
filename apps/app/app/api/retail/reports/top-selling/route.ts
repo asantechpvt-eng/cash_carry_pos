@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireFeature,
   requireRole,
   requireSession,
@@ -42,9 +43,15 @@ export async function GET(req: Request) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     return badRequest("limit must be between 1 and 100");
   }
+  // Premium filters (owner Dec 7, 2026): ?department=<uuid>|general
+  // narrows the ranking to one department.
+  const department = params.get("department");
+  if (department !== null && department !== "general" && !isUuid(department)) {
+    return badRequest("department must be a valid id or 'general'");
+  }
 
   const report = await withTenant(session.tenantId, (client) =>
-    fetchTopSelling(client, { days, limit }),
+    fetchTopSelling(client, { days, limit, departmentId: department ?? null }),
   );
 
   return NextResponse.json(report);

@@ -48,6 +48,14 @@ import {
   trCls,
 } from "../../components/ui";
 import { ExportButtons, MonthlyChartSection, ReportPrintShell, monthRangeDefaults } from "../components/ReportSections";
+import {
+  FilterDateRange,
+  FilterPicker,
+  FilterSelect,
+  PremiumFilterBar,
+  useRetailProducts,
+  type PickerOption,
+} from "../components/PremiumFilterBar";
 
 export default function SalesApp() {
   const [range, setRange] = useState(monthRangeDefaults);
@@ -57,6 +65,10 @@ export default function SalesApp() {
   const [customerQuery, setCustomerQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "void">("all");
   const [reloadKey, setReloadKey] = useState(0);
+  // Premium filter (owner Dec 7): specific item — the server
+  // returns only bills containing that item (SKU/barcode match).
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const products = useRetailProducts();
 
   // PIN void dialog (the same void Day Close uses).
   const [voidSale, setVoidSale] = useState<RetailSaleSummaryRow | null>(null);
@@ -126,8 +138,10 @@ export default function SalesApp() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const query = new URLSearchParams({ summary: "1", from: range.from, to: range.to, limit: "200" });
+      if (item) query.set("itemId", item.sub ?? item.label);
       const res = await apiGet<{ sales: RetailSaleSummaryRow[] }>(
-        `/api/retail/sales?summary=1&from=${range.from}&to=${range.to}&limit=200`,
+        `/api/retail/sales?${query.toString()}`,
       );
       setRows(res.sales);
       setError(null);
@@ -136,7 +150,7 @@ export default function SalesApp() {
     } finally {
       setLoading(false);
     }
-  }, [range, reloadKey]);
+  }, [range, item, reloadKey]);
 
   useEffect(() => {
     void load();
@@ -200,15 +214,30 @@ export default function SalesApp() {
       <MonthlyChartSection />
 
       <Card title="Bills">
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <label className="text-sm text-muted">
-            From
-            <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-          </label>
-          <label className="text-sm text-muted">
-            To
-            <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-          </label>
+        <PremiumFilterBar
+          title="Filter bills"
+          hasActiveFilters={item !== null || statusFilter !== "all" || customerQuery.trim() !== ""}
+          onClear={() => {
+            setItem(null);
+            setStatusFilter("all");
+            setCustomerQuery("");
+          }}
+          resultText={rows !== null ? `${visible.length} of ${rows.length} bills` : undefined}
+          activeChips={[
+            ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+            ...(statusFilter !== "all" ? [{ key: "status", label: `Status: ${statusFilter}`, onRemove: () => setStatusFilter("all") }] : []),
+          ]}
+        >
+          <FilterDateRange range={range} onChange={setRange} />
+          <FilterPicker
+            label="Item"
+            placeholder="Type code, name or SKU — or press F1"
+            options={products}
+            value={item}
+            onPick={setItem}
+            onClear={() => setItem(null)}
+            f1Opens
+          />
           <label className="text-sm text-muted">
             Customer
             <input
@@ -219,24 +248,21 @@ export default function SalesApp() {
               onChange={(e) => setCustomerQuery(e.target.value)}
             />
           </label>
-          <label className="text-sm text-muted">
-            Status
-            <select
-              className={inputCls}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "all" | "completed" | "void")}
-            >
-              <option value="all">All bills</option>
-              <option value="completed">Completed</option>
-              <option value="void">Voided</option>
-            </select>
-          </label>
-          <ExportButtons base="/api/retail/exports/sales" query={`from=${range.from}&to=${range.to}`} />
+          <FilterSelect
+            label="Status"
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(v as "all" | "completed" | "void")}
+            options={[
+              { value: "all", label: "All bills" },
+              { value: "completed", label: "Completed" },
+              { value: "void", label: "Voided" },
+            ]}
+          />
+          <ExportButtons base="/api/retail/exports/sales" query={`from=${range.from}&to=${range.to}${item ? `&itemId=${encodeURIComponent(item.sub ?? item.label)}` : ""}`} />
           <span className="text-xs text-muted">
-            {rows !== null && `${visible.length} of ${rows.length} bills shown`}
-            {rows !== null && rows.length === 200 && " — showing the latest 200; narrow the range to see more."}
+            {rows !== null && rows.length === 200 && "Showing the latest 200; narrow the range to see more."}
           </span>
-        </div>
+        </PremiumFilterBar>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         {loading && rows === null && <p className="text-sm text-muted">Loading bills…</p>}
         {rows !== null && visible.length === 0 && (

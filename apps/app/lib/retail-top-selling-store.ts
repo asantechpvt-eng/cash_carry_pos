@@ -26,10 +26,21 @@ function todayInTenantTz(): string {
 
 export async function fetchTopSelling(
   client: PoolClient,
-  args: { days: number; limit: number },
+  args: { days: number; limit: number; departmentId?: string | null },
 ): Promise<{ days: number; rows: TopSellingRow[]; totals: ReturnType<typeof topSellingTotals> }> {
   const endDate = todayInTenantTz();
   const from = dateWindow(endDate, args.days)[0];
+  // Premium filters (owner Dec 7, 2026): narrow the ranking to one
+  // department ("general" = lines carrying no department).
+  const dept = args.departmentId ?? null;
+  const values: unknown[] = [from, endDate];
+  let deptClause = "";
+  if (dept === "general") {
+    deptClause = " AND p.department_id IS NULL";
+  } else if (dept) {
+    values.push(dept);
+    deptClause = ` AND p.department_id = $${values.length}`;
+  }
   const res = await client.query(
     `SELECT i.product_id, i.product_name, i.sale_id, i.base_qty,
             i.line_total_paisa, p.cost_paisa
@@ -38,8 +49,8 @@ export async function fetchTopSelling(
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
         AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
-    [from, endDate],
+        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${deptClause}`,
+    values,
   );
   const items: TopSellingItemRow[] = res.rows.map((r) => ({
     product_id: r.product_id as string,

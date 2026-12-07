@@ -36,6 +36,10 @@ export interface ReturnItemLineInput {
   customer_name: string | null; // null = Walking Customer
   return_type: ReturnItemType;
   reason: string | null;
+  // Premium filters (owner Dec 7, 2026): the product's department,
+  // null when the line carries no product (manual returns). Only
+  // the store sets it; the pure summariser ignores it.
+  department_id?: string | null;
 }
 
 export interface ReturnItemRow {

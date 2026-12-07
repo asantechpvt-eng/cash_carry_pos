@@ -24,6 +24,15 @@ import {
 import { sortTopSellingByUnits } from "@/lib/retail-top-selling";
 import { karachiMonthRange } from "@/lib/retail-dates";
 import {
+  FilterDateRange,
+  FilterPicker,
+  FilterSelect,
+  PremiumFilterBar,
+  useRetailDepartments,
+  useRetailProducts,
+  type PickerOption,
+} from "./PremiumFilterBar";
+import {
   Card,
   EmptyNote,
   ErrorBox,
@@ -380,9 +389,19 @@ export function PurchasesSection() {
   const [receiveError, setReceiveError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [query, setQuery] = useState("");
+  // Premium filter (owner Dec 7): status — draft / received /
+  // posted, filtered on screen (the list already holds them all).
+  const [status, setStatus] = useState("all");
   const visible = useMemo(
-    () => filterPurchaseGrns(report?.grns ?? [], query),
-    [report, query],
+    () =>
+      filterPurchaseGrns(report?.grns ?? [], query).filter(
+        (g) => status === "all" || g.status === status,
+      ),
+    [report, query, status],
+  );
+  const statuses = useMemo(
+    () => Array.from(new Set((report?.grns ?? []).map((g) => g.status))).sort(),
+    [report],
   );
 
   useEffect(() => {
@@ -418,19 +437,31 @@ export function PurchasesSection() {
 
   return (
     <Card title="Purchases report">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={status !== "all" || query.trim() !== ""}
+        onClear={() => {
+          setStatus("all");
+          setQuery("");
+        }}
+        resultText={report ? `${visible.length} of ${report.grns.length} notes` : undefined}
+        activeChips={
+          status !== "all"
+            ? [{ key: "status", label: `Status: ${status}`, onRemove: () => setStatus("all") }]
+            : []
+        }
+      >
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/purchases" query={`from=${range.from}&to=${range.to}`} />
         <span className="text-xs text-muted">
           {report ? `${report.totals.count} notes (${report.totals.posted_count} posted) · ${formatPaisa(report.totals.total_cost_paisa)} total cost` : ""}
         </span>
+        <FilterSelect
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          options={[{ value: "all", label: "All statuses" }, ...statuses.map((s) => ({ value: s, label: s }))]}
+        />
         <label className="text-sm text-muted">
           Search
           <input
@@ -447,7 +478,7 @@ export function PurchasesSection() {
             {visible.length} of {report.grns.length} notes shown
           </span>
         )}
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       <ErrorBox error={receiveError} onDismiss={() => setReceiveError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading purchases…</p>}
@@ -528,9 +559,14 @@ interface TopSellingRow {
   profit_paisa: number;
 }
 
-export function TopSellingSection() {
+export function TopSellingSection({ initialDepartment }: { initialDepartment?: string } = {}) {
   const [days, setDays] = useState(30);
   const [rankBy, setRankBy] = useState<"revenue" | "units">("revenue");
+  // Premium filter (owner Dec 7): department — the server ranks
+  // within the department only ("general" = products with no
+  // department). The hub carries its scope here.
+  const [department, setDepartment] = useState<string>(initialDepartment ?? "all");
+  const departments = useRetailDepartments();
   const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -539,8 +575,10 @@ export function TopSellingSection() {
     let live = true;
     (async () => {
       try {
+        const query = new URLSearchParams({ days: String(days) });
+        if (department !== "all") query.set("department", department);
         const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } }>(
-          `/api/retail/reports/top-selling?days=${days}`,
+          `/api/retail/reports/top-selling?${query.toString()}`,
         );
         if (live) {
           setReport(res);
@@ -551,14 +589,27 @@ export function TopSellingSection() {
       }
     })();
     return () => { live = false; };
-  }, [days]);
+  }, [days, department]);
 
   const rows = report === null ? [] : rankBy === "units" ? sortTopSellingByUnits(report.rows) : report.rows;
   const visible = useMemo(() => filterTopSelling(rows, query), [rows, query]);
 
   return (
     <Card title="Top selling products">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <PremiumFilterBar
+        title="Filter top sellers"
+        hasActiveFilters={department !== "all" || query.trim() !== ""}
+        onClear={() => {
+          setDepartment("all");
+          setQuery("");
+        }}
+        resultText={report ? `${visible.length} of ${report.rows.length} products` : undefined}
+        activeChips={
+          department !== "all"
+            ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
+            : []
+        }
+      >
         <span className="text-sm text-muted">Period:</span>
         {[7, 30, 90].map((d) => (
           <button
@@ -588,7 +639,19 @@ export function TopSellingSection() {
         >
           Units sold
         </button>
-        <ExportButtons base="/api/retail/exports/top-selling" query={`days=${days}`} />
+        {departments !== null && departments.length > 0 && (
+          <FilterSelect
+            label="Department"
+            value={department}
+            onChange={setDepartment}
+            options={[
+              { value: "all", label: "All departments" },
+              { value: "general", label: "General (no department)" },
+              ...departments.map((d) => ({ value: d.id, label: d.label })),
+            ]}
+          />
+        )}
+        <ExportButtons base="/api/retail/exports/top-selling" query={`days=${days}${department !== "all" ? `&department=${department}` : ""}`} />
         <label className="text-sm text-muted">
           Search
           <input
@@ -601,7 +664,7 @@ export function TopSellingSection() {
           />
         </label>
         <span className="text-xs text-muted">Ranked by {rankBy === "units" ? "units sold" : "revenue"} — the same products, the same figures, only the order changes. Profit is an estimate — revenue minus lines valued at current product cost.</span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading top sellers…</p>}
       {report && (
@@ -880,15 +943,8 @@ export function ManualProfitsSection() {
 
   return (
     <Card title="Manual profits">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}`} />
         <span className="text-xs text-muted">
           Hand-recorded profit, not from sales — {totals ? `${totals.count} records · ${formatPaisa(totals.total_paisa)} total` : ""}
@@ -909,7 +965,7 @@ export function ManualProfitsSection() {
             {visible.length} of {records.length} records shown
           </span>
         )}
-      </div>
+      </PremiumFilterBar>
       <form onKeyDown={handleEnterToNextField} onSubmit={submit} className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-inset/50 px-3.5 py-3">
         <label className="text-sm text-muted">
           Date
@@ -1033,21 +1089,14 @@ export function ExceptionsSection() {
 
   return (
     <Card title="Cashier exceptions">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <span className="text-xs text-muted">
           Voids, discounts and supervisor overrides per cashier per day — {rows === null ? "" : `${rows.length} rows · `}
           {totals.voids_count} voids · {formatPaisa(totals.voids_paisa)} · {totals.discounts_count} discounts ·{" "}
           {formatPaisa(totals.discounts_paisa)}
         </span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {rows !== null && rows.length === 0 && (
         <EmptyNote>No voids, discounts or supervisor overrides in this period.</EmptyNote>
@@ -1162,20 +1211,13 @@ export function MissedSalesSection() {
 
   return (
     <Card title="Missed Sales">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <span className="text-xs text-muted">
           Items customers asked for that could not be sold — recorded at the counter.
           {rows !== null && ` ${rows.length} recorded in this period.`}
         </span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {rows !== null && rows.length === 0 && (
         <EmptyNote>No missed sales recorded in this period.</EmptyNote>
@@ -1261,20 +1303,44 @@ interface DiscountedItemsTotals {
   net_paisa: number;
 }
 
-export function DiscountedItemsSection() {
+export function DiscountedItemsSection({ initialDepartment }: { initialDepartment?: string } = {}) {
   const [range, setRange] = useState(monthRangeDefaults);
   const [rows, setRows] = useState<DiscountedItemRow[] | null>(null);
   const [totals, setTotals] = useState<DiscountedItemsTotals | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Premium filters (owner Dec 7): specific item (on screen — the
+  // totals below recompute for that item, bills included) and
+  // department (server). The hub carries its scope here.
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [department, setDepartment] = useState<string>(initialDepartment ?? "all");
+  const products = useRetailProducts();
+  const departments = useRetailDepartments();
+  const visible = useMemo(
+    () => (rows ?? []).filter((r) => item === null || r.product_name === item.label),
+    [rows, item],
+  );
+  const visibleTotals = useMemo<DiscountedItemsTotals | null>(() => {
+    if (item === null) return totals;
+    return {
+      lines: visible.length,
+      bills: new Set(visible.map((r) => r.sale_id)).size,
+      qty: visible.reduce((s, r) => s + r.qty, 0),
+      gross_paisa: visible.reduce((s, r) => s + r.gross_paisa, 0),
+      discount_paisa: visible.reduce((s, r) => s + r.discount_paisa, 0),
+      net_paisa: visible.reduce((s, r) => s + r.line_total_paisa, 0),
+    };
+  }, [visible, totals, item]);
 
   useEffect(() => {
     let live = true;
     (async () => {
       try {
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (department !== "all") query.set("department", department);
         const res = await apiGet<{
           rows: DiscountedItemRow[];
           totals: DiscountedItemsTotals;
-        }>(`/api/retail/reports/discounted-items?from=${range.from}&to=${range.to}`);
+        }>(`/api/retail/reports/discounted-items?${query.toString()}`);
         if (live) {
           setRows(res.rows);
           setTotals(res.totals);
@@ -1287,32 +1353,60 @@ export function DiscountedItemsSection() {
     return () => {
       live = false;
     };
-  }, [range]);
+  }, [range, department]);
 
   return (
     <Card title="Discounted Items Detail">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={item !== null || department !== "all"}
+        onClear={() => {
+          setItem(null);
+          setDepartment("all");
+        }}
+        resultText={rows !== null ? `${visible.length} of ${rows.length} lines` : undefined}
+        activeChips={[
+          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(department !== "all"
+            ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
+            : []),
+        ]}
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        <FilterPicker
+          label="Item"
+          placeholder="Type code, name or SKU — or press F1"
+          options={products}
+          value={item}
+          onPick={setItem}
+          onClear={() => setItem(null)}
+          f1Opens
+        />
+        {departments !== null && departments.length > 0 && (
+          <FilterSelect
+            label="Department"
+            value={department}
+            onChange={setDepartment}
+            options={[
+              { value: "all", label: "All departments" },
+              { value: "general", label: "General (no department)" },
+              ...departments.map((d) => ({ value: d.id, label: d.label })),
+            ]}
+          />
+        )}
         <span className="text-xs text-muted">
           Every bill line sold below its rate in this period.
-          {totals !== null && ` ${totals.lines} lines on ${totals.bills} bills · ${formatPaisa(totals.discount_paisa)} given in line discounts.`}
+          {visibleTotals !== null && ` ${visibleTotals.lines} lines on ${visibleTotals.bills} bills · ${formatPaisa(visibleTotals.discount_paisa)} given in line discounts.`}
         </span>
         <span className="ml-auto">
-          <ExportButtons base="/api/retail/exports/discounted-items" query={`from=${range.from}&to=${range.to}`} />
+          <ExportButtons base="/api/retail/exports/discounted-items" query={`from=${range.from}&to=${range.to}${department !== "all" ? `&department=${department}` : ""}`} />
         </span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {rows !== null && rows.length === 0 && (
+      {rows !== null && visible.length === 0 && (
         <EmptyNote>No discounted lines in this period.</EmptyNote>
       )}
-      {rows !== null && rows.length > 0 && totals !== null && (
+      {visible.length > 0 && visibleTotals !== null && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
             <thead className={theadCls}>
@@ -1328,7 +1422,7 @@ export function DiscountedItemsSection() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
+              {visible.map((r, i) => (
                 <tr key={`${r.sale_id}-${i}`} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{r.sale_date}</td>
                   <td className={tdCls}>
@@ -1346,11 +1440,11 @@ export function DiscountedItemsSection() {
               <tr className={`border-t border-line ${trCls} font-semibold`}>
                 <td className={tdCls}>Total</td>
                 <td className={tdCls} />
-                <td className={tdNumCls}>{totals.qty}</td>
+                <td className={tdNumCls}>{visibleTotals.qty}</td>
                 <td className={tdNumCls} />
-                <td className={tdNumCls}>{formatPaisa(totals.gross_paisa)}</td>
-                <td className={tdNumCls}>{formatPaisa(totals.discount_paisa)}</td>
-                <td className={tdNumCls}>{formatPaisa(totals.net_paisa)}</td>
+                <td className={tdNumCls}>{formatPaisa(visibleTotals.gross_paisa)}</td>
+                <td className={tdNumCls}>{formatPaisa(visibleTotals.discount_paisa)}</td>
+                <td className={tdNumCls}>{formatPaisa(visibleTotals.net_paisa)}</td>
                 <td className={tdCls} />
               </tr>
             </tbody>
@@ -1391,12 +1485,19 @@ interface ReturnItemsTotals {
   amount_paisa: number;
 }
 
-export function ReturnItemsSection() {
+export function ReturnItemsSection({ initialDepartment }: { initialDepartment?: string } = {}) {
   const [range, setRange] = useState(() => {
     const today = karachiToday();
     return { from: today, to: today };
   });
   const [search, setSearch] = useState("");
+  // Premium filters (owner Dec 7): specific item (the picker sets
+  // the server search to that item's name) and department (server).
+  // The hub carries its scope here.
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [department, setDepartment] = useState<string>(initialDepartment ?? "all");
+  const products = useRetailProducts();
+  const departments = useRetailDepartments();
   const [rows, setRows] = useState<ReturnItemRow[] | null>(null);
   const [totals, setTotals] = useState<ReturnItemsTotals | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1405,11 +1506,14 @@ export function ReturnItemsSection() {
     let live = true;
     (async () => {
       try {
-        const q = search.trim() ? `&q=${encodeURIComponent(search.trim())}` : "";
+        const q = item ? item.label : search.trim();
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (q) query.set("q", q);
+        if (department !== "all") query.set("department", department);
         const res = await apiGet<{
           rows: ReturnItemRow[];
           totals: ReturnItemsTotals;
-        }>(`/api/retail/reports/return-items?from=${range.from}&to=${range.to}${q}`);
+        }>(`/api/retail/reports/return-items?${query.toString()}`);
         if (live) {
           setRows(res.rows);
           setTotals(res.totals);
@@ -1422,21 +1526,56 @@ export function ReturnItemsSection() {
     return () => {
       live = false;
     };
-  }, [range, search]);
+  }, [range, search, item, department]);
 
-  const exportQuery = `from=${range.from}&to=${range.to}${search.trim() ? `&q=${encodeURIComponent(search.trim())}` : ""}`;
+  const exportQuery = (() => {
+    const q = new URLSearchParams({ from: range.from, to: range.to });
+    const term = item ? item.label : search.trim();
+    if (term) q.set("q", term);
+    if (department !== "all") q.set("department", department);
+    return q.toString();
+  })();
 
   return (
     <Card title="Return Items Report">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={item !== null || department !== "all" || search.trim() !== ""}
+        onClear={() => {
+          setItem(null);
+          setDepartment("all");
+          setSearch("");
+        }}
+        resultText={rows !== null ? `${rows.length} ${rows.length === 1 ? "line" : "lines"}` : undefined}
+        activeChips={[
+          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(department !== "all"
+            ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
+            : []),
+        ]}
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        <FilterPicker
+          label="Item"
+          placeholder="Type code, name or SKU — or press F1"
+          options={products}
+          value={item}
+          onPick={setItem}
+          onClear={() => setItem(null)}
+          f1Opens
+        />
+        {departments !== null && departments.length > 0 && (
+          <FilterSelect
+            label="Department"
+            value={department}
+            onChange={setDepartment}
+            options={[
+              { value: "all", label: "All departments" },
+              { value: "general", label: "General (no department)" },
+              ...departments.map((d) => ({ value: d.id, label: d.label })),
+            ]}
+          />
+        )}
         <label className="text-sm text-muted">
           Search item
           <input
@@ -1455,7 +1594,7 @@ export function ReturnItemsSection() {
         <span className="ml-auto">
           <ExportButtons base="/api/retail/exports/return-items" query={exportQuery} />
         </span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} />
       {rows !== null && rows.length === 0 && (
         <EmptyNote>No items were returned in this period.</EmptyNote>

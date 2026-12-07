@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireSession,
   unauthorized,
 } from "@/lib/api";
@@ -19,16 +20,31 @@ import {
 // totals tie to the income statement (A-01) when sales tax and
 // receipt adjustments are 0 — both are bill-level, never
 // product-level.
+// Premium filters (owner Dec 7, 2026): ?product_id=<uuid> narrows
+// to one product, ?department=<uuid>|general narrows to one
+// department — screen, totals and export all follow the same filter.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session);
   if (denied) return denied;
-  const parsed = parseReportRange(new URL(req.url).searchParams);
+  const params = new URL(req.url).searchParams;
+  const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);
+  const productId = params.get("product_id");
+  if (productId !== null && !isUuid(productId)) {
+    return badRequest("product_id must be a valid id");
+  }
+  const department = params.get("department");
+  if (department !== null && department !== "general" && !isUuid(department)) {
+    return badRequest("department must be a valid id or 'general'");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchProductProfit(client, parsed.from, parsed.to)),
+    ...(await fetchProductProfit(client, parsed.from, parsed.to, {
+      productId: productId ?? null,
+      departmentId: department ?? null,
+    })),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });
 }

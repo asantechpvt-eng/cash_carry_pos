@@ -1,0 +1,555 @@
+"use client";
+
+// Premium filter bar — ONE shared filter component for every retail
+// surface (owner Dec 7, 2026: Nimbus-style filters everywhere, but
+// BETTER than Nimbus — design + functionality both).
+//
+// Nimbus has plain From/To boxes, a type-the-code item box (or F1),
+// a customer code/name/phone box, a supplier dropdown, a department
+// dropdown, Apply toggles and Download/Generate buttons. This bar
+// keeps that structure and improves it:
+//   - one-click quick ranges (Today / Yesterday / Last 7 days /
+//     This month) — Nimbus needs two date picks for every range;
+//   - searchable pickers (type code, name, SKU or barcode —
+//     substring, not exact code) with arrow keys + Enter, Esc to
+//     close, F1 opens the item list — Nimbus only takes an exact code;
+//   - picked values show as chips (name + code/phone) with a clear
+//     button, so the active filter is always visible — Nimbus shows
+//     a bare code in a box;
+//   - no "Apply filter" toggles to forget: picking IS the filter,
+//     clearing removes it; most filters apply instantly;
+//   - live result count + active-filter chips with one-tap remove;
+//   - the same bar, brand and behaviour on every screen (Stock,
+//     Movement, Sales, Reports, Ledgers, Expenses, Products,
+//     Purchases) — Nimbus re-implements its filters per report.
+// Simple English labels only; no Roman Urdu anywhere. Light + dark
+// via the shared tokens (bg-panel, border-line, text-ink, ...).
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { apiGet } from "@/lib/client";
+import { btnGhostCls, inputCls, selectCls } from "../../components/ui";
+
+// ---------------------------------------------------------------------------
+// Dates (Asia/Karachi, same rule as the rest of the app)
+// ---------------------------------------------------------------------------
+
+export function karachiToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export function karachiMonthRange(): { from: string; to: string } {
+  const to = karachiToday();
+  return { from: `${to.slice(0, 8)}01`, to };
+}
+
+function shiftDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export type QuickRangeKey = "today" | "yesterday" | "last7" | "thisMonth";
+
+export const QUICK_RANGES: { key: QuickRangeKey; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "last7", label: "Last 7 days" },
+  { key: "thisMonth", label: "This month" },
+];
+
+export function quickRange(key: QuickRangeKey): { from: string; to: string } {
+  const today = karachiToday();
+  switch (key) {
+    case "today":
+      return { from: today, to: today };
+    case "yesterday": {
+      const y = shiftDays(today, -1);
+      return { from: y, to: y };
+    }
+    case "last7":
+      return { from: shiftDays(today, -6), to: today };
+    case "thisMonth":
+      return { from: `${today.slice(0, 8)}01`, to: today };
+  }
+}
+
+export function matchQuickRange(range: { from: string; to: string }): QuickRangeKey | null {
+  for (const q of QUICK_RANGES) {
+    const r = quickRange(q.key);
+    if (r.from === range.from && r.to === range.to) return q.key;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// List hooks (cached per mount; the lists are small)
+// ---------------------------------------------------------------------------
+
+export interface PickerOption {
+  id: string;
+  label: string;
+  sub?: string;
+}
+
+export function useRetailProducts(): PickerOption[] | null {
+  const [options, setOptions] = useState<PickerOption[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiGet<{ products: { id: string; name: string; sku: string }[] }>("/api/retail/counter")
+      .then((r) => {
+        if (live) {
+          setOptions(
+            (r.products ?? []).map((p) => ({ id: p.id, label: p.name, sub: p.sku })),
+          );
+        }
+      })
+      .catch(() => {
+        if (live) setOptions([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return options;
+}
+
+export function useRetailCustomers(): PickerOption[] | null {
+  const [options, setOptions] = useState<PickerOption[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiGet<{ customers: { id: string; name: string; phone: string }[] }>("/api/retail/credit")
+      .then((r) => {
+        if (live) {
+          setOptions(
+            (r.customers ?? []).map((c) => ({ id: c.id, label: c.name, sub: c.phone })),
+          );
+        }
+      })
+      .catch(() => {
+        if (live) setOptions([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return options;
+}
+
+export function useRetailSuppliers(): PickerOption[] | null {
+  const [options, setOptions] = useState<PickerOption[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiGet<{ suppliers: { id: string; name: string }[] }>("/api/retail/suppliers")
+      .then((r) => {
+        if (live) setOptions((r.suppliers ?? []).map((s) => ({ id: s.id, label: s.name })));
+      })
+      .catch(() => {
+        if (live) setOptions([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return options;
+}
+
+export function useRetailDepartments(): PickerOption[] | null {
+  const [options, setOptions] = useState<PickerOption[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiGet<{ departments: { id: string; name: string }[] }>("/api/retail/departments")
+      .then((r) => {
+        if (live) {
+          setOptions((r.departments ?? []).map((d) => ({ id: d.id, label: d.name })));
+        }
+      })
+      .catch(() => {
+        if (live) setOptions([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return options;
+}
+
+// ---------------------------------------------------------------------------
+// Picker — searchable dropdown. Type to filter, arrows + Enter to pick,
+// Esc to close. F1 opens the list (item picker, Nimbus parity — but
+// with substring search on code/name/SKU, not an exact code).
+// ---------------------------------------------------------------------------
+
+export function FilterPicker({
+  label,
+  placeholder,
+  options,
+  value,
+  onPick,
+  onClear,
+  f1Opens = false,
+  ariaLabel,
+}: {
+  label: string;
+  placeholder: string;
+  options: PickerOption[] | null;
+  value: PickerOption | null;
+  onPick: (option: PickerOption) => void;
+  onClear: () => void;
+  f1Opens?: boolean;
+  ariaLabel?: string;
+}) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+
+  const matches = useMemo(() => {
+    if (!options) return [];
+    const needle = text.trim().toLowerCase();
+    if (!needle) return options.slice(0, 8);
+    return options
+      .filter(
+        (o) =>
+          o.label.toLowerCase().includes(needle) ||
+          (o.sub ?? "").toLowerCase().includes(needle),
+      )
+      .slice(0, 8);
+  }, [options, text]);
+
+  useEffect(() => {
+    setHighlight(0);
+  }, [text]);
+
+  // Close on outside click.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open ]);
+
+  const pick = useCallback(
+    (o: PickerOption) => {
+      onPick(o);
+      setText("");
+      setOpen(false);
+      inputRef.current?.blur();
+    },
+    [onPick],
+  );
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "F1") {
+      e.preventDefault();
+      setOpen(true);
+      inputRef.current?.focus();
+      return;
+    }
+    if (e.key === "Escape") {
+      setOpen(false);
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setOpen(true);
+      setHighlight((h) => Math.min(h + 1, Math.max(0, matches.length - 1)));
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlight((h) => Math.max(h - 1, 0));
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const m = matches[highlight];
+      if (m) pick(m);
+    }
+  };
+
+  // F1 anywhere in the picker box opens the list.
+  const onBoxKeyDown = (e: React.KeyboardEvent) => {
+    if (f1Opens && e.key === "F1") {
+      e.preventDefault();
+      setOpen(true);
+      inputRef.current?.focus();
+    }
+  };
+
+  return (
+    <div ref={boxRef} onKeyDown={onBoxKeyDown} className="relative min-w-[220px] flex-1">
+      <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+        {label}
+        {value ? (
+          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-grad-primary px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal text-white">
+            {value.label}
+            {value.sub ? <span className="opacity-80">· {value.sub}</span> : null}
+            <button
+              type="button"
+              aria-label={`Clear ${label} filter`}
+              title="Clear"
+              onClick={onClear}
+              className="ml-0.5 rounded-full px-1 leading-none hover:bg-white/20"
+            >
+              ×
+            </button>
+          </span>
+        ) : null}
+      </label>
+      <input
+        ref={inputRef}
+        type="text"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        className={inputCls}
+        placeholder={value ? `Change ${label.toLowerCase()}…` : placeholder}
+        aria-label={ariaLabel ?? label}
+        autoComplete="off"
+      />
+      {open && (
+        <div className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-line bg-panel shadow-lg">
+          {options === null ? (
+            <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+          ) : matches.length === 0 ? (
+            <p className="px-3 py-2 text-sm text-muted">
+              No match for “{text.trim()}”. Try a shorter word.
+            </p>
+          ) : (
+            matches.map((o, i) => (
+              <button
+                key={o.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(o);
+                }}
+                onMouseEnter={() => setHighlight(i)}
+                className={`block w-full px-3 py-2 text-left text-sm ${
+                  i === highlight ? "bg-raised text-ink" : "text-ink2"
+                }`}
+              >
+                <span className="font-medium">{o.label}</span>
+                {o.sub ? <span className="ml-2 text-xs text-muted">{o.sub}</span> : null}
+              </button>
+            ))
+          )}
+          {f1Opens && (
+            <p className="border-t border-line px-3 py-1.5 text-[11px] text-faint">
+              Tip: press F1 to open this list, ↑ ↓ to move, Enter to pick.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Date range — From/To + one-click quick ranges.
+// ---------------------------------------------------------------------------
+
+export function FilterDateRange({
+  range,
+  onChange,
+  showQuick = true,
+}: {
+  range: { from: string; to: string };
+  onChange: (range: { from: string; to: string }) => void;
+  showQuick?: boolean;
+}) {
+  const active = matchQuickRange(range);
+  return (
+    <div className="min-w-[280px] flex-1">
+      <span className="block text-xs font-semibold uppercase tracking-wider text-faint">
+        Date range
+      </span>
+      <div className="mt-1 flex flex-wrap items-end gap-2">
+        <label className="text-sm text-muted">
+          From
+          <input
+            type="date"
+            className={inputCls}
+            value={range.from}
+            onChange={(e) => onChange({ ...range, from: e.target.value })}
+            aria-label="From date"
+          />
+        </label>
+        <label className="text-sm text-muted">
+          To
+          <input
+            type="date"
+            className={inputCls}
+            value={range.to}
+            onChange={(e) => onChange({ ...range, to: e.target.value })}
+            aria-label="To date"
+          />
+        </label>
+      </div>
+      {showQuick && (
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Quick date ranges">
+          {QUICK_RANGES.map((q) => (
+            <button
+              key={q.key}
+              type="button"
+              aria-pressed={active === q.key}
+              onClick={() => onChange(quickRange(q.key))}
+              className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                active === q.key
+                  ? "bg-grad-primary text-white"
+                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+              }`}
+            >
+              {q.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Labelled select (department / status / category / movement kind).
+// ---------------------------------------------------------------------------
+
+export function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+  ariaLabel,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+  ariaLabel?: string;
+}) {
+  return (
+    <label className="block min-w-[180px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+      {label}
+      <select
+        className={selectCls}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={ariaLabel ?? label}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The bar itself — premium card shell: gradient accent edge, fields,
+// Clear all, live result count, active-filter chips.
+// ---------------------------------------------------------------------------
+
+export function PremiumFilterBar({
+  title,
+  onClear,
+  hasActiveFilters,
+  resultText,
+  activeChips,
+  actions,
+  // Collapse (owner Dec 7, 2026: collapse where needed, so the page
+  // stays clean and the list fits without scrolling). The bar starts
+  // collapsed on long pages (pass defaultCollapsed) and always
+  // expands with one click; active-filter chips stay visible even
+  // when collapsed, so the filter is never hidden.
+  defaultCollapsed = false,
+  children,
+}: {
+  title: string;
+  onClear?: () => void;
+  hasActiveFilters: boolean;
+  resultText?: string;
+  activeChips?: { key: string; label: string; onRemove: () => void }[];
+  actions?: ReactNode;
+  defaultCollapsed?: boolean;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  return (
+    <div className="overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
+      <div className="h-1 bg-grad-primary" aria-hidden />
+      <div className="space-y-3 px-4 py-3.5 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
+            onClick={() => setCollapsed((c) => !c)}
+            className="rounded-md px-1 text-xs text-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+          >
+            <span
+              aria-hidden
+              className={`inline-block text-[10px] leading-none transition-transform duration-200 ${collapsed ? "" : "rotate-90"}`}
+            >
+              ▶
+            </span>
+          </button>
+          <span className="text-sm font-semibold text-ink">{title}</span>
+          {resultText ? (
+            <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+              {resultText}
+            </span>
+          ) : null}
+          <span className="ml-auto flex items-center gap-2">
+            {actions}
+            {onClear && hasActiveFilters && (
+              <button type="button" onClick={onClear} className={btnGhostCls}>
+                Clear all
+              </button>
+            )}
+          </span>
+        </div>
+        {!collapsed && <div className="flex flex-wrap items-end gap-3">{children}</div>}
+        {activeChips && activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+            <span className="text-xs text-muted">Filtered by:</span>
+            {activeChips.map((c) => (
+              <span
+                key={c.key}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300"
+              >
+                {c.label}
+                <button
+                  type="button"
+                  aria-label={`Remove filter ${c.label}`}
+                  onClick={c.onRemove}
+                  className="rounded-full px-1 leading-none hover:bg-emerald-500/20"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

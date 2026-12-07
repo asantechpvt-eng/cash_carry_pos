@@ -70,6 +70,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
+import { FilterSelect } from "../components/PremiumFilterBar";
 import { IconChevronRight, IconDownload, IconInventory, IconPlus } from "../../components/icons";
 
 /** (owner Dec 6) A product's customer-facing price: net of its
@@ -479,6 +480,10 @@ export default function ProductsCatalog({
   // has no departments, so the chips and the form select stay hidden.
   const [departments, setDepartments] = useState<DepartmentRow[]>([]);
   const [deptFilter, setDeptFilter] = useState<string>("all");
+  // Premium filter (owner Dec 7): supplier — the rows already
+  // carry supplier_id and the suppliers list is already loaded,
+  // so this filters on screen.
+  const [supplierFilter, setSupplierFilter] = useState<string>("all");
   // (170, Candela C2) Grouping hierarchy + suppliers — best-effort
   // like departments: a 403 means the module is off, not a failure.
   const [grouping, setGrouping] = useState<GroupingLists>({
@@ -870,10 +875,18 @@ export default function ProductsCatalog({
       : deptFilter === "general"
         ? products.filter((p) => !p.department_id)
         : products.filter((p) => p.department_id === deptFilter);
+  // Supplier filter (owner Dec 7): "No supplier" is the products
+  // with no supplier attached.
+  const supplierFiltered =
+    supplierFilter === "all"
+      ? inDept
+      : supplierFilter === "none"
+        ? inDept.filter((p) => !p.supplier_id)
+        : inDept.filter((p) => p.supplier_id === supplierFilter);
   const categoryFiltered =
     categoryFilter === null
-      ? inDept
-      : inDept.filter(
+      ? supplierFiltered
+      : supplierFiltered.filter(
           (p) => (p.category ?? "").trim() === categoryFilter.trim(),
         );
   // (speed-2000, owner Dec 6) Search haystacks built once per
@@ -2260,14 +2273,36 @@ export default function ProductsCatalog({
           </div>
         }
       >
-        <div className="mb-4">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className={inputCls}
-            placeholder="Search by name, SKU, barcode, brand, category, sub-category, group or supplier"
-            aria-label="Search products"
-          />
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <div className="min-w-[280px] flex-1">
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={inputCls}
+              placeholder="Search by name, SKU, barcode, brand, category, sub-category, group or supplier"
+              aria-label="Search products"
+            />
+          </div>
+          {suppliers.length > 0 && (
+            <FilterSelect
+              label="Supplier"
+              value={supplierFilter}
+              onChange={setSupplierFilter}
+              options={[
+                { value: "all", label: "All suppliers" },
+                { value: "none", label: "No supplier" },
+                ...suppliers.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+            />
+          )}
+          {supplierFilter !== "all" && (
+            <span className="text-xs text-muted">
+              Supplier: {supplierFilter === "none" ? "No supplier" : (suppliers.find((s) => s.id === supplierFilter)?.name ?? supplierFilter)} ·{" "}
+              <button type="button" className="font-semibold text-emerald-400 hover:underline" onClick={() => setSupplierFilter("all")}>
+                Clear
+              </button>
+            </span>
+          )}
           {categoryFilter !== null && (
             <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
               <span>

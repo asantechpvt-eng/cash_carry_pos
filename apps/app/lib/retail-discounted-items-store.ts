@@ -21,7 +21,20 @@ export async function fetchDiscountedItems(
   client: PoolClient,
   from: string,
   to: string,
+  // Premium filters (owner Dec 7, 2026): narrow to one department.
+  // Lines whose product is unknown drop out of a department view
+  // (they carry no department to match).
+  departmentId?: string | null,
 ): Promise<ReturnType<typeof summarizeDiscountedItems>> {
+  const dept = departmentId ?? null;
+  const values: unknown[] = [from, to];
+  let deptClause = "";
+  if (dept === "general") {
+    deptClause = " AND p.department_id IS NULL";
+  } else if (dept) {
+    values.push(dept);
+    deptClause = ` AND p.department_id = $${values.length}`;
+  }
   const res = await client.query(
     `SELECT s.id AS sale_id,
             s.sale_date::text AS sale_date,
@@ -36,12 +49,13 @@ export async function fetchDiscountedItems(
             (i.line_total_paisa - i.scheme_discount_paisa) AS line_total_paisa
        FROM retail_sales s
        JOIN retail_sale_items i ON i.sale_id = s.id
+       LEFT JOIN products p ON p.id = i.product_id
        LEFT JOIN users u ON u.id = s.cashier_user_id
       WHERE s.status = 'completed'
         AND (i.discount_paisa + i.scheme_discount_paisa) > 0
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptClause}
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
-    [from, to],
+    values,
   );
   const inputs: DiscountedItemLineInput[] = res.rows.map((row) => ({
     sale_id: row.sale_id as string,

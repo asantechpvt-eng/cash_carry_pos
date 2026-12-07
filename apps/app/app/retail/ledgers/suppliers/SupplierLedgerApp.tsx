@@ -47,6 +47,7 @@ import {
   StatusPill,
   downloadCsv,
 } from "../shared";
+import { PremiumFilterBar } from "../../components/PremiumFilterBar";
 // (Dec 3, owner add-on) Supplier bill prints — per-GRN slip,
 // all bills on one slip, one-click Print All Slips. The same
 // silent-first print path as the counter (QZ, browser fallback).
@@ -446,9 +447,25 @@ export default function SupplierLedgerApp() {
         </p>
       )}
 
-      <div className="mb-4">
+      {/* Premium filter bar (owner Dec 7): the same range pills and
+          name/phone search, in the shared bar with a live result
+          count — same `range` semantics, no behaviour change. */}
+      <PremiumFilterBar
+        title="Filter ledger"
+        hasActiveFilters={query.trim() !== ""}
+        onClear={() => setQuery("")}
+        resultText={`${visible.length} of ${rows.length} suppliers`}
+      >
         <LedgerRangeFilter range={range} onChange={setRange} />
-      </div>
+        <input
+          className={inputCls}
+          type="text"
+          placeholder="Search suppliers by name or phone"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search suppliers by name or phone"
+        />
+      </PremiumFilterBar>
 
       <LedgerCards
         figures={[
@@ -463,15 +480,6 @@ export default function SupplierLedgerApp() {
       <div className="flex flex-col gap-4 lg:flex-row">
         {/* Supplier list */}
         <section className="w-full shrink-0 rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[380px]">
-          <input
-            className={inputCls}
-            style={{ marginTop: 0 }}
-            type="text"
-            placeholder="Search suppliers by name or phone"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search suppliers by name or phone"
-          />
           {loading ? (
             <p className="mt-4 text-sm text-muted">Loading the supplier ledger…</p>
           ) : visible.length === 0 ? (

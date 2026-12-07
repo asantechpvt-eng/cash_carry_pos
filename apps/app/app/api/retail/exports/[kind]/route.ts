@@ -1,6 +1,7 @@
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireFeature,
   requireRole,
   requireSession,
@@ -11,6 +12,7 @@ import { splitLegsFromStored } from "@/lib/retail-split";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { isRetailExportKind } from "@/lib/retail-csv";
 import {
+  accountLedgerExportTable,
   auditTrailExportTable,
   bankDepositsExportTable,
   bankSummaryExportTable,
@@ -58,6 +60,7 @@ import {
   fetchSupplierLedger,
 } from "@/lib/retail-supplier-ledger-store";
 import {
+  fetchAccountLedger,
   fetchAuditTrail,
   fetchBankDeposits,
   fetchCashPosition,
@@ -85,6 +88,7 @@ import {
 } from "@/lib/retail-consolidated-store";
 import {
   grossProfitEstimatePaisa,
+  isRetailSalesGroupBy,
   summarizeRetailSales,
   type RetailReportSaleRow,
 } from "@/lib/retail-dashboard";
@@ -209,7 +213,8 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
     kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
-    kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items"
+    kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
+    kind === "account-ledger"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -230,7 +235,7 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
       kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
-      kind === "return-items") {
+      kind === "return-items" || kind === "account-ledger") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -269,6 +274,48 @@ export async function GET(req: Request, { params }: Ctx) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
       return badRequest("limit must be between 1 and 100");
     }
+  }
+
+  // Premium filters (owner Dec 7, 2026): the item/customer/
+  // department filters the screen applies are threaded through the
+  // export too, so the downloaded file can never disagree with
+  // the screen. Validated here, before any DB work.
+  const premiumProductId = url.searchParams.get("product_id");
+  if (premiumProductId !== null && !isUuid(premiumProductId)) {
+    return badRequest("product_id must be a valid id");
+  }
+  const premiumCustomerId = url.searchParams.get("customer_id");
+  if (premiumCustomerId !== null && !isUuid(premiumCustomerId)) {
+    return badRequest("customer_id must be a valid id");
+  }
+  const premiumDepartment = url.searchParams.get("department");
+  if (
+    premiumDepartment !== null &&
+    premiumDepartment !== "general" &&
+    premiumDepartment !== "all" &&
+    !isUuid(premiumDepartment)
+  ) {
+    return badRequest("department must be a valid id or 'general'");
+  }
+  const premiumDepartmentId =
+    premiumDepartment === null || premiumDepartment === "all"
+      ? null
+      : premiumDepartment;
+  const premiumItemId = url.searchParams.get("itemId");
+  if (premiumItemId !== null && premiumItemId.length > 128) {
+    return badRequest("itemId must be at most 128 characters");
+  }
+  const premiumAccountId = url.searchParams.get("account_id");
+  if (premiumAccountId !== null && !isUuid(premiumAccountId)) {
+    return badRequest("account_id must be a valid id");
+  }
+  // Store Wise (owner Dec 7, 2026): the sales-report export also
+  // groups by store or counter — validated here, before any DB
+  // work, so the handler below never returns a response object
+  // from inside the table builder.
+  const groupByRaw = url.searchParams.get("groupBy") ?? "day";
+  if (kind === "sales-report" && !isRetailSalesGroupBy(groupByRaw)) {
+    return badRequest(`groupBy must be day, branch or counter, got "${groupByRaw}"`);
   }
 
   // (Phase B/D5) Branch + department filters for the kinds that
@@ -397,6 +444,19 @@ export async function GET(req: Request, { params }: Ctx) {
       const where: string[] = [];
       if (range?.from) { values.push(range.from); where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $${values.length}::date`); }
       if (range?.to) { values.push(range.to); where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $${values.length}::date`); }
+      // Premium filters (owner Dec 7, 2026): ?itemId=<SKU> keeps only
+      // bills containing that item — the same rule the Sales list
+      // uses, so the file matches the filtered screen.
+      if (premiumItemId) {
+        values.push(premiumItemId.trim());
+        where.push(
+          `EXISTS (SELECT 1 FROM retail_sale_items i2
+                      JOIN products p2 ON p2.id = i2.product_id
+                     WHERE i2.sale_id = s.id
+                       AND (POSITION(LOWER($${values.length}) IN LOWER(p2.sku)) > 0
+                            OR POSITION(LOWER($${values.length}) IN LOWER(COALESCE(p2.barcode, ''))) > 0))`,
+        );
+      }
       const res = await client.query(
         `SELECT s.id, s.branch_id, s.created_at, s.counter_no, u.full_name AS cashier_name,
                 c.name AS customer_name, s.status, s.payment_method, s.split_legs, s.rate_type,
@@ -516,7 +576,11 @@ export async function GET(req: Request, { params }: Ctx) {
       return monthlyExportTable(months, year);
     }
     if (kind === "top-selling") {
-      const report = await fetchTopSelling(client, { days, limit });
+      const report = await fetchTopSelling(client, {
+        days,
+        limit,
+        departmentId: premiumDepartmentId,
+      });
       return topSellingExportTable(report.rows, days);
     }
     if (kind === "purchases") {
@@ -546,6 +610,10 @@ export async function GET(req: Request, { params }: Ctx) {
       // (Phase B/D5) ?branch / ?department narrow the rows first,
       // with the same "a sale counts when any line carries the
       // department" rule as the sales report route.
+      // (Premium filters, Dec 7, 2026) ?groupBy=branch|counter
+      // groups the same rows by store or counter instead — the
+      // Store Wise Sale Summary download. Branch keys are printed
+      // as branch NAMES, not ids. Validated above (groupByRaw).
       const { from, to } = range as { from: string; to: string };
       const res = await client.query(
         `SELECT s.branch_id, b.name AS branch_name,
@@ -597,7 +665,27 @@ export async function GET(req: Request, { params }: Ctx) {
           .filter((r) => r.status === "completed" && r.payment_method === "split")
           .map((r) => parseStoredSplitLegs(r.split_legs)),
       );
-      return salesReportExportTable({ ...summarizeRetailSales(rows, "day"), split_breakdown });
+      const keyLabels: Record<string, string> = {};
+      if (groupByRaw === "branch") {
+        for (const r of rows) keyLabels[r.branch_id] = r.branch_name ?? "No branch";
+      }
+      // Validated above, so the guard only narrows the type here.
+      const groupBy = isRetailSalesGroupBy(groupByRaw) ? groupByRaw : "day";
+      const grouped = summarizeRetailSales(rows, groupBy);
+      const totalsLabel = groupBy === "branch" ? "Store" : groupBy === "counter" ? "Counter" : "Day";
+      return salesReportExportTable(
+        { ...grouped, split_breakdown },
+        {
+          keyLabels: groupBy === "branch" ? keyLabels : undefined,
+          keyHeader: totalsLabel,
+          title:
+            groupBy === "branch"
+              ? "Store Wise Sale Summary"
+              : groupBy === "counter"
+                ? "Sales Report by Counter"
+                : undefined,
+        },
+      );
     }
     // Candela C6 (175) — the formal A-suite exports: the same
     // store functions the report routes use, so the file can never
@@ -718,12 +806,15 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     if (kind === "product-profit") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchProductProfit(client, from, to);
+      const report = await fetchProductProfit(client, from, to, {
+        productId: premiumProductId ?? null,
+        departmentId: premiumDepartmentId,
+      });
       return withShopName(productProfitExportTable(report.lines, from, to));
     }
     if (kind === "customer-sales") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchCustomerSales(client, from, to);
+      const report = await fetchCustomerSales(client, from, to, premiumCustomerId ?? null);
       return withShopName(customerSalesExportTable(report.customers, from, to));
     }
     if (kind === "salesperson-sales") {
@@ -733,13 +824,26 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     if (kind === "discounted-items") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchDiscountedItems(client, from, to);
+      const report = await fetchDiscountedItems(client, from, to, premiumDepartmentId);
       return withShopName(discountedItemsExportTable(report.rows, from, to));
     }
     if (kind === "return-items") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchReturnItems(client, from, to, url.searchParams.get("q"));
+      const report = await fetchReturnItems(
+        client,
+        from,
+        to,
+        url.searchParams.get("q"),
+        premiumDepartmentId,
+      );
       return withShopName(returnItemsExportTable(report.rows, from, to));
+    }
+    if (kind === "account-ledger") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchAccountLedger(client, from, to, premiumAccountId ?? null);
+      return withShopName(
+        accountLedgerExportTable(report.accounts, report.lines, from, to),
+      );
     }
     if (kind === "audit-trail") {
       const { from, to } = range as { from: string; to: string };

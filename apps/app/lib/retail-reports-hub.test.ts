@@ -9,6 +9,7 @@ import {
   REPORT_GROUPS,
   allReports,
   findReport,
+  defaultClosedGroups,
   isReportGroupOpen,
   reportVisibleToRole,
   searchReportGroups,
@@ -91,7 +92,7 @@ test("visibleReportGroups drops empty groups for a cashier", () => {
   const ids = groups.flatMap((g) => g.reports.map((r) => r.id));
   assert.deepEqual(ids, ["customer-ledgers"]);
   assert.equal(groups.length, 1);
-  assert.equal(groups[0].title, "Customers");
+  assert.equal(groups[0].title, "A — Account Reports");
 });
 
 test("search: empty query returns the full visible catalog", () => {
@@ -116,16 +117,25 @@ test("search: every query word must match (AND), role filter applies first", () 
   assert.deepEqual(cashier, ["customer-ledgers"]);
 });
 
-test("collapsible groups: every group starts open, toggle closes and reopens", () => {
+test("collapsible groups: only the most-used group starts open (owner Dec 7: collapse where needed)", () => {
+  const defaults = defaultClosedGroups();
+  assert.equal(isReportGroupOpen("C — Sales Reports", defaults, false), true, "Sales is the working group — open");
+  for (const g of REPORT_GROUPS) {
+    if (g.title === "C — Sales Reports") continue;
+    assert.equal(isReportGroupOpen(g.title, defaults, false), false, `${g.title} starts closed`);
+  }
+});
+
+test("collapsible groups: toggle closes and reopens", () => {
   const closed = new Set<string>();
   for (const g of REPORT_GROUPS) {
     assert.equal(isReportGroupOpen(g.title, closed, false), true, `${g.title} must start open`);
   }
-  const afterClose = toggleReportGroup(closed, "Sales");
-  assert.equal(isReportGroupOpen("Sales", afterClose, false), false);
-  assert.equal(isReportGroupOpen("Customers", afterClose, false), true, "other groups untouched");
-  const afterReopen = toggleReportGroup(afterClose, "Sales");
-  assert.equal(isReportGroupOpen("Sales", afterReopen, false), true);
+  const afterClose = toggleReportGroup(closed, "C — Sales Reports");
+  assert.equal(isReportGroupOpen("C — Sales Reports", afterClose, false), false);
+  assert.equal(isReportGroupOpen("A — Account Reports", afterClose, false), true, "other groups untouched");
+  const afterReopen = toggleReportGroup(afterClose, "C — Sales Reports");
+  assert.equal(isReportGroupOpen("C — Sales Reports", afterReopen, false), true);
   // The input set is never mutated.
   assert.equal(closed.size, 0);
 });
@@ -143,8 +153,8 @@ test("catalog: every group carries a plain description line", () => {
 test("catalog: Return Items Report is in Sales and searchable as 'return'", () => {
   const entry = findReport("return-items");
   assert.equal(entry?.title, "Return Items Report");
-  const sales = REPORT_GROUPS.find((g) => g.title === "Sales");
-  assert.ok(sales?.reports.some((r) => r.id === "return-items"), "return-items must sit in Sales");
+  const sales = REPORT_GROUPS.find((g) => g.title === "C — Sales Reports");
+  assert.ok(sales?.reports.some((r) => r.id === "return-items"), "return-items must sit in C — Sales Reports");
   const found = searchReportGroups("return", "owner").flatMap((g) => g.reports.map((r) => r.id));
   assert.ok(found.includes("return-items"), "searching 'return' must find the Return Items Report");
   const wapas = searchReportGroups("wapas", "owner").flatMap((g) => g.reports.map((r) => r.id));
@@ -152,9 +162,9 @@ test("catalog: Return Items Report is in Sales and searchable as 'return'", () =
 });
 
 test("collapsible groups: searching auto-expands every matching group", () => {
-  const closed = new Set<string>(["Sales", "Customers"]);
-  assert.equal(isReportGroupOpen("Sales", closed, true), true, "search overrides closed state");
-  assert.equal(isReportGroupOpen("Customers", closed, true), true);
+  const closed = new Set<string>(["C — Sales Reports", "A — Account Reports"]);
+  assert.equal(isReportGroupOpen("C — Sales Reports", closed, true), true, "search overrides closed state");
+  assert.equal(isReportGroupOpen("A — Account Reports", closed, true), true);
   // Clearing the search restores the reader's closed state.
-  assert.equal(isReportGroupOpen("Sales", closed, false), false);
+  assert.equal(isReportGroupOpen("C — Sales Reports", closed, false), false);
 });

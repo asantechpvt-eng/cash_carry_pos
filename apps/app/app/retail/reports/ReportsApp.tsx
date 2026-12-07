@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import {
   findReport,
+  defaultClosedGroups,
   isReportGroupOpen,
   reportVisibleToRole,
   searchReportGroups,
@@ -60,6 +61,22 @@ import {
   monthRangeDefaults,
 } from "../components/ReportSections";
 import { ZReportButton } from "../day-close/CashTruthSections";
+import { LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
+import type { LedgerRange } from "@/lib/retail-ledgers";
+import { buildCsv } from "@/lib/retail-csv";
+import type { StockRow } from "@/lib/retail-stock-store";
+import {
+  FilterDateRange,
+  FilterPicker,
+  FilterSelect,
+  PremiumFilterBar,
+  karachiMonthRange,
+  useRetailCustomers,
+  useRetailDepartments,
+  useRetailProducts,
+  type PickerOption,
+} from "../components/PremiumFilterBar";
+import { CustomReportBuilder } from "../components/CustomReportBuilder";
 
 interface Fact {
   product_id: string;
@@ -127,6 +144,7 @@ interface SplitBreakdownEntry {
 }
 
 function SalesReportSection() {
+  const searchParams = useSearchParams();
   const [range, setRange] = useState(monthRangeDefaults);
   const [report, setReport] = useState<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown: SplitBreakdownEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +155,8 @@ function SalesReportSection() {
   // (D5) Department filter: "all", one department id, or "general"
   // (lines carrying no department). Departments load best-effort —
   // a tenant without the module gets a 403 and no filter renders.
-  const [department, setDepartment] = useState<string>("all");
+  // The hub carries its department scope here (?department=).
+  const [department, setDepartment] = useState<string>(() => searchParams.get("department") ?? "all");
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
@@ -178,41 +197,47 @@ function SalesReportSection() {
 
   return (
     <Card title="Sales report — by day">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar
+        title="Filter sales"
+        hasActiveFilters={branch !== "all" || department !== "all"}
+        onClear={() => {
+          setBranch("all");
+          setDepartment("all");
+        }}
+        resultText={report ? `${report.rows.length} ${report.rows.length === 1 ? "day" : "days"}` : undefined}
+        activeChips={[
+          ...(branch !== "all"
+            ? [{ key: "branch", label: `Branch: ${report?.branches.find((b) => b.id === branch)?.name ?? branch}`, onRemove: () => setBranch("all") }]
+            : []),
+          ...(department !== "all"
+            ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments.find((d) => d.id === department)?.name ?? department}`, onRemove: () => setDepartment("all") }]
+            : []),
+        ]}
+      >
+        <FilterDateRange range={range} onChange={setRange} />
         {report && report.branches.length > 1 && (
-          <label className="text-sm text-muted">
-            Branch
-            <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
-              <option value="all">All branches</option>
-              {report.branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-          </label>
+          <FilterSelect
+            label="Branch"
+            value={branch}
+            onChange={setBranch}
+            options={[{ value: "all", label: "All branches" }, ...report.branches.map((b) => ({ value: b.id, label: b.name }))]}
+          />
         )}
         {departments.length > 0 && (
-          <label className="text-sm text-muted">
-            Department
-            <select className={inputCls} value={department} onChange={(e) => setDepartment(e.target.value)}>
-              <option value="all">All departments</option>
-              <option value="general">General (no department)</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </label>
+          <FilterSelect
+            label="Department"
+            value={department}
+            onChange={setDepartment}
+            options={[
+              { value: "all", label: "All departments" },
+              { value: "general", label: "General (no department)" },
+              ...departments.map((d) => ({ value: d.id, label: d.name })),
+            ]}
+          />
         )}
         <ExportButtons base="/api/retail/exports/sales-report" query={`from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}`} />
         <span className="text-xs text-muted">Reconciles with day close, day for day. Exports follow the branch and department filters above.</span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading sales report…</p>}
       {report && (
@@ -376,15 +401,8 @@ function ConsolidatedReportSection() {
 
   return (
     <Card title="Consolidated report — branches, departments, P&L">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         {report && report.branches.length > 1 && (
           <label className="text-sm text-muted">
             Branch
@@ -408,7 +426,7 @@ function ConsolidatedReportSection() {
             </select>
           </label>
         )}
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading consolidated report…</p>}
       {report && (
@@ -839,20 +857,13 @@ function ExpensesSection() {
 
   return (
     <Card title="Shop Accounting Transaction / Expense Report (A-06)">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/expenses" query={`from=${range.from}&to=${range.to}`} />
         <span className="text-xs text-muted">
           {report ? `Total ${formatPaisa(report.total_paisa)} (active only; voided rows excluded)` : ""}
         </span>
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading Shop Accounting Transaction / Expense Report…</p>}
       {report && (
@@ -1370,17 +1381,10 @@ function CardBanksSection() {
         recorded)&rdquo; is money from before banks were recorded, or from sales made while no
         banks were defined — it is never re-attributed.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/card-banks" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading card-by-bank report…</p>}
       {report && (
@@ -1508,17 +1512,10 @@ function BankSummarySection() {
         or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
         recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/bank-summary" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading bank summary…</p>}
       {report && (
@@ -1618,17 +1615,10 @@ function IncomeStatementSection() {
         category, manual profits and net income. Scheme and loyalty discounts are breakdown lines
         only — already inside Discounts, never subtracted twice.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/income-statement" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading income statement…</p>}
       {report && (
@@ -1848,17 +1838,10 @@ function ReceivablePayableSection() {
         range&apos;s activity; outstanding is always all-time, so it reconciles with the ledgers.
         Rows with no balance and no activity in the range do not appear.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/receivable-payable" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading Receivable and Payable Report…</p>}
       {report && (
@@ -2212,17 +2195,10 @@ function BankDepositsSection() {
         recorded lands under &ldquo;Unassigned (no bank recorded)&rdquo; so the summary still ties
         to the day&apos;s money.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/bank-deposits" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading bank deposits…</p>}
       {report && (
@@ -2358,17 +2334,10 @@ function CustomerReceiptsSection() {
         adjustments and openings — with a running outstanding balance. The balance starts at
         what customers owed before the range, so the last row is what they owe at the end of it.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/customer-receipts" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading customer receipts…</p>}
       {report && (
@@ -2510,17 +2479,10 @@ function SupplierPaymentsSection() {
         a received GRN is the purchase truth and lives on the purchases report, so this can
         never double-count a purchase as a payment.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/supplier-payments" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading supplier payments…</p>}
       {report && (
@@ -2667,17 +2629,10 @@ function CashPositionSection() {
         drawer, so they are shown separately below. Receipts, supplier payments and expenses
         are counted as cash here because those ledgers record no payment method.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/cash-position" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading cash position…</p>}
       {report && (
@@ -2805,7 +2760,15 @@ interface ProductProfitRow {
 }
 
 function ProductProfitSection() {
+  const searchParams = useSearchParams();
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  // Premium filters (owner Dec 7): specific item (code/name/F1) and
+  // department — the server filters after the per-sale discount
+  // allocation, so the numbers still tie to the income statement.
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [department, setDepartment] = useState<string>(() => searchParams.get("department") ?? "all");
+  const products = useRetailProducts();
+  const departments = useRetailDepartments();
   const [report, setReport] = useState<{
     business_name: string | null;
     lines: ProductProfitRow[];
@@ -2821,6 +2784,9 @@ function ProductProfitSection() {
     let live = true;
     (async () => {
       try {
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (item) query.set("product_id", item.id);
+        if (department !== "all") query.set("department", department);
         const res = await apiGet<{
           business_name: string | null;
           lines: ProductProfitRow[];
@@ -2829,7 +2795,7 @@ function ProductProfitSection() {
             net_revenue_paisa: number; net_cogs_paisa: number; gross_profit_paisa: number;
             margin_percent: number | null;
           };
-        }>(`/api/retail/reports/product-profit?from=${range.from}&to=${range.to}`);
+        }>(`/api/retail/reports/product-profit?${query.toString()}`);
         if (live) {
           setReport(res);
           setError(null);
@@ -2841,7 +2807,7 @@ function ProductProfitSection() {
     return () => {
       live = false;
     };
-  }, [range]);
+  }, [range, item, department]);
 
   return (
     <Card title="Product Profit / Margin (G)">
@@ -2851,17 +2817,45 @@ function ProductProfitSection() {
         The totals tie to the income statement (A-01) when sales tax and receipt adjustments are
         0 — both are bill-level, never product-level.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
-        <ExportButtons base="/api/retail/exports/product-profit" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      <PremiumFilterBar
+        title="Filter product profit"
+        hasActiveFilters={item !== null || department !== "all"}
+        onClear={() => {
+          setItem(null);
+          setDepartment("all");
+        }}
+        resultText={report ? `${report.lines.length} ${report.lines.length === 1 ? "product" : "products"}` : undefined}
+        activeChips={[
+          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(department !== "all"
+            ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
+            : []),
+        ]}
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        <FilterPicker
+          label="Item"
+          placeholder="Type code, name or SKU — or press F1"
+          options={products}
+          value={item}
+          onPick={setItem}
+          onClear={() => setItem(null)}
+          f1Opens
+        />
+        {departments !== null && departments.length > 0 && (
+          <FilterSelect
+            label="Department"
+            value={department}
+            onChange={setDepartment}
+            options={[
+              { value: "all", label: "All departments" },
+              { value: "general", label: "General (no department)" },
+              ...departments.map((d) => ({ value: d.id, label: d.label })),
+            ]}
+          />
+        )}
+        <ExportButtons base="/api/retail/exports/product-profit" query={`from=${range.from}&to=${range.to}${item ? `&product_id=${item.id}` : ""}${department !== "all" ? `&department=${department}` : ""}`} />
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading product profit…</p>}
       {report && (
@@ -2940,6 +2934,10 @@ interface CustomerSalesRow {
 
 function CustomerSalesSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  // Premium filter (owner Dec 7): a specific customer — the server
+  // returns just that customer's visits and spend.
+  const [customer, setCustomer] = useState<PickerOption | null>(null);
+  const customers = useRetailCustomers();
   const [report, setReport] = useState<{
     business_name: string | null;
     customers: CustomerSalesRow[];
@@ -2953,13 +2951,15 @@ function CustomerSalesSection() {
     let live = true;
     (async () => {
       try {
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (customer) query.set("customer_id", customer.id);
         const res = await apiGet<{
           business_name: string | null;
           customers: CustomerSalesRow[];
           totals: {
             customers: number; visits: number; total_spent_paisa: number; avg_bill_paisa: number;
           };
-        }>(`/api/retail/reports/customer-sales?from=${range.from}&to=${range.to}`);
+        }>(`/api/retail/reports/customer-sales?${query.toString()}`);
         if (live) {
           setReport(res);
           setError(null);
@@ -2971,7 +2971,7 @@ function CustomerSalesSection() {
     return () => {
       live = false;
     };
-  }, [range]);
+  }, [range, customer]);
 
   return (
     <Card title="Customer Sales / Visit Analysis (H)">
@@ -2981,17 +2981,28 @@ function CustomerSalesSection() {
         range. Bills with no customer attached are one &ldquo;Walking Customer&rdquo; row, so the
         totals tie to the completed sales in the range.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
-        <ExportButtons base="/api/retail/exports/customer-sales" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      <PremiumFilterBar
+        title="Filter customer sales"
+        hasActiveFilters={customer !== null}
+        onClear={() => setCustomer(null)}
+        resultText={report ? `${report.customers.length} ${report.customers.length === 1 ? "customer" : "customers"}` : undefined}
+        activeChips={
+          customer
+            ? [{ key: "customer", label: `Customer: ${customer.label}`, onRemove: () => setCustomer(null) }]
+            : []
+        }
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        <FilterPicker
+          label="Customer"
+          placeholder="Type name or phone"
+          options={customers}
+          value={customer}
+          onPick={setCustomer}
+          onClear={() => setCustomer(null)}
+        />
+        <ExportButtons base="/api/retail/exports/customer-sales" query={`from=${range.from}&to=${range.to}${customer ? `&customer_id=${customer.id}` : ""}`} />
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading customer sales…</p>}
       {report && (
@@ -3112,17 +3123,10 @@ function SalespersonSalesSection() {
         line discount — bill-level discount and tax are not spread across salespersons. A
         bill split between two salespersons counts once in each row.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/salesperson-sales" query={`from=${range.from}&to=${range.to}`} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading sales by salesperson…</p>}
       {report && (
@@ -3251,15 +3255,8 @@ function AuditTrailSection() {
         price changes, settings changes — newest first. Filter by action or by the person who
         did it. The list shows the latest 500 matching rows.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm text-muted">
-          From
-          <input type="date" className={inputCls} value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-        </label>
-        <label className="text-sm text-muted">
-          To
-          <input type="date" className={inputCls} value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-        </label>
+      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+        <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
           Action
           <select className={inputCls} value={actionFilter} onChange={(e) => setActionFilter(e.target.value)}>
@@ -3279,7 +3276,7 @@ function AuditTrailSection() {
           </select>
         </label>
         <ExportButtons base="/api/retail/exports/audit-trail" query={exportQuery} />
-      </div>
+      </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading audit trail…</p>}
       {report && (
@@ -3550,6 +3547,1114 @@ function StockHealthSection() {
 }
 
 // ---------------------------------------------------------------------------
+// Account Ledger Report (Nimbus A-05 parity, owner Dec 7, 2026) —
+// every accounting account with opening / debit / credit / closing,
+// from the journal. Pick one account to see its entry lines with a
+// running balance. Same figures as the income statement (A-01),
+// which reads the same postings.
+// ---------------------------------------------------------------------------
+
+interface AccountLedgerAccount {
+  account_id: string;
+  code: string;
+  name: string;
+  type: string;
+  opening_paisa: number;
+  debit_paisa: number;
+  credit_paisa: number;
+  closing_paisa: number;
+}
+
+interface AccountLedgerLine {
+  entry_id: string;
+  entry_date: string;
+  source: string;
+  source_ref: string | null;
+  memo: string | null;
+  debit_paisa: number;
+  credit_paisa: number;
+  balance_paisa: number;
+}
+
+function AccountLedgerSection() {
+  const [range, setRange] = useState(karachiMonthRange);
+  const [accountId, setAccountId] = useState<string>("all");
+  const [report, setReport] = useState<{
+    business_name: string | null;
+    accounts: AccountLedgerAccount[];
+    lines: AccountLedgerLine[];
+    totals: { debit_paisa: number; credit_paisa: number };
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const q = new URLSearchParams({ from: range.from, to: range.to });
+        if (accountId !== "all") q.set("account_id", accountId);
+        const res = await apiGet<{
+          business_name: string | null;
+          accounts: AccountLedgerAccount[];
+          lines: AccountLedgerLine[];
+          totals: { debit_paisa: number; credit_paisa: number };
+        }>(`/api/retail/reports/account-ledger?${q.toString()}`);
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range, accountId]);
+
+  const picked = accountId === "all" ? null : (report?.accounts.find((a) => a.account_id === accountId) ?? null);
+  const exportQuery = `from=${range.from}&to=${range.to}${accountId !== "all" ? `&account_id=${accountId}` : ""}`;
+  return (
+    <Card title="Account Ledger Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Every accounting account — opening balance, debits, credits and closing balance, read
+        from the accounting journal. Balances are signed by account type: debit-normal accounts
+        (asset, expense) show Dr − Cr; credit-normal accounts (liability, income, equity) show
+        Cr − Dr. Pick one account to see its entries with a running balance.
+      </p>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={accountId !== "all"}
+        onClear={() => setAccountId("all")}
+        resultText={report ? `${report.accounts.length} accounts` : undefined}
+        activeChips={picked ? [{ key: "account", label: `${picked.code} ${picked.name}`, onRemove: () => setAccountId("all") }] : []}
+        actions={<ExportButtons base="/api/retail/exports/account-ledger" query={exportQuery} />}
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        <FilterSelect
+          label="Account"
+          value={accountId}
+          onChange={setAccountId}
+          options={[
+            { value: "all", label: "All accounts" },
+            ...(report?.accounts ?? []).map((a) => ({ value: a.account_id, label: `${a.code} — ${a.name}` })),
+          ]}
+        />
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="mt-4 text-sm text-muted">Loading account ledger…</p>}
+      {report && (
+        <div className="mt-4 space-y-4">
+          <p className="text-sm font-semibold text-ink">
+            {report.business_name ?? "Account Ledger"} — {range.from} to {range.to}
+          </p>
+          {report.accounts.length === 0 ? (
+            <EmptyNote>No journal entries in this range.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Code</th>
+                    <th className={thCls}>Account</th>
+                    <th className={thCls}>Type</th>
+                    <th className={thNumCls}>Opening</th>
+                    <th className={thNumCls}>Debit</th>
+                    <th className={thNumCls}>Credit</th>
+                    <th className={thNumCls}>Closing</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.accounts.map((a) => (
+                    <tr key={a.account_id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>{a.code}</td>
+                      <td className={`${tdCls} font-medium text-ink`}>
+                        <button type="button" className="hover:underline" onClick={() => setAccountId(a.account_id)}>
+                          {a.name}
+                        </button>
+                      </td>
+                      <td className={tdCls}>{a.type}</td>
+                      <td className={tdNumCls}>{formatPaisa(a.opening_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(a.debit_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(a.credit_paisa)}</td>
+                      <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(a.closing_paisa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-line font-bold text-ink">
+                    <td className={tdCls}>Total</td>
+                    <td className={tdCls} />
+                    <td className={tdCls} />
+                    <td className={tdNumCls}>{formatPaisa(report.accounts.reduce((s, a) => s + a.opening_paisa, 0))}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.debit_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.credit_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.accounts.reduce((s, a) => s + a.closing_paisa, 0))}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+          {picked && (
+            <Card title={`${picked.code} — ${picked.name}: entries`}>
+              {report.lines.length === 0 ? (
+                <EmptyNote>No entries for this account in this range.</EmptyNote>
+              ) : (
+                <div className={tableWrapCls}>
+                  <table className="w-full text-sm">
+                    <thead className={theadCls}>
+                      <tr>
+                        <th className={thCls}>Date</th>
+                        <th className={thCls}>Source</th>
+                        <th className={thCls}>Reference</th>
+                        <th className={thCls}>Memo</th>
+                        <th className={thNumCls}>Debit</th>
+                        <th className={thNumCls}>Credit</th>
+                        <th className={thNumCls}>Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.lines.map((l) => (
+                        <tr key={l.entry_id} className={`border-t border-line ${trCls}`}>
+                          <td className={tdCls}>{l.entry_date}</td>
+                          <td className={tdCls}>{l.source}</td>
+                          <td className={tdCls}>{l.source_ref ?? "—"}</td>
+                          <td className={tdCls}>{l.memo ?? "—"}</td>
+                          <td className={tdNumCls}>{formatPaisa(l.debit_paisa)}</td>
+                          <td className={tdNumCls}>{formatPaisa(l.credit_paisa)}</td>
+                          <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(l.balance_paisa)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Supplier Ledger Report (Nimbus A-03 parity, owner Dec 7, 2026) —
+// what the shop owes each supplier: purchases, payments, balance.
+// The full per-supplier ledger (openings, adjustments, pay runs)
+// stays on /retail/ledgers/suppliers, linked from each row.
+// ---------------------------------------------------------------------------
+
+interface SupplierLedgerRow {
+  id: string;
+  name: string;
+  phone: string;
+  is_linked: boolean;
+  total_paisa: number;
+  purchase_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+  status: string;
+}
+
+function SupplierLedgersSection() {
+  const [range, setRange] = useState<LedgerRange>("all-time");
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<SupplierLedgerRow[] | null>(null);
+  const [totals, setTotals] = useState<SupplierLedgerRow | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{ rows: SupplierLedgerRow[]; totals: SupplierLedgerRow }>(
+          `/api/retail/ledgers/suppliers?range=${range}`,
+        );
+        if (live) {
+          setRows(res.rows);
+          setTotals(res.totals);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range]);
+
+  const visible = useMemo(() => {
+    const list = rows ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((r) => r.name.toLowerCase().includes(q) || r.phone.toLowerCase().includes(q));
+  }, [rows, query]);
+
+  return (
+    <Card title="Supplier Ledger Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
+        full ledger for openings, adjustments and pay runs.
+      </p>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={query.trim() !== "" || range !== "all-time"}
+        onClear={() => {
+          setQuery("");
+          setRange("all-time");
+        }}
+        resultText={rows ? `${visible.length} of ${rows.length} suppliers` : undefined}
+      >
+        <div className="min-w-[220px] flex-1">
+          <span className="block text-xs font-semibold uppercase tracking-wider text-faint">Period</span>
+          <div className="mt-1">
+            <LedgerRangeFilter range={range} onChange={setRange} />
+          </div>
+        </div>
+        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search supplier
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name or phone"
+            aria-label="Search suppliers"
+          />
+        </label>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {rows === null && !error && <p className="mt-4 text-sm text-muted">Loading supplier ledger…</p>}
+      {rows !== null && visible.length === 0 && (
+        <div className="mt-4">
+          <EmptyNote>No suppliers found.</EmptyNote>
+        </div>
+      )}
+      {visible.length > 0 && (
+        <div className={`mt-4 ${tableWrapCls}`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Supplier</th>
+                <th className={thNumCls}>Total</th>
+                <th className={thNumCls}>Purchase Pending</th>
+                <th className={thNumCls}>Manual Pending</th>
+                <th className={thNumCls}>Manual Paid</th>
+                <th className={thNumCls}>Balance</th>
+                <th className={thCls}>Ledger</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>
+                    <span className="block font-semibold text-ink">{r.name}</span>
+                    <span className="block text-xs text-muted">{r.phone}</span>
+                  </td>
+                  <td className={tdNumCls}>{formatPaisa(r.total_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.purchase_pending_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.manual_pending_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.manual_paid_paisa)}</td>
+                  <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(r.remaining_balance_paisa)}</td>
+                  <td className={tdCls}>
+                    <a href="/retail/ledgers/suppliers" className="font-semibold text-emerald-400 hover:underline">
+                      Open ledger →
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {totals && (
+              <tfoot>
+                <tr className="border-t-2 border-line font-bold text-ink">
+                  <td className={tdCls}>Total</td>
+                  <td className={tdNumCls}>{formatPaisa(totals.total_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals.purchase_pending_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals.manual_pending_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals.manual_paid_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals.remaining_balance_paisa)}</td>
+                  <td className={tdCls} />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Store Wise Sale Summary (Nimbus C-04 parity, owner Dec 7, 2026) —
+// sales totals for each store (branch) in the range, over the same
+// grouped sales API the by-day report uses (groupBy=branch).
+// ---------------------------------------------------------------------------
+
+function StoreSalesSummarySection() {
+  const searchParams = useSearchParams();
+  const [range, setRange] = useState(karachiMonthRange);
+  const [department, setDepartment] = useState<string>(
+    () => searchParams.get("department") ?? "all",
+  );
+  const departments = useRetailDepartments();
+  const [report, setReport] = useState<{
+    rows: SalesDayRow[];
+    totals: SalesDayRow;
+    branches: { id: string; name: string }[];
+    branch_filter: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const q = new URLSearchParams({ from: range.from, to: range.to, groupBy: "branch" });
+        if (department !== "all") q.set("department", department);
+        const res = await apiGet<{
+          rows: SalesDayRow[];
+          totals: SalesDayRow;
+          branches: { id: string; name: string }[];
+          branch_filter: string;
+        }>(`/api/retail/reports/sales?${q.toString()}`);
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range, department]);
+
+  const branchName = (id: string) =>
+    report?.branches.find((b) => b.id === id)?.name ?? id;
+  const deptOptions = [
+    { value: "all", label: "All departments" },
+    { value: "general", label: "General (no department)" },
+    ...(departments ?? []).map((d) => ({ value: d.id, label: d.label })),
+  ];
+  return (
+    <Card title="Store Wise Sale Summary">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Sales totals for each store (branch) — bills, gross, discount, total and payment split.
+        Reconciles with day close, store for store.
+      </p>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={department !== "all"}
+        onClear={() => setDepartment("all")}
+        resultText={report ? `${report.rows.length} stores` : undefined}
+        activeChips={
+          department === "all"
+            ? []
+            : [{ key: "department", label: deptOptions.find((o) => o.value === department)?.label ?? department, onRemove: () => setDepartment("all") }]
+        }
+        actions={
+          <ExportButtons
+            base="/api/retail/exports/sales-report"
+            query={`from=${range.from}&to=${range.to}&groupBy=branch${department !== "all" ? `&department=${department}` : ""}`}
+          />
+        }
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        {departments !== null && departments.length > 0 && (
+          <FilterSelect label="Department" value={department} onChange={setDepartment} options={deptOptions} />
+        )}
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="mt-4 text-sm text-muted">Loading store summary…</p>}
+      {report && (
+        <div className="mt-4">
+          {report.rows.length === 0 ? (
+            <EmptyNote>No sales in this range.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Store</th>
+                    <th className={thNumCls}>Bills</th>
+                    <th className={thNumCls}>Gross</th>
+                    <th className={thNumCls}>Discount</th>
+                    <th className={thNumCls}>Total</th>
+                    <th className={thNumCls}>Cash</th>
+                    <th className={thNumCls}>Card</th>
+                    <th className={thNumCls}>Credit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.rows.map((r) => (
+                    <tr key={r.key} className={`border-t border-line ${trCls}`}>
+                      <td className={`${tdCls} font-medium text-ink`}>{branchName(r.key)}</td>
+                      <td className={tdNumCls}>{r.bills}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.discount_paisa)}</td>
+                      <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(r.total_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.cash_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.card_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.credit_paisa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-line font-bold text-ink">
+                    <td className={tdCls}>Total</td>
+                    <td className={tdNumCls}>{report.totals.bills}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.discount_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.total_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.cash_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.credit_paisa)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// D — Stock Reports (Nimbus D-25/26/27/30/31, owner Dec 7, 2026).
+// Average cost is the batch-cost value over the qty on hand (the
+// stock API already carries both); the snapshot is the stock
+// matrix (product × location, right now); cut size is stock by
+// pack/unit size; the two ageing reports read the stock-health
+// API — purchase-based from batch received dates, sale-based from
+// days since the last sale. Nothing here invents a figure: every
+// number comes from an API the app already serves.
+// ---------------------------------------------------------------------------
+
+function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?: string } = {}) {
+  const [stock, setStock] = useState<StockRow[] | null>(null);
+  const [department, setDepartment] = useState<string>(initialDepartment ?? "all");
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<{ stock: StockRow[] }>("/api/retail/stock")
+      .then((r) => {
+        if (live) {
+          setStock(r.stock ?? []);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const departments = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of stock ?? []) {
+      if (r.department_id && r.department_name) map.set(r.department_id, r.department_name);
+    }
+    return [...map.entries()].map(([id, label]) => ({ value: id, label }));
+  }, [stock]);
+
+  const visible = useMemo(() => {
+    const list = (stock ?? []).filter((r) => r.total_qty > 0);
+    const q = query.trim().toLowerCase();
+    return list.filter(
+      (r) =>
+        (department === "all" ||
+          (department === "general" ? r.department_id === null : r.department_id === department)) &&
+        (!q || r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)),
+    );
+  }, [stock, department, query]);
+
+  const avgCost = (r: StockRow) =>
+    r.total_qty > 0 ? Math.round(r.stock_value_paisa / r.total_qty) : null;
+  const totals = useMemo(
+    () => ({
+      qty: visible.reduce((s, r) => s + Number(r.total_qty), 0),
+      value: visible.reduce((s, r) => s + r.stock_value_paisa, 0),
+    }),
+    [visible],
+  );
+
+  const download = () => {
+    const csv = buildCsv(
+      ["Product", "SKU", "Qty", "Unit", "Avg Cost (Rs)", "Stock Value (Rs)", "Retail Price (Rs)"],
+      visible.map((r) => [
+        r.name,
+        r.sku,
+        r.total_qty,
+        r.base_unit,
+        avgCost(r) === null ? "" : (avgCost(r)! / 100).toFixed(2),
+        (r.stock_value_paisa / 100).toFixed(2),
+        (r.retail_price_paisa / 100).toFixed(2),
+      ]),
+    );
+    downloadCsv("inventory-average-cost.csv", csv);
+  };
+
+  return (
+    <Card title="Inventory Average Cost Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Weighted average cost of every stocked product — batch cost value over the quantity on
+        hand. A product with no stock has no average cost.
+      </p>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={department !== "all" || query.trim() !== ""}
+        onClear={() => {
+          setDepartment("all");
+          setQuery("");
+        }}
+        resultText={stock ? `${visible.length} of ${stock.filter((r) => r.total_qty > 0).length} stocked products` : undefined}
+        actions={
+          <button type="button" className={btnGhostCls} onClick={download} disabled={visible.length === 0}>
+            Download CSV
+          </button>
+        }
+      >
+        <FilterSelect
+          label="Department"
+          value={department}
+          onChange={setDepartment}
+          options={[
+            { value: "all", label: "All departments" },
+            { value: "general", label: "General (no department)" },
+            ...departments,
+          ]}
+        />
+        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search product
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name or SKU"
+            aria-label="Search products"
+          />
+        </label>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {stock === null && !error && <p className="mt-4 text-sm text-muted">Loading stock…</p>}
+      {stock !== null && visible.length === 0 && (
+        <div className="mt-4">
+          <EmptyNote>No stocked products match this filter.</EmptyNote>
+        </div>
+      )}
+      {visible.length > 0 && (
+        <div className={`mt-4 ${tableWrapCls}`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Product</th>
+                <th className={thCls}>SKU</th>
+                <th className={thNumCls}>Qty on Hand</th>
+                <th className={thNumCls}>Avg Cost</th>
+                <th className={thNumCls}>Stock Value</th>
+                <th className={thNumCls}>Retail Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
+                  <td className={`${tdCls} font-medium text-ink`}>{r.name}</td>
+                  <td className={tdCls}>{r.sku}</td>
+                  <td className={tdNumCls}>
+                    {r.total_qty} {r.base_unit}
+                  </td>
+                  <td className={tdNumCls}>{avgCost(r) === null ? "—" : formatPaisa(avgCost(r)!)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.stock_value_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(r.retail_price_paisa)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-line font-bold text-ink">
+                <td className={tdCls}>Total</td>
+                <td className={tdCls} />
+                <td className={tdNumCls}>{Math.round(totals.qty * 1000) / 1000}</td>
+                <td className={tdCls} />
+                <td className={tdNumCls}>{formatPaisa(totals.value)}</td>
+                <td className={tdCls} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface MatrixResponse {
+  locations: { id: string | null; name: string }[];
+  rows: {
+    product_id: string;
+    name: string;
+    sku: string;
+    base_unit: string;
+    by_location: Record<string, number>;
+    total_qty: number;
+    batch_count: number;
+    nearest_expiry: string | null;
+  }[];
+}
+
+function InventorySnapshotSection() {
+  const [matrix, setMatrix] = useState<MatrixResponse | null>(null);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<MatrixResponse>("/api/retail/stock/matrix")
+      .then((r) => {
+        if (live) {
+          setMatrix(r);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const visible = useMemo(() => {
+    const list = matrix?.rows ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((r) => r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q));
+  }, [matrix, query]);
+
+  const download = () => {
+    if (!matrix) return;
+    const headers = ["Product", "SKU", "Total Qty", ...matrix.locations.map((l) => l.name)];
+    const csv = buildCsv(
+      headers,
+      visible.map((r) => [
+        r.name,
+        r.sku,
+        r.total_qty,
+        ...matrix.locations.map((l) => r.by_location[l.id ?? "main"] ?? 0),
+      ]),
+    );
+    downloadCsv("inventory-snapshot.csv", csv);
+  };
+
+  return (
+    <Card title="Inventory Snapshot Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Stock on hand right now, product by product and location by location. A snapshot is the
+        stock as it stands — past snapshots are not recorded, so this report is always as of now.
+      </p>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={query.trim() !== ""}
+        onClear={() => setQuery("")}
+        resultText={matrix ? `${visible.length} of ${matrix.rows.length} products` : undefined}
+        actions={
+          <button type="button" className={btnGhostCls} onClick={download} disabled={visible.length === 0}>
+            Download CSV
+          </button>
+        }
+      >
+        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search product
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name or SKU"
+            aria-label="Search products"
+          />
+        </label>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {matrix === null && !error && <p className="mt-4 text-sm text-muted">Loading snapshot…</p>}
+      {matrix !== null && visible.length === 0 && (
+        <div className="mt-4">
+          <EmptyNote>No stocked products match this search.</EmptyNote>
+        </div>
+      )}
+      {visible.length > 0 && matrix && (
+        <div className={`mt-4 ${tableWrapCls}`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Product</th>
+                <th className={thNumCls}>Total</th>
+                {matrix.locations.map((l) => (
+                  <th key={l.id ?? "main"} className={thNumCls}>
+                    {l.name}
+                  </th>
+                ))}
+                <th className={thCls}>Nearest Expiry</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((r) => (
+                <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
+                  <td className={`${tdCls} font-medium text-ink`}>
+                    {r.name} <span className="text-xs text-faint">{r.sku}</span>
+                  </td>
+                  <td className={`${tdNumCls} font-semibold text-ink`}>
+                    {r.total_qty} {r.base_unit}
+                  </td>
+                  {matrix.locations.map((l) => (
+                    <td key={l.id ?? "main"} className={tdNumCls}>
+                      {r.by_location[l.id ?? "main"] ?? 0}
+                    </td>
+                  ))}
+                  <td className={tdCls}>{r.nearest_expiry ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface CutSizeProduct {
+  id: string;
+  name: string;
+  sku: string;
+  base_unit: string;
+  department_id?: string | null;
+  units: {
+    id: string;
+    unit_name: string;
+    factor_to_base: number;
+    barcode: string | null;
+    retail_price_paisa: number;
+    wholesale_price_paisa: number;
+  }[];
+}
+
+function CutSizeSection() {
+  const [products, setProducts] = useState<CutSizeProduct[] | null>(null);
+  const [stock, setStock] = useState<StockRow[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const [p, s] = await Promise.all([
+          apiGet<{ products: CutSizeProduct[] }>("/api/retail/products"),
+          apiGet<{ stock: StockRow[] }>("/api/retail/stock"),
+        ]);
+        if (live) {
+          setProducts(p.products ?? []);
+          setStock(s.stock ?? []);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const qtyByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of stock ?? []) map.set(r.product_id, Number(r.total_qty));
+    return map;
+  }, [stock]);
+
+  const visible = useMemo(() => {
+    const list = products ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
+  }, [products, query]);
+
+  return (
+    <Card title="Cut Size Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Stock by pack and unit size — each product&apos;s selling units, how many base units one
+        pack holds, and how much stock that is in packs. (Nimbus calls this Cut Size; here a
+        &ldquo;size&rdquo; is a selling pack — carton, dozen, bag — as set up on the product.)
+      </p>
+      <PremiumFilterBar
+        title="Filter"
+        hasActiveFilters={query.trim() !== ""}
+        onClear={() => setQuery("")}
+        resultText={products ? `${visible.length} of ${products.length} products` : undefined}
+      >
+        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search product
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name or SKU"
+            aria-label="Search products"
+          />
+        </label>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {products === null && !error && <p className="mt-4 text-sm text-muted">Loading pack sizes…</p>}
+      {products !== null && visible.length === 0 && (
+        <div className="mt-4">
+          <EmptyNote>No products match this search.</EmptyNote>
+        </div>
+      )}
+      {visible.length > 0 && (
+        <div className={`mt-4 ${tableWrapCls}`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Product</th>
+                <th className={thCls}>Pack / Unit</th>
+                <th className={thNumCls}>1 Pack =</th>
+                <th className={thNumCls}>Stock in Packs</th>
+                <th className={thNumCls}>Retail / Pack</th>
+                <th className={thNumCls}>Wholesale / Pack</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.flatMap((p) =>
+                (p.units ?? []).map((u) => {
+                  const qty = qtyByProduct.get(p.id) ?? 0;
+                  const factor = Number(u.factor_to_base) || 1;
+                  return (
+                    <tr key={u.id} className={`border-t border-line ${trCls}`}>
+                      <td className={`${tdCls} font-medium text-ink`}>
+                        {p.name} <span className="text-xs text-faint">{p.sku}</span>
+                      </td>
+                      <td className={tdCls}>{u.unit_name}</td>
+                      <td className={tdNumCls}>
+                        {factor} {p.base_unit}
+                      </td>
+                      <td className={tdNumCls}>{Math.round((qty / factor) * 1000) / 1000}</td>
+                      <td className={tdNumCls}>{formatPaisa(u.retail_price_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(u.wholesale_price_paisa)}</td>
+                    </tr>
+                  );
+                }),
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function InventoryAgeingPurchaseSection() {
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<{ report: Report }>("/api/retail/reports/stock-health")
+      .then((r) => {
+        if (live) {
+          setReport(r.report);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const download = () => {
+    if (!report) return;
+    downloadCsv(
+      "inventory-ageing-purchase-based.csv",
+      buildCsv(
+        ["Batch Age", "Batches", "Quantity on Hand", "Value at Cost (Rs)"],
+        report.ageing.map((b) => [b.label, b.batch_count, b.qty, (b.value_paisa / 100).toFixed(2)]),
+      ),
+    );
+  };
+
+  return (
+    <Card title="Inventory Ageing Report (Purchase Based)">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        How old the stock on hand is, measured from the day each batch was received (purchased).
+        Older stock is valued at its batch cost.
+      </p>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <button type="button" className={btnGhostCls} onClick={download} disabled={!report}>
+          Download CSV
+        </button>
+        {report && (
+          <span className="text-xs text-muted">As of {report.generated_for_date}</span>
+        )}
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading ageing…</p>}
+      {report && (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Batch Age</th>
+                <th className={thNumCls}>Batches</th>
+                <th className={thNumCls}>Quantity on Hand</th>
+                <th className={thNumCls}>Value at Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.ageing.map((b) => (
+                <tr key={b.key} className={`border-t border-line ${trCls}`}>
+                  <td className={`${tdCls} font-medium text-ink`}>{b.label}</td>
+                  <td className={tdNumCls}>{b.batch_count}</td>
+                  <td className={tdNumCls}>{Math.round(b.qty * 1000) / 1000}</td>
+                  <td className={tdNumCls}>{formatPaisa(b.value_paisa)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function InventoryAgeingSaleSection() {
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<{ report: Report }>("/api/retail/reports/stock-health")
+      .then((r) => {
+        if (live) {
+          setReport(r.report);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const download = () => {
+    if (!report) return;
+    downloadCsv(
+      "inventory-ageing-sale-based.csv",
+      buildCsv(
+        ["Product", "SKU", "Stock on Hand", "Stock Value (Rs)", "Last Sale", "Days Since Last Sale"],
+        report.dead_stock.map((d) => [
+          d.name,
+          d.sku,
+          d.stock_qty,
+          (d.stock_value_paisa / 100).toFixed(2),
+          d.last_sale_date ?? "Never sold",
+          d.days_since_last_sale ?? "",
+        ]),
+      ),
+    );
+  };
+
+  return (
+    <Card title="Inventory Ageing Report (Sale Based)">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        How long since each product last sold — dead stock first (no sale in{" "}
+        {report?.settings.retail_dead_stock_days ?? "—"} days), then the slowest sellers.
+      </p>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <button type="button" className={btnGhostCls} onClick={download} disabled={!report}>
+          Download CSV
+        </button>
+        {report && (
+          <span className="text-xs text-muted">As of {report.generated_for_date}</span>
+        )}
+      </div>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading ageing…</p>}
+      {report && (
+        <>
+          {report.dead_stock.length === 0 ? (
+            <EmptyNote>No dead stock. Every stocked product has sold within the dead-stock window.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Product</th>
+                    <th className={thNumCls}>Stock on Hand</th>
+                    <th className={thNumCls}>Stock Value</th>
+                    <th className={thCls}>Last Sale</th>
+                    <th className={thNumCls}>Days Since Last Sale</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.dead_stock.map((d) => (
+                    <tr key={d.product_id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>
+                        <span className="font-medium text-ink">{d.name}</span>{" "}
+                        <span className="text-xs text-faint">{d.sku}</span>
+                      </td>
+                      <td className={tdNumCls}>{fmtQty(d.stock_qty, d.base_unit)}</td>
+                      <td className={tdNumCls}>{formatPaisa(d.stock_value_paisa)}</td>
+                      <td className={tdCls}>{d.last_sale_date ?? "Never sold"}</td>
+                      <td className={tdNumCls}>{d.days_since_last_sale === null ? "—" : d.days_since_last_sale}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <Card title="Slow movers — last 30 days">
+            {report.movers.slow.length === 0 ? (
+              <EmptyNote>No slow movers.</EmptyNote>
+            ) : (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Product</th>
+                      <th className={thNumCls}>Units Sold</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.movers.slow.slice(0, 20).map((f) => (
+                      <tr key={f.product_id} className={`border-t border-line ${trCls}`}>
+                        <td className={tdCls}>{f.name}</td>
+                        <td className={tdNumCls}>{fmtQty(f.units_sold_30d, f.base_unit)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Reports hub (Dec 1, 2026 — owner complaint: the old page stacked
 // every report into one endless scroll). The hub shows grouped
 // report cards (lib/retail-reports-hub.ts); opening a card renders
@@ -3561,13 +4666,13 @@ function StockHealthSection() {
 // cashier) — the APIs keep enforcing the real gate.
 // ---------------------------------------------------------------------------
 
-const REPORT_SECTIONS: Record<string, () => ReactNode> = {
+const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "sales-by-day": () => <SalesReportSection />,
-  "return-items": () => <ReturnItemsSection />,
+  "return-items": (dept) => <ReturnItemsSection initialDepartment={dept} />,
   "sales-insights": () => <InsightsSection />,
-  "top-selling": () => <TopSellingSection />,
+  "top-selling": (dept) => <TopSellingSection initialDepartment={dept} />,
   "salesperson-sales": () => <SalespersonSalesSection />,
-  "discounted-items": () => <DiscountedItemsSection />,
+  "discounted-items": (dept) => <DiscountedItemsSection initialDepartment={dept} />,
   "missed-sales": () => <MissedSalesSection />,
   "cashier-exceptions": () => <ExceptionsSection />,
   purchases: () => <PurchasesSection />,
@@ -3593,21 +4698,48 @@ const REPORT_SECTIONS: Record<string, () => ReactNode> = {
   "z-reports": () => <ZReportsSection />,
   "audit-trail": () => <AuditTrailSection />,
   exports: () => <ExportsCard />,
+  // Premium filters train (owner Dec 7, 2026): Nimbus A/B/C/D groups
+  // + Custom Report builder.
+  "account-ledger": () => <AccountLedgerSection />,
+  "supplier-ledgers": () => <SupplierLedgersSection />,
+  "store-sales-summary": () => <StoreSalesSummarySection />,
+  "inventory-average-cost": (dept) => <InventoryAverageCostSection initialDepartment={dept} />,
+  "inventory-snapshot": () => <InventorySnapshotSection />,
+  "cut-size": () => <CutSizeSection />,
+  "inventory-ageing-purchase": () => <InventoryAgeingPurchaseSection />,
+  "inventory-ageing-sale": () => <InventoryAgeingSaleSection />,
+  "custom-reports": () => <CustomReportBuilder />,
 };
 
 // Session key for the hub return position (owner Dec 7, 2026 —
 // Back from a report must land on the same report, not the top).
 const HUB_RETURN_KEY = "retail.reports.hub-return.v1";
 
+// Reports that take a department scope (?department=<id>|general)
+// from the hub: the item/department reports. Every other report
+// ignores the scope — a customer ledger or a bank summary has no
+// department to filter by.
+const DEPT_AWARE_REPORTS = new Set([
+  "sales-by-day",
+  "store-sales-summary",
+  "product-profit",
+  "top-selling",
+  "discounted-items",
+  "return-items",
+  "inventory-average-cost",
+  "custom-reports",
+]);
+
 export default function ReportsApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
   const [role, setRole] = useState<string | null>(null);
-  // Collapsible groups (owner Dec 1): every group starts open; the
-  // reader can close the ones they don't need. A running search
-  // auto-expands every matching group.
-  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(new Set());
+  // Collapsible groups (owner Dec 1 + Dec 7): the working group (C —
+  // Sales Reports) starts open, every other group starts closed and
+  // opens with one click — the page stays clean and fits without
+  // scrolling. A running search auto-expands every matching group.
+  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => defaultClosedGroups());
   // Return position (owner Dec 7, 2026): opening a report swaps the
   // hub's scroll container for the (shorter) report view, and the
   // browser clamps the hub container's scrollTop to 0 — so Back
@@ -3615,6 +4747,12 @@ export default function ReportsApp() {
   // position + report id before opening, restore on return.
   const hubScrollRef = useRef<HTMLDivElement | null>(null);
   const [returnToId, setReturnToId] = useState<string | null>(null);
+  // Department scope (owner Dec 7: reports by department, every
+  // department). Picking a department filters the hub to the
+  // department-aware reports and carries ?department= into them —
+  // the same department filter Nimbus puts on its reports menu.
+  const [department, setDepartment] = useState<string>("all");
+  const departments = useRetailDepartments();
 
   useEffect(() => {
     void fetch("/api/me")
@@ -3632,6 +4770,10 @@ export default function ReportsApp() {
   const canSeeMonthly = role === null || role === "owner" || role === "supervisor";
 
   // push (not replace) so the browser back button returns to the hub.
+  // Saves the hub scroll position first (sibling train's
+  // back-scroll restore), and department-aware reports carry the
+  // hub's department scope in the URL; the rest ignore it (a
+  // customer ledger has no department).
   const openReport = (id: string) => {
     try {
       sessionStorage.setItem(
@@ -3646,7 +4788,9 @@ export default function ReportsApp() {
       // Private mode / storage blocked — Back still works, it just
       // lands at the top as before.
     }
-    router.push(`/retail/reports?report=${id}`, { scroll: false });
+    const q = new URLSearchParams({ report: id });
+    if (department !== "all" && DEPT_AWARE_REPORTS.has(id)) q.set("department", department);
+    router.push(`/retail/reports?${q.toString()}`, { scroll: false });
   };
   const backToHub = () => router.replace("/retail/reports", { scroll: false });
 
@@ -3731,7 +4875,7 @@ export default function ReportsApp() {
         </div>
         <div className="retail-scroll">
           <ReportPrintShell title={active.title}>
-            {REPORT_SECTIONS[active.id]?.()}
+            {REPORT_SECTIONS[active.id]?.(searchParams.get("department") ?? undefined)}
           </ReportPrintShell>
         </div>
       </div>
@@ -3748,18 +4892,62 @@ export default function ReportsApp() {
       />
 
       <div ref={hubScrollRef} className="retail-scroll space-y-4">
-      <div className="max-w-md">
-        <label className="text-sm text-muted">
-          Search reports
-          <input
-            type="search"
-            className={inputCls}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g. ledger, A-01, dead stock, return, tax"
-            aria-label="Search reports"
-          />
-        </label>
+      {/* Professional hub header: search + department scope in one
+          premium card (font sizes unchanged — same text-sm / text-xs
+          as the rest of the app, no new scroll regions). */}
+      <div className="overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
+        <div className="h-1 bg-grad-primary" aria-hidden />
+        <div className="space-y-3 px-4 py-3.5 sm:px-5">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block min-w-[240px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+              Search reports
+              <input
+                type="search"
+                className={inputCls}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="e.g. ledger, A-01, dead stock, return, tax"
+                aria-label="Search reports"
+              />
+            </label>
+            {departments !== null && departments.length > 0 && (
+              <div className="min-w-[240px] flex-1">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-faint">
+                  Department
+                </span>
+                <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Filter reports by department">
+                  {[{ id: "all", label: "All Departments" }, ...departments].map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      aria-pressed={department === d.id}
+                      onClick={() => setDepartment(d.id)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                        department === d.id
+                          ? "bg-grad-primary text-white"
+                          : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          {department !== "all" && (
+            <p className="text-xs text-muted">
+              Showing department reports for{" "}
+              <span className="font-semibold text-ink">
+                {departments?.find((d) => d.id === department)?.label ?? department}
+              </span>
+              {" — "}opening a sales or stock report carries this department into it.{" "}
+              <button type="button" className="font-semibold text-emerald-400 hover:underline" onClick={() => setDepartment("all")}>
+                Show all departments
+              </button>
+            </p>
+          )}
+        </div>
       </div>
 
       {groups.length === 0 ? (
@@ -3820,7 +5008,6 @@ export default function ReportsApp() {
           );
         })
       )}
-
       {/* Monthly chart lives at the END of the page now (owner Dec 7,
           2026 — the client did not like the graph sitting on top of
           the reports list). Same chart, same visibility rule, just

@@ -1,20 +1,16 @@
-// Retail Reports hub catalog (Dec 1, 2026 — owner complaint: the
-// Reports page was one endless scroll of stacked sections).
-//
-// Pure data + helpers for the /retail/reports hub: every report the
-// page already had, grouped the way Candela groups its Reports menu
-// (Sales / Purchases / Stock / Customers / Suppliers / Accounts…),
-// each with a one-line plain-English description and search keywords.
-// The hub renders one card per entry; clicking opens ONLY that
-// report's existing section (ReportsApp maps id → section component).
-// No figure, API or export lives here — presentation only.
-//
-// Roles mirror the server gates exactly: every /api/retail/reports/*
-// route is owner/supervisor (lib/retail-report-route.ts REPORT_ROLES),
-// except Customer ledgers, which reads /api/retail/credit
-// (owner/supervisor/cashier). The hub only HIDES what the role cannot
-// use — the APIs keep enforcing the real gate.
-
+// Retail Reports hub catalog (Nimbus-style grouped reports, owner
+// Dec 7, 2026). Groups carry Nimbus's letters — A Account, B Audit,
+// C Sales, D Stock — so the owner finds reports where Nimbus puts
+// them. Report TITLES stay our live Candela names (A-01, A-02,
+// A-05, A-27, G, H, C-11, J23, ...): only the grouping is new,
+// never the names. New reports added for the Nimbus lists where
+// the data exists: Account Ledger (A-05 parity — no A-code of its
+// own, ours is taken by Receivable & Payable), Supplier Ledger,
+// Store Wise Sale Summary (C-04, groupBy=branch), Inventory
+// Average Cost / Snapshot / Cut Size / Ageing purchase-based /
+// Ageing sale-based (D-25/26/27/30/31), and the Custom Report
+// builder. Groups expand/collapse on the hub; every report is
+// deep-linkable as /retail/reports?report=<id>.
 export type ReportRole = "owner" | "supervisor" | "cashier";
 
 export interface ReportEntry {
@@ -42,14 +38,186 @@ const ALL_STAFF: readonly ReportRole[] = ["owner", "supervisor", "cashier"];
 
 export const REPORT_GROUPS: ReportGroup[] = [
   {
-    title: "Sales",
-    description: "What was sold, what came back, and who sold it.",
+    title: "Custom Reports",
+    description: "Build any report yourself — pick the dates, item, customer, supplier and department, choose the columns, generate, save it and download it as CSV, PDF or Excel.",
+    reports: [
+      {
+        id: "custom-reports",
+        title: "Custom Report Builder",
+        description: "Pick a dataset, filter it and choose the columns — then generate, save and download it.",
+        keywords: "custom builder make own report download save",
+        roles: MANAGERS,
+      },
+    ],
+  },
+  {
+    title: "A — Account Reports",
+    description: "Income, ledgers, banks and cash — the shop's money picture (Nimbus A-01 to A-06 and the rest of the A-suite).",
+    reports: [
+      {
+        id: "income-statement",
+        title: "Shop Income Statement Report (A-01)",
+        description: "Income, expenses and net profit for the period.",
+        keywords: "income statement profit loss p&l a-01",
+        roles: MANAGERS,
+      },
+      {
+        id: "customer-ledgers",
+        title: "Customer Ledger Report",
+        description: "Credit customers with their limit, outstanding balance and ledger.",
+        keywords: "ledger khata udhaar credit customers balance a-02",
+        roles: ALL_STAFF,
+      },
+      {
+        id: "supplier-ledgers",
+        title: "Supplier Ledger Report",
+        description: "What the shop owes each supplier — purchases, payments and balance.",
+        keywords: "ledger supplier khata owed balance a-03",
+        roles: MANAGERS,
+      },
+      {
+        id: "bank-summary",
+        title: "Day Wise Bank Summary Report (A-27)",
+        description: "Bank account activity, day by day.",
+        keywords: "bank summary a-27 a-04",
+        roles: MANAGERS,
+      },
+      {
+        id: "account-ledger",
+        title: "Account Ledger Report",
+        description: "Every accounting account — opening balance, debits, credits and closing balance, from the journal.",
+        keywords: "account ledger journal accounts a-05",
+        roles: MANAGERS,
+      },
+      {
+        id: "receivable-payable",
+        title: "Receivable and Payable Report (A-05)",
+        description: "Total receivable from customers and payable to suppliers.",
+        keywords: "receivable payable a-05 a-06",
+        roles: MANAGERS,
+      },
+      {
+        id: "expenses",
+        title: "Shop Accounting Transaction / Expense Report (A-06)",
+        description: "All shop expenses and accounting transactions.",
+        keywords: "expenses kharcha accounting a-06",
+        roles: MANAGERS,
+      },
+      {
+        id: "customer-ageing",
+        title: "Ageing Receivable Report (A-25)",
+        description: "How old each customer's outstanding balance is.",
+        keywords: "ageing receivable outstanding a-25 khata udhaar",
+        roles: MANAGERS,
+      },
+      {
+        id: "customer-receipts",
+        title: "Date Wise Customer Receipt/Payment Report (A-09)",
+        description: "Payments received from customers, date by date.",
+        keywords: "receipts payments received customers a-09",
+        roles: MANAGERS,
+      },
+      {
+        id: "supplier-payments",
+        title: "Date Wise Supplier Payments Report (A-10)",
+        description: "Payments made to suppliers, date by date.",
+        keywords: "supplier payments paid a-10",
+        roles: MANAGERS,
+      },
+      {
+        id: "supplier-payables",
+        title: "Supplier Payables by Branch",
+        description: "What the shop owes each supplier, branch by branch.",
+        keywords: "payable suppliers owed branch dues",
+        roles: MANAGERS,
+      },
+      {
+        id: "cash-position",
+        title: "Daily Cash Position Report (A-23)",
+        description: "Cash in hand at the end of each day.",
+        keywords: "cash position drawer a-23",
+        roles: MANAGERS,
+      },
+      {
+        id: "bank-deposits",
+        title: "Bank Deposit Summary Report (A-21)",
+        description: "Cash and cheques deposited into bank accounts.",
+        keywords: "bank deposits a-21",
+        roles: MANAGERS,
+      },
+      {
+        id: "card-banks",
+        title: "Day wise Credit Card Banks Report (A-22)",
+        description: "Card sales settled into each bank, day by day.",
+        keywords: "credit card banks a-22 a-26",
+        roles: MANAGERS,
+      },
+      {
+        id: "consolidated",
+        title: "Consolidated report — branches, departments, P&L",
+        description: "Combined sales, purchases and profit across branches and departments.",
+        keywords: "consolidated branches departments p&l combined",
+        roles: MANAGERS,
+      },
+      {
+        id: "sales-tax",
+        title: "Sales tax report",
+        description: "Sales tax collected for the month.",
+        keywords: "tax gst fbr sales tax",
+        roles: MANAGERS,
+      },
+    ],
+  },
+  {
+    title: "B — Audit Reports",
+    description: "Who changed what, and what the cashiers overrode.",
+    reports: [
+      {
+        id: "audit-trail",
+        title: "Audit Trail (B)",
+        description: "Who changed what, and when — the full activity log.",
+        keywords: "audit trail log history activity b",
+        roles: MANAGERS,
+      },
+      {
+        id: "cashier-exceptions",
+        title: "Cashier exceptions",
+        description: "Cancelled bills, big discounts and supervisor approvals — per cashier, per day.",
+        keywords: "voids exceptions cashier override",
+        roles: MANAGERS,
+      },
+    ],
+  },
+  {
+    title: "C — Sales Reports",
+    description: "What was sold, what came back, and who sold it (Nimbus C-01 to C-04 and the rest).",
     reports: [
       {
         id: "sales-by-day",
         title: "Sales report — by day",
         description: "Day-by-day sales totals with the cash, card, credit and wallet split.",
-        keywords: "sales daily day bills revenue takings",
+        keywords: "sales daily day bills revenue takings c-01 store sales",
+        roles: MANAGERS,
+      },
+      {
+        id: "salesperson-sales",
+        title: "Sales by Salesperson (C-11)",
+        description: "Sales made by each salesperson.",
+        keywords: "salesperson salesman staff c-11 c-02",
+        roles: MANAGERS,
+      },
+      {
+        id: "product-profit",
+        title: "Product Profit / Margin (G)",
+        description: "Profit and margin earned on each product.",
+        keywords: "profit margin product g c-03 item wise",
+        roles: MANAGERS,
+      },
+      {
+        id: "store-sales-summary",
+        title: "Store Wise Sale Summary",
+        description: "Sales totals for each store (branch) — bills, gross, discount, total and payment split.",
+        keywords: "store wise branch summary sales c-04",
         roles: MANAGERS,
       },
       {
@@ -74,13 +242,6 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
-        id: "salesperson-sales",
-        title: "Sales by Salesperson (C-11)",
-        description: "Sales made by each salesperson.",
-        keywords: "salesperson salesman staff c-11",
-        roles: MANAGERS,
-      },
-      {
         id: "discounted-items",
         title: "Discounted Items Detail",
         description: "Every bill line that was sold at a discount.",
@@ -95,31 +256,53 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
-        id: "cashier-exceptions",
-        title: "Cashier exceptions",
-        description: "Cancelled bills, big discounts and supervisor approvals — per cashier, per day.",
-        keywords: "voids exceptions cashier override",
+        id: "customer-sales",
+        title: "Customer Sales / Visit Analysis (H)",
+        description: "Sales and visits per customer.",
+        keywords: "customer sales visits analysis h",
         roles: MANAGERS,
       },
     ],
   },
   {
-    title: "Purchases",
-    description: "Goods bought from suppliers (GRNs) and what they cost.",
+    title: "D — Stock Reports",
+    description: "What is in stock, what it cost, how old it is and what is not moving (Nimbus D-25 to D-31 and the rest).",
     reports: [
       {
-        id: "purchases",
-        title: "Purchases report",
-        description: "Goods received (GRNs) and purchase cost for the period.",
-        keywords: "purchases grn buying goods received supplier",
+        id: "inventory-average-cost",
+        title: "Inventory Average Cost Report",
+        description: "Weighted average cost of every stocked product, from the batches on hand.",
+        keywords: "average cost inventory d-25",
         roles: MANAGERS,
       },
-    ],
-  },
-  {
-    title: "Stock & Inventory",
-    description: "What is in stock, what it is worth, and what is not moving.",
-    reports: [
+      {
+        id: "inventory-snapshot",
+        title: "Inventory Snapshot Report",
+        description: "Stock on hand right now, product by product and location by location.",
+        keywords: "snapshot stock on hand location d-26",
+        roles: MANAGERS,
+      },
+      {
+        id: "cut-size",
+        title: "Cut Size Report",
+        description: "Stock by pack and unit size — how much of each product sits in each selling unit.",
+        keywords: "cut size pack unit sizes d-27",
+        roles: MANAGERS,
+      },
+      {
+        id: "inventory-ageing-purchase",
+        title: "Inventory Ageing Report (Purchase Based)",
+        description: "How old the stock on hand is, measured from the day each batch was received.",
+        keywords: "ageing purchase based old stock d-30",
+        roles: MANAGERS,
+      },
+      {
+        id: "inventory-ageing-sale",
+        title: "Inventory Ageing Report (Sale Based)",
+        description: "How long since each product last sold — slowest sellers first.",
+        keywords: "ageing sale based slow last sold d-31",
+        roles: MANAGERS,
+      },
       {
         id: "stock-health",
         title: "Stock Health",
@@ -134,120 +317,17 @@ export const REPORT_GROUPS: ReportGroup[] = [
         keywords: "inventory worth stock value a-02",
         roles: MANAGERS,
       },
-      {
-        id: "product-profit",
-        title: "Product Profit / Margin (G)",
-        description: "Profit and margin earned on each product.",
-        keywords: "profit margin product g",
-        roles: MANAGERS,
-      },
     ],
   },
   {
-    title: "Customers",
-    description: "Customer credit, balances and payments received.",
+    title: "E — Purchases",
+    description: "Goods bought from suppliers (GRNs) and what they cost.",
     reports: [
       {
-        id: "customer-ledgers",
-        title: "Customer ledgers — credit",
-        description: "Credit customers with their limit, outstanding balance and ledger.",
-        keywords: "ledger khata udhaar credit customers balance",
-        roles: ALL_STAFF,
-      },
-      {
-        id: "customer-ageing",
-        title: "Ageing Receivable Report (A-25)",
-        description: "How old each customer's outstanding balance is.",
-        keywords: "ageing receivable outstanding a-25 khata udhaar",
-        roles: MANAGERS,
-      },
-      {
-        id: "customer-sales",
-        title: "Customer Sales / Visit Analysis (H)",
-        description: "Sales and visits per customer.",
-        keywords: "customer sales visits analysis h",
-        roles: MANAGERS,
-      },
-      {
-        id: "customer-receipts",
-        title: "Date Wise Customer Receipt/Payment Report (A-09)",
-        description: "Payments received from customers, date by date.",
-        keywords: "receipts payments received customers a-09",
-        roles: MANAGERS,
-      },
-    ],
-  },
-  {
-    title: "Suppliers",
-    description: "What the shop owes suppliers and what has been paid to them.",
-    reports: [
-      {
-        id: "supplier-payables",
-        title: "Supplier Payables by Branch",
-        description: "What the shop owes each supplier, branch by branch.",
-        keywords: "payable suppliers owed branch dues",
-        roles: MANAGERS,
-      },
-      {
-        id: "supplier-payments",
-        title: "Date Wise Supplier Payments Report (A-10)",
-        description: "Payments made to suppliers, date by date.",
-        keywords: "supplier payments paid a-10",
-        roles: MANAGERS,
-      },
-    ],
-  },
-  {
-    title: "Accounts & Finance",
-    description: "Profit, cash, bank and tax — the shop's money picture.",
-    reports: [
-      {
-        id: "income-statement",
-        title: "Shop Income Statement Report (A-01)",
-        description: "Income, expenses and net profit for the period.",
-        keywords: "income statement profit loss p&l a-01",
-        roles: MANAGERS,
-      },
-      {
-        id: "receivable-payable",
-        title: "Receivable and Payable Report (A-05)",
-        description: "Total receivable from customers and payable to suppliers.",
-        keywords: "receivable payable a-05",
-        roles: MANAGERS,
-      },
-      {
-        id: "cash-position",
-        title: "Daily Cash Position Report (A-23)",
-        description: "Cash in hand at the end of each day.",
-        keywords: "cash position drawer a-23",
-        roles: MANAGERS,
-      },
-      {
-        id: "bank-deposits",
-        title: "Bank Deposit Summary Report (A-21)",
-        description: "Cash and cheques deposited into bank accounts.",
-        keywords: "bank deposits a-21",
-        roles: MANAGERS,
-      },
-      {
-        id: "bank-summary",
-        title: "Day Wise Bank Summary Report (A-27)",
-        description: "Bank account activity, day by day.",
-        keywords: "bank summary a-27",
-        roles: MANAGERS,
-      },
-      {
-        id: "card-banks",
-        title: "Day wise Credit Card Banks Report (A-22)",
-        description: "Card sales settled into each bank, day by day.",
-        keywords: "credit card banks a-22 a-26",
-        roles: MANAGERS,
-      },
-      {
-        id: "expenses",
-        title: "Shop Accounting Transaction / Expense Report (A-06)",
-        description: "All shop expenses and accounting transactions.",
-        keywords: "expenses kharcha accounting a-06",
+        id: "purchases",
+        title: "Purchases report",
+        description: "Goods received (GRNs) and purchase cost for the period.",
+        keywords: "purchases grn buying goods received supplier",
         roles: MANAGERS,
       },
       {
@@ -257,24 +337,10 @@ export const REPORT_GROUPS: ReportGroup[] = [
         keywords: "manual profit entries",
         roles: MANAGERS,
       },
-      {
-        id: "sales-tax",
-        title: "Sales tax report",
-        description: "Sales tax collected for the month.",
-        keywords: "tax gst fbr sales tax",
-        roles: MANAGERS,
-      },
-      {
-        id: "consolidated",
-        title: "Consolidated report — branches, departments, P&L",
-        description: "Combined sales, purchases and profit across branches and departments.",
-        keywords: "consolidated branches departments p&l combined",
-        roles: MANAGERS,
-      },
     ],
   },
   {
-    title: "Day Close & Printer",
+    title: "F — Day Close & Printer",
     description: "End-of-day drawer slips (Z / X) from the receipt printer.",
     reports: [
       {
@@ -287,16 +353,9 @@ export const REPORT_GROUPS: ReportGroup[] = [
     ],
   },
   {
-    title: "Downloads & Activity",
-    description: "Download report files, and see who changed what in the system.",
+    title: "G — Downloads",
+    description: "Download any report or data list as a file.",
     reports: [
-      {
-        id: "audit-trail",
-        title: "Audit Trail (B)",
-        description: "Who changed what, and when — the full activity log.",
-        keywords: "audit trail log history activity b",
-        roles: MANAGERS,
-      },
       {
         id: "exports",
         title: "Export CSV / PDF / Excel",
@@ -308,7 +367,6 @@ export const REPORT_GROUPS: ReportGroup[] = [
   },
 ];
 
-/** Every report in the catalog, in group order. */
 export function allReports(): ReportEntry[] {
   return REPORT_GROUPS.flatMap((g) => g.reports);
 }
@@ -363,6 +421,19 @@ export function toggleReportGroup(
   if (next.has(groupTitle)) next.delete(groupTitle);
   else next.add(groupTitle);
   return next;
+}
+
+/**
+ * Collapse defaults (owner Dec 7, 2026: "collapse b lgao jaha jaha
+ * zrurt h" — keep the page clean, less scrolling). The working
+ * group — C Sales Reports, the one the shop opens most — starts
+ * open; every other group starts closed and opens with one click.
+ * Searching still auto-expands every matching group.
+ */
+export function defaultClosedGroups(): Set<string> {
+  return new Set(
+    REPORT_GROUPS.map((g) => g.title).filter((t) => t !== "C — Sales Reports"),
+  );
 }
 
 /**

@@ -99,5 +99,9 @@ test("print header title source: every hub report carries a printable title", ()
   for (const r of allReports()) {
     assert.ok(r.title.trim().length > 0, `${r.id} has no title for the print header`);
   }
-  assert.equal(allReports().length, 31, "the hub catalog holds 31 reports");
+  // Premium filters train (owner Dec 7, 2026): 31 + 9 new — Custom
+  // Reports, Account Ledger, Supplier Ledgers, Store Wise Sale
+  // Summary, Inventory Average Cost, Inventory Snapshot, Cut Size,
+  // Inventory Ageing (Purchase Based), Inventory Ageing (Sale Based).
+  assert.equal(allReports().length, 40, "the hub catalog holds 40 reports");
 });

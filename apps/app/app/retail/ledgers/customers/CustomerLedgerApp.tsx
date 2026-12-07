@@ -44,6 +44,7 @@ import {
   StatusPill,
   downloadCsv,
 } from "../shared";
+import { PremiumFilterBar } from "../../components/PremiumFilterBar";
 import { buildKhataReminderMessage, waLink } from "@/lib/retail-whatsapp";
 
 interface CustomerLedgerRow {
@@ -164,9 +165,25 @@ export default function CustomerLedgerApp() {
         </div>
       )}
 
-      <div className="mb-4">
+      {/* Premium filter bar (owner Dec 7): the same range pills and
+          name/phone search, in the shared bar with a live result
+          count — same `range` semantics, no behaviour change. */}
+      <PremiumFilterBar
+        title="Filter ledger"
+        hasActiveFilters={query.trim() !== ""}
+        onClear={() => setQuery("")}
+        resultText={`${visible.length} of ${rows.length} customers`}
+      >
         <LedgerRangeFilter range={range} onChange={setRange} />
-      </div>
+        <input
+          className={inputCls}
+          type="text"
+          placeholder="Search customers by name or phone"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search customers by name or phone"
+        />
+      </PremiumFilterBar>
 
       <LedgerCards
         figures={[
@@ -179,15 +196,6 @@ export default function CustomerLedgerApp() {
       />
 
       <Card title="Customers">
-        <input
-          className={inputCls}
-          style={{ marginTop: 0 }}
-          type="text"
-          placeholder="Search customers by name or phone"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search customers by name or phone"
-        />
         {loading ? (
           <p className="mt-4 text-sm text-muted">Loading the customer ledger…</p>
         ) : visible.length === 0 ? (
