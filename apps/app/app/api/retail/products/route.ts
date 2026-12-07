@@ -4,6 +4,7 @@ import {
   audit,
   badRequest,
   error,
+  isUuid,
   readJson,
   requireFeature,
   requireRole,
@@ -30,14 +31,24 @@ import { syncProductDefaultDiscount } from "@/lib/retail-schemes-store";
 const READ_ROLES = ["owner", "supervisor", "cashier", "karigar"] as const;
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 
-// GET /api/retail/products?q=&category= — the tenant's products with their units.
-// q matches name, SKU and barcode (case-insensitive substring).
-// category= filters server-side (owner Dec 8, 2026: category filter
-// on the Products list + Stock, so it works at 46,810 products too
-// — the list must not load the whole catalog to show one category):
-// absent = all categories; "" = uncategorised (NULL or blank
-// category); a name = exact match on the trimmed name — the same
-// rule as lib matchesCategory, so API, screen and export agree.
+// GET /api/retail/products?q=&limit=&offset=&department_id=&supplier_id=&category=
+// — the tenant's products with their units.
+// q matches name, SKU and barcode (case-insensitive substring),
+// plus brand, category, supplier name and the grouping names
+// (line item / subcategory / product group) — the same nine
+// fields the Products screen's search haystacks matched when
+// the list was client-side.
+// category= filters server-side (owner Dec 8, 2026): absent =
+// all categories; "" = uncategorised (NULL or blank category);
+// a name = exact match on the trimmed name — the same rule as
+// lib matchesCategory, so API, screen and export agree.
+// (speed-46810, owner Dec 8) Paged mode: limit/offset slice the
+// list and the response carries total (filtered) + the true
+// catalog totals (activeCount, unitCount, categoryCount,
+// categories) the header cards and the form's category
+// suggestions read. Without limit the full list loads exactly
+// as before (Branch Prices, Customer Prices, Prices, the import
+// screen) — those callers are unchanged.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -47,38 +58,114 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
-  const params = new URL(req.url).searchParams;
-  const query = (params.get("q") ?? "").trim();
-  const category = params.get("category");
+  const sp = new URL(req.url).searchParams;
+  const query = (sp.get("q") ?? "").trim();
+  const limitRaw = sp.get("limit");
+  const offsetRaw = sp.get("offset");
+  const departmentId = sp.get("department_id");
+  const supplierId = sp.get("supplier_id");
+  const category = sp.get("category");
   if (category !== null && category.length > 120) {
     return badRequest("category must be at most 120 characters");
   }
+  let limit: number | undefined;
+  if (limitRaw !== null) {
+    limit = Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      return badRequest("limit must be a whole number between 1 and 500");
+    }
+  }
+  let offset = 0;
+  if (offsetRaw !== null) {
+    offset = Number(offsetRaw);
+    if (!Number.isInteger(offset) || offset < 0) {
+      return badRequest("offset must be a whole number >= 0");
+    }
+  }
+  if (departmentId !== null && departmentId !== "general" && !isUuid(departmentId)) {
+    return badRequest("department_id must be a valid id or 'general'");
+  }
+  if (supplierId !== null && supplierId !== "none" && !isUuid(supplierId)) {
+    return badRequest("supplier_id must be a valid id or 'none'");
+  }
 
-  const products = await withTenant(session.tenantId, async (client) => {
-    const values: unknown[] = [];
-    const where: string[] = [];
-    if (query) {
-      values.push(`%${query}%`);
-      where.push(`(name ILIKE $${values.length} OR sku ILIKE $${values.length} OR barcode ILIKE $${values.length})`);
-    }
-    if (category !== null) {
-      values.push(category.trim());
-      where.push(`COALESCE(NULLIF(TRIM(category), ''), '') = $${values.length}`);
-    }
-    const res = await client.query(
-      `SELECT id FROM products ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY name`,
-      values,
-    );
-    // (speed train, owner Dec 6) One batched read for the whole
-    // list — the old per-row fetchProductDetail loop cost ~4
-    // queries per product and made this the slowest retail
-    // endpoint measured. Same shape, same order, same figures.
-    return fetchProductDetails(
-      client,
-      res.rows.map((r) => r.id as string),
-    );
-  });
-  return NextResponse.json({ products });
+  const { products, total, activeCount, unitCount, categoryCount, categories } =
+    await withTenant(session.tenantId, async (client) => {
+      const values: unknown[] = [];
+      const conds: string[] = [];
+      if (query) {
+        values.push(`%${query}%`);
+        const p = `$${values.length}`;
+        conds.push(
+          `(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR brand ILIKE ${p} OR category ILIKE ${p}` +
+            ` OR EXISTS (SELECT 1 FROM suppliers s WHERE s.id = products.supplier_id AND s.name ILIKE ${p})` +
+            ` OR EXISTS (SELECT 1 FROM retail_line_items li WHERE li.id = products.line_item_id AND li.name ILIKE ${p})` +
+            ` OR EXISTS (SELECT 1 FROM retail_subcategories sc WHERE sc.id = products.subcategory_id AND sc.name ILIKE ${p})` +
+            ` OR EXISTS (SELECT 1 FROM retail_product_groups pg WHERE pg.id = products.product_group_id AND pg.name ILIKE ${p}))`,
+        );
+      }
+      if (departmentId !== null) {
+        if (departmentId === "general") conds.push(`department_id IS NULL`);
+        else {
+          values.push(departmentId);
+          conds.push(`department_id = $${values.length}`);
+        }
+      }
+      if (supplierId !== null) {
+        if (supplierId === "none") conds.push(`supplier_id IS NULL`);
+        else {
+          values.push(supplierId);
+          conds.push(`supplier_id = $${values.length}`);
+        }
+      }
+      if (category !== null) {
+        values.push(category.trim());
+        conds.push(`COALESCE(NULLIF(TRIM(category), ''), '') = $${values.length}`);
+      }
+      const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+      const totalRes = await client.query(
+        `SELECT COUNT(*)::int AS n FROM products ${where}`,
+        values,
+      );
+      const idsRes = await client.query(
+        `SELECT id FROM products ${where} ORDER BY name` +
+          (limit !== undefined
+            ? ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`
+            : ""),
+        limit !== undefined ? [...values, limit, offset] : values,
+      );
+      // (speed train, owner Dec 6) One batched read for the whole
+      // list — the old per-row fetchProductDetail loop cost ~4
+      // queries per product and made this the slowest retail
+      // endpoint measured. Same shape, same order, same figures.
+      // (speed-46810) In paged mode the batched read covers only
+      // the page's ids.
+      const products = await fetchProductDetails(
+        client,
+        idsRes.rows.map((r) => r.id as string),
+      );
+      // True catalog totals (unfiltered) for the header cards and
+      // the form's category suggestions — the list itself may be
+      // a filtered page, but the cards always show the catalog.
+      const totals = await client.query(
+        `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE is_active)::int AS active, COUNT(DISTINCT category)::int AS cats FROM products`,
+      );
+      const units = await client.query(
+        `SELECT COUNT(*)::int AS n FROM product_units u JOIN products p ON p.id = u.product_id`,
+      );
+      const cats = await client.query(
+        `SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND btrim(category) <> '' ORDER BY category`,
+      );
+      return {
+        products,
+        total: totalRes.rows[0].n as number,
+        activeCount: totals.rows[0].active as number,
+        unitCount: units.rows[0].n as number,
+        categoryCount: totals.rows[0].cats as number,
+        categories: cats.rows.map((r) => r.category as string),
+      };
+    });
+  return NextResponse.json({ products, total, activeCount, unitCount, categoryCount, categories });
 }
 
 // POST /api/retail/products — create a product, optionally with its

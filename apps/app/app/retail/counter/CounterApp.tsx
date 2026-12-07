@@ -647,6 +647,33 @@ export default function CounterApp() {
   const [busy, setBusy] = useState(false);
 
   const [products, setProducts] = useState<ProductRow[]>([]);
+  // (speed-46810, owner Dec 8) The counter no longer loads the
+  // whole catalog (46,810 products ≈ 30 MB / ~20 s). `products`
+  // is now only the CURRENT slice — the browse set on open, or
+  // the last server search's results. Every product ever fetched
+  // accumulates in this cache so the scan index, the billed-line
+  // lookups and the scale-barcode lookup keep working after the
+  // slice changes. A cached stock figure is a preview only — the
+  // sale transaction re-reads stock server-side, exactly as the
+  // full catalog was. `browseRef` is the open-time shelf (first
+  // 240 by name) the grid returns to when the search clears;
+  // `catalogSeq` re-runs the search effect after a reload (a
+  // post-sale load must not leave a stale search's grid empty).
+  const [productCache, setProductCache] = useState<Map<string, ProductRow>>(new Map());
+  const browseRef = useRef<ProductRow[]>([]);
+  const [catalogSeq, setCatalogSeq] = useState(0);
+  const accumulateProducts = useCallback((list: ProductRow[]) => {
+    if (list.length === 0) return;
+    setProductCache((prev) => {
+      const next = new Map(prev);
+      for (const p of list) next.set(p.id, p);
+      return next;
+    });
+  }, []);
+  const cachedProducts = useMemo(
+    () => [...productCache.values()],
+    [productCache],
+  );
   // (155) Departments for the filter chips below the search bar.
   // "all" = every department, "general" = products with no
   // department, otherwise one department's id. Chips render only
@@ -1282,6 +1309,11 @@ export default function CounterApp() {
     const params = new URLSearchParams();
     if (branchIdArg) params.set("branchId", branchIdArg);
     if (counterNoArg !== undefined) params.set("counterNo", String(counterNoArg));
+    // (speed-46810) Browse set only: the first 240 by name for
+    // the Cards shelf. Search/scan resolve server-side (see the
+    // search effect + addByCodeRemote below), so the till opens
+    // in ~0.3 s instead of ~20 s at 46,810 products.
+    params.set("limit", "240");
     const query = params.toString();
     const res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`);
     const data = await res.json().catch(() => ({}));
@@ -1290,7 +1322,11 @@ export default function CounterApp() {
       setLoading(false);
       return;
     }
-    setProducts(data.products ?? []);
+    const list = (data.products ?? []) as ProductRow[];
+    setProducts(list);
+    accumulateProducts(list);
+    browseRef.current = list;
+    setCatalogSeq((s) => s + 1);
     // (173, Candela C5) Margin gate — the server's verdict on
     // whether this session may see cost / margin at all.
     setCanViewMargin(data.canViewMargin === true);
@@ -1353,7 +1389,41 @@ export default function CounterApp() {
     );
     setDepartmentTill(data.departmentTill ?? null);
     setLoading(false);
-  }, []);
+  }, [accumulateProducts]);
+
+  // (speed-46810, owner Dec 8) Server-side search: the counter no
+  // longer holds the whole catalog, so typing searches the server
+  // (trigram index, ~0.5 s at 46,810 products) instead of the
+  // client list. Debounced so fast typing / a scanner burst fires
+  // once; a stale response (an older query landing later) is
+  // dropped. Clearing the search returns the browse shelf.
+  // Re-runs after a reload (catalogSeq) so a post-sale load never
+  // leaves a live search's grid empty.
+  const searchSeqRef = useRef(0);
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setProducts(browseRef.current);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    const t = setTimeout(() => {
+      const params = new URLSearchParams();
+      if (branchId) params.set("branchId", branchId);
+      if (counterNo !== undefined) params.set("counterNo", String(counterNo));
+      params.set("q", q);
+      fetch(`/api/retail/counter?${params.toString()}`)
+        .then((res) => res.json().catch(() => ({})))
+        .then((data) => {
+          if (seq !== searchSeqRef.current) return;
+          const list = (data.products ?? []) as ProductRow[];
+          accumulateProducts(list);
+          setProducts(list);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => clearTimeout(t);
+  }, [search, branchId, counterNo, catalogSeq, accumulateProducts]);
 
   const loadRecent = useCallback(async () => {
     const query = branchId
@@ -2487,8 +2557,8 @@ export default function CounterApp() {
   }, [lines]);
 
   const productById = useMemo(
-    () => new Map(products.map((p) => [p.id, p])),
-    [products],
+    () => new Map(cachedProducts.map((p) => [p.id, p])),
+    [cachedProducts],
   );
 
   // (187, Candela completion T4) Products whose bill quantity
@@ -2789,13 +2859,17 @@ export default function CounterApp() {
   // then pack-unit barcodes, then alternate barcodes; an earlier
   // product's alternate barcode still beats a later product's
   // own barcode, exactly as the interleaved walk did).
+  // (speed-46810) The index is built from the accumulated cache,
+  // not the current slice, so a code scanned after the slice
+  // changed still resolves; a code never fetched resolves via
+  // addByCodeRemote below.
   const codeIndex = useMemo(() => {
     const byBarcode = new Map<
       string,
       { product: ProductRow; unit: ProductRow["units"][number] | null }
     >();
     const bySku = new Map<string, ProductRow>();
-    for (const product of products) {
+    for (const product of cachedProducts) {
       if (product.barcode && !byBarcode.has(product.barcode)) {
         byBarcode.set(product.barcode, { product, unit: null });
       }
@@ -2810,7 +2884,7 @@ export default function CounterApp() {
       if (!bySku.has(product.sku)) bySku.set(product.sku, product);
     }
     return { byBarcode, bySku };
-  }, [products]);
+  }, [cachedProducts]);
 
   const addByCode = useCallback(
     (
@@ -2826,7 +2900,7 @@ export default function CounterApp() {
       // the (fractional) quantity at the product's own rate.
       const scaleParsed = parseScaleBarcode(code, scaleBarcode);
       if (scaleParsed) {
-        const product = findScaleBarcodeProduct(products, scaleParsed);
+        const product = findScaleBarcodeProduct(cachedProducts, scaleParsed);
         if (!product) {
           setErrorMsg(
             `Scale barcode item code ${scaleParsed.itemCode} does not match any product's barcode or SKU.`,
@@ -2856,7 +2930,119 @@ export default function CounterApp() {
       }
       return false;
     },
-    [products, codeIndex, scaleBarcode, addLine],
+    [cachedProducts, codeIndex, scaleBarcode, addLine],
+  );
+
+  // (speed-46810, owner Dec 8) A code the cache has never seen —
+  // a product the cashier never searched — resolves server-side:
+  // one exact-code lookup, same precedence as the local index
+  // (barcode beats SKU; within a product: own barcode, pack-unit
+  // barcodes, alternate barcodes). A scale barcode looks its item
+  // code up the same way. Returns true when a line was added.
+  const addByCodeRemote = useCallback(
+    async (
+      codeRaw: string,
+      qty: number,
+      priceOverridePaisa: number | null = null,
+    ): Promise<boolean> => {
+      const code = codeRaw.trim();
+      if (!code) return false;
+      const scaleParsed = parseScaleBarcode(code, scaleBarcode);
+      const lookup = scaleParsed ? scaleParsed.itemCode : code;
+      try {
+        const params = new URLSearchParams();
+        if (branchId) params.set("branchId", branchId);
+        if (counterNo !== undefined) params.set("counterNo", String(counterNo));
+        params.set("barcode", lookup);
+        const res = await fetch(`/api/retail/counter?${params.toString()}`);
+        const data = await res.json().catch(() => ({}));
+        const list = (data.products ?? []) as ProductRow[];
+        if (list.length === 0) return false;
+        const product = list[0];
+        accumulateProducts(list);
+        if (scaleParsed) {
+          addLine(product, null, scaleParsed.weightKg, true);
+          setNotice(
+            `Scale barcode: ${product.name} — ${formatBillQty(scaleParsed.weightKg)} kg added.`,
+          );
+          return true;
+        }
+        if (product.barcode === code) {
+          addLine(product, null, qty, false, priceOverridePaisa);
+          return true;
+        }
+        const unit = product.units.find((u) => u.barcode === code) ?? null;
+        if (unit) {
+          addLine(product, unit, qty, false, priceOverridePaisa);
+          return true;
+        }
+        if ((product.altBarcodes ?? []).includes(code)) {
+          addLine(product, null, qty, false, priceOverridePaisa);
+          return true;
+        }
+        if (product.sku === code) {
+          addLine(product, null, qty, false, priceOverridePaisa);
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    },
+    [branchId, counterNo, scaleBarcode, accumulateProducts, addLine],
+  );
+
+  // (speed-46810) Shared server search for the popups (Product
+  // List F3, manual return): the same slice the search effect
+  // fetches, returned to the caller instead of replacing the
+  // grid. Results accumulate into the cache, so a picked product
+  // is resolvable everywhere afterwards.
+  const searchCounterProducts = useCallback(
+    async (q: string): Promise<ProductRow[]> => {
+      const params = new URLSearchParams();
+      if (branchId) params.set("branchId", branchId);
+      if (counterNo !== undefined) params.set("counterNo", String(counterNo));
+      params.set("q", q);
+      try {
+        const res = await fetch(`/api/retail/counter?${params.toString()}`);
+        const data = await res.json().catch(() => ({}));
+        const list = (data.products ?? []) as ProductRow[];
+        accumulateProducts(list);
+        return list;
+      } catch {
+        return [];
+      }
+    },
+    [branchId, counterNo, accumulateProducts],
+  );
+
+  // The Classic entry's submit: the cached lookup only (sync
+  // boolean — the contract the Classic entry pin requires: the
+  // typed code reaches addByCode unchanged). A miss is NOT an
+  // error yet — the caller tries the remote fallback below.
+  const onEntrySubmit = useCallback(
+    (
+      code: string,
+      qty: number,
+      priceOverridePaisa?: number | null,
+    ): boolean => {
+      return addByCode(code, qty, priceOverridePaisa ?? null);
+    },
+    [addByCode],
+  );
+
+  // (speed-46810) Remote fallback for a code the counter has
+  // never fetched: the `?barcode=` lookup, same add as the sync
+  // path once the product lands.
+  const onEntrySubmitRemote = useCallback(
+    (
+      code: string,
+      qty: number,
+      priceOverridePaisa?: number | null,
+    ): Promise<boolean> => {
+      return addByCodeRemote(code, qty, priceOverridePaisa ?? null);
+    },
+    [addByCodeRemote],
   );
 
   const onSearchEnter = () => {
@@ -2866,7 +3052,11 @@ export default function CounterApp() {
       setSearch("");
       return;
     }
-    // No exact barcode — leave the text in place as a name search.
+    // No exact barcode in the cache — resolve it server-side; a
+    // name search stays in place when that finds nothing either.
+    void addByCodeRemote(code, 1).then((added) => {
+      if (added) setSearch("");
+    });
   };
 
   // (speed-2000, owner Dec 6) Search haystacks are built once per
@@ -2875,9 +3065,11 @@ export default function CounterApp() {
   // comes from a single-line input and can never contain a
   // newline, so a match can never span two fields: the result set
   // is exactly the old per-field includes() filter's.
+  // (speed-46810) Built from the accumulated cache, so a slice
+  // change never drops a haystack the grid still needs.
   const searchHaystacks = useMemo(() => {
     const m = new Map<string, string>();
-    for (const p of products) {
+    for (const p of cachedProducts) {
       m.set(
         p.id,
         [p.name, p.sku, p.barcode ?? "", ...(p.altBarcodes ?? []), p.brand ?? ""]
@@ -2886,7 +3078,7 @@ export default function CounterApp() {
       );
     }
     return m;
-  }, [products]);
+  }, [cachedProducts]);
 
   const visibleProducts = useMemo(() => {
     // (155) Department filter first, then the text search — a chip
@@ -6896,7 +7088,9 @@ export default function CounterApp() {
           billGridRef={classicGridRef}
           search={search}
           onSearchChange={setSearch}
-          onEntrySubmit={addByCode}
+          onEntrySubmit={onEntrySubmit}
+          onEntrySubmitRemote={onEntrySubmitRemote}
+          onSearchProducts={searchCounterProducts}
           products={products}
           productById={productById}
           priceFor={priceFor}
@@ -8624,6 +8818,7 @@ export default function CounterApp() {
           products={products}
           priceFor={priceFor}
           canViewCost={canViewMargin}
+          fetchRemoteProducts={searchCounterProducts}
           onPick={(product) => {
             pickProduct(product);
             return true;
@@ -9198,6 +9393,7 @@ export default function CounterApp() {
       {manualReturnOpen && (
         <ManualReturnModal
           products={products}
+          fetchRemoteProducts={searchCounterProducts}
           defaultRateFor={(product, unit) =>
             // (owner Dec 6) The starting refund rate is what the
             // customer actually paid for one piece — a

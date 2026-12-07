@@ -107,7 +107,12 @@ export function useRetailProducts(): PickerOption[] | null {
   const [options, setOptions] = useState<PickerOption[] | null>(null);
   useEffect(() => {
     let live = true;
-    apiGet<{ products: { id: string; name: string; sku: string }[] }>("/api/retail/counter")
+    // (speed-46810, owner Dec 8) The pickers only need id/name/sku:
+    // the full counter catalog (~30 MB at 46,810 products) used to
+    // download on every screen that mounts a picker. picker=1
+    // returns the light rows; the picker still filters them
+    // client-side, exactly as before.
+    apiGet<{ products: { id: string; name: string; sku: string }[] }>("/api/retail/counter?picker=1")
       .then((r) => {
         if (live) {
           setOptions(

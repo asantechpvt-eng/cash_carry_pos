@@ -75,8 +75,14 @@ export default function ProductListPopup(props: {
    *  catalog carries cost_paisa: null anyway, so the column is
    *  hidden for them entirely, never just empty. */
   canViewCost?: boolean;
+  /** (speed-46810) Server-side search: the counter no longer
+   *  holds the whole catalog, so the popup fetches matches for
+   *  its own query instead of filtering the current slice. When
+   *  absent the popup filters its products prop, exactly as
+   *  before. */
+  fetchRemoteProducts?: (query: string) => Promise<ProductRow[]>;
 }) {
-  const { products, priceFor, onPick, onClose, onRecordMissedSale, canViewCost = false } = props;
+  const { products, priceFor, onPick, onClose, onRecordMissedSale, canViewCost = false, fetchRemoteProducts } = props;
   // Esc closes the popup (owner Dec 6) — global, not focus-bound.
   useEscapeClose(true, onClose);
   const [query, setQuery] = useState("");
@@ -87,13 +93,34 @@ export default function ProductListPopup(props: {
   const searchRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
 
+  // (speed-46810) Remote results for the current query (null =
+  // filtering the products prop, as before). Debounced; a stale
+  // response is dropped.
+  const [remoteResults, setRemoteResults] = useState<ProductRow[] | null>(null);
+  const remoteSeqRef = useRef(0);
+  useEffect(() => {
+    if (!fetchRemoteProducts) return;
+    const q = query.trim();
+    if (!q) {
+      setRemoteResults(null);
+      return;
+    }
+    const seq = ++remoteSeqRef.current;
+    const t = setTimeout(() => {
+      void fetchRemoteProducts(q).then((list) => {
+        if (seq === remoteSeqRef.current) setRemoteResults(list);
+      });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query, fetchRemoteProducts]);
+
   const categories = useMemo(
-    () => productListCategories(products),
-    [products],
+    () => productListCategories(remoteResults ?? products),
+    [remoteResults, products],
   );
   const matches = useMemo(
-    () => filterProductList(products, query, category || null),
-    [products, query, category],
+    () => filterProductList(remoteResults ?? products, query, category || null),
+    [remoteResults, products, query, category],
   );
   const shown = matches.slice(0, MAX_ROWS);
 

@@ -145,11 +145,39 @@ function priceRow<T extends Record<string, unknown>>(row: T): T {
  *  branch scope is passed (bakery / department_store / retail
  *  counter), the stock sum counts ONLY that branch's locations —
  *  the other branch's stock is invisible at this counter, never
- *  pooled in. */
+ *  pooled in.
+ *  (speed-46810, owner Dec 8) At 46,810 products the full catalog
+ *  is a ~30 MB / ~20 s load, so the counter no longer loads it:
+ *  pass opts to fetch a slice instead — `q` for a name/SKU/barcode
+ *  search (top 50 by name), `barcode` for one exact code (own,
+ *  pack-unit or alternate barcode, else SKU), `limit` for a browse
+ *  set (first N by name, for the Cards shelf). With no opts the
+ *  full catalog loads exactly as before (other readers). The
+ *  secondary reads (units, alternate barcodes, stock sums, tiers)
+ *  are scoped to the matched ids, so a slice stays cheap. */
 export async function fetchCounterCatalog(
   client: PoolClient,
   scope?: BranchStockScope | null,
+  opts?: { q?: string; barcode?: string; limit?: number },
 ) {
+  const values: unknown[] = [];
+  let where = `WHERE is_active = true AND is_sellable = true`;
+  let limitSql = ``;
+  if (opts?.barcode) {
+    values.push(opts.barcode);
+    const p = `$${values.length}`;
+    where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}))`;
+    limitSql = ` LIMIT 1`;
+  } else if (opts?.q) {
+    values.push(`%${opts.q}%`);
+    const p = `$${values.length}`;
+    where += ` AND (name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p}))`;
+    const n = Math.min(Math.max(opts.limit ?? 50, 1), 500);
+    limitSql = ` LIMIT ${n}`;
+  } else if (opts?.limit) {
+    const n = Math.min(Math.max(opts.limit, 1), 500);
+    limitSql = ` LIMIT ${n}`;
+  }
   const products = await client.query(
     `SELECT id, sku, barcode, name, brand, category, cost_paisa,
             retail_price_paisa, wholesale_price_paisa, base_unit,
@@ -161,17 +189,31 @@ export async function fetchCounterCatalog(
             not_for_discount, allow_price_change, allow_below_cost_sale,
             floating_price, user_price, no_barcode_print,
             sales_tax_mode, sales_tax_percent, sales_tax_value_paisa
-       FROM products WHERE is_active = true AND is_sellable = true ORDER BY name`,
+       FROM products ${where} ORDER BY name${limitSql}`,
+    values,
   );
+  const ids = products.rows.map((r) => r.id as string);
+  // A slice with no matches needs no secondary reads at all.
+  if (ids.length === 0) return [];
+  const scoped =
+    opts?.q !== undefined || opts?.barcode !== undefined || opts?.limit !== undefined;
   const units = await client.query(
-    `SELECT id, product_id, unit_name, factor_to_base, barcode,
-            retail_price_paisa, wholesale_price_paisa
-       FROM product_units ORDER BY factor_to_base, unit_name`,
+    scoped
+      ? `SELECT id, product_id, unit_name, factor_to_base, barcode,
+                retail_price_paisa, wholesale_price_paisa
+           FROM product_units WHERE product_id = ANY($1) ORDER BY factor_to_base, unit_name`
+      : `SELECT id, product_id, unit_name, factor_to_base, barcode,
+                retail_price_paisa, wholesale_price_paisa
+           FROM product_units ORDER BY factor_to_base, unit_name`,
+    scoped ? [ids] : [],
   );
   // (171, Candela C3) Alternate barcodes ride the catalog so the
   // counter can resolve a scan of any of them to the same product.
   const altBarcodes = await client.query(
-    "SELECT product_id, barcode FROM product_barcodes ORDER BY created_at",
+    scoped
+      ? "SELECT product_id, barcode FROM product_barcodes WHERE product_id = ANY($1) ORDER BY created_at"
+      : "SELECT product_id, barcode FROM product_barcodes ORDER BY created_at",
+    scoped ? [ids] : [],
   );
   const altByProduct = new Map<string, string[]>();
   for (const row of altBarcodes.rows) {
@@ -181,11 +223,15 @@ export async function fetchCounterCatalog(
   }
   const stockClause =
     scope?.scoped === true ? branchBatchWhereClause(scope, 1) : { sql: "", params: [] as unknown[] };
-  const stock = await client.query(
-    `SELECT product_id, COALESCE(SUM(qty_on_hand), 0) AS stock_qty
-       FROM stock_batches WHERE 1=1${stockClause.sql} GROUP BY product_id`,
-    stockClause.params,
-  );
+  const stockParams: unknown[] = [...stockClause.params];
+  let stockSql = `SELECT product_id, COALESCE(SUM(qty_on_hand), 0) AS stock_qty
+       FROM stock_batches WHERE 1=1${stockClause.sql}`;
+  if (scoped) {
+    stockParams.push(ids);
+    stockSql += ` AND product_id = ANY($${stockParams.length})`;
+  }
+  stockSql += ` GROUP BY product_id`;
+  const stock = await client.query(stockSql, stockParams);
   const stockByProduct = new Map<string, number>(
     stock.rows.map((r) => [r.product_id as string, num(r.stock_qty)]),
   );
@@ -200,7 +246,7 @@ export async function fetchCounterCatalog(
   // Wave 1 (b3): quantity-break tiers ride along so the counter can
   // preview tier prices; the sale transaction re-resolves them
   // server-side and never trusts the preview.
-  const tiersByProduct = await fetchAllTiersByProduct(client);
+  const tiersByProduct = await fetchAllTiersByProduct(client, scoped ? ids : undefined);
   return products.rows.map((p) => ({
     ...priceRow(p),
     stock_qty: stockByProduct.get(p.id as string) ?? 0,

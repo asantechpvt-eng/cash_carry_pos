@@ -15,7 +15,7 @@
 // detail panel, derived from GET /[id]'s batches. Nothing is
 // invented where the API provides nothing.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -544,10 +544,33 @@ export default function ProductsCatalog({
       : null,
   );
   const [search, setSearch] = useState("");
+  // (speed-46810, owner Dec 8) The catalog is 46,810 rows — the
+  // list is a server page now (100 rows), not a full download.
+  // Search + filters run in SQL (same nine fields the old client
+  // haystacks matched). `total` is the filtered count for the
+  // pager; the server counts are the true catalog totals for the
+  // header cards + the form's category suggestions.
+  const PAGE_SIZE = 100;
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [serverActiveCount, setServerActiveCount] = useState(0);
+  const [serverUnitCount, setServerUnitCount] = useState(0);
+  const [serverCategoryCount, setServerCategoryCount] = useState(0);
+  const [serverCategories, setServerCategories] = useState<string[]>([]);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+  const loadSeqRef = useRef(0);
   // Category filter from the Categories page (null = no filter).
   const [categoryFilter, setCategoryFilter] = useState<string | null>(
     initialCategory ?? null,
   );
+  // Any filter/search change restarts at page 1.
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch, deptFilter, supplierFilter, categoryFilter]);
   const [view, setView] = useState<"card" | "table">("card");
 
   // Detail panel (selected product + its batches from GET /[id]).
@@ -572,28 +595,59 @@ export default function ProductsCatalog({
 
   const formRef = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
+  // (speed-46810) The list page: one server page (100 rows) with
+  // the current search + filters as SQL params. A stale response
+  // (an older page landing after a newer one) is dropped.
+  const loadCatalog = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     try {
       // Category filter (owner Dec 8, 2026): the list fetches
       // server-side filtered, so picking a category never loads
       // the whole catalog to show a slice of it — at 46,810
       // products this is the difference between instant and a
-      // multi-megabyte fetch. "" = uncategorised.
-      const params =
-        categoryFilter === null
-          ? ""
-          : `?category=${encodeURIComponent(categoryFilter)}`;
-      const data = await apiGet<{ products: RetailProductRow[] }>(
-        `/api/retail/products${params}`,
-      );
+      // multi-megabyte fetch. "" = uncategorised. Search,
+      // department, supplier and the page ride the same params.
+      const params = new URLSearchParams();
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", String(page * PAGE_SIZE));
+      if (debouncedSearch) params.set("q", debouncedSearch);
+      if (deptFilter !== "all") params.set("department_id", deptFilter);
+      if (supplierFilter !== "all") params.set("supplier_id", supplierFilter);
+      if (categoryFilter !== null) params.set("category", categoryFilter);
+      const data = await apiGet<{
+        products: RetailProductRow[];
+        total: number;
+        activeCount: number;
+        unitCount: number;
+        categoryCount: number;
+        categories: string[];
+      }>(`/api/retail/products?${params.toString()}`);
+      if (seq !== loadSeqRef.current) return;
       setProducts(data.products ?? []);
+      setTotal(data.total ?? 0);
+      setServerActiveCount(data.activeCount ?? 0);
+      setServerUnitCount(data.unitCount ?? 0);
+      setServerCategoryCount(data.categoryCount ?? 0);
+      setServerCategories(data.categories ?? []);
+      // A delete that empties the page steps back one page.
+      if ((data.products ?? []).length === 0 && page > 0 && (data.total ?? 0) > 0) {
+        setPage(page - 1);
+      }
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
       setError(e instanceof Error ? e.message : "Failed to load products");
     } finally {
-      setLoaded(true);
+      if (seq === loadSeqRef.current) setLoaded(true);
     }
-    // Departments are best-effort (see the state note above): a
-    // 403 means the tenant has no departments module, not a failure.
+  }, [debouncedSearch, deptFilter, supplierFilter, categoryFilter, page]);
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  // Departments / grouping / suppliers are best-effort (see the
+  // state note above): a 403 means the tenant has no departments
+  // module, not a failure.
+  const loadAux = useCallback(async () => {
     try {
       const deptData = await apiGet<{ departments: DepartmentRow[] }>("/api/retail/departments");
       setDepartments((deptData.departments ?? []).filter((d) => d.is_active !== false));
@@ -618,8 +672,17 @@ export default function ProductsCatalog({
     } catch {
       setSuppliers([]);
     }
-  }, [categoryFilter]);
-  useEffect(() => { void load(); }, [load]);
+  }, []);
+  useEffect(() => {
+    void loadAux();
+  }, [loadAux]);
+
+  // Re-fetch the current page in place (the form draft is
+  // untouched — load only replaces list data). Used after a
+  // save / deactivate and by the header refresh button.
+  const load = useCallback(async () => {
+    await loadCatalog();
+  }, [loadCatalog]);
 
   // Header refresh button: re-fetch the product list in place
   // (the form draft is untouched — load only replaces list data).
@@ -882,79 +945,18 @@ export default function ProductsCatalog({
 
   // ---- derived ------------------------------------------------------------
   // (170, Candela C2) Grouping + supplier name lookups for the
-  // list, the detail panel and the search. These MUST sit above
-  // `visible`: the search filter calls them, and a const declared
-  // below its use is a TDZ ReferenceError the moment any search
-  // query is typed (drive-found, Nov 21 — the page crashed on the
-  // first search after saving a product).
+  // list and the detail panel.
   const groupingName = (rows: GroupingRow[], id: string | null | undefined): string | null =>
     !id ? null : (rows.find((r) => r.id === id)?.name ?? null);
   const supplierName = (id: string | null | undefined): string | null =>
     !id ? null : (suppliers.find((s) => s.id === id)?.name ?? null);
-  const q = search.trim().toLowerCase();
-  // (155) Department filter first, then the text search. "General"
-  // is the products-with-no-department bucket.
-  const inDept =
-    deptFilter === "all"
-      ? products
-      : deptFilter === "general"
-        ? products.filter((p) => !p.department_id)
-        : products.filter((p) => p.department_id === deptFilter);
-  // Supplier filter (owner Dec 7): "No supplier" is the products
-  // with no supplier attached.
-  const supplierFiltered =
-    supplierFilter === "all"
-      ? inDept
-      : supplierFilter === "none"
-        ? inDept.filter((p) => !p.supplier_id)
-        : inDept.filter((p) => p.supplier_id === supplierFilter);
-  const categoryFiltered =
-    categoryFilter === null
-      ? supplierFiltered
-      : supplierFiltered.filter(
-          (p) => (p.category ?? "").trim() === categoryFilter.trim(),
-        );
-  // (speed-2000, owner Dec 6) Search haystacks built once per
-  // catalog/grouping/supplier change. The old filter rebuilt the
-  // joined string per product per keystroke — nine fields plus
-  // four find() lookups each — which at 2000 products is ~8000
-  // finds per keystroke. Same fields, same " " join, same
-  // includes() — identical result set, computed once.
-  const searchHaystacks = useMemo(() => {
-    const lineItemNames = new Map(grouping.lineItems.map((r) => [r.id, r.name]));
-    const subcategoryNames = new Map(grouping.subcategories.map((r) => [r.id, r.name]));
-    const productGroupNames = new Map(grouping.productGroups.map((r) => [r.id, r.name]));
-    const supplierNames = new Map(suppliers.map((s) => [s.id, s.name]));
-    const m = new Map<string, string>();
-    for (const p of products) {
-      m.set(
-        p.id,
-        [
-          p.name,
-          p.sku,
-          p.barcode ?? "",
-          p.brand ?? "",
-          p.category ?? "",
-          (p.line_item_id ? lineItemNames.get(p.line_item_id) : undefined) ?? "",
-          (p.subcategory_id ? subcategoryNames.get(p.subcategory_id) : undefined) ?? "",
-          (p.product_group_id ? productGroupNames.get(p.product_group_id) : undefined) ?? "",
-          (p.supplier_id ? supplierNames.get(p.supplier_id) : undefined) ?? "",
-        ]
-          .join(" ")
-          .toLowerCase(),
-      );
-    }
-    return m;
-  }, [products, grouping, suppliers]);
-  const visible = q
-    ? categoryFiltered.filter((p) => (searchHaystacks.get(p.id) ?? "").includes(q))
-    : categoryFiltered;
-  // (speed-2000, owner Dec 6) Render cap: at 2000 products the
-  // list built 2000 table rows / cards on open. The first 300
-  // matches render (same pattern as the F3 Product List cap);
-  // search and filters narrow the rest. Counts above still show
-  // the true totals. Catalogs under the cap are unchanged.
-  const shownVisible = visible.slice(0, 300);
+  // (speed-46810) The list is a server page: search + filters
+  // already ran in SQL (same nine fields the old client
+  // haystacks matched), so `products` IS the visible page — no
+  // client filtering, and the header cards read the server's
+  // true catalog totals, never the page.
+  const visible = products;
+  const shownVisible = products;
   // Category filter (owner Dec 8, 2026): the picked option, for
   // the filter bar's chip and picker value. The id is the raw
   // category name ("" = uncategorised); the sub-line carries the
@@ -973,14 +975,12 @@ export default function ProductsCatalog({
     id === null
       ? "General"
       : (departments.find((d) => d.id === id)?.name ?? "General");
-  const activeCount = products.filter((p) => p.is_active).length;
-  const unitCount = products.reduce((n, p) => n + (p.units?.length ?? 0), 0);
-  const categoryCount = new Set(products.map((p) => p.category).filter(Boolean)).size;
+  const activeCount = serverActiveCount;
+  const unitCount = serverUnitCount;
+  const categoryCount = serverCategoryCount;
   // Existing categories for the form's suggestion list (Xona's
   // searchable category dropdown, without its 30-char cap).
-  const categoryOptions = [
-    ...new Set(products.map((p) => p.category).filter((c): c is string => Boolean(c))),
-  ].sort();
+  const categoryOptions = serverCategories;
 
   const previewRetailPaisa = rupeesToPaisa(draft.retailPrice.trim()) ?? 0;
   const errCls = "border-red-500/60 ring-2 ring-red-500/25";
@@ -1022,7 +1022,7 @@ export default function ProductsCatalog({
 
       <div className="retail-scroll space-y-4">
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Products" value={String(products.length)} sub={`${activeCount} active`} icon={<IconInventory className="h-5 w-5" />} />
+        <StatCard label="Products" value={String(total)} sub={`${activeCount} active`} icon={<IconInventory className="h-5 w-5" />} />
         <StatCard label="Pack units" value={String(unitCount)} sub="Cartons, packs and other pack sizes" icon={<IconInventory className="h-5 w-5" />} />
         <StatCard label="Categories" value={String(categoryCount)} sub="Distinct product categories" icon={<IconInventory className="h-5 w-5" />} />
       </div>
@@ -2347,7 +2347,7 @@ export default function ProductsCatalog({
           title="Filter by category"
           hasActiveFilters={categoryFilter !== null}
           onClear={() => setCategoryFilter(null)}
-          resultText={`${visible.length} of ${products.length} products`}
+          resultText={`${total} product${total === 1 ? "" : "s"}`}
           defaultCollapsed
           actions={
             <Link href="/retail/categories" className={btnGhostCls}>
@@ -2435,12 +2435,12 @@ export default function ProductsCatalog({
 
         {!loaded ? (
           <p className="text-sm text-muted">Loading products…</p>
-        ) : products.length === 0 ? (
+        ) : total === 0 && !search && categoryFilter === null && deptFilter === "all" && supplierFilter === "all" ? (
           <EmptyNote>
             No products yet. Add the first product above, or use Bulk import to
             load a spreadsheet.
           </EmptyNote>
-        ) : visible.length === 0 ? (
+        ) : total === 0 ? (
           <EmptyNote>
             No products match
             {categoryFilter !== null
@@ -2558,10 +2558,30 @@ export default function ProductsCatalog({
             </table>
           </div>
         )}
-        {visible.length > 300 && (
-          <p className="mt-3 text-center text-xs text-muted">
-            Showing first 300 of {visible.length} — refine the search
-          </p>
+        {/* (speed-46810) Pager — 100 rows a page; the list is a
+            server page, so the range below is the filtered total. */}
+        {total > PAGE_SIZE && (
+          <div className="mt-3 flex items-center justify-center gap-3 text-xs text-muted">
+            <button
+              type="button"
+              className={btnGhostCls}
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+            >
+              ← Previous
+            </button>
+            <span>
+              Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
+            </span>
+            <button
+              type="button"
+              className={btnGhostCls}
+              disabled={(page + 1) * PAGE_SIZE >= total}
+              onClick={() => setPage(page + 1)}
+            >
+              Next →
+            </button>
+          </div>
         )}
         {detailBusy && <p className="mt-3 text-sm text-muted">Loading product details…</p>}
       </Card>

@@ -11,7 +11,7 @@
 // them it falls back to the lines' net share.
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
@@ -368,6 +368,11 @@ export function ManualReturnModal(props: {
     reason: string,
     lines: ManualReturnSubmitLine[],
   ) => Promise<string | null>;
+  /** (speed-46810) Server-side search — same pattern as the
+   *  Product List popup: the counter no longer holds the whole
+   *  catalog, so the modal fetches matches for its query. When
+   *  absent it filters its products prop, exactly as before. */
+  fetchRemoteProducts?: (query: string) => Promise<ManualReturnProduct[]>;
 }) {
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<ManualLine[]>([]);
@@ -375,10 +380,31 @@ export function ManualReturnModal(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // (speed-46810) Remote results for the current query (null =
+  // filtering the products prop, as before). Debounced; a stale
+  // response is dropped.
+  const [remoteResults, setRemoteResults] = useState<ManualReturnProduct[] | null>(null);
+  const remoteSeqRef = useRef(0);
+  useEffect(() => {
+    if (!props.fetchRemoteProducts) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      setRemoteResults(null);
+      return;
+    }
+    const seq = ++remoteSeqRef.current;
+    const t = setTimeout(() => {
+      void props.fetchRemoteProducts!(q).then((list) => {
+        if (seq === remoteSeqRef.current) setRemoteResults(list);
+      });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query, props.fetchRemoteProducts]);
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
-    return props.products
+    return (remoteResults ?? props.products)
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
@@ -388,7 +414,7 @@ export function ManualReturnModal(props: {
           p.units.some((u) => (u.barcode ?? "").toLowerCase().includes(q)),
       )
       .slice(0, 12);
-  }, [props.products, query]);
+  }, [remoteResults, props.products, query]);
 
   const rateEditable = (p: ManualReturnProduct): boolean =>
     p.floating_price === true ||

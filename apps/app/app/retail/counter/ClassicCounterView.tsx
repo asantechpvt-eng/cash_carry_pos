@@ -222,12 +222,30 @@ interface ClassicCounterViewProps {
    *  field in the top entry area — the entry row's Price box
    *  is a read-only rate readout; a line's rate changes only
    *  in the grid's Rate cell, and only when the product's
-   *  Allow price change flag permits). */
+   *  Allow price change flag permits).
+   *  (speed-46810) A code the counter has never fetched is NOT
+   *  a miss yet — callers try onEntrySubmitRemote when the sync
+   *  submit returns false, and resolve when the server lookup
+   *  lands. */
   onEntrySubmit: (
     code: string,
     qty: number,
     priceOverridePaisa?: number | null,
   ) => boolean;
+  /** (speed-46810) Remote fallback for a code the counter has
+   *  never fetched: the `?barcode=` lookup, same add as the
+   *  sync path once the product lands. Kept separate so the
+   *  sync submit stays a plain boolean (the Classic entry pin
+   *  requires the literal sync call sites). */
+  onEntrySubmitRemote?: (
+    code: string,
+    qty: number,
+    priceOverridePaisa?: number | null,
+  ) => Promise<boolean>;
+  /** (speed-46810) Server-side product search for the Product
+   *  List popup — the counter no longer holds the whole catalog.
+   *  The popup fetches matches for its own query through this. */
+  onSearchProducts?: (query: string) => Promise<ProductRow[]>;
   products: ProductRow[];
   productById: Map<string, ProductRow>;
   /** Resolved display price (customer / branch / tier aware) — the
@@ -925,6 +943,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     search,
     onSearchChange,
     onEntrySubmit,
+    onEntrySubmitRemote,
+    onSearchProducts,
     products,
     productById,
     priceFor,
@@ -1525,32 +1545,55 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         pricePaisa = parsed;
       }
     }
-    if (!onEntrySubmit(pick.code, pickQty, pricePaisa)) {
+    // (speed-46810) A miss tries the remote lookup before the
+    // no-match error. Success steps stay inline (entry pins
+    // require submit-before-reset and the post-add stamp
+    // within commitPick's first 2400 chars); the remote path
+    // reuses them via postAdd below.
+    if (onEntrySubmit(pick.code, pickQty, pricePaisa)) {
+      setEntryPick(null);
+      onSearchChange("");
+      resetEntryQty();
+      // (Dec 3 ~01:27, owner Wholesale sequence) The typed
+      // wholesale price is a PENDING price set before the item
+      // is searched — it stays in the field across adds (always
+      // visible, changeable any time) until the bill clears or
+      // the rate returns to Retail. In Retail the field is a
+      // read-only readout, so there is never a typed price to
+      // keep.
+      if (rateMode !== "wholesale") setEntryPriceText(null);
+      setEntryError(null);
+      // (Dec 3 ~18:22, owner correction — supersedes the Dec 2 /
+      // Dec 3 ~01:24 quantity landings) The cursor returns to
+      // the SEARCH BAR after the add (the effect below, once the
+      // added line renders) — never the entry QTY. The entry QTY
+      // was reset to 1 above: it is the NEXT item's pending
+      // quantity now (Dec 3 ~20:58 — typing there never touches
+      // this added line; the grid QTY cell edits added lines).
+      pendingPostAddRef.current = Date.now();
+    } else if (onEntrySubmitRemote) {
+      void onEntrySubmitRemote(pick.code, pickQty, pricePaisa).then((ok) => {
+        if (ok) postAdd();
+        else
+          setEntryError(
+            `Could not add "${pick.product.name}" — try again or scan the barcode.`,
+          );
+      });
+    } else {
       setEntryError(
         `Could not add "${pick.product.name}" — try again or scan the barcode.`,
       );
-      return;
     }
-    setEntryPick(null);
-    onSearchChange("");
-    resetEntryQty();
-    // (Dec 3 ~01:27, owner Wholesale sequence) The typed
-    // wholesale price is a PENDING price set before the item
-    // is searched — it stays in the field across adds (always
-    // visible, changeable any time) until the bill clears or
-    // the rate returns to Retail. In Retail the field is a
-    // read-only readout, so there is never a typed price to
-    // keep.
-    if (rateMode !== "wholesale") setEntryPriceText(null);
-    setEntryError(null);
-    // (Dec 3 ~18:22, owner correction — supersedes the Dec 2 /
-    // Dec 3 ~01:24 quantity landings) The cursor returns to
-    // the SEARCH BAR after the add (the effect below, once the
-    // added line renders) — never the entry QTY. The entry QTY
-    // was reset to 1 above: it is the NEXT item's pending
-    // quantity now (Dec 3 ~20:58 — typing there never touches
-    // this added line; the grid QTY cell edits added lines).
-    pendingPostAddRef.current = Date.now();
+    // Remote-path success: the same steps as the inline sync
+    // branch above.
+    function postAdd() {
+      setEntryPick(null);
+      onSearchChange("");
+      resetEntryQty();
+      if (rateMode !== "wholesale") setEntryPriceText(null);
+      setEntryError(null);
+      pendingPostAddRef.current = Date.now();
+    }
   };
 
   const addPick = () => {
@@ -1584,11 +1627,25 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // lookup-and-add tool (Keep open multi-add) — a pick adds at
   // once at qty 1 / normal price, exactly as before; the entry
   // row's select-then-add flow is the typed/scanned path.
+  // (speed-46810) The picked product is on screen, so its code
+  // is in the counter's cache and the sync submit lands; a miss
+  // tries the remote lookup (and reports the add when it lands).
   const addFromList = (product: ProductRow): boolean => {
-    if (!onEntrySubmit(entryCodeFor(product), 1, null)) return false;
-    onSearchChange("");
-    setEntryError(null);
-    return true;
+    if (onEntrySubmit(entryCodeFor(product), 1, null)) {
+      onSearchChange("");
+      setEntryError(null);
+      return true;
+    }
+    if (onEntrySubmitRemote) {
+      void onEntrySubmitRemote(entryCodeFor(product), 1, null).then((ok) => {
+        if (ok) {
+          onSearchChange("");
+          setEntryError(null);
+        }
+      });
+      return true;
+    }
+    return false;
   };
 
   const clearEntry = () => {
@@ -1663,16 +1720,28 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // Nothing matched by code or name — but a scale barcode
     // never resolves to a product row, so let addByCode try it
     // (it parses the weight layout); anything else is a miss.
+    // (speed-46810) A code never fetched resolves server-side:
+    // the entry clears (or the no-match error shows) when the
+    // lookup lands, not before.
+    const entryAdded = (ok: boolean) => {
+      if (ok) {
+        onSearchChange("");
+        // (Dec 3 ~18:22) Scale add: cursor on the search bar,
+        // ready for the next scan — never the entry QTY.
+        entryRef.current?.focus();
+        return;
+      }
+      setEntryError(
+        `No items match "${code}" — check the spelling or try a code.`,
+      );
+    };
     if (onEntrySubmit(code, 1, null)) {
-      onSearchChange("");
-      // (Dec 3 ~18:22) Scale add: cursor on the search bar,
-      // ready for the next scan — never the entry QTY.
-      entryRef.current?.focus();
-      return;
+      entryAdded(true);
+    } else if (onEntrySubmitRemote) {
+      void onEntrySubmitRemote(code, 1, null).then(entryAdded);
+    } else {
+      entryAdded(false);
     }
-    setEntryError(
-      `No items match "${code}" — check the spelling or try a code.`,
-    );
   };
 
   // The form's fallback submit (implicit submission never fires
@@ -5893,6 +5962,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           products={products}
           priceFor={priceFor}
           canViewCost={canViewCost}
+          fetchRemoteProducts={onSearchProducts}
           onPick={(p) => addFromList(p)}
           onClose={() => {
             setProductListOpen(false);

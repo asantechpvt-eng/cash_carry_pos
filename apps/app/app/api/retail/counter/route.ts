@@ -73,6 +73,24 @@ export async function GET(req: Request) {
       return badRequest("counterNo must be a positive whole number");
     }
   }
+  // (speed-46810, owner Dec 8) Slice params — the counter no
+  // longer loads the whole catalog (46,810 products ≈ 30 MB /
+  // ~20 s). `q` = name/SKU/barcode search (top 50), `barcode` =
+  // one exact code, `limit` = a browse set (first N by name),
+  // `picker` = light id/name/sku rows for the pickers that share
+  // this endpoint. With none of them the full catalog loads
+  // exactly as before.
+  const qParam = (params.get("q") ?? "").trim();
+  const barcodeParam = (params.get("barcode") ?? "").trim();
+  const pickerMode = params.get("picker") === "1";
+  const limitRaw = params.get("limit");
+  let limitParam: number | undefined;
+  if (limitRaw !== null) {
+    limitParam = Number(limitRaw);
+    if (!Number.isInteger(limitParam) || limitParam < 1 || limitParam > 500) {
+      return badRequest("limit must be a whole number between 1 and 500");
+    }
+  }
 
   const data = await withTenant(session.tenantId, async (client) => {
     const user = await client.query<{ branch_id: string | null }>(
@@ -125,7 +143,58 @@ export async function GET(req: Request) {
       session.tenantId,
       previewBranchId,
     );
-    let products = await fetchCounterCatalog(client, stockScope);
+    const phase4 = await fetchRetailPhase4SettingsSafe(client);
+    // Phase 4 (168): a department till filters the catalog to its
+    // department's products. Branch-specific bindings win over
+    // chain-wide ones. Resolved before the catalog fetch so the
+    // picker slice (and the search slice) honour it too.
+    let departmentTill: { id: string; name: string } | null = null;
+    if (phase4.retail_department_tills_enabled) {
+      const dept = await client.query(
+        `SELECT id, name FROM departments
+          WHERE counter_no = $1 AND is_active = true
+            AND (branch_id IS NULL OR branch_id = $2)
+          ORDER BY branch_id NULLS LAST LIMIT 1`,
+        [counterNo, previewBranchId],
+      );
+      if (dept.rowCount && dept.rowCount > 0) {
+        departmentTill = {
+          id: dept.rows[0].id as string,
+          name: dept.rows[0].name as string,
+        };
+      }
+    }
+    // (speed-46810) Picker slice: light id/name/sku rows only.
+    // The pickers never need prices, units or stock, and they used
+    // to download the whole catalog (~30 MB) on every screen that
+    // mounts one. Same department-till rule as the counter.
+    if (pickerMode) {
+      const pickerValues: unknown[] = [];
+      let pickerWhere = `WHERE is_active = true AND is_sellable = true`;
+      if (qParam) {
+        pickerValues.push(`%${qParam}%`);
+        pickerWhere += ` AND (name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1)`;
+      }
+      if (departmentTill) {
+        pickerValues.push(departmentTill.id);
+        pickerWhere += ` AND department_id = $${pickerValues.length}`;
+      }
+      const pickerRows = await client.query(
+        `SELECT id, name, sku FROM products ${pickerWhere} ORDER BY name${qParam ? " LIMIT 50" : ""}`,
+        pickerValues,
+      );
+      return { products: pickerRows.rows };
+    }
+    let products = await fetchCounterCatalog(client, stockScope, {
+      q: qParam || undefined,
+      barcode: barcodeParam || undefined,
+      limit: limitParam,
+    });
+    if (departmentTill) {
+      products = products.filter(
+        (p) => (p as { department_id?: string | null }).department_id === departmentTill?.id,
+      );
+    }
     // (167, Phase 1) Near-expiry markdown: each catalog product
     // carries the effective markdown percent of its FEFO batch
     // (manual wins, else the owner's rule — off by default). The
@@ -148,7 +217,6 @@ export async function GET(req: Request) {
         markdownByProduct.set(b.product_id, b.effective_percent);
       }
     }
-    const phase4 = await fetchRetailPhase4SettingsSafe(client);
     // Phase 4 (168): branch prices ride along as overrides for the
     // preview branch (the sale transaction re-resolves them
     // server-side and remains the source of truth).
@@ -168,28 +236,6 @@ export async function GET(req: Request) {
         wholesale_price_paisa:
           r.wholesale_price_paisa === null ? null : Number(r.wholesale_price_paisa),
       }));
-    }
-    // Phase 4 (168): a department till filters the catalog to its
-    // department's products. Branch-specific bindings win over
-    // chain-wide ones.
-    let departmentTill: { id: string; name: string } | null = null;
-    if (phase4.retail_department_tills_enabled) {
-      const dept = await client.query(
-        `SELECT id, name FROM departments
-          WHERE counter_no = $1 AND is_active = true
-            AND (branch_id IS NULL OR branch_id = $2)
-          ORDER BY branch_id NULLS LAST LIMIT 1`,
-        [counterNo, previewBranchId],
-      );
-      if (dept.rowCount && dept.rowCount > 0) {
-        departmentTill = {
-          id: dept.rows[0].id as string,
-          name: dept.rows[0].name as string,
-        };
-        products = products.filter(
-          (p) => (p as { department_id?: string | null }).department_id === departmentTill?.id,
-        );
-      }
     }
     // (owner Dec 6) Each product's standing Default Discount rides
     // the catalog so EVERY price display (search dropdown,

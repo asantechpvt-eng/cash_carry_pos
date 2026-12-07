@@ -18,9 +18,14 @@ import {
   fetchStockSalesProfit,
   fetchSupplierProductIds,
 } from "@/lib/retail-stock-store";
-import { computeStockKpis } from "@/lib/retail-stock";
+import {
+  computeStockKpis,
+  filterStockRows,
+  parseRetailBranchParam,
+  STOCK_FILTERS,
+  type StockFilter,
+} from "@/lib/retail-stock";
 import { resolveBranchStockScope } from "@/lib/branch-stock";
-import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
   effectiveListBranchId,
   fetchReportScopeMeta,
@@ -81,6 +86,13 @@ export async function GET(req: Request) {
   // screen renders is exactly the filtered set (status/department/
   // text search stay client-side, as before). No date range: stock
   // is a point-in-time snapshot; dates belong to Movement.
+  // (speed-46810, owner Dec 8) Paged mode: q (name/SKU/barcode),
+  // filter (the status tabs), department and limit/offset move
+  // server-side too — the unpaged list is 22 MB / 10–18 s at
+  // 46,810 products. The KPI cards still cover the item/supplier
+  // filtered set (as before); the tab counts + total cover the
+  // fully filtered set; `stock` is the page. Without limit the
+  // full list loads exactly as before.
   const url = new URL(req.url);
   const productId = url.searchParams.get("product_id");
   if (productId !== null && !isUuid(productId)) {
@@ -127,7 +139,37 @@ export async function GET(req: Request) {
     businessType: meta.businessType,
     scope: scoped.scope,
   });
-  const { stock, summary } = await withTenant(session.tenantId, async (client) => {
+  const qParam = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+  const filterParam = (url.searchParams.get("filter") ?? "all") as StockFilter;
+  if (!STOCK_FILTERS.some((f) => f.key === filterParam)) {
+    return badRequest("filter must be one of: all, in_stock, low, out, expired");
+  }
+  const departmentParam = url.searchParams.get("department");
+  if (
+    departmentParam !== null &&
+    departmentParam !== "all" &&
+    departmentParam !== "general" &&
+    !isUuid(departmentParam)
+  ) {
+    return badRequest("department must be 'all', 'general' or a valid id");
+  }
+  const limitRaw = url.searchParams.get("limit");
+  const offsetRaw = url.searchParams.get("offset");
+  let limit: number | undefined;
+  if (limitRaw !== null) {
+    limit = Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      return badRequest("limit must be a whole number between 1 and 500");
+    }
+  }
+  let offset = 0;
+  if (offsetRaw !== null) {
+    offset = Number(offsetRaw);
+    if (!Number.isInteger(offset) || offset < 0) {
+      return badRequest("offset must be a whole number >= 0");
+    }
+  }
+  const { stock, summary, total, filterCounts } = await withTenant(session.tenantId, async (client) => {
     const threshold = await fetchLowStockThreshold(client, session.tenantId);
     const stockScope = await resolveBranchStockScope(
       client,
@@ -150,21 +192,45 @@ export async function GET(req: Request) {
     // table renders, so cards and list always agree — with no filter
     // params this is exactly the old unfiltered summary.
     const kpis = computeStockKpis(stock, profit.gross_profit_estimate_paisa);
-    return {
-      stock,
-      summary: {
-        ...kpis,
-        // Back-compat: the batch-cost total under its old name.
-        stock_value_paisa: kpis.purchase_price_paisa,
-        low_stock_threshold: threshold,
-        total_sales_paisa: profit.total_sales_paisa,
-        completed_bills: profit.completed_bills,
-      },
+    const summary = {
+      ...kpis,
+      // Back-compat: the batch-cost total under its old name.
+      stock_value_paisa: kpis.purchase_price_paisa,
+      low_stock_threshold: threshold,
+      total_sales_paisa: profit.total_sales_paisa,
+      completed_bills: profit.completed_bills,
     };
+    // Status tab + department + text search (same rules the
+    // screen applied client-side). The tab counts cover this
+    // set, so the tab bar never disagrees with the list.
+    let listed = filterStockRows(stock, filterParam, threshold);
+    if (departmentParam !== null && departmentParam !== "all") {
+      listed =
+        departmentParam === "general"
+          ? listed.filter((r) => r.department_id === null)
+          : listed.filter((r) => r.department_id === departmentParam);
+    }
+    if (qParam) {
+      listed = listed.filter(
+        (r) =>
+          r.name.toLowerCase().includes(qParam) ||
+          r.sku.toLowerCase().includes(qParam) ||
+          (r.barcode ?? "").toLowerCase().includes(qParam),
+      );
+    }
+    const filterCounts = {} as Record<StockFilter, number>;
+    for (const f of STOCK_FILTERS) {
+      filterCounts[f.key] = filterStockRows(stock, f.key, threshold).length;
+    }
+    const total = listed.length;
+    const page = limit === undefined ? listed : listed.slice(offset, offset + limit);
+    return { stock: page, summary, total, filterCounts };
   });
   return NextResponse.json({
     stock,
     summary,
+    total,
+    filterCounts,
     branch_filter: branchId ?? "all",
     all_branches: meta.branches
       .filter((b) => b.is_active)

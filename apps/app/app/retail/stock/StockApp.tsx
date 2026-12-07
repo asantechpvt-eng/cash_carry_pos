@@ -19,7 +19,6 @@ import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
 import {
   STOCK_FILTERS,
-  filterStockRows,
   type StockFilter,
 } from "@/lib/retail-stock";
 import {
@@ -111,6 +110,10 @@ interface StockResponse {
     total_sales_profit_paisa: number;
     low_stock_threshold: number;
   };
+  /** (speed-46810) Filtered total + per-tab counts for the pager
+   *  and the tab bar — the list is a server page now. */
+  total: number;
+  filterCounts: Record<StockFilter, number>;
 }
 interface AlertBatch {
   id: string;
@@ -160,6 +163,17 @@ export default function StockApp() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StockFilter>("all");
+  // (speed-46810, owner Dec 8) The table is a server page now
+  // (100 rows): the query is debounced and runs in SQL with the
+  // tab + department filters, so the 22 MB full list never
+  // downloads. Any filter change restarts at page 1.
+  const PAGE_SIZE = 100;
+  const [page, setPage] = useState(0);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(t);
+  }, [query]);
   // Premium filter (owner Dec 7): department, on screen (the
   // server already returns department_id/name per row).
   const [department, setDepartment] = useState("all");
@@ -196,6 +210,16 @@ export default function StockApp() {
         : `Category: ${categoryFilter === "" ? "Uncategorised" : categoryFilter}`;
   const products = useRetailProducts();
   const suppliers = useRetailSuppliers();
+  // Any filter/search change restarts at page 1.
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedQuery, filter, department, item, supplier, categoryFilter]);
+  // A page emptied by a stock change steps back one page.
+  useEffect(() => {
+    if (data && data.stock.length === 0 && page > 0 && data.total > 0) {
+      setPage(page - 1);
+    }
+  }, [data, page]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [receivingId, setReceivingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -240,15 +264,23 @@ export default function StockApp() {
   // which are computed from the same rows) is exactly the
   // filtered set. The branch rides the same URL so the filters
   // only ever narrow the branch's own rows.
+  // (speed-46810) The status tab, department, text search and the
+  // page ride the URL too — the table is a server page (100
+  // rows), not the 22 MB full list.
   const stockUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (branch !== "" && branch !== "all") params.set("branch", branch);
     if (item) params.set("product_id", item.id);
     if (supplier) params.set("supplier_id", supplier.id);
     if (categoryFilter !== null) params.set("category", categoryFilter);
+    if (debouncedQuery) params.set("q", debouncedQuery);
+    if (filter !== "all") params.set("filter", filter);
+    if (department !== "all") params.set("department", department);
+    params.set("limit", String(PAGE_SIZE));
+    params.set("offset", String(page * PAGE_SIZE));
     const s = params.toString();
     return s ? `/api/retail/stock?${s}` : "/api/retail/stock";
-  }, [branch, item, supplier, categoryFilter]);
+  }, [branch, item, supplier, categoryFilter, debouncedQuery, filter, department, page]);
 
   useEffect(() => {
     let live = true;
@@ -296,44 +328,24 @@ export default function StockApp() {
 
   const threshold = data?.summary.low_stock_threshold ?? 5;
 
+  // (speed-46810) Tab counts come from the server (they cover the
+  // item/supplier-filtered set, exactly as the old client-side
+  // counts did). The table rows are the server page — the tab,
+  // department and text filters already ran in SQL.
   const filterCounts = useMemo(() => {
-    const all = data?.stock ?? [];
     const counts = {} as Record<StockFilter, number>;
-    for (const f of STOCK_FILTERS) counts[f.key] = filterStockRows(all, f.key, threshold).length;
+    for (const f of STOCK_FILTERS) {
+      counts[f.key] = data?.filterCounts?.[f.key] ?? 0;
+    }
     return counts;
-  }, [data, threshold]);
+  }, [data]);
 
-  const rows = useMemo(() => {
-    const all = filterStockRows(data?.stock ?? [], filter, threshold).filter(
-      (r) =>
-        department === "all" ||
-        (department === "general" ? r.department_id === null : r.department_id === department),
-    );
-    // Category is also filtered server-side; the client-side
-    // check keeps a stale (pre-refetch) list from showing the
-    // wrong category — same pattern as the item filter below.
-    const inCategory =
-      categoryFilter === null
-        ? all
-        : all.filter(
-            (r) => (r.category ?? "").trim() === categoryFilter.trim(),
-          );
-    // Item is also filtered server-side; the client-side check keeps
-    // a stale (pre-refetch) list from showing the wrong product.
-    const picked = item ? inCategory.filter((r) => r.product_id === item.id) : inCategory;
-    const q = query.trim().toLowerCase();
-    if (!q) return picked;
-    return picked.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        r.sku.toLowerCase().includes(q) ||
-        (r.barcode ?? "").toLowerCase().includes(q),
-    );
-  }, [data, query, filter, department, item, categoryFilter, threshold]);
+  const rows = data?.stock ?? [];
+  const total = data?.total ?? 0;
   // (speed-2000, owner Dec 6) Render cap: at 2000 products the
-  // stock table built 2000 rows on open. First 300 render;
-  // search/filter narrows the rest. Under the cap: unchanged.
-  const shownRows = rows.slice(0, 300);
+  // stock table built 2000 rows on open. The page is 100 rows,
+  // so the cap is the page itself now.
+  const shownRows = rows;
 
   function toggle(id: string) {
     setExpanded((cur) => {
@@ -744,10 +756,30 @@ export default function StockApp() {
             </table>
           </div>
         )}
-        {rows.length > 300 && (
-          <p className="mt-3 text-center text-xs text-muted">
-            Showing first 300 of {rows.length} — refine the search
-          </p>
+        {/* (speed-46810) Pager — 100 rows a page; the list is a
+            server page, so the range below is the filtered total. */}
+        {total > PAGE_SIZE && (
+          <div className="mt-3 flex items-center justify-center gap-3 text-xs text-muted">
+            <button
+              type="button"
+              className={btnGhostCls}
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+            >
+              ← Previous
+            </button>
+            <span>
+              Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
+            </span>
+            <button
+              type="button"
+              className={btnGhostCls}
+              disabled={(page + 1) * PAGE_SIZE >= total}
+              onClick={() => setPage(page + 1)}
+            >
+              Next →
+            </button>
+          </div>
         )}
       </Card>
       </>

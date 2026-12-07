@@ -36,10 +36,15 @@ export async function fetchProductTiers(
 
 export async function fetchAllTiersByProduct(
   client: PoolClient,
+  productIds?: readonly string[],
 ): Promise<Map<string, PriceTier[]>> {
   const res = await client.query(
-    `SELECT id, product_id, unit_id, min_qty, retail_price_paisa, wholesale_price_paisa
-       FROM retail_price_tiers ORDER BY min_qty, unit_id NULLS FIRST`,
+    productIds
+      ? `SELECT id, product_id, unit_id, min_qty, retail_price_paisa, wholesale_price_paisa
+           FROM retail_price_tiers WHERE product_id = ANY($1) ORDER BY min_qty, unit_id NULLS FIRST`
+      : `SELECT id, product_id, unit_id, min_qty, retail_price_paisa, wholesale_price_paisa
+           FROM retail_price_tiers ORDER BY min_qty, unit_id NULLS FIRST`,
+    productIds ? [productIds] : [],
   );
   const byProduct = new Map<string, PriceTier[]>();
   for (const row of res.rows) {
