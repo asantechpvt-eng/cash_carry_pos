@@ -64,26 +64,32 @@ test("create: bad type and over-long label are refused", () => {
   assert.ok("error" in parseCustomFieldCreate({ label: "x".repeat(61), fieldType: "text" }));
 });
 
+// validateCustomFieldValue returns string | { error } — the success side
+// is a string, so `"error" in v` is a type error (in needs an object).
+// Narrow with typeof first, like the other validators' tests do.
+const isErr = (v: string | { error: string }): v is { error: string } =>
+  typeof v !== "string";
+
 test("value: number field refuses non-numbers, accepts negatives and decimals", () => {
-  assert.ok("error" in validateCustomFieldValue(numberField, "abc"));
+  assert.ok(isErr(validateCustomFieldValue(numberField, "abc")));
   assert.equal(validateCustomFieldValue(numberField, "-1500.50"), "-1500.50");
   assert.equal(validateCustomFieldValue(numberField, "0"), "0");
 });
 
 test("value: date field needs YYYY-MM-DD", () => {
-  assert.ok("error" in validateCustomFieldValue(dateField, "08/12/2026"));
+  assert.ok(isErr(validateCustomFieldValue(dateField, "08/12/2026")));
   assert.equal(validateCustomFieldValue(dateField, "2026-12-08"), "2026-12-08");
 });
 
 test("value: select field refuses values outside its options", () => {
-  assert.ok("error" in validateCustomFieldValue(selectField, "Afternoon"));
+  assert.ok(isErr(validateCustomFieldValue(selectField, "Afternoon")));
   assert.equal(validateCustomFieldValue(selectField, "Night"), "Night");
 });
 
 test("value: empty string always clears, over-long text is refused", () => {
   assert.equal(validateCustomFieldValue(textField, "  "), "");
   assert.equal(validateCustomFieldValue(textField, null), "");
-  assert.ok("error" in validateCustomFieldValue(textField, "x".repeat(501)));
+  assert.ok(isErr(validateCustomFieldValue(textField, "x".repeat(501))));
 });
 
 test("parseCustomValues: maps ids to validated values, refuses unknown ids", () => {
