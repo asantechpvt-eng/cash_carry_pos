@@ -9,6 +9,8 @@ import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { BinEditor, StockWave1Sections } from "./StockWave1Sections";
+import DirectPurchasePopup from "./DirectPurchasePopup";
+import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
 import {
   STOCK_FILTERS,
@@ -137,6 +139,10 @@ export default function StockApp() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [receivingId, setReceivingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Stock direct purchase (owner Dec 7, 2026) — the Add Purchase
+  // popup, and the per-batch Edit popup.
+  const [directPurchaseOpen, setDirectPurchaseOpen] = useState(false);
+  const [editingBatch, setEditingBatch] = useState<{ batch: BatchEditBatch; product: StockRow } | null>(null);
   const [expiredDismissed, setExpiredDismissed] = useState(false);
   const [expiringDismissed, setExpiringDismissed] = useState(false);
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
@@ -221,7 +227,7 @@ export default function StockApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Stock"
-        subtitle="Retail stock by product and batch. Stock enters through a received Goods Receipt Note (GRN); batches are consumed first-expiry-first-out at the counter."
+        subtitle="Retail stock by product and batch. Stock enters through a Goods Receipt Note (GRN) — add one here with Add Purchase, or from the receive wizard; batches are consumed first-expiry-first-out at the counter."
         back={{ href: "/retail/dashboard", label: "Dashboard" }}
         tone="light"
         actions={
@@ -265,6 +271,9 @@ export default function StockApp() {
             <Link href="/retail/stock/purchase-counter" className={btnGhostCls}>
               Purchase Counter
             </Link>
+            <button type="button" className={btnCls} onClick={() => setDirectPurchaseOpen(true)}>
+              Add Purchase
+            </button>
             <Link href="/retail/stock/receive" className={btnCls}>
               Goods Receipt Note
             </Link>
@@ -418,6 +427,9 @@ export default function StockApp() {
                           <td className={tdCls} colSpan={2}>
                             <span className="mr-3">Received {new Date(b.received_at).toLocaleDateString("en-PK")}</span>
                             <BinEditor batchId={b.id} binCode={b.bin_code ?? null} onSaved={() => setReloadKey((k) => k + 1)} />
+                            <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => setEditingBatch({ batch: b, product: r })}>
+                              Edit
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -581,6 +593,22 @@ export default function StockApp() {
         onStockChanged={() => setReloadKey((k) => k + 1)}
       />
       </div>
+      {directPurchaseOpen && (
+        <DirectPurchasePopup
+          onClose={() => setDirectPurchaseOpen(false)}
+          onSaved={() => setReloadKey((k) => k + 1)}
+        />
+      )}
+      {editingBatch && (
+        <BatchEditPopup
+          batch={editingBatch.batch}
+          productId={editingBatch.product.product_id}
+          productName={editingBatch.product.name}
+          baseUnit={editingBatch.product.base_unit}
+          onClose={() => setEditingBatch(null)}
+          onSaved={() => setReloadKey((k) => k + 1)}
+        />
+      )}
     </div>
   );
 }

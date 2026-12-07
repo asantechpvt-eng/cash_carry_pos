@@ -249,3 +249,75 @@ export function parseBinCode(value: unknown): { bin_code: string | null } | { er
   if (s.length > 60) return { error: "binCode must be at most 60 characters" };
   return { bin_code: s === "" ? null : s };
 }
+
+export interface BatchEditInput {
+  batch_id: string;
+  /** Present = set/clear the bin code. */
+  bin_code?: string | null;
+  /** Present = reprice the whole pile on hand (integer paisa, >= 0). */
+  cost_paisa?: number;
+  /** Present = set the expiry (YYYY-MM-DD, today or later) or clear it (null). */
+  expiry_date?: string | null;
+}
+
+/**
+ * Batch edit (Stock direct purchase, owner Dec 7, 2026) — the
+ * Stock screen's per-batch Edit: cost, expiry and bin are
+ * metadata edits on the batch itself (the quantity on hand is NOT
+ * edited here — that is a stock movement and goes through the
+ * adjustment ledger with a reason). At least one of binCode /
+ * costPaisa / expiryDate must be present; expiry, when given,
+ * must be today or later (blank/null clears it — a batch with no
+ * expiry is legitimate, same as a GRN line without one). `today`
+ * is injectable (YYYY-MM-DD) so tests can pin the boundary.
+ */
+export function parseBatchEditBody(
+  body: Record<string, unknown>,
+  today = new Date().toISOString().slice(0, 10),
+): BatchEditInput | { error: string } {
+  const batchId = body.batchId ?? body.batch_id;
+  if (!isUuid(batchId)) return { error: "batchId must be a valid id" };
+  const out: BatchEditInput = { batch_id: batchId };
+  let changed = false;
+  if ("binCode" in body || "bin_code" in body) {
+    // Presence-based pick: an explicit null clears the bin, so
+    // `??` must not fall through to the other spelling.
+    const rawBin = "binCode" in body ? body.binCode : body.bin_code;
+    const parsed = parseBinCode(rawBin);
+    if ("error" in parsed) return { error: parsed.error };
+    out.bin_code = parsed.bin_code;
+    changed = true;
+  }
+  const rawCost = body.costPaisa ?? body.cost_paisa;
+  if (rawCost !== undefined && rawCost !== null) {
+    if (typeof rawCost !== "number" || !Number.isInteger(rawCost) || rawCost < 0) {
+      return { error: "costPaisa must be a non-negative whole number of paisa" };
+    }
+    out.cost_paisa = rawCost;
+    changed = true;
+  }
+  if ("expiryDate" in body || "expiry_date" in body) {
+    const rawExpiry = "expiryDate" in body ? body.expiryDate : body.expiry_date;
+    if (rawExpiry === null || rawExpiry === "") {
+      out.expiry_date = null;
+      changed = true;
+    } else {
+      if (typeof rawExpiry !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawExpiry.trim())) {
+        return { error: "expiryDate must be a YYYY-MM-DD date" };
+      }
+      const d = new Date(`${rawExpiry.trim()}T00:00:00Z`);
+      if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== rawExpiry.trim()) {
+        return { error: "expiryDate must be a YYYY-MM-DD date" };
+      }
+      if (rawExpiry.trim() < today) {
+        return { error: "expiryDate must be today or later — an expired batch cannot be set" };
+      }
+      out.expiry_date = rawExpiry.trim();
+      changed = true;
+    }
+  }
+  if (!changed) {
+    return { error: "Nothing to change — send binCode, costPaisa or expiryDate" };
+  }
+  return out;
+}

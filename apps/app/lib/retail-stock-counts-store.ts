@@ -25,6 +25,7 @@ import {
   roundQty3,
   shapeCountLineForView,
   type AdjustmentInput,
+  type BatchEditInput,
   type CreateCountInput,
 } from "@/lib/retail-stock-counts";
 import { resolveRetailWave1Settings } from "@/lib/retail-wave1-settings";
@@ -470,5 +471,59 @@ export async function updateBatchBinCode(
   );
   if (res.rowCount === 0) return { error: "Batch not found", missing: true };
   await audit(client, session, "retail.stock.batch_bin", "stock_batch", batchId, { bin_code: binCode });
+  return { batch: qtyRow(res.rows[0]) };
+}
+
+const BATCH_EDIT_COLS =
+  "id, product_id, batch_no, bin_code, qty_on_hand, cost_paisa, expiry_date::text AS expiry_date";
+
+/**
+ * Edit one batch's cost / expiry / bin (Stock direct purchase,
+ * owner Dec 7, 2026) — the Stock screen's per-batch Edit. Only
+ * the fields present in `input` change; the quantity on hand is
+ * NEVER touched here (that is a stock movement, recorded through
+ * the adjustment ledger with a reason). Repricing revalues the
+ * whole pile on hand at the new cost, and a changed expiry moves
+ * the batch in the FEFO order — both are audited with before /
+ * after values, so the edit is traceable like any other write.
+ */
+export async function updateBatchDetails(
+  client: PoolClient,
+  session: SessionClaims,
+  batchId: string,
+  input: BatchEditInput,
+): Promise<{ batch: Record<string, unknown> } | { error: string; missing?: boolean }> {
+  const before = await client.query(
+    `SELECT ${BATCH_EDIT_COLS} FROM stock_batches WHERE id = $1 FOR UPDATE`,
+    [batchId],
+  );
+  if (before.rowCount === 0) return { error: "Batch not found", missing: true };
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  const changes: Record<string, unknown> = {};
+  if (input.bin_code !== undefined) {
+    sets.push(`bin_code = $${sets.length + 1}`);
+    values.push(input.bin_code);
+    changes.bin_code = { from: before.rows[0].bin_code ?? null, to: input.bin_code };
+  }
+  if (input.cost_paisa !== undefined) {
+    sets.push(`cost_paisa = $${sets.length + 1}`);
+    values.push(input.cost_paisa);
+    changes.cost_paisa = { from: Number(before.rows[0].cost_paisa), to: input.cost_paisa };
+  }
+  if (input.expiry_date !== undefined) {
+    sets.push(`expiry_date = $${sets.length + 1}::date`);
+    values.push(input.expiry_date);
+    changes.expiry_date = { from: before.rows[0].expiry_date ?? null, to: input.expiry_date };
+  }
+  if (sets.length === 0) return { error: "Nothing to change" };
+  sets.push("updated_at = now()");
+  values.push(batchId);
+  const res = await client.query(
+    `UPDATE stock_batches SET ${sets.join(", ")} WHERE id = $${values.length}
+      RETURNING ${BATCH_EDIT_COLS}`,
+    values,
+  );
+  await audit(client, session, "retail.stock.batch_edit", "stock_batch", batchId, changes);
   return { batch: qtyRow(res.rows[0]) };
 }

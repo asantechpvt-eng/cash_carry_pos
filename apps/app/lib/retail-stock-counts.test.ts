@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   computeVariance,
   parseAdjustmentBody,
+  parseBatchEditBody,
   parseBinCode,
   parseCountEntryBody,
   parseCreateCountBody,
@@ -73,4 +74,39 @@ test("parseBinCode trims, clears on empty, caps length", () => {
   assert.deepEqual(parseBinCode(null), { bin_code: null });
   assert.ok("error" in parseBinCode("x".repeat(61)));
   assert.ok("error" in parseBinCode(42));
+});
+
+test("parseBatchEditBody: cost / expiry / bin edits, expiry clear, rejects junk", () => {
+  const today = "2026-12-07";
+  const full = parseBatchEditBody(
+    { batchId: B1, costPaisa: 165000, expiryDate: "2027-06-01", binCode: " A-1 " },
+    today,
+  );
+  assert.deepEqual(full, { batch_id: B1, bin_code: "A-1", cost_paisa: 165000, expiry_date: "2027-06-01" });
+  // Cost-only edit; expiry untouched.
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, costPaisa: 0 }, today), {
+    batch_id: B1,
+    cost_paisa: 0,
+  });
+  // Explicit null clears the expiry.
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, expiryDate: null }, today), {
+    batch_id: B1,
+    expiry_date: null,
+  });
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, expiryDate: "" }, today), {
+    batch_id: B1,
+    expiry_date: null,
+  });
+  // Bin-only edit keeps the bin path working.
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, binCode: "" }, today), {
+    batch_id: B1,
+    bin_code: null,
+  });
+  assert.ok("error" in parseBatchEditBody({ batchId: B1 }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: "nope", costPaisa: 100 }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, costPaisa: -5 }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, costPaisa: 10.5 }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, expiryDate: "2026-12-06" }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, expiryDate: "2026-02-31" }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, expiryDate: "tomorrow" }, today));
 });
