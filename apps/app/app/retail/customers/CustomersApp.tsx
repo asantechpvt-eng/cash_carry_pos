@@ -46,10 +46,17 @@ import {
   customerGroups,
   filterCustomers,
   summarizeCustomerDirectory,
+  type CustomerBalanceFilter,
   type RetailCreditCustomer,
   type RetailCustomerDirectoryRow,
   type RetailCustomerProfile,
 } from "@/lib/retail-customers-page";
+import {
+  FilterDateRange,
+  FilterSelect,
+  PremiumFilterBar,
+} from "../components/PremiumFilterBar";
+import { ExportButtons } from "../components/ReportSections";
 import {
   Card,
   EmptyNote,
@@ -102,6 +109,12 @@ export default function CustomersApp() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
+  // (Nimbus-style filters, owner Dec 7, 2026) Customer type,
+  // balance state and added-on date range — the same filters the
+  // download carries, so the file matches the screen.
+  const [typeFilter, setTypeFilter] = useState("");
+  const [balanceFilter, setBalanceFilter] = useState<CustomerBalanceFilter>("all");
+  const [addedRange, setAddedRange] = useState({ from: "", to: "" });
   const [notice, setNotice] = useState<string | null>(null);
   // (185) The caller's role gates the credit section + type
   // management + editing (the APIs enforce it server-side too).
@@ -169,10 +182,42 @@ export default function CustomersApp() {
   }, [load]);
 
   const visible = useMemo(
-    () => filterCustomers(rows ?? [], query, groupFilter || undefined),
-    [rows, query, groupFilter],
+    () =>
+      filterCustomers(rows ?? [], query, groupFilter || undefined, {
+        typeId: typeFilter || undefined,
+        balance: balanceFilter,
+        from: addedRange.from || undefined,
+        to: addedRange.to || undefined,
+      }),
+    [rows, query, groupFilter, typeFilter, balanceFilter, addedRange],
   );
   const groups = useMemo(() => customerGroups(rows ?? []), [rows]);
+  const hasActiveFilters =
+    query.trim() !== "" ||
+    groupFilter !== "" ||
+    typeFilter !== "" ||
+    balanceFilter !== "all" ||
+    addedRange.from !== "" ||
+    addedRange.to !== "";
+  const clearFilters = useCallback(() => {
+    setQuery("");
+    setGroupFilter("");
+    setTypeFilter("");
+    setBalanceFilter("all");
+    setAddedRange({ from: "", to: "" });
+  }, []);
+  // The download carries exactly the filters on screen — same
+  // query the list itself applies, so the file matches the rows.
+  const exportQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    if (query.trim() !== "") params.set("q", query.trim());
+    if (groupFilter !== "") params.set("group", groupFilter);
+    if (typeFilter !== "") params.set("type", typeFilter);
+    if (balanceFilter !== "all") params.set("balance", balanceFilter);
+    if (addedRange.from !== "") params.set("from", addedRange.from);
+    if (addedRange.to !== "") params.set("to", addedRange.to);
+    return params.toString();
+  }, [query, groupFilter, typeFilter, balanceFilter, addedRange]);
   const totals = useMemo(() => summarizeCustomerDirectory(rows ?? []), [rows]);
 
   async function submit(e: FormEvent) {
@@ -365,39 +410,116 @@ export default function CustomersApp() {
         </Card>
       )}
 
+      {/* Premium filter bar (owner Dec 7, 2026): Nimbus-style
+          search + type + balance + added-on date, with the download
+          carrying exactly these filters. The bar sits above the
+          list card — the list itself keeps its table. */}
+      <PremiumFilterBar
+        title="Filter customers"
+        hasActiveFilters={hasActiveFilters}
+        onClear={clearFilters}
+        resultText={
+          rows !== null ? `${visible.length} of ${rows.length} customers` : undefined
+        }
+        actions={
+          <ExportButtons base="/api/retail/exports/customers" query={exportQuery} />
+        }
+        activeChips={[
+          ...(query.trim() !== ""
+            ? [{ key: "q", label: `Search: ${query.trim()}`, onRemove: () => setQuery("") }]
+            : []),
+          ...(groupFilter !== ""
+            ? [{ key: "group", label: `Group: ${groupFilter}`, onRemove: () => setGroupFilter("") }]
+            : []),
+          ...(typeFilter !== ""
+            ? [
+                {
+                  key: "type",
+                  label: `Type: ${types.find((t) => t.id === typeFilter)?.name ?? typeFilter}`,
+                  onRemove: () => setTypeFilter(""),
+                },
+              ]
+            : []),
+          ...(balanceFilter !== "all"
+            ? [
+                {
+                  key: "balance",
+                  label:
+                    balanceFilter === "owing"
+                      ? "Owe the shop"
+                      : balanceFilter === "settled"
+                        ? "Settled"
+                        : "Over limit",
+                  onRemove: () => setBalanceFilter("all"),
+                },
+              ]
+            : []),
+          ...(addedRange.from !== "" || addedRange.to !== ""
+            ? [
+                {
+                  key: "added",
+                  label: `Added ${addedRange.from || "…"} – ${addedRange.to || "…"}`,
+                  onRemove: () => setAddedRange({ from: "", to: "" }),
+                },
+              ]
+            : []),
+        ]}
+      >
+        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by name, phone, email or address"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search customers"
+          />
+        </label>
+        <FilterSelect
+          label="Group"
+          value={groupFilter}
+          onChange={setGroupFilter}
+          ariaLabel="Filter by group"
+          options={[
+            { value: "", label: "All groups" },
+            ...groups.map((g) => ({ value: g, label: g })),
+          ]}
+        />
+        <FilterSelect
+          label="Customer type"
+          value={typeFilter}
+          onChange={setTypeFilter}
+          ariaLabel="Filter by customer type"
+          options={[
+            { value: "", label: "All types" },
+            ...types.map((t) => ({
+              value: t.id,
+              label: `${t.name} (${Number(t.discount_percent)}% discount)`,
+            })),
+          ]}
+        />
+        <FilterSelect
+          label="Balance"
+          value={balanceFilter}
+          onChange={(v) => setBalanceFilter(v as CustomerBalanceFilter)}
+          ariaLabel="Filter by balance"
+          options={[
+            { value: "all", label: "All balances" },
+            { value: "owing", label: "Owe the shop" },
+            { value: "settled", label: "Settled (nothing owed)" },
+            { value: "over_limit", label: "Over limit" },
+          ]}
+        />
+        <FilterDateRange range={addedRange} onChange={setAddedRange} />
+      </PremiumFilterBar>
+
       <Card title="Customer list">
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <label className="text-sm text-muted">
-            Search
-            <input
-              type="text"
-              className={inputCls}
-              value={query}
-              placeholder="Search by name, phone, email or address"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <label className="text-sm text-muted">
-            Group
-            <select
-              className={inputCls}
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              aria-label="Filter by group"
-            >
-              <option value="">All groups</option>
-              {groups.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className="text-xs text-muted">
-            {rows !== null && `${visible.length} of ${rows.length} customers shown`}
-            {rows !== null && rows.length === 200 && " — showing the first 200; search to narrow down."}
-          </span>
-        </div>
+        {rows !== null && rows.length === 200 && (
+          <p className="mb-3 text-xs text-muted">
+            Showing the first 200 — search to narrow down.
+          </p>
+        )}
         {loading && rows === null && <p className="text-sm text-muted">Loading customers…</p>}
         {rows !== null && visible.length === 0 && (
           <EmptyNote>No customers yet. Add the first one above — or attach one at the counter.</EmptyNote>

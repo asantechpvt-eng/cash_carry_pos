@@ -22,6 +22,7 @@ import {
   customerAgeingExportTable,
   customerReceiptsExportTable,
   customerSalesExportTable,
+  customersExportTable,
   dashboardExportTable,
   expensesExportTable,
   exportFileResponse,
@@ -43,10 +44,22 @@ import {
   stockHealthExportTable,
   supplierPayablesExportTable,
   supplierPaymentsExportTable,
+  suppliersExportTable,
   taxExportTable,
   topSellingExportTable,
   type ExportTable,
 } from "@/lib/retail-export";
+import { CUSTOMER_COLUMNS } from "@/lib/customers";
+import {
+  attachCustomerOutstanding,
+  filterCustomers,
+  karachiDateOf,
+  type CustomerBalanceFilter,
+} from "@/lib/retail-customers-page";
+import {
+  filterSuppliers,
+  type SupplierBalanceFilter,
+} from "@/lib/retail-suppliers";
 import {
   fetchBankSummary,
   fetchCardBankLegs,
@@ -191,9 +204,11 @@ export async function GET(req: Request, { params }: Ctx) {
   const featureKey =
     kind === "credit" || kind === "ledgers"
       ? "udhaar"
-      : kind === "products" || kind === "stock"
+      : kind === "products" || kind === "stock" || kind === "suppliers"
         ? "retail_catalog"
-        : "retail_counter";
+        : kind === "customers"
+          ? "customers"
+          : "retail_counter";
   const featureDenied = await requireFeature(session, featureKey);
   if (featureDenied) return featureDenied;
   // (DoE Train B) The dashboard export is gated on the dashboard
@@ -214,7 +229,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
-    kind === "account-ledger"
+    kind === "account-ledger" || kind === "suppliers"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -316,6 +331,45 @@ export async function GET(req: Request, { params }: Ctx) {
   const groupByRaw = url.searchParams.get("groupBy") ?? "day";
   if (kind === "sales-report" && !isRetailSalesGroupBy(groupByRaw)) {
     return badRequest(`groupBy must be day, branch or counter, got "${groupByRaw}"`);
+  }
+
+  // Directory exports (owner Dec 7, 2026): the Customers /
+  // Suppliers screens' filters, threaded through the download so
+  // the file matches the filtered screen. Validated here, before
+  // any DB work.
+  const dirQuery = url.searchParams.get("q") ?? "";
+  if (dirQuery.length > 128) return badRequest("q must be at most 128 characters");
+  const dirGroup = url.searchParams.get("group") ?? "";
+  if (dirGroup.length > 80) return badRequest("group must be at most 80 characters");
+  const dirType = url.searchParams.get("type") ?? "";
+  if (dirType !== "" && !isUuid(dirType)) return badRequest("type must be a valid id");
+  const dirBalanceRaw = url.searchParams.get("balance") ?? "all";
+  const dirCustomerBalance: CustomerBalanceFilter =
+    dirBalanceRaw === "owing" || dirBalanceRaw === "settled" || dirBalanceRaw === "over_limit"
+      ? dirBalanceRaw
+      : "all";
+  const dirSupplierBalance: SupplierBalanceFilter =
+    dirBalanceRaw === "payable" || dirBalanceRaw === "settled" ? dirBalanceRaw : "all";
+  if (
+    (kind === "customers" || kind === "suppliers") &&
+    dirBalanceRaw !== "all" &&
+    ((kind === "customers" &&
+      !["owing", "settled", "over_limit"].includes(dirBalanceRaw)) ||
+      (kind === "suppliers" && !["payable", "settled"].includes(dirBalanceRaw)))
+  ) {
+    return badRequest("balance is not a valid filter for this directory");
+  }
+  // Added-on date range (directory screens): both ends optional,
+  // each a real date, from on or before to.
+  const dirFrom = url.searchParams.get("from") ?? "";
+  const dirTo = url.searchParams.get("to") ?? "";
+  if (
+    (kind === "customers" || kind === "suppliers") &&
+    ((dirFrom !== "" && (!DATE_RE.test(dirFrom) || !isRealDate(dirFrom))) ||
+      (dirTo !== "" && (!DATE_RE.test(dirTo) || !isRealDate(dirTo))) ||
+      (dirFrom !== "" && dirTo !== "" && dirFrom > dirTo))
+  ) {
+    return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
 
   // (Phase B/D5) Branch + department filters for the kinds that
@@ -1063,6 +1117,108 @@ export async function GET(req: Request, { params }: Ctx) {
           branches,
           full.consolidated_total_paisa,
           full.unattributed_paisa,
+        ),
+      );
+    }
+    // Directory exports (owner Dec 7, 2026): the SAME rows the
+    // directory screens read, after the SAME filters the screens
+    // apply — profiles from the shared customer core / the ONE
+    // suppliers master table, live outstanding / payable from the
+    // credit / supplier ledger stores, filtered by the pure
+    // directory filters, so the file can never disagree with the
+    // filtered screen.
+    if (kind === "customers") {
+      const profiles = await client.query(
+        `SELECT ${CUSTOMER_COLUMNS} FROM customers c
+          WHERE c.merged_into_id IS NULL AND c.is_active = true
+          ORDER BY c.name`,
+      );
+      const credit = await fetchCreditCustomers(client);
+      const rows = attachCustomerOutstanding(
+        profiles.rows.map((p) => ({
+          id: p.id as string,
+          name: p.name as string,
+          phone: p.phone as string,
+          phone2: (p.phone2 as string | null) ?? null,
+          email: (p.email as string | null) ?? null,
+          address: (p.address as string | null) ?? null,
+          notes: (p.notes as string | null) ?? null,
+          credit_limit_paisa: num(p.credit_limit_paisa),
+          customer_type: p.customer_type as string,
+          date_of_birth: (p.date_of_birth as string | null) ?? null,
+          customer_type_id: (p.customer_type_id as string | null) ?? null,
+          discount_percent: (p.discount_percent as number | string | null) ?? null,
+          type_discount_percent: (p.type_discount_percent as number | string | null) ?? null,
+          customer_type_name: (p.customer_type_name as string | null) ?? null,
+          group_name: (p.group_name as string | null) ?? null,
+          card_no: (p.card_no as string | null) ?? null,
+          created_at: (p.created_at as Date | string | null) ?? null,
+        })),
+        credit.map((c) => ({ id: c.id, outstanding_paisa: c.outstanding_paisa, over_limit: c.over_limit })),
+      );
+      const kept = filterCustomers(rows, dirQuery, dirGroup || undefined, {
+        typeId: dirType || undefined,
+        balance: dirCustomerBalance,
+        from: dirFrom || undefined,
+        to: dirTo || undefined,
+      });
+      return withShopName(
+        customersExportTable(
+          kept.map((r) => ({
+            name: r.name,
+            phone: r.phone,
+            phone2: r.phone2 ?? null,
+            email: r.email ?? null,
+            address: r.address ?? null,
+            group_name: r.group_name ?? null,
+            customer_type_name: r.customer_type_name ?? null,
+            customer_type: r.customer_type,
+            credit_limit_paisa: r.credit_limit_paisa ?? 0,
+            outstanding_paisa: r.outstanding_paisa,
+            over_limit: r.over_limit,
+            card_no: r.card_no ?? null,
+            added_on: r.created_at ? karachiDateOf(r.created_at) : "",
+          })),
+        ),
+      );
+    }
+    if (kind === "suppliers") {
+      const master = await client.query(
+        `SELECT id, name, contact_name, phone, email, address, notes, is_active, created_at, updated_at
+           FROM suppliers WHERE is_active = true ORDER BY name`,
+      );
+      const ledger = await fetchSupplierLedger(client, null);
+      const payableById = new Map(
+        ledger.map((r) => [r.id, r.summary.remainingBalancePaisa]),
+      );
+      const rows = master.rows.map((s) => ({
+        id: s.id as string,
+        name: s.name as string,
+        contact_name: (s.contact_name as string | null) ?? null,
+        phone: (s.phone as string | null) ?? null,
+        email: (s.email as string | null) ?? null,
+        address: (s.address as string | null) ?? null,
+        notes: (s.notes as string | null) ?? null,
+        is_active: Boolean(s.is_active),
+        created_at: s.created_at as string,
+      }));
+      const kept = filterSuppliers(rows, dirQuery, {
+        balance: dirSupplierBalance,
+        payableById,
+        from: dirFrom || undefined,
+        to: dirTo || undefined,
+      });
+      return withShopName(
+        suppliersExportTable(
+          kept.map((r) => ({
+            name: r.name,
+            contact_name: r.contact_name ?? null,
+            phone: r.phone ?? null,
+            email: r.email ?? null,
+            address: r.address ?? null,
+            payable_paisa: payableById.get(r.id) ?? 0,
+            added_on: karachiDateOf(r.created_at),
+          })),
         ),
       );
     }

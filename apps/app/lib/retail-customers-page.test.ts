@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   attachCustomerOutstanding,
   filterCustomers,
+  karachiDateOf,
   summarizeCustomerDirectory,
   type RetailCustomerProfile,
   type RetailCreditCustomer,
@@ -56,6 +57,65 @@ test("filterCustomers matches name, phone, email and address", () => {
   assert.equal(filterCustomers(rows, "0321").length, 1);
   assert.equal(filterCustomers(rows, "station").length, 1);
   assert.equal(filterCustomers(rows, "").length, 2);
+});
+
+test("karachiDateOf reads the Karachi calendar date, not UTC", () => {
+  // 20:00 UTC on Nov 30 is 01:00 on Dec 1 in Karachi.
+  assert.equal(karachiDateOf("2026-11-30T20:00:00Z"), "2026-12-01");
+  assert.equal(karachiDateOf("2026-12-01T10:00:00+05:00"), "2026-12-01");
+  assert.equal(karachiDateOf(new Date("2026-12-07T00:30:00Z")), "2026-12-07");
+  assert.equal(karachiDateOf("not a date"), "");
+});
+
+test("filterCustomers filters by type, balance and added-on date", () => {
+  const rows = attachCustomerOutstanding(
+    [
+      profile({ customer_type_id: "type-10", created_at: "2026-12-01T10:00:00+05:00" }),
+      profile({
+        id: "cus-2",
+        name: "Bilal Ahmed",
+        phone: "0321 9998887",
+        email: "b@example.com",
+        address: "Station Road",
+        customer_type_id: "type-20",
+        created_at: "2026-11-15T10:00:00+05:00",
+      }),
+      profile({
+        id: "cus-3",
+        name: "Sara",
+        phone: "0333 0000000",
+        customer_type_id: "type-10",
+        created_at: "2026-12-05T10:00:00+05:00",
+      }),
+    ],
+    [
+      { id: "cus-1", outstanding_paisa: 125000, over_limit: true },
+      { id: "cus-3", outstanding_paisa: 5000, over_limit: false },
+    ],
+  );
+  assert.equal(filterCustomers(rows, "", undefined, { typeId: "type-10" }).length, 2);
+  assert.equal(filterCustomers(rows, "", undefined, { typeId: "type-20" }).length, 1);
+  assert.equal(filterCustomers(rows, "", undefined, { balance: "owing" }).length, 2);
+  assert.equal(filterCustomers(rows, "", undefined, { balance: "settled" }).length, 1);
+  assert.equal(filterCustomers(rows, "", undefined, { balance: "over_limit" }).length, 1);
+  assert.equal(filterCustomers(rows, "", undefined, { from: "2026-12-01" }).length, 2);
+  assert.equal(filterCustomers(rows, "", undefined, { to: "2026-11-30" }).length, 1);
+  assert.equal(
+    filterCustomers(rows, "", undefined, { from: "2026-12-01", to: "2026-12-31" }).length,
+    2,
+  );
+  // Filters combine: owing + type-10 is Ahmed and Sara.
+  assert.equal(
+    filterCustomers(rows, "", undefined, { typeId: "type-10", balance: "owing" }).length,
+    2,
+  );
+  assert.equal(
+    filterCustomers(rows, "sara", undefined, { balance: "owing" }).length,
+    1,
+  );
+  // Old positional calls still work.
+  assert.equal(filterCustomers(rows, "bilal").length, 1);
+  assert.equal(filterCustomers(rows, "").length, 3);
 });
 
 test("summarizeCustomerDirectory totals outstanding and limits", () => {

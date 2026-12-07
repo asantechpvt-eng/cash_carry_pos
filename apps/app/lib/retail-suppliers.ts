@@ -33,7 +33,22 @@ export interface RetailSupplierRow {
   created_at: string;
 }
 
-/** One supplier-ledger row, as GET /api/retail/ledgers/suppliers returns it. */
+import { karachiDateOf } from "./retail-customers-page.ts";
+
+/** Balance filter for the directory (owner Dec 7, 2026): only
+ *  suppliers the shop still owes, or only settled ones. */
+export type SupplierBalanceFilter = "all" | "payable" | "settled";
+
+export interface SupplierDirectoryFilters {
+  balance?: SupplierBalanceFilter;
+  /** Payable per master supplier id, from the supplier ledger —
+   *  the same map the directory table reads. */
+  payableById?: ReadonlyMap<string, number>;
+  /** Added-on range (Karachi dates of created_at, YYYY-MM-DD,
+   *  inclusive). */
+  from?: string;
+  to?: string;
+}
 export interface SupplierLedgerDirectoryRow {
   id: string;
   name: string;
@@ -71,19 +86,43 @@ export function unlinkedSupplierNames(
   return [...out].sort((a, b) => a.localeCompare(b));
 }
 
-/** Filter master rows by name / contact / phone (substring, case-insensitive). */
+/** Filter master rows by name / contact / phone (substring,
+ *  case-insensitive), optionally by payable balance and added-on
+ *  date range (owner Dec 7, 2026: Nimbus-style filters on the
+ *  Suppliers screen). balance "all" (or undefined) means every
+ *  balance; from/to "" mean no date bound. */
 export function filterSuppliers(
   rows: readonly RetailSupplierRow[],
   query: string,
+  options?: SupplierDirectoryFilters,
 ): RetailSupplierRow[] {
   const q = query.trim().toLowerCase();
-  if (!q) return [...rows];
-  return rows.filter((r) =>
-    [r.name, r.contact_name ?? "", r.phone ?? "", r.email ?? ""]
-      .join(" ")
-      .toLowerCase()
-      .includes(q),
-  );
+  const byQuery = !q
+    ? [...rows]
+    : rows.filter((r) =>
+        [r.name, r.contact_name ?? "", r.phone ?? "", r.email ?? ""]
+          .join(" ")
+          .toLowerCase()
+          .includes(q),
+      );
+  const balance = options?.balance ?? "all";
+  const byBalance =
+    balance === "all"
+      ? byQuery
+      : byQuery.filter((r) => {
+          const payable = options?.payableById?.get(r.id) ?? 0;
+          return balance === "payable" ? payable > 0 : payable === 0;
+        });
+  const from = (options?.from ?? "").trim();
+  const to = (options?.to ?? "").trim();
+  if (!from && !to) return byBalance;
+  return byBalance.filter((r) => {
+    const day = karachiDateOf(r.created_at);
+    if (!day) return false;
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    return true;
+  });
 }
 
 export const MAX_SUPPLIER_NAME_LEN = 120;

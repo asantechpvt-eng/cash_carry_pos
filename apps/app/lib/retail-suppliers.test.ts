@@ -62,6 +62,27 @@ test("filterSuppliers matches name, contact, phone and email", () => {
   assert.equal(filterSuppliers(rows, "").length, 2);
 });
 
+test("filterSuppliers filters by payable balance and added-on date", () => {
+  const rows = [
+    supplier({}),
+    supplier({ id: "sup-2", name: "Bilal Store", contact_name: "Bilal", phone: "0321 9998887", email: "b@example.com", created_at: "2026-12-05T00:00:00Z" }),
+    supplier({ id: "sup-3", name: "Cash Market", created_at: "2026-11-20T00:00:00Z" }),
+  ];
+  const payableById = new Map([["sup-1", 50000], ["sup-2", 0], ["sup-3", 1200]]);
+  assert.equal(filterSuppliers(rows, "", { balance: "payable", payableById }).length, 2);
+  assert.equal(filterSuppliers(rows, "", { balance: "settled", payableById }).length, 1);
+  assert.equal(filterSuppliers(rows, "", { from: "2026-12-01" }).length, 1);
+  assert.equal(filterSuppliers(rows, "", { to: "2026-11-30" }).length, 2);
+  assert.equal(
+    filterSuppliers(rows, "", { balance: "payable", payableById, from: "2026-11-01", to: "2026-11-30" }).length,
+    2,
+  );
+  assert.equal(filterSuppliers(rows, "bilal", { balance: "settled", payableById }).length, 1);
+  // Old positional calls still work.
+  assert.equal(filterSuppliers(rows, "bilal").length, 1);
+  assert.equal(filterSuppliers(rows, "").length, 3);
+});
+
 test("parseSupplierCreate requires a name and caps lengths", () => {
   assert.deepEqual(
     parseSupplierCreate({ name: "  New Supplier ", phone: "0300 1" }),

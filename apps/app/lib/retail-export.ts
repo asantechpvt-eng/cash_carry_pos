@@ -1727,3 +1727,83 @@ export function discountedItemsExportTable(
     ],
   };
 }
+
+// ---------------------------------------------------------------------------
+// Customers + Suppliers directory exports (owner Dec 7, 2026:
+// Nimbus-style filters on the directory screens, download = the
+// filtered screen). The route builds these from the SAME rows the
+// screens read (profiles + live outstanding / payable), after the
+// SAME filters, so the file can never disagree with the screen.
+// ---------------------------------------------------------------------------
+
+export interface DirectoryCustomerExportRow {
+  name: string;
+  phone: string;
+  phone2: string | null;
+  email: string | null;
+  address: string | null;
+  group_name: string | null;
+  customer_type_name: string | null;
+  customer_type: string;
+  credit_limit_paisa: number;
+  outstanding_paisa: number;
+  over_limit: boolean;
+  card_no: string | null;
+  added_on: string;
+}
+
+export function customersExportTable(rows: readonly DirectoryCustomerExportRow[]): ExportTable {
+  return {
+    title: "Customers",
+    columns: [
+      { key: "name", header: "Customer" },
+      { key: "phone", header: "Phone" },
+      { key: "phone2", header: "Second Phone" },
+      { key: "email", header: "Email" },
+      { key: "address", header: "Address" },
+      { key: "group_name", header: "Group" },
+      { key: "customer_type_name", header: "Customer Type" },
+      { key: "customer_type", header: "Rate Type" },
+      { key: "credit_limit_paisa", header: "Credit Limit (Rs)", format: "money" },
+      { key: "outstanding_paisa", header: "Outstanding (Rs)", format: "money" },
+      { key: "over_limit", header: "Over Limit" },
+      { key: "card_no", header: "Card No." },
+      { key: "added_on", header: "Added On" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.phone2 ?? "", r.email ?? "", r.address ?? "",
+      r.group_name ?? "", r.customer_type_name ?? "", r.customer_type,
+      r.credit_limit_paisa, r.outstanding_paisa, r.over_limit ? "Yes" : "No",
+      r.card_no ?? "", r.added_on,
+    ]),
+  };
+}
+
+export interface DirectorySupplierExportRow {
+  name: string;
+  contact_name: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  payable_paisa: number;
+  added_on: string;
+}
+
+export function suppliersExportTable(rows: readonly DirectorySupplierExportRow[]): ExportTable {
+  return {
+    title: "Suppliers",
+    columns: [
+      { key: "name", header: "Supplier" },
+      { key: "contact_name", header: "Contact" },
+      { key: "phone", header: "Phone" },
+      { key: "email", header: "Email" },
+      { key: "address", header: "Address" },
+      { key: "payable_paisa", header: "Payable (Rs)", format: "money" },
+      { key: "added_on", header: "Added On" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.contact_name ?? "", r.phone ?? "", r.email ?? "",
+      r.address ?? "", r.payable_paisa, r.added_on,
+    ]),
+  };
+}

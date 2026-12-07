@@ -51,6 +51,10 @@ export const RETAIL_EXPORT_KINDS = [
   "return-items",
   // Owner Dec 7, 2026: Account Ledger Report (Nimbus A-05 parity).
   "account-ledger",
+  // Owner Dec 7, 2026: Customers + Suppliers directory exports —
+  // the same rows the filtered directory screens show, so the file
+  // can never disagree with the screen.
+  "customers", "suppliers",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

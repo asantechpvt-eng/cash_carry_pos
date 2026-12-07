@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import {
   customerSalesExportTable,
+  customersExportTable,
   salespersonSalesExportTable,
   dashboardExportTable,
   exportFilename,
@@ -22,6 +23,7 @@ import {
   salesReportExportTable,
   stockHealthExportTable,
   supplierPayablesExportTable,
+  suppliersExportTable,
   topSellingExportTable,
 } from "./retail-export.ts";
 
@@ -325,4 +327,27 @@ test("C-11 salesperson sales export (188): CSV rows and totals tie to the screen
   assert.ok(lines.some((l) => l.startsWith("SP1,Bilal,2,3,6,750.00,10.00,740.00")), "coded salesperson row");
   assert.ok(lines.some((l) => l.startsWith(",No salesperson,1,1,1,100.00,0.00,100.00")), "unattributed row keeps its label");
   assert.ok(lines.some((l) => l.startsWith(",Total,3,4,7,850.00,10.00,840.00")), "totals row");
+});
+
+test("directory exports (Dec 7): customers + suppliers tables carry the screen's columns and figures", () => {
+  const csv = renderCsv(customersExportTable([
+    {
+      name: "Bilal", phone: "0321 9998887", phone2: null, email: "b@example.com",
+      address: "Station Road", group_name: "Kiryana", customer_type_name: "10 percent",
+      customer_type: "regular", credit_limit_paisa: 5000000, outstanding_paisa: 1254000,
+      over_limit: false, card_no: null, added_on: "2026-12-01",
+    },
+  ]));
+  const lines = csv.trim().split("\r\n");
+  assert.ok(lines[0].startsWith("Customer,Phone,Second Phone,Email,Address,Group,Customer Type,Rate Type,Credit Limit (Rs),Outstanding (Rs),Over Limit,Card No.,Added On"), "customer header row");
+  assert.ok(lines[1].startsWith("Bilal,0321 9998887,,b@example.com,Station Road,Kiryana,10 percent,regular,50000.00,12540.00,No,,2026-12-01"), "customer row carries the screen figures");
+  const supCsv = renderCsv(suppliersExportTable([
+    {
+      name: "Ali Traders", contact_name: "Ali", phone: "0300 1112223", email: null,
+      address: "Main Bazaar", payable_paisa: 750000, added_on: "2026-11-01",
+    },
+  ]));
+  const supLines = supCsv.trim().split("\r\n");
+  assert.ok(supLines[0].startsWith("Supplier,Contact,Phone,Email,Address,Payable (Rs),Added On"), "supplier header row");
+  assert.ok(supLines[1].startsWith("Ali Traders,Ali,0300 1112223,,Main Bazaar,7500.00,2026-11-01"), "supplier row carries the screen figures");
 });

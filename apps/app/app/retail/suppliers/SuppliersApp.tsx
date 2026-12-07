@@ -21,8 +21,15 @@ import {
   filterSuppliers,
   unlinkedSupplierNames,
   type RetailSupplierRow,
+  type SupplierBalanceFilter,
   type SupplierLedgerDirectoryRow,
 } from "@/lib/retail-suppliers";
+import {
+  FilterDateRange,
+  FilterSelect,
+  PremiumFilterBar,
+} from "../components/PremiumFilterBar";
+import { ExportButtons } from "../components/ReportSections";
 import {
   Card,
   EmptyNote,
@@ -62,6 +69,11 @@ export default function SuppliersApp() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  // (Nimbus-style filters, owner Dec 7, 2026) Payable balance and
+  // added-on date range — the same filters the download carries,
+  // so the file matches the screen.
+  const [balanceFilter, setBalanceFilter] = useState<SupplierBalanceFilter>("all");
+  const [addedRange, setAddedRange] = useState({ from: "", to: "" });
 
   // Add-supplier form (the fields POST /api/retail/suppliers takes).
   const [name, setName] = useState("");
@@ -160,7 +172,6 @@ export default function SuppliersApp() {
   // Header refresh button: re-fetch the supplier list in place.
   useRetailRefresh(() => load());
 
-  const visible = useMemo(() => filterSuppliers(rows ?? [], query), [rows, query]);
   const balances = useMemo(() => {
     const map = new Map((ledgerRows ?? []).map((r) => [r.id, r.remaining_balance_paisa]));
     return map;
@@ -169,6 +180,36 @@ export default function SuppliersApp() {
     () => (ledgerRows ?? []).reduce((s, r) => s + (r.remaining_balance_paisa ?? 0), 0),
     [ledgerRows],
   );
+  const visible = useMemo(
+    () =>
+      filterSuppliers(rows ?? [], query, {
+        balance: balanceFilter,
+        payableById: balances,
+        from: addedRange.from || undefined,
+        to: addedRange.to || undefined,
+      }),
+    [rows, query, balanceFilter, balances, addedRange],
+  );
+  const hasActiveFilters =
+    query.trim() !== "" ||
+    balanceFilter !== "all" ||
+    addedRange.from !== "" ||
+    addedRange.to !== "";
+  const clearFilters = useCallback(() => {
+    setQuery("");
+    setBalanceFilter("all");
+    setAddedRange({ from: "", to: "" });
+  }, []);
+  // The download carries exactly the filters on screen — same
+  // query the list itself applies, so the file matches the rows.
+  const exportQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    if (query.trim() !== "") params.set("q", query.trim());
+    if (balanceFilter !== "all") params.set("balance", balanceFilter);
+    if (addedRange.from !== "") params.set("from", addedRange.from);
+    if (addedRange.to !== "") params.set("to", addedRange.to);
+    return params.toString();
+  }, [query, balanceFilter, addedRange]);
   const unlinked = useMemo(
     () => unlinkedSupplierNames(ledgerRows ?? [], rows ?? []),
     [ledgerRows, rows],
@@ -359,22 +400,69 @@ export default function SuppliersApp() {
         </Card>
       )}
 
+      {/* Premium filter bar (owner Dec 7, 2026): Nimbus-style
+          search + payable balance + added-on date, with the
+          download carrying exactly these filters. */}
+      <PremiumFilterBar
+        title="Filter suppliers"
+        hasActiveFilters={hasActiveFilters}
+        onClear={clearFilters}
+        resultText={
+          rows !== null ? `${visible.length} of ${rows.length} suppliers` : undefined
+        }
+        actions={
+          <ExportButtons base="/api/retail/exports/suppliers" query={exportQuery} />
+        }
+        activeChips={[
+          ...(query.trim() !== ""
+            ? [{ key: "q", label: `Search: ${query.trim()}`, onRemove: () => setQuery("") }]
+            : []),
+          ...(balanceFilter !== "all"
+            ? [
+                {
+                  key: "balance",
+                  label: balanceFilter === "payable" ? "Payable" : "Settled",
+                  onRemove: () => setBalanceFilter("all"),
+                },
+              ]
+            : []),
+          ...(addedRange.from !== "" || addedRange.to !== ""
+            ? [
+                {
+                  key: "added",
+                  label: `Added ${addedRange.from || "…"} – ${addedRange.to || "…"}`,
+                  onRemove: () => setAddedRange({ from: "", to: "" }),
+                },
+              ]
+            : []),
+        ]}
+      >
+        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search
+          <input
+            type="text"
+            className={inputCls}
+            value={query}
+            placeholder="Search by name, contact, phone or email"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search suppliers"
+          />
+        </label>
+        <FilterSelect
+          label="Payable"
+          value={balanceFilter}
+          onChange={(v) => setBalanceFilter(v as SupplierBalanceFilter)}
+          ariaLabel="Filter by payable balance"
+          options={[
+            { value: "all", label: "All balances" },
+            { value: "payable", label: "Payable (shop owes)" },
+            { value: "settled", label: "Settled (nothing owed)" },
+          ]}
+        />
+        <FilterDateRange range={addedRange} onChange={setAddedRange} />
+      </PremiumFilterBar>
+
       <Card title="Supplier list">
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <label className="text-sm text-muted">
-            Search
-            <input
-              type="text"
-              className={inputCls}
-              value={query}
-              placeholder="Search by name, contact, phone or email"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <span className="text-xs text-muted">
-            {rows !== null && `${visible.length} of ${rows.length} suppliers shown`}
-          </span>
-        </div>
         {loading && rows === null && <p className="text-sm text-muted">Loading suppliers…</p>}
         {rows !== null && visible.length === 0 && (
           <EmptyNote>No suppliers yet. Add the first one above — or receive a delivery and name its supplier.</EmptyNote>
