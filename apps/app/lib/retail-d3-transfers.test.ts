@@ -790,6 +790,15 @@ class FakeDb {
       });
       return this.q([]);
     }
+    // (197) fetchReturnDetail now joins retail_grns for grn_no
+    // (aliased head, r.id = $1) — answer it like the bare head
+    // query, with the GRN number resolved from the seeded GRNs.
+    if (s.includes("FROM retail_purchase_returns r") && s.includes("LEFT JOIN retail_grns") && s.includes("WHERE r.id = $1")) {
+      const r = this.returns.find((x) => x.id === p[0]);
+      if (!r) return this.q([]);
+      const g = this.grns.find((x) => x.id === (r.grn_id as string | null));
+      return this.q([{ ...r, grn_no: g ? (g.grn_no as string) : null }]);
+    }
     if (s.includes("FROM retail_purchase_returns WHERE id = $1 FOR UPDATE")) {
       const r = this.returns.find((x) => x.id === p[0]);
       return this.q(r ? [{ ...r }] : []);
