@@ -1,5 +1,5 @@
 -- ============================================================================
--- AsanTech POS — 197: Purchase returns linked to a GRN + reason required
+-- AsanTech POS — 198: Purchase returns linked to a GRN + reason required
 -- (owner Dec 7, 2026: "purchase return ka b option add krna hai" —
 -- supplier ko maal wapas).
 --
@@ -34,5 +34,5 @@ CREATE INDEX idx_retail_purchase_return_lines_grn_item
   ON retail_purchase_return_lines (grn_item_id);
 
 INSERT INTO _meta.schema_version (version, description)
-VALUES (197, 'Purchase return from a GRN (owner Dec 7): retail_purchase_returns.reason (required at API) + grn_id, retail_purchase_return_lines.grn_item_id — caps a return at received-minus-already-returned per GRN line')
+VALUES (198, 'Purchase return from a GRN (owner Dec 7): retail_purchase_returns.reason (required at API) + grn_id, retail_purchase_return_lines.grn_item_id — caps a return at received-minus-already-returned per GRN line')
 ON CONFLICT (version) DO NOTHING;

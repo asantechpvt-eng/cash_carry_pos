@@ -174,7 +174,7 @@ export async function fetchReturns(
 }
 
 /**
- * (197) Already-returned qty for one GRN line: the sum of its
+ * (198) Already-returned qty for one GRN line: the sum of its
  * lines on SENT returns only. Drafts deduct nothing, so they do
  * not count — the send-time re-check below is what stops two
  * drafts from both going through on the same remaining stock.
@@ -194,7 +194,7 @@ async function sentReturnedQtyForGrnItem(
 }
 
 /**
- * (197) Refuse a GRN-linked line whose qty exceeds what its GRN
+ * (198) Refuse a GRN-linked line whose qty exceeds what its GRN
  * line still has returnable. Returns the error string, or null.
  */
 async function grnLineCapError(
@@ -211,7 +211,7 @@ async function grnLineCapError(
 }
 
 /**
- * (197) What can still be returned from one GRN: its received
+ * (198) What can still be returned from one GRN: its received
  * lines with already-returned (sent) and in-draft qtys, so the
  * GRN-detail popup can show remaining per line and refuse
  * over-returns before they reach the server.
@@ -259,7 +259,7 @@ export async function createPurchaseReturn(
     const s = await client.query("SELECT id FROM suppliers WHERE id = $1", [input.supplier_id]);
     if (s.rowCount === 0) return { error: "Supplier not found" };
   }
-  // (197) A GRN-linked return must name a real, POSTED GRN of
+  // (198) A GRN-linked return must name a real, POSTED GRN of
   // this tenant, from the same supplier — only a posted GRN has
   // stock to return (receive is record-only; posting lands the
   // stock and the payable), and another supplier's GRN is never
@@ -317,7 +317,7 @@ export async function createPurchaseReturn(
     if (product.rowCount === 0) return { error: "One of the selected products no longer exists" };
     let cost = item.cost_paisa ?? num(product.rows[0].cost_paisa);
     let batchId = item.batch_id;
-    // (197) GRN-line link: the line must belong to this GRN and
+    // (198) GRN-line link: the line must belong to this GRN and
     // name the same product, and the qty must fit what is still
     // returnable (received − already sent back). When the GRN
     // line names a batch, the return deducts from that batch —
@@ -504,7 +504,7 @@ export async function sendPurchaseReturn(
   }
   for (const raw of lines.rows) {
     const line = moneyRow(raw);
-    // (197) GRN-linked lines are re-capped at send time: another
+    // (198) GRN-linked lines are re-capped at send time: another
     // return may have been sent since this draft was created, and
     // the draft must not push the GRN past what it received.
     // (Already-sold stock is refused just below by

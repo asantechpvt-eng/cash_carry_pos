@@ -41,7 +41,7 @@ test("parsePurchaseReturnBody validates supplier, items, qty and cost", () => {
   assert.ok("error" in parsePurchaseReturnBody({ supplierName: "X", items: [{ qty: 1 }] }));
 });
 
-test("parsePurchaseReturnBody requires a reason (197)", () => {
+test("parsePurchaseReturnBody requires a reason (198)", () => {
   assert.ok("error" in parsePurchaseReturnBody({ supplierName: "X", items: [{ productId: P, qty: 1 }] }));
   assert.ok("error" in parsePurchaseReturnBody({ supplierName: "X", reason: "   ", items: [{ productId: P, qty: 1 }] }));
   assert.ok("error" in parsePurchaseReturnBody({ supplierName: "X", reason: "x".repeat(201), items: [{ productId: P, qty: 1 }] }));
@@ -49,7 +49,7 @@ test("parsePurchaseReturnBody requires a reason (197)", () => {
   assert.ok("reason" in trimmed && trimmed.reason === "Expired stock");
 });
 
-test("parsePurchaseReturnBody validates the GRN link (197)", () => {
+test("parsePurchaseReturnBody validates the GRN link (198)", () => {
   const ok = parsePurchaseReturnBody({
     supplierName: "X", reason: "Damaged", grnId: G,
     items: [{ productId: P, qty: 1, grnItemId: G }],
