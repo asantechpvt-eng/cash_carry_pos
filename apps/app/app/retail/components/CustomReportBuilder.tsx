@@ -589,7 +589,7 @@ export function CustomReportBuilder() {
             </PremiumFilterBar>
 
             <div>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-faint">Columns to show</span>
+              <span className="block text-xs font-bold uppercase tracking-wider text-ink">Columns to show</span>
               <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Columns to show">
                 {dataset.columns.map((c) => {
                   const on = activeColumns.some((a) => a.key === c.key);

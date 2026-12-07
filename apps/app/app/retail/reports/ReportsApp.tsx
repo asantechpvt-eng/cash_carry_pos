@@ -479,7 +479,7 @@ function ConsolidatedReportSection() {
           )}
           {report.departments_cards.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-faint">Per-department sales &amp; profit</p>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink">Per-department sales &amp; profit</p>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 {report.departments_cards.map((d) => (
                   <StatCard
@@ -4966,7 +4966,7 @@ export default function ReportsApp() {
                 type="button"
                 aria-expanded={open}
                 onClick={() => setClosedGroups((prev) => toggleReportGroup(prev, group.title))}
-                className="flex items-center gap-2 rounded-md px-1 py-0.5 text-left text-[13px] font-semibold uppercase tracking-[0.08em] text-faint transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                className="flex items-center gap-2 rounded-md px-1 py-0.5 text-left text-[13px] font-bold uppercase tracking-[0.08em] text-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
               >
                 <span
                   aria-hidden
@@ -4975,7 +4975,7 @@ export default function ReportsApp() {
                   ▶
                 </span>
                 {group.title}
-                <span className="text-xs font-normal normal-case tracking-normal text-muted">
+                <span className="text-xs font-bold normal-case tracking-normal text-ink">
                   {group.reports.length} {group.reports.length === 1 ? "report" : "reports"}
                 </span>
               </button>
