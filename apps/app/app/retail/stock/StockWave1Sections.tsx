@@ -860,7 +860,10 @@ const RTV_PRINT_CSS = `
 }
 `;
 
-function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]; onStockChanged: () => void }) {
+// (197) Purchase Returns tab — exported so the Stock page can
+// render it as its own tab (owner Dec 7: "purchase return ki tab
+// bnao"). The form + the list of earlier returns live here.
+export function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]; onStockChanged: () => void }) {
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1351,7 +1354,6 @@ export function StockWave1Sections({
     <>
       <CountsSection onStockChanged={onStockChanged} />
       <AdjustmentsSection products={products} onStockChanged={onStockChanged} />
-      <ReturnsSection products={products} onStockChanged={onStockChanged} />
       <VendorBenefitsSection />
     </>
   );

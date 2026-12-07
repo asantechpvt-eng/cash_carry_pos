@@ -946,7 +946,7 @@ export default function GrnDetailApp() {
                       {returnBusy ? "Sending…" : "Send to supplier"}
                     </button>
                   )}
-                  <Link href="/retail/stock" className={btnGhostCls}>Open Stock → Purchase Returns</Link>
+                  <Link href="/retail/stock?tab=purchase-returns" className={btnGhostCls}>Open Stock → Purchase Returns</Link>
                   <button type="button" className={btnGhostCls} onClick={() => setReturnOpen(false)} disabled={returnBusy}>Close</button>
                 </div>
               </div>
