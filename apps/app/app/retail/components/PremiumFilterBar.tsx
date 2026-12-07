@@ -185,6 +185,113 @@ export function useRetailDepartments(): PickerOption[] | null {
   return options;
 }
 
+// Category list (owner Dec 8, 2026: category filter + counts on
+// the Products list and Stock). GET /api/retail/categories is the
+// one source of truth — the same GROUP BY the Categories page
+// renders — so the counts can never disagree with it. One fetch
+// serves both the searchable picker (options: label + "N products"
+// sub-line) and the top chip bar (rows: raw counts, sorted
+// biggest-first with Uncategorised last; total = all categories
+// summed). The option/row id is the raw category name ("" =
+// uncategorised). Best-effort like the other hooks: a 403 (no
+// categories module) just hides the picker and the bar.
+export interface RetailCategoryList {
+  options: PickerOption[];
+  rows: { id: string; label: string; count: number }[];
+  total: number;
+}
+
+export function useRetailCategories(): RetailCategoryList | null {
+  const [list, setList] = useState<RetailCategoryList | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiGet<{
+      categories: { category: string; label: string; product_count: number }[];
+    }>("/api/retail/categories")
+      .then((r) => {
+        if (!live) return;
+        const rows = (r.categories ?? [])
+          .map((c) => ({ id: c.category, label: c.label, count: c.product_count }))
+          .sort((a, b) =>
+            a.id === ""
+              ? 1
+              : b.id === ""
+                ? -1
+                : b.count - a.count || a.label.localeCompare(b.label),
+          );
+        setList({
+          options: rows.map((c) => ({
+            id: c.id,
+            label: c.label,
+            sub: `${c.count} product${c.count === 1 ? "" : "s"}`,
+          })),
+          rows,
+          total: rows.reduce((sum, c) => sum + c.count, 0),
+        });
+      })
+      .catch(() => {
+        if (live) setList({ options: [], rows: [], total: 0 });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return list;
+}
+
+// Top category chip bar (owner Dec 8, 2026: "upar ak choti bar"
+// — one slim line, minimal scrolling). "All (N)" first, then one
+// chip per category with its count; the bar scrolls horizontally
+// inside itself, so the page never grows taller. Clicking a chip
+// picks that category; clicking the active one again clears back
+// to All. The searchable picker (FilterPicker) stays the way to
+// reach any of 177 categories by typing — both drive the same
+// filter value.
+export function CategoryChipBar({
+  list,
+  value,
+  onPick,
+  onClear,
+}: {
+  list: RetailCategoryList | null;
+  value: string | null;
+  onPick: (category: string) => void;
+  onClear: () => void;
+}) {
+  if (!list || list.rows.length === 0) return null;
+  const chipCls = (active: boolean) =>
+    active
+      ? "rounded-full bg-grad-primary px-3 py-1 text-xs font-semibold whitespace-nowrap text-white shadow ring-1 ring-inset ring-white/15 transition active:scale-[0.97]"
+      : "rounded-full border border-line bg-panel px-3 py-1 text-xs font-semibold whitespace-nowrap text-muted transition hover:text-ink active:scale-[0.97]";
+  return (
+    <div
+      className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+      role="group"
+      aria-label="Filter by category"
+    >
+      <button
+        type="button"
+        onClick={onClear}
+        aria-pressed={value === null}
+        className={chipCls(value === null)}
+      >
+        All ({list.total})
+      </button>
+      {list.rows.map((c) => (
+        <button
+          key={c.id === "" ? "__uncategorised__" : c.id}
+          type="button"
+          onClick={() => (value === c.id ? onClear() : onPick(c.id))}
+          aria-pressed={value === c.id}
+          className={chipCls(value === c.id)}
+        >
+          {c.label} ({c.count})
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Picker — searchable dropdown. Type to filter, arrows + Enter to pick,
 // Esc to close. F1 opens the list (item picker, Nimbus parity — but

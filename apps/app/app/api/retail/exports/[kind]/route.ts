@@ -11,6 +11,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { matchesCategory } from "@/lib/retail-categories";
 import { isRetailExportKind } from "@/lib/retail-csv";
 import {
   accountLedgerExportTable,
@@ -415,6 +416,18 @@ export async function GET(req: Request, { params }: Ctx) {
   if (kind === "stock" && stockSupplierId !== null && !isUuid(stockSupplierId)) {
     return badRequest("supplier_id must be a valid id");
   }
+  // Category filter (owner Dec 8, 2026): the Stock screen's
+  // category picker rides the download, so the file is the
+  // filtered screen. Same rule as the stock API: "" =
+  // uncategorised, a name = exact trimmed match.
+  const stockCategory = url.searchParams.get("category");
+  if (
+    (kind === "stock" || kind === "products") &&
+    stockCategory !== null &&
+    stockCategory.length > 120
+  ) {
+    return badRequest("category must be at most 120 characters");
+  }
   const stockStatusRaw = url.searchParams.get("status");
   const stockStatus: StockFilter | null =
     kind === "stock" && stockStatusRaw !== null && stockStatusRaw !== "all"
@@ -534,10 +547,23 @@ export async function GET(req: Request, { params }: Ctx) {
     const withShopName = (t: ExportTable): ExportTable =>
       businessName ? { ...t, subtitle: `${businessName} — ${t.subtitle ?? ""}`.trim() } : t;
     if (kind === "products") {
+      // Category filter (owner Dec 8, 2026): the Products list
+      // Export CSV carries the active category, so the file is the
+      // filtered screen — same rule as the products API.
+      const productValues: unknown[] = [];
+      const productWhere: string[] = [];
+      if (stockCategory !== null) {
+        productValues.push(stockCategory.trim());
+        productWhere.push(
+          `COALESCE(NULLIF(TRIM(category), ''), '') = $${productValues.length}`,
+        );
+      }
       const products = await client.query(
         `SELECT id, sku, barcode, name, brand, category, base_unit,
                 cost_paisa, retail_price_paisa, wholesale_price_paisa, is_active
-           FROM products ORDER BY name`,
+           FROM products ${productWhere.length ? `WHERE ${productWhere.join(" AND ")}` : ""}
+          ORDER BY name`,
+        productValues,
       );
       const units = await client.query(
         `SELECT product_id, unit_name, factor_to_base, barcode,
@@ -581,13 +607,17 @@ export async function GET(req: Request, { params }: Ctx) {
         premiumProductId !== null ||
         stockSupplierId !== null ||
         stockStatus !== null ||
-        stockQ !== null;
+        stockQ !== null ||
+        stockCategory !== null;
       let allowedProductIds: Set<string> | null = null;
       if (stockFilterActive) {
         const threshold = await fetchLowStockThreshold(client, session.tenantId);
         let stockRows = await fetchStock(client, undefined, threshold);
         if (premiumProductId !== null) {
           stockRows = stockRows.filter((r) => r.product_id === premiumProductId);
+        }
+        if (stockCategory !== null) {
+          stockRows = stockRows.filter((r) => matchesCategory(r.category, stockCategory));
         }
         if (stockStatus !== null) {
           stockRows = filterStockRows(stockRows, stockStatus, threshold);

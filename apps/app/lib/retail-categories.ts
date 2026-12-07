@@ -51,6 +51,22 @@ export function categoryLabel(category: string): string {
   return category === "" ? UNCATEGORISED_LABEL : category;
 }
 
+/**
+ * Category filter match (owner Dec 8, 2026: category filter on the
+ * Products list + Stock). `filter` null = no filter (everything
+ * matches); "" = uncategorised (NULL or blank category); anything
+ * else = exact match on the trimmed name — the same rule the
+ * catalog's client-side filter and the server-side ?category=
+ * param use, so screen, API and export can never disagree.
+ */
+export function matchesCategory(
+  productCategory: string | null | undefined,
+  filter: string | null,
+): boolean {
+  if (filter === null) return true;
+  return (productCategory ?? "").trim() === filter.trim();
+}
+
 /** Aggregate product rows into one row per distinct category. */
 export function aggregateCategories(
   products: readonly CategoryProductRow[],

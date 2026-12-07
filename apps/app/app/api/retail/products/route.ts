@@ -30,8 +30,14 @@ import { syncProductDefaultDiscount } from "@/lib/retail-schemes-store";
 const READ_ROLES = ["owner", "supervisor", "cashier", "karigar"] as const;
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 
-// GET /api/retail/products?q= — the tenant's products with their units.
+// GET /api/retail/products?q=&category= — the tenant's products with their units.
 // q matches name, SKU and barcode (case-insensitive substring).
+// category= filters server-side (owner Dec 8, 2026: category filter
+// on the Products list + Stock, so it works at 46,810 products too
+// — the list must not load the whole catalog to show one category):
+// absent = all categories; "" = uncategorised (NULL or blank
+// category); a name = exact match on the trimmed name — the same
+// rule as lib matchesCategory, so API, screen and export agree.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -41,17 +47,26 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
-  const query = (new URL(req.url).searchParams.get("q") ?? "").trim();
+  const params = new URL(req.url).searchParams;
+  const query = (params.get("q") ?? "").trim();
+  const category = params.get("category");
+  if (category !== null && category.length > 120) {
+    return badRequest("category must be at most 120 characters");
+  }
 
   const products = await withTenant(session.tenantId, async (client) => {
     const values: unknown[] = [];
-    let where = "";
+    const where: string[] = [];
     if (query) {
       values.push(`%${query}%`);
-      where = `WHERE (name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1)`;
+      where.push(`(name ILIKE $${values.length} OR sku ILIKE $${values.length} OR barcode ILIKE $${values.length})`);
+    }
+    if (category !== null) {
+      values.push(category.trim());
+      where.push(`COALESCE(NULLIF(TRIM(category), ''), '') = $${values.length}`);
     }
     const res = await client.query(
-      `SELECT id FROM products ${where} ORDER BY name`,
+      `SELECT id FROM products ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY name`,
       values,
     );
     // (speed train, owner Dec 6) One batched read for the whole

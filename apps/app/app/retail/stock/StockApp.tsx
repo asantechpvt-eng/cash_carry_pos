@@ -18,9 +18,11 @@ import {
   type StockFilter,
 } from "@/lib/retail-stock";
 import {
+  CategoryChipBar,
   FilterPicker,
   FilterSelect,
   PremiumFilterBar,
+  useRetailCategories,
   useRetailDepartments,
   useRetailProducts,
   useRetailSuppliers,
@@ -161,6 +163,13 @@ export default function StockApp() {
   // so for a cashier it loads empty and the picker stays hidden.
   const [item, setItem] = useState<PickerOption | null>(null);
   const [supplier, setSupplier] = useState<PickerOption | null>(null);
+  // Category filter (owner Dec 8, 2026): same picker + counts as
+  // the Products list — null = all categories, "" = uncategorised.
+  // Filters server-side (see the stock API: ?category=), so the
+  // list and the KPI cards are exactly the filtered set.
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const categoryList = useRetailCategories();
+  const categories = categoryList?.options ?? null;
   const products = useRetailProducts();
   const suppliers = useRetailSuppliers();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -182,16 +191,18 @@ export default function StockApp() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [kpiOpen, setKpiOpen] = useState(false);
 
-  // Server-side item/supplier filter: the fetch URL carries the
-  // picked ids, so the list (and the KPI cards, which are computed
-  // from the same rows) is exactly the filtered set.
+  // Server-side item/supplier/category filter: the fetch URL
+  // carries the picked values, so the list (and the KPI cards,
+  // which are computed from the same rows) is exactly the
+  // filtered set.
   const stockUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (item) params.set("product_id", item.id);
     if (supplier) params.set("supplier_id", supplier.id);
+    if (categoryFilter !== null) params.set("category", categoryFilter);
     const s = params.toString();
     return s ? `/api/retail/stock?${s}` : "/api/retail/stock";
-  }, [item, supplier]);
+  }, [item, supplier, categoryFilter]);
 
   useEffect(() => {
     let live = true;
@@ -248,9 +259,18 @@ export default function StockApp() {
         department === "all" ||
         (department === "general" ? r.department_id === null : r.department_id === department),
     );
+    // Category is also filtered server-side; the client-side
+    // check keeps a stale (pre-refetch) list from showing the
+    // wrong category — same pattern as the item filter below.
+    const inCategory =
+      categoryFilter === null
+        ? all
+        : all.filter(
+            (r) => (r.category ?? "").trim() === categoryFilter.trim(),
+          );
     // Item is also filtered server-side; the client-side check keeps
     // a stale (pre-refetch) list from showing the wrong product.
-    const picked = item ? all.filter((r) => r.product_id === item.id) : all;
+    const picked = item ? inCategory.filter((r) => r.product_id === item.id) : inCategory;
     const q = query.trim().toLowerCase();
     if (!q) return picked;
     return picked.filter(
@@ -259,7 +279,7 @@ export default function StockApp() {
         r.sku.toLowerCase().includes(q) ||
         (r.barcode ?? "").toLowerCase().includes(q),
     );
-  }, [data, query, filter, department, item, threshold]);
+  }, [data, query, filter, department, item, categoryFilter, threshold]);
   // (speed-2000, owner Dec 6) Render cap: at 2000 products the
   // stock table built 2000 rows on open. First 300 render;
   // search/filter narrows the rest. Under the cap: unchanged.
@@ -284,11 +304,12 @@ export default function StockApp() {
     const params = new URLSearchParams();
     if (item) params.set("product_id", item.id);
     if (supplier) params.set("supplier_id", supplier.id);
+    if (categoryFilter !== null) params.set("category", categoryFilter);
     if (filter !== "all") params.set("status", filter);
     if (department !== "all") params.set("department", department);
     if (query.trim()) params.set("q", query.trim());
     return params.toString();
-  }, [item, supplier, filter, department, query]);
+  }, [item, supplier, categoryFilter, filter, department, query]);
   // One href per format (literal format strings, so the three
   // export links stay greppable); the active filters ride as a
   // query suffix on each.
@@ -489,15 +510,28 @@ export default function StockApp() {
           </span>
         }
       >
+        {/* Category chips (owner Dec 8, 2026: "upar ak choti bar"
+            — one slim line on top: All (N) + one chip per category
+            with its count; the bar scrolls horizontally inside
+            itself, so the page never grows taller. The searchable
+            picker inside the collapsed filter bar below reaches any
+            category by typing — both drive the same filter. */}
+        <CategoryChipBar
+          list={categoryList}
+          value={categoryFilter}
+          onPick={setCategoryFilter}
+          onClear={() => setCategoryFilter(null)}
+        />
         <PremiumFilterBar
           title="Filter stock"
-          hasActiveFilters={filter !== "all" || department !== "all" || query.trim() !== "" || item !== null || supplier !== null}
+          hasActiveFilters={filter !== "all" || department !== "all" || query.trim() !== "" || item !== null || supplier !== null || categoryFilter !== null}
           onClear={() => {
             setFilter("all");
             setDepartment("all");
             setQuery("");
             setItem(null);
             setSupplier(null);
+            setCategoryFilter(null);
           }}
           resultText={`${rows.length} ${rows.length === 1 ? "product" : "products"}`}
           defaultCollapsed
@@ -508,6 +542,9 @@ export default function StockApp() {
               : []),
             ...(item ? [{ key: "item", label: `Item: ${item.label}${item.sub ? ` · ${item.sub}` : ""}`, onRemove: () => setItem(null) }] : []),
             ...(supplier ? [{ key: "supplier", label: `Supplier: ${supplier.label}`, onRemove: () => setSupplier(null) }] : []),
+            ...(categoryFilter !== null && categoryChipLabel
+              ? [{ key: "category", label: categoryChipLabel, onRemove: () => setCategoryFilter(null) }]
+              : []),
           ]}
         >
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter products by stock status">
@@ -539,6 +576,15 @@ export default function StockApp() {
               ]}
             />
           )}
+          <FilterPicker
+            label="Category"
+            placeholder="Type a category name"
+            options={categories}
+            value={pickedCategory}
+            onPick={(o) => setCategoryFilter(o.id)}
+            onClear={() => setCategoryFilter(null)}
+            ariaLabel="Filter stock by category"
+          />
           <FilterPicker
             label="Item"
             placeholder="Type code, name or SKU, or press F1"

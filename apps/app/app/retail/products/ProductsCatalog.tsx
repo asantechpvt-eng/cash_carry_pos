@@ -70,7 +70,13 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
-import { FilterSelect } from "../components/PremiumFilterBar";
+import {
+  CategoryChipBar,
+  FilterPicker,
+  FilterSelect,
+  PremiumFilterBar,
+  useRetailCategories,
+} from "../components/PremiumFilterBar";
 import { IconChevronRight, IconDownload, IconInventory, IconPlus } from "../../components/icons";
 
 /** (owner Dec 6) A product's customer-facing price: net of its
@@ -492,6 +498,11 @@ export default function ProductsCatalog({
     productGroups: [],
   });
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
+  // Category filter (owner Dec 8, 2026): options + counts from
+  // GET /api/retail/categories — the same GROUP BY the Categories
+  // page renders, so the counts can never disagree with it.
+  const categoryList = useRetailCategories();
+  const categories = categoryList?.options ?? null;
   // Inline "+" popup for a new grouping row (owner rule: attribute
   // fields add/edit via popup with a shortcut method). The parent
   // defaults to the form's current selection for that level.
@@ -560,7 +571,18 @@ export default function ProductsCatalog({
 
   const load = useCallback(async () => {
     try {
-      const data = await apiGet<{ products: RetailProductRow[] }>("/api/retail/products");
+      // Category filter (owner Dec 8, 2026): the list fetches
+      // server-side filtered, so picking a category never loads
+      // the whole catalog to show a slice of it — at 46,810
+      // products this is the difference between instant and a
+      // multi-megabyte fetch. "" = uncategorised.
+      const params =
+        categoryFilter === null
+          ? ""
+          : `?category=${encodeURIComponent(categoryFilter)}`;
+      const data = await apiGet<{ products: RetailProductRow[] }>(
+        `/api/retail/products${params}`,
+      );
       setProducts(data.products ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load products");
@@ -593,7 +615,7 @@ export default function ProductsCatalog({
     } catch {
       setSuppliers([]);
     }
-  }, []);
+  }, [categoryFilter]);
   useEffect(() => { void load(); }, [load]);
 
   // Header refresh button: re-fetch the product list in place
@@ -930,6 +952,20 @@ export default function ProductsCatalog({
   // search and filters narrow the rest. Counts above still show
   // the true totals. Catalogs under the cap are unchanged.
   const shownVisible = visible.slice(0, 300);
+  // Category filter (owner Dec 8, 2026): the picked option, for
+  // the filter bar's chip and picker value. The id is the raw
+  // category name ("" = uncategorised); the sub-line carries the
+  // count, so the chip reads "Category: Grocery · 120 products".
+  const pickedCategory =
+    categoryFilter === null
+      ? null
+      : (categories?.find((o) => o.id === categoryFilter) ?? null);
+  const categoryChipLabel =
+    categoryFilter === null
+      ? null
+      : pickedCategory
+        ? `Category: ${pickedCategory.label} · ${pickedCategory.sub ?? ""}`.trim()
+        : `Category: ${categoryFilter === "" ? "Uncategorised" : categoryFilter}`;
   const departmentName = (id: string | null): string =>
     id === null
       ? "General"
@@ -964,7 +1000,14 @@ export default function ProductsCatalog({
             <Link href="/retail/prices" className={`${btnGhostCls} inline-flex items-center gap-1.5`}>
               Price Control
             </Link>
-            <a href="/api/retail/exports/products" className={`${btnGhostCls} inline-flex items-center gap-1.5`}>
+            <a
+              href={
+                categoryFilter === null
+                  ? "/api/retail/exports/products"
+                  : `/api/retail/exports/products?category=${encodeURIComponent(categoryFilter)}`
+              }
+              className={`${btnGhostCls} inline-flex items-center gap-1.5`}
+            >
               Export CSV
             </a>
             <button type="button" onClick={startNew} className={`${btnCls} inline-flex items-center gap-1.5`}>
@@ -2273,6 +2316,51 @@ export default function ProductsCatalog({
           </div>
         }
       >
+        {/* Category chips (owner Dec 8, 2026: "upar ak choti bar"
+            — one slim line on top: All (N) + one chip per category
+            with its count; the bar scrolls horizontally inside
+            itself, so the page never grows taller. The collapsible
+            picker below is the way to reach any of 177 categories
+            by typing — both drive the same filter. */}
+        <CategoryChipBar
+          list={categoryList}
+          value={categoryFilter}
+          onPick={setCategoryFilter}
+          onClear={() => setCategoryFilter(null)}
+        />
+        {/* Category filter (owner Dec 8, 2026): collapsible, so the
+            list stays clean — collapsed it is one line with the
+            active category chip + the live count; expand it to pick
+            a category (searchable — 177 categories after the
+            Retaillion import). Picking refetches server-side, so
+            one category never loads the whole catalog. */}
+        <PremiumFilterBar
+          title="Filter by category"
+          hasActiveFilters={categoryFilter !== null}
+          onClear={() => setCategoryFilter(null)}
+          resultText={`${visible.length} of ${products.length} products`}
+          defaultCollapsed
+          actions={
+            <Link href="/retail/categories" className={btnGhostCls}>
+              All categories
+            </Link>
+          }
+          activeChips={
+            categoryChipLabel
+              ? [{ key: "category", label: categoryChipLabel, onRemove: () => setCategoryFilter(null) }]
+              : []
+          }
+        >
+          <FilterPicker
+            label="Category"
+            placeholder="Type a category name"
+            options={categories}
+            value={pickedCategory}
+            onPick={(o) => setCategoryFilter(o.id)}
+            onClear={() => setCategoryFilter(null)}
+            ariaLabel="Filter products by category"
+          />
+        </PremiumFilterBar>
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <div className="min-w-[280px] flex-1">
             <input
@@ -2302,23 +2390,6 @@ export default function ProductsCatalog({
                 Clear
               </button>
             </span>
-          )}
-          {categoryFilter !== null && (
-            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
-              <span>
-                Category:{" "}
-                <span className="font-medium text-ink">
-                  {categoryFilter === "" ? "Uncategorised" : categoryFilter}
-                </span>{" "}
-                · {visible.length} product{visible.length === 1 ? "" : "s"}
-              </span>
-              <Link href="/retail/categories" className={btnGhostCls}>
-                All categories
-              </Link>
-              <button type="button" className={btnGhostCls} onClick={() => setCategoryFilter(null)}>
-                Clear filter
-              </button>
-            </p>
           )}
         </div>
 

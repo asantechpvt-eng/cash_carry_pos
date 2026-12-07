@@ -7,6 +7,7 @@ import {
   UNCATEGORISED_LABEL,
   aggregateCategories,
   categoryLabel,
+  matchesCategory,
   parseCategoryRename,
   parseNewCategoryName,
 } from "./retail-categories.ts";
@@ -86,4 +87,23 @@ test("parseNewCategoryName trims and enforces the limit", () => {
   assert.ok("error" in parseNewCategoryName(""));
   assert.ok("error" in parseNewCategoryName("   "));
   assert.ok("error" in parseNewCategoryName("x".repeat(121)));
+});
+
+test("matchesCategory: null filter matches everything", () => {
+  assert.equal(matchesCategory("Rice", null), true);
+  assert.equal(matchesCategory("", null), true);
+  assert.equal(matchesCategory(null, null), true);
+});
+
+test("matchesCategory: exact trimmed match, uncategorised is blank", () => {
+  assert.equal(matchesCategory("Rice", "Rice"), true);
+  assert.equal(matchesCategory("  Rice  ", "Rice"), true);
+  assert.equal(matchesCategory("Rice", "Flour"), false);
+  // Case-sensitive, like the catalog's existing client-side filter.
+  assert.equal(matchesCategory("Rice", "rice"), false);
+  // "" means uncategorised: NULL or blank category only.
+  assert.equal(matchesCategory(null, ""), true);
+  assert.equal(matchesCategory("   ", ""), true);
+  assert.equal(matchesCategory("", ""), true);
+  assert.equal(matchesCategory("Rice", ""), false);
 });

@@ -947,6 +947,11 @@ export interface StockRow {
    *  (category) — null when the product has none. */
   department_id: string | null;
   department_name: string | null;
+  /** Category filter (owner Dec 8, 2026): the product's free-text
+   *  category — null/blank = uncategorised. Carried on the row so
+   *  the Stock screen, the stock API and the stock export all
+   *  filter on the same value. */
+  category: string | null;
   total_qty: number;
   batch_count: number;
   nearest_expiry: string | null;
@@ -977,7 +982,7 @@ export async function fetchStock(
 ): Promise<StockRow[]> {
   const products = await client.query(
     `SELECT p.id, p.sku, p.barcode, p.name, p.base_unit, p.retail_price_paisa, p.is_active,
-            p.low_stock_alert, p.department_id, d.name AS department_name
+            p.low_stock_alert, p.department_id, d.name AS department_name, p.category
        FROM products p
        LEFT JOIN departments d ON d.id = p.department_id
       ORDER BY p.name`,
@@ -1033,6 +1038,7 @@ export async function fetchStock(
       low_stock_alert: (p.low_stock_alert as number | null) ?? null,
       department_id: (p.department_id as string | null) ?? null,
       department_name: (p.department_name as string | null) ?? null,
+      category: (p.category as string | null) ?? null,
       total_qty: total,
       batch_count: list.length,
       nearest_expiry: nearest,

@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { matchesCategory } from "@/lib/retail-categories";
 import {
   fetchLowStockThreshold,
   fetchStock,
@@ -71,6 +72,15 @@ export async function GET(req: Request) {
   if (supplierId !== null && !isUuid(supplierId)) {
     return badRequest("supplier_id must be a valid id");
   }
+  // Category filter (owner Dec 8, 2026): same rule as the
+  // Products list — absent = all, "" = uncategorised, a name =
+  // exact trimmed match. Applied server-side so the list (and the
+  // KPI cards, computed from the same rows) is exactly the
+  // filtered set, at 46,810 products too.
+  const category = url.searchParams.get("category");
+  if (category !== null && category.length > 120) {
+    return badRequest("category must be at most 120 characters");
+  }
   const { stock, summary } = await withTenant(session.tenantId, async (client) => {
     const threshold = await fetchLowStockThreshold(client, session.tenantId);
     const all = await fetchStock(client, undefined, threshold);
@@ -81,6 +91,9 @@ export async function GET(req: Request) {
     if (supplierId !== null) {
       const ids = await fetchSupplierProductIds(client, supplierId);
       stock = stock.filter((r) => ids.has(r.product_id));
+    }
+    if (category !== null) {
+      stock = stock.filter((r) => matchesCategory(r.category, category));
     }
     const profit = await fetchStockSalesProfit(client);
     // The KPI cards are computed from the same (filtered) rows the
