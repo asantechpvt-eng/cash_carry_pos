@@ -6,7 +6,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -299,6 +299,28 @@ export default function StockApp() {
     const s = params.toString();
     return s ? `/api/retail/stock?${s}` : "/api/retail/stock";
   }, [branch, item, supplier, categoryFilter, debouncedQuery, filter, department, page]);
+
+  // (211) Batch-row RETURN: a batch row's Return button opens the
+  // Purchase Returns tab with that product + batch pre-selected.
+  // The ids are validated against the loaded stock rows — a stale
+  // or foreign id falls back to no pre-selection.
+  const router = useRouter();
+  const returnProductId = searchParams.get("returnProduct");
+  const returnBatchId = searchParams.get("returnBatch");
+  function openReturnFor(productId: string, batchId: string) {
+    router.replace(`/retail/stock?tab=returns&returnProduct=${productId}&returnBatch=${batchId}`);
+  }
+  const wave1Products = useMemo(
+    () =>
+      (data?.stock ?? []).map((r) => ({
+        product_id: r.product_id,
+        name: r.name,
+        sku: r.sku,
+        base_unit: r.base_unit,
+        batches: r.batches.map((b) => ({ id: b.id, batch_no: b.batch_no, qty_on_hand: b.qty_on_hand, bin_code: b.bin_code ?? null })),
+      })),
+    [data],
+  );
 
   useEffect(() => {
     let live = true;
@@ -790,6 +812,12 @@ export default function StockApp() {
                             <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => setEditingBatch({ batch: b, product: r })}>
                               Edit
                             </button>
+                            {/* (211) Return this batch to the supplier — opens the
+                                Purchase Returns tab with this product + batch
+                                pre-selected; qty + reason, then confirm. */}
+                            <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => openReturnFor(r.product_id, b.id)}>
+                              Return
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -979,14 +1007,18 @@ export default function StockApp() {
       {tab !== "stock" && tab !== "grns" && tab !== "audit" && tab !== "transfers" && (
       <StockWave1Sections
         section={tab}
-        products={(data?.stock ?? []).map((r) => ({
-          product_id: r.product_id,
-          name: r.name,
-          sku: r.sku,
-          base_unit: r.base_unit,
-          batches: r.batches.map((b) => ({ id: b.id, batch_no: b.batch_no, qty_on_hand: b.qty_on_hand, bin_code: b.bin_code ?? null })),
-        }))}
+        products={wave1Products}
         onStockChanged={() => setReloadKey((k) => k + 1)}
+        initialReturnProductId={
+          wave1Products.some((p) => p.product_id === returnProductId) ? returnProductId : null
+        }
+        initialReturnBatchId={
+          wave1Products
+            .find((p) => p.product_id === returnProductId)
+            ?.batches.some((b) => b.id === returnBatchId)
+            ? returnBatchId
+            : null
+        }
       />
       )}
       </div>

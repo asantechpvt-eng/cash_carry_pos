@@ -860,13 +860,20 @@ const RTV_PRINT_CSS = `
 }
 `;
 
-function ReturnsSection({ products, onStockChanged }: { products: Wave1Product[]; onStockChanged: () => void }) {
+// (211) Purchase Returns tab — exported so the Stock page can
+// render it as its own tab (owner Dec 7: "purchase return ki tab
+// bnao"). The form + the list of earlier returns live here.
+export function ReturnsSection({ products, onStockChanged, initialProductId = null, initialBatchId = null }: { products: Wave1Product[]; onStockChanged: () => void; initialProductId?: string | null; initialBatchId?: string | null }) {
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [supplier, setSupplier] = useState("");
-  const [productId, setProductId] = useState("");
-  const [batchId, setBatchId] = useState("");
+  // (197) Batch-row RETURN pre-selection: the Stock page's Return
+  // button opens this tab with a product + batch already chosen.
+  // The section mounts fresh with the tab, so the initial state
+  // is the pre-selection; changing the product clears the batch.
+  const [productId, setProductId] = useState(initialProductId ?? "");
+  const [batchId, setBatchId] = useState(initialBatchId ?? "");
   const [qty, setQty] = useState("");
   // (197) Reason is required on every return, free-form or GRN.
   const [reason, setReason] = useState("");
@@ -1349,17 +1356,22 @@ export function StockWave1Sections({
   products,
   onStockChanged,
   section,
+  initialReturnProductId = null,
+  initialReturnBatchId = null,
 }: {
   products: Wave1Product[];
   onStockChanged: () => void;
   /** Omit to render every section (old behaviour); a tab passes one. */
   section?: StockWave1Section;
+  /** (211) Batch-row Return pre-selection for the returns tab. */
+  initialReturnProductId?: string | null;
+  initialReturnBatchId?: string | null;
 }) {
   return (
     <>
       {(!section || section === "counts") && <CountsSection onStockChanged={onStockChanged} />}
       {(!section || section === "adjustments") && <AdjustmentsSection products={products} onStockChanged={onStockChanged} />}
-      {(!section || section === "returns") && <ReturnsSection products={products} onStockChanged={onStockChanged} />}
+      {(!section || section === "returns") && <ReturnsSection products={products} onStockChanged={onStockChanged} initialProductId={initialReturnProductId} initialBatchId={initialReturnBatchId} />}
       {(!section || section === "vendor") && <VendorBenefitsSection />}
     </>
   );
