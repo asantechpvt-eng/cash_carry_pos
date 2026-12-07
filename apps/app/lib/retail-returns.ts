@@ -62,12 +62,30 @@ export interface PurchaseReturnLineInput {
   /** Cost per base unit in paisa; null = resolve from the batch /
    *  product cost in the store at creation time. */
   cost_paisa: number | null;
+  /** (197) The GRN line this return line comes from; null for the
+   *  old free-form returns. The store caps qty at
+   *  received-minus-already-returned for this line. */
+  grn_item_id: string | null;
 }
 
 export interface PurchaseReturnInput {
   supplier_name: string;
   supplier_id: string | null;
+  /** (197) Why the goods go back — required, 1–200 chars. */
+  reason: string;
+  /** (197) The GRN being returned against; null for free-form. */
+  grn_id: string | null;
   items: PurchaseReturnLineInput[];
+}
+
+/** (197) How much of a GRN line is still returnable: what was
+ *  received minus what sent returns already took back. Drafts do
+ *  not count — they deduct nothing until sent. Never negative. */
+export function grnLineRemainingQty(
+  receivedQty: number,
+  alreadyReturnedQty: number,
+): number {
+  return Math.max(0, receivedQty - alreadyReturnedQty);
 }
 
 function isValidQty(value: unknown): value is number {
@@ -88,6 +106,24 @@ export function parsePurchaseReturnBody(
   if (rawSupplier !== undefined && rawSupplier !== null && rawSupplier !== "") {
     if (!isUuid(rawSupplier)) return { error: "supplierId must be a valid id" };
     supplier_id = rawSupplier;
+  }
+  // (197) Reason is required — a return without a reason is not
+  // recorded. 1–200 chars, trimmed.
+  const reasonRaw = body.reason;
+  if (typeof reasonRaw !== "string" || reasonRaw.trim().length === 0) {
+    return { error: "Reason is required" };
+  }
+  if (reasonRaw.trim().length > 200) {
+    return { error: "Reason must be 200 characters or less" };
+  }
+  const reason = reasonRaw.trim();
+  // (197) Optional GRN link — validated against the DB in the store
+  // (exists, received, same supplier, qty caps per line).
+  let grn_id: string | null = null;
+  const rawGrn = body.grnId ?? body.grn_id;
+  if (rawGrn !== undefined && rawGrn !== null && rawGrn !== "") {
+    if (!isUuid(rawGrn)) return { error: "grnId must be a valid id" };
+    grn_id = rawGrn;
   }
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 100) {
     return { error: "items must be a non-empty array (max 100)" };
@@ -117,7 +153,18 @@ export function parsePurchaseReturnBody(
       }
       cost_paisa = rawCost;
     }
-    items.push({ product_id: productId, batch_id, qty: raw.qty, cost_paisa });
+    // (197) Optional GRN-line link; the store verifies it belongs
+    // to the return's GRN and caps the qty.
+    let grn_item_id: string | null = null;
+    const rawGrnItem = raw.grnItemId ?? raw.grn_item_id;
+    if (rawGrnItem !== undefined && rawGrnItem !== null && rawGrnItem !== "") {
+      if (!isUuid(rawGrnItem)) return { error: `Line ${i + 1}: grnItemId must be a valid id` };
+      grn_item_id = rawGrnItem;
+    }
+    if (grn_item_id !== null && grn_id === null) {
+      return { error: `Line ${i + 1}: a GRN line needs its GRN (grnId)` };
+    }
+    items.push({ product_id: productId, batch_id, qty: raw.qty, cost_paisa, grn_item_id });
   }
-  return { supplier_name: supplierRaw.trim(), supplier_id, items };
+  return { supplier_name: supplierRaw.trim(), supplier_id, reason, grn_id, items };
 }
