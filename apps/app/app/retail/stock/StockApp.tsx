@@ -161,6 +161,16 @@ export default function StockApp() {
     router.replace(next === "stock" ? "/retail/stock" : "/retail/stock?tab=purchase-returns");
   }
 
+  // (197) Batch-row RETURN: a batch row's Return button opens the
+  // Purchase Returns tab with that product + batch pre-selected.
+  // The ids are validated against the loaded stock rows — a stale
+  // or foreign id falls back to no pre-selection.
+  const returnProductId = searchParams.get("returnProduct");
+  const returnBatchId = searchParams.get("returnBatch");
+  function openReturnFor(productId: string, batchId: string) {
+    router.replace(`/retail/stock?tab=purchase-returns&returnProduct=${productId}&returnBatch=${batchId}`);
+  }
+
   // Products for the Wave 1 sections (and the Returns tab) — the
   // same mapping StockWave1Sections used to receive inline.
   const wave1Products = useMemo(
@@ -498,6 +508,12 @@ export default function StockApp() {
                             <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => setEditingBatch({ batch: b, product: r })}>
                               Edit
                             </button>
+                            {/* (197) Return this batch to the supplier — opens the
+                                Purchase Returns tab with this product + batch
+                                pre-selected; qty + reason, then confirm. */}
+                            <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => openReturnFor(r.product_id, b.id)}>
+                              Return
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -659,6 +675,16 @@ export default function StockApp() {
         <ReturnsSection
           products={wave1Products}
           onStockChanged={() => setReloadKey((k) => k + 1)}
+          initialProductId={
+            wave1Products.some((p) => p.product_id === returnProductId) ? returnProductId : null
+          }
+          initialBatchId={
+            wave1Products
+              .find((p) => p.product_id === returnProductId)
+              ?.batches.some((b) => b.id === returnBatchId)
+              ? returnBatchId
+              : null
+          }
         />
       )}
       </div>
