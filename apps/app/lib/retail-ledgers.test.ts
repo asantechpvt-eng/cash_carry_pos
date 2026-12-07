@@ -10,11 +10,15 @@ import {
   ageSupplierPayable,
   buildCustomerLedgerCsv,
   buildSupplierLedgerCsv,
+  customLedgerBounds,
   inRangeBounds,
   isLedgerRange,
+  isRealLedgerDate,
   ledgerRangeBounds,
+  ledgerRangeLabel,
   ledgerReportFilename,
   ledgerRowStatus,
+  resolveLedgerBounds,
   summarizeCustomerLedger,
   summarizeSupplierLedger,
   supplierPayableFromFacts,
@@ -24,9 +28,10 @@ import {
 // A Monday mid-month, local time — ranges are local-day bounds.
 const NOW = new Date(2026, 10, 9, 12, 0, 0); // Mon 9 Nov 2026 12:00
 
-test("ledger ranges parse and label exactly the seven Xona filters", () => {
+test("ledger ranges parse and label exactly the seven Xona filters plus Custom Range", () => {
   assert.equal(isLedgerRange("today"), true);
   assert.equal(isLedgerRange("last-year"), true);
+  assert.equal(isLedgerRange("custom"), true);
   assert.equal(isLedgerRange("last-30-days"), false);
   assert.equal(isLedgerRange(""), false);
   assert.deepEqual(Object.keys(LEDGER_RANGE_LABELS), [
@@ -37,7 +42,39 @@ test("ledger ranges parse and label exactly the seven Xona filters", () => {
     "this-month",
     "this-year",
     "last-year",
+    // (Dec 7, owner order) Custom Range added deliberately — the
+    // ledger filter lets the owner pick any From/To dates.
+    "custom",
   ]);
+});
+
+test("custom ledger bounds are inclusive local days; bad pairs are null", () => {
+  const b = customLedgerBounds("2026-12-01", "2026-12-07")!;
+  assert.equal(b.from.getFullYear(), 2026);
+  assert.equal(b.from.getMonth(), 11);
+  assert.equal(b.from.getDate(), 1);
+  assert.equal(b.from.getHours(), 0);
+  assert.equal(b.to.getDate(), 8); // exclusive next day
+  assert.equal(inRangeBounds("2026-12-07T23:59:00", b), true);
+  assert.equal(inRangeBounds("2026-12-08T00:00:00", b), false);
+  assert.equal(customLedgerBounds("2026-12-07", "2026-12-01"), null);
+  assert.equal(customLedgerBounds("2026-02-30", "2026-03-01"), null);
+  assert.equal(customLedgerBounds("01-12-2026", "2026-12-07"), null);
+  assert.equal(customLedgerBounds("", ""), null);
+  assert.equal(isRealLedgerDate("2026-02-29"), false); // 2026 is not a leap year
+  assert.equal(isRealLedgerDate("2024-02-29"), true);
+  // Presets resolve to the same bounds as ledgerRangeBounds (same
+  // day — both read the current date, so compare the day, not the
+  // object identity).
+  const preset = resolveLedgerBounds("today")!;
+  assert.equal(preset.from.getHours(), 0);
+  assert.equal(preset.to.getTime() - preset.from.getTime(), 86_400_000);
+  assert.equal(resolveLedgerBounds("all-time"), null);
+  assert.equal(resolveLedgerBounds("custom"), null); // no dates, no bounds
+  assert.equal(ledgerRangeLabel("custom", "2026-12-01", "2026-12-07"), "2026-12-01 to 2026-12-07");
+  assert.equal(ledgerRangeLabel("today"), "Today");
+  assert.equal(ledgerReportFilename("customers", "custom", "pdf"), "retail-customers-ledger-custom.pdf");
+  assert.equal(ledgerReportFilename("suppliers", "today", "xlsx"), "retail-suppliers-ledger-today.xlsx");
 });
 
 test("range bounds are local-day [from, to) windows", () => {

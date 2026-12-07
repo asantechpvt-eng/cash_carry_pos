@@ -2,6 +2,7 @@ import { withTenant } from "@asantech/db";
 import {
   badRequest,
   isUuid,
+  notFound,
   requireFeature,
   requireRole,
   requireSession,
@@ -20,6 +21,8 @@ import {
   cashPositionExportTable,
   creditExportTable,
   customerAgeingExportTable,
+  customerLedgerExportTable,
+  customerLedgerListExportTable,
   customerReceiptsExportTable,
   customerSalesExportTable,
   customersExportTable,
@@ -42,6 +45,8 @@ import {
   salesReportExportTable,
   stockExportTable,
   stockHealthExportTable,
+  supplierLedgerExportTable,
+  supplierLedgerListExportTable,
   supplierPayablesExportTable,
   supplierPaymentsExportTable,
   suppliersExportTable,
@@ -70,6 +75,7 @@ import {
 } from "@/lib/retail-reports-a-suite-store";
 import {
   fetchPerBranchSupplierPayables,
+  fetchSupplierDetail,
   fetchSupplierLedger,
 } from "@/lib/retail-supplier-ledger-store";
 import {
@@ -105,7 +111,17 @@ import {
   summarizeRetailSales,
   type RetailReportSaleRow,
 } from "@/lib/retail-dashboard";
-import { fetchCreditCustomers } from "@/lib/retail-credit-store";
+import { fetchCreditCustomers, fetchCustomerLedger } from "@/lib/retail-credit-store";
+import { fetchCustomerLedgerActivity } from "@/lib/retail-ledger-store";
+import {
+  inRangeBounds,
+  isLedgerRange,
+  ledgerRangeLabel,
+  ledgerRowStatus,
+  resolveLedgerBounds,
+  summarizeCustomerLedger,
+  type RangeBounds,
+} from "@/lib/retail-ledgers";
 import {
   fetchManualExpenseTotalPaisa,
   fetchRetailExpenses,
@@ -122,6 +138,13 @@ import { filterStockRows, type StockFilter } from "@/lib/retail-stock";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
 import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
+
+const CUSTOMER_LEDGER_KIND_LABELS: Record<string, string> = {
+  credit_sale: "Credit Sale",
+  payment: "Payment",
+  opening: "Opening Balance",
+  adjustment: "Adjustment",
+};
 
 // GET /api/retail/exports/[kind]?format=csv|pdf|xlsx — server-side
 // downloads (Wave 2 h6, extended Phase 5 for Xona parity).
@@ -208,9 +231,16 @@ export async function GET(req: Request, { params }: Ctx) {
   const format = formatRaw;
 
   const featureKey =
-    kind === "credit" || kind === "ledgers"
+    kind === "credit" ||
+    kind === "ledgers" ||
+    kind === "customer-ledger" ||
+    kind === "customer-ledger-list"
       ? "udhaar"
-      : kind === "products" || kind === "stock" || kind === "suppliers"
+      : kind === "products" ||
+          kind === "stock" ||
+          kind === "suppliers" ||
+          kind === "supplier-ledger" ||
+          kind === "supplier-ledger-list"
         ? "retail_catalog"
         : kind === "customers"
           ? "customers"
@@ -235,7 +265,8 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
-    kind === "account-ledger" || kind === "suppliers"
+    kind === "account-ledger" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
+    kind === "customer-ledger-list" || kind === "supplier-ledger-list"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -259,6 +290,42 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "return-items" || kind === "account-ledger") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
+  // (Dec 7, owner order) Per-party ledger reports: ?range=<preset
+  // or custom> (&from=YYYY-MM-DD&to=YYYY-MM-DD for custom) +
+  // ?customer_id / ?supplier_id for the single-party kinds.
+  // Default is all-time — the credit page's own nature — so a
+  // plain ?customer_id=…&format=pdf still downloads the full
+  // specific report.
+  let ledgerBounds: RangeBounds | null = null;
+  let ledgerLabel = "All Time";
+  let ledgerPartyId: string | null = null;
+  let ledgerPartyMissing = false;
+  if (
+    kind === "customer-ledger" ||
+    kind === "supplier-ledger" ||
+    kind === "customer-ledger-list" ||
+    kind === "supplier-ledger-list"
+  ) {
+    const rangeRaw = url.searchParams.get("range") ?? "all-time";
+    if (!isLedgerRange(rangeRaw)) return badRequest("Unknown ledger range");
+    const from = url.searchParams.get("from") ?? undefined;
+    const to = url.searchParams.get("to") ?? undefined;
+    if (rangeRaw === "custom" && resolveLedgerBounds("custom", from, to) === null) {
+      return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+    }
+    ledgerBounds = resolveLedgerBounds(rangeRaw, from, to);
+    ledgerLabel = ledgerRangeLabel(rangeRaw, from, to);
+    const partyParam = url.searchParams.get(
+      kind.startsWith("customer") ? "customer_id" : "supplier_id",
+    );
+    if (kind === "customer-ledger" || kind === "supplier-ledger") {
+      if (!partyParam) return badRequest("customer_id (or supplier_id) is required");
+      if (!isUuid(partyParam)) return badRequest("Unknown customer or supplier");
+    } else if (partyParam !== null && !isUuid(partyParam)) {
+      return badRequest("Unknown customer or supplier");
+    }
+    ledgerPartyId = partyParam;
   }
   let asOf = todayInTenantTz();
   if (kind === "customer-ageing") {
@@ -667,6 +734,129 @@ export async function GET(req: Request, { params }: Ctx) {
           last_purchase_at: c.last_purchase_at,
           last_payment_at: c.last_payment_at,
         })),
+      );
+    }
+    if (kind === "customer-ledger-list") {
+      // (Dec 7, owner order) The Customer Ledger screen's own
+      // table as a file — same rows the screen shows for the same
+      // range, so the download can never disagree with it.
+      const [customers, activity] = await Promise.all([
+        fetchCreditCustomers(client),
+        fetchCustomerLedgerActivity(client, ledgerBounds),
+      ]);
+      return withShopName(
+        customerLedgerListExportTable(
+          customers.map((c) => {
+            const act = activity.get(c.id) ?? {
+              salesPaisa: 0,
+              manualPaisa: 0,
+              paidPaisa: 0,
+            };
+            return {
+              name: c.name,
+              phone: c.phone,
+              customer_type: c.customer_type,
+              total_billed_paisa: act.salesPaisa + act.manualPaisa,
+              sales_pending_paisa: act.salesPaisa,
+              manual_pending_paisa: act.manualPaisa,
+              manual_paid_paisa: act.paidPaisa,
+              remaining_balance_paisa: c.outstanding_paisa,
+              status: ledgerRowStatus(c.outstanding_paisa, c.credit_limit_paisa),
+            };
+          }),
+          ledgerLabel,
+        ),
+      );
+    }
+    if (kind === "supplier-ledger-list") {
+      // (Dec 7, owner order) The Supplier Ledger screen's own
+      // table as a file — same rows the screen shows for the range.
+      const rows = await fetchSupplierLedger(client, ledgerBounds);
+      return withShopName(
+        supplierLedgerListExportTable(
+          rows.map((r) => ({
+            name: r.name,
+            phone: r.phone,
+            total_paisa: r.summary.totalPaisa,
+            purchase_pending_paisa: r.summary.purchasePendingPaisa,
+            manual_pending_paisa: r.summary.manualPendingPaisa,
+            manual_paid_paisa: r.summary.manualPaidPaisa,
+            remaining_balance_paisa: r.summary.remainingBalancePaisa,
+            status: ledgerRowStatus(r.summary.remainingBalancePaisa),
+          })),
+          ledgerLabel,
+        ),
+      );
+    }
+    if (kind === "customer-ledger") {
+      // (Dec 7, owner order) ONE customer's specific report: the
+      // entries in the range with the running balance. The balance
+      // is computed over every entry (all-time) before the range
+      // filter, so it reconciles exactly with the Credit Ledger.
+      const detail = await fetchCustomerLedger(client, ledgerPartyId as string);
+      if (!detail) {
+        ledgerPartyMissing = true;
+        return null;
+      }
+      const summary = summarizeCustomerLedger(detail.entries, ledgerBounds);
+      return withShopName(
+        customerLedgerExportTable(
+          { name: detail.name, phone: detail.phone ?? "" },
+          {
+            totalBilledPaisa: summary.totalBilledPaisa,
+            salesPendingPaisa: summary.salesPendingPaisa,
+            manualPendingPaisa: summary.manualPendingPaisa,
+            manualPaidPaisa: summary.manualPaidPaisa,
+            remainingBalancePaisa: summary.remainingBalancePaisa,
+          },
+          detail.entries
+            .filter((e) => inRangeBounds(e.created_at, ledgerBounds))
+            .map((e) => ({
+              created_at: e.created_at,
+              label: CUSTOMER_LEDGER_KIND_LABELS[e.kind] ?? e.kind,
+              ref: e.note ?? "",
+              amount_paisa: e.amount_paisa,
+              balance_after_paisa: e.balance_after_paisa,
+            })),
+          ledgerLabel,
+        ),
+      );
+    }
+    if (kind === "supplier-ledger") {
+      // (Dec 7, owner order) ONE supplier's specific report: the
+      // entries in the range with the running balance (all-time
+      // computation, range filter only for display — same rule as
+      // the customer side).
+      const detail = await fetchSupplierDetail(
+        client,
+        ledgerPartyId as string,
+        ledgerBounds,
+      );
+      if (!detail) {
+        ledgerPartyMissing = true;
+        return null;
+      }
+      return withShopName(
+        supplierLedgerExportTable(
+          { name: detail.name, phone: detail.phone ?? "" },
+          {
+            totalBilledPaisa: detail.summary.totalPaisa,
+            salesPendingPaisa: detail.summary.purchasePendingPaisa,
+            manualPendingPaisa: detail.summary.manualPendingPaisa,
+            manualPaidPaisa: detail.summary.manualPaidPaisa,
+            remainingBalancePaisa: detail.summary.remainingBalancePaisa,
+          },
+          detail.entries
+            .filter((e) => inRangeBounds(e.created_at, ledgerBounds))
+            .map((e) => ({
+              created_at: e.created_at,
+              label: e.label,
+              ref: e.ref ?? e.note ?? "",
+              amount_paisa: e.amount_paisa,
+              balance_after_paisa: e.balance_after_paisa,
+            })),
+          ledgerLabel,
+        ),
       );
     }
     if (kind === "tax") {
@@ -1304,6 +1494,9 @@ export async function GET(req: Request, { params }: Ctx) {
     const report = await fetchStockHealth(client, settings);
     return stockHealthExportTable(report);
   });
-  if (table === null) return badRequest("from/to must be in YYYY-MM-DD format");
+  if (table === null) {
+    if (ledgerPartyMissing) return notFound("Customer or supplier not found");
+    return badRequest("from/to must be in YYYY-MM-DD format");
+  }
   return exportFileResponse(table, kind, format);
 }

@@ -5,44 +5,315 @@
 // CSV download used by the Generate Report button on both ledger
 // pages. Styling follows the Credit Ledger page (dark/green premium
 // panels, the same ui.tsx classes).
+import { useEffect, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
 import {
   LEDGER_RANGES,
   LEDGER_RANGE_LABELS,
+  ledgerRangeLabel,
   type LedgerRange,
+  type LedgerReportFormat,
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
 
 export function LedgerRangeFilter({
   range,
   onChange,
+  customFrom,
+  customTo,
+  onCustomChange,
 }: {
   range: LedgerRange;
   onChange: (range: LedgerRange) => void;
+  /** Custom Range dates (YYYY-MM-DD). Shown when range is "custom". */
+  customFrom?: string;
+  customTo?: string;
+  onCustomChange?: (from: string, to: string) => void;
 }) {
   return (
-    <div
-      className="flex flex-wrap gap-2"
-      role="group"
-      aria-label="Date range"
-    >
-      {LEDGER_RANGES.map((r) => (
-        <button
-          key={r}
-          type="button"
-          onClick={() => onChange(r)}
-          aria-pressed={r === range}
-          className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
-            r === range
-              ? "border-emerald-500/60 bg-emerald-500/[0.12] text-emerald-200"
-              : "border-line text-muted hover:bg-raised hover:text-ink"
-          }`}
-        >
-          {LEDGER_RANGE_LABELS[r]}
-        </button>
-      ))}
+    <div>
+      <div
+        className="flex flex-wrap gap-2"
+        role="group"
+        aria-label="Date range"
+      >
+        {LEDGER_RANGES.map((r) => (
+          <button
+            key={r}
+            type="button"
+            onClick={() => onChange(r)}
+            aria-pressed={r === range}
+            className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
+              r === range
+                ? "border-emerald-500/60 bg-emerald-500/[0.12] text-emerald-200"
+                : "border-line text-muted hover:bg-raised hover:text-ink"
+            }`}
+          >
+            {LEDGER_RANGE_LABELS[r]}
+          </button>
+        ))}
+      </div>
+      {range === "custom" && onCustomChange && (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="text-sm text-muted">
+            From
+            <input
+              type="date"
+              className="mt-1 block rounded-xl border border-line bg-raised px-3 py-2 text-sm text-ink"
+              value={customFrom ?? ""}
+              onChange={(e) => onCustomChange(e.target.value, customTo ?? "")}
+              aria-label="Custom range from date"
+            />
+          </label>
+          <label className="text-sm text-muted">
+            To
+            <input
+              type="date"
+              className="mt-1 block rounded-xl border border-line bg-raised px-3 py-2 text-sm text-ink"
+              value={customTo ?? ""}
+              onChange={(e) => onCustomChange(customFrom ?? "", e.target.value)}
+              aria-label="Custom range to date"
+            />
+          </label>
+          <span className="pb-2 text-xs text-muted">
+            {customFrom && customTo
+              ? ledgerRangeLabel("custom", customFrom, customTo)
+              : "Pick both dates to apply the range."}
+          </span>
+        </div>
+      )}
     </div>
   );
+}
+
+/** Today in Asia/Karachi (YYYY-MM-DD) — the same day the till uses. */
+export function ledgerTodayPkt(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+/** Default Custom Range: this calendar month so far. */
+export function defaultCustomRange(): { from: string; to: string } {
+  const to = ledgerTodayPkt();
+  return { from: `${to.slice(0, 8)}01`, to };
+}
+
+export interface PartyPickerOption {
+  id: string;
+  name: string;
+  phone: string;
+}
+
+/**
+ * Focus one party (customer / supplier) — type name or phone, pick
+ * from the list; Enter picks the top match, Esc clears. The picked
+ * party shows as a chip with a clear ×. Used on both ledger pages
+ * so a report can be generated for one specific party.
+ */
+export function PartyPicker({
+  label,
+  placeholder,
+  options,
+  value,
+  onPick,
+}: {
+  label: string;
+  placeholder: string;
+  options: readonly PartyPickerOption[];
+  value: string | null;
+  onPick: (id: string | null) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const picked = options.find((o) => o.id === value) ?? null;
+
+  const q = query.trim().toLowerCase();
+  const matches = !q
+    ? options.slice(0, 8)
+    : options
+        .filter(
+          (o) =>
+            o.name.toLowerCase().includes(q) ||
+            o.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
+        )
+        .slice(0, 8);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open ]);
+
+  if (picked) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted">{label}:</span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/50 bg-emerald-500/[0.08] px-3 py-1.5 text-sm font-semibold text-ink">
+          {picked.name}
+          {picked.phone ? <span className="font-normal text-muted">{picked.phone}</span> : null}
+          <button
+            type="button"
+            onClick={() => onPick(null)}
+            aria-label={`Clear ${label.toLowerCase()} filter`}
+            title="Clear"
+            className="rounded-full px-1 leading-none text-muted transition hover:text-ink"
+          >
+            ×
+          </button>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div ref={boxRef} className="relative w-full max-w-sm">
+      <label className="text-sm text-muted">
+        {label}
+        <input
+          type="text"
+          className="mt-1 w-full rounded-xl border border-line bg-raised px-3 py-2 text-sm text-ink"
+          placeholder={placeholder}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && matches.length > 0) {
+              e.preventDefault();
+              onPick(matches[0].id);
+              setQuery("");
+              setOpen(false);
+            } else if (e.key === "Escape") {
+              setQuery("");
+              setOpen(false);
+            }
+          }}
+          aria-label={placeholder}
+        />
+      </label>
+      {open && matches.length > 0 && (
+        <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-line bg-panel py-1 shadow-2xl">
+          {matches.map((o) => (
+            <li key={o.id}>
+              <button
+                type="button"
+                className="block w-full px-3 py-2 text-left text-sm transition hover:bg-raised"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onPick(o.id);
+                  setQuery("");
+                  setOpen(false);
+                }}
+              >
+                <span className="block font-semibold text-ink">{o.name}</span>
+                {o.phone ? (
+                  <span className="block text-xs text-muted">{o.phone}</span>
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Generate Report format menu — CSV (the screen's own table), PDF
+ * or Excel (the server export of the same table). One button, one
+ * pick; Esc or a tap outside closes it.
+ */
+export function ReportFormatMenu({
+  label,
+  onPick,
+  disabled,
+}: {
+  label: string;
+  onPick: (format: LedgerReportFormat) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open ]);
+  const formats: { key: LedgerReportFormat; label: string }[] = [
+    { key: "csv", label: "CSV" },
+    { key: "pdf", label: "PDF" },
+    { key: "xlsx", label: "Excel" },
+  ];
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="rounded-xl border border-line bg-panel px-3 py-2 text-sm font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+      >
+        {label} ▾
+      </button>
+      {open && (
+        <ul
+          role="menu"
+          className="absolute right-0 z-20 mt-1 w-36 overflow-hidden rounded-xl border border-line bg-panel py-1 shadow-2xl"
+        >
+          {formats.map((f) => (
+            <li key={f.key}>
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-2 text-left text-sm font-semibold text-ink transition hover:bg-raised"
+                onClick={() => {
+                  setOpen(false);
+                  onPick(f.key);
+                }}
+              >
+                {f.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Start a server export download (CSV/PDF/Excel) in the browser. */
+export function downloadExportFile(
+  kind: string,
+  params: Record<string, string>,
+  format: LedgerReportFormat,
+) {
+  const qs = new URLSearchParams({ ...params, format });
+  const a = document.createElement("a");
+  a.href = `/api/retail/exports/${kind}?${qs.toString()}`;
+  a.rel = "noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 export interface LedgerCardFigure {

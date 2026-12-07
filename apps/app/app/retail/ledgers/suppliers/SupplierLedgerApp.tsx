@@ -11,7 +11,7 @@
 // plus Record Payment and Add Opening Balance. Profiles are NOT
 // shrunk: the detail card shows the supplier's phone, contact
 // person, email and address alongside the figures.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -37,15 +37,21 @@ import {
 import {
   LEDGER_RANGE_LABELS,
   buildSupplierLedgerCsv,
+  ledgerRangeLabel,
   ledgerReportFilename,
   type LedgerRange,
+  type LedgerReportFormat,
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
 import {
   LedgerCards,
   LedgerRangeFilter,
+  PartyPicker,
+  ReportFormatMenu,
   StatusPill,
+  defaultCustomRange,
   downloadCsv,
+  downloadExportFile,
 } from "../shared";
 import { PremiumFilterBar } from "../../components/PremiumFilterBar";
 // (Dec 3, owner add-on) Supplier bill prints — per-GRN slip,
@@ -138,17 +144,29 @@ function todayPkt(): string {
   }).format(new Date());
 }
 
-export default function SupplierLedgerApp() {
+export default function SupplierLedgerApp({
+  initialSupplierId,
+}: {
+  /** Deep link (?supplier=<id>) — opens that supplier's own report. */
+  initialSupplierId?: string | null;
+}) {
   const [rows, setRows] = useState<SupplierLedgerRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [range, setRange] = useState<LedgerRange>("all-time");
+  // (Dec 7, owner order) Custom Range dates — default this month.
+  const [customFrom, setCustomFrom] = useState(() => defaultCustomRange().from);
+  const [customTo, setCustomTo] = useState(() => defaultCustomRange().to);
   const [query, setQuery] = useState("");
+  // (Dec 7, owner order) Focus one specific supplier — the list,
+  // the detail and the report all narrow to them.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SupplierDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const deepLinkApplied = useRef(false);
 
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState("");
@@ -178,11 +196,15 @@ export default function SupplierLedgerApp() {
   const [printingGrnId, setPrintingGrnId] = useState<string | null>(null);
   const [printingBatch, setPrintingBatch] = useState(false);
 
-  const loadList = useCallback(async (r: LedgerRange) => {
+  const loadList = useCallback(async (r: LedgerRange, from?: string, to?: string) => {
     setLoading(true);
     try {
+      const qs =
+        r === "custom" && from && to
+          ? `?range=custom&from=${from}&to=${to}`
+          : `?range=${r}`;
       const data = await apiGet<{ rows: SupplierLedgerRow[]; totals: Totals }>(
-        `/api/retail/ledgers/suppliers?range=${r}`,
+        `/api/retail/ledgers/suppliers${qs}`,
       );
       setRows(data.rows ?? []);
       setTotals(data.totals ?? null);
@@ -194,11 +216,15 @@ export default function SupplierLedgerApp() {
     }
   }, []);
 
-  const loadDetail = useCallback(async (id: string, r: LedgerRange) => {
+  const loadDetail = useCallback(async (id: string, r: LedgerRange, from?: string, to?: string) => {
     setDetailLoading(true);
     try {
+      const qs =
+        r === "custom" && from && to
+          ? `?range=custom&from=${from}&to=${to}`
+          : `?range=${r}`;
       const data = await apiGet<{ supplier: SupplierDetail }>(
-        `/api/retail/ledgers/suppliers/${id}?range=${r}`,
+        `/api/retail/ledgers/suppliers/${id}${qs}`,
       );
       setDetail(data.supplier ?? null);
     } catch (e) {
@@ -209,11 +235,25 @@ export default function SupplierLedgerApp() {
   }, []);
 
   useEffect(() => {
-    void loadList(range);
-  }, [range, loadList]);
+    // A half-picked custom pair (or from after to) loads nothing —
+    // the previous rows stay until both dates are valid.
+    if (range === "custom" && (!customFrom || !customTo || customFrom > customTo)) return;
+    void loadList(range, customFrom, customTo);
+  }, [range, customFrom, customTo, loadList]);
 
   // Header refresh button: re-fetch the ledger list for the current range.
-  useRetailRefresh(() => loadList(range));
+  useRetailRefresh(() => loadList(range, customFrom, customTo));
+
+  // Deep link (?supplier=<id>): select that supplier once the list
+  // has loaded and the id exists.
+  useEffect(() => {
+    if (deepLinkApplied.current || !initialSupplierId || loading) return;
+    if (rows.some((r) => r.id === initialSupplierId && r.is_linked)) {
+      deepLinkApplied.current = true;
+      setFocusId(initialSupplierId);
+      setSelectedId(initialSupplierId);
+    }
+  }, [initialSupplierId, loading, rows]);
 
   useEffect(() => {
     fetch("/api/me")
@@ -232,25 +272,44 @@ export default function SupplierLedgerApp() {
   }, []);
 
   useEffect(() => {
-    if (selectedId) void loadDetail(selectedId, range);
+    if (selectedId) void loadDetail(selectedId, range, customFrom, customTo);
     else setDetail(null);
-  }, [selectedId, range, loadDetail]);
+  }, [selectedId, range, customFrom, customTo, loadDetail]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
+    let list = rows;
+    if (focusId) list = list.filter((r) => r.id === focusId);
+    if (!q) return list;
+    return list.filter(
       (r) =>
         r.name.toLowerCase().includes(q) ||
         r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
     );
-  }, [rows, query]);
+  }, [rows, query, focusId]);
 
   const selected = rows.find((r) => r.id === selectedId) ?? null;
 
+  // Cards follow the focus: one supplier's figures when focused,
+  // otherwise the whole ledger's totals for the range.
+  const displayTotals = useMemo((): Totals | null => {
+    if (!focusId) return totals;
+    const r = rows.find((x) => x.id === focusId);
+    if (!r) return totals;
+    return {
+      total_paisa: r.total_paisa,
+      purchase_pending_paisa: r.purchase_pending_paisa,
+      manual_pending_paisa: r.manual_pending_paisa,
+      manual_paid_paisa: r.manual_paid_paisa,
+      remaining_balance_paisa: r.remaining_balance_paisa,
+    };
+  }, [focusId, rows, totals]);
+
+  const rangeLabel = ledgerRangeLabel(range, customFrom, customTo);
+
   const refresh = async () => {
-    await loadList(range);
-    if (selectedId) await loadDetail(selectedId, range);
+    await loadList(range, customFrom, customTo);
+    if (selectedId) await loadDetail(selectedId, range, customFrom, customTo);
   };
 
   // (Dec 3, owner add-on) --- Supplier bill prints ---------------
@@ -362,22 +421,45 @@ export default function SupplierLedgerApp() {
     }
   };
 
-  const generateReport = () => {
-    downloadCsv(
-      ledgerReportFilename("suppliers", range),
-      buildSupplierLedgerCsv(
-        visible.map((r) => ({
-          name: r.name,
-          phone: r.phone,
-          total_paisa: r.total_paisa,
-          purchase_pending_paisa: r.purchase_pending_paisa,
-          manual_pending_paisa: r.manual_pending_paisa,
-          manual_paid_paisa: r.manual_paid_paisa,
-          remaining_balance_paisa: r.remaining_balance_paisa,
-          status: r.status,
-        })),
-        LEDGER_RANGE_LABELS[range],
-      ),
+  const generateReport = (format: LedgerReportFormat) => {
+    if (format === "csv") {
+      downloadCsv(
+        ledgerReportFilename("suppliers", range, "csv"),
+        buildSupplierLedgerCsv(
+          visible.map((r) => ({
+            name: r.name,
+            phone: r.phone,
+            total_paisa: r.total_paisa,
+            purchase_pending_paisa: r.purchase_pending_paisa,
+            manual_pending_paisa: r.manual_pending_paisa,
+            manual_paid_paisa: r.manual_paid_paisa,
+            remaining_balance_paisa: r.remaining_balance_paisa,
+            status: r.status,
+          })),
+          rangeLabel,
+        ),
+      );
+      return;
+    }
+    // PDF/Excel come from the server export of the same table, so
+    // the file can never disagree with the screen.
+    downloadExportFile(
+      "supplier-ledger-list",
+      range === "custom"
+        ? { range, from: customFrom, to: customTo }
+        : { range },
+      format,
+    );
+  };
+
+  /** One supplier's own specific report as a file (CSV/PDF/Excel). */
+  const downloadSupplierReport = (id: string, format: LedgerReportFormat) => {
+    downloadExportFile(
+      "supplier-ledger",
+      range === "custom"
+        ? { supplier_id: id, range, from: customFrom, to: customTo }
+        : { supplier_id: id, range },
+      format,
     );
   };
 
@@ -451,9 +533,7 @@ export default function SupplierLedgerApp() {
         back={{ href: "/retail/dashboard", label: "Dashboard" }}
         tone="light"
         actions={
-          <button type="button" className={btnGhostCls} onClick={generateReport}>
-            Generate Report (CSV)
-          </button>
+          <ReportFormatMenu label="Generate Report" onPick={generateReport} />
         }
       />
       <div className="retail-scroll">
@@ -471,14 +551,42 @@ export default function SupplierLedgerApp() {
 
       {/* Premium filter bar (owner Dec 7): the same range pills and
           name/phone search, in the shared bar with a live result
-          count — same `range` semantics, no behaviour change. */}
+          count — same `range` semantics, no behaviour change. The
+          bar also carries this train's Custom Range dates and the
+          focused supplier's chip. */}
       <PremiumFilterBar
         title="Filter ledger"
-        hasActiveFilters={query.trim() !== ""}
-        onClear={() => setQuery("")}
+        hasActiveFilters={
+          query.trim() !== "" || range !== "all-time" || focusId !== null
+        }
+        onClear={() => {
+          setQuery("");
+          setRange("all-time");
+          setFocusId(null);
+        }}
         resultText={`${visible.length} of ${rows.length} suppliers`}
+        activeChips={
+          focusId
+            ? [
+                {
+                  key: `focus-${focusId}`,
+                  label: `Supplier: ${rows.find((r) => r.id === focusId)?.name ?? "selected"}`,
+                  onRemove: () => setFocusId(null),
+                },
+              ]
+            : undefined
+        }
       >
-        <LedgerRangeFilter range={range} onChange={setRange} />
+        <LedgerRangeFilter
+          range={range}
+          onChange={setRange}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomChange={(from, to) => {
+            setCustomFrom(from);
+            setCustomTo(to);
+          }}
+        />
         <input
           className={inputCls}
           type="text"
@@ -491,17 +599,36 @@ export default function SupplierLedgerApp() {
 
       <LedgerCards
         figures={[
-          { label: "Total", paisa: totals?.total_paisa ?? 0 },
-          { label: "Purchase Pending", paisa: totals?.purchase_pending_paisa ?? 0 },
-          { label: "Manual Pending", paisa: totals?.manual_pending_paisa ?? 0 },
-          { label: "Manual Paid", paisa: totals?.manual_paid_paisa ?? 0 },
-          { label: "Remaining Balance", paisa: totals?.remaining_balance_paisa ?? 0 },
+          { label: "Total", paisa: displayTotals?.total_paisa ?? 0 },
+          { label: "Purchase Pending", paisa: displayTotals?.purchase_pending_paisa ?? 0 },
+          { label: "Manual Pending", paisa: displayTotals?.manual_pending_paisa ?? 0 },
+          { label: "Manual Paid", paisa: displayTotals?.manual_paid_paisa ?? 0 },
+          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0 },
         ]}
       />
 
       <div className="flex flex-col gap-4 lg:flex-row">
         {/* Supplier list */}
         <section className="w-full shrink-0 rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[380px]">
+          {/* (Dec 7, owner order) Focus one specific supplier — the
+              report below is generated for them alone. */}
+          <div className="mt-3">
+            <PartyPicker
+              label="Specific supplier"
+              placeholder="Pick a supplier for their own report"
+              options={rows
+                .filter((r) => r.is_linked)
+                .map((r) => ({ id: r.id, name: r.name, phone: r.phone }))}
+              value={focusId}
+              onPick={(id) => {
+                setFocusId(id);
+                if (id) setSelectedId(id);
+              }}
+            />
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            Showing {visible.length} of {rows.length} suppliers · {rangeLabel}
+          </p>
           {loading ? (
             <p className="mt-4 text-sm text-muted">Loading the supplier ledger…</p>
           ) : visible.length === 0 ? (
@@ -512,7 +639,7 @@ export default function SupplierLedgerApp() {
           ) : (
             <ul className="mt-3 space-y-2">
               {visible.map((r) => (
-                <li key={r.id}>
+                <li key={r.id} className="flex items-stretch gap-2">
                   <button
                     type="button"
                     onClick={() => (r.is_linked ? setSelectedId(r.id) : undefined)}
@@ -522,7 +649,7 @@ export default function SupplierLedgerApp() {
                         ? undefined
                         : "Unlinked purchases (free-text GRN) — no supplier record to pay against."
                     }
-                    className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
+                    className={`min-w-0 flex-1 rounded-xl border px-3 py-2.5 text-left transition ${
                       r.id === selectedId
                         ? "border-emerald-500/50 bg-emerald-500/[0.07]"
                         : "border-line hover:bg-raised"
@@ -539,6 +666,22 @@ export default function SupplierLedgerApp() {
                       </span>
                       <StatusPill status={r.status} />
                     </span>
+                  </button>
+                  {/* (Dec 7, owner order) Every specific supplier has
+                      their own Report shortcut — one tap downloads
+                      that supplier's own report for the range. */}
+                  <button
+                    type="button"
+                    disabled={!r.is_linked}
+                    title={
+                      r.is_linked
+                        ? `Download ${r.name}'s report (${rangeLabel})`
+                        : "Unlinked purchases have no supplier report."
+                    }
+                    onClick={() => downloadSupplierReport(r.id, "csv")}
+                    className="shrink-0 self-center rounded-lg border border-line px-2.5 py-2 text-xs font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+                  >
+                    Report
                   </button>
                 </li>
               ))}
@@ -575,6 +718,12 @@ export default function SupplierLedgerApp() {
                   >
                     Record Payment
                   </button>
+                  {/* (Dec 7, owner order) This supplier's own report
+                      as a file — CSV, PDF or Excel, for the range. */}
+                  <ReportFormatMenu
+                    label="Download Report"
+                    onPick={(f) => downloadSupplierReport(selected.id, f)}
+                  />
                   <button
                     type="button"
                     className={btnGhostCls}

@@ -19,7 +19,10 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import { fetchSupplierDetail } from "@/lib/retail-supplier-ledger-store";
-import { isLedgerRange, ledgerRangeBounds } from "@/lib/retail-ledgers";
+import {
+  isLedgerRange,
+  resolveLedgerBounds,
+} from "@/lib/retail-ledgers";
 
 type Ctx = { params: Promise<{ supplierId: string }> };
 
@@ -45,7 +48,14 @@ export async function GET(req: Request, { params }: Ctx) {
   const url = new URL(req.url);
   const rangeRaw = url.searchParams.get("range") ?? "all-time";
   if (!isLedgerRange(rangeRaw)) return badRequest("Unknown ledger range");
-  const bounds = ledgerRangeBounds(rangeRaw);
+  // (Dec 7, owner order) Custom Range: any From/To the owner picks
+  // for a specific report — validated here, before any DB work.
+  const from = url.searchParams.get("from") ?? undefined;
+  const to = url.searchParams.get("to") ?? undefined;
+  if (rangeRaw === "custom" && resolveLedgerBounds("custom", from, to) === null) {
+    return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
+  const bounds = resolveLedgerBounds(rangeRaw, from, to);
 
   const branchParam = url.searchParams.get("branch");
   const parsedBranch = parseRetailBranchParam(branchParam);

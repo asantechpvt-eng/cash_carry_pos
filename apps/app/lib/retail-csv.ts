@@ -48,6 +48,7 @@ export const RETAIL_EXPORT_KINDS = [
   // Candela completion T7 (190): Discounted Items Detail (J23).
   "discounted-items",
   // Owner Dec 3, 2026: Return Items Report (every returned item line).
+  // Owner Dec 3, 2026: Return Items Report (every returned item line).
   "return-items",
   // Owner Dec 7, 2026: Account Ledger Report (Nimbus A-05 parity).
   "account-ledger",
@@ -55,6 +56,14 @@ export const RETAIL_EXPORT_KINDS = [
   // the same rows the filtered directory screens show, so the file
   // can never disagree with the screen.
   "customers", "suppliers",
+  // Owner Dec 7, 2026: per-party ledger reports — one customer's or
+  // one supplier's specific report (entries + running balance,
+  // range-aware) and the list reports (same table as the ledger
+  // screen, so the file can never disagree with it).
+  "customer-ledger",
+  "supplier-ledger",
+  "customer-ledger-list",
+  "supplier-ledger-list",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

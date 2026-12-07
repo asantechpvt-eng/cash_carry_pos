@@ -32,17 +32,22 @@ import {
   trCls,
 } from "../../../components/ui";
 import {
-  LEDGER_RANGE_LABELS,
   buildCustomerLedgerCsv,
+  ledgerRangeLabel,
   ledgerReportFilename,
   type LedgerRange,
+  type LedgerReportFormat,
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
 import {
   LedgerCards,
   LedgerRangeFilter,
+  PartyPicker,
+  ReportFormatMenu,
   StatusPill,
+  defaultCustomRange,
   downloadCsv,
+  downloadExportFile,
 } from "../shared";
 import { PremiumFilterBar } from "../../components/PremiumFilterBar";
 import { buildKhataReminderMessage, waLink } from "@/lib/retail-whatsapp";
@@ -80,18 +85,28 @@ export default function CustomerLedgerApp() {
   const [totals, setTotals] = useState<Totals | null>(null);
   const [businessName, setBusinessName] = useState<string | null>(null);
   const [range, setRange] = useState<LedgerRange>("all-time");
+  // (Dec 7, owner order) Custom Range dates — default this month.
+  const [customFrom, setCustomFrom] = useState(() => defaultCustomRange().from);
+  const [customTo, setCustomTo] = useState(() => defaultCustomRange().to);
   const [query, setQuery] = useState("");
+  // (Dec 7, owner order) Focus one specific customer — the table,
+  // the cards and the report all narrow to them.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async (r: LedgerRange) => {
+  const load = useCallback(async (r: LedgerRange, from?: string, to?: string) => {
     setLoading(true);
     try {
+      const qs =
+        r === "custom" && from && to
+          ? `?range=custom&from=${from}&to=${to}`
+          : `?range=${r}`;
       const data = await apiGet<{
         rows: CustomerLedgerRow[];
         totals: Totals;
         business_name?: string | null;
-      }>(`/api/retail/ledgers/customers?range=${r}`);
+      }>(`/api/retail/ledgers/customers${qs}`);
       setRows(data.rows ?? []);
       setTotals(data.totals ?? null);
       setBusinessName(data.business_name ?? null);
@@ -104,39 +119,73 @@ export default function CustomerLedgerApp() {
   }, []);
 
   useEffect(() => {
-    void load(range);
-  }, [range, load]);
+    // A half-picked custom pair (or from after to) loads nothing —
+    // the previous rows stay until both dates are valid.
+    if (range === "custom" && (!customFrom || !customTo || customFrom > customTo)) return;
+    void load(range, customFrom, customTo);
+  }, [range, customFrom, customTo, load]);
 
   // Header refresh button: re-fetch the ledger for the current range.
-  useRetailRefresh(() => load(range));
+  useRetailRefresh(() => load(range, customFrom, customTo));
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
+    let list = rows;
+    if (focusId) list = list.filter((r) => r.id === focusId);
+    if (!q) return list;
+    return list.filter(
       (r) =>
         r.name.toLowerCase().includes(q) ||
         r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
     );
-  }, [rows, query]);
+  }, [rows, query, focusId]);
 
-  const generateReport = () => {
-    downloadCsv(
-      ledgerReportFilename("customers", range),
-      buildCustomerLedgerCsv(
-        visible.map((r) => ({
-          name: r.name,
-          phone: r.phone,
-          customer_type: TYPE_LABELS[r.customer_type] ?? r.customer_type,
-          total_billed_paisa: r.total_billed_paisa,
-          sales_pending_paisa: r.sales_pending_paisa,
-          manual_pending_paisa: r.manual_pending_paisa,
-          manual_paid_paisa: r.manual_paid_paisa,
-          remaining_balance_paisa: r.remaining_balance_paisa,
-          status: r.status,
-        })),
-        LEDGER_RANGE_LABELS[range],
-      ),
+  // Cards follow the focus: one customer's figures when focused,
+  // otherwise the whole ledger's totals for the range.
+  const displayTotals = useMemo((): Totals | null => {
+    if (!focusId) return totals;
+    const r = rows.find((x) => x.id === focusId);
+    if (!r) return totals;
+    return {
+      total_billed_paisa: r.total_billed_paisa,
+      sales_pending_paisa: r.sales_pending_paisa,
+      manual_pending_paisa: r.manual_pending_paisa,
+      manual_paid_paisa: r.manual_paid_paisa,
+      remaining_balance_paisa: r.remaining_balance_paisa,
+    };
+  }, [focusId, rows, totals]);
+
+  const rangeLabel = ledgerRangeLabel(range, customFrom, customTo);
+
+  const generateReport = (format: LedgerReportFormat) => {
+    if (format === "csv") {
+      downloadCsv(
+        ledgerReportFilename("customers", range, "csv"),
+        buildCustomerLedgerCsv(
+          visible.map((r) => ({
+            name: r.name,
+            phone: r.phone,
+            customer_type: TYPE_LABELS[r.customer_type] ?? r.customer_type,
+            total_billed_paisa: r.total_billed_paisa,
+            sales_pending_paisa: r.sales_pending_paisa,
+            manual_pending_paisa: r.manual_pending_paisa,
+            manual_paid_paisa: r.manual_paid_paisa,
+            remaining_balance_paisa: r.remaining_balance_paisa,
+            status: r.status,
+          })),
+          rangeLabel,
+        ),
+      );
+      return;
+    }
+    // PDF/Excel come from the server export of the same table, so
+    // the file can never disagree with the screen.
+    downloadExportFile(
+      "customer-ledger-list",
+      range === "custom"
+        ? { range, from: customFrom, to: customTo }
+        : { range },
+      format,
     );
   };
 
@@ -152,9 +201,7 @@ export default function CustomerLedgerApp() {
             <a href="/retail/credit" className={btnGhostCls}>
               Open Credit Ledger
             </a>
-            <button type="button" className={btnGhostCls} onClick={generateReport}>
-              Generate Report (CSV)
-            </button>
+            <ReportFormatMenu label="Generate Report" onPick={generateReport} />
           </>
         }
       />
@@ -167,14 +214,42 @@ export default function CustomerLedgerApp() {
 
       {/* Premium filter bar (owner Dec 7): the same range pills and
           name/phone search, in the shared bar with a live result
-          count — same `range` semantics, no behaviour change. */}
+          count — same `range` semantics, no behaviour change. The
+          bar also carries this train's Custom Range dates and the
+          focused customer's chip. */}
       <PremiumFilterBar
         title="Filter ledger"
-        hasActiveFilters={query.trim() !== ""}
-        onClear={() => setQuery("")}
+        hasActiveFilters={
+          query.trim() !== "" || range !== "all-time" || focusId !== null
+        }
+        onClear={() => {
+          setQuery("");
+          setRange("all-time");
+          setFocusId(null);
+        }}
         resultText={`${visible.length} of ${rows.length} customers`}
+        activeChips={
+          focusId
+            ? [
+                {
+                  key: `focus-${focusId}`,
+                  label: `Customer: ${rows.find((r) => r.id === focusId)?.name ?? "selected"}`,
+                  onRemove: () => setFocusId(null),
+                },
+              ]
+            : undefined
+        }
       >
-        <LedgerRangeFilter range={range} onChange={setRange} />
+        <LedgerRangeFilter
+          range={range}
+          onChange={setRange}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomChange={(from, to) => {
+            setCustomFrom(from);
+            setCustomTo(to);
+          }}
+        />
         <input
           className={inputCls}
           type="text"
@@ -187,15 +262,30 @@ export default function CustomerLedgerApp() {
 
       <LedgerCards
         figures={[
-          { label: "Total", paisa: totals?.total_billed_paisa ?? 0 },
-          { label: "Sales Pending", paisa: totals?.sales_pending_paisa ?? 0 },
-          { label: "Manual Pending", paisa: totals?.manual_pending_paisa ?? 0 },
-          { label: "Manual Paid", paisa: totals?.manual_paid_paisa ?? 0 },
-          { label: "Remaining Balance", paisa: totals?.remaining_balance_paisa ?? 0 },
+          { label: "Total", paisa: displayTotals?.total_billed_paisa ?? 0 },
+          { label: "Sales Pending", paisa: displayTotals?.sales_pending_paisa ?? 0 },
+          { label: "Manual Pending", paisa: displayTotals?.manual_pending_paisa ?? 0 },
+          { label: "Manual Paid", paisa: displayTotals?.manual_paid_paisa ?? 0 },
+          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0 },
         ]}
       />
 
       <Card title="Customers">
+        <div className="flex flex-wrap items-end gap-3">
+          {/* (Dec 7, owner order) Focus one specific customer — the
+              report below is generated for them alone. */}
+          <PartyPicker
+            label="Specific customer"
+            placeholder="Pick a customer for their own report"
+            options={rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone }))}
+            value={focusId}
+            onPick={setFocusId}
+          />
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          Showing {visible.length} of {rows.length} customers · {rangeLabel}
+          {focusId ? " · focused on one customer" : ""}
+        </p>
         {loading ? (
           <p className="mt-4 text-sm text-muted">Loading the customer ledger…</p>
         ) : visible.length === 0 ? (
@@ -232,11 +322,15 @@ export default function CustomerLedgerApp() {
                       <StatusPill status={r.status} />
                     </td>
                     <td className={tdCls}>
+                      {/* (Dec 7, owner order) Every specific customer
+                          has their own Report shortcut — it opens
+                          that customer's own ledger report on the
+                          Credit Ledger, focused on them. */}
                       <a
-                        href="/retail/credit"
+                        href={`/retail/credit?customer=${encodeURIComponent(r.id)}`}
                         className="font-semibold text-emerald-400 hover:underline"
                       >
-                        Credit Ledger →
+                        Report →
                       </a>
                       {/* (T9 3.2) One-click khata reminder — WhatsApp
                           opens with the message ready; the cashier

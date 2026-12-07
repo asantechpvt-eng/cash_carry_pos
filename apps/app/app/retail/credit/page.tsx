@@ -7,7 +7,15 @@ export const dynamic = "force-dynamic";
 // credit limits, FIFO aging, payments and printable statements.
 // Retail tenants only: the APIs gate on the udhaar feature + the
 // 035 business-type gate, and the sidebar entry renders retail-only.
-export default async function RetailCreditPage() {
+export default async function RetailCreditPage({
+  searchParams,
+}: {
+  // (Dec 7, owner order) ?customer=<id> deep link — the Customer
+  // Ledger's per-row Report shortcut opens that customer's own
+  // report here, focused on them.
+  searchParams: Promise<{ customer?: string }>;
+}) {
   await requireAdminSession();
-  return <CreditApp />;
+  const { customer } = await searchParams;
+  return <CreditApp initialCustomerId={customer ?? null} />;
 }

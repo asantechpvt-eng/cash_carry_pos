@@ -11,7 +11,7 @@
 // All figures come from the server (lib/retail-credit.ts rules:
 // outstanding = signed SUM of the ledger; aging is FIFO). Money is
 // integer paisa end to end; forms speak rupees via lib/money.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -44,6 +44,8 @@ import {
 } from "@/lib/retail-ledger-slip";
 import type { ReceiptData } from "@/lib/client";
 import Modal from "../../components/Modal";
+import { ReportFormatMenu, downloadExportFile } from "../ledgers/shared";
+import type { LedgerReportFormat } from "@/lib/retail-ledgers";
 import {
   Card,
   EmptyNote,
@@ -162,7 +164,12 @@ function barTone(usage: number, over: boolean): string {
   return "bg-emerald-500";
 }
 
-export default function CreditApp() {
+export default function CreditApp({
+  initialCustomerId,
+}: {
+  /** Deep link (?customer=<id>) — opens that customer's own report. */
+  initialCustomerId?: string | null;
+}) {
   const [customers, setCustomers] = useState<CreditCustomer[]>([]);
   const [tenantName, setTenantName] = useState("AsanTech Retail POS");
   const [error, setError] = useState<string | null>(null);
@@ -298,6 +305,18 @@ export default function CreditApp() {
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
+
+  // Deep link (?customer=<id>) from the Customer Ledger's per-row
+  // Report shortcut: select that customer once the list has loaded
+  // and the id exists.
+  const deepLinkApplied = useRef(false);
+  useEffect(() => {
+    if (deepLinkApplied.current || !initialCustomerId || customers.length === 0) return;
+    if (customers.some((c) => c.id === initialCustomerId)) {
+      deepLinkApplied.current = true;
+      setSelectedId(initialCustomerId);
+    }
+  }, [initialCustomerId, customers]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -727,6 +746,18 @@ export default function CreditApp() {
                     <button type="button" className={btnGhostCls} onClick={() => setStatementOpen(true)}>
                       Print Statement
                     </button>
+                    {/* (Dec 7, owner order) This customer's own
+                        report as a file — CSV, PDF or Excel. */}
+                    <ReportFormatMenu
+                      label="Download Report"
+                      onPick={(f: LedgerReportFormat) =>
+                        downloadExportFile(
+                          "customer-ledger",
+                          { customer_id: selected.id },
+                          f,
+                        )
+                      }
+                    />
                     <button
                       type="button"
                       className={btnGhostCls}

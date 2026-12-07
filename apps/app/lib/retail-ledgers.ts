@@ -37,6 +37,10 @@ export const LEDGER_RANGES = [
   "this-month",
   "this-year",
   "last-year",
+  // (Dec 7, owner order) Custom Range — the ledger filter lets the
+  // owner pick any From/To dates for a specific report, not just the
+  // seven Xona presets. Bounds come from customLedgerBounds().
+  "custom",
 ] as const;
 export type LedgerRange = (typeof LEDGER_RANGES)[number];
 
@@ -48,6 +52,7 @@ export const LEDGER_RANGE_LABELS: Record<LedgerRange, string> = {
   "this-month": "This Month",
   "this-year": "This Year",
   "last-year": "Last Year",
+  custom: "Custom Range",
 };
 
 export function isLedgerRange(value: unknown): value is LedgerRange {
@@ -115,6 +120,10 @@ export function ledgerRangeBounds(
       const from = new Date(now.getFullYear() - 1, 0, 1);
       return { from, to: new Date(now.getFullYear(), 0, 1) };
     }
+    case "custom":
+      // Custom has no preset bounds — resolveLedgerBounds routes it
+      // to customLedgerBounds(from, to). Unreachable in practice.
+      return null;
   }
 }
 
@@ -126,6 +135,60 @@ export function inRangeBounds(
   if (!bounds) return true;
   const t = new Date(at).getTime();
   return t >= bounds.from.getTime() && t < bounds.to.getTime();
+}
+
+const LEDGER_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real YYYY-MM-DD calendar date (rejects 2026-02-30 and the like). */
+export function isRealLedgerDate(value: string): boolean {
+  if (!LEDGER_DATE_RE.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Custom [from, to] bounds for the "custom" ledger range: both
+ * dates inclusive, as local days (same day rule as the presets).
+ * Returns null when the pair is invalid (bad format, impossible
+ * date, or from after to) — callers answer 400 on null.
+ */
+export function customLedgerBounds(
+  from: string,
+  to: string,
+): RangeBounds | null {
+  if (!isRealLedgerDate(from) || !isRealLedgerDate(to)) return null;
+  if (from > to) return null;
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return {
+    from: new Date(fy, fm - 1, fd),
+    to: new Date(ty, tm - 1, td + 1),
+  };
+}
+
+/**
+ * Bounds for any ledger range: presets via ledgerRangeBounds,
+ * "custom" via customLedgerBounds (needs both dates). Null means
+ * all-time — or, for "custom", an invalid pair (the caller must
+ * tell custom-without-dates apart from all-time).
+ */
+export function resolveLedgerBounds(
+  range: LedgerRange,
+  from?: string,
+  to?: string,
+): RangeBounds | null {
+  if (range === "custom") return customLedgerBounds(from ?? "", to ?? "");
+  return ledgerRangeBounds(range);
+}
+
+/** Display label for a range — custom shows the chosen dates. */
+export function ledgerRangeLabel(
+  range: LedgerRange,
+  from?: string,
+  to?: string,
+): string {
+  if (range === "custom" && from && to) return `${from} to ${to}`;
+  return LEDGER_RANGE_LABELS[range];
 }
 
 // ---------------------------------------------------------------------------
@@ -391,13 +454,24 @@ export function ageSupplierPayable(
 // `downloadLedgerReport(rows, format)` that switches on it. Do NOT
 // build a second exporter here; the CSV builders below are the
 // single report source both formats will share.
-export type LedgerReportFormat = "csv";
+//
+// (Dec 7, owner order) PDF/Excel are live now via the server export
+// kinds customer-ledger / supplier-ledger(-list): the same
+// ExportTable the screen reads, rendered by lib/retail-export.ts,
+// so the file can never disagree with the screen. The client-side
+// CSV builders below stay as the CSV path for the list report.
+export type LedgerReportFormat = "csv" | "pdf" | "xlsx";
+
+export function isLedgerReportFormat(value: unknown): value is LedgerReportFormat {
+  return value === "csv" || value === "pdf" || value === "xlsx";
+}
 
 export function ledgerReportFilename(
   kind: "customers" | "suppliers",
   range: LedgerRange,
+  format: LedgerReportFormat = "csv",
 ): string {
-  return `retail-${kind}-ledger-${range}.csv`;
+  return `retail-${kind}-ledger-${range}.${format}`;
 }
 
 export interface CustomerLedgerReportRow {

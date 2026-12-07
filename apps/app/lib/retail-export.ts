@@ -457,6 +457,193 @@ export interface CreditExportRow {
   last_payment_at: string | null;
 }
 
+export interface CreditExportRow {
+  name: string;
+  phone: string;
+  customer_type: string;
+  salesman_name: string | null;
+  credit_limit_paisa: number;
+  outstanding_paisa: number;
+  usage_percent: number;
+  aging0to30: number;
+  aging31to60: number;
+  agingOver60: number;
+  last_purchase_at: string | null;
+  last_payment_at: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Per-party ledger reports (owner Dec 7, 2026) — one customer's or
+// one supplier's SPECIFIC report: the entries in the selected range
+// with the running balance, plus the range summary. The running
+// balance is always the all-time figure (computed over every entry
+// before the range filter), so the file reconciles exactly with the
+// ledger screen. The list tables below are the same columns as the
+// ledger screens' CSV builders, so a download can never disagree
+// with the on-screen figures.
+// ---------------------------------------------------------------------------
+
+export interface LedgerPartyExportRow {
+  name: string;
+  phone: string;
+  customer_type?: string;
+  total_billed_paisa: number;
+  sales_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+  status: string;
+}
+
+export function customerLedgerListExportTable(
+  rows: readonly LedgerPartyExportRow[],
+  rangeLabel: string,
+): ExportTable {
+  return {
+    title: "Customer Ledger Report (A-03)",
+    subtitle: `Every customer's credit position — ${rangeLabel}. Remaining Balance is the all-time outstanding.`,
+    columns: [
+      { key: "name", header: "Customer" },
+      { key: "phone", header: "Phone" },
+      { key: "customer_type", header: "Type" },
+      { key: "total_billed_paisa", header: `Total Billed (${rangeLabel})`, format: "money" },
+      { key: "sales_pending_paisa", header: `Sales Pending (${rangeLabel})`, format: "money" },
+      { key: "manual_pending_paisa", header: `Manual Pending (${rangeLabel})`, format: "money" },
+      { key: "manual_paid_paisa", header: `Manual Paid (${rangeLabel})`, format: "money" },
+      { key: "remaining_balance_paisa", header: "Remaining Balance (All Time)", format: "money" },
+      { key: "status", header: "Status" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.customer_type ?? "",
+      r.total_billed_paisa, r.sales_pending_paisa, r.manual_pending_paisa,
+      r.manual_paid_paisa, r.remaining_balance_paisa, r.status,
+    ]),
+  };
+}
+
+export interface SupplierLedgerListExportRow {
+  name: string;
+  phone: string;
+  total_paisa: number;
+  purchase_pending_paisa: number;
+  manual_pending_paisa: number;
+  manual_paid_paisa: number;
+  remaining_balance_paisa: number;
+  status: string;
+}
+
+export function supplierLedgerListExportTable(
+  rows: readonly SupplierLedgerListExportRow[],
+  rangeLabel: string,
+): ExportTable {
+  return {
+    title: "Supplier Ledger Report (A-04)",
+    subtitle: `Every supplier's payable position — ${rangeLabel}. Remaining Balance is the all-time amount still owed.`,
+    columns: [
+      { key: "name", header: "Supplier" },
+      { key: "phone", header: "Phone" },
+      { key: "total_paisa", header: `Total (${rangeLabel})`, format: "money" },
+      { key: "purchase_pending_paisa", header: `Purchase Pending (${rangeLabel})`, format: "money" },
+      { key: "manual_pending_paisa", header: `Manual Pending (${rangeLabel})`, format: "money" },
+      { key: "manual_paid_paisa", header: `Manual Paid (${rangeLabel})`, format: "money" },
+      { key: "remaining_balance_paisa", header: "Remaining Balance (All Time)", format: "money" },
+      { key: "status", header: "Status" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.total_paisa, r.purchase_pending_paisa,
+      r.manual_pending_paisa, r.manual_paid_paisa,
+      r.remaining_balance_paisa, r.status,
+    ]),
+  };
+}
+
+export interface LedgerPartyEntryExportRow {
+  created_at: string;
+  label: string;
+  ref: string;
+  amount_paisa: number;
+  balance_after_paisa: number;
+}
+
+function ledgerEntryDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("en-PK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export interface LedgerPartySummary {
+  totalBilledPaisa: number;
+  salesPendingPaisa: number;
+  manualPendingPaisa: number;
+  manualPaidPaisa: number;
+  remainingBalancePaisa: number;
+}
+
+function partyLedgerExportTable(
+  title: string,
+  partyName: string,
+  partyPhone: string,
+  summary: LedgerPartySummary,
+  entries: readonly LedgerPartyEntryExportRow[],
+  rangeLabel: string,
+): ExportTable {
+  const periodChange = entries.reduce((s, e) => s + e.amount_paisa, 0);
+  return {
+    title,
+    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. Billed ${formatPaisa(summary.totalBilledPaisa)} · Paid ${formatPaisa(summary.manualPaidPaisa)} · Balance ${formatPaisa(summary.remainingBalancePaisa)} (all-time).`,
+    columns: [
+      { key: "created_at", header: "Date" },
+      { key: "label", header: "Entry" },
+      { key: "ref", header: "Detail" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "balance_after_paisa", header: "Balance (Rs)", format: "money" },
+    ],
+    rows: entries.map((e) => [
+      ledgerEntryDate(e.created_at), e.label, e.ref || "—",
+      e.amount_paisa, e.balance_after_paisa,
+    ]),
+    totals: ["", "Period total", "", periodChange, ""],
+  };
+}
+
+export function customerLedgerExportTable(
+  party: { name: string; phone: string },
+  summary: LedgerPartySummary,
+  entries: readonly LedgerPartyEntryExportRow[],
+  rangeLabel: string,
+): ExportTable {
+  return partyLedgerExportTable(
+    `Customer Ledger — ${party.name}`,
+    party.name,
+    party.phone,
+    summary,
+    entries,
+    rangeLabel,
+  );
+}
+
+export function supplierLedgerExportTable(
+  party: { name: string; phone: string },
+  summary: LedgerPartySummary,
+  entries: readonly LedgerPartyEntryExportRow[],
+  rangeLabel: string,
+): ExportTable {
+  return partyLedgerExportTable(
+    `Supplier Ledger — ${party.name}`,
+    party.name,
+    party.phone,
+    summary,
+    entries,
+    rangeLabel,
+  );
+}
+
 export function creditExportTable(rows: readonly CreditExportRow[]): ExportTable {
   return {
     title: "Customer Ledgers — Credit",
