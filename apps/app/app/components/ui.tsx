@@ -291,7 +291,7 @@ export function StatCard({
   const longFigure = value.length > 13;
   return (
     <div
-      className={`stat-card rounded-2xl border p-5 shadow-lg transition duration-200 hover:-translate-y-0.5 ${
+      className={`stat-card am-card-in rounded-2xl border p-5 shadow-lg transition duration-200 hover:-translate-y-0.5 ${
         alert
           ? "border-amber-500/30 bg-gradient-to-b from-amber-500/[0.09] to-amber-500/[0.03]"
           : "border-line bg-panel"

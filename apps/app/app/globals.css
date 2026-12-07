@@ -555,6 +555,150 @@ input:-webkit-autofill {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Asan Motion (Dec 2026, owner: "Nimbus se bhi premium") — ONE      */
+/* shared motion system for the whole Retail POS, so every screen      */
+/* moves the same way Nimbus' screens do, only smoother and           */
+/* on-brand (Alkareem green/gold; same ease family as the premium     */
+/* login alk-* and Home graphs rhg-* entrances).                      */
+/*                                                                     */
+/* Rules (from the motion research + this codebase's own lessons):     */
+/*  - Purpose only: confirm an action, keep spatial context, guide    */
+/*    attention. Nothing decorative, nothing that performs.            */
+/*  - 150–300 ms, transform/opacity ONLY (GPU-composited; animating   */
+/*    width/height/top/left/margin/padding janks on till hardware).    */
+/*  - Entrances ease OUT, exits ease IN; fill mode is backwards       */
+/*    ONLY — never both/forwards. A forwards fill keeps the end       */
+/*    keyframe's transform applied forever, and any non-none           */
+/*    transform makes the element the containing block for ALL        */
+/*    fixed descendants (the Oct 2026 modal-displacement bug). Every  */
+/*    `to` frame below therefore ends at `transform: none`, and       */
+/*    .am-page animates opacity ONLY, so it can never displace a      */
+/*    fixed popup even while it is running.                            */
+/*  - The fast paths never wait: no animation delays input, blocks    */
+/*    the next scan, or runs JS. The counter's scan-add path is       */
+/*    visual-only (a new grid row fades in; the next scan is          */
+/*    already accepted).                                               */
+/*  - prefers-reduced-motion turns ALL of it off (one block below).    */
+/* Tokens: --am-fast 150ms (press/hover), --am-med 220ms (popups,    */
+/* pages, rows), --am-slow 300ms (large panels). --am-i staggers      */
+/* card entrances (45ms per step, set inline where a list wants it).  */
+:root {
+  --am-fast: 150ms;
+  --am-med: 220ms;
+  --am-slow: 300ms;
+  --am-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --am-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes am-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes am-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes am-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes am-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes am-value-pop {
+  0% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: none;
+  }
+}
+/* Page cross-fade (AppShell, keyed by pathname): opacity ONLY — it
+   can never become a containing block, so fixed popups inside the
+   page stay centred on the viewport even mid-fade. */
+.am-page {
+  animation: am-fade-in var(--am-med) ease-out backwards;
+}
+/* Popup entrances (every retail overlay carries .am-overlay on its
+   root): backdrop fades, panel pops up 6px + 0.97 scale. The panel
+   is the overlay's direct child (a div, or a form for the till-lock
+   overlay), so one class covers all 30+ retail popups without
+   touching each file's panel markup. */
+.am-overlay {
+  animation: am-fade-in 180ms ease-out backwards;
+}
+.am-overlay > * {
+  animation: am-pop-in var(--am-med) var(--am-ease-out) backwards;
+}
+/* New-row entrance (counter grid, Cards tiles): mounts only — rows
+   are keyed by line id, so typing/editing never replays it. */
+.am-row-in {
+  animation: am-row-in 200ms ease-out backwards;
+}
+/* Value-change pop (NET TOTAL figure): the figure remounts on a
+   keyed span when the total changes, so the pop plays per change. */
+.am-value-pop {
+  display: inline-block;
+  animation: am-value-pop 180ms ease-out backwards;
+}
+/* Card entrance (StatCard + any panel that wants it): gentle rise,
+   stagger with --am-i (45ms per step) where a grid wants it. */
+.am-card-in {
+  animation: am-rise-in 0.28s var(--am-ease-out) backwards;
+  animation-delay: calc(var(--am-i, 0) * 45ms);
+}
+/* Press feedback on EVERY button (the base layer already transitions
+   transform 150ms, so this lands smoothly): a 2% press says "got
+   it" without moving layout. Opt out with .am-no-press where a
+   button must stay pixel-still. */
+button:active:not(:disabled):not(.am-no-press) {
+  transform: scale(0.98);
+}
+/* Sidebar nav nudge: the link slides 2px toward its page on hover
+   (the shell already transitions all 200ms). */
+.shell-navlink:hover {
+  transform: translateX(2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .am-page,
+  .am-overlay,
+  .am-overlay > *,
+  .am-row-in,
+  .am-value-pop,
+  .am-card-in {
+    animation: none;
+  }
+  button:active:not(:disabled):not(.am-no-press) {
+    transform: none;
+  }
+  .shell-navlink:hover {
+    transform: none;
+  }
+}
+
 /* Panel top sheen — a 1px gradient hairline along the top edge of a
    panel, the light-catching detail that reads as "premium glass".
    Apply to a positioned (relative) panel/card element. */

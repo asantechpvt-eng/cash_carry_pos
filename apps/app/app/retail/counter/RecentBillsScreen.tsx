@@ -270,7 +270,7 @@ export function RecentBillsScreen(props: {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
       role="dialog"
       aria-modal="true"
       aria-label="Recent bills"

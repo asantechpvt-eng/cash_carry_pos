@@ -1058,7 +1058,7 @@ export default function CreditApp() {
       {/* Record Payment dialog */}
       {payOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay">
             <div
               className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void recordPayment())}
@@ -1120,7 +1120,7 @@ export default function CreditApp() {
       {/* Opening balance dialog */}
       {openingOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay">
             <div
               className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void recordOpening())}
@@ -1165,7 +1165,7 @@ export default function CreditApp() {
           (paper-a4) so printing shows only this sheet. */}
       {statementOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4 am-overlay">
             <div className="no-print mx-auto mb-4 flex max-w-3xl items-center justify-between">
               <p className="text-sm font-semibold text-white">Credit Statement — {selected.name}</p>
               <div className="flex gap-2">

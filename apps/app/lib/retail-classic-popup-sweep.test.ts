@@ -75,11 +75,13 @@ test("popup sweep: panels use local compact fields, not the 48px shell classes",
 });
 
 // Add customer: truly centred (items-center, was items-start)
-// and compact fields.
+// and compact fields. (Dec 2026, Asan Motion) The overlay also
+// carries .am-overlay (entrance fade) at the end of its class
+// list — centring is unchanged, the pin keeps guarding it.
 test("popup sweep: add-customer modal is centred with compact fields", () => {
   assert.ok(
     addCustomerPopup.includes(
-      'className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4"',
+      'className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 am-overlay"',
     ),
     "the add-customer modal must centre vertically (items-center)",
   );

@@ -6464,7 +6464,7 @@ export default function CounterApp() {
           untouched — locking never clears work in progress. */}
       {locked && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 am-overlay"
           role="dialog"
           aria-label="Till locked"
         >
@@ -8564,7 +8564,7 @@ export default function CounterApp() {
           Enter -> that line is deleted (Classic Home behaviour). */}
       {!isClassic && cardsDeleteRowOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Delete row"
@@ -8638,7 +8638,7 @@ export default function CounterApp() {
           shows, through the same Resume/Discard handlers. */}
       {!isClassic && cardsRetrieveOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Retrieve held bill"
@@ -8746,7 +8746,7 @@ export default function CounterApp() {
           runs, same POST. */}
       {!isClassic && cardsVoidTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Void bill"
@@ -8846,7 +8846,7 @@ export default function CounterApp() {
           style — the same popup family as Delete row. */}
       {pendingFloating && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Enter price"
@@ -8925,7 +8925,7 @@ export default function CounterApp() {
           Same centred popup family as Enter price. */}
       {negativeStockConfirm && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Stock is short"

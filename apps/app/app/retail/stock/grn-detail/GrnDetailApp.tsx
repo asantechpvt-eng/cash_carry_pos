@@ -722,7 +722,7 @@ export default function GrnDetailApp() {
       </div>
 
       {editOpen && grn.status === "draft" && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Edit GRN details">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Edit GRN details">
           <div
             className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5"
             onKeyDown={(e) => handleEnterToNextField(e, () => void saveEdit())}

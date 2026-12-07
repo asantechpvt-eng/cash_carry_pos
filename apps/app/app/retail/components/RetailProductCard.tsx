@@ -101,7 +101,10 @@ export function RetailProductCard({
   const inBill = inCartQty > 0;
   const muted = inactive || state === "out";
 
-  const rootCls = `group relative flex h-full w-full select-none flex-col overflow-hidden rounded-2xl border bg-panel text-left shadow-md transition-all duration-200 ${
+  /* (Dec 2026, Asan Motion) Tiles fade in on mount only — keyed by
+     product id, so typing/filtering never replays tiles already on
+     screen; newly matching tiles fade in as the list narrows. */
+  const rootCls = `group am-row-in relative flex h-full w-full select-none flex-col overflow-hidden rounded-2xl border bg-panel text-left shadow-md transition-all duration-200 ${
     inBill ? "border-emerald-500/60 ring-2 ring-emerald-500/60" : "border-line"
   } ${
     muted

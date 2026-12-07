@@ -242,7 +242,7 @@ export default function DirectPurchasePopup({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 sm:p-4" role="dialog" aria-modal="true" aria-label="Add purchase">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 sm:p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Add purchase">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-panel p-5 shadow-xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div>

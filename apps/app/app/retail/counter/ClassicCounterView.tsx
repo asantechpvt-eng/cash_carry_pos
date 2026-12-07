@@ -3569,7 +3569,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     role="row"
                     aria-selected={selected}
                     onClick={() => onSelectLine(line.key)}
-                    className={`grid cursor-pointer items-center gap-1 border-b border-line px-2 py-0 ${
+                    className={`grid am-row-in cursor-pointer items-center gap-1 border-b border-line px-2 py-0 ${
                       selected
                         ? "bg-sky-500/[0.07]"
                         : isReturn
@@ -4659,11 +4659,24 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     : "net-total-band-text"
                 }`}
               >
-                {formatPaisa(
-                  signedTotalPaisa !== undefined && signedTotalPaisa < 0
-                    ? signedTotalPaisa
-                    : total,
-                )}
+                {/* (Dec 2026, Asan Motion) The figure remounts on
+                    a keyed span when the total changes, so the pop
+                    plays per change — visual only, never blocks
+                    the next scan or keypress. */}
+                <span
+                  key={
+                    signedTotalPaisa !== undefined && signedTotalPaisa < 0
+                      ? signedTotalPaisa
+                      : total
+                  }
+                  className="am-value-pop"
+                >
+                  {formatPaisa(
+                    signedTotalPaisa !== undefined && signedTotalPaisa < 0
+                      ? signedTotalPaisa
+                      : total,
+                  )}
+                </span>
               </dd>
             </div>
             {/* (189) A mixed bill whose returns outweigh the
@@ -5154,7 +5167,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             is untouched. */}
         {openPanel && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -5806,7 +5819,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           serial number + Enter -> that line is deleted. */}
       {deleteRowOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Delete row"
@@ -5897,7 +5910,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           U.Dist and Disc % start off (Dec 2 owner order). */}
       {columnsOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Grid columns"

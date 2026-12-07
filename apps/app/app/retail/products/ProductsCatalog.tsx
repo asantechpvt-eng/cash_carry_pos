@@ -1883,7 +1883,7 @@ export default function ProductsCatalog({
               the product form; the new row is selected at once. */}
           {groupingPopup && (
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
               role="dialog"
               aria-modal="true"
               aria-label={
@@ -1991,7 +1991,7 @@ export default function ProductsCatalog({
               overlay pattern as the grouping popup. */}
           {altPopup && (
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
               role="dialog"
               aria-modal="true"
               aria-label="Add alternate barcode"

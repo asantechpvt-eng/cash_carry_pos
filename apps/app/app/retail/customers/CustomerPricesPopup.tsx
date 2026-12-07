@@ -189,7 +189,7 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
 
   return (
     <Modal>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay">
         <div
           role="dialog"
           aria-modal="true"

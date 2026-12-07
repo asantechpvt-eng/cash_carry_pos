@@ -2260,8 +2260,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
+        {/* (Dec 2026, Asan Motion) Page cross-fade: the wrapper
+            remounts on pathname change, so every screen fades in
+            once per navigation. .am-page animates opacity ONLY —
+            it can never become a containing block, so fixed
+            popups inside the page stay centred on the viewport
+            even mid-fade (the Oct 2026 modal-displacement bug
+            cannot recur here). Search-param-only navigations keep
+            the same pathname, so they do not replay. */}
         <div className={shellContentClass(isWide, retailCompact)}>
-          {children}
+          <div key={pathname} className="am-page">
+            {children}
+          </div>
         </div>
       </div>
       {/* Order alerts (Phase 3): toast stack + sound engine live in

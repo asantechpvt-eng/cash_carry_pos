@@ -126,7 +126,7 @@ export function ReturnModal(props: {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
       role="dialog"
       aria-label={
         mixed
@@ -476,7 +476,7 @@ export function ManualReturnModal(props: {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
       role="dialog"
       aria-label="Return items without a bill"
       onClick={props.onClose}
