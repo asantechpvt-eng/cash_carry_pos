@@ -52,6 +52,12 @@ interface Employee {
   overtime_enabled: boolean | null;
   refreshment_paisa: number | null;
   refreshment_mode: string | null;
+  // Attendance summary for the selected month (owner Dec 8, 2026):
+  // Present / Absent / Leave / Half / Late, from attendance_records.
+  attendance?: {
+    present: number; absent: number; leave: number;
+    half: number; late: number; off: number;
+  } | null;
 }
 interface DetailProfile {
   user_id: string; full_name: string; email: string | null;
@@ -223,6 +229,13 @@ export default function PayrollApp({ retail = false }: { retail?: boolean }) {
   const [role, setRole] = useState<string | null>(null);
   const [myUserId, setMyUserId] = useState<string | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  // Attendance month for the Employees list (owner Dec 8, 2026):
+  // current month by default, changeable — the summary on every row
+  // follows this month.
+  const [attMonth, setAttMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -241,12 +254,12 @@ export default function PayrollApp({ retail = false }: { retail?: boolean }) {
 
   const loadEmployees = useCallback(async () => {
     try {
-      const d = await apiGet<{ employees: Employee[] }>("/api/payroll/employees");
+      const d = await apiGet<{ employees: Employee[] }>(`/api/payroll/employees?month=${attMonth}`);
       setEmployees(d.employees);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load employees");
     }
-  }, []);
+  }, [attMonth]);
   useEffect(() => { void loadEmployees(); }, [loadEmployees]);
 
   // Header refresh button: re-fetch employees in place.
@@ -277,7 +290,7 @@ export default function PayrollApp({ retail = false }: { retail?: boolean }) {
         <ErrorBox error={error} />
         {notice && <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">{notice}</p>}
         {tab === "employees" && (
-          <EmployeesTab employees={employees} reload={loadEmployees} setError={setError} setNotice={setNotice} retail={retail} myUserId={myUserId} myRole={role} />
+          <EmployeesTab employees={employees} reload={loadEmployees} setError={setError} setNotice={setNotice} retail={retail} myUserId={myUserId} myRole={role} attMonth={attMonth} setAttMonth={setAttMonth} />
         )}
         {tab === "attendance" && (
           <AttendanceTab employees={employees} setError={setError} setNotice={setNotice} easy={retail} />
@@ -346,7 +359,7 @@ function OverviewHeader({ setError }: { setError: (e: string | null) => void }) 
   );
 }
 
-function EmployeesTab({ employees, reload, setError, setNotice, retail = false, myUserId = null, myRole = null }: {
+function EmployeesTab({ employees, reload, setError, setNotice, retail = false, myUserId = null, myRole = null, attMonth, setAttMonth }: {
   employees: Employee[];
   reload: () => Promise<void>;
   setError: (e: string | null) => void;
@@ -354,6 +367,8 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
   retail?: boolean;
   myUserId?: string | null;
   myRole?: string | null;
+  attMonth: string;
+  setAttMonth: (m: string) => void;
 }) {
   // Retail staff add/delete (owner order, Dec 5, 2026): at
   // retail-family shops the owner AND the manager (supervisor) can
@@ -709,6 +724,17 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
 
   return (
     <Card title="Employees">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm text-muted">
+          Attendance month
+          <input
+            type="month"
+            value={attMonth}
+            onChange={(e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) setAttMonth(e.target.value); }}
+            className={inputCls}
+          />
+        </label>
+      </div>
       {canManageStaff && !adding && (
         <div className="mb-3">
           <button type="button" className={btnCls} onClick={() => void openAddForm()}>
@@ -882,6 +908,11 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
                     : `${e.designation ?? "Staff"} · ${formatPaisa(e.monthly_salary_paisa ?? 0)}/month · basis ${e.salary_basis_days} days · ${Number(e.duty_hours ?? 12)}h duty · ${e.employment_status}${Number(e.commission_percent ?? 0) > 0 ? ` · commission ${Number(e.commission_percent)}% on own sales` : ""}`
                   : "No HR profile yet"}
               </p>
+              {e.attendance && (
+                <p className="text-sm text-muted">
+                  {`Present ${e.attendance.present} · Absent ${e.attendance.absent} · Leave ${e.attendance.leave}${e.attendance.half > 0 ? ` · Half ${e.attendance.half}` : ""}${e.attendance.late > 0 ? ` · Late ${e.attendance.late}` : ""}`}
+                </p>
+              )}
             </div>
             <span className="flex gap-2">
               <button className={btnGhostCls} onClick={() => setDetailId(e.user_id)}>

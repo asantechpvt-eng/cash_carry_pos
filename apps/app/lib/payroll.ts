@@ -116,6 +116,8 @@ export {
   isLateArrival,
   perDayRatePaisa,
   registerDayCode,
+  summarizeAttendanceMonth,
+  type AttendanceMonthSummary,
   type RefreshmentMode,
   type RegisterDayCode,
   type SalaryCore,
@@ -135,6 +137,8 @@ import {
   isLateArrival,
   perDayRatePaisa,
   registerDayCode,
+  summarizeAttendanceMonth,
+  type AttendanceMonthSummary,
   type RefreshmentMode,
   type SalaryType,
 } from "@/lib/payroll-math";
@@ -431,7 +435,7 @@ export const EMPLOYEE_COLUMNS = `
   -- email NULL + role NULL is the signature; every login user was
   -- created with both, so this can never match a real account.
   (u.email IS NULL AND u.role_id IS NULL) AS record_only,
-  -- Owner-defined custom fields (migration 198): this employee's
+  -- Owner-defined custom fields (migration 199): this employee's
   -- values as [{ field_id, label, value }], active fields only.
   COALESCE((SELECT jsonb_agg(jsonb_build_object('field_id', f.id, 'label', f.label, 'value', v.value_text) ORDER BY f.sort_order, f.label)
               FROM employee_custom_field_values v
@@ -464,7 +468,7 @@ export async function listEmployees(client: PoolClient) {
 }
 
 // ---------------------------------------------------------------------------
-// Owner-defined custom employee fields (migration 198, owner Dec 8,
+// Owner-defined custom employee fields (migration 199, owner Dec 8,
 // 2026): definitions the owner creates himself, values per employee.
 // ---------------------------------------------------------------------------
 export interface CustomFieldRow {
@@ -1956,6 +1960,81 @@ export async function payrollRegister(
     weekly_off_day: settings.weekly_off_day,
     employees,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Attendance summary per employee for the Employees list (owner Dec 8,
+// 2026): Present / Absent / Leave (+ Half / Late) for the given month,
+// from the single attendance_records source — manual punches and
+// fingerprint punches write the same rows, so nothing is ever
+// double-counted. `month` defaults to the current Karachi month.
+// The counts reuse the register's day codes via
+// summarizeAttendanceMonth, so list and register agree exactly.
+// ---------------------------------------------------------------------------
+export type EmployeeAttendanceSummary = AttendanceMonthSummary;
+
+export async function employeeAttendanceSummaries(
+  client: PoolClient,
+  month?: string | null,
+): Promise<{ month: string; summaries: Record<string, EmployeeAttendanceSummary> }> {
+  const settings = await payrollSettingsOfSession(client);
+  const today = await client.query<{ d: string }>(
+    `SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS d`,
+  );
+  const todayYMD = today.rows[0]?.d ?? "";
+  const m = month && /^\d{4}-\d{2}$/.test(month) ? month : todayYMD.slice(0, 7);
+  const [y, mo] = m.split("-").map(Number);
+  const startMinutes = dutyStartMinutesOfDay(settings.duty_start_time);
+  const emps = await client.query<{
+    user_id: string;
+    join_date: string | null;
+    created_date: string | null;
+    employment_status: string;
+  }>(
+    `SELECT u.id AS user_id, p.join_date::text AS join_date,
+            (u.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS created_date,
+            COALESCE(p.employment_status, 'active') AS employment_status
+       FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id`,
+  );
+  const recs = await client.query<{
+    user_id: string;
+    work_date: string;
+    status: string;
+    clock_in_at: Date | string | null;
+  }>(
+    `SELECT user_id, work_date::text AS work_date, status, clock_in_at
+       FROM attendance_records WHERE to_char(work_date, 'YYYY-MM') = $1`,
+    [m],
+  );
+  const byUser = new Map<
+    string,
+    { date: string; status: string | null; clockInMinutes: number | null }[]
+  >();
+  for (const r of recs.rows) {
+    const arr = byUser.get(r.user_id) ?? [];
+    const clockIn = r.clock_in_at ? new Date(r.clock_in_at) : null;
+    arr.push({
+      date: r.work_date,
+      status: r.status,
+      clockInMinutes: clockIn ? karachiMinutesOfDay(clockIn) : null,
+    });
+    byUser.set(r.user_id, arr);
+  }
+  const summaries: Record<string, EmployeeAttendanceSummary> = {};
+  for (const e of emps.rows) {
+    summaries[e.user_id] = summarizeAttendanceMonth({
+      year: y,
+      month: mo,
+      weeklyOffDay: settings.weekly_off_day,
+      dutyStartMinutes: startMinutes,
+      graceMinutes: settings.late_grace_minutes,
+      startDate: e.join_date ?? e.created_date,
+      deriveMissing: e.employment_status === "active",
+      todayYMD,
+      days: byUser.get(e.user_id) ?? [],
+    });
+  }
+  return { month: m, summaries };
 }
 
 // ---------------------------------------------------------------------------

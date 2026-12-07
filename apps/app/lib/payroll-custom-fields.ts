@@ -1,7 +1,7 @@
 // Owner-defined custom employee fields (owner order Dec 8, 2026):
 // the owner adds his own fields to the employee form — a label plus a
 // type (text / number / date / select with options). Definitions live
-// in employee_custom_fields (migration 198); values in
+// in employee_custom_fields (migration 199); values in
 // employee_custom_field_values, one row per employee per field.
 // Everything here is pure validation so the routes stay thin and the
 // rules are unit-tested without a database.

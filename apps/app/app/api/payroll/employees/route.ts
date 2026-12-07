@@ -13,12 +13,15 @@ import {
 } from "@/lib/api";
 import { requirePayrollRole } from "@/lib/payroll-gate";
 import { DATE_RE } from "@/lib/accounting";
-import { EMPLOYEE_COLUMNS, listCustomFields, listEmployees, saveCustomFieldValues } from "@/lib/payroll";
+import { EMPLOYEE_COLUMNS, employeeAttendanceSummaries, listCustomFields, listEmployees, saveCustomFieldValues } from "@/lib/payroll";
 import { parseCustomValues } from "@/lib/payroll-custom-fields";
 
-// GET /api/payroll/employees — every login user with their HR profile
-// (profile fields are null until a profile is saved).
-export async function GET() {
+// GET /api/payroll/employees?month=YYYY-MM — every login user with
+// their HR profile (profile fields are null until a profile is saved),
+// plus each employee's attendance summary for the month (Present /
+// Absent / Leave / Half / Late — owner Dec 8, 2026). `month` defaults
+// to the current Karachi month; a bad month is refused with 400.
+export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   // Role gate (RBAC completion + accountant role): the payroll money
@@ -30,10 +33,23 @@ export async function GET() {
   if (roleDenied) return roleDenied;
   const featureDenied = await requireFeature(session, "payroll");
   if (featureDenied) return featureDenied;
-  const employees = await withTenant(session.tenantId, (client) =>
-    listEmployees(client),
+  const month = new URL(req.url).searchParams.get("month");
+  if (month !== null && !/^\d{4}-\d{2}$/.test(month)) return badRequest("month must be YYYY-MM");
+  const { employees, month: resolvedMonth, summaries } = await withTenant(
+    session.tenantId,
+    async (client) => {
+      const list = await listEmployees(client);
+      const s = await employeeAttendanceSummaries(client, month);
+      return { employees: list, month: s.month, summaries: s.summaries };
+    },
   );
-  return NextResponse.json({ employees });
+  return NextResponse.json({
+    employees: (employees as Record<string, unknown>[]).map((e) => ({
+      ...e,
+      attendance: summaries[e.user_id as string] ?? null,
+    })),
+    month: resolvedMonth,
+  });
 }
 
 // PUT /api/payroll/employees — upsert one user's HR profile.
@@ -42,7 +58,7 @@ export async function GET() {
 //         salaryType?, dailyRatePaisa?, leaveAllowanceDays?,
 //         dutyHours?, breakMinutes?, overtimeEnabled?,
 //         refreshmentPaisa?, refreshmentMode?, customValues? }
-// customValues (198): { [fieldId]: value } for the owner's custom
+// customValues (199): { [fieldId]: value } for the owner's custom
 // fields — validated against the tenant's active definitions; an
 // empty value clears that field.
 // commissionPercent (staff pack, 031): percent of the staff member's
@@ -149,7 +165,7 @@ export async function PUT(req: Request) {
   ) {
     return badRequest("refreshmentMode must be 'per_day' or 'monthly'");
   }
-  // Owner-defined custom fields (migration 198): validated against
+  // Owner-defined custom fields (migration 199): validated against
   // the tenant's active definitions — unknown field ids are refused,
   // never silently stored. Empty values clear the field.
   const customFields = await withTenant(session.tenantId, (client) => listCustomFields(client));
@@ -242,7 +258,7 @@ export async function PUT(req: Request) {
        effectiveDuty, effectiveBreak, effectiveOt, effectiveRefreshment,
        effectiveRefreshmentMode],
     );
-    // Owner-defined custom fields (198): save alongside the profile
+    // Owner-defined custom fields (199): save alongside the profile
     // so the two never drift apart.
     await saveCustomFieldValues(client, session.tenantId, body.userId as string, customParsed);
     await audit(client, session, "payroll.profile_save", "user", body.userId as string, {

@@ -293,6 +293,88 @@ export function registerDayCode(input: {
   }
 }
 
+export interface AttendanceMonthDay {
+  date: string; // YYYY-MM-DD
+  status: string | null; // 'present' | 'absent' | 'leave' | 'half' | null (no record)
+  clockInMinutes: number | null; // Karachi minutes-of-day, null when no clock-in
+}
+
+export interface AttendanceMonthSummary {
+  present: number;
+  absent: number;
+  leave: number;
+  half: number;
+  late: number;
+  off: number;
+}
+
+const WEEKDAY_NAMES_MATH = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** Attendance summary for one employee for one month (owner Dec 8,
+ *  2026 — the Employees list shows Present / Absent / Leave per
+ *  person). Counts come from the SAME day codes as the month register
+ *  (registerDayCode + isLateArrival), so list and register can never
+ *  drift. Absent = written 'absent' rows PLUS past workdays with no
+ *  record at all — the same derivation the fingerprint auto-absent
+ *  pass will write as rows (research §4.3), so the number stays
+ *  identical when that train lands and no day is ever double-counted.
+ *  A missing day counts only when it is a workday (not the weekly
+ *  off), already past (strictly before today), and on/after the
+ *  employee's start date (join date, else the day the record was
+ *  created). Today never counts as absent — the day is not over.
+ *  Left/inactive staff get written rows only (deriveMissing false):
+ *  we do not know when they stopped working, so no absence is
+ *  invented for them. */
+export function summarizeAttendanceMonth(input: {
+  year: number;
+  month: number; // 1-12
+  weeklyOffDay: string; // lowercase weekday name, e.g. 'friday'
+  dutyStartMinutes: number | null;
+  graceMinutes: number;
+  startDate: string | null; // YYYY-MM-DD, first day the person could be absent
+  deriveMissing: boolean;
+  todayYMD: string; // Karachi today, YYYY-MM-DD
+  days: AttendanceMonthDay[];
+}): AttendanceMonthSummary {
+  const daysInMonth = new Date(Date.UTC(input.year, input.month, 0)).getUTCDate();
+  const byDate = new Map(input.days.map((d) => [d.date, d]));
+  let present = 0;
+  let absent = 0;
+  let leave = 0;
+  let half = 0;
+  let late = 0;
+  let off = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = `${input.year}-${String(input.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const rec = byDate.get(date);
+    const isOff =
+      WEEKDAY_NAMES_MATH[new Date(Date.UTC(input.year, input.month - 1, d)).getUTCDay()] ===
+      input.weeklyOffDay.toLowerCase();
+    const isLate = isLateArrival({
+      clockInMinutesOfDay: rec?.clockInMinutes ?? null,
+      dutyStartMinutes: input.dutyStartMinutes,
+      graceMinutes: input.graceMinutes,
+    });
+    const code = registerDayCode({ status: rec?.status ?? null, late: isLate, isWeeklyOff: isOff });
+    if (code === "P" || code === "L") present += 1;
+    if (code === "L") late += 1;
+    if (code === "H") half += 1;
+    if (code === "A") absent += 1;
+    if (code === "LV") leave += 1;
+    if (code === "OFF") off += 1;
+    if (
+      code === "" &&
+      input.deriveMissing &&
+      date < input.todayYMD &&
+      (input.startDate === null || date >= input.startDate) &&
+      !isOff
+    ) {
+      absent += 1;
+    }
+  }
+  return { present, absent, leave, half, late, off };
+}
+
 /** Split a settlement amount across open advances, OLDEST first
  *  (the caller passes them in given_on order). Returns one part per
  *  advance touched; the parts always sum to
