@@ -6,9 +6,10 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
-import { BinEditor, StockWave1Sections } from "./StockWave1Sections";
+import { ReturnsSection, BinEditor, StockWave1Sections } from "./StockWave1Sections";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
@@ -159,6 +160,33 @@ export default function StockApp() {
   const [expiringDismissed, setExpiringDismissed] = useState(false);
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
 
+  // (197) Purchase Returns tab (owner Dec 7: "purchase return ki
+  // tab bnao") — the tab lives in the URL (?tab=purchase-returns)
+  // so it is deep-linkable and survives refresh; anything else is
+  // the Stock tab. Same row as Movement History / Stock Reports
+  // in the header — those are links to their own pages, this one
+  // switches the Stock page itself.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tab = searchParams.get("tab") === "purchase-returns" ? "purchase-returns" : "stock";
+  function setTab(next: "stock" | "purchase-returns") {
+    router.replace(next === "stock" ? "/retail/stock" : "/retail/stock?tab=purchase-returns");
+  }
+
+  // Products for the Wave 1 sections (and the Returns tab) — the
+  // same mapping StockWave1Sections used to receive inline.
+  const wave1Products = useMemo(
+    () =>
+      (data?.stock ?? []).map((r) => ({
+        product_id: r.product_id,
+        name: r.name,
+        sku: r.sku,
+        base_unit: r.base_unit,
+        batches: r.batches.map((b) => ({ id: b.id, batch_no: b.batch_no, qty_on_hand: b.qty_on_hand, bin_code: b.bin_code ?? null })),
+      })),
+    [data],
+  );
+
   useEffect(() => {
     let live = true;
     (async () => {
@@ -257,6 +285,12 @@ export default function StockApp() {
             <Link href="/retail/stock/movement" className={btnGhostCls}>
               Movement History
             </Link>
+            {/* (197) Purchase Returns tab — same header row as
+                Movement History / Stock Reports; opens the Stock
+                page's Purchase Returns tab (form + earlier returns). */}
+            <Link href="/retail/stock?tab=purchase-returns" className={btnGhostCls}>
+              Purchase Returns
+            </Link>
             <Link href="/retail/stock/recall" className={btnGhostCls}>
               Lot Recall
             </Link>
@@ -299,6 +333,40 @@ export default function StockApp() {
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
+      {/* (197) Stock / Purchase Returns tabs — the Returns tab
+          shows the return form + the list of earlier returns;
+          the Stock tab is the page as before. */}
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Stock sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "stock"}
+          onClick={() => setTab("stock")}
+          className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+            tab === "stock"
+              ? "bg-grad-primary text-white"
+              : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+          }`}
+        >
+          Stock
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "purchase-returns"}
+          onClick={() => setTab("purchase-returns")}
+          className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+            tab === "purchase-returns"
+              ? "bg-grad-primary text-white"
+              : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+          }`}
+        >
+          Purchase Returns
+        </button>
+      </div>
+
+      {tab === "stock" ? (
+      <>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         <StatCard label="Total Products" value={summary ? String(summary.total_products) : "—"} sub="Products in the retail catalog" icon={<span aria-hidden>▦</span>} />
         <StatCard label="Low Stock Alerts" value={summary ? String(summary.low_stock_count) : "—"} sub={`At or below ${threshold} base units`} icon={<span aria-hidden>⚠</span>} alert={Boolean(summary && summary.low_stock_count > 0)} />
@@ -627,15 +695,16 @@ export default function StockApp() {
       )}
 
       <StockWave1Sections
-        products={(data?.stock ?? []).map((r) => ({
-          product_id: r.product_id,
-          name: r.name,
-          sku: r.sku,
-          base_unit: r.base_unit,
-          batches: r.batches.map((b) => ({ id: b.id, batch_no: b.batch_no, qty_on_hand: b.qty_on_hand, bin_code: b.bin_code ?? null })),
-        }))}
+        products={wave1Products}
         onStockChanged={() => setReloadKey((k) => k + 1)}
       />
+      </>
+      ) : (
+        <ReturnsSection
+          products={wave1Products}
+          onStockChanged={() => setReloadKey((k) => k + 1)}
+        />
+      )}
       </div>
       {directPurchaseOpen && (
         <DirectPurchasePopup
