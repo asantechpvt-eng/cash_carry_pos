@@ -117,11 +117,12 @@ test("search: every query word must match (AND), role filter applies first", () 
   assert.deepEqual(cashier, ["customer-ledgers"]);
 });
 
-test("collapsible groups: only the most-used group starts open (owner Dec 7: collapse where needed)", () => {
+test("collapsible groups: the working group and Custom Reports start open (owner Dec 7: collapse where needed; custom report group open by default so it is visible)", () => {
   const defaults = defaultClosedGroups();
   assert.equal(isReportGroupOpen("C — Sales Reports", defaults, false), true, "Sales is the working group — open");
+  assert.equal(isReportGroupOpen("Custom Reports", defaults, false), true, "Custom Reports starts open so the builder is visible");
   for (const g of REPORT_GROUPS) {
-    if (g.title === "C — Sales Reports") continue;
+    if (g.title === "C — Sales Reports" || g.title === "Custom Reports") continue;
     assert.equal(isReportGroupOpen(g.title, defaults, false), false, `${g.title} starts closed`);
   }
 });

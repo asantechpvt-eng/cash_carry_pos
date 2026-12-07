@@ -429,10 +429,15 @@ export function toggleReportGroup(
  * group — C Sales Reports, the one the shop opens most — starts
  * open; every other group starts closed and opens with one click.
  * Searching still auto-expands every matching group.
+ * Owner Dec 7, 2026 (follow-up): "custom report wala by default
+ * open rhy ta k pta chly" — Custom Reports starts open too, so the
+ * Custom Report Builder is visible at once.
  */
 export function defaultClosedGroups(): Set<string> {
   return new Set(
-    REPORT_GROUPS.map((g) => g.title).filter((t) => t !== "C — Sales Reports"),
+    REPORT_GROUPS.map((g) => g.title).filter(
+      (t) => t !== "C — Sales Reports" && t !== "Custom Reports",
+    ),
   );
 }
 

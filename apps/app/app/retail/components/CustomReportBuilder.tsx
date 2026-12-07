@@ -17,7 +17,7 @@
 // Saved reports live in this browser (localStorage, per device):
 // name it, run it again later, delete it when done. Server-side
 // saving (shared across devices) is a follow-up if the owner asks.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { saleBillRef, salePaidPending } from "@/lib/retail-sales-page";
@@ -342,6 +342,14 @@ export function CustomReportBuilder() {
   const [saveName, setSaveName] = useState("");
   const [saved, setSaved] = useState<SavedReport[]>([]);
   const [configOpen, setConfigOpen] = useState(true);
+  // Anchor for "Back to Builder": the result takes the whole page
+  // after Generate, so the way back must scroll the reader to the
+  // builder (filters stay in state — nothing here resets them).
+  const topRef = useRef<HTMLDivElement | null>(null);
+  const backToBuilder = useCallback(() => {
+    setConfigOpen(true);
+    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
 
   const products = useRetailProducts();
   const customers = useRetailCustomers();
@@ -486,7 +494,7 @@ export function CustomReportBuilder() {
     });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" ref={topRef}>
       <Card title="Custom Report Builder">
         <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
           Build any report yourself: pick what to show, filter it by date, item, customer,
@@ -628,6 +636,15 @@ export function CustomReportBuilder() {
           title={`${dataset.label} — ${dataset.supports.dates ? `${range.from} to ${range.to}` : "as of now"}`}
           action={
             <span className="flex items-center gap-2">
+              {/* Owner Dec 7, 2026: after Generate the result takes the
+                  whole page and the only way back was the small
+                  "Change setup" link. A clear Back to Builder button
+                  (no popup — a popup would hide the results just
+                  generated) returns to the builder with every filter
+                  still as it was. */}
+              <button type="button" className={btnCls} onClick={backToBuilder}>
+                ← Back to Builder
+              </button>
               <button type="button" className={btnGhostCls} onClick={() => window.print()}>
                 Print
               </button>
