@@ -106,7 +106,11 @@ test("grid: compact desktop-app rows (Nov 30 — py-0, h-[22px] inputs, no Stock
 });
 
 // --- Sidebar toggle (item 3): the arrow opens once, then closes --
-test("sidebar: back arrow is a toggle event, not a one-way open", () => {
+// The toggle belongs to the COUNTER's back arrow only (owner
+// rules 9 + 22 Nov 2026). PageHeader back NAVIGATES to the parent
+// page instead (owner order, 8 Dec 2026) and must NOT call the
+// toggle — see sidebar-scroll.test.ts for the navigation pin.
+test("sidebar: counter back arrow is a toggle event, not a one-way open", () => {
   assert.equal(
     shellNav.includes('RETAIL_TOGGLE_SIDEBAR_EVENT = "asan:retail-toggle-sidebar"'),
     true,
@@ -118,16 +122,15 @@ test("sidebar: back arrow is a toggle event, not a one-way open", () => {
   );
   assert.ok(!shellNav.includes("showRetailSidebar"), "one-way show helper must be gone");
   assert.ok(!shellNav.includes("asan:retail-show-sidebar"), "one-way show event must be gone");
-  for (const [file, src] of [
-    ["CounterApp", counterApp],
-    ["ui.tsx", ui],
-  ] as const) {
-    assert.ok(
-      src.includes("toggleRetailSidebar"),
-      `${file} must call toggleRetailSidebar`,
-    );
-    assert.ok(!src.includes("showRetailSidebar"), `${file} must not call the old one-way helper`);
-  }
+  assert.ok(
+    counterApp.includes("toggleRetailSidebar"),
+    "CounterApp must call toggleRetailSidebar",
+  );
+  assert.ok(!counterApp.includes("showRetailSidebar"), "CounterApp must not call the old one-way helper");
+  assert.ok(
+    !ui.includes("toggleRetailSidebar"),
+    "ui.tsx (PageHeader) must not call toggleRetailSidebar — its back navigates",
+  );
   assert.ok(
     counterApp.includes("onOpenSidebar={toggleRetailSidebar}"),
     "CounterApp must pass the toggle into ClassicCounterView",

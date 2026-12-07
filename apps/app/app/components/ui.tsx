@@ -7,10 +7,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { IconInbox } from "./icons";
-import {
-  backOpensSidebar,
-  toggleRetailSidebar,
-} from "@/lib/retail-shell-nav";
 
 export const inputCls =
   "mt-1 w-full rounded-xl border border-line bg-inset px-3 py-2.5 text-base text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2";
@@ -164,43 +160,27 @@ export function PageHeader({
         }`}
       >
         {back ? (
-          backOpensSidebar(back.href) ? (
-            // Retail back arrow (owner rule, 9 Nov 2026; toggle Nov 22):
-            // toggles the sidebar IN PLACE — same page, no navigation.
-            // Label is "Open sidebar", never a Dashboard link.
-            // Owner order 8 Dec 2026: the control must be LABELED and
-            // visible — icon-only was missed ("back jny ka option e
-            // ni h"). Visible text names the parent ("← Stock");
-            // aria-label keeps the function ("Open sidebar").
-            <button
-              type="button"
-              onClick={toggleRetailSidebar}
-              aria-label="Open sidebar"
-              title="Open sidebar"
-              className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
-                dark
-                  ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
-                  : "border-line bg-inset text-muted hover:text-ink"
-              }`}
-            >
-              <span aria-hidden="true">←</span>
-              <span>{back.label}</span>
-            </button>
-          ) : (
-            <Link
-              href={back.href}
-              aria-label={`Back to ${back.label}`}
-              title={`Back to ${back.label}`}
-              className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
-                dark
-                  ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
-                  : "border-line bg-inset text-muted hover:text-ink"
-              }`}
-            >
-              <span aria-hidden="true">←</span>
-              <span>{back.label}</span>
-            </Link>
-          )
+          // Retail back (owner order, 8 Dec 2026): the labeled pill
+          // NAVIGATES to the parent page via direct link (e.g.
+          // Movement History "← Stock" -> /retail/stock) — never
+          // router.back(), so a directly-opened URL still works.
+          // The in-place sidebar toggle lives only on the counter's
+          // own back arrow (CounterApp, owner rules 9 + 22 Nov
+          // 2026) — PageHeader never toggles. Label names the
+          // parent ("← Stock"); aria-label keeps the destination.
+          <Link
+            href={back.href}
+            aria-label={`Back to ${back.label}`}
+            title={`Back to ${back.label}`}
+            className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
+              dark
+                ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
+                : "border-line bg-inset text-muted hover:text-ink"
+            }`}
+          >
+            <span aria-hidden="true">←</span>
+            <span>{back.label}</span>
+          </Link>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -231,29 +211,18 @@ export function PageHeader({
   return (
     <div className="page-header mb-6">
       {back ? (
-        backOpensSidebar(back.href) ? (
-          // Retail back arrow (owner rule, 9 Nov 2026; toggle Nov 22):
-          // toggles the sidebar IN PLACE — same page, no navigation.
-          // Owner order 8 Dec 2026: visible text names the parent
-          // ("← Stock") like the banner headers; aria-label keeps
-          // the function ("Open sidebar").
-          <button
-            type="button"
-            onClick={toggleRetailSidebar}
-            aria-label="Open sidebar"
-            title="Open sidebar"
-            className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"
-          >
-            ← {back.label}
-          </button>
-        ) : (
-          <Link
-            href={back.href}
-            className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"
-          >
-            ← {back.label}
-          </Link>
-        )
+        // Same rule as the banner branch above (owner order, 8 Dec
+        // 2026): the back pill NAVIGATES to the parent page via
+        // direct link. The sidebar toggle lives only on the
+        // counter's own back arrow — PageHeader never toggles.
+        <Link
+          href={back.href}
+          aria-label={`Back to ${back.label}`}
+          title={`Back to ${back.label}`}
+          className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"
+        >
+          ← {back.label}
+        </Link>
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">

@@ -1,21 +1,32 @@
 // Unit tests for the retail-family shell nav decision
 // (lib/retail-shell-nav.ts, Xona full-parity Nov 2026): which
-// retail and bakery routes hide the sidebar, and what the back
-// arrow does.
-// Owner rule, 9 Nov 2026 ~20:23: the back arrow reopens the
-// sidebar IN PLACE — same page, no navigation, never a hard link
-// to the Dashboard. Owner rule, 10 Nov 2026 ~04:12: the bakery
-// sidebar behaves EXACTLY like the retail sidebar — no
-// difference. Run: node --test lib/retail-shell-nav.test.ts
+// retail and bakery routes hide the sidebar, and what the
+// counter's back arrow does.
+// Owner order, 8 Dec 2026: PageHeader back NAVIGATES to the
+// parent page via direct link (the Nov 9 in-place toggle now
+// applies ONLY to the counter's own back arrow — navigating away
+// from the counter would lose the in-progress bill). Owner rule,
+// 10 Nov 2026 ~04:12: the bakery sidebar behaves EXACTLY like
+// the retail sidebar — no difference.
+// Run: node --test lib/retail-shell-nav.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import {
   RETAIL_DASHBOARD_HREF,
   RETAIL_TOGGLE_SIDEBAR_EVENT,
-  backOpensSidebar,
   isRetailFullWidthRoute,
   toggleRetailSidebar,
 } from "./retail-shell-nav.ts";
+
+// Source pins for the navigation rule (owner order, 8 Dec 2026):
+// PageHeader back links to its parent; the toggle helper stays
+// for the counter only.
+const root = dirname(fileURLToPath(import.meta.url));
+const uiSrc = readFileSync(join(root, "../app/components/ui.tsx"), "utf8");
+const shellNavSrc = readFileSync(join(root, "./retail-shell-nav.ts"), "utf8");
 
 // Every retail route that exists today (plus the new Expenses
 // pair and the Xona full-parity tabs) — the chrome-mode decision
@@ -114,39 +125,34 @@ test("the toggle-sidebar event name is pinned (AppShell listens for it)", () => 
   assert.equal(RETAIL_DASHBOARD_HREF, "/retail/dashboard");
 });
 
-test("every retail back arrow opens the sidebar in place", () => {
-  // Top-level tabs AND nested parents alike: the owner rule
-  // covers every retail back arrow — none of them navigates.
-  for (const href of [
-    ...FULL_WIDTH_ROUTES,
-    "/retail/dashboard",
-    "/retail/prices",
-    "/retail/products",
-    "/retail/stock",
-    "/retail/expenses",
-  ]) {
-    assert.equal(backOpensSidebar(href), true, href);
-  }
+test("PageHeader back navigates to the parent page (owner order, 8 Dec 2026)", () => {
+  // The Nov 9 in-place toggle now applies ONLY to the counter's
+  // own back arrow. PageHeader renders a direct Link to its
+  // parent href — pinned here by source: no toggle call, no
+  // backOpensSidebar helper (deleted with the old rule).
+  assert.ok(
+    uiSrc.includes("href={back.href}"),
+    "PageHeader back must link to the parent href",
+  );
+  assert.ok(
+    !uiSrc.includes("toggleRetailSidebar"),
+    "PageHeader must not toggle the sidebar",
+  );
+  assert.ok(
+    !shellNavSrc.includes("backOpensSidebar"),
+    "backOpensSidebar helper must be gone (old toggle rule removed)",
+  );
+  assert.ok(
+    shellNavSrc.includes("export function toggleRetailSidebar(): void"),
+    "toggleRetailSidebar helper must still exist for the counter",
+  );
 });
 
-test("every bakery back arrow opens the sidebar in place", () => {
-  // Owner rule, 10 Nov 2026: the bakery back arrow is the same
-  // "Open sidebar" button as retail's — same page, no navigation.
-  for (const href of BAKERY_FULL_WIDTH_ROUTES) {
-    assert.equal(backOpensSidebar(href), true, href);
-  }
-});
-
-test("non-retail back links still navigate (never open the sidebar)", () => {
-  for (const href of ["/", "/till", "/orders", "/menu", "/expenses", "/settings"]) {
-    assert.equal(backOpensSidebar(href), false, href);
-  }
-});
-
-test("the back arrow does not change the route and toggles the sidebar", () => {
-  // Stub window: record every dispatch, keep a fixed location.
-  // toggleRetailSidebar must fire exactly one event and touch
-  // nothing else — in particular it must NOT navigate.
+test("the counter back arrow does not change the route and toggles the sidebar", () => {
+  // Owner rules 9 + 22 Nov 2026, scoped to the counter only
+  // (owner order, 8 Dec 2026 moved PageHeader back to
+  // navigation): toggleRetailSidebar must fire exactly one event
+  // and touch nothing else — in particular it must NOT navigate.
   const dispatched: { type: string }[] = [];
   const location = { href: "https://staging.asantech.local/retail/counter" };
   class FakeCustomEvent {

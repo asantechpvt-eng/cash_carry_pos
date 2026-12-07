@@ -114,11 +114,22 @@ test("PageHeader banner back is labeled, not icon-only", () => {
     !ui.includes('h-[45px] w-10 rounded-lg border border-line'),
     "icon-only light back button must be gone",
   );
-  // Toggle behaviour is unchanged (owner rules 9 + 22 Nov 2026):
-  // the banner back still toggles the sidebar in place.
+  // Navigation behaviour (owner order, 8 Dec 2026 — supersedes
+  // the Nov 9/22 toggle for PageHeader): the banner back must
+  // NAVIGATE to the parent page via direct link, never toggle
+  // the sidebar in place. The toggle lives only on the counter's
+  // own back arrow (CounterApp).
   assert.ok(
-    ui.includes("onClick={toggleRetailSidebar}"),
-    "PageHeader back must still toggle the sidebar in place",
+    ui.includes("<Link") && ui.includes("href={back.href}"),
+    "PageHeader back must render a Link to the parent page",
+  );
+  assert.ok(
+    !ui.includes("onClick={toggleRetailSidebar}"),
+    "PageHeader back must not toggle the sidebar",
+  );
+  assert.ok(
+    !ui.includes("backOpensSidebar"),
+    "PageHeader must not consult the removed backOpensSidebar helper",
   );
 });
 

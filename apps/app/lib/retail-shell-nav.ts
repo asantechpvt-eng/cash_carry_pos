@@ -9,28 +9,28 @@
 // lib/sidebar.ts — superior to Xona's non-persistent collapse;
 // not changed here).
 //
-// BACK ARROW (owner rule, 9 Nov 2026 ~20:23, from his own live
-// counter screen): Xona's back arrow was a HARD LINK to the
-// retail Dashboard — that behaviour is explicitly REJECTED. On
-// every retail-family page except the Dashboard, the back arrow
-// (←) reopens the sidebar IN PLACE: same page, no navigation, no
-// route change. The sidebar returns to its normal visible state
-// (as on the Dashboard); the page content stays where it is.
-// The tooltip/label is "Open sidebar". The Dashboard itself is
-// unchanged (sidebar already visible there; no back arrow there).
-// AppShell owns the per-page override: it shows the sidebar when
-// it hears RETAIL_TOGGLE_SIDEBAR_EVENT, and resets the override on
-// every navigation — so a retail-family page still hides its
-// sidebar on entry, exactly as before.
+// BACK ARROW — two different controls, two different rules:
 //
-// TOGGLE (owner report Nov 22 — the arrow opened the sidebar once
-// and then it would NOT close): the back arrow is a TOGGLE, not a
-// one-way open. On a sidebar-less retail-family page it opens the
-// sidebar on the first click and closes it back to hidden on the
-// next (open → close → open → close, repeatedly). AppShell flips
-// its override only on those pages; everywhere else the event is
-// a no-op, so a back arrow on a page whose sidebar is already
-// normally visible never hides it.
+// (a) PageHeader back (owner order, 8 Dec 2026): "is trha hr tab
+// m yrr prev page m jany ka icon ho" — every tab carries a labeled
+// "← {Parent}" pill that NAVIGATES to the parent page via direct
+// link (never router.back(), so a directly-opened URL still
+// works). The pill's href/label come from the screen itself
+// (e.g. Movement History -> /retail/stock "Stock").
+// (b) The COUNTER's back arrow (owner rules, 9 Nov 2026 ~20:23
+// and 22 Nov 2026) keeps the OLD behaviour and is the ONLY
+// toggle left: it reopens the sidebar IN PLACE on the counter —
+// same page, no navigation, no route change — because navigating
+// away from the counter would lose the in-progress bill. It is a
+// TOGGLE (first click opens, next closes). AppShell owns the
+// per-page override: it shows the sidebar when it hears
+// RETAIL_TOGGLE_SIDEBAR_EVENT, and resets the override on every
+// navigation — so a retail-family page still hides its sidebar
+// on entry, exactly as before.
+// The Nov 9 rejection was of Xona's back arrow as a HARD LINK to
+// the retail Dashboard — PageHeader back is NOT that: each tab
+// links to its own parent (Stock, Products, Expenses, Dashboard
+// ...), never always-Dashboard.
 //
 // RETAIL FAMILY (owner rule, 10 Nov 2026 ~04:12, from his own
 // live bakery-demo screen): the bakery sidebar must behave
@@ -64,28 +64,15 @@ export const RETAIL_CUSTOMER_DISPLAY_HREF = "/retail/counter/display";
 export const RETAIL_TOGGLE_SIDEBAR_EVENT = "asan:retail-toggle-sidebar";
 
 /**
- * Fire RETAIL_TOGGLE_SIDEBAR_EVENT. Called by the retail back
- * arrow (PageHeader, CounterApp). Performs no navigation and
+ * Fire RETAIL_TOGGLE_SIDEBAR_EVENT. Called ONLY by the counter's
+ * back arrow (CounterApp) — PageHeader back navigates instead
+ * (owner order, 8 Dec 2026). Performs no navigation and
  * touches no route state — the AppShell override does the work.
  * Safe to call outside a browser (no-op without window).
  */
 export function toggleRetailSidebar(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new window.CustomEvent(RETAIL_TOGGLE_SIDEBAR_EVENT));
-}
-
-/**
- * Does a PageHeader `back` link open the sidebar in place
- * instead of navigating? True for every back target under
- * /retail/* and /bakery/* — top-level tabs (Dashboard) and
- * nested parents (Prices, Products, Stock, Expenses, Karkhana)
- * alike: the owner rule covers every retail-family back arrow.
- * False for everything else, so restaurant/Desi headers and
- * the Dashboard's own back link to "/" keep navigating exactly
- * as before.
- */
-export function backOpensSidebar(href: string): boolean {
-  return href.startsWith("/retail/") || href.startsWith("/bakery/");
 }
 
 /**

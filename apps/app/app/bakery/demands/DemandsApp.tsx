@@ -638,7 +638,7 @@ export default function DemandsApp() {
       <PageHeader
         title="Demands"
         subtitle="Karigar demands per section — raised, decided, then issued from the karkhana godown. Nobody decides or issues their own demand."
-        back={{ href: "/bakery/karkhana", label: "Open sidebar" }}
+        back={{ href: "/bakery/karkhana", label: "Karkhana" }}
         actions={
           <button type="button" className={btnCls} onClick={openRaise}>
             + Raise demand
