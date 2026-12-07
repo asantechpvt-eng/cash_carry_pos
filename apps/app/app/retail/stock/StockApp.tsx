@@ -78,6 +78,11 @@ interface StockRow {
   /** Premium filters (owner Dec 7): department, from the server. */
   department_id: string | null;
   department_name: string | null;
+  /** Category filter (owner Dec 8, 2026): the product's free-text
+   *  category — null/blank = uncategorised. Comes from the stock
+   *  API (fetchStock selects p.category); the screen's client-side
+   *  category guard reads it. */
+  category: string | null;
 }
 // The 7 Xona Stock Management KPI cards — every figure is computed
 // server-side from the same rows the table renders
@@ -170,6 +175,20 @@ export default function StockApp() {
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const categoryList = useRetailCategories();
   const categories = categoryList?.options ?? null;
+  // Category filter (owner Dec 8, 2026): the picked option, for
+  // the filter bar's chip and picker value. The id is the raw
+  // category name ("" = uncategorised); the sub-line carries the
+  // count, so the chip reads "Category: Grocery · 120 products".
+  const pickedCategory =
+    categoryFilter === null
+      ? null
+      : (categories?.find((o) => o.id === categoryFilter) ?? null);
+  const categoryChipLabel =
+    categoryFilter === null
+      ? null
+      : pickedCategory
+        ? `Category: ${pickedCategory.label} · ${pickedCategory.sub ?? ""}`.trim()
+        : `Category: ${categoryFilter === "" ? "Uncategorised" : categoryFilter}`;
   const products = useRetailProducts();
   const suppliers = useRetailSuppliers();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
