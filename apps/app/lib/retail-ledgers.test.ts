@@ -14,6 +14,7 @@ import {
   inRangeBounds,
   isLedgerRange,
   isRealLedgerDate,
+  ledgerPartyFilename,
   ledgerRangeBounds,
   ledgerRangeLabel,
   ledgerReportFilename,
@@ -214,6 +215,25 @@ test("ledger row status: Paid at zero/negative, Over Limit above the limit", () 
   assert.equal(ledgerRowStatus(100, 0), "Due"); // no limit = no over-limit
   assert.equal(ledgerRowStatus(100000, 100000), "Due"); // at the limit is due
   assert.equal(ledgerRowStatus(100001, 100000), "Over Limit");
+});
+
+test("one party's report filename names the party and the range (Dec 8)", () => {
+  assert.equal(
+    ledgerPartyFilename("customer-ledger", "Bilal Kiryana Store", "all-time"),
+    "customer-ledger-bilal-kiryana-store-all-time",
+  );
+  assert.equal(
+    ledgerPartyFilename("supplier-ledger", "City Wholesale (Pvt) Ltd.", "custom", "2026-12-01", "2026-12-07"),
+    "supplier-ledger-city-wholesale-pvt-ltd-custom-2026-12-01-to-2026-12-07",
+  );
+  assert.equal(
+    ledgerPartyFilename("customer-ledger", "  ", "today"),
+    "customer-ledger-party-today",
+  );
+  assert.equal(
+    ledgerPartyFilename("customer-ledger", "Ali", "custom"),
+    "customer-ledger-ali-custom",
+  );
 });
 
 test("report filenames and CSV builders quote and total honestly", () => {

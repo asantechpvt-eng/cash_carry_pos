@@ -474,6 +474,28 @@ export function ledgerReportFilename(
   return `retail-${kind}-ledger-${range}.${format}`;
 }
 
+/** One party's specific report file: the party name + range ride
+ *  in the filename, so a downloaded CSV — whose body (by the shared
+ *  byte-identical CSV convention) carries no title — is still
+ *  identifiable on its own. (Dec 8, owner order: every specific
+ *  entry gets its own report.) */
+export function ledgerPartyFilename(
+  kind: "customer-ledger" | "supplier-ledger",
+  partyName: string,
+  range: LedgerRange,
+  from?: string,
+  to?: string,
+): string {
+  const slug =
+    partyName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "party";
+  const rangePart =
+    range === "custom" && from && to ? `custom-${from}-to-${to}` : range;
+  return `${kind}-${slug}-${rangePart}`;
+}
+
 export interface CustomerLedgerReportRow {
   name: string;
   phone: string;

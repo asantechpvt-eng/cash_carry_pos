@@ -116,10 +116,12 @@ import { fetchCustomerLedgerActivity } from "@/lib/retail-ledger-store";
 import {
   inRangeBounds,
   isLedgerRange,
+  ledgerPartyFilename,
   ledgerRangeLabel,
   ledgerRowStatus,
   resolveLedgerBounds,
   summarizeCustomerLedger,
+  type LedgerRange,
   type RangeBounds,
 } from "@/lib/retail-ledgers";
 import {
@@ -301,6 +303,11 @@ export async function GET(req: Request, { params }: Ctx) {
   let ledgerLabel = "All Time";
   let ledgerPartyId: string | null = null;
   let ledgerPartyMissing = false;
+  // The range the per-party filename carries (below) — hoisted so
+  // the table branches can name the file after the party + range.
+  let ledgerRangeRaw: LedgerRange = "all-time";
+  let ledgerFrom: string | undefined;
+  let ledgerTo: string | undefined;
   if (
     kind === "customer-ledger" ||
     kind === "supplier-ledger" ||
@@ -309,8 +316,11 @@ export async function GET(req: Request, { params }: Ctx) {
   ) {
     const rangeRaw = url.searchParams.get("range") ?? "all-time";
     if (!isLedgerRange(rangeRaw)) return badRequest("Unknown ledger range");
+    ledgerRangeRaw = rangeRaw;
     const from = url.searchParams.get("from") ?? undefined;
     const to = url.searchParams.get("to") ?? undefined;
+    ledgerFrom = from;
+    ledgerTo = to;
     if (rangeRaw === "custom" && resolveLedgerBounds("custom", from, to) === null) {
       return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
     }
@@ -513,6 +523,10 @@ export async function GET(req: Request, { params }: Ctx) {
     }
   }
 
+  // (Dec 8) One party's specific report is named after the party +
+  // range, so the downloaded file identifies itself; every other
+  // kind keeps the generic kind filename.
+  let exportName: string = kind;
   const table: ExportTable | null = await withTenant(session.tenantId, async (client) => {
     // (175, Candela C6) The formal A-suite files carry the shop
     // name in their subtitle — same header as the screen.
@@ -799,6 +813,13 @@ export async function GET(req: Request, { params }: Ctx) {
         return null;
       }
       const summary = summarizeCustomerLedger(detail.entries, ledgerBounds);
+      exportName = ledgerPartyFilename(
+        "customer-ledger",
+        detail.name,
+        ledgerRangeRaw,
+        ledgerFrom,
+        ledgerTo,
+      );
       return withShopName(
         customerLedgerExportTable(
           { name: detail.name, phone: detail.phone ?? "" },
@@ -836,6 +857,13 @@ export async function GET(req: Request, { params }: Ctx) {
         ledgerPartyMissing = true;
         return null;
       }
+      exportName = ledgerPartyFilename(
+        "supplier-ledger",
+        detail.name,
+        ledgerRangeRaw,
+        ledgerFrom,
+        ledgerTo,
+      );
       return withShopName(
         supplierLedgerExportTable(
           { name: detail.name, phone: detail.phone ?? "" },
@@ -1498,5 +1526,5 @@ export async function GET(req: Request, { params }: Ctx) {
     if (ledgerPartyMissing) return notFound("Customer or supplier not found");
     return badRequest("from/to must be in YYYY-MM-DD format");
   }
-  return exportFileResponse(table, kind, format);
+  return exportFileResponse(table, exportName, format);
 }

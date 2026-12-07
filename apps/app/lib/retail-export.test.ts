@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import {
+  customerLedgerExportTable,
   customerSalesExportTable,
   customersExportTable,
   salespersonSalesExportTable,
@@ -26,6 +27,39 @@ import {
   suppliersExportTable,
   topSellingExportTable,
 } from "./retail-export.ts";
+
+test("one party's ledger export: totals Balance is the final running balance, not 0.00 (Dec 8)", () => {
+  const summary = {
+    totalBilledPaisa: 1254000,
+    salesPendingPaisa: 1254000,
+    manualPendingPaisa: 0,
+    manualPaidPaisa: 0,
+    remainingBalancePaisa: 1254000,
+  };
+  // Entries arrive newest-first, so the first row carries the final balance.
+  const table = customerLedgerExportTable(
+    { name: "Bilal Kiryana Store", phone: "03004445556" },
+    summary,
+    [
+      { created_at: "2026-11-18T10:00:00Z", label: "Credit Sale", ref: "—", amount_paisa: 54000, balance_after_paisa: 1254000 },
+      { created_at: "2026-10-18T10:00:00Z", label: "Opening Balance", ref: "Opening balance", amount_paisa: 1200000, balance_after_paisa: 1200000 },
+    ],
+    "All Time",
+  );
+  assert.equal(table.title, "Customer Ledger — Bilal Kiryana Store");
+  assert.match(table.subtitle ?? "", /Bilal Kiryana Store/);
+  assert.deepEqual(table.totals, ["", "Period total", "", 1254000, 1254000]);
+  const csv = renderCsv(table);
+  assert.match(csv, /Period total,,12540\.00,12540\.00/);
+  // No entries in range: the all-time balance still stands.
+  const empty = customerLedgerExportTable(
+    { name: "Bilal Kiryana Store", phone: "" },
+    summary,
+    [],
+    "Custom: 1 Dec – 7 Dec 2026",
+  );
+  assert.deepEqual(empty.totals, ["", "Period total", "", 0, 1254000]);
+});
 
 test("sales CSV: a split row's Payment cell carries the tender breakdown (Dec 3)", () => {
   const csv = renderCsv(salesExportTable([

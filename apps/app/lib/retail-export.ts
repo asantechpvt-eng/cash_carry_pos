@@ -594,6 +594,14 @@ function partyLedgerExportTable(
   rangeLabel: string,
 ): ExportTable {
   const periodChange = entries.reduce((s, e) => s + e.amount_paisa, 0);
+  // The totals row's Balance cell carries the FINAL running balance
+  // (entries arrive newest-first, so the first row is the latest) —
+  // never a blank that the CSV renders as 0.00. With no entries in
+  // the range the all-time balance stands.
+  const finalBalance =
+    entries.length > 0
+      ? entries[0].balance_after_paisa
+      : summary.remainingBalancePaisa;
   return {
     title,
     subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. Billed ${formatPaisa(summary.totalBilledPaisa)} · Paid ${formatPaisa(summary.manualPaidPaisa)} · Balance ${formatPaisa(summary.remainingBalancePaisa)} (all-time).`,
@@ -608,7 +616,7 @@ function partyLedgerExportTable(
       ledgerEntryDate(e.created_at), e.label, e.ref || "—",
       e.amount_paisa, e.balance_after_paisa,
     ]),
-    totals: ["", "Period total", "", periodChange, ""],
+    totals: ["", "Period total", "", periodChange, finalBalance],
   };
 }
 
