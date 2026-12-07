@@ -6,7 +6,7 @@
 // GET /api/retail/reports/stock-health; the reorder suggestion is a
 // plain sales-velocity rule and is labelled exactly that way.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import {
@@ -3595,6 +3595,10 @@ const REPORT_SECTIONS: Record<string, () => ReactNode> = {
   exports: () => <ExportsCard />,
 };
 
+// Session key for the hub return position (owner Dec 7, 2026 —
+// Back from a report must land on the same report, not the top).
+const HUB_RETURN_KEY = "retail.reports.hub-return.v1";
+
 export default function ReportsApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -3604,6 +3608,13 @@ export default function ReportsApp() {
   // reader can close the ones they don't need. A running search
   // auto-expands every matching group.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(new Set());
+  // Return position (owner Dec 7, 2026): opening a report swaps the
+  // hub's scroll container for the (shorter) report view, and the
+  // browser clamps the hub container's scrollTop to 0 — so Back
+  // landed at the top and the user had to scroll again. Save the
+  // position + report id before opening, restore on return.
+  const hubScrollRef = useRef<HTMLDivElement | null>(null);
+  const [returnToId, setReturnToId] = useState<string | null>(null);
 
   useEffect(() => {
     void fetch("/api/me")
@@ -3621,9 +3632,82 @@ export default function ReportsApp() {
   const canSeeMonthly = role === null || role === "owner" || role === "supervisor";
 
   // push (not replace) so the browser back button returns to the hub.
-  const openReport = (id: string) =>
+  const openReport = (id: string) => {
+    try {
+      sessionStorage.setItem(
+        HUB_RETURN_KEY,
+        JSON.stringify({
+          reportId: id,
+          top: hubScrollRef.current?.scrollTop ?? 0,
+          winY: typeof window !== "undefined" ? window.scrollY : 0,
+        }),
+      );
+    } catch {
+      // Private mode / storage blocked — Back still works, it just
+      // lands at the top as before.
+    }
     router.push(`/retail/reports?report=${id}`, { scroll: false });
+  };
   const backToHub = () => router.replace("/retail/reports", { scroll: false });
+
+  // Restore the saved hub position when coming back from a report
+  // (in-app Back button and the browser back button both land here
+  // with `active` going from a report to nothing).
+  useEffect(() => {
+    if (active) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(HUB_RETURN_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    try {
+      sessionStorage.removeItem(HUB_RETURN_KEY);
+    } catch {
+      // Keep going — the entry is stale but harmless.
+    }
+    let saved: { reportId?: string; top?: number; winY?: number } = {};
+    try {
+      saved = JSON.parse(raw) as typeof saved;
+    } catch {
+      return;
+    }
+    const id = saved.reportId;
+    if (!id) return;
+    // Re-open the report's group if the reader had closed it.
+    setClosedGroups((prev) => {
+      const group = groups.find((g) => g.reports.some((r) => r.id === id));
+      if (!group || !prev.has(group.title)) return prev;
+      const next = new Set(prev);
+      next.delete(group.title);
+      return next;
+    });
+    // Briefly highlight the report card so the eye lands on it.
+    setReturnToId(id);
+    const clear = window.setTimeout(() => setReturnToId(null), 3000);
+    // Restore after paint so the groups have rendered.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = hubScrollRef.current;
+        if (el && typeof saved.top === "number") el.scrollTop = saved.top;
+        if (typeof saved.winY === "number") window.scrollTo(0, saved.winY);
+        // Fallback: if the saved position no longer shows the card
+        // (layout shifted), bring the card itself into view.
+        const card = document.getElementById(`report-card-${id}`);
+        if (card) {
+          const rect = card.getBoundingClientRect();
+          if (rect.top < 0 || rect.bottom > window.innerHeight) {
+            card.scrollIntoView({ block: "nearest" });
+          }
+        }
+      });
+    });
+    return () => window.clearTimeout(clear);
+    // Runs when `active` flips report -> hub; `groups` is read only
+    // to find the card's group.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
 
   if (active && activeVisible) {
     return (
@@ -3663,9 +3747,7 @@ export default function ReportsApp() {
         tone="light"
       />
 
-      <div className="retail-scroll space-y-4">
-      {!searching && canSeeMonthly && <MonthlyChartSection />}
-
+      <div ref={hubScrollRef} className="retail-scroll space-y-4">
       <div className="max-w-md">
         <label className="text-sm text-muted">
           Search reports
@@ -3716,9 +3798,10 @@ export default function ReportsApp() {
               {group.reports.map((report) => (
                 <button
                   key={report.id}
+                  id={`report-card-${report.id}`}
                   type="button"
                   onClick={() => openReport(report.id)}
-                  className="min-w-0 rounded-xl border border-line bg-panel p-3.5 text-left shadow-sm transition duration-200 hover:border-line2 hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 active:scale-[0.99]"
+                  className={`min-w-0 rounded-xl border border-line bg-panel p-3.5 text-left shadow-sm transition duration-200 hover:border-line2 hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 active:scale-[0.99] ${report.id === returnToId ? "border-emerald-500 ring-2 ring-emerald-500/70" : ""}`}
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0 break-words text-[13px] font-semibold leading-snug text-ink">
@@ -3737,6 +3820,12 @@ export default function ReportsApp() {
           );
         })
       )}
+
+      {/* Monthly chart lives at the END of the page now (owner Dec 7,
+          2026 — the client did not like the graph sitting on top of
+          the reports list). Same chart, same visibility rule, just
+          below the list instead of above it. */}
+      {!searching && canSeeMonthly && <MonthlyChartSection />}
       </div>
     </div>
   );
