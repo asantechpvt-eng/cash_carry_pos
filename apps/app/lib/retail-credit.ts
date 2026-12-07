@@ -205,6 +205,52 @@ export function parseCreditAmountPaisa(
   return null;
 }
 
+/** (Dec 7, Record Payment date) Today's Asia/Karachi date as
+ *  YYYY-MM-DD — the same rule the server's day reads use. */
+export function todayPktDate(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** Parse an optional payment `date` (YYYY-MM-DD) from a request
+ *  body. `{ date: null, createdAt: null }` when absent (the entry
+ *  keeps created_at DEFAULT now()); `{ error }` when the value is
+ *  not a real calendar date or lies in the future — a future
+ *  payment is refused, a payment is money already received/paid.
+ *  `createdAt` is the timestamptz to store: noon Asia/Karachi on
+ *  the chosen day, so every PKT-date read (ledger, Day Close
+ *  money-received) lands on that day. */
+export function parsePaymentDate(
+  body: Record<string, unknown>,
+  now = new Date(),
+): { date: string | null; createdAt: string | null } | { error: string } {
+  const raw = body.date ?? body.paymentDate;
+  if (raw === undefined || raw === null || raw === "") {
+    return { date: null, createdAt: null };
+  }
+  if (typeof raw !== "string") return { error: "date must be a YYYY-MM-DD date" };
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!m) return { error: "date must be a YYYY-MM-DD date" };
+  const [, y, mo, d] = m;
+  const dt = new Date(Date.UTC(+y, +mo - 1, +d));
+  if (
+    dt.getUTCFullYear() !== +y ||
+    dt.getUTCMonth() !== +mo - 1 ||
+    dt.getUTCDate() !== +d
+  ) {
+    return { error: "date must be a real calendar date" };
+  }
+  const date = `${y}-${mo}-${d}`;
+  if (date > todayPktDate(now)) {
+    return { error: "Payment date cannot be in the future." };
+  }
+  return { date, createdAt: `${date}T12:00:00+05:00` };
+}
+
 /** A credit limit from a PATCH body: `creditLimitPaisa` (integer
  *  paisa, 0 allowed — it closes the line) or `creditLimit` in rupees. */
 export function parseCreditLimitPaisa(

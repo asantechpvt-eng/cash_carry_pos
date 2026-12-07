@@ -18,14 +18,16 @@ import {
   fetchOutstanding,
   insertCreditEntry,
 } from "@/lib/retail-credit-store";
-import { parseCreditAmountPaisa } from "@/lib/retail-credit";
+import { parseCreditAmountPaisa, parsePaymentDate } from "@/lib/retail-credit";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 type Ctx = { params: Promise<{ customerId: string }> };
 
 // POST /api/retail/credit/[customerId]/payments — record money
 // received from the customer against their outstanding balance.
-// Body: { amountPaisa | amount (rupees), method?, note? }. The entry
+// Body: { amountPaisa | amount (rupees), method?, note?, date? }.
+// `date` (YYYY-MM-DD, Dec 7) is the payment's business date: past
+// dates allowed, future dates refused; absent = today. The entry
 // is stored as kind 'payment' with a NEGATIVE amount_paisa (a payment
 // lowers outstanding — 039's signed-delta rule). The payment method,
 // when given, rides in the note so the ledger stays readable without
@@ -52,6 +54,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (method === undefined) return badRequest("method must be a string");
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");
+  const parsedDate = parsePaymentDate(body);
+  if ("error" in parsedDate) return badRequest(parsedDate.error);
   const entryNote =
     [method ? `Payment by ${method}` : null, note].filter(Boolean).join(" — ") ||
     null;
@@ -81,10 +85,12 @@ export async function POST(req: Request, { params }: Ctx) {
         amountPaisa: -amountPaisa,
         note: entryNote,
         createdBy: session.userId,
+        createdAt: parsedDate.createdAt,
       });
       await audit(client, session, "retail.credit.payment", "customer", customerId, {
         amount_paisa: amountPaisa,
         outstanding_paisa: next,
+        ...(parsedDate.date ? { payment_date: parsedDate.date } : {}),
       });
       return { outstanding_paisa: next } as const;
     });

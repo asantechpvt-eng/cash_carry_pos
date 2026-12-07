@@ -13,6 +13,7 @@ import {
   outstandingFromEntries,
   parseCreditAmountPaisa,
   parseCreditLimitPaisa,
+  parsePaymentDate,
   planCreditAllowedToggle,
 } from "./retail-credit.ts";
 
@@ -247,4 +248,35 @@ test("Allowed tick: already in the asked state is a no-op", () => {
     }),
     { action: "noop" },
   );
+});
+
+// (Dec 7, Record Payment date) Payment date parsing: absent =
+// today (null), a past date passes with noon-PKT createdAt, a
+// future date is refused, and non-dates are refused. NOW is
+// 2026-10-18T12:00:00Z = 17:00 PKT on 2026-10-18.
+test("parsePaymentDate: absent, past, today, future, invalid", () => {
+  assert.deepEqual(parsePaymentDate({}, NOW), {
+    date: null,
+    createdAt: null,
+  });
+  assert.deepEqual(parsePaymentDate({ date: "2026-10-15" }, NOW), {
+    date: "2026-10-15",
+    createdAt: "2026-10-15T12:00:00+05:00",
+  });
+  assert.deepEqual(parsePaymentDate({ date: "2026-10-18" }, NOW), {
+    date: "2026-10-18",
+    createdAt: "2026-10-18T12:00:00+05:00",
+  });
+  assert.deepEqual(parsePaymentDate({ date: "2026-10-19" }, NOW), {
+    error: "Payment date cannot be in the future.",
+  });
+  assert.deepEqual(parsePaymentDate({ date: "2026-02-30" }, NOW), {
+    error: "date must be a real calendar date",
+  });
+  assert.deepEqual(parsePaymentDate({ date: "tomorrow" }, NOW), {
+    error: "date must be a YYYY-MM-DD date",
+  });
+  assert.deepEqual(parsePaymentDate({ date: 20261015 }, NOW), {
+    error: "date must be a YYYY-MM-DD date",
+  });
 });

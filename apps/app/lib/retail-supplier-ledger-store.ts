@@ -558,21 +558,44 @@ export async function insertSupplierEntry(
      *  null when the caller works unscoped (single-branch shops).
      *  A stored branch is what makes the per-branch payable exact. */
     branchId?: string | null;
+    /** (Dec 7, Record Payment date) The entry's business date as an
+     *  ISO timestamptz — noon Asia/Karachi on the chosen day, so the
+     *  PKT-date reads (ledger, reports) land on that day. Absent =
+     *  the row keeps created_at DEFAULT now(). */
+    createdAt?: string | null;
   },
 ): Promise<number> {
-  await client.query(
-    `INSERT INTO supplier_transactions
+  if (args.createdAt) {
+    await client.query(
+      `INSERT INTO supplier_transactions
+       (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz)`,
+      [
+        args.tenantId,
+        args.supplierId,
+        args.kind,
+        args.amountPaisa,
+        args.note,
+        args.createdBy,
+        args.branchId ?? null,
+        args.createdAt,
+      ],
+    );
+  } else {
+    await client.query(
+      `INSERT INTO supplier_transactions
        (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [
-      args.tenantId,
-      args.supplierId,
-      args.kind,
-      args.amountPaisa,
-      args.note,
-      args.createdBy,
-      args.branchId ?? null,
-    ],
-  );
+      [
+        args.tenantId,
+        args.supplierId,
+        args.kind,
+        args.amountPaisa,
+        args.note,
+        args.createdBy,
+        args.branchId ?? null,
+      ],
+    );
+  }
   return fetchSupplierPayable(client, args.supplierId);
 }

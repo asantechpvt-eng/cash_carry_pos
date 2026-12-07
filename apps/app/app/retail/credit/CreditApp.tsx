@@ -145,6 +145,17 @@ function fmtDateTime(iso: string): string {
   });
 }
 
+/** (Dec 7, Record Payment date) Today's Asia/Karachi date as
+ *  YYYY-MM-DD — the payment form's default date. */
+function todayPkt(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 function barTone(usage: number, over: boolean): string {
   if (over || usage > 100) return "bg-red-500";
   if (usage >= 70) return "bg-amber-500";
@@ -165,6 +176,7 @@ export default function CreditApp() {
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("Cash");
   const [payNote, setPayNote] = useState("");
+  const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
   const [limitInput, setLimitInput] = useState("");
@@ -311,6 +323,14 @@ export default function CreditApp() {
       setError("Enter a valid payment amount.");
       return;
     }
+    if (!payDate) {
+      setError("Select a payment date.");
+      return;
+    }
+    if (payDate > todayPkt()) {
+      setError("Payment date cannot be in the future.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -318,10 +338,12 @@ export default function CreditApp() {
         amountPaisa: paisa,
         method: payMethod,
         note: payNote.trim() || undefined,
+        date: payDate,
       });
       setPayOpen(false);
       setPayAmount("");
       setPayNote("");
+      setPayDate(todayPkt());
       setNotice(`Payment recorded for ${selected.name}.`);
       await refresh();
     } catch (e) {
@@ -699,7 +721,7 @@ export default function CreditApp() {
                       two). A 3-column grid wraps them balanced
                       (3 + 3) at laptop widths and 2-up below. */}
                   <div className="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-3">
-                    <button type="button" className={btnCls} onClick={() => setPayOpen(true)}>
+                    <button type="button" className={btnCls} onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}>
                       Record Payment
                     </button>
                     <button type="button" className={btnGhostCls} onClick={() => setStatementOpen(true)}>
@@ -1087,6 +1109,16 @@ export default function CreditApp() {
                 />
               </label>
               <label className="mt-3 block text-sm text-muted">
+                Payment Date
+                <input
+                  className={inputCls}
+                  type="date"
+                  value={payDate}
+                  max={todayPkt()}
+                  onChange={(e) => setPayDate(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
                 Payment Method
                 <select className={inputCls} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
                   <option>Cash</option>
@@ -1116,6 +1148,8 @@ export default function CreditApp() {
           </div>
         </Modal>
       )}
+
+      {/* Opening Balance dialog */}
 
       {/* Opening balance dialog */}
       {openingOpen && selected && (

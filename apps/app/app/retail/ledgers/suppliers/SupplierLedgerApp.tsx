@@ -127,6 +127,17 @@ function fmtDateTime(iso: string): string {
   });
 }
 
+/** (Dec 7, Record Payment date) Today's Asia/Karachi date as
+ *  YYYY-MM-DD — the payment form's default date. */
+function todayPkt(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 export default function SupplierLedgerApp() {
   const [rows, setRows] = useState<SupplierLedgerRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
@@ -143,6 +154,7 @@ export default function SupplierLedgerApp() {
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("Cash");
   const [payNote, setPayNote] = useState("");
+  const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -376,6 +388,14 @@ export default function SupplierLedgerApp() {
       setError("Enter a valid payment amount.");
       return;
     }
+    if (!payDate) {
+      setError("Select a payment date.");
+      return;
+    }
+    if (payDate > todayPkt()) {
+      setError("Payment date cannot be in the future.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -383,10 +403,12 @@ export default function SupplierLedgerApp() {
         amountPaisa: paisa,
         method: payMethod,
         note: payNote.trim() || undefined,
+        date: payDate,
       });
       setPayOpen(false);
       setPayAmount("");
       setPayNote("");
+      setPayDate(todayPkt());
       setNotice(`Payment recorded for ${selected.name}.`);
       await refresh();
     } catch (e) {
@@ -549,7 +571,7 @@ export default function SupplierLedgerApp() {
                     type="button"
                     className={btnCls}
                     disabled={detail.summary.remainingBalancePaisa <= 0}
-                    onClick={() => setPayOpen(true)}
+                    onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}
                   >
                     Record Payment
                   </button>
@@ -714,6 +736,16 @@ export default function SupplierLedgerApp() {
                   autoFocus
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Payment Date
+                <input
+                  className={inputCls}
+                  type="date"
+                  value={payDate}
+                  max={todayPkt()}
+                  onChange={(e) => setPayDate(e.target.value)}
                 />
               </label>
               <label className="mt-3 block text-sm text-muted">

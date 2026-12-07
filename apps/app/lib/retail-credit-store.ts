@@ -224,20 +224,42 @@ export async function insertCreditEntry(
     amountPaisa: number;
     note: string | null;
     createdBy: string;
+    /** (Dec 7, Record Payment date) The entry's business date as an
+     *  ISO timestamptz — noon Asia/Karachi on the chosen day, so the
+     *  PKT-date reads (ledger, Day Close money-received) land on
+     *  that day. Absent = the row keeps created_at DEFAULT now(). */
+    createdAt?: string | null;
   },
 ): Promise<number> {
-  await client.query(
-    `INSERT INTO credit_transactions
+  if (args.createdAt) {
+    await client.query(
+      `INSERT INTO credit_transactions
+       (tenant_id, customer_id, kind, amount_paisa, note, created_by, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)`,
+      [
+        args.tenantId,
+        args.customerId,
+        args.kind,
+        args.amountPaisa,
+        args.note,
+        args.createdBy,
+        args.createdAt,
+      ],
+    );
+  } else {
+    await client.query(
+      `INSERT INTO credit_transactions
        (tenant_id, customer_id, kind, amount_paisa, note, created_by)
      VALUES ($1, $2, $3, $4, $5, $6)`,
-    [
-      args.tenantId,
-      args.customerId,
-      args.kind,
-      args.amountPaisa,
-      args.note,
-      args.createdBy,
-    ],
-  );
+      [
+        args.tenantId,
+        args.customerId,
+        args.kind,
+        args.amountPaisa,
+        args.note,
+        args.createdBy,
+      ],
+    );
+  }
   return fetchOutstanding(client, args.customerId);
 }
