@@ -160,7 +160,7 @@ export default function StockApp() {
   const [expiringDismissed, setExpiringDismissed] = useState(false);
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
 
-  // (197) Purchase Returns tab (owner Dec 7: "purchase return ki
+  // (198) Purchase Returns tab (owner Dec 7: "purchase return ki
   // tab bnao") — the tab lives in the URL (?tab=purchase-returns)
   // so it is deep-linkable and survives refresh; anything else is
   // the Stock tab. Same row as Movement History / Stock Reports
@@ -173,7 +173,7 @@ export default function StockApp() {
     router.replace(next === "stock" ? "/retail/stock" : "/retail/stock?tab=purchase-returns");
   }
 
-  // (197) Batch-row RETURN: a batch row's Return button opens the
+  // (198) Batch-row RETURN: a batch row's Return button opens the
   // Purchase Returns tab with that product + batch pre-selected.
   // The ids are validated against the loaded stock rows — a stale
   // or foreign id falls back to no pre-selection.
@@ -295,7 +295,7 @@ export default function StockApp() {
             <Link href="/retail/stock/movement" className={btnGhostCls}>
               Movement History
             </Link>
-            {/* (197) Purchase Returns tab — same header row as
+            {/* (198) Purchase Returns tab — same header row as
                 Movement History / Stock Reports; opens the Stock
                 page's Purchase Returns tab (form + earlier returns). */}
             <Link href="/retail/stock?tab=purchase-returns" className={btnGhostCls}>
@@ -343,7 +343,7 @@ export default function StockApp() {
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
-      {/* (197) Stock / Purchase Returns tabs — the Returns tab
+      {/* (198) Stock / Purchase Returns tabs — the Returns tab
           shows the return form + the list of earlier returns;
           the Stock tab is the page as before. */}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Stock sections">
@@ -552,7 +552,7 @@ export default function StockApp() {
                             <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => setEditingBatch({ batch: b, product: r })}>
                               Edit
                             </button>
-                            {/* (197) Return this batch to the supplier — opens the
+                            {/* (198) Return this batch to the supplier — opens the
                                 Purchase Returns tab with this product + batch
                                 pre-selected; qty + reason, then confirm. */}
                             <button type="button" className={`${btnGhostCls} ml-1.5`} onClick={() => openReturnFor(r.product_id, b.id)}>
