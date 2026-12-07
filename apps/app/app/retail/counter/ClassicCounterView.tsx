@@ -356,6 +356,10 @@ interface ClassicCounterViewProps {
    *  owner/supervisor only (cost_paisa is null for a cashier),
    *  hidden by default, reset on every fresh bill. */
   railCostShown?: boolean;
+  /** (Dec 7, owner) Cost Price column in the Product List
+   *  popup — CounterApp passes canViewMargin here; the column
+   *  shows only for owner/supervisor, never for a cashier. */
+  canViewCost?: boolean;
   /** (Nov 30, F4) CounterApp bumps this on every F4 press; the
    *  effect below runs the two-step cycle: focus the customer
    *  search field, or — focus already there — open Add customer. */
@@ -970,6 +974,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     billProfitPaisa = null,
     railProfitShown = false,
     railCostShown = false,
+    canViewCost = false,
     customerFocusSignal = 0,
     retrieveSignal = 0,
     deleteRowSignal = 0,
@@ -5874,6 +5879,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         <ProductListPopup
           products={products}
           priceFor={priceFor}
+          canViewCost={canViewCost}
           onPick={(p) => addFromList(p)}
           onClose={() => {
             setProductListOpen(false);

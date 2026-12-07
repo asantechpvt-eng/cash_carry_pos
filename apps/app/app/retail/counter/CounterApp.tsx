@@ -6871,6 +6871,7 @@ export default function CounterApp() {
           billProfitPaisa={billProfitPaisa}
           railProfitShown={railProfitShown}
           railCostShown={railCostShown}
+          canViewCost={canViewMargin}
           customerFocusSignal={customerFocusSignal}
           retrieveSignal={retrieveSignal}
           returnSignal={returnSignal}
@@ -8538,6 +8539,7 @@ export default function CounterApp() {
         <ProductListPopup
           products={products}
           priceFor={priceFor}
+          canViewCost={canViewMargin}
           onPick={(product) => {
             pickProduct(product);
             return true;

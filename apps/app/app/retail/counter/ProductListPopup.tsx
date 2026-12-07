@@ -36,6 +36,7 @@ import {
   defaultDiscountUnitSavingPaisa,
   defaultDiscountValueFromPayload,
 } from "@/lib/retail-schemes";
+import { resolveProductSalesTax } from "@/lib/retail-candela-c2-flags";
 import {
   DialogCloseButton,
   inputCls,
@@ -68,8 +69,14 @@ export default function ProductListPopup(props: {
   onClose: () => void;
   /** Save a missed sale; true on success. */
   onRecordMissedSale: (input: MissedSaleRecordInput) => Promise<boolean>;
+  /** (Dec 7, owner: Cost column in the Product List) Show the
+   *  Cost Price column — owner/supervisor only, the same margin
+   *  gate as the F6 cost figure (canViewMargin). A cashier's
+   *  catalog carries cost_paisa: null anyway, so the column is
+   *  hidden for them entirely, never just empty. */
+  canViewCost?: boolean;
 }) {
-  const { products, priceFor, onPick, onClose, onRecordMissedSale } = props;
+  const { products, priceFor, onPick, onClose, onRecordMissedSale, canViewCost = false } = props;
   // Esc closes the popup (owner Dec 6) — global, not focus-bound.
   useEscapeClose(true, onClose);
   const [query, setQuery] = useState("");
@@ -189,7 +196,7 @@ export default function ProductListPopup(props: {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[85vh] w-[min(780px,96vw)] flex-col rounded-[5px] border border-line bg-panel p-3 shadow-2xl"
+        className="flex max-h-[85vh] w-[min(1060px,96vw)] flex-col rounded-[5px] border border-line bg-panel p-3 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between">
@@ -245,24 +252,41 @@ export default function ProductListPopup(props: {
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-inset">
               <tr>
-                {["Code", "Name", "Unit", "Rate", "Pack Rate", "Pack Qty", "On Hand"].map(
-                  (h, i) => (
-                    <th
-                      key={h}
-                      className={`whitespace-nowrap px-2 py-1.5 text-[10px] font-bold uppercase tracking-[0.02em] text-muted ${
-                        i >= 3 ? "text-right" : "text-left"
-                      }`}
-                    >
-                      {h}
-                    </th>
-                  ),
-                )}
+                {(
+                  [
+                    { label: "Code" },
+                    { label: "Name" },
+                    { label: "Unit" },
+                    { label: "Rate", right: true },
+                    ...(canViewCost ? [{ label: "Cost", right: true }] : []),
+                    { label: "On Hand", right: true },
+                    // (Dec 7, owner: Candela columns) Tax = the
+                    // product's sales-tax spec (Candela's "Tax At
+                    // Retail Price"); Pack Units = the largest
+                    // pack's unit name (Candela's "Pack Units") —
+                    // distinct from Unit (base unit) and Pack Qty
+                    // (how many base units the pack holds).
+                    { label: "Tax", right: true },
+                    { label: "Pack Units" },
+                    { label: "Pack Qty", right: true },
+                    { label: "Pack Rate", right: true },
+                  ] as { label: string; right?: boolean }[]
+                ).map((h) => (
+                  <th
+                    key={h.label}
+                    className={`whitespace-nowrap px-2 py-1.5 text-[10px] font-bold uppercase tracking-[0.02em] text-muted ${
+                      h.right ? "text-right" : "text-left"
+                    }`}
+                  >
+                    {h.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {shown.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-2 py-4 text-muted">
+                  <td colSpan={canViewCost ? 10 : 9} className="px-2 py-4 text-muted">
                     No items match that search.
                   </td>
                 </tr>
@@ -291,6 +315,29 @@ export default function ProductListPopup(props: {
                           )
                           .join(" · ")
                       : undefined;
+                  // (Dec 7, owner: Candela's "Tax At Retail
+                  // Price") The product's sales-tax spec, in the
+                  // Products detail's own words — never invented:
+                  // percent -> its rate, value -> fixed amount
+                  // per bill line, exempt -> no tax, inherit ->
+                  // the shop GST rate.
+                  const tax = resolveProductSalesTax(p);
+                  const taxText =
+                    tax.mode === "exempt"
+                      ? "Exempt"
+                      : tax.mode === "value"
+                        ? formatPaisa(tax.fixedPaisaPerLine ?? 0)
+                        : tax.ratePercent != null
+                          ? `${tax.ratePercent}%`
+                          : "Shop GST";
+                  const taxTitle =
+                    tax.mode === "exempt"
+                      ? "Exempt — no tax"
+                      : tax.mode === "value"
+                        ? `${formatPaisa(tax.fixedPaisaPerLine ?? 0)} per bill line`
+                        : tax.ratePercent != null
+                          ? `${tax.ratePercent}% sales tax`
+                          : "Shop GST rate";
                   return (
                     <tr
                       key={p.id}
@@ -323,13 +370,37 @@ export default function ProductListPopup(props: {
                           </span>
                         )}
                       </td>
+                      {/* (Dec 7, owner) Cost Price column — the
+                          item's base-unit cost, the same source
+                          as the F6 cost figure; owner/supervisor
+                          only (canViewCost gate above). */}
+                      {canViewCost && (
+                        <td
+                          className="tnum whitespace-nowrap px-2 py-1 text-right text-muted"
+                          title="Cost price"
+                        >
+                          {p.cost_paisa != null
+                            ? formatPaisa(p.cost_paisa)
+                            : "—"}
+                        </td>
+                      )}
+                      {/* On Hand (= Candela's Stock) comes
+                          before Tax, in Candela's column order. */}
+                      <td
+                        className={`tnum whitespace-nowrap px-2 py-1 text-right font-semibold ${
+                          p.stock_qty > 0 ? "text-ink" : "text-red-400"
+                        }`}
+                      >
+                        {formatBillQty(p.stock_qty)}
+                      </td>
                       <td
                         className="tnum whitespace-nowrap px-2 py-1 text-right text-muted"
-                        title={packTitle}
+                        title={taxTitle}
                       >
-                        {pack
-                          ? formatPaisa(netOf(priceFor(p, pack, 1).unitPricePaisa))
-                          : "—"}
+                        {taxText}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1 text-muted">
+                        {pack ? pack.unit_name : "—"}
                       </td>
                       <td
                         className="tnum whitespace-nowrap px-2 py-1 text-right text-muted"
@@ -340,11 +411,12 @@ export default function ProductListPopup(props: {
                           : "—"}
                       </td>
                       <td
-                        className={`tnum whitespace-nowrap px-2 py-1 text-right font-semibold ${
-                          p.stock_qty > 0 ? "text-ink" : "text-red-400"
-                        }`}
+                        className="tnum whitespace-nowrap px-2 py-1 text-right text-muted"
+                        title={packTitle}
                       >
-                        {formatBillQty(p.stock_qty)}
+                        {pack
+                          ? formatPaisa(netOf(priceFor(p, pack, 1).unitPricePaisa))
+                          : "—"}
                       </td>
                     </tr>
                   );
