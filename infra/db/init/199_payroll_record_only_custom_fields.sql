@@ -1,5 +1,5 @@
 -- ============================================================================
--- AsanTech POS — 198: Payroll record-only employees + owner-defined
+-- AsanTech POS — 199: Payroll record-only employees + owner-defined
 -- custom employee fields (owner order Dec 8, 2026)
 -- ============================================================================
 -- 1) RECORD-ONLY EMPLOYEES need NO schema change: users.email and
@@ -60,5 +60,5 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 TO pos_app;
 
 INSERT INTO _meta.schema_version (version, description)
-VALUES (198, 'Payroll record-only employees (owner Dec 8 2026): no schema change needed — a record-only member is a users row with email NULL, role_id NULL, is_active false and no user_credentials row, so login is impossible; payroll keys off user_id so attendance and sheets work unchanged. Plus owner-defined custom employee fields: employee_custom_fields (label + text/number/date/select + options) and employee_custom_field_values, so the owner can add his own fields to the employee form himself.')
+VALUES (199, 'Payroll record-only employees (owner Dec 8 2026): no schema change needed — a record-only member is a users row with email NULL, role_id NULL, is_active false and no user_credentials row, so login is impossible; payroll keys off user_id so attendance and sheets work unchanged. Plus owner-defined custom employee fields: employee_custom_fields (label + text/number/date/select + options) and employee_custom_field_values, so the owner can add his own fields to the employee form himself.')
 ON CONFLICT (version) DO NOTHING;
