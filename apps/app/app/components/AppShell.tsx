@@ -1689,17 +1689,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 JUST the logo icon — the stacked name + tagline text
                 is removed from this spot (the shop name still shows
                 in the browser title, login page, header, slips and
-                reports). */}
+                reports).
+                Owner order 6 Dec 2026 (night): "dot khtm kr k brand
+                name likho agy" — the brand name is written next to
+                the logo icon again (tagline stays off this spot)
+                and the connectivity dot below is removed. */}
             {tenantBranding ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={tenantBranding.logoSrc}
-                alt={tenantBranding.displayName}
-                title={tenantBranding.displayName}
-                width={512}
-                height={512}
-                className="h-10 w-10 shrink-0 rounded-[10px] object-cover shadow-sm"
-              />
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={tenantBranding.logoSrc}
+                  alt={tenantBranding.displayName}
+                  title={tenantBranding.displayName}
+                  width={512}
+                  height={512}
+                  className="h-10 w-10 shrink-0 rounded-[10px] object-cover shadow-sm"
+                />
+                <span className="shell-brandtext leading-tight">
+                  <span className="block text-[15px] font-bold leading-snug tracking-tight text-ink">
+                    {tenantBranding.displayName}
+                  </span>
+                </span>
+              </>
             ) : (
               <>
             <BrandMark className="h-10 w-10 shrink-0" />
@@ -1737,17 +1748,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </span>
               </>
-            )}
-            {/* Retail premium (Dec 1): brand-header status dot —
-                the same connectivity verdict the counter pill
-                uses (the `offline` bus state), never a fresh
-                browser read, so it can never contradict the pill. */}
-            {retailCompact && (
-              <span
-                className={`shell-branddot h-2 w-2 shrink-0 self-start rounded-full ${offline ? "bg-amber-400" : "bg-emerald-400"}`}
-                title={offline ? "Offline" : "Online"}
-                aria-hidden="true"
-              />
             )}
           </span>
           {/* Collapse toggle — an integrated header button in the

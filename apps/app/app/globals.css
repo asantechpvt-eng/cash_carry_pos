@@ -992,7 +992,6 @@ html[data-theme="light"] .counter-entry-focus:focus {
   html[data-sidebar="collapsed"] .shell-navgroup,
   html[data-sidebar="collapsed"] .shell-navsearch,
   html[data-sidebar="collapsed"] .shell-identitytext,
-  html[data-sidebar="collapsed"] .shell-branddot,
   html[data-sidebar="collapsed"] .shell-navdot,
   html[data-sidebar="collapsed"] .shell-navchev {
     display: none;
