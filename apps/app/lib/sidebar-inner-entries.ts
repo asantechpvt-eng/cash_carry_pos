@@ -1,0 +1,224 @@
+// Sidebar Find — inner tabs (owner order, 7 Dec 2026 ~22:10:
+// "is m andr wali tabs b ayn search m"). The Find box used to
+// index ONLY the sidebar's top-level entries, so an inner tab —
+// a Payroll tab, one report inside the Reports hub, a Stock
+// sub-view, a System Configuration section — never appeared in
+// search at all. This module is the catalog of those inner
+// entries: each one deep-links straight to its tab/section
+// (Payroll ?tab=, Reports ?report= — already supported by the
+// hub — Settings ?section=, Top Selling ?tab=, Stock sub-routes
+// are plain pages), with the parent's label so the shell can
+// show where the hit lives ("in Payroll & HR").
+//
+// Gating mirrors the screens exactly — an entry is built ONLY
+// when its parent entry is visible for this user (the caller
+// passes the shell's own navVisible as parentVisible, so
+// business-type, feature, module-deny and role gates all apply
+// once) AND the entry's own role rule allows it. A cashier
+// never sees owner-only tabs in search, because he never sees
+// them on the screen either; the APIs keep enforcing the real
+// gate regardless, like every other nav entry.
+import { allReports, reportVisibleToRole } from "./retail-reports-hub.ts";
+import {
+  isRetailFamilyBusinessType,
+  type BusinessType,
+} from "./business-type.ts";
+
+export interface SidebarInnerEntry {
+  /** Deep link — parent page + the tab/section selector. */
+  href: string;
+  /** The tab/section name, exactly as the screen shows it. */
+  label: string;
+  /** Parent sidebar entry (must be visible for this user). */
+  parentHref: string;
+  /** Parent sidebar label, e.g. "Payroll & HR". */
+  parentLabel: string;
+  /** Short parent tag shown beside the hit, e.g. "Payroll". */
+  parentShort: string;
+  /** Extra search words (codes, synonyms) — matched like labels. */
+  keywords?: string;
+}
+
+// --- Payroll tabs (app/payroll/PayrollApp.tsx TAB_LABELS, kept in
+// sync by the test below). The page's own visibleTabs rule:
+// owner sees all nine; at retail-family shops the supervisor
+// (manager) sees all nine too; the accountant sees the six
+// accounting tabs; anyone else sees no payroll tab at all
+// (the parent entry is hidden for them anyway).
+export const PAYROLL_TABS: readonly { id: string; label: string }[] = [
+  { id: "employees", label: "Employees" },
+  { id: "attendance", label: "Today Attendance" },
+  { id: "register", label: "Month Register" },
+  { id: "leaves", label: "Leaves" },
+  { id: "adjustments", label: "Adjustments" },
+  { id: "advances", label: "Advances" },
+  { id: "commission", label: "Commission" },
+  { id: "sheets", label: "Payroll Run" },
+  { id: "settings", label: "Payroll Settings" },
+];
+
+const PAYROLL_ACCOUNTANT_TAB_IDS: readonly string[] = [
+  "employees",
+  "adjustments",
+  "advances",
+  "commission",
+  "sheets",
+  "settings",
+];
+
+/** The payroll tabs this role may open — the PayrollApp rule. */
+export function payrollTabsForRole(
+  role: string | null | undefined,
+  businessType: BusinessType | null | undefined,
+): readonly { id: string; label: string }[] {
+  if (role === "owner") return PAYROLL_TABS;
+  if (role === "supervisor" && isRetailFamilyBusinessType(businessType)) {
+    return PAYROLL_TABS;
+  }
+  if (role === "accountant") {
+    return PAYROLL_TABS.filter((t) => PAYROLL_ACCOUNTANT_TAB_IDS.includes(t.id));
+  }
+  return [];
+}
+
+// --- System Configuration sections
+// (app/retail/settings/RetailSettingsApp.tsx — one card per
+// section; the ?section= value is the wrapper div's id suffix).
+// Owner only, like the parent entry and its API.
+export const RETAIL_SETTINGS_SECTIONS: readonly {
+  id: string;
+  label: string;
+  keywords: string;
+}[] = [
+  { id: "business-profile", label: "Business Profile", keywords: "shop name address phone profile" },
+  { id: "tax-fbr", label: "Tax & FBR", keywords: "gst fbr tax pos id" },
+  { id: "operations", label: "Stock & Pricing Operations", keywords: "stock pricing operations" },
+  { id: "stock-truth", label: "Purchase Orders, Reorder & Markdown", keywords: "purchase orders reorder markdown" },
+  { id: "phase4", label: "Branches, Department Tills & Roles", keywords: "branches tills roles departments" },
+  { id: "receipt", label: "Receipt — Logo, Thank You Note & Scan to Pay", keywords: "receipt logo thank you qr scan to pay" },
+  { id: "wave2", label: "Schemes, Blind Close, Loyalty & Recovery", keywords: "schemes blind close loyalty recovery" },
+  { id: "counter-behaviour", label: "Counter Behaviour", keywords: "counter behaviour" },
+  { id: "cash", label: "Cash Handling", keywords: "cash handling" },
+  { id: "bakery-dept", label: "Bakery & Department Store — Transfers, Schemes & Loyalty", keywords: "bakery department store transfers schemes loyalty" },
+  { id: "store-hours", label: "Store Hours", keywords: "store hours opening times" },
+  { id: "scale-test", label: "Weighing Scale Test", keywords: "weighing scale test weight" },
+  { id: "wave3", label: "Weighing Scales, GST on Bills & Tax Authority", keywords: "weighing scales gst bills tax authority" },
+  { id: "counter-payments", label: "Counter Payments — Card, JazzCash & EasyPaisa", keywords: "counter payments card jazzcash easypaisa wallet" },
+  { id: "banks", label: "Banks — Card & Bank-Transfer Accounts", keywords: "banks bank accounts card transfer" },
+  { id: "data-reset", label: "Data Reset", keywords: "data reset wipe" },
+  { id: "month-closing", label: "Month Closing", keywords: "month closing" },
+];
+
+// --- Stock sub-views (app/retail/stock/StockApp.tsx buttons +
+// each sub-page's own title). Plain routes — no tab state to
+// deep-link. Owner/supervisor only, like the Stock entry.
+export const STOCK_VIEWS: readonly {
+  href: string;
+  label: string;
+  keywords: string;
+}[] = [
+  { href: "/retail/stock/movement", label: "Movement History", keywords: "movement history stock in out" },
+  { href: "/retail/stock/labels", label: "Barcode Labels", keywords: "print labels barcode" },
+  { href: "/retail/stock/opening", label: "Opening Stock", keywords: "opening stock initial" },
+  { href: "/retail/stock/receive", label: "Receive Stock", keywords: "receive stock grn goods received" },
+  { href: "/retail/stock/markdown", label: "Markdown", keywords: "near expiry markdown" },
+  { href: "/retail/stock/matrix", label: "Stock by Location", keywords: "stock by location branch" },
+  { href: "/retail/stock/assembly", label: "Product Assembly", keywords: "assembly pack bundle" },
+  { href: "/retail/stock/posting", label: "Goods Receipts Posting", keywords: "goods receipts posting grn" },
+  { href: "/retail/stock/purchase-counter", label: "Purchase Counter", keywords: "purchase counter stock received" },
+  { href: "/retail/stock/recall", label: "Lot Recall", keywords: "lot recall batch" },
+];
+
+/**
+ * Every inner entry this user may open, in parent NAV order
+ * (Reports, Top Selling, Payroll, Stock, Settings). Empty when
+ * nothing is visible — e.g. while /api/me is still loading, the
+ * parent gate fails closed, exactly like the sidebar itself.
+ */
+export function buildSidebarInnerEntries(opts: {
+  role: string | null | undefined;
+  businessType: BusinessType | null | undefined;
+  parentVisible: (href: string) => boolean;
+}): SidebarInnerEntry[] {
+  const { role, businessType, parentVisible } = opts;
+  const out: SidebarInnerEntry[] = [];
+
+  // Reports hub — every catalog report, with its own role rule
+  // (customer ledgers read for cashiers too; the rest are
+  // owner/supervisor). ?report=<id> is the hub's own deep link.
+  if (parentVisible("/retail/reports")) {
+    for (const report of allReports()) {
+      if (!reportVisibleToRole(report, role)) continue;
+      out.push({
+        href: `/retail/reports?report=${report.id}`,
+        label: report.title,
+        parentHref: "/retail/reports",
+        parentLabel: "Reports",
+        parentShort: "Reports",
+        keywords: report.keywords,
+      });
+    }
+  }
+
+  // Top Selling — the Slow / Dead Stock tab (?tab=slow).
+  if (
+    parentVisible("/retail/top-selling") &&
+    (role === "owner" || role === "supervisor")
+  ) {
+    out.push({
+      href: "/retail/top-selling?tab=slow",
+      label: "Slow / Dead Stock",
+      parentHref: "/retail/top-selling",
+      parentLabel: "Top Selling",
+      parentShort: "Top Selling",
+      keywords: "slow dead stock not moving",
+    });
+  }
+
+  // Payroll & HR tabs (?tab=).
+  if (parentVisible("/payroll")) {
+    for (const tab of payrollTabsForRole(role, businessType)) {
+      out.push({
+        href: `/payroll?tab=${tab.id}`,
+        label: tab.label,
+        parentHref: "/payroll",
+        parentLabel: "Payroll & HR",
+        parentShort: "Payroll",
+        keywords: "payroll salary staff hr",
+      });
+    }
+  }
+
+  // Stock sub-views.
+  if (
+    parentVisible("/retail/stock") &&
+    (role === "owner" || role === "supervisor")
+  ) {
+    for (const view of STOCK_VIEWS) {
+      out.push({
+        href: view.href,
+        label: view.label,
+        parentHref: "/retail/stock",
+        parentLabel: "Stock",
+        parentShort: "Stock",
+        keywords: view.keywords,
+      });
+    }
+  }
+
+  // System Configuration sections (?section=).
+  if (parentVisible("/retail/settings") && role === "owner") {
+    for (const section of RETAIL_SETTINGS_SECTIONS) {
+      out.push({
+        href: `/retail/settings?section=${section.id}`,
+        label: section.label,
+        parentHref: "/retail/settings",
+        parentLabel: "System Configuration",
+        parentShort: "Settings",
+        keywords: section.keywords,
+      });
+    }
+  }
+
+  return out;
+}

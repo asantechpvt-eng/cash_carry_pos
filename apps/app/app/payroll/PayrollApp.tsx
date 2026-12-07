@@ -6,7 +6,8 @@
 // freezes it and posts it into the accounting books.
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -229,6 +230,13 @@ const TAB_LABELS: Record<PayrollTab, string> = {
 export default function PayrollApp({ retail = false }: { retail?: boolean }) {
   const [tab, setTab] = useState<PayrollTab>("employees");
   const [role, setRole] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  // Sidebar Find deep link (owner order, 7 Dec 2026: "is m andr
+  // wali tabs b ayn search m") — ?tab=<id> opens that payroll
+  // tab straight from search. Applied once the role is known, and
+  // only when the tab is visible for this role, so a forged tab
+  // never opens a forbidden tab; the APIs enforce the real gate.
+  const deepLinkApplied = useRef(false);
   const [myUserId, setMyUserId] = useState<string | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   // Attendance month for the Employees list (owner Dec 8, 2026):
@@ -253,6 +261,18 @@ export default function PayrollApp({ retail = false }: { retail?: boolean }) {
     role === "owner" || (retail && role === "supervisor")
       ? ALL_TABS
       : ACCOUNTANT_TABS;
+  useEffect(() => {
+    if (deepLinkApplied.current || role === null) return;
+    deepLinkApplied.current = true;
+    const requested = searchParams.get("tab");
+    if (
+      requested &&
+      (ALL_TABS as readonly string[]).includes(requested) &&
+      visibleTabs.includes(requested as PayrollTab)
+    ) {
+      setTab(requested as PayrollTab);
+    }
+  }, [role, searchParams, visibleTabs]);
 
   const loadEmployees = useCallback(async () => {
     try {

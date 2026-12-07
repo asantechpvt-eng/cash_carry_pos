@@ -13,11 +13,18 @@
 // dead stock first, then the slowest sellers — with Markdown
 // links for clearance pricing.
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { PageHeader, btnCls, btnGhostCls } from "../../components/ui";
 import { ReportPrintShell, SlowStockSection, TopSellingSection } from "../components/ReportSections";
 
 export default function TopSellingApp() {
-  const [tab, setTab] = useState<"top" | "slow">("top");
+  // Sidebar Find deep link (owner order, 7 Dec 2026) —
+  // ?tab=slow opens the Slow / Dead Stock tab straight from
+  // search; anything else opens Top Selling, as before.
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState<"top" | "slow">(
+    searchParams.get("tab") === "slow" ? "slow" : "top",
+  );
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader

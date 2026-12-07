@@ -88,11 +88,11 @@ test("AppShell wires the search box (source markers)", () => {
   const css = read("../app/globals.css");
   assert.ok(shell.includes('aria-label="Find in menu"'));
   assert.ok(shell.includes('placeholder="Find…"'));
-  assert.ok(shell.includes("filterSidebarItems(visibleNavItems, navQuery)"));
+  assert.ok(shell.includes("filterSidebarItems(searchableNavItems, navQuery)"));
   assert.ok(shell.includes("groupNavItems(searchedNavItems)"));
   assert.ok(
     shell.includes(
-      "firstSidebarMatch(visibleNavItems, navQuery)",
+      "firstSidebarMatch(searchableNavItems, navQuery)",
     ),
   );
   assert.ok(shell.includes("router.push(first.href)"));

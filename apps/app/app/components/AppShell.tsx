@@ -108,6 +108,7 @@ import {
   writePageScroll,
   writeSidebarNavScroll,
 } from "@/lib/sidebar-scroll";
+import { buildSidebarInnerEntries } from "@/lib/sidebar-inner-entries";
 import { currentTheme } from "@/lib/theme";
 import {
   loadCachedBrandColor,
@@ -1812,12 +1813,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     .join("")
     .toUpperCase();
 
-  const navLink = (item: (typeof NAV)[number]) => {
+  const navLink = (
+    item: (typeof NAV)[number] & { parentShort?: string; parentLabel?: string },
+  ) => {
     const active = isActive(pathname, item.href);
     // Back-return landing (owner Dec 8 ~19:52): the tab just left
     // stays highlighted so the owner sees where he was.
     const lastVisited = !active && item.href === lastVisitedHref;
     const I = item.icon;
+    // Inner-tab hits (7 Dec 2026) carry the parent's short tag —
+    // "Payroll", "Reports", "Stock", "Settings" — so the user sees
+    // WHERE the hit lives before clicking it.
+    const parentTag = item.parentShort ? (
+      <span
+        className="ml-auto shrink-0 rounded-full bg-inset px-1.5 py-px text-[10px] font-semibold text-muted ring-1 ring-inset ring-line"
+        aria-hidden="true"
+      >
+        {item.parentShort}
+      </span>
+    ) : null;
     // Retail premium sidebar (Dec 1, design train, owner order —
     // beat the FINTO reference): card-style items — the icon sits
     // in a circular chip, inactive items carry a small status
@@ -1829,12 +1843,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Link
           key={item.href}
           href={item.href}
-          title={item.label}
-          aria-label={item.label}
+          title={item.parentLabel ? `${item.label} — in ${item.parentLabel}` : item.label}
+          aria-label={item.parentLabel ? `${item.label}, in ${item.parentLabel}` : item.label}
           aria-current={active ? "page" : undefined}
           data-active={active ? "true" : undefined}
           data-last-visited={lastVisited ? "true" : undefined}
-          onClick={() => setMobileNavOpen(false)}
+          onClick={() => {
+            setMobileNavOpen(false);
+            setNavQuery("");
+          }}
           className={`shell-navlink group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
             active
               ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
@@ -1853,19 +1870,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <I className="h-4 w-4" />
           </span>
           <span className="shell-navlabel">{item.label}</span>
-          {active ? (
-            <span
-              className="shell-navchev ml-auto text-base leading-none"
-              aria-hidden="true"
-            >
-              ›
-            </span>
-          ) : (
-            <span
-              className="shell-navdot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/60"
-              aria-hidden="true"
-            />
-          )}
+          {parentTag ??
+            (active ? (
+              <span
+                className="shell-navchev ml-auto text-base leading-none"
+                aria-hidden="true"
+              >
+                ›
+              </span>
+            ) : (
+              <span
+                className="shell-navdot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/60"
+                aria-hidden="true"
+              />
+            ))}
         </Link>
       );
     }
@@ -1873,12 +1891,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <Link
         key={item.href}
         href={item.href}
-        title={item.label}
-        aria-label={item.label}
+        title={item.parentLabel ? `${item.label} — in ${item.parentLabel}` : item.label}
+        aria-label={item.parentLabel ? `${item.label}, in ${item.parentLabel}` : item.label}
         aria-current={active ? "page" : undefined}
         data-active={active ? "true" : undefined}
         data-last-visited={lastVisited ? "true" : undefined}
-        onClick={() => setMobileNavOpen(false)}
+        onClick={() => {
+          setMobileNavOpen(false);
+          setNavQuery("");
+        }}
         className={`shell-navlink group relative flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
           active
             ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
@@ -1889,6 +1910,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       >
         <I className="h-5 w-5 shrink-0" />
         <span className="shell-navlabel">{item.label}</span>
+        {parentTag}
       </Link>
     );
   };
@@ -1900,6 +1922,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // as a group with no visible entries. The mobile pill row
   // below keeps the unfiltered list (it is a horizontal scroll
   // row, not the sidebar).
+  //
+  // Inner tabs (owner order, 7 Dec 2026: "is m andr wali tabs b
+  // ayn search m"): while a query is typed, the searchable list
+  // also carries the inner entries (lib/sidebar-inner-entries.ts
+  // — payroll tabs, reports, stock sub-views, settings sections,
+  // top-selling slow tab), each already gated to what this user
+  // may open, wearing its parent's icon. With an empty query the
+  // list is exactly the top-level entries, so the sidebar itself
+  // never changes — inner hits appear only as search results.
   const visibleNavItems = NAV.filter((item) =>
     navVisible(
       item.href,
@@ -1910,7 +1941,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       deniedModules,
     ),
   );
-  const searchedNavItems = filterSidebarItems(visibleNavItems, navQuery);
+  const sidebarInnerEntries = buildSidebarInnerEntries({
+    role: me?.role,
+    businessType: me?.businessType,
+    parentVisible: (href) =>
+      navVisible(
+        href,
+        me?.role,
+        me?.features,
+        me?.businessType,
+        !!me?.user?.section_id,
+        deniedModules,
+      ),
+  }).map((entry) => {
+    const parent = NAV.find((n) => n.href === entry.parentHref);
+    return { ...entry, icon: parent?.icon ?? IconReports };
+  });
+  const searchableNavItems =
+    navQuery.trim() === ""
+      ? visibleNavItems
+      : [...visibleNavItems, ...sidebarInnerEntries];
+  const searchedNavItems = filterSidebarItems(searchableNavItems, navQuery);
 
   // "retail-shell" (Xona clone, Nov 2026; extended to the whole
   // retail family Nov 2026 — owner rule 10 Nov 2026: the bakery
@@ -2048,11 +2099,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             mn find ki b field ho") — a search box at the top of
             the sidebar, above the nav. Typing filters the
             sidebar's own items by name ("kark" shows Karkhana,
-            "stock" shows Stock); Enter jumps to the first match;
-            the × clears it. Same behaviour for every tenant —
-            it filters whatever items are visible here. Hidden
-            in the collapsed icon rail (globals.css shell rules),
-            like the labels. */}
+            "stock" shows Stock) — and the inner tabs too (7 Dec
+            2026: payroll tabs, reports, stock sub-views, settings
+            sections), each tagged with the screen it lives in;
+            Enter jumps to the first match; the × clears it. Same
+            behaviour for every tenant — it filters whatever items
+            are visible here. Hidden in the collapsed icon rail
+            (globals.css shell rules), like the labels. */}
         <div className="shell-navsearch px-3 pt-3">
           <div className="relative">
             <svg
@@ -2073,8 +2126,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               onChange={(e) => setNavQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
-                const first = firstSidebarMatch(visibleNavItems, navQuery);
-                if (first) router.push(first.href);
+                const first = firstSidebarMatch(searchableNavItems, navQuery);
+                if (first) {
+                  setNavQuery("");
+                  router.push(first.href);
+                }
               }}
               placeholder="Find…"
               aria-label="Find in menu"

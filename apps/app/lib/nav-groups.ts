@@ -99,17 +99,33 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/settings": "setup",
   // (157) Branches are chain setup, next to Retail Settings.
   "/retail/branches": "setup",
+  // Stock sub-views (7 Dec 2026, inner-tab search): plain
+  // routes under /retail/stock — inventory group, like Stock.
+  "/retail/stock/movement": "inventory",
+  "/retail/stock/labels": "inventory",
+  "/retail/stock/opening": "inventory",
+  "/retail/stock/receive": "inventory",
+  "/retail/stock/markdown": "inventory",
+  "/retail/stock/matrix": "inventory",
+  "/retail/stock/assembly": "inventory",
+  "/retail/stock/posting": "inventory",
+  "/retail/stock/purchase-counter": "inventory",
+  "/retail/stock/recall": "inventory",
 };
 
 /** Group an already-visible nav list (NAV order preserved inside
  * each group). Unmapped hrefs fall back to General — an entry is
- * never dropped by grouping. Empty groups are omitted. */
+ * never dropped by grouping. Empty groups are omitted. Inner
+ * entries carry a query string (?tab= / ?report= / ?section=) —
+ * the group lookup strips it, so a report hit groups with
+ * Reports and a payroll tab with Payroll & HR. */
 export function groupNavItems<T extends { href: string }>(
   items: readonly T[],
 ): { id: NavGroupId; label: string; items: T[] }[] {
   const byGroup = new Map<NavGroupId, T[]>();
   for (const item of items) {
-    const group = NAV_GROUP_BY_HREF[item.href] ?? "general";
+    const path = item.href.split("?")[0];
+    const group = NAV_GROUP_BY_HREF[path] ?? "general";
     const list = byGroup.get(group);
     if (list) list.push(item);
     else byGroup.set(group, [item]);

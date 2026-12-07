@@ -17,6 +17,7 @@
 // sees the warning as they configure, before they save.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api, apiGet, apiPatch, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -2759,6 +2760,24 @@ export default function RetailSettingsApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const searchParams = useSearchParams();
+  // Sidebar Find deep link (owner order, 7 Dec 2026: "is m andr
+  // wali tabs b ayn search m") — ?section=<id> scrolls that
+  // settings section into view. The wrapper divs exist from the
+  // first render (each card shows its own loading state inside),
+  // so one short-delayed scroll lands even while the settings
+  // are still loading; an unknown id scrolls nowhere, and the
+  // page is otherwise unchanged.
+  useEffect(() => {
+    const section = searchParams.get("section");
+    if (!section) return;
+    const t = window.setTimeout(() => {
+      document
+        .getElementById(`settings-${section}`)
+        ?.scrollIntoView({ block: "start" });
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [searchParams]);
 
   // Saved settings (source of the GST-rate origin note) + form state.
   const [saved, setSaved] = useState<RetailTaxSettings | null>(null);
@@ -2862,8 +2881,11 @@ export default function RetailSettingsApp() {
       )}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
+      <div id="settings-business-profile" className="scroll-mt-24">
       <BusinessProfileCard />
+      </div>
 
+      <div id="settings-tax-fbr" className="scroll-mt-24">
       <Card title="Tax & FBR">
         {!loaded ? (
           <p className="text-sm text-muted">Loading tax settings…</p>
@@ -2950,37 +2972,70 @@ export default function RetailSettingsApp() {
           </form>
         )}
       </Card>
+      </div>
 
+      <div id="settings-operations" className="scroll-mt-24">
       <OperationsCard />
+      </div>
 
+      <div id="settings-stock-truth" className="scroll-mt-24">
       <StockTruthCard />
+      </div>
 
+      <div id="settings-phase4" className="scroll-mt-24">
       <Phase4Card />
+      </div>
 
+      <div id="settings-receipt" className="scroll-mt-24">
       <ReceiptCard />
+      </div>
 
+      <div id="settings-color-scheme" className="scroll-mt-24">
       <ColorSchemeCard />
+      </div>
 
+      <div id="settings-wave2" className="scroll-mt-24">
       <Wave2Card />
+      </div>
+      <div id="settings-counter-behaviour" className="scroll-mt-24">
       <CounterBehaviourCard />
+      </div>
 
+      <div id="settings-cash" className="scroll-mt-24">
       <CashCard />
+      </div>
 
+      <div id="settings-bakery-dept" className="scroll-mt-24">
       <BakeryDeptCard />
+      </div>
 
+      <div id="settings-store-hours" className="scroll-mt-24">
       <StoreHoursCard />
+      </div>
 
+      <div id="settings-scale-test" className="scroll-mt-24">
       <ScaleTestCard />
+      </div>
 
+      <div id="settings-wave3" className="scroll-mt-24">
       <Wave3Card />
+      </div>
 
+      <div id="settings-counter-payments" className="scroll-mt-24">
       <CounterPaymentsCard />
+      </div>
 
+      <div id="settings-banks" className="scroll-mt-24">
       <BanksCard />
+      </div>
 
+      <div id="settings-data-reset" className="scroll-mt-24">
       <DataResetCard />
+      </div>
 
+      <div id="settings-month-closing" className="scroll-mt-24">
       <MonthClosingCard />
+      </div>
       </div>
     </div>
   );
