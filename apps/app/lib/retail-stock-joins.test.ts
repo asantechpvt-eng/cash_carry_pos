@@ -166,6 +166,9 @@ class FakeDb {
     if (s.includes("FROM retail_stock_count_lines l")) return this.q(this.countLines);
     if (s.includes("FROM retail_stock_counts WHERE id")) return this.q(this.countHead);
     if (s.includes("FROM retail_purchase_return_lines l")) return this.q([]);
+    // (197) fetchReturnDetail now LEFT JOINs retail_grns for grn_no
+    // (aliased head) — answer it with the canned head row (+ null grn_no).
+    if (s.includes("FROM retail_purchase_returns r") && s.includes("LEFT JOIN retail_grns")) return this.q(this.returnHead.map((r) => ({ ...r, grn_no: null })));
     if (s.includes("FROM retail_purchase_returns WHERE id")) return this.q(this.returnHead);
     if (s.includes("FROM branches ORDER BY")) return this.q([{ id: "branch-1" }]);
     if (s.includes("FROM users WHERE id")) return this.q([]);
