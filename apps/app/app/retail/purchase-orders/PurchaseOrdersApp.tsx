@@ -106,12 +106,6 @@ const STATUS_TONE: Record<PoStatus, "green" | "amber" | "red" | "neutral"> = {
   cancelled: "red",
 };
 
-function defaultExpiry(shelfLifeDays?: number | null): string {
-  const d = new Date();
-  d.setDate(d.getDate() + (shelfLifeDays ?? 30));
-  return d.toISOString().slice(0, 10);
-}
-
 interface NewLine {
   key: string;
   productId: string;
@@ -276,7 +270,9 @@ export default function PurchaseOrdersApp() {
         qty: "1",
         costRupees: (product.cost_paisa / 100).toFixed(2),
         batchNo: "",
-        expiryDate: defaultExpiry(product.shelf_life_days),
+        // Expiry is optional (owner Dec 7, 2026) — a new line
+        // starts with no expiry date; no default is filled in.
+        expiryDate: "",
       },
     ]);
     setProductSearch("");
@@ -303,8 +299,11 @@ export default function PurchaseOrdersApp() {
         setCreateError(`Line ${l.productName}: enter a valid cost.`);
         return;
       }
-      if (!l.expiryDate) {
-        setCreateError(`Line ${l.productName}: expiry date is required.`);
+      // Expiry is optional (owner Dec 7, 2026) — only a given
+      // date is checked, and it must be today or later.
+      const today = new Date().toISOString().slice(0, 10);
+      if (l.expiryDate && l.expiryDate < today) {
+        setCreateError(`Line ${l.productName}: expiry date must be today or later — expired stock cannot be ordered.`);
         return;
       }
       items.push({
@@ -391,7 +390,7 @@ export default function PurchaseOrdersApp() {
                 <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g. Urgent — before Friday" />
               </Field>
             </div>
-            <Field label="Add items" hint="Search by name or SKU, then set quantity, cost and expiry for each line.">
+            <Field label="Add items" hint="Search by name or SKU, then set quantity, cost and expiry (optional) for each line.">
               <input
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}

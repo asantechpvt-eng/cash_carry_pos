@@ -48,7 +48,11 @@ test("parsePoBody refuses an empty supplier, no items, bad qty, bad cost", () =>
   assert.equal((parsePoBody({ supplierName: "Ali", items: [{ productId: UUID, qty: 1, costPaisa: -5 }] }) as { error: string }).error, "Each order line needs a cost of 0 or more.");
   assert.equal((parsePoBody({ supplierName: "Ali", items: [{ productId: "not-a-uuid", qty: 1, costPaisa: 1 }] }) as { error: string }).error, "Each order line needs a valid product.");
   assert.equal((parsePoBody({ supplierName: "Ali", items: [{ productId: UUID, qty: 1, costPaisa: 1, expiryDate: "01-01-2027" }] }) as { error: string }).error, "Expiry date must be YYYY-MM-DD.");
-  assert.equal((parsePoBody({ supplierName: "Ali", items: [{ productId: UUID, qty: 1, costPaisa: 1 }] }) as { error: string }).error, "Expiry date is required — every batch needs an expiry date.");
+  // Expiry is optional (owner Dec 7, 2026) — a line without one
+  // parses with expiryDate null.
+  const noExpiry = parsePoBody({ supplierName: "Ali", items: [{ productId: UUID, qty: 1, costPaisa: 1 }] });
+  assert.ok(!("error" in noExpiry));
+  if (!("error" in noExpiry)) assert.equal(noExpiry.items[0].expiryDate, null);
   assert.equal((parsePoBody({ supplierName: "Ali", items: [{ productId: UUID, qty: 1, costPaisa: 1, expiryDate: "2020-01-01" }] }) as { error: string }).error, "Expiry date must be today or later — expired stock cannot be ordered.");
 });
 

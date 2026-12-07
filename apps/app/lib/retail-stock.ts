@@ -133,10 +133,9 @@ export interface GrnItemInput {
   /** Cost per base unit, integer paisa. */
   cost_paisa: number;
   batch_no: string | null;
-  /** Expiry date, YYYY-MM-DD. REQUIRED on stock-in (Xona parity
-   *  P3 — parseGrnBody refuses a line without one, today or later);
-   *  the type stays nullable because receiveGrn also merges legacy
-   *  DB rows whose batches predate the requirement. Expiry is
+  /** Expiry date, YYYY-MM-DD. OPTIONAL on stock-in (owner Dec 7,
+   *  2026 — a line without one saves NULL; a given date must be
+   *  today or later, enforced by parseGrnBody). Expiry is
    *  per-batch — never a product-level date. */
   expiry_date: string | null;
   /** (172, Candela C4) In-GRN discount % on this line (0–100); the
@@ -241,9 +240,12 @@ function parseOptionalDate(value: unknown): string | null | undefined {
  * Cost follows the house convention: rupees (`cost`) or integer paisa
  * (`costPaisa`), never both; absent cost defaults to 0 (a free / bonus
  * delivery is legitimate, a malformed one is not).
- * Expiry is REQUIRED on every line (Xona parity P3) and must be
- * today or later — a batch with no expiry, or one already expired
- * on arrival, is refused with a plain message. `today` is injectable
+ * Expiry is OPTIONAL on every line (owner Dec 7, 2026): a line
+ * without an expiry saves with expiry_date NULL and the batch
+ * lands with no expiry (FEFO/expiry reports skip it, as they
+ * already do for legacy NULL-expiry batches). When an expiry IS
+ * given it must be today or later — a batch already expired on
+ * arrival is refused with a plain message. `today` is injectable
  * (YYYY-MM-DD) so tests can pin the boundary; it defaults to the
  * current UTC calendar day.
  */
@@ -373,15 +375,14 @@ export function parseGrnBody(
     if (batch_no === undefined) {
       return { error: `Line ${i + 1}: batchNo must be a string` };
     }
+    // Expiry is optional (owner Dec 7, 2026): blank saves NULL.
+    // A given date must be a real YYYY-MM-DD date, today or later.
     const rawExpiry = raw.expiryDate ?? raw.expiry_date;
-    if (rawExpiry === undefined || rawExpiry === null || rawExpiry === "") {
-      return { error: `Line ${i + 1}: expiryDate is required — every batch needs an expiry date` };
-    }
     const expiry_date = parseExpiryDate(rawExpiry);
-    if (expiry_date === undefined || expiry_date === null) {
+    if (expiry_date === undefined) {
       return { error: `Line ${i + 1}: expiryDate must be a YYYY-MM-DD date` };
     }
-    if (expiry_date < today) {
+    if (expiry_date !== null && expiry_date < today) {
       return { error: `Line ${i + 1}: expiryDate must be today or later — expired stock cannot be received` };
     }
     // (172, Candela C4) In-GRN discount % and purchase-tax % on the

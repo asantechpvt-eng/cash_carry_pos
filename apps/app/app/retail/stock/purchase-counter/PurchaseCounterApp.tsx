@@ -15,8 +15,9 @@
 // total), totals + Confirm pinned at the bottom, everything on
 // ONE screen: the grid scrolls internally, the page never does.
 // Presentation only — every function, payload and validation is
-// unchanged (expiry is required by the server on every line; the
-// client pre-check below mirrors its plain messages).
+// unchanged, except expiry: optional since Dec 7, 2026 (owner
+// order) — a line without an expiry saves with no expiry date,
+// and a given date must be today or later (server rule).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -221,14 +222,10 @@ export default function PurchaseCounterApp() {
         setError(`Cost for ${l.product.name} must be a valid amount`);
         return;
       }
-      // Expiry is required on every line (server rule, Xona P3) —
-      // pre-check with the same plain wording so the cashier is
-      // told before the round-trip; the server still enforces it.
-      if (!l.expiryDate) {
-        setError(`Expiry date is required for ${l.product.name} — every batch needs an expiry date`);
-        return;
-      }
-      if (l.expiryDate < today) {
+      // Expiry is OPTIONAL (owner Dec 7, 2026) — a line without a
+      // date saves with no expiry. A given date must be today or
+      // later; the server still enforces that.
+      if (l.expiryDate && l.expiryDate < today) {
         setError(`Expiry date for ${l.product.name} must be today or later — expired stock cannot be received`);
         return;
       }
@@ -519,7 +516,7 @@ export default function PurchaseCounterApp() {
               <span>Qty</span>
               <span>Cost (Rs)</span>
               <span>Batch No.</span>
-              <span>Expiry Date</span>
+              <span>Expiry Date (optional)</span>
               <span className="text-right">Line Total</span>
               <span aria-hidden />
             </div>
@@ -607,7 +604,7 @@ export default function PurchaseCounterApp() {
                     type="date"
                     value={l.expiryDate}
                     onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })}
-                    aria-label="Expiry date (required)"
+                    aria-label="Expiry date (optional)"
                   />
                   <span className="tnum text-right text-[13px] font-semibold text-ink">
                     {formatPaisa(lineTotal(l))}

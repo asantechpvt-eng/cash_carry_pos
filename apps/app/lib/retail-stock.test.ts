@@ -55,11 +55,16 @@ test("parseGrnBody accepts rupees cost and normalises fields", () => {
   assert.equal(parsed.adj_amount_paisa, 0);
 });
 
-test("parseGrnBody requires an expiry date today or later on every line", () => {
+test("parseGrnBody: expiry is optional; a given date must be today or later", () => {
   const today = "2026-11-09";
-  // Missing expiry.
-  assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1 }] }, today));
-  assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "" }] }, today));
+  // Missing / blank expiry is fine now (owner Dec 7, 2026) — the
+  // line saves with no expiry date.
+  const missing = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1 }] }, today);
+  assert.ok(!("error" in missing));
+  if (!("error" in missing)) assert.equal(missing.items[0].expiry_date, null);
+  const blank = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "" }] }, today);
+  assert.ok(!("error" in blank));
+  if (!("error" in blank)) assert.equal(blank.items[0].expiry_date, null);
   // Past expiry.
   const past = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "2026-11-08" }] }, today);
   assert.ok("error" in past);

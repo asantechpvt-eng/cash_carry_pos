@@ -41,8 +41,9 @@ export async function GET(req: Request) {
 // POST /api/retail/purchase-orders — create a DRAFT order:
 //   { supplierName, supplierId?, branchId?, note?,
 //     items: [{ productId, qty, costPaisa, batchNo?, expiryDate }] }
-// expiryDate is REQUIRED on every line, today or later (same rule
-// as a GRN — lib/retail-purchase-orders.parsePoBody enforces it).
+// expiryDate is OPTIONAL on every line (owner Dec 7, 2026); a
+// given date must be today or later (same rule as a GRN —
+// lib/retail-purchase-orders.parsePoBody enforces it).
 // Creating a draft changes NO stock. The response carries the
 // assigned per-tenant po_no ("PO-<n>").
 export async function POST(req: Request) {

@@ -91,9 +91,9 @@ export async function GET(req: Request) {
 // POST /api/retail/grns — create a DRAFT note with its items:
 //   { supplierName, supplierId?, branchId?,
 //     items: [{ productId, qty, costPaisa | cost, batchNo?, expiryDate }] }
-// expiryDate is REQUIRED on every line (Xona parity P3) and must be
-// today or later — lib/retail-stock.parseGrnBody enforces it, so a
-// batch can never enter stock without an expiry. Creating a draft
+// expiryDate is OPTIONAL on every line (owner Dec 7, 2026) — a
+// blank line saves with no expiry; a given date must be today or
+// later (lib/retail-stock.parseGrnBody enforces that). Creating a draft
 // changes NO stock. Stock lands only when the draft is received
 // and then posted (POST /api/retail/grns/[id]/receive, then POST
 // /api/retail/grns/[id]/post). The response carries the

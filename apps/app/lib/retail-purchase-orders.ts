@@ -165,23 +165,20 @@ export function parsePoBody(
         : typeof r.batch_no === "string"
           ? r.batch_no.trim() || null
           : null;
-    // Expiry is REQUIRED on every line, today or later — the same
-    // rule as a GRN (Xona parity P3): a PO feeds stock through the
-    // GRN machinery, so a line without an expiry would receive a
-    // batch with no expiry.
-    const expiryDate =
-      typeof r.expiryDate === "string"
-        ? r.expiryDate.trim() || null
-        : typeof r.expiry_date === "string"
-          ? r.expiry_date.trim() || null
-          : null;
-    if (expiryDate === null) {
-      return { error: "Expiry date is required — every batch needs an expiry date." };
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+    // Expiry is OPTIONAL on every line (owner Dec 7, 2026 — same
+    // rule as a GRN): a PO feeds stock through the GRN machinery,
+    // so a line without an expiry receives a batch with no expiry.
+    // A given date must be a real YYYY-MM-DD date, today or later.
+    const rawExpiry = r.expiryDate ?? r.expiry_date;
+    if (rawExpiry !== undefined && rawExpiry !== null && typeof rawExpiry !== "string") {
       return { error: "Expiry date must be YYYY-MM-DD." };
     }
-    if (expiryDate < today) {
+    const expiryDate =
+      typeof rawExpiry === "string" ? rawExpiry.trim() || null : null;
+    if (expiryDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+      return { error: "Expiry date must be YYYY-MM-DD." };
+    }
+    if (expiryDate !== null && expiryDate < today) {
       return { error: "Expiry date must be today or later — expired stock cannot be ordered." };
     }
     items.push({

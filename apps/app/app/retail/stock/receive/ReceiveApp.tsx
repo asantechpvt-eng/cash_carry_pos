@@ -21,7 +21,6 @@ import {
   netUnitPriceAfterDefaultDiscount,
 } from "@/lib/retail-schemes";
 import {
-  defaultExpiryDate,
   formatConversions,
   formatPacks,
   grnGrandTotalPaisa,
@@ -292,17 +291,16 @@ export default function ReceiveApp() {
   function addProduct(p: ProductRow) {
     setLines((cur) => {
       if (cur.some((l) => l.product.id === p.id)) return cur;
-      // Expiry is REQUIRED on every received batch (Xona parity P3)
-      // and defaults to one year ahead, as in Xona; the cashier may
-      // change it, but the wizard will not proceed without a date
-      // today or later. Expiry stays per-batch — the product form
-      // has no single expiry date.
+      // Expiry is OPTIONAL (owner Dec 7, 2026) — a new line starts
+      // with no expiry date; the cashier may add one, and a given
+      // date must be today or later. Expiry stays per-batch — the
+      // product form has no single expiry date.
       return [...cur, {
         product: p,
         qty: 1,
         costRupees: paisaToRupeesInput(p.cost_paisa),
         batchNo: "",
-        expiryDate: defaultExpiryDate(),
+        expiryDate: "",
         // (172, Candela C4) Discount starts at 0; purchase tax starts
         // at the product's C2 purchase-tax % (0 when the product has
         // none) — both editable per line on the Quantities step.
@@ -377,8 +375,9 @@ export default function ReceiveApp() {
       for (const l of lines) {
         if (!(l.qty > 0)) return `Quantity for ${l.product.name} must be above 0`;
         if (rupeesToPaisa(l.costRupees) === null) return `Cost for ${l.product.name} must be a valid amount`;
-        if (!l.expiryDate) return `Expiry Date for ${l.product.name} is required — every batch needs an expiry date`;
-        if (l.expiryDate < today) return `Expiry Date for ${l.product.name} must be today or later — expired stock cannot be received`;
+        // Expiry is optional (owner Dec 7, 2026) — only a given
+        // date is checked, and it must be today or later.
+        if (l.expiryDate && l.expiryDate < today) return `Expiry Date for ${l.product.name} must be today or later — expired stock cannot be received`;
         const disc = Number(l.discountPercent);
         if (l.discountPercent.trim() !== "" && (!Number.isFinite(disc) || disc < 0 || disc > 100)) {
           return `Discount for ${l.product.name} must be a percentage between 0 and 100`;
@@ -834,8 +833,8 @@ export default function ReceiveApp() {
                   <Field label="Batch No.">
                     <input className={inputCls} value={l.batchNo} onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })} placeholder="e.g. B-2026-10" />
                   </Field>
-                  <Field label="Expiry Date">
-                    <input className={inputCls} type="date" required value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} />
+                  <Field label="Expiry Date (optional)">
+                    <input className={inputCls} type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} />
                   </Field>
                 </div>
                 {/* (172, Candela C4) In-GRN discount + purchase tax +
