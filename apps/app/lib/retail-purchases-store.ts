@@ -33,11 +33,21 @@ export async function fetchPurchases(
      *  exactly as before. */
     branchId?: string | null;
     mainBranchId?: string | null;
+    // Custom Report Builder (owner Dec 7, 2026): one supplier only —
+    // the same filter the builder screen applies, so the export file
+    // matches the filtered screen.
+    supplierId?: string | null;
   },
 ): Promise<{
   grns: PurchaseReportGrn[];
   totals: { count: number; posted_count: number; total_cost_paisa: number };
 }> {
+  const values: unknown[] = [args.from, args.to, args.branchId ?? null, args.mainBranchId ?? null];
+  let supplierWhere = "";
+  if (args.supplierId) {
+    values.push(args.supplierId);
+    supplierWhere = ` AND g.supplier_id = $${values.length}`;
+  }
   const res = await client.query(
     `SELECT g.id, g.grn_no, g.created_at::text AS created_at,
             g.supplier_name, g.status, g.total_cost_paisa,
@@ -47,10 +57,10 @@ export async function fetchPurchases(
        FROM retail_grns g
       WHERE (g.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
         AND (g.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
-        AND ($3::uuid IS NULL OR g.branch_id = $3 OR (g.branch_id IS NULL AND $3 = $4))
+        AND ($3::uuid IS NULL OR g.branch_id = $3 OR (g.branch_id IS NULL AND $3 = $4))${supplierWhere}
       ORDER BY g.created_at DESC
       LIMIT 500`,
-    [args.from, args.to, args.branchId ?? null, args.mainBranchId ?? null],
+    values,
   );
   const grns: PurchaseReportGrn[] = res.rows.map((r) => ({
     id: r.id as string,

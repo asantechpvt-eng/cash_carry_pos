@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireSession,
   unauthorized,
 } from "@/lib/api";
@@ -24,9 +25,20 @@ export async function GET(req: Request) {
   if (denied) return denied;
   const parsed = parseReportRange(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);
+  // Custom Report Builder "Receipts" (owner Dec 7, 2026): one
+  // customer only.
+  const customerId = new URL(req.url).searchParams.get("customer_id");
+  if (customerId !== null && !isUuid(customerId)) {
+    return badRequest("customer_id must be a valid id");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchCustomerReceipts(client, parsed.from, parsed.to)),
+    ...(await fetchCustomerReceipts(
+      client,
+      parsed.from,
+      parsed.to,
+      customerId ?? null,
+    )),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });
 }

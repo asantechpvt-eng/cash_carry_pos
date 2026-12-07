@@ -92,6 +92,10 @@ export async function fetchCustomerReceipts(
   client: PoolClient,
   from: string,
   to: string,
+  // Custom Report Builder "Receipts" (owner Dec 7, 2026): one
+  // customer only — the opening balance and the rows are both
+  // narrowed to that customer, so the running balance stays true.
+  customerId?: string | null,
 ): Promise<ReturnType<typeof summarizeCustomerReceipts>> {
   // The opening query has NO table alias (FROM credit_transactions,
   // unaliased), so it must NOT use PKT_DATE_T — that constant
@@ -103,8 +107,9 @@ export async function fetchCustomerReceipts(
   const opening = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
        FROM credit_transactions
-      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date < $1::date`,
-    [from],
+      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date < $1::date
+        ${customerId ? "AND customer_id = $2" : ""}`,
+    customerId ? [from, customerId] : [from],
   );
   const res = await client.query(
     `SELECT (${PKT_DATE_T})::text AS date,
@@ -114,8 +119,9 @@ export async function fetchCustomerReceipts(
        JOIN customers c ON c.id = t.customer_id
        LEFT JOIN users u ON u.id = t.created_by
       WHERE (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+        ${customerId ? "AND t.customer_id = $3" : ""}
       ORDER BY t.created_at, t.id`,
-    [from, to],
+    customerId ? [from, to, customerId] : [from, to],
   );
   const entries: CustomerReceiptEntry[] = res.rows.map((r) => ({
     date: r.date as string,
@@ -139,7 +145,17 @@ export async function fetchSupplierPayments(
   client: PoolClient,
   from: string,
   to: string,
+  // Custom Report Builder (owner Dec 7, 2026): one supplier only —
+  // the same filter the builder screen applies, so the export file
+  // matches the filtered screen.
+  supplierId?: string | null,
 ): Promise<ReturnType<typeof summarizeSupplierPayments>> {
+  const values: unknown[] = [from, to];
+  let supplierWhere = "";
+  if (supplierId) {
+    values.push(supplierId);
+    supplierWhere = ` AND t.supplier_id = $${values.length}`;
+  }
   const res = await client.query(
     `SELECT (${PKT_DATE_T})::text AS date,
             t.supplier_id, s.name AS supplier_name, (-t.amount_paisa) AS amount_paisa,
@@ -148,9 +164,9 @@ export async function fetchSupplierPayments(
        JOIN suppliers s ON s.id = t.supplier_id
        LEFT JOIN users u ON u.id = t.created_by
       WHERE t.kind = 'payment'
-        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date${supplierWhere}
       ORDER BY t.created_at, t.id`,
-    [from, to],
+    values,
   );
   const rows: SupplierPaymentRow[] = res.rows.map((r) => ({
     date: r.date as string,
@@ -412,7 +428,15 @@ export async function fetchProductProfit(
   // queries stay unfiltered on purpose; only the aggregation drops
   // rows outside the filter, so the totals always tie to the lines
   // shown.
-  opts?: { productId?: string | null; departmentId?: string | null },
+  // Custom Report Builder "Item sales" (owner Dec 7, 2026, Nimbus
+  // C-01 Items): the same rule for one customer (that customer's
+  // bills only) and/or one supplier (that supplier's products only).
+  opts?: {
+    productId?: string | null;
+    departmentId?: string | null;
+    customerId?: string | null;
+    supplierId?: string | null;
+  },
 ): Promise<ReturnType<typeof summarizeProductProfit>> {
   // Sale lines of completed sales in the range, with the sale's
   // bill discount and the product's Not-For-Discount flag (the
@@ -420,7 +444,7 @@ export async function fetchProductProfit(
   // too, or the per-product discount would exceed the bill's).
   const lines = await client.query(
     `SELECT i.id AS item_id, i.sale_id, i.product_id, p.name, p.sku, p.base_unit,
-            p.department_id,
+            p.department_id, p.supplier_id, s.customer_id,
             i.base_qty, i.line_total_paisa, p.not_for_discount,
             s.discount_paisa AS sale_discount_paisa
        FROM retail_sale_items i
@@ -529,6 +553,20 @@ export async function fetchProductProfit(
     } else if (
       opts?.departmentId &&
       (row.department_id as string | null) !== opts.departmentId
+    ) {
+      continue;
+    }
+    // Custom Report Builder "Item sales": one customer / one
+    // supplier, same after-allocation rule.
+    if (
+      opts?.customerId &&
+      (row.customer_id as string | null) !== opts.customerId
+    ) {
+      continue;
+    }
+    if (
+      opts?.supplierId &&
+      (row.supplier_id as string | null) !== opts.supplierId
     ) {
       continue;
     }

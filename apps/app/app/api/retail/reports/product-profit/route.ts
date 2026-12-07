@@ -39,11 +39,23 @@ export async function GET(req: Request) {
   if (department !== null && department !== "general" && !isUuid(department)) {
     return badRequest("department must be a valid id or 'general'");
   }
+  // Custom Report Builder "Item sales" (owner Dec 7, 2026, Nimbus
+  // C-01 Items): one customer and/or one supplier.
+  const customerId = params.get("customer_id");
+  if (customerId !== null && !isUuid(customerId)) {
+    return badRequest("customer_id must be a valid id");
+  }
+  const supplierId = params.get("supplier_id");
+  if (supplierId !== null && !isUuid(supplierId)) {
+    return badRequest("supplier_id must be a valid id");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
     ...(await fetchProductProfit(client, parsed.from, parsed.to, {
       productId: productId ?? null,
       departmentId: department ?? null,
+      customerId: customerId ?? null,
+      supplierId: supplierId ?? null,
     })),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });

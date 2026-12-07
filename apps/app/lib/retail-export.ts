@@ -442,6 +442,116 @@ export function stockExportTable(rows: readonly StockExportRow[]): ExportTable {
   };
 }
 
+export interface AllItemsExportRow {
+  sku: string;
+  barcode: string | null;
+  name: string;
+  department_name: string | null;
+  supplier_name: string | null;
+  base_unit: string;
+  cost_paisa: number;
+  average_cost_paisa: number | null;
+  retail_price_paisa: number;
+  wholesale_price_paisa: number | null;
+  total_qty: number;
+  stock_value_paisa: number;
+  status: string;
+}
+
+// Custom Report Builder "All items" (owner Dec 7, 2026) — the same
+// columns the builder screen shows, so the file matches the screen.
+export function allItemsExportTable(rows: readonly AllItemsExportRow[]): ExportTable {
+  return {
+    title: "All Items",
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "barcode", header: "Barcode" },
+      { key: "name", header: "Product" },
+      { key: "department_name", header: "Department" },
+      { key: "supplier_name", header: "Supplier" },
+      { key: "base_unit", header: "Unit" },
+      { key: "cost_paisa", header: "Cost (Rs)", format: "money" },
+      { key: "average_cost_paisa", header: "Avg Cost (Rs)", format: "money" },
+      { key: "retail_price_paisa", header: "Retail Price (Rs)", format: "money" },
+      { key: "wholesale_price_paisa", header: "Wholesale Price (Rs)", format: "money" },
+      { key: "total_qty", header: "On Hand", format: "qty" },
+      { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
+      { key: "status", header: "Status" },
+    ],
+    rows: rows.map((r) => [
+      r.sku, r.barcode ?? "", r.name, r.department_name ?? "", r.supplier_name ?? "",
+      r.base_unit, r.cost_paisa, r.average_cost_paisa ?? "",
+      r.retail_price_paisa, r.wholesale_price_paisa ?? "",
+      r.total_qty, r.stock_value_paisa, r.status,
+    ]),
+  };
+}
+
+export interface CustomersExportRow {
+  name: string;
+  phone: string;
+  customer_type: string;
+  salesman_name: string | null;
+  credit_limit_paisa: number;
+  outstanding_paisa: number;
+  last_purchase_at: string | null;
+  last_payment_at: string | null;
+}
+
+// Custom Report Builder "Customers" (owner Dec 7, 2026) — same
+// columns as the builder screen. Named builder* because the
+// Customers directory screen has its own (wider) table below.
+export function builderCustomersExportTable(rows: readonly CustomersExportRow[]): ExportTable {
+  return {
+    title: "Customers",
+    columns: [
+      { key: "name", header: "Customer" },
+      { key: "phone", header: "Phone" },
+      { key: "customer_type", header: "Type" },
+      { key: "salesman_name", header: "Salesman" },
+      { key: "credit_limit_paisa", header: "Credit Limit (Rs)", format: "money" },
+      { key: "outstanding_paisa", header: "Outstanding (Rs)", format: "money" },
+      { key: "last_purchase_at", header: "Last Purchase" },
+      { key: "last_payment_at", header: "Last Payment" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.customer_type, r.salesman_name ?? "",
+      r.credit_limit_paisa, r.outstanding_paisa,
+      r.last_purchase_at ?? "", r.last_payment_at ?? "",
+    ]),
+  };
+}
+
+export interface SuppliersExportRow {
+  name: string;
+  phone: string;
+  contact_name: string;
+  purchased_paisa: number;
+  paid_paisa: number;
+  payable_paisa: number;
+}
+
+// Custom Report Builder "Suppliers" (owner Dec 7, 2026) — same
+// columns as the builder screen. Purchased / Paid are all-time.
+// Named builder* — the Suppliers directory screen has its own table.
+export function builderSuppliersExportTable(rows: readonly SuppliersExportRow[]): ExportTable {
+  return {
+    title: "Suppliers",
+    columns: [
+      { key: "name", header: "Supplier" },
+      { key: "phone", header: "Phone" },
+      { key: "contact_name", header: "Contact" },
+      { key: "purchased_paisa", header: "Purchased (Rs)", format: "money" },
+      { key: "paid_paisa", header: "Paid (Rs)", format: "money" },
+      { key: "payable_paisa", header: "Payable (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.name, r.phone, r.contact_name ?? "",
+      r.purchased_paisa, r.paid_paisa, r.payable_paisa,
+    ]),
+  };
+}
+
 export interface CreditExportRow {
   name: string;
   phone: string;

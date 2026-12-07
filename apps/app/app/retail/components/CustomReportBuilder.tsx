@@ -5,14 +5,36 @@
 // filters; "han download kr skyn report generate kr k custom koi
 // b" — download it too, in CSV, PDF and Excel).
 //
-// The reader picks: a dataset (sales bills, product profit, top
-// selling, stock, customer sales, purchases, expenses, supplier
-// payments), the shared premium filters (date range, specific item,
-// customer, supplier, department), and the columns to show — then
-// Generate. The download uses the SAME server export the built-in
-// reports use (/api/retail/exports/[kind], CSV/PDF/Excel) with the
-// SAME filters, so the file always matches the screen — CSV, PDF
-// and Excel are all real downloads, not a screen print.
+// Dec 7, 2026, premium VIP rebuild (owner: "soch smj k research kr
+// k proper ye chez bnao achii trha premium vip design or sb sy achaaa
+// design or funtionality ho hmary sb features m"):
+//   - Step 1 "Report type": a grouped dropdown (Items / Sales /
+//     Stock / Customers / Suppliers / Purchases). The fields after
+//     it change with the type — Nimbus C-01 style.
+//   - Step 2 "Filters": only that type's fields. Items type gets the
+//     exact Nimbus C-01 field set: From/To dates, Customer, Item
+//     Code (type code/name/SKU, or F1 for the list), Supplier,
+//     Department, "Apply Department Filter" and "Apply Item Filter"
+//     (Nimbus parity — picking a value ticks its Apply box on;
+//     unticking ignores that filter). Receipts type gets From/To,
+//     Customer and Payment type. All-items / Customers / Suppliers
+//     get their own balance / status filters.
+//   - Step 3 "Columns": pick the columns to show.
+//   - Step 4: GENERATE REPORT + Download (CSV / PDF / Excel) side
+//     by side, Nimbus layout, premium brand.
+//
+// Datasets: sales bills, item sales (product profit), top selling,
+// stock, customer sales, purchases, expenses, supplier payments —
+// plus All items (full catalog with price, cost, stock, supplier),
+// Customers (every customer with limit + outstanding), Suppliers
+// (every supplier with purchases, paid and payable) and Receipts
+// (money in from customers). "All items" with no item filter means
+// the whole catalog.
+//
+// The download uses the SAME server export the built-in reports use
+// (/api/retail/exports/[kind], CSV/PDF/Excel) with the SAME
+// filters, so the file always matches the screen — CSV, PDF and
+// Excel are all real downloads, not a screen print.
 //
 // Saved reports live in this browser (localStorage, per device):
 // name it, run it again later, delete it when done. Server-side
@@ -54,6 +76,15 @@ const STORAGE_KEY = "retail.custom-reports.v1";
 
 type Row = Record<string, unknown>;
 
+type BalanceFilter = "all" | "outstanding" | "clear";
+type StatusFilter = "all" | "in" | "low" | "out";
+type ReceiptKindFilter =
+  | "all"
+  | "credit_sale"
+  | "payment"
+  | "opening"
+  | "adjustment";
+
 interface Column {
   key: string;
   label: string;
@@ -63,9 +94,20 @@ interface Column {
 
 interface Dataset {
   id: string;
+  group: string;
   label: string;
   hint: string;
-  supports: { dates: boolean; item: boolean; customer: boolean; supplier: boolean; department: boolean };
+  supports: {
+    dates: boolean;
+    item: boolean;
+    customer: boolean;
+    supplier: boolean;
+    department: boolean;
+    paymentType: boolean;
+    balance: boolean;
+    status: boolean;
+    applyToggles: boolean;
+  };
   columns: Column[];
   fetchUrl: (f: Filters) => string;
   mapRows: (res: Row) => Row[];
@@ -79,21 +121,171 @@ interface Filters {
   customer: PickerOption | null;
   supplier: PickerOption | null;
   department: string;
+  balance: BalanceFilter;
+  status: StatusFilter;
+  paymentType: ReceiptKindFilter;
+  applyItem: boolean;
+  applyDepartment: boolean;
 }
 
 interface SavedReport {
   id: string;
   name: string;
   createdAt: string;
-  config: { dataset: string; range: { from: string; to: string }; item: PickerOption | null; customer: PickerOption | null; supplier: PickerOption | null; department: string; columns: string[] };
+  config: {
+    dataset: string;
+    range: { from: string; to: string };
+    item: PickerOption | null;
+    customer: PickerOption | null;
+    supplier: PickerOption | null;
+    department: string;
+    columns: string[];
+    balance?: BalanceFilter;
+    status?: StatusFilter;
+    paymentType?: ReceiptKindFilter;
+    applyItem?: boolean;
+    applyDepartment?: boolean;
+  };
+}
+
+const BALANCE_OPTIONS = [
+  { value: "all", label: "All balances" },
+  { value: "outstanding", label: "With outstanding" },
+  { value: "clear", label: "No outstanding" },
+];
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "All stock" },
+  { value: "in", label: "In stock" },
+  { value: "low", label: "Low stock" },
+  { value: "out", label: "Out of stock" },
+];
+
+const RECEIPT_KIND_OPTIONS = [
+  { value: "all", label: "All types" },
+  { value: "payment", label: "Payment received" },
+  { value: "credit_sale", label: "Credit sale" },
+  { value: "opening", label: "Opening" },
+  { value: "adjustment", label: "Adjustment" },
+];
+
+const RECEIPT_KIND_LABELS: Record<string, string> = {
+  credit_sale: "Credit sale",
+  payment: "Payment received",
+  opening: "Opening",
+  adjustment: "Adjustment",
+};
+
+/** Stock status from a stock row: out when nothing on hand, low
+ *  when the row's low-stock flag is set, in otherwise. The same
+ *  rule the export branch applies to batch totals. */
+function stockStatusKey(r: Row): StatusFilter {
+  const qty = Number(r.total_qty ?? 0);
+  if (qty <= 0) return "out";
+  return r.low_stock ? "low" : "in";
+}
+
+function stockStatusLabel(r: Row): string {
+  const key = stockStatusKey(r);
+  return key === "out" ? "Out of stock" : key === "low" ? "Low stock" : "In stock";
+}
+
+/** Balance filter rule (same rule the export branch applies):
+ *  outstanding means a positive balance; clear means nil or an
+ *  advance (zero or negative). */
+function balanceMatches(amountPaisa: number, balance: BalanceFilter): boolean {
+  if (balance === "all") return true;
+  return balance === "outstanding" ? amountPaisa > 0 : amountPaisa <= 0;
+}
+
+/** Item-sales (product-profit) query — the Nimbus C-01 Items
+ *  fields. The item / department filters apply only while their
+ *  Apply box is ticked; customer and supplier always apply when
+ *  picked. */
+function itemSalesQuery(f: Filters): string {
+  const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+  if (f.applyItem && f.item) q.set("product_id", f.item.id);
+  if (f.customer) q.set("customer_id", f.customer.id);
+  if (f.supplier) q.set("supplier_id", f.supplier.id);
+  if (f.applyDepartment && f.department !== "all")
+    q.set("department", f.department);
+  return q.toString();
 }
 
 const DATASETS: Dataset[] = [
   {
+    id: "all-items",
+    group: "Items",
+    label: "All items",
+    hint: "Every product in the catalog — code, price, cost, stock and supplier. No date needed: this is the catalog as it is now. Leave the item blank for the whole list.",
+    supports: {
+      dates: false,
+      item: true,
+      customer: false,
+      supplier: true,
+      department: true,
+      paymentType: false,
+      balance: false,
+      status: true,
+      applyToggles: false,
+    },
+    columns: [
+      { key: "sku", label: "Code" },
+      { key: "name", label: "Product" },
+      { key: "department_name", label: "Department" },
+      { key: "supplier_name", label: "Supplier" },
+      { key: "base_unit", label: "Unit" },
+      { key: "cost_paisa", label: "Cost", numeric: true, money: true },
+      { key: "average_cost_paisa", label: "Avg Cost", numeric: true, money: true },
+      { key: "retail_price_paisa", label: "Retail Price", numeric: true, money: true },
+      { key: "total_qty", label: "On Hand", numeric: true },
+      { key: "stock_value_paisa", label: "Stock Value", numeric: true, money: true },
+      { key: "status_label", label: "Status" },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams();
+      if (f.item) q.set("item_id", f.item.id);
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      if (f.department !== "all") q.set("department", f.department);
+      if (f.status !== "all") q.set("status", f.status);
+      return `/api/retail/reports/all-items?${q.toString()}`;
+    },
+    mapRows: (res) =>
+      ((res.items as Row[]) ?? []).map((r) => ({
+        ...r,
+        status_label:
+          r.status === "low"
+            ? "Low stock"
+            : r.status === "out"
+              ? "Out of stock"
+              : "In stock",
+      })),
+    exportKind: "all-items",
+    exportQuery: (f) => {
+      const q = new URLSearchParams();
+      if (f.item) q.set("product_id", f.item.id);
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      if (f.department !== "all") q.set("department", f.department);
+      if (f.status !== "all") q.set("status", f.status);
+      return q.toString();
+    },
+  },
+  {
     id: "sales-bills",
+    group: "Sales",
     label: "Sales bills",
     hint: "Every bill in the range — amount, paid, pending and profit.",
-    supports: { dates: true, item: true, customer: false, supplier: false, department: false },
+    supports: {
+      dates: true,
+      item: true,
+      customer: false,
+      supplier: false,
+      department: false,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
     columns: [
       { key: "bill", label: "Bill" },
       { key: "sale_date", label: "Date" },
@@ -134,9 +326,20 @@ const DATASETS: Dataset[] = [
   },
   {
     id: "product-profit",
-    label: "Product profit",
-    hint: "Per-product profit and margin, net of discounts and returns.",
-    supports: { dates: true, item: true, customer: false, supplier: false, department: true },
+    group: "Items",
+    label: "Item sales",
+    hint: "Sales by item in the range — Nimbus C-01 Items: pick a customer, an item code, a supplier or a department. Net of discounts and returns.",
+    supports: {
+      dates: true,
+      item: true,
+      customer: true,
+      supplier: true,
+      department: true,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: true,
+    },
     columns: [
       { key: "name", label: "Product" },
       { key: "sku", label: "SKU" },
@@ -149,30 +352,32 @@ const DATASETS: Dataset[] = [
       { key: "gross_profit_paisa", label: "Gross Profit", numeric: true, money: true },
       { key: "margin_percent", label: "Margin %" },
     ],
-    fetchUrl: (f) => {
-      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
-      if (f.item) q.set("product_id", f.item.id);
-      if (f.department !== "all") q.set("department", f.department);
-      return `/api/retail/reports/product-profit?${q.toString()}`;
-    },
+    fetchUrl: (f) =>
+      `/api/retail/reports/product-profit?${itemSalesQuery(f)}`,
     mapRows: (res) =>
       ((res.lines as Row[]) ?? []).map((r) => ({
         ...r,
         margin_percent: r.margin_percent === null ? "—" : `${r.margin_percent}%`,
       })),
     exportKind: "product-profit",
-    exportQuery: (f) => {
-      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
-      if (f.item) q.set("product_id", f.item.id);
-      if (f.department !== "all") q.set("department", f.department);
-      return q.toString();
-    },
+    exportQuery: (f) => itemSalesQuery(f),
   },
   {
     id: "top-selling",
+    group: "Sales",
     label: "Top selling products",
     hint: "Best sellers by revenue in the range (7 / 30 / 90 days).",
-    supports: { dates: true, item: false, customer: false, supplier: false, department: true },
+    supports: {
+      dates: true,
+      item: false,
+      customer: false,
+      supplier: false,
+      department: true,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
     columns: [
       { key: "rank", label: "#" },
       { key: "product_name", label: "Product" },
@@ -199,9 +404,20 @@ const DATASETS: Dataset[] = [
   },
   {
     id: "stock",
+    group: "Stock",
     label: "Stock on hand",
     hint: "What is in stock now, with value and department.",
-    supports: { dates: false, item: false, customer: false, supplier: false, department: true },
+    supports: {
+      dates: false,
+      item: true,
+      customer: false,
+      supplier: false,
+      department: true,
+      paymentType: false,
+      balance: false,
+      status: true,
+      applyToggles: false,
+    },
     columns: [
       { key: "name", label: "Product" },
       { key: "sku", label: "SKU" },
@@ -212,21 +428,38 @@ const DATASETS: Dataset[] = [
       { key: "status", label: "Status" },
     ],
     fetchUrl: () => "/api/retail/stock",
-    mapRows: (res) => {
-      const rows = (res.stock as Row[]) ?? [];
-      return rows;
-    },
+    mapRows: (res) =>
+      ((res.stock as Row[]) ?? []).map((r) => ({
+        ...r,
+        status: stockStatusLabel(r),
+      })),
     exportKind: "stock",
-    exportQuery: (f) =>
-      f.department !== "all" && f.department !== "general"
-        ? `department=${encodeURIComponent(f.department)}`
-        : "",
+    exportQuery: (f) => {
+      const q = new URLSearchParams();
+      if (f.department !== "all" && f.department !== "general")
+        q.set("department", f.department);
+      if (f.department === "general") q.set("department", "general");
+      if (f.item) q.set("itemId", f.item.sub ?? f.item.label);
+      if (f.status !== "all") q.set("status", f.status);
+      return q.toString();
+    },
   },
   {
     id: "customer-sales",
+    group: "Sales",
     label: "Customer sales",
     hint: "Visits and spend per customer in the range.",
-    supports: { dates: true, item: false, customer: true, supplier: false, department: false },
+    supports: {
+      dates: true,
+      item: false,
+      customer: true,
+      supplier: false,
+      department: false,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
     columns: [
       { key: "customer_name", label: "Customer" },
       { key: "visits", label: "Visits", numeric: true },
@@ -249,10 +482,135 @@ const DATASETS: Dataset[] = [
     },
   },
   {
+    id: "customers",
+    group: "Customers",
+    label: "Customers",
+    hint: "Every customer — phone, credit limit, outstanding and last activity. Leave the customer blank for the whole list.",
+    supports: {
+      dates: false,
+      item: false,
+      customer: true,
+      supplier: false,
+      department: false,
+      paymentType: false,
+      balance: true,
+      status: false,
+      applyToggles: false,
+    },
+    columns: [
+      { key: "name", label: "Customer" },
+      { key: "phone", label: "Phone" },
+      { key: "customer_type", label: "Type" },
+      { key: "credit_limit_paisa", label: "Credit Limit", numeric: true, money: true },
+      { key: "outstanding_paisa", label: "Outstanding", numeric: true, money: true },
+      { key: "last_purchase_at", label: "Last Purchase" },
+      { key: "last_payment_at", label: "Last Payment" },
+    ],
+    fetchUrl: () => "/api/retail/credit",
+    mapRows: (res) => ((res.customers as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "customers",
+    exportQuery: (f) => {
+      const q = new URLSearchParams();
+      q.set("source", "builder");
+      if (f.customer) q.set("customer_id", f.customer.id);
+      if (f.balance !== "all") q.set("balance", f.balance);
+      return q.toString();
+    },
+  },
+  {
+    id: "customer-receipts",
+    group: "Customers",
+    label: "Receipts",
+    hint: "Money in from customers — payments, credit sales and adjustments, date by date.",
+    supports: {
+      dates: true,
+      item: false,
+      customer: true,
+      supplier: false,
+      department: false,
+      paymentType: true,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
+    columns: [
+      { key: "date", label: "Date" },
+      { key: "customer_name", label: "Customer" },
+      { key: "kind", label: "Type" },
+      { key: "amount_paisa", label: "Amount", numeric: true, money: true },
+      { key: "balance_paisa", label: "Balance", numeric: true, money: true },
+      { key: "note", label: "Note" },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.customer) q.set("customer_id", f.customer.id);
+      return `/api/retail/reports/customer-receipts?${q.toString()}`;
+    },
+    mapRows: (res) =>
+      ((res.rows as Row[]) ?? []).map((r) => ({
+        ...r,
+        kind_raw: r.kind,
+        kind: RECEIPT_KIND_LABELS[String(r.kind)] ?? String(r.kind),
+      })),
+    exportKind: "customer-receipts",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.customer) q.set("customer_id", f.customer.id);
+      if (f.paymentType !== "all") q.set("kind_filter", f.paymentType);
+      return q.toString();
+    },
+  },
+  {
+    id: "suppliers",
+    group: "Suppliers",
+    label: "Suppliers",
+    hint: "Every supplier — purchases, payments and what is still owed (all-time). Leave the supplier blank for the whole list.",
+    supports: {
+      dates: false,
+      item: false,
+      customer: false,
+      supplier: true,
+      department: false,
+      paymentType: false,
+      balance: true,
+      status: false,
+      applyToggles: false,
+    },
+    columns: [
+      { key: "name", label: "Supplier" },
+      { key: "phone", label: "Phone" },
+      { key: "contact_name", label: "Contact" },
+      { key: "purchased_paisa", label: "Purchased", numeric: true, money: true },
+      { key: "paid_paisa", label: "Paid", numeric: true, money: true },
+      { key: "payable_paisa", label: "Payable", numeric: true, money: true },
+    ],
+    fetchUrl: () => "/api/retail/reports/suppliers",
+    mapRows: (res) => ((res.suppliers as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "suppliers",
+    exportQuery: (f) => {
+      const q = new URLSearchParams();
+      q.set("source", "builder");
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      if (f.balance !== "all") q.set("balance", f.balance);
+      return q.toString();
+    },
+  },
+  {
     id: "purchases",
+    group: "Purchases",
     label: "Purchases (GRNs)",
     hint: "Goods received notes — supplier, status and cost.",
-    supports: { dates: true, item: false, customer: false, supplier: true, department: false },
+    supports: {
+      dates: true,
+      item: false,
+      customer: false,
+      supplier: true,
+      department: false,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
     columns: [
       { key: "grn_no", label: "GRN" },
       { key: "created_at", label: "Date" },
@@ -261,17 +619,36 @@ const DATASETS: Dataset[] = [
       { key: "item_count", label: "Items", numeric: true },
       { key: "total_cost_paisa", label: "Cost", numeric: true, money: true },
     ],
-    fetchUrl: (f) => `/api/retail/reports/purchases?from=${f.range.from}&to=${f.range.to}`,
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      return `/api/retail/reports/purchases?${q.toString()}`;
+    },
     mapRows: (res) =>
       ((res.grns as Row[]) ?? []).map((r) => ({ ...r, created_at: String(r.created_at ?? "").slice(0, 10) })),
     exportKind: "purchases",
-    exportQuery: (f) => `from=${f.range.from}&to=${f.range.to}`,
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      return q.toString();
+    },
   },
   {
     id: "expenses",
+    group: "Purchases",
     label: "Expenses",
     hint: "Manual shop expenses in the range, by category.",
-    supports: { dates: true, item: false, customer: false, supplier: false, department: false },
+    supports: {
+      dates: true,
+      item: false,
+      customer: false,
+      supplier: false,
+      department: false,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
     columns: [
       { key: "expense_date", label: "Date" },
       { key: "category_name", label: "Category" },
@@ -286,9 +663,20 @@ const DATASETS: Dataset[] = [
   },
   {
     id: "supplier-payments",
+    group: "Suppliers",
     label: "Supplier payments",
     hint: "Payments made to suppliers, date by date.",
-    supports: { dates: true, item: false, customer: false, supplier: true, department: false },
+    supports: {
+      dates: true,
+      item: false,
+      customer: false,
+      supplier: true,
+      department: false,
+      paymentType: false,
+      balance: false,
+      status: false,
+      applyToggles: false,
+    },
     columns: [
       { key: "date", label: "Date" },
       { key: "supplier_name", label: "Supplier" },
@@ -296,12 +684,31 @@ const DATASETS: Dataset[] = [
       { key: "note", label: "Note" },
       { key: "created_by_name", label: "Paid By" },
     ],
-    fetchUrl: (f) => `/api/retail/reports/supplier-payments?from=${f.range.from}&to=${f.range.to}`,
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      return `/api/retail/reports/supplier-payments?${q.toString()}`;
+    },
     mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
     exportKind: "supplier-payments",
-    exportQuery: (f) => `from=${f.range.from}&to=${f.range.to}`,
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      return q.toString();
+    },
   },
 ];
+
+const REPORT_GROUPS: { label: string; options: { value: string; label: string }[] }[] =
+  ["Items", "Sales", "Stock", "Customers", "Suppliers", "Purchases"].map((g) => ({
+    label: g,
+    options: DATASETS.filter((d) => d.group === g).map((d) => ({
+      value: d.id,
+      label: d.label,
+    })),
+  }));
+
+const STEPS = ["Report type", "Filters", "Columns", "Generate & download"];
 
 function rangeDays(range: { from: string; to: string }): number {
   return Math.round(
@@ -334,6 +741,11 @@ export function CustomReportBuilder() {
   const [customer, setCustomer] = useState<PickerOption | null>(null);
   const [supplier, setSupplier] = useState<PickerOption | null>(null);
   const [department, setDepartment] = useState("all");
+  const [balance, setBalance] = useState<BalanceFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [paymentType, setPaymentType] = useState<ReceiptKindFilter>("all");
+  const [applyItem, setApplyItem] = useState(true);
+  const [applyDepartment, setApplyDepartment] = useState(true);
   const [columns, setColumns] = useState<string[] | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [generated, setGenerated] = useState(false);
@@ -366,16 +778,42 @@ export function CustomReportBuilder() {
     setSaved(loadSaved());
   }, []);
 
-  // Switching dataset resets the column set to that dataset's full set.
+  // Switching report type resets the column set to that type's full
+  // set — and re-ticks both Apply boxes (a fresh type starts with
+  // its filters on).
   useEffect(() => {
     setColumns(null);
     setRows(null);
     setGenerated(false);
+    setApplyItem(true);
+    setApplyDepartment(true);
   }, [datasetId]);
 
   const filters: Filters = useMemo(
-    () => ({ range, item, customer, supplier, department }),
-    [range, item, customer, supplier, department],
+    () => ({
+      range,
+      item,
+      customer,
+      supplier,
+      department,
+      balance,
+      status,
+      paymentType,
+      applyItem,
+      applyDepartment,
+    }),
+    [
+      range,
+      item,
+      customer,
+      supplier,
+      department,
+      balance,
+      status,
+      paymentType,
+      applyItem,
+      applyDepartment,
+    ],
   );
 
   const generate = useCallback(async () => {
@@ -384,18 +822,40 @@ export function CustomReportBuilder() {
     try {
       const res = await apiGet<Row>(dataset.fetchUrl(filters));
       let list = dataset.mapRows(res);
-      // Client-side narrowing the APIs do not do: supplier on
-      // purchases / supplier payments (by picked name), department
-      // on stock, dates on expenses (the API only takes presets).
-      if (dataset.supports.supplier && supplier) {
-        list = list.filter((r) => String(r.supplier_name ?? "") === supplier.label);
+      // Client-side narrowing the APIs do not do: item / status on
+      // stock (the API returns the whole list), one customer /
+      // balance on customers, one supplier / balance on suppliers,
+      // one receipt kind on receipts, dates on expenses (the API
+      // only takes presets). Everything else is filtered
+      // server-side, so the download (same server filters) matches.
+      if (dataset.id === "stock") {
+        if (item) list = list.filter((r) => r.product_id === item.id);
+        if (status !== "all")
+          list = list.filter((r) => stockStatusKey(r) === status);
+        if (department !== "all") {
+          list = list.filter((r) =>
+            department === "general"
+              ? (r.department_id as string | null) === null
+              : (r.department_id as string) === department,
+          );
+        }
       }
-      if (dataset.id === "stock" && department !== "all") {
-        list = list.filter((r) =>
-          department === "general"
-            ? (r.department_id as string | null) === null
-            : (r.department_id as string) === department,
-        );
+      if (dataset.id === "customers") {
+        if (customer) list = list.filter((r) => r.id === customer.id);
+        if (balance !== "all")
+          list = list.filter((r) =>
+            balanceMatches(Number(r.outstanding_paisa ?? 0), balance),
+          );
+      }
+      if (dataset.id === "suppliers") {
+        if (supplier) list = list.filter((r) => r.id === supplier.id);
+        if (balance !== "all")
+          list = list.filter((r) =>
+            balanceMatches(Number(r.payable_paisa ?? 0), balance),
+          );
+      }
+      if (dataset.id === "customer-receipts" && paymentType !== "all") {
+        list = list.filter((r) => r.kind_raw === paymentType);
       }
       if (dataset.id === "expenses") {
         list = list.filter(
@@ -412,7 +872,7 @@ export function CustomReportBuilder() {
     } finally {
       setLoading(false);
     }
-  }, [dataset, filters, supplier, department, range]);
+  }, [dataset, filters, item, customer, supplier, department, balance, status, paymentType, range]);
 
   const save = () => {
     const name = saveName.trim();
@@ -429,6 +889,11 @@ export function CustomReportBuilder() {
         supplier,
         department,
         columns: activeColumns.map((c) => c.key),
+        balance,
+        status,
+        paymentType,
+        applyItem,
+        applyDepartment,
       },
     };
     const next = [entry, ...loadSaved()];
@@ -449,6 +914,11 @@ export function CustomReportBuilder() {
     setCustomer(s.config.customer);
     setSupplier(s.config.supplier);
     setDepartment(s.config.department);
+    setBalance(s.config.balance ?? "all");
+    setStatus(s.config.status ?? "all");
+    setPaymentType(s.config.paymentType ?? "all");
+    setApplyItem(s.config.applyItem ?? true);
+    setApplyDepartment(s.config.applyDepartment ?? true);
     setColumns(s.config.columns);
     setRows(null);
     setGenerated(false);
@@ -482,26 +952,74 @@ export function CustomReportBuilder() {
     ...(departments ?? []).map((d) => ({ value: d.id, label: d.label })),
   ];
 
+  const clearFilters = () => {
+    setItem(null);
+    setCustomer(null);
+    setSupplier(null);
+    setDepartment("all");
+    setBalance("all");
+    setStatus("all");
+    setPaymentType("all");
+    setApplyItem(true);
+    setApplyDepartment(true);
+  };
+
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [];
-  if (item) activeChips.push({ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) });
+  if (item && (!dataset.supports.applyToggles || applyItem))
+    activeChips.push({ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) });
   if (customer) activeChips.push({ key: "customer", label: `Customer: ${customer.label}`, onRemove: () => setCustomer(null) });
   if (supplier) activeChips.push({ key: "supplier", label: `Supplier: ${supplier.label}`, onRemove: () => setSupplier(null) });
-  if (department !== "all")
+  if (department !== "all" && (!dataset.supports.applyToggles || applyDepartment))
     activeChips.push({
       key: "department",
       label: `Department: ${deptOptions.find((o) => o.value === department)?.label ?? department}`,
       onRemove: () => setDepartment("all"),
+    });
+  if (balance !== "all")
+    activeChips.push({
+      key: "balance",
+      label: `Balance: ${BALANCE_OPTIONS.find((o) => o.value === balance)?.label ?? balance}`,
+      onRemove: () => setBalance("all"),
+    });
+  if (status !== "all")
+    activeChips.push({
+      key: "status",
+      label: `Stock: ${STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status}`,
+      onRemove: () => setStatus("all"),
+    });
+  if (paymentType !== "all")
+    activeChips.push({
+      key: "paymentType",
+      label: `Type: ${RECEIPT_KIND_OPTIONS.find((o) => o.value === paymentType)?.label ?? paymentType}`,
+      onRemove: () => setPaymentType("all"),
     });
 
   return (
     <div className="space-y-4" ref={topRef}>
       <Card title="Custom Report Builder">
         <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-          Build any report yourself: pick what to show, filter it by date, item, customer,
-          supplier and department, choose the columns — then generate it, save it for later,
-          and download it as CSV, PDF or Excel. The download carries exactly the filters you
-          see on screen.
+          Build any report yourself: pick a report type, filter it, choose the columns —
+          then generate it, save it for later, and download it as CSV, PDF or Excel.
+          The download carries exactly the filters you see on screen.
         </p>
+
+        {/* Steps — 1 Report type → 2 Filters → 3 Columns → 4 Generate & download. */}
+        <div
+          className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1"
+          aria-label="How it works"
+        >
+          {STEPS.map((s, i) => (
+            <span key={s} className="flex items-center gap-1.5">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-grad-primary text-[11px] font-bold text-white">
+                {i + 1}
+              </span>
+              <span className="text-xs font-semibold text-ink">{s}</span>
+              {i < STEPS.length - 1 && (
+                <span aria-hidden className="ml-1 text-xs text-faint">›</span>
+              )}
+            </span>
+          ))}
+        </div>
 
         {/* Config (collapses after Generate so the results fit). */}
         <div className="mb-3 flex items-center gap-2">
@@ -518,7 +1036,7 @@ export function CustomReportBuilder() {
           </button>
           {generated && !configOpen && (
             <span className="text-xs text-muted">
-              {dataset.label} · {range.from} to {range.to}
+              {dataset.label} · {dataset.supports.dates ? `${range.from} to ${range.to}` : "as of now"}
               {rows !== null ? ` · ${rows.length} rows` : ""}
             </span>
           )}
@@ -527,42 +1045,26 @@ export function CustomReportBuilder() {
         {configOpen && (
           <div className="space-y-4">
             <PremiumFilterBar
-              title="What to show"
+              title="1 · Report type"
               hasActiveFilters={false}
               resultText={undefined}
             >
               <FilterSelect
-                label="Report"
+                label="Report type"
                 value={datasetId}
                 onChange={setDatasetId}
-                options={DATASETS.map((d) => ({ value: d.id, label: d.label }))}
+                groups={REPORT_GROUPS}
               />
               <span className="max-w-md text-xs leading-relaxed text-muted">{dataset.hint}</span>
             </PremiumFilterBar>
 
             <PremiumFilterBar
-              title="Filter"
+              title="2 · Filters"
               hasActiveFilters={activeChips.length > 0}
-              onClear={() => {
-                setItem(null);
-                setCustomer(null);
-                setSupplier(null);
-                setDepartment("all");
-              }}
+              onClear={clearFilters}
               activeChips={activeChips}
             >
               {dataset.supports.dates && <FilterDateRange range={range} onChange={setRange} />}
-              {dataset.supports.item && (
-                <FilterPicker
-                  label="Item"
-                  placeholder="Type code, name or SKU — or press F1"
-                  options={products}
-                  value={item}
-                  onPick={setItem}
-                  onClear={() => setItem(null)}
-                  f1Opens
-                />
-              )}
               {dataset.supports.customer && (
                 <FilterPicker
                   label="Customer"
@@ -571,6 +1073,20 @@ export function CustomReportBuilder() {
                   value={customer}
                   onPick={setCustomer}
                   onClear={() => setCustomer(null)}
+                />
+              )}
+              {dataset.supports.item && (
+                <FilterPicker
+                  label="Item Code"
+                  placeholder="Type code, name or SKU — or press F1"
+                  options={products}
+                  value={item}
+                  onPick={(o) => {
+                    setItem(o);
+                    setApplyItem(true);
+                  }}
+                  onClear={() => setItem(null)}
+                  f1Opens
                 />
               )}
               {dataset.supports.supplier && (
@@ -584,12 +1100,56 @@ export function CustomReportBuilder() {
                 />
               )}
               {dataset.supports.department && (
-                <FilterSelect label="Department" value={department} onChange={setDepartment} options={deptOptions} />
+                <FilterSelect label="Department" value={department} onChange={(v) => {
+                  setDepartment(v);
+                  setApplyDepartment(true);
+                }} options={deptOptions} />
+              )}
+              {dataset.supports.status && (
+                <FilterSelect label="Stock status" value={status} onChange={(v) => setStatus(v as StatusFilter)} options={STATUS_OPTIONS} />
+              )}
+              {dataset.supports.balance && (
+                <FilterSelect label="Balance" value={balance} onChange={(v) => setBalance(v as BalanceFilter)} options={BALANCE_OPTIONS} />
+              )}
+              {dataset.supports.paymentType && (
+                <FilterSelect label="Payment type" value={paymentType} onChange={(v) => setPaymentType(v as ReceiptKindFilter)} options={RECEIPT_KIND_OPTIONS} />
+              )}
+              {dataset.supports.applyToggles && (
+                <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-x-5 gap-y-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-ink2">
+                    <input
+                      type="checkbox"
+                      checked={applyItem}
+                      disabled={!item}
+                      onChange={(e) => setApplyItem(e.target.checked)}
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                    Apply Item Filter
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-ink2">
+                    <input
+                      type="checkbox"
+                      checked={applyDepartment}
+                      disabled={department === "all"}
+                      onChange={(e) => setApplyDepartment(e.target.checked)}
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                    Apply Department Filter
+                  </label>
+                  <span className="text-xs text-muted">
+                    Untick to ignore that filter — the picked value stays, it just does not filter.
+                  </span>
+                </div>
+              )}
+              {dataset.supports.department && (departments ?? []).length === 0 && (
+                <span className="max-w-md text-xs leading-relaxed text-muted">
+                  No departments on this shop yet — the list will appear here once departments exist.
+                </span>
               )}
             </PremiumFilterBar>
 
             <div>
-              <span className="block text-xs font-bold uppercase tracking-wider text-ink">Columns to show</span>
+              <span className="block text-xs font-bold uppercase tracking-wider text-ink">3 · Columns to show</span>
               <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Columns to show">
                 {dataset.columns.map((c) => {
                   const on = activeColumns.some((a) => a.key === c.key);
@@ -619,10 +1179,11 @@ export function CustomReportBuilder() {
               <button type="button" className={btnCls} onClick={() => void generate()} disabled={loading}>
                 {loading ? "Generating…" : "Generate Report"}
               </button>
+              <ExportButtons base={`/api/retail/exports/${dataset.exportKind}`} query={dataset.exportQuery(filters)} />
               <span className="text-xs text-muted">
                 {dataset.supports.dates
-                  ? `Range ${range.from} to ${range.to}`
-                  : "Stock is always as of now"}
+                  ? `Range ${range.from} to ${range.to} — the download carries these same filters.`
+                  : "Stock is always as of now — the download carries these same filters."}
               </span>
             </div>
           </div>

@@ -15,7 +15,10 @@ import { matchesCategory } from "@/lib/retail-categories";
 import { isRetailExportKind } from "@/lib/retail-csv";
 import {
   accountLedgerExportTable,
+  allItemsExportTable,
   auditTrailExportTable,
+  builderCustomersExportTable,
+  builderSuppliersExportTable,
   bankDepositsExportTable,
   bankSummaryExportTable,
   cardBanksExportTable,
@@ -140,6 +143,10 @@ import {
 import { filterStockRows, type StockFilter } from "@/lib/retail-stock";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
+import {
+  fetchAllItemsReport,
+  type AllItemsRow,
+} from "@/lib/retail-reports-custom";
 import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
 
 const CUSTOMER_LEDGER_KIND_LABELS: Record<string, string> = {
@@ -232,15 +239,24 @@ export async function GET(req: Request, { params }: Ctx) {
     return badRequest("format must be csv, pdf or xlsx");
   }
   const format = formatRaw;
+  // Custom Report Builder downloads (owner Dec 7, 2026) carry
+  // source=builder: the builder's Customers/Suppliers tables are
+  // narrower than the directory screens' tables, and its balance
+  // words (outstanding/clear) differ from the directory words
+  // (owing/settled/over_limit, payable/settled) — same kind, two
+  // callers, each file must match its own screen.
+  const isBuilderExport = url.searchParams.get("source") === "builder";
 
   const featureKey =
     kind === "credit" ||
     kind === "ledgers" ||
     kind === "customer-ledger" ||
-    kind === "customer-ledger-list"
+    kind === "customer-ledger-list" ||
+    kind === "customers"
       ? "udhaar"
       : kind === "products" ||
           kind === "stock" ||
+          kind === "all-items" ||
           kind === "suppliers" ||
           kind === "supplier-ledger" ||
           kind === "supplier-ledger-list"
@@ -268,7 +284,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
-    kind === "account-ledger" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
+    kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
     kind === "customer-ledger-list" || kind === "supplier-ledger-list"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
@@ -387,6 +403,46 @@ export async function GET(req: Request, { params }: Ctx) {
   if (premiumCustomerId !== null && !isUuid(premiumCustomerId)) {
     return badRequest("customer_id must be a valid id");
   }
+  // Custom Report Builder datasets (owner Dec 7, 2026): one
+  // supplier (Item sales, Purchases, Supplier payments, All items),
+  // one receipt kind (Receipts), one balance filter (Customers,
+  // Suppliers) and one stock status (All items, Stock).
+  const premiumSupplierId = url.searchParams.get("supplier_id");
+  if (premiumSupplierId !== null && !isUuid(premiumSupplierId)) {
+    return badRequest("supplier_id must be a valid id");
+  }
+  const premiumReceiptKind = url.searchParams.get("kind_filter");
+  if (
+    premiumReceiptKind !== null &&
+    premiumReceiptKind !== "all" &&
+    premiumReceiptKind !== "credit_sale" &&
+    premiumReceiptKind !== "payment" &&
+    premiumReceiptKind !== "opening" &&
+    premiumReceiptKind !== "adjustment"
+  ) {
+    return badRequest(
+      "kind_filter must be all, credit_sale, payment, opening or adjustment",
+    );
+  }
+  const premiumBalance = url.searchParams.get("balance");
+  if (
+    premiumBalance !== null &&
+    premiumBalance !== "all" &&
+    premiumBalance !== "outstanding" &&
+    premiumBalance !== "clear"
+  ) {
+    return badRequest("balance must be all, outstanding or clear");
+  }
+  const premiumStatus = url.searchParams.get("status");
+  if (
+    premiumStatus !== null &&
+    premiumStatus !== "all" &&
+    premiumStatus !== "in" &&
+    premiumStatus !== "low" &&
+    premiumStatus !== "out"
+  ) {
+    return badRequest("status must be all, in, low or out");
+  }
   const premiumDepartment = url.searchParams.get("department");
   if (
     premiumDepartment !== null &&
@@ -471,6 +527,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const dirSupplierBalance: SupplierBalanceFilter =
     dirBalanceRaw === "payable" || dirBalanceRaw === "settled" ? dirBalanceRaw : "all";
   if (
+    !isBuilderExport &&
     (kind === "customers" || kind === "suppliers") &&
     dirBalanceRaw !== "all" &&
     ((kind === "customers" &&
@@ -484,6 +541,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const dirFrom = url.searchParams.get("from") ?? "";
   const dirTo = url.searchParams.get("to") ?? "";
   if (
+    !isBuilderExport &&
     (kind === "customers" || kind === "suppliers") &&
     ((dirFrom !== "" && (!DATE_RE.test(dirFrom) || !isRealDate(dirFrom))) ||
       (dirTo !== "" && (!DATE_RE.test(dirTo) || !isRealDate(dirTo))) ||
@@ -660,10 +718,48 @@ export async function GET(req: Request, { params }: Ctx) {
         allowedProductIds === null
           ? rows
           : rows.filter((r) => allowedProductIds.has(r.product_id));
-      const kept = filterExportRows(inScope, {
+      let kept = filterExportRows(inScope, {
         branchId: branchFilter,
         departmentId: deptFilter,
       });
+      // Custom Report Builder (owner Dec 7, 2026): ?itemId=<SKU>
+      // keeps only that product's batches (same substring rule as
+      // the sales export); ?status=in|low|out keeps only products
+      // in that stock state, from the batch totals.
+      if (premiumItemId) {
+        const needle = premiumItemId.trim().toLowerCase();
+        kept = kept.filter(({ row: r }) =>
+          String(r.sku).toLowerCase().includes(needle),
+        );
+      }
+      if (premiumStatus && premiumStatus !== "all") {
+        const totals = new Map<string, number>();
+        for (const { row: r } of kept) {
+          totals.set(
+            r.sku as string,
+            (totals.get(r.sku as string) ?? 0) + num(r.qty_on_hand),
+          );
+        }
+        const thresholds = await client.query<{
+          sku: string;
+          low_stock_alert: number | null;
+        }>(`SELECT sku, low_stock_alert FROM products`);
+        const thresholdBySku = new Map(
+          thresholds.rows.map((t) => [t.sku, t.low_stock_alert]),
+        );
+        const tenantThreshold = await fetchLowStockThreshold(
+          client,
+          session.tenantId,
+        );
+        kept = kept.filter(({ row: r }) => {
+          const qty = totals.get(r.sku as string) ?? 0;
+          const effective =
+            thresholdBySku.get(r.sku as string) ?? tenantThreshold;
+          const status =
+            qty <= 0 ? "out" : qty <= effective ? "low" : "in";
+          return status === premiumStatus;
+        });
+      }
       return stockExportTable(
         kept.map(({ row: r }) => ({
           sku: r.sku as string,
@@ -676,6 +772,85 @@ export async function GET(req: Request, { params }: Ctx) {
           bin_code: (r.bin_code as string | null) ?? null,
         })),
       );
+    }
+    // Custom Report Builder datasets (owner Dec 7, 2026) — the same
+    // fetchers the builder screen uses, so file and screen agree.
+    if (kind === "all-items") {
+      const items = await fetchAllItemsReport(client, session.tenantId, {
+        itemId: premiumProductId ?? null,
+        supplierId: premiumSupplierId ?? null,
+        departmentId: premiumDepartmentId,
+        status: (premiumStatus as "all" | "in" | "low" | "out" | null) ?? null,
+      });
+      return withShopName(allItemsExportTable(
+        items.map((r) => ({
+          sku: r.sku,
+          barcode: r.barcode,
+          name: r.name,
+          department_name: r.department_name,
+          supplier_name: r.supplier_name,
+          base_unit: r.base_unit,
+          cost_paisa: r.cost_paisa,
+          average_cost_paisa: r.average_cost_paisa,
+          retail_price_paisa: r.retail_price_paisa,
+          wholesale_price_paisa: r.wholesale_price_paisa,
+          total_qty: r.total_qty,
+          stock_value_paisa: r.stock_value_paisa,
+          status:
+            r.status === "in"
+              ? "In stock"
+              : r.status === "low"
+                ? "Low stock"
+                : "Out of stock",
+        })),
+      ));
+    }
+    if (kind === "customers" && isBuilderExport) {
+      let customers = await fetchCreditCustomers(client);
+      if (premiumCustomerId) {
+        customers = customers.filter((c) => c.id === premiumCustomerId);
+      }
+      if (premiumBalance && premiumBalance !== "all") {
+        customers = customers.filter((c) =>
+          premiumBalance === "outstanding"
+            ? c.outstanding_paisa > 0
+            : c.outstanding_paisa <= 0,
+        );
+      }
+      return withShopName(builderCustomersExportTable(
+        customers.map((c) => ({
+          name: c.name,
+          phone: c.phone,
+          customer_type: c.customer_type,
+          salesman_name: c.salesman_name,
+          credit_limit_paisa: c.credit_limit_paisa,
+          outstanding_paisa: c.outstanding_paisa,
+          last_purchase_at: c.last_purchase_at,
+          last_payment_at: c.last_payment_at,
+        })),
+      ));
+    }
+    if (kind === "suppliers" && isBuilderExport) {
+      let suppliers = (await fetchSupplierLedger(client, null)).map((s) => ({
+        id: s.id,
+        name: s.name,
+        phone: s.phone,
+        contact_name: s.contact_name,
+        purchased_paisa: s.summary.totalPaisa,
+        paid_paisa: s.summary.manualPaidPaisa,
+        payable_paisa: s.summary.remainingBalancePaisa,
+      }));
+      if (premiumSupplierId) {
+        suppliers = suppliers.filter((s) => s.id === premiumSupplierId);
+      }
+      if (premiumBalance && premiumBalance !== "all") {
+        suppliers = suppliers.filter((s) =>
+          premiumBalance === "outstanding"
+            ? s.payable_paisa > 0
+            : s.payable_paisa <= 0,
+        );
+      }
+      return withShopName(builderSuppliersExportTable(suppliers));
     }
     if (kind === "sales") {
       const values: unknown[] = [];
@@ -959,7 +1134,10 @@ export async function GET(req: Request, { params }: Ctx) {
       return topSellingExportTable(report.rows, days);
     }
     if (kind === "purchases") {
-      const { grns } = await fetchPurchases(client, range as { from: string; to: string });
+      const { grns } = await fetchPurchases(client, {
+        ...(range as { from: string; to: string }),
+        supplierId: premiumSupplierId ?? null,
+      });
       return purchasesExportTable(grns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
     }
     if (kind === "expenses") {
@@ -1145,8 +1323,37 @@ export async function GET(req: Request, { params }: Ctx) {
     if (kind === "customer-receipts") {
       const { from, to } = range as { from: string; to: string };
       const report = await fetchCustomerReceipts(client, from, to);
+      // Custom Report Builder "Receipts" (owner Dec 7, 2026): one
+      // customer and/or one entry kind — the rows are filtered the
+      // same way the builder screen filters them. A customer filter
+      // also recomputes the opening balance for THAT customer, and
+      // the running balance is rebuilt from the filtered rows, so
+      // the file's balances stay true (the unfiltered values are
+      // shop-wide and would be wrong for one customer).
+      let opening = report.totals.opening_balance_paisa;
+      let rows = report.rows;
+      if (premiumCustomerId) {
+        rows = rows.filter((r) => r.customer_id === premiumCustomerId);
+        const openingRes = await client.query(
+          `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
+             FROM credit_transactions
+            WHERE customer_id = $1
+              AND (created_at AT TIME ZONE 'Asia/Karachi')::date < $2::date`,
+          [premiumCustomerId, from],
+        );
+        opening = num(openingRes.rows[0]?.balance_paisa ?? 0);
+      }
+      let running = opening;
+      const withBalance = rows.map((r) => {
+        running += r.amount_paisa;
+        return { ...r, balance_paisa: running };
+      });
+      const shown =
+        premiumReceiptKind && premiumReceiptKind !== "all"
+          ? withBalance.filter((r) => r.kind === premiumReceiptKind)
+          : withBalance;
       return withShopName(customerReceiptsExportTable(
-        report.rows.map((r) => ({
+        shown.map((r) => ({
           date: r.date,
           customer_name: r.customer_name,
           kind: r.kind,
@@ -1156,12 +1363,17 @@ export async function GET(req: Request, { params }: Ctx) {
         })),
         from,
         to,
-        report.totals.opening_balance_paisa,
+        opening,
       ));
     }
     if (kind === "supplier-payments") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchSupplierPayments(client, from, to);
+      const report = await fetchSupplierPayments(
+        client,
+        from,
+        to,
+        premiumSupplierId ?? null,
+      );
       return withShopName(supplierPaymentsExportTable(
         report.rows.map((r) => ({
           date: r.date,
@@ -1184,6 +1396,8 @@ export async function GET(req: Request, { params }: Ctx) {
       const report = await fetchProductProfit(client, from, to, {
         productId: premiumProductId ?? null,
         departmentId: premiumDepartmentId,
+        customerId: premiumCustomerId ?? null,
+        supplierId: premiumSupplierId ?? null,
       });
       return withShopName(productProfitExportTable(report.lines, from, to));
     }

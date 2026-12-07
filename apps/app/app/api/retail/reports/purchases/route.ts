@@ -69,6 +69,12 @@ export async function GET(req: Request) {
   }
   if (from > to) return badRequest("from must be on or before to");
 
+  // Custom Report Builder (owner Dec 7, 2026): one supplier only.
+  const supplierId = params.get("supplier_id");
+  if (supplierId !== null && !/^[0-9a-f-]{36}$/i.test(supplierId)) {
+    return badRequest("supplier_id must be a valid id");
+  }
+
   const parsedBranch = parseRetailBranchParam(params.get("branch"));
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const requestedBranchId = parsedBranch.branchId;
@@ -102,7 +108,7 @@ export async function GET(req: Request) {
       "SELECT id FROM branches WHERE is_active = true ORDER BY created_at LIMIT 1",
     );
     const mainBranchId = (mainRow.rows[0]?.id as string | null) ?? null;
-    return fetchPurchases(client, { from, to, branchId, mainBranchId });
+    return fetchPurchases(client, { from, to, supplierId: supplierId ?? null, branchId, mainBranchId });
   });
 
   return NextResponse.json({

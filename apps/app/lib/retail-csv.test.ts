@@ -23,3 +23,9 @@ test("paisaToRupeesText and export kinds", () => {
   assert.equal(isRetailExportKind("stock-health"), true);
   assert.equal(isRetailExportKind("pdf"), false);
 });
+
+test("custom report builder export kinds (owner Dec 7, 2026)", () => {
+  assert.equal(isRetailExportKind("all-items"), true);
+  assert.equal(isRetailExportKind("customers"), true);
+  assert.equal(isRetailExportKind("suppliers"), true);
+});

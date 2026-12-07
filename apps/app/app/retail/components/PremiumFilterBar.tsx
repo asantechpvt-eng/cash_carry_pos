@@ -618,12 +618,16 @@ export function FilterSelect({
   value,
   onChange,
   options,
+  groups,
   ariaLabel,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  options?: { value: string; label: string }[];
+  // Grouped options (Custom Report Builder "Report type", owner
+  // Dec 7, 2026): options render under an <optgroup> heading.
+  groups?: { label: string; options: { value: string; label: string }[] }[];
   ariaLabel?: string;
 }) {
   return (
@@ -635,11 +639,21 @@ export function FilterSelect({
         onChange={(e) => onChange(e.target.value)}
         aria-label={ariaLabel ?? label}
       >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {groups
+          ? groups.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))
+          : (options ?? []).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
       </select>
     </label>
   );

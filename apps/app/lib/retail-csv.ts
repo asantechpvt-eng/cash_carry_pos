@@ -64,6 +64,10 @@ export const RETAIL_EXPORT_KINDS = [
   "supplier-ledger",
   "customer-ledger-list",
   "supplier-ledger-list",
+  // Owner Dec 7, 2026: Custom Report Builder datasets — All items
+  // (same table the builder screen shows, so the file can never
+  // disagree with the screen).
+  "all-items",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 
