@@ -18,10 +18,11 @@
 // uncounted (no adjustment is invented for them).
 //
 // Branch: an audit carries the branch it audits. Stock reads and
-// writes resolve through resolveBranchStockScope, so the same code
-// is pooled for retail today and branch-scoped once the branch
-// switcher lands (retail joins the scoped types) — a Branch 2
-// audit can never touch Branch 1 stock.
+// writes resolve through resolveBranchStockScope, so a Branch 2
+// audit can never touch Branch 1 stock. Retail is branch-scoped
+// since the Dec 8 branch switcher landed; a null branch (the
+// "Whole shop" choice, owner/head-office) stays pooled across
+// the tenant.
 import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
