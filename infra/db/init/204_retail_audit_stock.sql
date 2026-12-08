@@ -1,5 +1,5 @@
 -- ============================================================================
--- AsanTech POS — 203: Retail Audit Stock (owner order, Dec 8, 2026)
+-- AsanTech POS — 204: Retail Audit Stock (owner order, Dec 8, 2026)
 -- ============================================================================
 -- Audit Stock = a physical stock audit as a first-class flow, built on
 -- the existing stock-count tables (057) so no second stock-write
@@ -62,5 +62,5 @@ ALTER TABLE retail_stock_adjustments
   CHECK (reason_code IN ('damage', 'expiry', 'theft', 'correction', 'count_variance', 'audit_variance', 'other', 'production_wastage', 'leftover_spoilage'));
 
 INSERT INTO _meta.schema_version (version, description)
-VALUES (203, 'Audit Stock (owner Dec 8): count_type audit on retail_stock_counts (branch_id, audit_date, counted_by, remarks), adjusted_at/adjusted_by on count lines for idempotent per-row Adjust, audit_variance reason code on the adjustment ledger.')
+VALUES (204, 'Audit Stock (owner Dec 8): count_type audit on retail_stock_counts (branch_id, audit_date, counted_by, remarks), adjusted_at/adjusted_by on count lines for idempotent per-row Adjust, audit_variance reason code on the adjustment ledger.')
 ON CONFLICT (version) DO NOTHING;
