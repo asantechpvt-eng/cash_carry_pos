@@ -77,7 +77,6 @@ export const RETAIL_EXPORT_KINDS = [
   // report screen, so the file can never disagree with it.
   "price-change-history",
 ] as const;
-] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 
 export function isRetailExportKind(value: unknown): value is RetailExportKind {
