@@ -105,11 +105,11 @@ export interface RetailPhase1Patch {
 
 function pick(
   body: Record<string, unknown>,
-  snake: string,
-  camel: string,
+  ...keys: string[]
 ): { present: boolean; value: unknown } {
-  if (body[snake] !== undefined) return { present: true, value: body[snake] };
-  if (body[camel] !== undefined) return { present: true, value: body[camel] };
+  for (const key of keys) {
+    if (body[key] !== undefined) return { present: true, value: body[key] };
+  }
   return { present: false, value: undefined };
 }
 
@@ -140,28 +140,33 @@ export function parseRetailPhase1Patch(
   body: Record<string, unknown>,
 ): { patch: RetailPhase1Patch } | { error: string } {
   const patch: RetailPhase1Patch = {};
-  for (const [snake, camel, key] of [
-    ["retail_po_approval_required", "poApprovalRequired", "retail_po_approval_required"],
-    ["retail_reorder_enabled", "reorderEnabled", "retail_reorder_enabled"],
-    ["retail_markdown_enabled", "markdownEnabled", "retail_markdown_enabled"],
+  // Three spellings per field: snake_case, the prefix-dropped camel
+  // (poApprovalRequired) and the retail-prefixed camel the Settings
+  // UI actually sends (retailPoApprovalRequired, Dec 8 2026 — the
+  // UI's whole stock-settings form 400d before the third alias
+  // existed because none of its keys matched).
+  for (const [snake, camel, retailCamel] of [
+    ["retail_po_approval_required", "poApprovalRequired", "retailPoApprovalRequired"],
+    ["retail_reorder_enabled", "reorderEnabled", "retailReorderEnabled"],
+    ["retail_markdown_enabled", "markdownEnabled", "retailMarkdownEnabled"],
   ] as const) {
-    const { present, value } = pick(body, snake, camel);
+    const { present, value } = pick(body, snake, camel, retailCamel);
     if (!present) continue;
     const parsed = parseBool(value, snake);
     if ("error" in parsed) return parsed;
-    (patch as Record<string, unknown>)[key] = parsed.value;
+    (patch as Record<string, unknown>)[snake] = parsed.value;
   }
-  for (const [snake, camel, key, min, max] of [
-    ["retail_reorder_lead_days", "reorderLeadDays", "retail_reorder_lead_days", 0, 365],
-    ["retail_markdown_percent", "markdownPercent", "retail_markdown_percent", 0, 100],
-    ["retail_markdown_hours_before_expiry", "markdownHoursBeforeExpiry", "retail_markdown_hours_before_expiry", 1, 720],
-    ["retail_expiry_warning_days", "expiryWarningDays", "retail_expiry_warning_days", 1, 90],
+  for (const [snake, camel, retailCamel, min, max] of [
+    ["retail_reorder_lead_days", "reorderLeadDays", "retailReorderLeadDays", 0, 365],
+    ["retail_markdown_percent", "markdownPercent", "retailMarkdownPercent", 0, 100],
+    ["retail_markdown_hours_before_expiry", "markdownHoursBeforeExpiry", "retailMarkdownHoursBeforeExpiry", 1, 720],
+    ["retail_expiry_warning_days", "expiryWarningDays", "retailExpiryWarningDays", 1, 90],
   ] as const) {
-    const { present, value } = pick(body, snake, camel);
+    const { present, value } = pick(body, snake, camel, retailCamel);
     if (!present) continue;
     const parsed = parseInt(value, snake, min, max);
     if ("error" in parsed) return parsed;
-    (patch as Record<string, unknown>)[key] = parsed.value;
+    (patch as Record<string, unknown>)[snake] = parsed.value;
   }
   return { patch };
 }

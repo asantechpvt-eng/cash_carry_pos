@@ -30,11 +30,22 @@ export async function GET(req: Request) {
 
   const data = await withTenant(session.tenantId, async (client) => {
     try {
+      // SAVEPOINT: withTenant runs one transaction, so a sweep SQL
+      // error would abort it and fail the read below even though the
+      // catch continues — the bell must never 500 because a sweep
+      // broke (Dec 8 2026: the expiry sweep's untyped $2 aborted the
+      // read). Roll back to the savepoint on failure so the read
+      // below still runs in a healthy transaction.
+      await client.query("SAVEPOINT notification_sweep");
       await runNotificationSweeps(client, session.tenantId, {
         userId: session.userId,
         role,
       });
+      await client.query("RELEASE SAVEPOINT notification_sweep");
     } catch (err) {
+      await client
+        .query("ROLLBACK TO SAVEPOINT notification_sweep")
+        .catch(() => undefined);
       console.error("[notifications] sweep failed (read continues):", err);
     }
     if (Math.random() < 1 / 20) {

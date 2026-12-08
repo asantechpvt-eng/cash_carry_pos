@@ -30,6 +30,41 @@ test("resolve: out-of-range values fall back, booleans coerce safely", () => {
   assert.equal(resolved.retail_po_approval_required, false);
 });
 
+test("parse patch: accepts the retail-prefixed camel keys the Settings UI sends", () => {
+  // Dec 8 2026: RetailSettingsApp PATCHes the whole form with
+  // retailPoApprovalRequired / retailExpiryWarningDays / … and the
+  // parser only knew snake_case + prefix-dropped camel, so the
+  // entire stock-settings save 400d with "Provide at least one
+  // setting to update".
+  const ok = parseRetailPhase1Patch({
+    retailPoApprovalRequired: false,
+    retailReorderEnabled: true,
+    retailReorderLeadDays: 10,
+    retailMarkdownEnabled: true,
+    retailMarkdownPercent: 25,
+    retailMarkdownHoursBeforeExpiry: 48,
+    retailExpiryWarningDays: 2,
+  });
+  assert.ok(!("error" in ok));
+  assert.deepEqual(ok.patch, {
+    retail_po_approval_required: false,
+    retail_reorder_enabled: true,
+    retail_reorder_lead_days: 10,
+    retail_markdown_enabled: true,
+    retail_markdown_percent: 25,
+    retail_markdown_hours_before_expiry: 48,
+    retail_expiry_warning_days: 2,
+  });
+  assert.equal(
+    (parseRetailPhase1Patch({ retailExpiryWarningDays: 0 }) as { error: string }).error,
+    "retail_expiry_warning_days must be a whole number between 1 and 90",
+  );
+  assert.equal(
+    (parseRetailPhase1Patch({ retailExpiryWarningDays: 91 }) as { error: string }).error,
+    "retail_expiry_warning_days must be a whole number between 1 and 90",
+  );
+});
+
 test("parse patch: accepts snake_case + camelCase, refuses bad values", () => {
   const ok = parseRetailPhase1Patch({
     poApprovalRequired: false,

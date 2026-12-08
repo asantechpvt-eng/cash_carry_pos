@@ -146,7 +146,7 @@ async function retailExpirySweep(
        FROM stock_batches b JOIN products p ON p.id = b.product_id
       WHERE b.qty_on_hand > 0 AND b.expiry_date IS NOT NULL
         AND b.expiry_date::date >= $1::date
-        AND b.expiry_date::date <= ($1::date + $2)
+        AND b.expiry_date::date <= ($1::date + $2::int)
       ORDER BY b.expiry_date ASC`,
     [today, days],
   );
