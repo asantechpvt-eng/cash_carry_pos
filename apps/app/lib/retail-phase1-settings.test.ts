@@ -8,6 +8,7 @@ import {
   retailPhase1PatchIsEmpty,
   PHASE1_DEFAULTS,
 } from "./retail-phase1-settings.ts";
+import { PHASE1_SETTINGS_COLS } from "./retail-phase1-settings-store.ts";
 
 test("resolve: null row gives the documented defaults", () => {
   assert.deepEqual(resolveRetailPhase1Settings(null), PHASE1_DEFAULTS);
@@ -63,6 +64,16 @@ test("parse patch: accepts the retail-prefixed camel keys the Settings UI sends"
     (parseRetailPhase1Patch({ retailExpiryWarningDays: 91 }) as { error: string }).error,
     "retail_expiry_warning_days must be a whole number between 1 and 90",
   );
+});
+
+test("phase1 columns: 7 — the stock route INSERT must carry $1..$8", () => {
+  // Tripwire for the Dec 8 2026 bug: adding retail_expiry_warning_days
+  // as the 7th PHASE1_SETTINGS_COLS column without extending the stock
+  // route's VALUES ($1..$7) made every valid PATCH 500 with "INSERT
+  // has more target columns than expressions". If this count changes,
+  // update the VALUES list in app/api/retail/settings/stock/route.ts
+  // to tenant_id ($1) + one placeholder per column.
+  assert.equal(PHASE1_SETTINGS_COLS.split(",").length, 7);
 });
 
 test("parse patch: accepts snake_case + camelCase, refuses bad values", () => {

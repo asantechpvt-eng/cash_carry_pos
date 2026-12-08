@@ -93,10 +93,16 @@ export async function PATCH(req: Request) {
       retail_expiry_warning_days:
         patch.retail_expiry_warning_days ?? cur.retail_expiry_warning_days,
     };
+    // Placeholders must be tenant_id ($1) + one per PHASE1_SETTINGS_COLS
+    // column (7 today -> $2..$8). Dec 8 2026: the 7th column
+    // (retail_expiry_warning_days, migration 202) was added to the
+    // column list but VALUES stayed at $1..$7, so every valid PATCH
+    // 500d with "INSERT has more target columns than expressions"
+    // (masked until then by the parser rejecting the UI's keys).
     await client.query(
       `INSERT INTO tenant_settings
          (tenant_id, ${PHASE1_SETTINGS_COLS})
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_po_approval_required = EXCLUDED.retail_po_approval_required,
          retail_reorder_enabled = EXCLUDED.retail_reorder_enabled,
