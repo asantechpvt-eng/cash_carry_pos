@@ -34,7 +34,7 @@ export async function GET(req: Request) {
   const featureDenied = await requireFeature(session, "payroll");
   if (featureDenied) return featureDenied;
   const month = new URL(req.url).searchParams.get("month");
-  if (month !== null && !/^\d{4}-\d{2}$/.test(month)) return badRequest("month must be YYYY-MM");
+  if (month !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return badRequest("month must be YYYY-MM");
   const { employees, month: resolvedMonth, summaries } = await withTenant(
     session.tenantId,
     async (client) => {
