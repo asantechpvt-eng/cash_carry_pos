@@ -2217,8 +2217,9 @@ export default function CounterApp() {
         return;
       }
       if (action === "hold-bill") {
-        // G (Nov 30): hold the current bill — the same handler
-        // as the Hold button (server-shared holding, cap 2).
+        // G (Nov 30) / Alt+G (Dec 8 ~21:33, owner order): hold
+        // the current bill — the same handler as the Hold
+        // button (server-shared holding, cap 2).
         holdCurrentRef.current();
         return;
       }
@@ -8881,6 +8882,7 @@ export default function CounterApp() {
               className={`${btnGhostCls} w-full`}
               disabled={lines.length === 0}
               onClick={holdCurrent}
+              title="Hold this bill — shared with this shop's counters (Alt+G)"
             >
               Hold Bill
             </button>

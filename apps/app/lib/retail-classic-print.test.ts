@@ -267,12 +267,75 @@ test("G holds the bill in Classic — never while typing in a field (Nov 30)", (
     resolveClassicKey({ ...KEY_BASE, key: "g", classic: false }),
     null,
   );
-  // Ctrl+G / Alt+G are never hijacked.
+  // Ctrl+G is never hijacked.
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "g", ctrlOrMeta: true }),
     null,
   );
-  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "g", alt: true }), null);
+});
+
+test("Alt+G holds the bill — owner Dec 8 ~21:33, plain G stays its twin", () => {
+  assert.equal(
+    resolveClassicKey({ ...KEY_BASE, key: "g", alt: true }),
+    "hold-bill",
+  );
+  assert.equal(
+    resolveClassicKey({ ...KEY_BASE, key: "G", alt: true }),
+    "hold-bill",
+  );
+  // Alt+G inserts no text, so it fires from the working fields
+  // (search / qty / price) where plain G must type.
+  assert.equal(
+    resolveClassicKey({
+      ...KEY_BASE,
+      key: "g",
+      alt: true,
+      typingInField: true,
+      counterFieldFocused: true,
+    }),
+    "hold-bill",
+  );
+  // Cards parity: same meaning in Cards.
+  assert.equal(
+    resolveClassicKey({
+      ...KEY_BASE,
+      key: "g",
+      alt: true,
+      classic: false,
+      cardsParity: true,
+    }),
+    "hold-bill",
+  );
+  // No bill, nothing to hold.
+  assert.equal(
+    resolveClassicKey({ ...KEY_BASE, key: "g", alt: true, hasBill: false }),
+    null,
+  );
+  // Neither view flag: inert, like plain G.
+  assert.equal(
+    resolveClassicKey({ ...KEY_BASE, key: "g", alt: true, classic: false }),
+    null,
+  );
+  // Ctrl/Meta+Alt+G is never hijacked.
+  assert.equal(
+    resolveClassicKey({
+      ...KEY_BASE,
+      key: "g",
+      alt: true,
+      ctrlOrMeta: true,
+    }),
+    null,
+  );
+  // Checkout open: the modal owns the keys.
+  assert.equal(
+    resolveClassicKey({
+      ...KEY_BASE,
+      key: "g",
+      alt: true,
+      checkoutOpen: true,
+    }),
+    null,
+  );
 });
 
 test("Alt+T opens Retrieve in Classic — the one Alt combo taken (Nov 30)", () => {
@@ -299,13 +362,14 @@ test("Alt+T opens Retrieve in Classic — the one Alt combo taken (Nov 30)", () 
     }),
     null,
   );
-  // Every other Alt combo still passes through untouched.
+  // Every other Alt combo still passes through untouched
+  // (Alt+G joined the map Dec 8 ~21:33 — Hold, tested above).
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "F4", alt: true }),
     null,
   );
   assert.equal(
-    resolveClassicKey({ ...KEY_BASE, key: "g", alt: true }),
+    resolveClassicKey({ ...KEY_BASE, key: "x", alt: true }),
     null,
   );
   // The checkout modal owns the keys while open.

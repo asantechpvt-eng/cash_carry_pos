@@ -224,19 +224,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     steps: {
       en: [
         "F1 cycles the payment mode. F3 opens the Product List. F6 shows the cost figure. F7 switches Retail and Wholesale. F8 shows the profit figure. F9 opens Recent Bills.",
-        "End is Pay. G holds the bill. Alt+T retrieves a held bill. Alt+R opens a return.",
+        "End is Pay. Alt+G holds the bill. Alt+T retrieves a held bill. Alt+R opens a return.",
         "Plus (+) moves focus between search and entry quantity. Page Up deletes the last line. Home opens the serial-delete popup.",
         "Slash (/) moves to the Receipt Disc Rs field, then to Cash Paid. Up/Down arrows move the selected line. Esc closes the topmost popup.",
       ],
       roman: [
         "F1 se payment mode badalta hai. F3 se Product List khulti hai. F6 se cost figure nazar aata hai. F7 se Retail aur Wholesale badalta hai. F8 se profit figure nazar aata hai. F9 se Recent Bills khulte hain.",
-        "End Pay hai. G se bill hold hota hai. Alt+T se held bill wapas aata hai. Alt+R se return khulta hai.",
+        "End Pay hai. Alt+G se bill hold hota hai. Alt+T se held bill wapas aata hai. Alt+R se return khulta hai.",
         "Plus (+) se focus search aur entry quantity ke darmiyan badalta hai. Page Up se aakhri line delete hoti hai. Home se serial-delete popup khulta hai.",
         "Slash (/) Receipt Disc Rs field phir Cash Paid par le jata hai. Up/Down arrow se selected line badalti hai. Esc se upar wala popup band hota hai.",
       ],
       ur: [
         "F1 سے ادائیگی کا طریقہ بدلتا ہے۔ F3 سے Product List کھلتی ہے۔ F6 سے قیمتِ خرید نظر آتی ہے۔ F7 سے Retail اور Wholesale بدلتا ہے۔ F8 سے منافع نظر آتا ہے۔ F9 سے Recent Bills کھلتے ہیں۔",
-        "End Pay ہے۔ G سے بل ہولڈ ہوتا ہے۔ Alt+T سے ہولڈ بل واپس آتا ہے۔ Alt+R سے واپسی کھلتی ہے۔",
+        "End Pay ہے۔ Alt+G سے بل ہولڈ ہوتا ہے۔ Alt+T سے ہولڈ بل واپس آتا ہے۔ Alt+R سے واپسی کھلتی ہے۔",
         "Plus (+) سے فوکس سرچ اور انٹری مقدار کے درمیان بدلتا ہے۔ Page Up سے آخری لائن حذف ہوتی ہے۔ Home سے سیریل ڈیلیٹ پاپ اپ کھلتا ہے۔",
         "Slash (/) Receipt Disc Rs فیلڈ پھر Cash Paid پر لے جاتا ہے۔ Up/Down تیر سے منتخب لائن بدلتی ہے۔ Esc سے اوپر والا پاپ اپ بند ہوتا ہے۔",
       ],
@@ -256,17 +256,17 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "On the counter, press G (or the Hold button) — the bill is held and the counter clears for the next bill.",
+        "On the counter, press Alt+G (or the Hold button) — the bill is held and the counter clears for the next bill.",
         "To bring it back, press Alt+T (Retrieve) and pick the held bill from the list.",
         "The held bill comes back exactly as it was — items, customer and discounts included.",
       ],
       roman: [
-        "Counter par G (ya Hold button) dabayein — bill hold ho jayega aur counter agle bill ke liye saaf ho jayega.",
+        "Counter par Alt+G (ya Hold button) dabayein — bill hold ho jayega aur counter agle bill ke liye saaf ho jayega.",
         "Wapas lane ke liye Alt+T (Retrieve) dabayein aur list se held bill chunein.",
         "Held bill bilkul waisa hi wapas aayega — items, customer aur discounts ke sath.",
       ],
       ur: [
-        "کاؤنٹر پر G (یا Hold بٹن) دبائیں — بل ہولڈ ہو جائے گا اور کاؤنٹر اگلے بل کے لیے صاف ہو جائے گا۔",
+        "کاؤنٹر پر Alt+G (یا Hold بٹن) دبائیں — بل ہولڈ ہو جائے گا اور کاؤنٹر اگلے بل کے لیے صاف ہو جائے گا۔",
         "واپس لانے کے لیے Alt+T (Retrieve) دبائیں اور فہرست سے ہولڈ بل چنیں۔",
         "ہولڈ بل بالکل ویسا ہی واپس آئے گا — آئٹمز، کسٹمر اور ڈسکاؤنٹس سمیت۔",
       ],

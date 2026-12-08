@@ -3451,7 +3451,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             className="h-[40px] rounded-xl border border-line bg-panel px-3 text-xs font-bold text-ink transition hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
             disabled={lines.length === 0}
             onClick={onHold}
-            title="Hold this bill — shared with this shop's counters (G)"
+            title="Hold this bill — shared with this shop's counters (Alt+G)"
           >
             Hold
           </button>
@@ -5219,8 +5219,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               F9
             </kbd>
           </button>
-          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={onHold} title="Hold this bill — shared with this shop's counters (G)">
-            Hold
+          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={onHold} title="Hold this bill — shared with this shop's counters (Alt+G)">
+            Hold{" "}
+            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
+              Alt+G
+            </kbd>
           </button>
           <button type="button" className={barBtn} onClick={() => togglePanel("held")} aria-pressed={openPanel === "held"} title="Retrieve a held bill (Alt+T)">
             Retrieve{" "}

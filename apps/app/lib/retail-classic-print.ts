@@ -117,7 +117,11 @@ export type ClassicKeyAction =
  *  closes the window). (Nov 30, owner orders) Alt+T opens
  *  Retrieve — the held-bills popup, the same open path as the
  *  Retrieve function-bar button — and Alt+P is Print Last (the
- *  exact F10 action; F10 stays wired as its twin). Alt+T/Alt+P
+ *  exact F10 action; F10 stays wired as its twin). (Dec 8
+ *  ~21:33, owner: "hold ki shortcut key alt g thi wo ku ni
+ *  lgai") Alt+G is Hold — the exact G action, plain G stays
+ *  wired as its twin; Alt+G inserts no text, so unlike plain
+ *  G it also fires from the search / qty / price fields. Alt+T/Alt+P
  *  insert no text, so they work from the entry field too; every
  *  other Alt combo still returns null, and Ctrl/Meta+Alt combos
  *  are never hijacked either. Classic only. (Dec 1, Candela
@@ -249,8 +253,16 @@ export function resolveClassicKey(input: {
     return null;
   }
   if (input.alt) {
+    // Alt+G (Dec 8 ~21:33, owner: "hold ki shortcut key alt g
+    // thi wo ku ni lgai"): Hold — the exact G action; plain G
+    // stays wired as its twin. Alt+G inserts no text, so it
+    // works from the search / qty / price working fields too
+    // (unlike plain G, which must type there).
+    if (parity && input.hasBill && (input.key === "g" || input.key === "G")) {
+      return "hold-bill";
+    }
     // Alt+T (Nov 30): Retrieve — Classic only. Every other Alt
-    // combo (Alt+F4, Alt+G, …) is never hijacked.
+    // combo (Alt+F4, …) is never hijacked.
     if (parity && (input.key === "t" || input.key === "T")) {
       return "open-retrieve";
     }
