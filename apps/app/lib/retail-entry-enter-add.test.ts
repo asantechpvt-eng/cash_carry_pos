@@ -278,7 +278,7 @@ test("one-price wholesale: price field starts empty, typed price required, no au
 });
 
 // --- Entry-row add-ons (Dec 2 ~19:23–19:25) ---------------------------
-test("entry row: search half width + taller, QTY arrows visible, Wholesale focus to Price", () => {
+test("entry row: search half width + taller, QTY arrows visible, Wholesale focus to search bar", () => {
   assert.ok(
     classic.includes("height: 40, minHeight: 40") &&
       !classic.includes("height: 34, minHeight: 34"),
@@ -321,8 +321,8 @@ test("entry row: search half width + taller, QTY arrows visible, Wholesale focus
     "Cards line qty already carries visible −/+ steppers — no native arrows needed there",
   );
   assert.ok(
-    classic.includes('prev !== "wholesale" && rateMode === "wholesale" && entryPick && priceEditable'),
-    "switching to Wholesale with an item selected moves the cursor to the Price field (the attach-with-pick path; the F7/toggle path is pinned below)",
+    !classic.includes('prev !== "wholesale" && rateMode === "wholesale" && entryPick && priceEditable'),
+    "switching to Wholesale no longer parks the cursor in the Price field (Dec 8 ~19:45 owner F7 flow — the search bar is first; attach never steals focus)",
   );
 });
 
@@ -607,11 +607,16 @@ test("one Enter adds in Retail (exact code + highlighted match); Wholesale still
     "Retail: the entry Enter ADDS the just-resolved item in the same keystroke — exact typed code AND highlighted name match both commit (one Enter = the item in the list)",
   );
   assert.ok(
-    resolveBlock.includes("const wholesaleAddsNow = pendingPrice !== null && pendingPrice > 0;") &&
-      resolveBlock.includes('if (rateMode === "wholesale" && !wholesaleAddsNow) {') &&
+    !resolveBlock.includes("wholesaleAddsNow") &&
+      resolveBlock.includes('if (rateMode === "wholesale") {') &&
       resolveBlock.includes("pickEntry(pick.product, pick.unit, pick.code);") &&
       resolveBlock.includes("pickEntry(target, null, entryCodeFor(target));"),
-    "Wholesale (Dec 3 ~01:27 owner sequence): with a valid PENDING price (set before the search) Enter ADDS at that price + the current QTY; with no pending price Enter only SELECTS (Qty → Price → Enter adds; the price must be typed)",
+    "Wholesale (Dec 8 ~19:45 owner F7 flow): the search Enter only SELECTS — exact code AND highlighted name match — and moves to Qty; it never adds straight from the search bar, whatever price text is standing",
+  );
+  assert.ok(
+    resolveBlock.includes("onEntryLookupRemote(code)") &&
+      resolveBlock.includes("pickEntry(hit.product, hit.unit, code, hit.qty);"),
+    "Wholesale + a code never fetched: the server lookup resolves WITHOUT adding and SELECTS it into Qty -> Price (scale weight rides as the pending qty)",
   );
   assert.ok(
     resolveBlock.includes("const target = nameMatches[highlight] ?? null;"),
@@ -639,7 +644,7 @@ test("one Enter adds in Retail (exact code + highlighted match); Wholesale still
 
 // --- F7 → Wholesale + Price cursor (Dec 2 ~23:28, owner: "f7 sy
 // whole sale select ho k price field m cursor jana chahye") -----
-test("F7 (and the header toggle) moves the cursor: Wholesale → Price field, Retail → entry field, in every case", () => {
+test("F7 (and the header toggle) moves the cursor to the item SEARCH BAR in every case (Dec 8 ~19:45 owner flow)", () => {
   assert.ok(
     counterApp.includes("const [rateFocusSignal, setRateFocusSignal] = useState(0);") &&
       counterApp.includes("const userChangeRateMode = (next: RetailCounterRate) => {") &&
@@ -668,11 +673,15 @@ test("F7 (and the header toggle) moves the cursor: Wholesale → Price field, Re
   );
   assert.ok(
     focusBlock.includes("if (rateFocusSignal === prevRateFocusSignalRef.current) return;") &&
-      focusBlock.includes('if (rateMode === "wholesale") {') &&
-      focusBlock.includes("priceRef.current?.focus();") &&
-      focusBlock.includes("priceRef.current?.select();") &&
-      focusBlock.includes("entryRef.current?.focus();"),
-    "the signal effect: Wholesale → Price field focused+selected, Retail → entry field — no entryPick/priceEditable condition (the owner's no-item-selected gap), and no fire on mount (prev-signal ref)",
+      focusBlock.includes("entryRef.current?.focus();") &&
+      focusBlock.includes('if (rateMode === "wholesale") entryRef.current?.select();') &&
+      !focusBlock.includes("priceRef.current?.focus();"),
+    "the signal effect (Dec 8 ~19:45): F7 to Wholesale lands the cursor in the item SEARCH BAR (focused+selected), never the Price field; Retail lands in the entry field; no fire on mount (prev-signal ref)",
+  );
+  assert.ok(
+    counterApp.includes("prevCardsRateFocusSignalRef") &&
+      counterApp.includes("searchRef.current?.focus();"),
+    "Cards parity: the same signal lands the cursor in the Cards search bar",
   );
   assert.ok(
     classic.includes("rateFocusSignal?: number;") &&
@@ -681,52 +690,71 @@ test("F7 (and the header toggle) moves the cursor: Wholesale → Price field, Re
   );
 });
 
-// --- Wholesale pre-set sequence (Dec 3 ~01:27, owner: "f7 jb
-// press kryn wholesale py convert ho k price field m cursor
-// chla jay price add kr k enter press kryn phr quantity add
-// kryn enter kryn phr item search bar m cursor jay item add
-// kryn enter dbain phr phr wo item add ho jay") ----------------
-test("wholesale pre-set flow: F7 → Price → Enter → Qty → Enter → search → Enter adds at the pending price + qty", () => {
-  assert.ok(
-    classic.includes("entryPick === null\n      ? canEditPrice"),
-    "the Price field is editable in Wholesale with NO pick (role gate only) — the price is typed BEFORE the item is searched; with a pick the product gate applies as before",
-  );
-  const priceBlock = classic.slice(
-    classic.indexOf("const onPriceKeyDown = ("),
-    classic.indexOf("const onPriceKeyDown = (") + 700,
-  );
-  assert.ok(
-    priceBlock.includes("if (entryPick) addPick();") &&
-      priceBlock.includes("qtyRef.current?.focus();"),
-    "Price Enter: with a pick it adds (existing); with NO pick the typed price stays pending and Enter moves to the QTY field (price → Enter → quantity)",
-  );
+// --- Wholesale F7 flow (Dec 8 ~19:45, owner: "f7 sy whole
+// sale pr jb jain to cursor phly item search bar m jay phr
+// enter kryn to quantity phr enter kryn to price .is trha
+// krna hai phr enter sy item list m add ho jay ga") —
+// supersedes the Dec 3 price-first sequence. -----------------
+test("wholesale F7 flow: search -> Enter -> Qty -> Enter -> Price -> Enter adds; price clears per item; Cards parity", () => {
   const qtyBlock = classic.slice(
     classic.indexOf("const onQtyKeyDown = ("),
     classic.indexOf("const onPriceKeyDown = ("),
   );
   assert.ok(
-    qtyBlock.includes("if (!entryPick) {\n        entryRef.current?.focus();"),
-    "Qty Enter with no pick returns the cursor to the search bar (quantity → Enter → search bar), the pre-set qty riding the next add",
+    qtyBlock.includes("if (priceEditable) {") &&
+      qtyBlock.includes("priceRef.current?.focus();") &&
+      qtyBlock.includes("priceRef.current?.select();") &&
+      qtyBlock.includes("addPick();"),
+    "Qty Enter with a pick moves to Price (focused+selected) when the price is editable; a locked price (flag OFF / no right) adds at the product price — the cashier is never trapped in a read-only field",
+  );
+  const priceBlock = classic.slice(
+    classic.indexOf("const onPriceKeyDown = ("),
+    classic.indexOf("const onPriceKeyDown = (") + 900,
+  );
+  assert.ok(
+    priceBlock.includes("if (entryPick) addPick();") &&
+      priceBlock.includes("entryRef.current?.focus();"),
+    "Price Enter with a pick ADDS the item; with no pick it returns to the search bar where the sequence starts",
   );
   const commitBlock = classic.slice(
     classic.indexOf("const commitPick = ("),
     classic.indexOf("const addPick = () => {"),
   );
   assert.ok(
-    commitBlock.includes('if (rateMode !== "wholesale") setEntryPriceText(null);'),
-    "the pending wholesale price SURVIVES an add (always visible in the field, changeable any time) — the next search+Enter adds at it again",
+    commitBlock.includes("setEntryPriceText(null);") &&
+      !commitBlock.includes('if (rateMode !== "wholesale") setEntryPriceText(null);'),
+    "the typed wholesale price belongs to THIS item only — it clears on the add, so the next item's Price step starts empty and no stale price can add the next item",
   );
-  const pickBlock = classic.slice(
-    classic.indexOf("const pickEntry = ("),
-    classic.indexOf("const pickEntry = (") + 1400,
+  const entryBlock = classic.slice(
+    classic.indexOf("const onEntryKeyDown = ("),
+    classic.indexOf("const onQtyKeyDown = ("),
   );
   assert.ok(
-    !pickBlock.includes("setEntryPriceText(null);"),
-    "a pick never clears the pending price (it was set before the search on purpose)",
+    entryBlock.includes('if (rateMode === "wholesale") {') &&
+      entryBlock.includes("qtyRef.current?.focus();"),
+    "Enter in the search bar with an item already selected moves to QTY (the next step), never straight to Price or an add",
   );
   assert.ok(
     classic.includes('if (rateMode === "retail") setEntryPriceText(null);'),
-    "returning to Retail drops the pending price — the Retail readout always shows the product's own price",
+    "returning to Retail drops any typed price — the Retail readout always shows the product's own price",
+  );
+  // Cards parity: pending strip, same Enter chain, Esc cancels.
+  assert.ok(
+    counterApp.includes("cardsWholesalePick") &&
+      counterApp.includes("startCardsWholesalePick") &&
+      counterApp.includes("commitCardsWholesalePick") &&
+      counterApp.includes("cancelCardsWholesalePick"),
+    "Cards carries the same Wholesale pending flow (select -> Qty -> Price -> Enter adds, Esc cancels)",
+  );
+  assert.ok(
+    counterApp.includes("onCardsSearchEnter") &&
+      counterApp.includes('if (rateMode !== "wholesale") {\n      onSearchEnter();'),
+    "Cards search Enter: Retail adds at once (unchanged); Wholesale only selects into the pending strip",
+  );
+  assert.ok(
+    counterApp.includes("lookupByCodeRemote") &&
+      counterApp.includes("onEntryLookupRemote={lookupByCodeRemote}"),
+    "the lookup-only remote resolve is shared by Classic and Cards — a never-fetched code selects without adding",
   );
 });
 

@@ -25,11 +25,12 @@ const counterApp = read("../app/retail/counter/CounterApp.tsx");
 test("cards parity: a pick clears the search box (resting state for G/+//−)", () => {
   const pick = counterApp.slice(
     counterApp.indexOf("const pickProduct"),
-    counterApp.indexOf("const pickProduct") + 700,
+    counterApp.indexOf("const pickProduct") + 1200,
   );
   assert.ok(
-    pick.includes('setSearch("")'),
-    "pickProduct must clear the Cards search after the add",
+    pick.includes('setSearch("")') &&
+      pick.includes("startCardsWholesalePick(product, null)"),
+    "pickProduct must clear the Cards search after the add (Retail) and select into the Wholesale pending strip (Dec 8 ~19:45 — its start handler clears the search too)",
   );
 });
 

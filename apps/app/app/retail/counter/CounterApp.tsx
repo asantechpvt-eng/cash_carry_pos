@@ -692,6 +692,20 @@ export default function CounterApp() {
   // customer Clear button (F4's landing when a customer is on
   // the bill, mirroring Classic's Change button), and the rail
   // Discount input (the Cards Receipt Disc).
+  // (Dec 8 ~19:45, owner Wholesale F7 flow) Cards parity for
+  // the Classic sequence: in Wholesale a search Enter / tile
+  // pick only SELECTS the item into this pending strip —
+  // Qty Enter -> Price, Price Enter adds, cursor back to the
+  // search bar. Retail Cards behaviour is unchanged.
+  const [cardsWholesalePick, setCardsWholesalePick] = useState<{
+    product: ProductRow;
+    unit: ProductRow["units"][number] | null;
+  } | null>(null);
+  const [cardsWholesaleQtyText, setCardsWholesaleQtyText] = useState("1");
+  const [cardsWholesalePriceText, setCardsWholesalePriceText] = useState("");
+  const [cardsWholesaleError, setCardsWholesaleError] = useState<string | null>(null);
+  const cardsWholesaleQtyRef = useRef<HTMLInputElement>(null);
+  const cardsWholesalePriceRef = useRef<HTMLInputElement>(null);
   const cardsCustomerSearchRef = useRef<HTMLInputElement>(null);
   const cardsCustomerClearRef = useRef<HTMLButtonElement>(null);
   const cardsDiscountRef = useRef<HTMLInputElement>(null);
@@ -1197,14 +1211,15 @@ export default function CounterApp() {
       /* ignore — the toggle still works for this session */
     }
   };
-  // (Dec 2 ~23:28, owner: "f7 sy whole sale select ho k price
-  // field m cursor jana chahye") A USER rate switch (F7 / the
-  // header toggle) bumps this signal; ClassicCounterView moves
-  // the cursor with it (Wholesale → Price field, Retail → entry
-  // field) in EVERY case — item selected or not, from entry /
-  // QTY / grid focus. Customer attach and fresh-bill resets call
-  // changeRateMode directly and never bump it, so focus is never
-  // stolen from a scan/search in progress.
+  // (Dec 8 ~19:45, owner Wholesale F7 flow — supersedes the
+  // Dec 2 "price field m cursor" order) A USER rate switch
+  // (F7 / the header toggle) bumps this signal; the cursor
+  // lands in the item SEARCH BAR in EVERY case (Classic entry
+  // field / Cards search box) — Wholesale then runs search ->
+  // Enter -> Qty -> Enter -> Price -> Enter adds. Customer
+  // attach and fresh-bill resets call changeRateMode directly
+  // and never bump it, so focus is never stolen from a
+  // scan/search in progress.
   const [rateFocusSignal, setRateFocusSignal] = useState(0);
   const userChangeRateMode = (next: RetailCounterRate) => {
     changeRateMode(next);
@@ -1283,6 +1298,29 @@ export default function CounterApp() {
   rateModeRef.current = rateMode;
   const toggleRateMode = () =>
     userChangeRateMode(rateModeRef.current === "wholesale" ? "retail" : "wholesale");
+  // (Dec 8 ~19:45, owner Wholesale F7 flow) Cards half of the
+  // F7 landing: a USER rate switch puts the cursor in the
+  // Cards item SEARCH BAR (Classic lands in its entry field
+  // via its own signal effect). Seen-signal guard: never
+  // fires on mount / view switch with an old signal value.
+  const prevCardsRateFocusSignalRef = useRef(rateFocusSignal);
+  useEffect(() => {
+    if (rateFocusSignal === prevCardsRateFocusSignalRef.current) return;
+    prevCardsRateFocusSignalRef.current = rateFocusSignal;
+    if (!classicModeRef.current) {
+      searchRef.current?.focus();
+      if (rateMode === "wholesale") searchRef.current?.select();
+    }
+  }, [rateFocusSignal, rateMode]);
+  // (Dec 8 ~19:45) A pending Cards Wholesale pick never leaks
+  // into Retail — switching back drops it without adding.
+  useEffect(() => {
+    if (rateMode === "retail") {
+      setCardsWholesalePick(null);
+      setCardsWholesalePriceText("");
+      setCardsWholesaleError(null);
+    }
+  }, [rateMode]);
   // F8 rail profit readout (Nov 30): hidden by default, reset on
   // every fresh bill. Owner/supervisor only — canViewMargin gates
   // both the toggle and the figure (a cashier's catalog carries
@@ -3072,6 +3110,54 @@ export default function CounterApp() {
     [addByCodeRemote],
   );
 
+  // (Dec 8 ~19:45, owner Wholesale F7 flow) Lookup-only remote
+  // resolve: same exact-code precedence as addByCodeRemote
+  // (barcode beats SKU; pack-unit and alternate barcodes; a
+  // scale barcode returns its parsed weight as qty) but it
+  // NEVER adds — Wholesale Enter only selects the item into
+  // the Qty -> Price sequence (Classic entry + Cards strip).
+  const lookupByCodeRemote = useCallback(
+    async (
+      codeRaw: string,
+    ): Promise<{
+      product: ProductRow;
+      unit: ProductRow["units"][number] | null;
+      qty?: number;
+    } | null> => {
+      const code = codeRaw.trim();
+      if (!code) return null;
+      const scaleParsed = parseScaleBarcode(code, scaleBarcode);
+      const lookup = scaleParsed ? scaleParsed.itemCode : code;
+      try {
+        const params = new URLSearchParams();
+        if (branchId) params.set("branchId", branchId);
+        if (counterNo !== undefined) params.set("counterNo", String(counterNo));
+        params.set("barcode", lookup);
+        const res = await fetch(`/api/retail/counter?${params.toString()}`);
+        const data = await res.json().catch(() => ({}));
+        const list = (data.products ?? []) as ProductRow[];
+        if (list.length === 0) return null;
+        const product = list[0];
+        accumulateProducts(list);
+        mergeSchemes(data.schemes);
+        if (scaleParsed) {
+          return { product, unit: null, qty: scaleParsed.weightKg };
+        }
+        if (product.barcode === code) return { product, unit: null };
+        const unit = product.units.find((u) => u.barcode === code) ?? null;
+        if (unit) return { product, unit };
+        if ((product.altBarcodes ?? []).includes(code)) {
+          return { product, unit: null };
+        }
+        if (product.sku === code) return { product, unit: null };
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes],
+  );
+
   const onSearchEnter = () => {
     const code = search.trim();
     if (!code) return;
@@ -3181,6 +3267,100 @@ export default function CounterApp() {
     return m;
   }, [products, heroFor]);
 
+  // (Dec 8 ~19:45, owner Wholesale F7 flow) Cards pending
+  // strip handlers. The price gate mirrors Classic exactly: a
+  // floating-price product or Allow-price-change + the price
+  // right makes Price editable (typed price required, never
+  // writes back); a locked price skips the Price step — Qty
+  // Enter adds at the product's one price, so the cashier is
+  // never trapped in a read-only field.
+  const cardsWholesalePriceEditable =
+    cardsWholesalePick !== null &&
+    (cardsWholesalePick.product.floating_price === true ||
+      (cardsWholesalePick.product.allow_price_change !== false && canEditPrice));
+  const startCardsWholesalePick = (
+    product: ProductRow,
+    unit: ProductRow["units"][number] | null,
+    qty?: number,
+  ) => {
+    setCardsWholesalePick({ product, unit });
+    setCardsWholesaleQtyText(qty !== undefined && qty > 0 ? String(qty) : "1");
+    setCardsWholesalePriceText("");
+    setCardsWholesaleError(null);
+    setSearch("");
+    requestAnimationFrame(() => {
+      cardsWholesaleQtyRef.current?.focus();
+      cardsWholesaleQtyRef.current?.select();
+    });
+  };
+  const cancelCardsWholesalePick = () => {
+    setCardsWholesalePick(null);
+    setCardsWholesaleQtyText("1");
+    setCardsWholesalePriceText("");
+    setCardsWholesaleError(null);
+    searchRef.current?.focus();
+  };
+  const commitCardsWholesalePick = () => {
+    if (!cardsWholesalePick) return;
+    const qtyNum = Number(cardsWholesaleQtyText);
+    const qty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 1;
+    let pricePaisa: number | null = null;
+    if (
+      cardsWholesalePriceEditable &&
+      cardsWholesalePick.product.floating_price !== true
+    ) {
+      const parsed = rupeesToPaisa(cardsWholesalePriceText.trim());
+      if (parsed === null || parsed <= 0) {
+        setCardsWholesaleError("Type the wholesale price, then press Enter.");
+        cardsWholesalePriceRef.current?.focus();
+        return;
+      }
+      pricePaisa = parsed;
+    } else if (cardsWholesalePriceText.trim() !== "") {
+      const parsed = rupeesToPaisa(cardsWholesalePriceText.trim());
+      if (parsed !== null && parsed > 0) pricePaisa = parsed;
+    }
+    addLine(cardsWholesalePick.product, cardsWholesalePick.unit, qty, false, pricePaisa);
+    setCardsWholesalePick(null);
+    setCardsWholesaleQtyText("1");
+    setCardsWholesalePriceText("");
+    setCardsWholesaleError(null);
+    setSearch("");
+    searchRef.current?.focus();
+  };
+  // Cards search Enter: Retail adds at once (onSearchEnter,
+  // unchanged); Wholesale only SELECTS — exact cached code
+  // first, then the first shelf match for a name search, then
+  // the server lookup for a code never fetched.
+  const onCardsSearchEnter = () => {
+    if (rateMode !== "wholesale") {
+      onSearchEnter();
+      return;
+    }
+    const code = search.trim();
+    if (!code) return;
+    const hit = codeIndex.byBarcode.get(code);
+    if (hit) {
+      startCardsWholesalePick(hit.product, hit.unit);
+      return;
+    }
+    const bySku = codeIndex.bySku.get(code);
+    if (bySku) {
+      startCardsWholesalePick(bySku, null);
+      return;
+    }
+    const first = visibleProducts[0];
+    if (first && code.length >= 2) {
+      startCardsWholesalePick(first, null);
+      return;
+    }
+    void lookupByCodeRemote(code).then((remote) => {
+      if (remote) {
+        startCardsWholesalePick(remote.product, remote.unit, remote.qty);
+      }
+    });
+  };
+
   /** The product-pick flow (owner order, Nov 2026): a card click
    *  or a list-row Add NEVER opens a popup — it adds 1 base unit
    *  straight to the Current Bill, exactly like the barcode rule
@@ -3192,6 +3372,14 @@ export default function CounterApp() {
    *  was the only click path to pick a pack unit, and the bill
    *  rail has no unit switcher. */
   const pickProduct = (product: ProductRow) => {
+    // (Dec 8 ~19:45, owner Wholesale F7 flow) A Wholesale tile
+    // pick joins the same sequence as a search pick: SELECT
+    // only, cursor to Qty, then Price, then Enter adds.
+    // Retail adds at once, unchanged.
+    if (rateMode === "wholesale") {
+      startCardsWholesalePick(product, null);
+      return;
+    }
     addLine(product, null, 1);
     // (Dec 3, Cards shortcut parity) A pick clears the search
     // box — the Classic entry field clears on every add, and
@@ -6874,7 +7062,11 @@ export default function CounterApp() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") onSearchEnter();
+              if (e.key === "Enter") onCardsSearchEnter();
+              else if (e.key === "Escape" && cardsWholesalePick) {
+                e.preventDefault();
+                cancelCardsWholesalePick();
+              }
             }}
             aria-label="Scan barcode or search by name (press F2 to focus)"
           />
@@ -7106,6 +7298,103 @@ export default function CounterApp() {
         </div>
       )}
 
+      {/* (Dec 8 ~19:45, owner Wholesale F7 flow) Cards pending
+          strip: the selected Wholesale item waits here —
+          Qty Enter -> Price, Price Enter adds it to the list,
+          cursor back to the search bar. Esc cancels without
+          adding. A locked price shows the product price
+          read-only and Qty Enter adds straight away. */}
+      {!isClassic && cardsWholesalePick && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-3 py-2">
+          <span
+            className="min-w-0 max-w-[320px] truncate text-sm font-semibold text-ink"
+            title={cardsWholesalePick.product.name}
+          >
+            {cardsWholesalePick.product.name}
+            {cardsWholesalePick.unit
+              ? ` · ${cardsWholesalePick.unit.unit_name}`
+              : ""}
+          </span>
+          <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-faint">
+            Qty
+            <input
+              ref={cardsWholesaleQtyRef}
+              className={`${inputCls} counter-entry-focus`}
+              style={{ marginTop: 0, width: 72, height: 40, minHeight: 40, paddingTop: 0, paddingBottom: 0 }}
+              type="number"
+              step="any"
+              min="0"
+              value={cardsWholesaleQtyText}
+              onChange={(e) => setCardsWholesaleQtyText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (cardsWholesalePriceEditable) {
+                    cardsWholesalePriceRef.current?.focus();
+                    cardsWholesalePriceRef.current?.select();
+                  } else {
+                    commitCardsWholesalePick();
+                  }
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  cancelCardsWholesalePick();
+                }
+              }}
+              aria-label="Quantity of the selected item — Enter moves to Price"
+            />
+          </label>
+          <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-faint">
+            Price
+            <input
+              ref={cardsWholesalePriceRef}
+              className={inputCls}
+              style={{ marginTop: 0, width: 108, height: 40, minHeight: 40, paddingTop: 0, paddingBottom: 0 }}
+              type="text"
+              inputMode="decimal"
+              placeholder={cardsWholesalePriceEditable ? "Type price" : "—"}
+              readOnly={!cardsWholesalePriceEditable}
+              value={
+                cardsWholesalePriceEditable
+                  ? cardsWholesalePriceText
+                  : String(
+                      priceFor(
+                        cardsWholesalePick.product,
+                        cardsWholesalePick.unit,
+                        Number(cardsWholesaleQtyText) > 0
+                          ? Number(cardsWholesaleQtyText)
+                          : 1,
+                      ).unitPricePaisa / 100,
+                    )
+              }
+              onChange={(e) => setCardsWholesalePriceText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitCardsWholesalePick();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  cancelCardsWholesalePick();
+                }
+              }}
+              aria-label="Price in rupees for the selected item — type the wholesale price, Enter adds the item"
+            />
+          </label>
+          {cardsWholesaleError && (
+            <span className="text-xs font-semibold text-red-400">
+              {cardsWholesaleError}
+            </span>
+          )}
+          <button
+            type="button"
+            className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
+            onClick={cancelCardsWholesalePick}
+            title="Cancel this item without adding it"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       {/* Classic view (Nov 2026): the dense billing screen — no
           product shelf, the grid fills only from scan/entry. The
           cards/list layout below is untouched. */}
@@ -7119,6 +7408,7 @@ export default function CounterApp() {
           onSearchChange={setSearch}
           onEntrySubmit={onEntrySubmit}
           onEntrySubmitRemote={onEntrySubmitRemote}
+          onEntryLookupRemote={lookupByCodeRemote}
           onSearchProducts={searchCounterProducts}
           products={products}
           productById={productById}
@@ -7567,7 +7857,7 @@ export default function CounterApp() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => changeRateMode(value)}
+                    onClick={() => userChangeRateMode(value)}
                     aria-pressed={rateMode === value}
                     title={`${label} rate for this bill`}
                     className={
@@ -8858,6 +9148,9 @@ export default function CounterApp() {
           canViewCost={canViewMargin}
           fetchRemoteProducts={searchCounterProducts}
           onPick={(product) => {
+            // (Dec 8 ~19:45) Wholesale: close into the pending
+            // Qty -> Price strip; Retail keep-open multi-add.
+            if (rateMode === "wholesale") setCardsProductListOpen(false);
             pickProduct(product);
             return true;
           }}

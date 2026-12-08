@@ -242,6 +242,19 @@ interface ClassicCounterViewProps {
     qty: number,
     priceOverridePaisa?: number | null,
   ) => Promise<boolean>;
+  /** (Dec 8 ~19:45, owner Wholesale F7 flow) Lookup-only remote
+   *  resolve for a code the counter has never fetched: returns
+   *  the product/unit (and the parsed weight for a scale
+   *  barcode) WITHOUT adding — Wholesale Enter only SELECTS the
+   *  item (search -> Qty -> Price -> Enter adds), so the remote
+   *  path must not add behind the cashier's back. */
+  onEntryLookupRemote?: (
+    code: string,
+  ) => Promise<{
+    product: ProductRow;
+    unit: UnitRow | null;
+    qty?: number;
+  } | null>;
   /** (speed-46810) Server-side product search for the Product
    *  List popup — the counter no longer holds the whole catalog.
    *  The popup fetches matches for its own query through this. */
@@ -352,13 +365,14 @@ interface ClassicCounterViewProps {
    *  price-override count (0 = no note). */
   rateMode?: RetailCounterRate;
   onRateModeChange?: (mode: RetailCounterRate) => void;
-  /** (Dec 2 ~23:28, owner: "f7 sy whole sale select ho k price
-   *  field m cursor jana chahye") CounterApp bumps this on every
-   *  USER rate switch (F7 / the header toggle); the effect below
-   *  moves the cursor with it — Wholesale → Price field, Retail
-   *  → entry field — in every case (item selected or not, from
-   *  entry / QTY / grid focus). Customer attach and fresh-bill
-   *  resets never bump it, so focus is never stolen mid-scan. */
+  /** (Dec 8 ~19:45, owner Wholesale F7 flow — supersedes the
+   *  Dec 2 "price field m cursor" order) CounterApp bumps this
+   *  on every USER rate switch (F7 / the header toggle); the
+   *  effect below moves the cursor to the item SEARCH BAR in
+   *  Wholesale (search -> Enter -> Qty -> Enter -> Price ->
+   *  Enter adds) and to the entry field in Retail, in every
+   *  case. Customer attach and fresh-bill resets never bump
+   *  it, so focus is never stolen mid-scan. */
   rateFocusSignal?: number;
   wholesaleApplied?: boolean;
   customerPricesCount?: number;
@@ -945,6 +959,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onSearchChange,
     onEntrySubmit,
     onEntrySubmitRemote,
+    onEntryLookupRemote,
     onSearchProducts,
     products,
     productById,
@@ -1323,47 +1338,30 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     }
   }, [lines, entryPick]);
 
-  // (Dec 2, owner add-on — "whole sale jb select ho cursor auto
-  // price wali field m chla jay") Switching to Wholesale (F7 /
-  // the Rate toggle / a wholesale customer attaching) with an
-  // item selected moves the cursor to the Price field, ready to
-  // type the price himself (one-price wholesale). No selection
-  // → focus stays put (the entry field, nothing to price). A
-  // locked price (flag OFF / no right) is read-only — nothing to
-  // type, so focus stays too (Qty Enter adds at the product
-  // price).
-  const prevRateModeRef = useRef(rateMode);
-  useEffect(() => {
-    const prev = prevRateModeRef.current;
-    prevRateModeRef.current = rateMode;
-    if (prev !== "wholesale" && rateMode === "wholesale" && entryPick && priceEditable) {
-      priceRef.current?.focus();
-      priceRef.current?.select();
-    }
-  }, [rateMode, entryPick, priceEditable]);
+  // (Dec 8 ~19:45, owner Wholesale F7 flow) Switching to
+  // Wholesale no longer parks the cursor in the Price field
+  // (the Dec 2/3 price-first sequence is superseded): the F7 /
+  // toggle signal effect below lands it in the item SEARCH BAR
+  // — search -> Enter -> Qty -> Enter -> Price -> Enter adds.
+  // A wholesale customer attaching never moves focus at all.
 
-  // (Dec 2 ~23:28, owner: "f7 sy whole sale select ho k price
-  // field m cursor jana chahye") A USER rate switch (F7 / the
-  // header toggle — CounterApp bumps rateFocusSignal) ALWAYS
-  // moves the cursor: Wholesale → the Price field (price edit),
-  // Retail → the entry field — item selected or not, from
-  // entry / QTY / grid focus. The effect above keeps the
-  // attach-with-pick case; this one covers the F7-with-no-pick
-  // gap the owner hit on live (focus stayed on the entry field
-  // / grid QTY). The Price field is read-only until a pick
-  // exists, so parking the cursor there can never eat a scan's
-  // digits into a price — typing a search still starts from
-  // the entry field (Minus / click), exactly as before.
+  // (Dec 8 ~19:45, owner: "f7 sy whole sale pr jb jain to
+  // cursor phly item search bar m jay phr enter kryn to
+  // quantity phr enter kryn to price .is trha krna hai phr
+  // enter sy item list m add ho jay ga") A USER rate switch
+  // (F7 / the header toggle — CounterApp bumps
+  // rateFocusSignal) ALWAYS lands the cursor in the item
+  // SEARCH BAR (entry field), Wholesale and Retail alike —
+  // item selected or not, from entry / QTY / Price / grid
+  // focus. Wholesale then runs search -> Enter -> Qty ->
+  // Enter -> Price -> Enter adds; Retail is unchanged
+  // (search + Enter adds at once).
   const prevRateFocusSignalRef = useRef(rateFocusSignal);
   useEffect(() => {
     if (rateFocusSignal === prevRateFocusSignalRef.current) return;
     prevRateFocusSignalRef.current = rateFocusSignal;
-    if (rateMode === "wholesale") {
-      priceRef.current?.focus();
-      priceRef.current?.select();
-    } else {
-      entryRef.current?.focus();
-    }
+    entryRef.current?.focus();
+    if (rateMode === "wholesale") entryRef.current?.select();
   }, [rateFocusSignal, rateMode]);
 
   // (Dec 3 ~01:27) A pending wholesale price never leaks into
@@ -1474,7 +1472,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // the resolved item directly (commitPick in resolveEntryText)
   // and lands on its grid QTY; pickEntry remains the Wholesale
   // select path and the dropdown-click path.
-  const pickEntry = (product: ProductRow, unit: UnitRow | null, code: string) => {
+  const pickEntry = (
+    product: ProductRow,
+    unit: UnitRow | null,
+    code: string,
+    qty?: number,
+  ) => {
+    // (Dec 8 ~19:45) A scale barcode carries its weight: the
+    // pending QTY starts at that weight (still editable in the
+    // Qty step before the price Enter adds).
+    if (qty !== undefined && qty > 0) {
+      setEntryQtyText(String(qty));
+      if (qtyRef.current) qtyRef.current.value = String(qty);
+    }
     setEntryPick({ code, product, unit });
     // (Dec 2, owner report — "enter krty e search b khali ni
     // hota likha e rhta") The search text clears the moment an
@@ -1556,14 +1566,13 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       setEntryPick(null);
       onSearchChange("");
       resetEntryQty();
-      // (Dec 3 ~01:27, owner Wholesale sequence) The typed
-      // wholesale price is a PENDING price set before the item
-      // is searched — it stays in the field across adds (always
-      // visible, changeable any time) until the bill clears or
-      // the rate returns to Retail. In Retail the field is a
-      // read-only readout, so there is never a typed price to
-      // keep.
-      if (rateMode !== "wholesale") setEntryPriceText(null);
+      // (Dec 8 ~19:45, owner Wholesale F7 flow) The typed
+      // wholesale price belongs to THIS item only — it clears
+      // on the add, so the next item's Price step starts empty
+      // ("Type price") and its search Enter can never add at a
+      // stale price. In Retail the field is a read-only
+      // readout, so there is never a typed price to keep.
+      setEntryPriceText(null);
       setEntryError(null);
       // (Dec 3 ~18:22, owner correction — supersedes the Dec 2 /
       // Dec 3 ~01:24 quantity landings) The cursor returns to
@@ -1592,7 +1601,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       setEntryPick(null);
       onSearchChange("");
       resetEntryQty();
-      if (rateMode !== "wholesale") setEntryPriceText(null);
+      setEntryPriceText(null);
       setEntryError(null);
       pendingPostAddRef.current = Date.now();
     }
@@ -1633,6 +1642,16 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // is in the counter's cache and the sync submit lands; a miss
   // tries the remote lookup (and reports the add when it lands).
   const addFromList = (product: ProductRow): boolean => {
+    // (Dec 8 ~19:45, owner Wholesale F7 flow) A Wholesale list
+    // pick joins the same sequence as a search pick: SELECT
+    // only, cursor to Qty, then Price, then Enter adds — the
+    // popup closes so the Qty step is reachable. Retail keeps
+    // the keep-open multi-add exactly as before.
+    if (rateMode === "wholesale") {
+      setProductListOpen(false);
+      pickEntry(product, null, entryCodeFor(product));
+      return true;
+    }
     if (onEntrySubmit(entryCodeFor(product), 1, null)) {
       onSearchChange("");
       setEntryError(null);
@@ -1673,22 +1692,16 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // quantity landings; Plus toggles to the entry QTY when a
   // quantity edit is wanted). Arrow keys still move the
   // dropdown highlight, so Enter adds the HIGHLIGHTED match.
-  // (Dec 3 ~01:27, owner Wholesale sequence) In WHOLESALE the
-  // price + qty are set BEFORE the search (F7 → Price →
-  // Enter → Qty → Enter → search bar), so with a valid
-  // pending price this Enter ADDS at that price + the
-  // current QTY, exactly like Retail. With NO pending price
-  // the item is only SELECTED (the flow continues Qty →
-  // Price, the price must be typed) — the pre-existing path.
+  // (Dec 8 ~19:45, owner Wholesale F7 flow — supersedes the
+  // Dec 3 price-first sequence) In WHOLESALE this Enter only
+  // SELECTS the resolved item and moves to Qty (Qty Enter →
+  // Price, Price Enter adds) — never adds straight from the
+  // search bar, whatever price text is standing. Retail adds
+  // in this same Enter, unchanged.
   const resolveEntryText = () => {
     const code = search.trim();
     if (!code) return;
     setEntryError(null);
-    const pendingPrice =
-      rateMode === "wholesale" && entryPriceText !== null
-        ? rupeesToPaisa(entryPriceText.trim())
-        : null;
-    const wholesaleAddsNow = pendingPrice !== null && pendingPrice > 0;
     // Exact typed code first — keep the TYPED code for the add,
     // not the product's barcode: only then do pack-unit
     // barcodes add the pack (at the pack price) and scale
@@ -1700,7 +1713,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         product: entryMatch,
         unit: entryMatch.units.find((u) => u.barcode === code) ?? null,
       };
-      if (rateMode === "wholesale" && !wholesaleAddsNow) {
+      if (rateMode === "wholesale") {
         pickEntry(pick.product, pick.unit, pick.code);
       } else {
         commitPick(pick);
@@ -1712,11 +1725,29 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // base unit is correct here.
     const target = nameMatches[highlight] ?? null;
     if (target) {
-      if (rateMode === "wholesale" && !wholesaleAddsNow) {
+      if (rateMode === "wholesale") {
         pickEntry(target, null, entryCodeFor(target));
       } else {
         commitPick({ code: entryCodeFor(target), product: target, unit: null });
       }
+      return;
+    }
+    // (Dec 8 ~19:45) Wholesale + a code the counter has never
+    // fetched (the common scan at 46,817 products): resolve it
+    // server-side WITHOUT adding, then SELECT it into the
+    // Qty → Price sequence. A scale barcode's parsed weight
+    // becomes the pending QTY. No match = the same no-match
+    // error Retail shows.
+    if (rateMode === "wholesale" && onEntryLookupRemote) {
+      void onEntryLookupRemote(code).then((hit) => {
+        if (hit) {
+          pickEntry(hit.product, hit.unit, code, hit.qty);
+        } else {
+          setEntryError(
+            `No items match "${code}" — check the spelling or try a code.`,
+          );
+        }
+      });
       return;
     }
     // Nothing matched by code or name — but a scale barcode
@@ -1781,9 +1812,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       // (onChange), so a fresh code resolves as before.
       e.preventDefault();
       if (entryPick) {
-        if (priceEditable) {
-          priceRef.current?.focus();
-          priceRef.current?.select();
+        // (Dec 8 ~19:45, owner Wholesale F7 flow) With an item
+        // already selected, Enter in the search bar moves to
+        // the next step — QTY (then Price, then Enter adds).
+        // Retail keeps the Dec 2 behaviour: Enter adds the
+        // pending selection at once.
+        if (rateMode === "wholesale") {
+          qtyRef.current?.focus();
+          qtyRef.current?.select();
         } else {
           addPick();
         }
@@ -1838,15 +1874,15 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     if (e.key === "Enter") {
       // The flow's commit: add the selected item (Wholesale:
       // at the typed price; Retail: at the default price).
-      // (Dec 3 ~01:27, owner Wholesale sequence) With NO pick
-      // the typed price is PENDING for the next add — Enter
-      // moves to the QTY field (price → Enter → quantity →
-      // Enter → search bar → Enter adds at both).
+      // (Dec 8 ~19:45, owner Wholesale F7 flow) With NO pick
+      // there is nothing to price yet — Enter returns the
+      // cursor to the item SEARCH BAR, where the sequence
+      // starts (search → Enter → Qty → Enter → Price).
       e.preventDefault();
       if (entryPick) addPick();
       else {
-        qtyRef.current?.focus();
-        qtyRef.current?.select();
+        entryRef.current?.focus();
+        entryRef.current?.select();
       }
     } else if (e.key === "Escape") {
       e.preventDefault();
