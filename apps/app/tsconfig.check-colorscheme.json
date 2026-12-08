@@ -1,1 +1,0 @@
-{"compilerOptions":{"incremental":false,"noEmit":true},"extends":"./tsconfig.json","files":["app/api/retail/settings/color-scheme/route.ts","app/api/settings/general/route.ts","app/components/AppShell.tsx","app/components/ui.tsx","app/retail/settings/ColorSchemeCard.tsx","app/retail/settings/RetailSettingsApp.tsx","lib/client.ts","lib/color-scheme.test.ts","lib/color-scheme.ts"]}
