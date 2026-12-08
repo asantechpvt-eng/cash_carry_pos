@@ -431,3 +431,283 @@ test("movement screen: clear labeled back link to Stock, no bare PageHeader arro
     "the bare PageHeader back arrow must be gone from the Movement screen",
   );
 });
+
+// (Dec 8, owner orders — "complete history" + "date optional" +
+// "manage from history" + "popups with all necessary fields")
+// Item History: blank date bounds mean all time; totals follow
+// the range; current stock is never part of the totals.
+test("item history: date range is optional — blank bounds mean all time", async () => {
+  const { movementInRange, computeHistoryTotals } = await import(
+    "./retail-stock.ts"
+  );
+  const rows = [
+    { kind: "grn", at: "2026-11-01T10:00:00Z", qtyDelta: 10, batchNo: "B1" },
+    { kind: "sale", at: "2026-12-01T10:00:00Z", qtyDelta: -4, batchNo: null },
+    { kind: "sale_return", at: "2026-12-05T10:00:00Z", qtyDelta: 1, batchNo: "B1" },
+    { kind: "adjustment", at: "2026-12-07T10:00:00Z", qtyDelta: -2, batchNo: "B1" },
+  ];
+  // Blank + blank: everything is in range.
+  assert.equal(movementInRange(rows[0], "", ""), true);
+  assert.equal(movementInRange(rows[3], "", ""), true);
+  // One-sided bounds.
+  assert.equal(movementInRange(rows[0], "2026-12-01", ""), false);
+  assert.equal(movementInRange(rows[1], "2026-12-01", ""), true);
+  assert.equal(movementInRange(rows[3], "", "2026-12-02"), false);
+  assert.equal(movementInRange(rows[1], "", "2026-12-02"), true);
+  // Bounds are inclusive on the day.
+  assert.equal(movementInRange(rows[1], "2026-12-01", "2026-12-01"), true);
+
+  // PKT day, not UTC day: a 01:00 PKT sale is 20:00 UTC the day
+  // before — it still belongs to its PKT day, so it shows in
+  // that day's Today view and never leaks into the day before.
+  const { pktDay } = await import("./retail-stock.ts");
+  assert.equal(pktDay("2026-12-08T01:00:00Z"), "2026-12-08");
+  assert.equal(pktDay("2026-12-07T20:00:00Z"), "2026-12-08");
+  assert.equal(pktDay("2026-12-07T18:00:00Z"), "2026-12-07");
+  assert.equal(
+    movementInRange({ kind: "sale", at: "2026-12-07T20:30:00Z", qtyDelta: -1, batchNo: null }, "2026-12-08", "2026-12-08"),
+    true,
+  );
+  assert.equal(
+    movementInRange({ kind: "sale", at: "2026-12-07T18:30:00Z", qtyDelta: -1, batchNo: null }, "2026-12-08", "2026-12-08"),
+    false,
+  );
+
+  const all = computeHistoryTotals(rows, "", "");
+  assert.deepEqual(
+    { inQty: all.inQty, outQty: all.outQty, netQty: all.netQty, count: all.count },
+    { inQty: 11, outQty: 6, netQty: 5, count: 4 },
+  );
+  assert.equal(all.byKind.sale?.outQty, 4);
+  assert.equal(all.byKind.grn?.inQty, 10);
+  assert.equal(all.byKind.adjustment?.outQty, 2);
+  // A December-only range drops the November receipt.
+  const dec = computeHistoryTotals(rows, "2026-12-01", "2026-12-31");
+  assert.deepEqual(
+    { inQty: dec.inQty, outQty: dec.outQty, netQty: dec.netQty, count: dec.count },
+    { inQty: 1, outQty: 6, netQty: -5, count: 3 },
+  );
+  assert.equal(dec.byKind.grn, undefined);
+});
+
+test("item history: vendor totals group receipts by vendor, largest first", async () => {
+  const { groupReceiptsByVendor } = await import("./retail-stock.ts");
+  const receipts = [
+    { grn_id: "g1", grn_item_id: "i1", grn_no: "GRN-1", supplier_id: "s1", supplier_name: "Metro", at: "2026-11-01T10:00:00Z", qty: 10, cost_paisa: 14500, batch_no: "B1", expiry_date: null },
+    { grn_id: "g2", grn_item_id: "i2", grn_no: "GRN-2", supplier_id: "s1", supplier_name: "Metro", at: "2026-12-01T10:00:00Z", qty: 5, cost_paisa: 15000, batch_no: "B2", expiry_date: null },
+    { grn_id: "g3", grn_item_id: "i3", grn_no: "GRN-3", supplier_id: "s2", supplier_name: "Bilal Traders", at: "2026-12-03T10:00:00Z", qty: 20, cost_paisa: 14000, batch_no: "B3", expiry_date: null },
+  ];
+  const vendors = groupReceiptsByVendor(receipts);
+  assert.equal(vendors.length, 2);
+  // Bilal first: Rs 2,800 > Metro Rs 2,200.
+  assert.equal(vendors[0].supplierName, "Bilal Traders");
+  assert.equal(vendors[0].qty, 20);
+  assert.equal(vendors[0].amountPaisa, 280000);
+  assert.equal(vendors[0].count, 1);
+  assert.equal(vendors[1].supplierName, "Metro");
+  assert.equal(vendors[1].qty, 15);
+  assert.equal(vendors[1].amountPaisa, 220000);
+  assert.equal(vendors[1].count, 2);
+  assert.equal(vendors[1].firstAt, "2026-11-01T10:00:00Z");
+  assert.equal(vendors[1].lastAt, "2026-12-01T10:00:00Z");
+});
+
+test("item history: receipt lookup by batch number, latest wins; returned qty per batch", async () => {
+  const { findReceiptForBatch, returnedQtyByBatch } = await import(
+    "./retail-stock.ts"
+  );
+  const receipts = [
+    { grn_id: "g1", grn_item_id: "i1", grn_no: "GRN-1", supplier_id: "s1", supplier_name: "Metro", at: "2026-11-01T10:00:00Z", qty: 10, cost_paisa: 14500, batch_no: "B1", expiry_date: null },
+    { grn_id: "g2", grn_item_id: "i2", grn_no: "GRN-2", supplier_id: "s1", supplier_name: "Metro", at: "2026-12-01T10:00:00Z", qty: 5, cost_paisa: 15000, batch_no: "B1", expiry_date: null },
+  ];
+  assert.equal(findReceiptForBatch("B1", receipts)?.grn_no, "GRN-2");
+  assert.equal(findReceiptForBatch("B9", receipts), null);
+  assert.equal(findReceiptForBatch(null, receipts), null);
+  const movements = [
+    { kind: "purchase_return", at: "2026-12-02T10:00:00Z", qtyDelta: -2, batchNo: "B1" },
+    { kind: "purchase_return", at: "2026-12-04T10:00:00Z", qtyDelta: -1, batchNo: "B1" },
+    { kind: "purchase_return", at: "2026-12-04T10:00:00Z", qtyDelta: -4, batchNo: "B2" },
+    { kind: "sale", at: "2026-12-04T10:00:00Z", qtyDelta: -5, batchNo: "B1" },
+  ];
+  const returned = returnedQtyByBatch(movements);
+  assert.equal(returned.get("B1"), 3);
+  assert.equal(returned.get("B2"), 4);
+  assert.equal(returned.has("B3"), false);
+});
+
+// The history view itself: summary + batches + vendor receipts +
+// the four manage actions, all on the Movement screen when a
+// product is picked; dates blank by default (optional).
+test("item history: card renders on the Movement screen with summary, batches, vendors and actions", async () => {
+  const { readFileSync } = await import("node:fs");
+  const base = "../app/retail/stock/movement/";
+  const app = readFileSync(new URL(`${base}MovementApp.tsx`, import.meta.url), "utf8");
+  const card = readFileSync(new URL(`${base}ItemHistoryCard.tsx`, import.meta.url), "utf8");
+  // Wired in: the card renders under the filter bar when data exists.
+  assert.ok(app.includes("ItemHistoryCard"), "MovementApp must render the ItemHistoryCard");
+  assert.ok(app.includes("batches={data.batches"), "the card gets the batches from the API");
+  assert.ok(app.includes("receipts={data.receipts"), "the card gets the receipts from the API");
+  // Dates are optional: both bounds start blank (all time).
+  assert.ok(
+    app.includes('useState({ from: karachiToday(), to: karachiToday() })'),
+    "the date range must default to Today (PKT) — today's punching first",
+  );
+  assert.ok(
+    app.includes('setRange({ from: "", to: "" })'),
+    "clearing the range must show the full history (blank = all time)",
+  );
+  // Manage buttons are owner/supervisor only, via /api/me role.
+  assert.ok(app.includes('fetch("/api/me")'), "the role must come from /api/me");
+  assert.ok(
+    app.includes('role === "owner" || role === "supervisor"'),
+    "manage buttons must be owner/supervisor only",
+  );
+  // The card itself: summary, batches, vendors, actions.
+  for (const needle of [
+    "Current stock",
+    "Stock value",
+    "Moved in",
+    "Moved out",
+    "Net moved",
+    "Batches on hand",
+    "Received from vendors",
+    "Adjust stock",
+    "Return to supplier",
+    "Add purchase",
+    "Markdown",
+  ]) {
+    assert.ok(card.includes(needle), `ItemHistoryCard must show ${needle}`);
+  }
+  assert.ok(card.includes("HistoryAdjustPopup"), "Adjust opens the adjust popup");
+  assert.ok(card.includes("HistoryReturnPopup"), "Return opens the return popup");
+  assert.ok(card.includes("HistoryMarkdownPopup"), "Markdown opens the markdown popup");
+  assert.ok(card.includes("DirectPurchasePopup"), "Add purchase reuses the direct purchase popup");
+  assert.ok(card.includes("BatchEditPopup"), "per-batch Edit reuses the batch edit popup");
+});
+
+// Every manage popup opens in place (no page change) with all
+// the fields its action needs, a visible close, and Esc close.
+test("item history: popups carry every field their action needs", async () => {
+  const { readFileSync } = await import("node:fs");
+  const base = "../app/retail/stock/movement/";
+  const adjust = readFileSync(new URL(`${base}HistoryAdjustPopup.tsx`, import.meta.url), "utf8");
+  const ret = readFileSync(new URL(`${base}HistoryReturnPopup.tsx`, import.meta.url), "utf8");
+  const markdown = readFileSync(new URL(`${base}HistoryMarkdownPopup.tsx`, import.meta.url), "utf8");
+  for (const [name, src] of [["adjust", adjust], ["return", ret], ["markdown", markdown]] as const) {
+    assert.ok(src.includes("useEscapeClose(true, onClose)"), `${name} popup must close on Esc`);
+    assert.ok(src.includes("DialogCloseButton"), `${name} popup must have a visible × close`);
+    assert.ok(src.includes('aria-label="Batch"'), `${name} popup must let the user pick a batch`);
+  }
+  // Adjust: signed qty + reason + note, posted to the ledger.
+  assert.ok(adjust.includes('aria-label="Quantity change"'), "adjust popup needs a signed qty field");
+  assert.ok(adjust.includes("Quantity change must be a non-zero number"), "adjust popup must refuse a zero change");
+  assert.ok(adjust.includes("below 0"), "adjust popup must refuse taking a batch below 0");
+  assert.ok(adjust.includes('aria-label="Reason for adjustment"'), "adjust popup needs a reason");
+  assert.ok(adjust.includes("/api/retail/stock/adjustments"), "adjust popup posts to the adjustment ledger");
+  // Return: qty capped at on-hand / still-returnable, reason
+  // required, GRN-linked, created AND sent.
+  assert.ok(ret.includes('aria-label="Return quantity"'), "return popup needs a qty field");
+  assert.ok(ret.includes("Only ${maxQty}"), "return popup must cap qty at what can go back");
+  assert.ok(ret.includes('aria-label="Reason for return"'), "return popup needs a reason");
+  assert.ok(ret.includes("reason: reason.trim()"), "return popup must send the reason (migration 198)");
+  assert.ok(ret.includes("grnItemId"), "return popup must link the GRN line when the batch came from one");
+  assert.ok(ret.includes("/api/retail/purchase-returns"), "return popup posts to purchase returns");
+  assert.ok(ret.includes("/send"), "return popup sends the return at once so stock drops now");
+  // Markdown: whole percent 0–100.
+  assert.ok(markdown.includes('aria-label="Markdown percent"'), "markdown popup needs a percent field");
+  assert.ok(markdown.includes("between 0 and 100"), "markdown popup must refuse out-of-range percents");
+  assert.ok(markdown.includes("/api/retail/stock/markdown"), "markdown popup posts to the markdown endpoint");
+});
+
+// The movement API carries the history payload: batches on hand
+// and GRN receipts with vendor + date + qty + cost.
+test("item history: movement API returns batches and vendor receipts", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(
+    new URL("../app/api/retail/stock/movement/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(route.includes("FROM stock_batches"), "the API must return the batches on hand");
+  assert.ok(route.includes("FROM retail_grn_items"), "the API must return the GRN receipt lines");
+  assert.ok(route.includes("supplier_name"), "receipts must carry the vendor name");
+  assert.ok(route.includes("cost_paisa"), "receipts must carry the cost");
+  assert.ok(route.includes("batches: batches.rows.map"), "the API must return a batches array");
+  assert.ok(route.includes("receipts: receipts.rows.map"), "the API must return a receipts array");
+});
+
+// (Dec 8, owner orders — "aaj ki current punching nazar aani
+// chahye" + "Return etc. ki") The Movement screen defaults to
+// TODAY (PKT): today's punching of EVERY kind — sales, returns,
+// receipts, adjustments — with today's counts on every tab, and
+// the Today quick range one tap away. Tab counts follow the
+// range, so the count and the rows on screen always agree.
+test("today view: default is Today (PKT), tab counts follow the date range", async () => {
+  const { countByKindGroups } = await import("./retail-stock.ts");
+  const groups = {
+    all: null,
+    sale: ["sale"],
+    purchase: ["grn"],
+    returns: ["sale_return", "sale_void", "purchase_return"],
+  } as const;
+  const rows = [
+    { kind: "grn", at: "2026-12-07T10:00:00Z", qtyDelta: 10, batchNo: "B1" },
+    { kind: "sale", at: "2026-12-08T10:00:00Z", qtyDelta: -4, batchNo: null },
+    { kind: "sale_return", at: "2026-12-08T11:00:00Z", qtyDelta: 1, batchNo: "B1" },
+    { kind: "sale", at: "2026-12-08T12:00:00Z", qtyDelta: -2, batchNo: null },
+    { kind: "purchase_return", at: "2026-12-06T10:00:00Z", qtyDelta: -1, batchNo: "B1" },
+  ];
+  // Today only: the old receipt and the old purchase return drop out.
+  const today = countByKindGroups(rows, "2026-12-08", "2026-12-08", groups);
+  assert.deepEqual(today, { all: 3, sale: 2, purchase: 0, returns: 1 });
+  // All time: everything counts, returns tab covers all 3 kinds.
+  const allTime = countByKindGroups(rows, "", "", groups);
+  assert.deepEqual(allTime, { all: 5, sale: 2, purchase: 1, returns: 2 });
+  // A movement counts on its own tab AND the combined returns tab.
+  assert.equal(today.returns, 1);
+  assert.equal(allTime.returns, 2);
+});
+
+test("today view: Today quick range exists and the screen defaults to it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const bar = readFileSync(
+    new URL("../app/retail/components/PremiumFilterBar.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    bar.includes('{ key: "today", label: "Today" }'),
+    "the date filter must offer a Today quick range",
+  );
+  assert.ok(bar.includes('{ key: "yesterday", label: "Yesterday" }'), "Yesterday quick range");
+  assert.ok(bar.includes('{ key: "last7", label: "Last 7 days" }'), "Last 7 days quick range");
+  const app = readFileSync(
+    new URL("../app/retail/stock/movement/MovementApp.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    app.includes('useState({ from: karachiToday(), to: karachiToday() })'),
+    "the Movement screen must open on Today",
+  );
+  assert.ok(
+    app.includes("countByKindGroups("),
+    "tab counts must come from the range-aware counter",
+  );
+  assert.ok(
+    app.includes("of ${tabCounts.all} movements"),
+    "the result text must count the range total, not all time",
+  );
+});
+
+// Stock rows link into the history: one click from a stock row
+// opens the item's complete history on the Movement screen.
+test("item history: Stock rows link to the item history", async () => {
+  const { readFileSync } = await import("node:fs");
+  const stock = readFileSync(
+    new URL("../app/retail/stock/StockApp.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    stock.includes("/retail/stock/movement?product_id=${r.product_id}"),
+    "each stock row must link its History to the movement screen",
+  );
+  assert.ok(stock.includes("History"), "the stock row link must be labeled History");
+});

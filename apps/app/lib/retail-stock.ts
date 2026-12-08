@@ -1104,3 +1104,238 @@ export function barcodeBars(code: string): number[] {
   const digits = code.replace(/\D/g, "") || "0";
   return [...digits].map((ch) => (Number(ch) % 4) + 1);
 }
+
+// ---------------------------------------------------------------------------
+// Item History (owner Dec 8, 2026 — "complete history" of one item:
+// how much stock is on hand, how much moved, from which vendor on
+// which date). Pure helpers, so the movement screen and the tests
+// share one definition of the figures.
+// ---------------------------------------------------------------------------
+
+/** One batch on hand, as the movement API returns it. */
+export interface HistoryBatch {
+  id: string;
+  batch_no: string;
+  qty_on_hand: number;
+  cost_paisa: number;
+  expiry_date: string | null;
+  bin_code: string | null;
+  markdown_percent: number | null;
+  received_at: string | null;
+}
+
+/** One GRN receipt line for the item, as the movement API returns it. */
+export interface HistoryReceipt {
+  grn_id: string;
+  grn_item_id: string;
+  grn_no: string;
+  supplier_id: string | null;
+  supplier_name: string;
+  /** ISO timestamp the GRN was posted / received. */
+  at: string;
+  qty: number;
+  cost_paisa: number;
+  batch_no: string | null;
+  expiry_date: string | null;
+}
+
+/** A movement row, in the shape the movement API returns it. */
+export interface HistoryMovementLike {
+  kind: string;
+  at: string;
+  qtyDelta: number;
+  batchNo: string | null;
+}
+
+/**
+ * The PKT (Asia/Karachi) calendar day of an ISO timestamp — the
+ * day the shop lived it. Movement timestamps are stored in UTC,
+ * so slicing the ISO string would put a 01:00 PKT sale on the
+ * previous UTC day and hide it from the Today view; the PKT day
+ * is the only correct one for a Pakistani shop.
+ */
+export function pktDay(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return String(iso).slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(t));
+}
+
+/**
+ * Is this movement inside the date range? Both bounds are
+ * OPTIONAL (owner Dec 8, 2026 — "date optional"): a blank bound
+ * means no limit on that side, so blank + blank is all time.
+ * Days compare as PKT calendar days (see pktDay).
+ */
+export function movementInRange(
+  m: HistoryMovementLike,
+  from: string,
+  to: string,
+): boolean {
+  const day = pktDay(m.at);
+  if (from !== "" && day < from) return false;
+  if (to !== "" && day > to) return false;
+  return true;
+}
+
+export interface HistoryKindTotal {
+  inQty: number;
+  outQty: number;
+  count: number;
+}
+
+export interface HistoryTotals {
+  /** Total received in the range (Σ positive qtyDelta). */
+  inQty: number;
+  /** Total sent out in the range (Σ |negative qtyDelta|). */
+  outQty: number;
+  /** inQty − outQty for the range. */
+  netQty: number;
+  /** Rows counted in the range. */
+  count: number;
+  byKind: Partial<Record<string, HistoryKindTotal>>;
+}
+
+/**
+ * Totals for the date range (blank bounds = all time). Current
+ * stock is NEVER part of this — it is a point-in-time figure from
+ * the batches and does not move with the date filter.
+ */
+export function computeHistoryTotals(
+  movements: readonly HistoryMovementLike[],
+  from: string,
+  to: string,
+): HistoryTotals {
+  const totals: HistoryTotals = {
+    inQty: 0,
+    outQty: 0,
+    netQty: 0,
+    count: 0,
+    byKind: {},
+  };
+  for (const m of movements) {
+    if (!movementInRange(m, from, to)) continue;
+    totals.count += 1;
+    const k = totals.byKind[m.kind] ?? { inQty: 0, outQty: 0, count: 0 };
+    if (m.qtyDelta > 0) {
+      totals.inQty += m.qtyDelta;
+      k.inQty += m.qtyDelta;
+    } else if (m.qtyDelta < 0) {
+      totals.outQty += -m.qtyDelta;
+      k.outQty += -m.qtyDelta;
+    }
+    k.count += 1;
+    totals.byKind[m.kind] = k;
+  }
+  totals.netQty = totals.inQty - totals.outQty;
+  return totals;
+}
+
+export interface VendorReceiptTotal {
+  supplierName: string;
+  supplierId: string | null;
+  /** Total units received from this vendor. */
+  qty: number;
+  /** Total amount paid to this vendor (Σ qty × cost). */
+  amountPaisa: number;
+  /** Number of receipt lines from this vendor. */
+  count: number;
+  firstAt: string;
+  lastAt: string;
+}
+
+/**
+ * Group receipt lines by vendor — "kis vendor se kitna aaya,
+ * kis date par": one row per vendor with totals + first/last
+ * receipt date. Vendors sort by amount, largest first.
+ */
+export function groupReceiptsByVendor(
+  receipts: readonly HistoryReceipt[],
+): VendorReceiptTotal[] {
+  const byKey = new Map<string, VendorReceiptTotal>();
+  for (const r of receipts) {
+    const key = r.supplier_id ?? `name:${r.supplier_name}`;
+    const row = byKey.get(key) ?? {
+      supplierName: r.supplier_name,
+      supplierId: r.supplier_id,
+      qty: 0,
+      amountPaisa: 0,
+      count: 0,
+      firstAt: r.at,
+      lastAt: r.at,
+    };
+    row.qty += r.qty;
+    row.amountPaisa += Math.round(r.qty * r.cost_paisa);
+    row.count += 1;
+    if (r.at < row.firstAt) row.firstAt = r.at;
+    if (r.at > row.lastAt) row.lastAt = r.at;
+    byKey.set(key, row);
+  }
+  return [...byKey.values()].sort((a, b) => b.amountPaisa - a.amountPaisa);
+}
+
+/**
+ * The receipt a batch came from, matched on batch number: the
+ * latest receipt for that batch number wins (a batch number is
+ * re-used only when a batch is topped up). Null when the batch
+ * did not come from a GRN receipt (manual / opening stock).
+ */
+export function findReceiptForBatch(
+  batchNo: string | null,
+  receipts: readonly HistoryReceipt[],
+): HistoryReceipt | null {
+  if (!batchNo) return null;
+  let found: HistoryReceipt | null = null;
+  for (const r of receipts) {
+    if (r.batch_no !== batchNo) continue;
+    if (!found || r.at > found.at) found = r;
+  }
+  return found;
+}
+
+/**
+ * How much of a batch has already gone back to the supplier
+ * through sent purchase returns (Σ |qtyDelta| of purchase_return
+ * rows naming the batch). The return popup caps a new return at
+ * min(on hand, received − already returned).
+ */
+export function returnedQtyByBatch(
+  movements: readonly HistoryMovementLike[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of movements) {
+    if (m.kind !== "purchase_return" || !m.batchNo) continue;
+    out.set(m.batchNo, (out.get(m.batchNo) ?? 0) + Math.abs(m.qtyDelta));
+  }
+  return out;
+}
+
+/**
+ * Counts per tab / kind group, for the date range only (blank
+ * bounds = all time). A `null` group counts every movement in
+ * range (the "All movements" tab); a movement can count in more
+ * than one group (a sale return counts on its own tab AND on
+ * the combined Return tab) — the same rule the movement screen
+ * has always used. The counts follow the range, so with the
+ * Today filter on, every tab shows today's count for its kind.
+ */
+export function countByKindGroups(
+  movements: readonly HistoryMovementLike[],
+  from: string,
+  to: string,
+  groups: Readonly<Record<string, readonly string[] | null>>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const key of Object.keys(groups)) counts[key] = 0;
+  for (const m of movements) {
+    if (!movementInRange(m, from, to)) continue;
+    for (const [key, kinds] of Object.entries(groups)) {
+      if (kinds === null || kinds.includes(m.kind)) counts[key] += 1;
+    }
+  }
+  return counts;
+}

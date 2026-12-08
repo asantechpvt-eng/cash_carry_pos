@@ -38,6 +38,15 @@ import {
 // matches the Stock screen's per-branch total. A NULL branch /
 // location on a legacy row counts as the Main Branch (Branch 1).
 // An unknown branch is a plain 400 ("Unknown branch").
+//
+// Item History (owner Dec 8, 2026): the same response also carries
+// `batches` (on hand, FEFO order) and `receipts` (every posted GRN
+// line for the item, with vendor + date + qty + cost) — the
+// history view shows stock, vendor receipts and range totals from
+// this one call; the date range is applied client-side, and the
+// current stock stays point-in-time no matter the range. Both are
+// scoped to the same branch as the movements (a branch cashier
+// never sees another branch's batches or receipts).
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -113,6 +122,37 @@ export async function GET(req: Request) {
           WHERE product_id = $1${clause ? clause.sql : ""}`,
         clause ? [productId, ...clause.params] : [productId],
       );
+      // Item History (owner Dec 8, 2026 — "complete history"): the
+      // batches on hand (FEFO order) and every GRN receipt line
+      // for this item, with vendor + date + qty + cost — so the
+      // history view can show stock, vendor receipts and totals
+      // without another round trip. Both are all-time; the client
+      // applies the (optional) date range to the figures. Both are
+      // scoped to the same branch as the movements and the stock
+      // figure (same clause for batches; the GRN leg's branch
+      // rule — NULL branch counts as the Main Branch — for
+      // receipts), so a branch cashier never sees another
+      // branch's batches or receipts.
+      const batches = await client.query(
+        `SELECT id, batch_no, qty_on_hand, cost_paisa, expiry_date,
+                bin_code, markdown_percent, received_at
+           FROM stock_batches
+          WHERE product_id = $1 AND qty_on_hand > 0${clause ? clause.sql : ""}
+          ORDER BY COALESCE(expiry_date, '9999-12-31'), created_at`,
+        clause ? [productId, ...clause.params] : [productId],
+      );
+      const receipts = await client.query(
+        `SELECT g.id AS grn_id, i.id AS grn_item_id, g.grn_no,
+                g.supplier_id, g.supplier_name,
+                COALESCE(g.posted_at, g.received_at, g.created_at) AS at,
+                i.qty, i.cost_paisa, i.batch_no, i.expiry_date
+           FROM retail_grn_items i
+           JOIN retail_grns g ON g.id = i.grn_id
+          WHERE g.status = 'posted' AND i.product_id = $1
+            AND ($2::uuid IS NULL OR g.branch_id = $2 OR (g.branch_id IS NULL AND $2 = $3))
+          ORDER BY at DESC`,
+        [productId, branchId, mainBranchId],
+      );
       return {
         product: {
           ...product.rows[0],
@@ -123,6 +163,29 @@ export async function GET(req: Request) {
         all_branches: meta.branches
           .filter((b) => b.is_active)
           .map((b) => ({ id: b.id, name: b.name })),
+        batches: batches.rows.map((b) => ({
+          id: b.id,
+          batch_no: b.batch_no,
+          qty_on_hand: Number(b.qty_on_hand),
+          cost_paisa: Number(b.cost_paisa),
+          expiry_date: b.expiry_date,
+          bin_code: b.bin_code,
+          markdown_percent:
+            b.markdown_percent === null ? null : Number(b.markdown_percent),
+          received_at: b.received_at,
+        })),
+        receipts: receipts.rows.map((r) => ({
+          grn_id: r.grn_id,
+          grn_item_id: r.grn_item_id,
+          grn_no: r.grn_no,
+          supplier_id: r.supplier_id,
+          supplier_name: r.supplier_name,
+          at: r.at instanceof Date ? r.at.toISOString() : r.at,
+          qty: Number(r.qty),
+          cost_paisa: Number(r.cost_paisa),
+          batch_no: r.batch_no,
+          expiry_date: r.expiry_date,
+        })),
       };
     });
     if (!data) return notFound("Product not found");

@@ -40,7 +40,12 @@ import {
   TRANSFER_IN_MOVEMENT_KINDS,
   TRANSFER_OUT_MOVEMENT_KINDS,
   VOIDED_SALE_MOVEMENT_KINDS,
+  countByKindGroups,
+  movementInRange,
+  type HistoryBatch,
+  type HistoryReceipt,
 } from "@/lib/retail-stock";
+import ItemHistoryCard from "./ItemHistoryCard";
 import {
   FilterDateRange,
   FilterPicker,
@@ -74,6 +79,9 @@ interface MovementResponse {
     current_stock: number;
   };
   movements: MovementRow[];
+  /** Batches on hand + GRN receipts (Item History, owner Dec 8). */
+  batches?: HistoryBatch[];
+  receipts?: HistoryReceipt[];
 }
 
 export default function MovementApp() {
@@ -83,11 +91,30 @@ export default function MovementApp() {
   const [data, setData] = useState<MovementResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const productSearch = useRetailProductSearch();
+  // Manage buttons (Adjust / Return / Edit / Markdown) are
+  // owner/supervisor only — the same cosmetic gate the shell
+  // uses elsewhere (/api/me role; the APIs 403 the rest anyway).
+  const [canManage, setCanManage] = useState(false);
+  useEffect(() => {
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const role = d?.role as string | undefined;
+        setCanManage(role === "owner" || role === "supervisor");
+      })
+      .catch(() => setCanManage(false));
+  }, []);
   // Premium filters (owner Dec 7): specific item (the picker),
   // date range and movement kind — all on one bar. The range
-  // defaults to all time so no movement is ever hidden; narrowing
-  // it filters the rows already loaded, on screen.
-  const [range, setRange] = useState({ from: "2000-01-01", to: karachiToday() });
+  // DEFAULTS TO TODAY (owner Dec 8, 2026 — "aaj ki current
+  // punching nazar aani chahye"): the screen opens on today's
+  // punching — sales, returns, receipts, adjustments, every
+  // kind — with today's counts on every tab. The quick ranges
+  // (Today / Yesterday / Last 7 days / This month) switch it in
+  // one tap, and Clear shows the full history: the range is
+  // OPTIONAL, blank From / To means no limit on that side, so
+  // blank + blank is all time and no movement is ever hidden.
+  const [range, setRange] = useState({ from: karachiToday(), to: karachiToday() });
   const [kind, setKind] = useState("all");
   // Movement tabs (owner Dec 7 + Dec 8, 2026): one tab per
   // movement kind — "All movements", "Sale" (order-punch sales
@@ -223,38 +250,27 @@ export default function MovementApp() {
         : kinds,
     [kinds, tab],
   );
-  const tabCounts = useMemo(() => {
-    const counts: Record<MovementTab, number> = {
-      all: 0,
-      sale: 0,
-      purchase: 0,
-      purchase_return: 0,
-      sale_return: 0,
-      sale_void: 0,
-      adjustment: 0,
-      transfer_in: 0,
-      transfer_out: 0,
-      production_use: 0,
-      production: 0,
-      returns: 0,
-    };
-    for (const m of data?.movements ?? []) {
-      counts.all += 1;
-      (Object.keys(TAB_KINDS) as MovementTab[]).forEach((t) => {
-        if (t !== "all" && (TAB_KINDS[t] as string[]).includes(m.kind)) {
-          counts[t] += 1;
-        }
-      });
-    }
-    return counts;
-  }, [data]);
+  // Tab counts follow the date range (owner Dec 8, 2026 —
+  // Today + tabs combined): with the Today filter on, every tab
+  // shows today's count for its kind, so the count and the rows
+  // on screen always agree. All-time counts return when the
+  // range is cleared to blank.
+  const tabCounts = useMemo(
+    () =>
+      countByKindGroups(
+        data?.movements ?? [],
+        range.from,
+        range.to,
+        TAB_KINDS,
+      ) as Record<MovementTab, number>,
+    [data, range],
+  );
   const visible = useMemo(
     () =>
       (data?.movements ?? []).filter((m) => {
         const tabKinds = TAB_KINDS[tab];
         if (tabKinds && !tabKinds.includes(m.kind)) return false;
-        const day = String(m.at).slice(0, 10);
-        if (day < range.from || day > range.to) return false;
+        if (!movementInRange(m, range.from, range.to)) return false;
         if (kind !== "all" && m.kind !== kind) return false;
         return true;
       }),
@@ -286,17 +302,20 @@ export default function MovementApp() {
       <div className="retail-scroll space-y-4">
       <PremiumFilterBar
         title="Filter movements"
-        hasActiveFilters={picked !== null || kind !== "all" || range.from !== "2000-01-01"}
+        hasActiveFilters={picked !== null || kind !== "all" || range.from !== "" || range.to !== ""}
         onClear={() => {
           setKind("all");
-          setRange({ from: "2000-01-01", to: karachiToday() });
+          setRange({ from: "", to: "" });
           router.push("/retail/stock/movement");
         }}
-        resultText={data ? `${visible.length} of ${data.movements.length} movements` : undefined}
+        resultText={data ? `${visible.length} of ${tabCounts.all} movements` : undefined}
         activeChips={[
           ...(picked ? [{ key: "item", label: `Item: ${picked.label}`, onRemove: () => router.push("/retail/stock/movement") }] : []),
           ...(kind !== "all"
             ? [{ key: "kind", label: `Kind: ${MOVEMENT_KIND_LABELS[kind as keyof typeof MOVEMENT_KIND_LABELS] ?? kind}`, onRemove: () => setKind("all") }]
+            : []),
+          ...(range.from !== "" || range.to !== ""
+            ? [{ key: "range", label: `Dates: ${range.from === "" ? "start" : range.from} → ${range.to === "" ? "today" : range.to}`, onRemove: () => setRange({ from: "", to: "" }) }]
             : []),
         ]}
       >
@@ -333,6 +352,19 @@ export default function MovementApp() {
       )}
       {data && (
         <>
+          {/* Item History (owner Dec 8, 2026) — the complete
+              picture for the picked item: stock, what moved in
+              the selected range, which vendor it came from, and
+              the actions to manage it — above the movement tabs. */}
+          <ItemHistoryCard
+            product={data.product}
+            batches={data.batches ?? []}
+            receipts={data.receipts ?? []}
+            movements={data.movements}
+            range={range}
+            canManage={canManage}
+            onRefresh={() => load(productId)}
+          />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter movements by type">
             {(
               [

@@ -747,6 +747,13 @@ export default function StockApp() {
                         <Link href={`/retail/stock/rate-compare?product_id=${r.product_id}`} className={btnGhostCls}>
                           Rates
                         </Link>{" "}
+                        {/* Item History (owner Dec 8, 2026): one
+                            click from a stock row opens the item's
+                            complete history — stock, movements,
+                            vendors, actions. */}
+                        <Link href={`/retail/stock/movement?product_id=${r.product_id}`} className={`${btnGhostCls} ml-1.5`}>
+                          History
+                        </Link>{" "}
                         <DeleteProductButton
                           productId={r.product_id}
                           productName={r.name}
