@@ -1636,6 +1636,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
   // Save each page's content scroll so a back-pill landing can
   // restore the exact place (dashboard start complaint above).
+  // Retail pages scroll inside .retail-scroll (the fit-layout
+  // region), not the window — capture-phase listening sees both;
+  // only the page scroller (or the window when there is none)
+  // counts, never the sidebar nav or an inner list.
   useEffect(() => {
     if (
       pathname === "/login" ||
@@ -1646,21 +1650,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     let queued = false;
-    const onScroll = () => {
+    const onScroll = (e: Event) => {
       // After a navigation the browser scrolls to top; that event
       // must not overwrite the page just left (its listener is
       // still attached until effects re-run).
       if (window.location.pathname !== pathname || queued) return;
+      const scroller = document.querySelector(".retail-scroll");
+      if (scroller ? e.target !== scroller : e.target !== document) return;
       queued = true;
       requestAnimationFrame(() => {
         queued = false;
-        if (window.location.pathname === pathname) {
-          writePageScroll(pathname, window.scrollY);
-        }
+        if (window.location.pathname !== pathname) return;
+        const el = document.querySelector(".retail-scroll");
+        writePageScroll(
+          pathname,
+          el instanceof HTMLElement ? el.scrollTop : window.scrollY,
+        );
       });
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    document.addEventListener("scroll", onScroll, {
+      capture: true,
+      passive: true,
+    });
+    return () =>
+      document.removeEventListener("scroll", onScroll, { capture: true });
   }, [pathname]);
   useEffect(() => {
     if (meStatus === "loading" || navQuery !== "") return;
@@ -1727,7 +1740,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       const y = readPageScroll(pathname);
       if (y > 0) {
         const restore = () => {
-          if (window.location.pathname === pathname && window.scrollY < y - 4) {
+          if (window.location.pathname !== pathname) return;
+          const el = document.querySelector(".retail-scroll");
+          if (el instanceof HTMLElement) {
+            if (el.scrollTop < y - 4) el.scrollTop = y;
+          } else if (window.scrollY < y - 4) {
             window.scrollTo(0, y);
           }
         };
