@@ -104,5 +104,7 @@ test("print header title source: every hub report carries a printable title", ()
   // Summary, Inventory Average Cost, Inventory Snapshot, Cut Size,
   // Inventory Ageing (Purchase Based), Inventory Ageing (Sale Based).
   // Audit Stock train (owner Dec 8, 2026): +1 — Audit Stock Report.
-  assert.equal(allReports().length, 41, "the hub catalog holds 41 reports");
+  // Price change history train (owner Dec 8, 2026): +1 — Price
+  // Change History (B).
+  assert.equal(allReports().length, 42, "the hub catalog holds 42 reports");
 });
