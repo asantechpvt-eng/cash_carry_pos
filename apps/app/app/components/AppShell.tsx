@@ -153,6 +153,9 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/reports", label: "Reports", icon: IconReports },
   { href: "/retail/schemes", label: "Promotion", icon: IconPromotions },
   { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
+  // Udhaar Reminders (owner Dec 8, 2026): khata customers who owe,
+  // with due dates + one-click WhatsApp reminders.
+  { href: "/retail/credit/reminders", label: "Udhaar Reminders", icon: IconAccounting },
   // Retail Expenses (Xona full-parity, Nov 2026): the manual
   // expenses page — owner/supervisor only, like its API.
   { href: "/retail/expenses", label: "Expenses", icon: IconBanknote },
@@ -453,6 +456,9 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // recorded by all three at the API; limit edits are owner/
   // supervisor there.
   "/retail/credit": ["owner", "supervisor", "cashier"],
+  // Udhaar Reminders (owner Dec 8, 2026): same audience as the
+  // credit ledger — the cashier sends the reminder himself.
+  "/retail/credit/reminders": ["owner", "supervisor", "cashier"],
   // Retail Expenses (Xona full-parity, Nov 2026): owner /
   // supervisor only — expenses are finance data (the finance
   // privacy lockdown), matching the retail reports/expenses API.
@@ -544,6 +550,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/reports",
   "/retail/schemes",
   "/retail/credit",
+  "/retail/credit/reminders",
   "/retail/sales",
   "/retail/top-selling",
   "/retail/manual-profits",
@@ -631,6 +638,7 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/categories": "retail_catalog",
   "/retail/suppliers": "retail_catalog",
   "/retail/credit": "udhaar",
+  "/retail/credit/reminders": "udhaar",
   "/retail/customers": "customers",
   "/retail/expenses": "retail_counter",
   "/retail/ledgers/customers": "udhaar",

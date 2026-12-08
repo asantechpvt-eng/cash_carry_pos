@@ -461,6 +461,8 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/dashboard",
     "/retail/day-close",
     "/retail/credit",
+    // Udhaar reminders (owner Dec 8, 2026): khata due-date list.
+    "/retail/credit/reminders",
     "/retail/sales",
     "/retail/top-selling",
     "/retail/ledgers/customers",

@@ -55,6 +55,8 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/reports": "sales",
   "/retail/schemes": "sales",
   "/retail/credit": "sales",
+  // Udhaar Reminders (owner Dec 8, 2026) sits with the khata views.
+  "/retail/credit/reminders": "sales",
   "/retail/expenses": "sales",
   "/retail/sales": "sales",
   "/retail/top-selling": "sales",

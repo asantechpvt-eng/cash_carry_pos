@@ -543,6 +543,8 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/dashboard",
   "/retail/day-close",
   "/retail/credit",
+  // Udhaar Reminders (owner Dec 8, 2026): khata due-date reminders.
+  "/retail/credit/reminders",
   // Retail Xona full-parity (Nov 2026): the remaining dedicated
   // tabs — Sales, Top Selling, Customers, Suppliers, Product
   // Categories, Purchases and Manual Profits.

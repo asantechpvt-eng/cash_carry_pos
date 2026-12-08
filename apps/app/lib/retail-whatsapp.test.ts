@@ -55,6 +55,23 @@ test("khata reminder: name, shop, exact amount, age phrase when given", () => {
   assert.ok(bare.includes("Rs 500"));
 });
 
+test("khata reminder: due date appended when given (Dec 8 Udhaar Reminders)", () => {
+  const withDue = buildKhataReminderMessage({
+    shopName: "Shop",
+    customerName: "Ali",
+    outstandingPaisa: 50000,
+    dueDate: "2026-12-10",
+  });
+  assert.ok(withDue.includes("due date 2026-12-10"));
+  assert.ok(withDue.includes("Rs 500"));
+  const withoutDue = buildKhataReminderMessage({
+    shopName: "Shop",
+    customerName: "Ali",
+    outstandingPaisa: 50000,
+  });
+  assert.ok(!withoutDue.includes("due date"));
+});
+
 test("supplier reminder: amount, GRN ref and due date when given", () => {
   const msg = buildSupplierReminderMessage({
     shopName: "Al Kareem",

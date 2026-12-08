@@ -56,16 +56,21 @@ export function khataAgePhrase(buckets: {
   return null;
 }
 
-/** The khata reminder (3.2): outstanding + age when known. */
+/** The khata reminder (3.2): outstanding + age when known. (Dec 8,
+ *  Udhaar Reminders) `dueDate` adds "due date <date>" when the
+ *  reminders list knows it — the plain reminder without a date
+ *  keeps its old wording. */
 export function buildKhataReminderMessage(args: {
   shopName: string;
   customerName: string;
   outstandingPaisa: number;
   agePhrase?: string | null;
+  dueDate?: string | null;
 }): string {
+  const due = args.dueDate ? ` — due date ${args.dueDate}` : "";
   const lines = [
     `Hello ${args.customerName},`,
-    `This is a reminder from ${args.shopName}: your credit balance of ${formatPaisa(args.outstandingPaisa)} is still unpaid${args.agePhrase ? ` — ${args.agePhrase}` : ""}.`,
+    `This is a reminder from ${args.shopName}: your credit balance of ${formatPaisa(args.outstandingPaisa)} is still unpaid${args.agePhrase ? ` — ${args.agePhrase}` : ""}${due}.`,
     "Please pay soon. Thank you.",
   ];
   return lines.join("\n");
