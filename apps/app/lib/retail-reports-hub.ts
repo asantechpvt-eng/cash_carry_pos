@@ -180,6 +180,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "price-change-history",
+        title: "Price Change History (B)",
+        description: "When an item's price changed, who changed it, old price vs new price side by side.",
+        keywords: "price change history old new who changed b",
+        roles: MANAGERS,
+      },
+      {
         id: "cashier-exceptions",
         title: "Cashier exceptions",
         description: "Cancelled bills, big discounts and supervisor approvals — per cashier, per day.",

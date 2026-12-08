@@ -79,7 +79,8 @@ export async function PUT(req: Request, { params }: Ctx) {
   try {
     const outcome: Outcome = await withTenant(session.tenantId, async (client) => {
       const existing = await client.query(
-        "SELECT id, low_stock_alert FROM products WHERE id = $1",
+        `SELECT id, low_stock_alert, retail_price_paisa, wholesale_price_paisa, cost_paisa
+           FROM products WHERE id = $1`,
         [id],
       );
       if (existing.rowCount === 0) return { missing: true } as const;
@@ -183,10 +184,29 @@ export async function PUT(req: Request, { params }: Ctx) {
                   : { type: "percent_off", percent: parsed.default_discount.percent },
             )
           : null;
+      // (Price change history, owner Dec 8, 2026) The audit row carries
+      // the old and new prices — same before/after shape as the bulk
+      // prices route — so the history view can show old vs new side by
+      // side. Only when a price actually moved.
+      const oldPrices = {
+        retail_price_paisa: Number(existing.rows[0].retail_price_paisa),
+        wholesale_price_paisa: Number(existing.rows[0].wholesale_price_paisa),
+        cost_paisa: Number(existing.rows[0].cost_paisa),
+      };
+      const newPrices = {
+        retail_price_paisa: parsed.retail_price_paisa,
+        wholesale_price_paisa: parsed.wholesale_price_paisa,
+        cost_paisa: parsed.cost_paisa,
+      };
+      const pricesChanged =
+        oldPrices.retail_price_paisa !== newPrices.retail_price_paisa ||
+        oldPrices.wholesale_price_paisa !== newPrices.wholesale_price_paisa ||
+        oldPrices.cost_paisa !== newPrices.cost_paisa;
       await audit(client, session, "retail.product.update", "product", id, {
         sku: parsed.sku,
         name: parsed.name,
         retail_price_paisa: parsed.retail_price_paisa,
+        ...(pricesChanged ? { before: oldPrices, after: newPrices } : {}),
         ...(ddSync && ddSync.action !== "none"
           ? { default_discount: ddSync.action, scheme_id: ddSync.schemeId }
           : {}),

@@ -2124,6 +2124,12 @@ export default function ProductsCatalog({
           action={
             <div className="flex flex-wrap gap-2">
               <button type="button" className={btnGhostCls} onClick={() => startEdit(detail.product)}>Edit</button>
+              <Link
+                href={`/retail/reports?report=price-change-history&product_id=${detail.product.id}`}
+                className={btnGhostCls}
+              >
+                Price history
+              </Link>
               {detail.product.is_active && (
                 <button type="button" className={btnDangerCls} onClick={() => void onDeactivate(detail.product)}>Deactivate</button>
               )}

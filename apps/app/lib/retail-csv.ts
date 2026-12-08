@@ -73,6 +73,10 @@ export const RETAIL_EXPORT_KINDS = [
   // and amount, loss and gain), so the file can never disagree
   // with the screen.
   "audit",
+  // Owner Dec 8, 2026: Price Change History (B) — same table as the
+  // report screen, so the file can never disagree with it.
+  "price-change-history",
+] as const;
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

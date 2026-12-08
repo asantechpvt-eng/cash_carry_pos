@@ -192,6 +192,13 @@ export async function POST(req: Request) {
         sku: parsed.sku,
         name: parsed.name,
         retail_price_paisa: parsed.retail_price_paisa,
+        // (Price change history, owner Dec 8, 2026) The initial price —
+        // the history view shows it as old "—" → new price.
+        after: {
+          retail_price_paisa: parsed.retail_price_paisa,
+          wholesale_price_paisa: parsed.wholesale_price_paisa,
+          cost_paisa: parsed.cost_paisa,
+        },
         ...(ddSync && ddSync.action !== "none"
           ? { default_discount: ddSync.action, scheme_id: ddSync.schemeId }
           : {}),

@@ -25,6 +25,11 @@ import {
 import { formatPaisa } from "@/lib/money";
 import { formatAuditDetails } from "@/lib/retail-reports-c7";
 import {
+  PRICE_HISTORY_FIELD_LABELS,
+  type PriceHistoryRow,
+  type PriceHistorySourceSlug,
+} from "@/lib/retail-price-history-store";
+import {
   filterLedgerCustomers,
   filterReportExpenses,
 } from "@/lib/retail-list-search";
@@ -1292,6 +1297,7 @@ function ExportsCard() {
     { kind: "return-items", label: "Return Items Report" },
     { kind: "audit", label: "Audit Stock Report" },
     { kind: "audit-trail", label: "Audit Trail (B)" },
+    { kind: "price-change-history", label: "Price Change History (B)" },
   ];
   return (
     <Card title="Export CSV / PDF / Excel">
@@ -3538,6 +3544,212 @@ function AuditTrailSection() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// B — Price Change History (owner Dec 8, 2026): when an item's price
+// changed, who changed it, old vs new side by side. Built on the
+// audit_log — product form edits, bulk price updates, batch cost
+// edits and markdowns all land here, newest first. Deep-linkable
+// with ?product_id=<id> (the product detail panel links here).
+// ---------------------------------------------------------------------------
+
+const PRICE_HISTORY_SOURCES: { slug: PriceHistorySourceSlug; label: string }[] = [
+  { slug: "product-form", label: "Product form" },
+  { slug: "bulk", label: "Bulk prices" },
+  { slug: "batch-cost", label: "Batch cost" },
+  { slug: "markdown", label: "Markdown" },
+];
+
+function PriceChangeHistorySection() {
+  const searchParams = useSearchParams();
+  const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [actorFilter, setActorFilter] = useState("");
+  const products = useRetailProducts();
+  const [report, setReport] = useState<{
+    business_name: string | null;
+    rows: PriceHistoryRow[];
+    total: number;
+    capped: boolean;
+    actors: { id: string; name: string }[];
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // ?product_id= deep link (product detail panel): resolve the label
+  // once the product list loads.
+  const productIdParam = searchParams.get("product_id");
+  useEffect(() => {
+    if (productIdParam && !item && products) {
+      const found = products.find((p) => p.id === productIdParam);
+      if (found) setItem(found);
+    }
+  }, [productIdParam, products, item]);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const params = new URLSearchParams({ from: range.from, to: range.to });
+        if (item) params.set("product_id", item.id);
+        if (sourceFilter) params.set("source", sourceFilter);
+        if (actorFilter) params.set("actor", actorFilter);
+        const res = await apiGet<{
+          business_name: string | null;
+          rows: PriceHistoryRow[];
+          total: number;
+          capped: boolean;
+          actors: { id: string; name: string }[];
+        }>(`/api/retail/reports/price-change-history?${params.toString()}`);
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range, item, sourceFilter, actorFilter]);
+
+  const exportQuery = (() => {
+    const params = new URLSearchParams({ from: range.from, to: range.to });
+    if (item) params.set("product_id", item.id);
+    if (sourceFilter) params.set("source", sourceFilter);
+    if (actorFilter) params.set("actor", actorFilter);
+    return params.toString();
+  })();
+
+  const money = (paisa: number | null) => (paisa === null ? "—" : formatPaisa(paisa));
+  const delta = (r: PriceHistoryRow) => {
+    if (r.old_paisa === null || r.new_paisa === null) return "—";
+    const d = r.new_paisa - r.old_paisa;
+    if (d === 0) return "Rs 0.00";
+    return `${d > 0 ? "+" : "−"}${formatPaisa(Math.abs(d))}`;
+  };
+
+  return (
+    <Card title="Price Change History (B)">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Every price change for this shop — when it changed, who changed it, old price vs new
+        price side by side. Product form edits, bulk price updates, batch cost edits and
+        markdowns all land here, newest first.
+      </p>
+      <PremiumFilterBar
+        title="Filter price changes"
+        hasActiveFilters={item !== null || sourceFilter !== "" || actorFilter !== ""}
+        onClear={() => {
+          setItem(null);
+          setSourceFilter("");
+          setActorFilter("");
+        }}
+        resultText={report ? `${report.rows.length} ${report.rows.length === 1 ? "change" : "changes"}` : undefined}
+        activeChips={[
+          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(sourceFilter
+            ? [{
+                key: "source",
+                label: `Source: ${PRICE_HISTORY_SOURCES.find((s) => s.slug === sourceFilter)?.label ?? sourceFilter}`,
+                onRemove: () => setSourceFilter(""),
+              }]
+            : []),
+          ...(actorFilter
+            ? [{
+                key: "actor",
+                label: `Changed by: ${report?.actors.find((a) => a.id === actorFilter)?.name ?? actorFilter}`,
+                onRemove: () => setActorFilter(""),
+              }]
+            : []),
+        ]}
+      >
+        <FilterDateRange range={range} onChange={setRange} />
+        <FilterPicker
+          label="Item"
+          placeholder="Type code, name or SKU — or press F1"
+          options={products}
+          value={item}
+          onPick={setItem}
+          onClear={() => setItem(null)}
+          f1Opens
+        />
+        <label className="text-sm text-muted">
+          Source
+          <select className={inputCls} value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+            <option value="">All sources</option>
+            {PRICE_HISTORY_SOURCES.map((s) => (
+              <option key={s.slug} value={s.slug}>{s.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Changed by
+          <select className={inputCls} value={actorFilter} onChange={(e) => setActorFilter(e.target.value)}>
+            <option value="">Everyone</option>
+            {(report?.actors ?? []).map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+        </label>
+        <ExportButtons base="/api/retail/exports/price-change-history" query={exportQuery} />
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading price changes…</p>}
+      {report && (
+        <>
+          <p className="mb-3 text-sm font-semibold text-ink">
+            {report.business_name ?? "Price Change History"} — {range.from} to {range.to}
+          </p>
+          <p className="mb-3 text-sm text-muted">
+            Showing {report.rows.length} of {report.total} changes (latest first
+            {report.capped ? ", capped at 500 — narrow the dates or pick an item to see more" : ""}).
+          </p>
+          {report.rows.length === 0 ? (
+            <EmptyNote>No price changes in this range.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Date / Time</th>
+                    <th className={thCls}>Item</th>
+                    <th className={thCls}>Change</th>
+                    <th className={thNumCls}>Old Price</th>
+                    <th className={thNumCls}>New Price</th>
+                    <th className={thNumCls}>Change</th>
+                    <th className={thCls}>Changed By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.rows.map((r) => (
+                    <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>{new Date(r.at).toLocaleString("en-GB", { timeZone: "Asia/Karachi" })}</td>
+                      <td className={`${tdCls} font-medium text-ink`}>
+                        {r.name}
+                        <span className="block text-xs font-normal text-muted">{r.sku}{r.batch_no ? ` · Batch ${r.batch_no}` : ""}</span>
+                      </td>
+                      <td className={tdCls}>
+                        {r.field === "markdown" && r.old_percent !== null && r.new_percent !== null
+                          ? `Markdown ${r.old_percent}% → ${r.new_percent}%`
+                          : PRICE_HISTORY_FIELD_LABELS[r.field]}
+                        <span className="block text-xs font-normal text-muted">{r.source}</span>
+                      </td>
+                      <td className={tdNumCls}>{money(r.old_paisa)}</td>
+                      <td className={`${tdNumCls} font-semibold text-ink`}>{money(r.new_paisa)}</td>
+                      <td className={tdNumCls}>{delta(r)}</td>
+                      <td className={tdCls}>{r.actor_name ?? "System"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function ZReportsSection() {
   const [date, setDate] = useState(karachiToday);
   const [kind, setKind] = useState<"Z" | "X">("Z");
@@ -5023,6 +5235,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   consolidated: () => <ConsolidatedReportSection />,
   "z-reports": () => <ZReportsSection />,
   "audit-trail": () => <AuditTrailSection />,
+  "price-change-history": () => <PriceChangeHistorySection />,
   exports: () => <ExportsCard />,
   // Premium filters train (owner Dec 7, 2026): Nimbus A/B/C/D groups
   // + Custom Report builder.

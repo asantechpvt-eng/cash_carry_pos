@@ -1812,6 +1812,51 @@ export function auditTrailExportTable(
 }
 
 // ---------------------------------------------------------------------------
+// Price change history (owner Dec 8, 2026): the same rows the report
+// screen shows — old vs new side by side — so the file can never
+// disagree with the screen.
+// ---------------------------------------------------------------------------
+
+export interface PriceHistoryExportRow {
+  created_at: string;
+  sku: string;
+  name: string;
+  change: string;
+  old_price: string;
+  new_price: string;
+  change_amount: string;
+  actor_name: string | null;
+  source: string;
+}
+
+export function priceChangeHistoryExportTable(
+  rows: readonly PriceHistoryExportRow[],
+  from: string,
+  to: string,
+  total: number,
+): ExportTable {
+  return {
+    title: "Price Change History (B)",
+    subtitle: `Price changes for this shop, ${from} to ${to}. Showing ${rows.length} of ${total} changes (latest first, capped at 500).`,
+    columns: [
+      { key: "created_at", header: "Date/Time" },
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Item" },
+      { key: "change", header: "Change" },
+      { key: "old_price", header: "Old Price" },
+      { key: "new_price", header: "New Price" },
+      { key: "change_amount", header: "Change" },
+      { key: "actor_name", header: "Changed By" },
+      { key: "source", header: "Source" },
+    ],
+    rows: rows.map((r) => [
+      r.created_at, r.sku, r.name, r.change, r.old_price, r.new_price, r.change_amount,
+      r.actor_name ?? "System", r.source,
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // DoE Train B — the Retail Dashboard export + the per-branch
 // supplier payables export. Same rule as C6/C7: each builder takes
 // the rows its report route returns and produces the table the

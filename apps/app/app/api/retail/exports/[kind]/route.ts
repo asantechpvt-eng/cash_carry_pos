@@ -12,7 +12,7 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { matchesCategory } from "@/lib/retail-categories";
-import { isRetailExportKind } from "@/lib/retail-csv";
+import { isRetailExportKind, paisaToRupeesText } from "@/lib/retail-csv";
 import {
   accountLedgerExportTable,
   allItemsExportTable,
@@ -39,6 +39,7 @@ import {
   manualProfitsExportTable,
   monthlyExportTable,
   productProfitExportTable,
+  priceChangeHistoryExportTable,
   productsExportTable,
   purchasesExportTable,
   receivablePayableExportTable,
@@ -99,6 +100,10 @@ import { fetchSalespersonSales } from "@/lib/retail-salesperson-report-store";
 import { fetchDiscountedItems } from "@/lib/retail-discounted-items-store";
 import { fetchReturnItems } from "@/lib/retail-return-items-store";
 import { fetchAuditReport } from "@/lib/retail-audit-store";
+import {
+  fetchPriceChangeHistory,
+  PRICE_HISTORY_FIELD_LABELS,
+} from "@/lib/retail-price-history-store";
 import {
   parseStoredSplitLegs,
   summarizeSplitLegs,
@@ -288,6 +293,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "income-statement" || kind === "inventory-worth" || kind === "receivable-payable" ||
     kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
     kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
+    kind === "price-change-history" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
@@ -311,6 +317,7 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "card-banks" || kind === "bank-summary" || kind === "income-statement" || kind === "receivable-payable" ||
       kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
       kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
+      kind === "price-change-history" ||
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
       kind === "return-items" || kind === "account-ledger" || kind === "audit") {
     range = monthRange(url);
@@ -1572,6 +1579,49 @@ export async function GET(req: Request, { params }: Ctx) {
           entity_type: r.entity_type,
           entity_id: r.entity_id,
           details: formatAuditDetails(r.details),
+        })),
+        from,
+        to,
+        report.total,
+      ));
+    }
+    // (Price change history, owner Dec 8, 2026) Same rows as the
+    // report screen — old vs new side by side — so the file can
+    // never disagree with it.
+    if (kind === "price-change-history") {
+      const { from, to } = range as { from: string; to: string };
+      const productId = url.searchParams.get("product_id");
+      const actor = url.searchParams.get("actor");
+      const source = url.searchParams.get("source");
+      const report = await fetchPriceChangeHistory(client, session.tenantId, from, to, {
+        productId: productId ?? null,
+        actorId: actor ?? null,
+        source:
+          source === "product-form" || source === "bulk" || source === "batch-cost" || source === "markdown"
+            ? source
+            : null,
+      });
+      const money = (paisa: number | null): string =>
+        paisa === null ? "—" : `Rs ${paisaToRupeesText(paisa)}`;
+      return withShopName(priceChangeHistoryExportTable(
+        report.rows.map((r) => ({
+          created_at: r.at,
+          sku: r.sku,
+          name: r.name,
+          change:
+            r.field === "markdown" && r.old_percent !== null && r.new_percent !== null
+              ? `Markdown ${r.old_percent}% → ${r.new_percent}%`
+              : PRICE_HISTORY_FIELD_LABELS[r.field],
+          old_price: money(r.old_paisa),
+          new_price: money(r.new_paisa),
+          change_amount:
+            r.old_paisa === null || r.new_paisa === null
+              ? "—"
+              : r.new_paisa === r.old_paisa
+                ? "Rs 0.00"
+                : `${r.new_paisa > r.old_paisa ? "+" : "−"}Rs ${paisaToRupeesText(Math.abs(r.new_paisa - r.old_paisa))}`,
+          actor_name: r.actor_name,
+          source: r.source,
         })),
         from,
         to,

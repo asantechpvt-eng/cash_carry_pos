@@ -559,6 +559,22 @@ export async function setBatchMarkdown(
   if (percent !== null && (!Number.isInteger(percent) || percent < 0 || percent > 100)) {
     return { error: "Markdown must be a whole percent between 0 and 100" };
   }
+  const before = await client.query(
+    `SELECT b.markdown_percent, b.product_id, p.retail_price_paisa
+       FROM stock_batches b
+       JOIN products p ON p.id = b.product_id
+      WHERE b.id = $1 FOR UPDATE`,
+    [batchId],
+  );
+  if (before.rowCount === 0) return { error: "Batch not found", missing: true };
+  const oldPercent = before.rows[0].markdown_percent as number | null;
+  const retailPaisa = Number(before.rows[0].retail_price_paisa);
+  // (Price change history, owner Dec 8, 2026) The marked price is the
+  // retail price less the markdown percent, computed at write time so
+  // the history view can show old vs new marked price side by side.
+  // Clearing the markdown returns the marked price to the full retail.
+  const markedPaisa = (pct: number | null): number =>
+    pct === null ? retailPaisa : Math.round((retailPaisa * (100 - pct)) / 100);
   const res = await client.query(
     `UPDATE stock_batches SET markdown_percent = $1, updated_at = now()
       WHERE id = $2 RETURNING id`,
@@ -566,7 +582,10 @@ export async function setBatchMarkdown(
   );
   if (res.rowCount === 0) return { error: "Batch not found", missing: true };
   await audit(client, session, "retail.markdown.set", "stock_batch", batchId, {
-    markdown_percent: percent,
+    product_id: before.rows[0].product_id as string,
+    markdown_percent: { from: oldPercent, to: percent },
+    retail_price_paisa: retailPaisa,
+    marked_price_paisa: { from: markedPaisa(oldPercent), to: markedPaisa(percent) },
   });
   return { batch_id: batchId, markdown_percent: percent };
 }
