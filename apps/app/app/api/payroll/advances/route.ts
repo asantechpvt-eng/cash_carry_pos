@@ -107,11 +107,15 @@ export async function POST(req: Request) {
   if (note === undefined) return badRequest("note is invalid");
   const result = await withTenant(session.tenantId, async (client) => {
     const user = await client.query(
-      "SELECT id, is_active FROM users WHERE id = $1",
+      `SELECT u.id,
+              (u.is_active OR (u.email IS NULL AND u.role_id IS NULL)) AS is_active,
+              COALESCE(p.employment_status, 'active') AS employment_status
+         FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id
+        WHERE u.id = $1`,
       [body.userId],
     );
     if (!user.rows[0]) return fail(404, { error: "Staff member not found" });
-    if (!user.rows[0].is_active) {
+    if (!user.rows[0].is_active || user.rows[0].employment_status !== "active") {
       return fail(400, {
         error: "That staff account is deactivated — reactivate it before giving an advance",
         code: "USER_INACTIVE",

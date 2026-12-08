@@ -46,7 +46,10 @@ export async function POST(req: Request) {
     let userId = body.userId as string;
     if (hasCode) {
       const found = await client.query<{ id: string }>(
-        "SELECT id FROM users WHERE upper(staff_code) = upper($1) AND is_active",
+        `SELECT u.id FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id
+          WHERE upper(u.staff_code) = upper($1)
+            AND (u.is_active OR (u.email IS NULL AND u.role_id IS NULL))
+            AND COALESCE(p.employment_status, 'active') = 'active'`,
         [(body.staffCode as string).trim()],
       );
       if (!found.rows[0]) {

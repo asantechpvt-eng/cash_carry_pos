@@ -1640,8 +1640,16 @@ export async function punchAttendance(
   }
   const approver = await verifySupervisorPin(client, input.pin);
   if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+  // Record-only staff (email NULL + role NULL) are is_active=false by
+  // design — they have no login to switch on — but their attendance
+  // is exactly what payroll needs, so they punch like anyone else
+  // while their HR record is active. A Left record never punches.
   const user = await client.query<{ full_name: string; staff_code: string | null; branch_id: string | null }>(
-    "SELECT full_name, staff_code, branch_id FROM users WHERE id = $1 AND is_active",
+    `SELECT u.full_name, u.staff_code, u.branch_id
+       FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id
+      WHERE u.id = $1
+        AND (u.is_active OR (u.email IS NULL AND u.role_id IS NULL))
+        AND COALESCE(p.employment_status, 'active') = 'active'`,
     [input.userId],
   );
   if (!user.rows[0]) return fail(404, { error: "Staff member not found" });
@@ -1864,7 +1872,7 @@ export async function payrollRegister(
             p.duty_hours, p.break_minutes, p.overtime_enabled
        FROM users u
        LEFT JOIN employee_profiles p ON p.user_id = u.id
-      WHERE u.is_active
+      WHERE (u.is_active OR (u.email IS NULL AND u.role_id IS NULL))
         AND COALESCE(p.employment_status, 'active') = 'active'
       ORDER BY u.full_name`,
   );
@@ -2142,7 +2150,7 @@ export async function payrollOverview(
        (SELECT period FROM today) AS period,
        (SELECT count(*)::int FROM users u
           LEFT JOIN employee_profiles p ON p.user_id = u.id
-         WHERE u.is_active
+         WHERE (u.is_active OR (u.email IS NULL AND u.role_id IS NULL))
            AND COALESCE(p.employment_status, 'active') = 'active') AS workforce,
        (SELECT count(DISTINCT user_id)::int FROM attendance_records
          WHERE work_date = (SELECT d FROM today)
