@@ -1604,7 +1604,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       nav.scrollHeight,
       nav.clientHeight,
     );
-    if (saved > 0) nav.scrollTop = saved;
+    if (saved > 0) {
+      // The owner's saved place wins (drive Dec 8 ~14:42: restoring
+      // 300 then scrolling the Dashboard active item into view
+      // dragged the nav back up to 85 with Stock off-screen — the
+      // exact complaint this feature exists to fix).
+      nav.scrollTop = saved;
+      return;
+    }
     const active = nav.querySelector('[data-active="true"]');
     if (active instanceof HTMLElement) {
       const navRect = nav.getBoundingClientRect();

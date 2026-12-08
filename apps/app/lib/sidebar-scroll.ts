@@ -11,6 +11,10 @@
 //
 // Storage is best-effort only: every read/write is guarded, so a
 // missing or blocked sessionStorage can never break navigation.
+// A saved position always wins over scrolling the active item into
+// view — on the Dashboard the active item sits at the top, so
+// into-view would drag the nav back up and defeat the restore
+// (staging drive Dec 8 ~14:42: restored 300, ended at 85).
 export const SIDEBAR_NAV_SCROLL_KEY = "asantech.sidebar.navscroll.v1";
 
 /** Saved sidebar nav scrollTop, or 0 when nothing was saved. */
