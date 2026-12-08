@@ -103,5 +103,5 @@ test("a future month is all zeros", () => {
     startDate: "2026-12-01",
     days: [],
   });
-  assert.deepEqual(s, { present: 0, absent: 0, leave: 0, half: 0, late: 0, off: 5 });
+  assert.deepEqual(s, { present: 0, absent: 0, autoAbsent: 0, leave: 0, half: 0, late: 0, off: 5 });
 });

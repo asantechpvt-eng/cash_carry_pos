@@ -55,7 +55,7 @@ interface Employee {
   // Attendance summary for the selected month (owner Dec 8, 2026):
   // Present / Absent / Leave / Half / Late, from attendance_records.
   attendance?: {
-    present: number; absent: number; leave: number;
+    present: number; absent: number; autoAbsent?: number; leave: number;
     half: number; late: number; off: number;
   } | null;
 }
@@ -69,7 +69,7 @@ interface DetailProfile {
   employment_status: string; join_date: string | null;
 }
 interface DetailAccrued {
-  days_present: number; days_absent: number; days_leave: number;
+  days_present: number; days_absent: number; auto_absent_days?: number; days_leave: number;
   base_paisa: number; absence_deduction_paisa: number;
   advances_paisa: number; fines_paisa: number; bonuses_paisa: number;
   commission_sales_paisa: number; commission_paisa: number;
@@ -148,7 +148,7 @@ interface Adjustment {
 interface SheetLine {
   user_id: string; full_name: string; staff_code: string | null;
   days_present: number;
-  days_absent: number; days_leave: number; base_paisa: number;
+  days_absent: number; auto_absent_days?: number; days_leave: number; base_paisa: number;
   absence_deduction_paisa: number; advances_paisa: number;
   fines_paisa: number; bonuses_paisa: number; net_paisa: number;
   commission_sales_paisa: number; commission_paisa: number;
@@ -173,6 +173,7 @@ interface PayrollSettingsData {
 }
 interface RegisterDayCell {
   date: string; code: string; status: string | null;
+  auto_absent?: boolean; incomplete?: string | null;
   clock_in_at: string | null; clock_out_at: string | null;
   worked_minutes: number; overtime_minutes: number;
   late: boolean; source: string | null; note: string | null;
@@ -184,6 +185,7 @@ interface RegisterEmployeeRow {
   days: RegisterDayCell[];
   totals: {
     present: number; late: number; half: number; absent: number;
+    auto_absent?: number; incomplete?: number;
     leave: number; off: number;
     worked_hours: number; overtime_hours: number;
   };
@@ -910,7 +912,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               </p>
               {e.attendance && (
                 <p className="text-sm text-muted">
-                  {`Present ${e.attendance.present} · Absent ${e.attendance.absent} · Leave ${e.attendance.leave}${e.attendance.half > 0 ? ` · Half ${e.attendance.half}` : ""}${e.attendance.late > 0 ? ` · Late ${e.attendance.late}` : ""}`}
+                  {`Present ${e.attendance.present} · Absent ${e.attendance.absent}${(e.attendance.autoAbsent ?? 0) > 0 ? ` (auto ${e.attendance.autoAbsent})` : ""} · Leave ${e.attendance.leave}${e.attendance.half > 0 ? ` · Half ${e.attendance.half}` : ""}${e.attendance.late > 0 ? ` · Late ${e.attendance.late}` : ""}`}
                 </p>
               )}
             </div>
@@ -1856,7 +1858,9 @@ function AttendanceTab({ employees, setError, setNotice, easy = false }: {
         })}
       </div>
       <p className="mt-3 text-xs text-muted">
-        Only recorded days count on the salary sheet — an unmarked day is never assumed absent.
+        A past workday with no record at all counts as auto absent on the salary sheet and
+        deducts one day&rsquo;s salary (monthly salary ÷ basis days, default 30) — mark or
+        correct the day here or in the Month Register and the auto absent goes away.
         Approved leave writes itself here as “On leave” and never deducts. Punching for a staff
         member needs the supervisor PIN; the approver is recorded in the audit log.
       </p>
@@ -1869,6 +1873,7 @@ const REGISTER_CODE_CLS: Record<string, string> = {
   L: "bg-amber-500/15 text-amber-300",
   H: "bg-amber-500/15 text-amber-300",
   A: "bg-red-500/15 text-red-300",
+  AA: "bg-red-500/10 text-red-300/80 ring-1 ring-inset ring-red-400/30",
   LV: "bg-sky-500/15 text-sky-300",
   OFF: "bg-inset text-faint",
   "": "text-faint",
@@ -1943,7 +1948,7 @@ function RegisterTab({ setError, setNotice }: {
                           type="button"
                           onClick={() => setCell({ emp, day: d })}
                           className={`inline-flex h-6 min-w-5 items-center justify-center rounded px-0.5 text-[10px] font-semibold ${REGISTER_CODE_CLS[d.code] ?? ""}`}
-                          title={`${d.date}${d.status ? ` · ${d.status}` : ""}${d.overtime_minutes > 0 ? ` · OT ${(d.overtime_minutes / 60).toFixed(1)}h` : ""}`}
+                          title={`${d.date}${d.auto_absent ? " · auto absent (no punch)" : d.status ? ` · ${d.status}` : ""}${d.incomplete ? ` · ${d.incomplete}` : ""}${d.overtime_minutes > 0 ? ` · OT ${(d.overtime_minutes / 60).toFixed(1)}h` : ""}`}
                         >
                           {d.code === "OFF" ? "·" : d.code}
                         </button>
@@ -1961,9 +1966,12 @@ function RegisterTab({ setError, setNotice }: {
             </table>
           </div>
           <p className="mt-3 text-xs text-muted">
-            P present · L late (past duty start + grace, no fine) · H half day · A absent · LV on leave ·
-            · weekly off ({data.weekly_off_day}). Click any day to see its punches or correct it with a
-            reason + supervisor PIN.
+            P present · L late (past duty start + grace, no fine) · H half day · A absent ·
+            AA auto absent (past workday, no punch — deducts one day&rsquo;s salary) · LV on leave ·
+            · weekly off ({data.weekly_off_day}). A present day with only an IN punch shows
+            “OUT missing” when you click it — it still counts present, never absent. Click any
+            day to see its punches or correct it with a reason + supervisor PIN; a correction
+            always wins over auto absent.
           </p>
         </>
       )}
@@ -2042,7 +2050,8 @@ function RegisterDayModal({ emp, day, busy, setBusy, setError, setNotice, onClos
             <div>
               <h2 className="text-base font-semibold">{emp.full_name} — {day.date}</h2>
               <p className="text-sm text-muted">
-                {day.status ?? "Unmarked"}
+                {day.auto_absent ? "Auto absent — no punch recorded" : day.status ?? "Unmarked"}
+                {day.incomplete ? ` · ${day.incomplete}` : ""}
                 {day.clock_in_at ? ` · in ${new Date(day.clock_in_at).toLocaleTimeString()}` : ""}
                 {day.clock_out_at ? ` · out ${new Date(day.clock_out_at).toLocaleTimeString()}` : ""}
                 {worked ? ` · span ${worked}` : ""}
@@ -2578,6 +2587,9 @@ function SheetsTab({ setError, setNotice }: {
           </button>
           <span className="text-sm text-muted">
             Regenerating a draft recomputes from today&rsquo;s records; a finalized sheet never changes.
+            Absent includes auto absent days (past workdays with no punch) — the deduction is
+            monthly salary ÷ basis days (default 30) × absent days, shown in the Absence column
+            before you finalize. Correct any day in the Month Register first if it is wrong.
           </span>
         </div>
         {sheets.length > 0 && (
@@ -2633,7 +2645,9 @@ function SheetsTab({ setError, setNotice }: {
                       {l.staff_code && <span className="ml-1.5 font-mono text-xs font-normal text-muted">{l.staff_code}</span>}
                     </td>
                     <td className={td}>{l.days_present}</td>
-                    <td className={td}>{l.days_absent}</td>
+                    <td className={td} title={(l.auto_absent_days ?? 0) > 0 ? `Includes ${l.auto_absent_days} auto absent day(s) — past workdays with no punch. Correct a day in the Month Register, then regenerate the draft.` : undefined}>
+                      {l.days_absent}{(l.auto_absent_days ?? 0) > 0 ? <span className="text-muted"> (auto {l.auto_absent_days})</span> : null}
+                    </td>
                     <td className={td}>{l.days_leave}</td>
                     {showAdvanced && <td className={td}>{l.worked_hours}</td>}
                     {showAdvanced && <td className={td}>{l.overtime_hours}</td>}

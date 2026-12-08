@@ -269,15 +269,17 @@ export function isLateArrival(input: {
 
 /** The month-register cell code for one staff-day (191):
  *  'P' present, 'L' late (present but past grace), 'H' half,
- *  'A' absent, 'LV' on leave, 'OFF' weekly off (no record),
- *  '' no record. A present day on the weekly off still reads P/L —
- *  working the off day is real work, never hidden. */
-export type RegisterDayCode = "P" | "L" | "H" | "A" | "LV" | "OFF" | "";
+ *  'A' absent (written), 'AA' auto absent (past workday, no record
+ *  at all — owner Dec 8, 2026), 'LV' on leave, 'OFF' weekly off
+ *  (no record), '' no record. A present day on the weekly off still
+ *  reads P/L — working the off day is real work, never hidden. */
+export type RegisterDayCode = "P" | "L" | "H" | "A" | "AA" | "LV" | "OFF" | "";
 
 export function registerDayCode(input: {
   status: string | null;
   late: boolean;
   isWeeklyOff: boolean;
+  autoAbsent?: boolean;
 }): RegisterDayCode {
   switch (input.status) {
     case "present":
@@ -289,8 +291,26 @@ export function registerDayCode(input: {
     case "leave":
       return "LV";
     default:
+      if (input.autoAbsent) return "AA";
       return input.isWeeklyOff ? "OFF" : "";
   }
+}
+
+/** A present day missing one punch is PRESENT but incomplete —
+ *  never auto-absent (the person came to work). IN only on a PAST
+ *  day = "OUT missing" (today's IN-only is just still at work);
+ *  OUT only = "IN missing". Worked/OT stay 0 for such days
+ *  (computeDayWork) until a manager correction supplies the punch. */
+export function incompleteDayLabel(input: {
+  status: string | null;
+  hasClockIn: boolean;
+  hasClockOut: boolean;
+  isPastDay: boolean;
+}): "OUT missing" | "IN missing" | null {
+  if (input.status !== "present" && input.status !== "half") return null;
+  if (input.hasClockIn && !input.hasClockOut && input.isPastDay) return "OUT missing";
+  if (!input.hasClockIn && input.hasClockOut) return "IN missing";
+  return null;
 }
 
 export interface AttendanceMonthDay {
@@ -302,10 +322,57 @@ export interface AttendanceMonthDay {
 export interface AttendanceMonthSummary {
   present: number;
   absent: number;
+  /** Of `absent`, how many are auto-absent (past workdays with no
+   *  record at all) rather than a written 'absent' row. */
+  autoAbsent: number;
   leave: number;
   half: number;
   late: number;
   off: number;
+}
+
+/** Auto-absent dates for one employee-month (owner Dec 8, 2026 —
+ *  "absent par auto salary deduction"): past workdays with NO
+ *  attendance record at all. This is a DERIVATION, never a written
+ *  row — so precedence is automatic and total: a correction, a
+ *  manual mark, approved leave, or a late-arriving device punch
+ *  creates a record and the day stops being auto-absent; nothing is
+ *  ever overwritten. Skipped: weekly-off days ('none' = no weekly
+ *  off, for the payroll-off-options train), extra off dates (the
+ *  monthly-off hook for that train), approved-leave dates, today
+ *  and future days (the day is not over / has not happened), and
+ *  days before the employee's start (join date, else the day the
+ *  record was created). Left/inactive staff derive nothing
+ *  (deriveMissing false — we do not know when they stopped). */
+export function autoAbsentDates(input: {
+  year: number;
+  month: number; // 1-12
+  weeklyOffDay: string; // lowercase weekday name, or 'none'
+  offDates?: readonly string[]; // extra off days (monthly off), YYYY-MM-DD
+  approvedLeaveDates?: readonly string[]; // YYYY-MM-DD
+  startDate: string | null;
+  deriveMissing: boolean;
+  todayYMD: string; // Karachi today, YYYY-MM-DD
+  recordedDates: readonly string[]; // dates that already have a record
+}): string[] {
+  if (!input.deriveMissing) return [];
+  const recorded = new Set(input.recordedDates);
+  const off = new Set(input.offDates ?? []);
+  const leave = new Set(input.approvedLeaveDates ?? []);
+  const weeklyOff = input.weeklyOffDay.toLowerCase();
+  const daysInMonth = new Date(Date.UTC(input.year, input.month, 0)).getUTCDate();
+  const out: string[] = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = `${input.year}-${String(input.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    if (date >= input.todayYMD) continue; // today + future never auto-absent
+    if (input.startDate !== null && date < input.startDate) continue;
+    if (recorded.has(date) || off.has(date) || leave.has(date)) continue;
+    const weekday =
+      WEEKDAY_NAMES_MATH[new Date(Date.UTC(input.year, input.month - 1, d)).getUTCDay()];
+    if (weeklyOff !== "none" && weekday === weeklyOff) continue;
+    out.push(date);
+  }
+  return out;
 }
 
 const WEEKDAY_NAMES_MATH = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -335,9 +402,12 @@ export function summarizeAttendanceMonth(input: {
   deriveMissing: boolean;
   todayYMD: string; // Karachi today, YYYY-MM-DD
   days: AttendanceMonthDay[];
+  approvedLeaveDates?: readonly string[];
+  offDates?: readonly string[];
 }): AttendanceMonthSummary {
   const daysInMonth = new Date(Date.UTC(input.year, input.month, 0)).getUTCDate();
   const byDate = new Map(input.days.map((d) => [d.date, d]));
+  const extraOff = new Set(input.offDates ?? []);
   let present = 0;
   let absent = 0;
   let leave = 0;
@@ -348,8 +418,10 @@ export function summarizeAttendanceMonth(input: {
     const date = `${input.year}-${String(input.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const rec = byDate.get(date);
     const isOff =
-      WEEKDAY_NAMES_MATH[new Date(Date.UTC(input.year, input.month - 1, d)).getUTCDay()] ===
-      input.weeklyOffDay.toLowerCase();
+      (input.weeklyOffDay.toLowerCase() !== "none" &&
+        WEEKDAY_NAMES_MATH[new Date(Date.UTC(input.year, input.month - 1, d)).getUTCDay()] ===
+          input.weeklyOffDay.toLowerCase()) ||
+      extraOff.has(date);
     const isLate = isLateArrival({
       clockInMinutesOfDay: rec?.clockInMinutes ?? null,
       dutyStartMinutes: input.dutyStartMinutes,
@@ -362,17 +434,23 @@ export function summarizeAttendanceMonth(input: {
     if (code === "A") absent += 1;
     if (code === "LV") leave += 1;
     if (code === "OFF") off += 1;
-    if (
-      code === "" &&
-      input.deriveMissing &&
-      date < input.todayYMD &&
-      (input.startDate === null || date >= input.startDate) &&
-      !isOff
-    ) {
-      absent += 1;
-    }
   }
-  return { present, absent, leave, half, late, off };
+  // Auto-absent: the SAME derivation the salary sheet deducts
+  // (autoAbsentDates) — list, register and Payroll Run can never
+  // disagree, and no day is ever counted twice.
+  const autoAbsent = autoAbsentDates({
+    year: input.year,
+    month: input.month,
+    weeklyOffDay: input.weeklyOffDay,
+    offDates: input.offDates,
+    approvedLeaveDates: input.approvedLeaveDates,
+    startDate: input.startDate,
+    deriveMissing: input.deriveMissing,
+    todayYMD: input.todayYMD,
+    recordedDates: input.days.map((d) => d.date),
+  }).length;
+  absent += autoAbsent;
+  return { present, absent, autoAbsent, leave, half, late, off };
 }
 
 /** Split a settlement amount across open advances, OLDEST first

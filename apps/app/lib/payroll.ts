@@ -126,6 +126,7 @@ export {
 } from "@/lib/payroll-math";
 import {
   allocateSettlement,
+  autoAbsentDates,
   computeAdvanceDeduction,
   computeAdvanceDeductionCapped,
   computeCommissionPaisa,
@@ -134,6 +135,7 @@ import {
   computeRefreshmentPaisa,
   computeSalaryCore,
   dutyStartMinutesOfDay,
+  incompleteDayLabel,
   isLateArrival,
   perDayRatePaisa,
   registerDayCode,
@@ -409,6 +411,44 @@ export async function payrollSettingsOfSession(
   return resolvePayrollSettings(res.rows[0] as Record<string, unknown> | undefined);
 }
 
+/** Karachi today (YYYY-MM-DD) from the DB clock — the auto-absent
+ *  boundary. Today itself is never auto-absent (the day is not over). */
+export async function karachiTodayYMD(client: PoolClient): Promise<string> {
+  const res = await client.query<{ d: string }>(
+    `SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS d`,
+  );
+  return res.rows[0]?.d ?? "";
+}
+
+/** Approved-leave dates inside one month, per user (YYYY-MM-DD).
+ *  Approving a leave already writes 'leave' attendance rows, so this
+ *  is the belt to that braces: even if a leave row is missing, an
+ *  approved-leave day can never become auto-absent or deduct. */
+export async function approvedLeaveDatesByUser(
+  client: PoolClient,
+  month: string,
+): Promise<Map<string, string[]>> {
+  const res = await client.query<{ user_id: string; d: string }>(
+    `SELECT l.user_id, g::date::text AS d
+       FROM leave_requests l
+       CROSS JOIN LATERAL generate_series(
+         GREATEST(l.from_date, ($1 || '-01')::date),
+         LEAST(l.to_date, (($1 || '-01')::date + interval '1 month - 1 day')::date),
+         interval '1 day') AS g
+      WHERE l.status = 'approved'
+        AND l.from_date <= (($1 || '-01')::date + interval '1 month - 1 day')::date
+        AND l.to_date >= ($1 || '-01')::date`,
+    [month],
+  );
+  const byUser = new Map<string, string[]>();
+  for (const r of res.rows) {
+    const arr = byUser.get(r.user_id) ?? [];
+    arr.push(r.d);
+    byUser.set(r.user_id, arr);
+  }
+  return byUser;
+}
+
 /** Karachi minutes-of-day for a timestamptz (the late-arrival
  *  reference). Intl with the business timezone — the same zone every
  *  other Karachi date in this system uses. */
@@ -527,7 +567,10 @@ export async function saveCustomFieldValues(
 export interface SalaryLineComputation {
   user_id: string;
   days_present: number;
-  days_absent: number; // includes the half-day fraction
+  days_absent: number; // written absent + auto absent + half-day fraction
+  /** Of days_absent, the auto-absent part (past workdays with no
+   *  record — owner Dec 8, 2026). 0 while advanced payroll is OFF. */
+  auto_absent_days: number;
   days_leave: number;
   base_paisa: number;
   absence_deduction_paisa: number;
@@ -574,11 +617,19 @@ export async function computeSalaryLine(
     overtime_enabled: boolean | null;
     refreshment_paisa: number | null;
     refreshment_mode: string | null;
+    join_date: string | null;
+    employment_status: string;
+    created_date: string | null;
   }>(
-    `SELECT monthly_salary_paisa, salary_basis_days, commission_percent,
-            salary_type, daily_rate_paisa, duty_hours, break_minutes,
-            overtime_enabled, refreshment_paisa, refreshment_mode
-       FROM employee_profiles WHERE user_id = $1`,
+    `SELECT p.monthly_salary_paisa, p.salary_basis_days, p.commission_percent,
+            p.salary_type, p.daily_rate_paisa, p.duty_hours, p.break_minutes,
+            p.overtime_enabled, p.refreshment_paisa, p.refreshment_mode,
+            p.join_date::text AS join_date,
+            COALESCE(p.employment_status, 'active') AS employment_status,
+            (u.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS created_date
+       FROM employee_profiles p
+       JOIN users u ON u.id = p.user_id
+      WHERE p.user_id = $1`,
     [userId],
   );
   const p = profile.rows[0];
@@ -588,10 +639,11 @@ export async function computeSalaryLine(
   // worked/overtime hours (191) when the tenant has them on.
   const attRows = await client.query<{
     status: string;
+    work_date: string;
     clock_in_at: Date | string | null;
     clock_out_at: Date | string | null;
   }>(
-    `SELECT status, clock_in_at, clock_out_at
+    `SELECT status, work_date::text AS work_date, clock_in_at, clock_out_at
        FROM attendance_records
       WHERE user_id = $1 AND to_char(work_date, 'YYYY-MM') = $2`,
     [userId, period],
@@ -602,8 +654,35 @@ export async function computeSalaryLine(
   }
   const present = byStatus.get("present") ?? 0;
   const half = byStatus.get("half") ?? 0;
-  const absent = byStatus.get("absent") ?? 0;
+  const writtenAbsent = byStatus.get("absent") ?? 0;
   const leave = byStatus.get("leave") ?? 0;
+  // Auto-absent (owner Dec 8, 2026): past workdays with NO record
+  // count as absent and deduct at the existing basis — the same
+  // derivation the Employees list and Month Register show, so the
+  // Payroll Run preview, the register and the list always agree.
+  // Derived, never written: a correction / manual mark / approved
+  // leave / late device punch creates a record and the day stops
+  // being auto-absent; nothing is ever overwritten. Only with
+  // advanced payroll ON (gate OFF = pre-191 figures byte-identical)
+  // and only for active staff (record-only included — they carry a
+  // profile like anyone else).
+  const settings = await payrollSettingsOfSession(client);
+  let autoAbsent = 0;
+  if (settings.advanced_enabled && p.employment_status === "active") {
+    const [y, mo] = period.split("-").map(Number);
+    const leaveByUser = await approvedLeaveDatesByUser(client, period);
+    autoAbsent = autoAbsentDates({
+      year: y,
+      month: mo,
+      weeklyOffDay: settings.weekly_off_day,
+      approvedLeaveDates: leaveByUser.get(userId) ?? [],
+      startDate: p.join_date ?? p.created_date,
+      deriveMissing: true,
+      todayYMD: await karachiTodayYMD(client),
+      recordedDates: attRows.rows.map((r) => r.work_date),
+    }).length;
+  }
+  const absent = writtenAbsent + autoAbsent;
   // The gross + absence core (072) — shared with the employee detail
   // view via lib/payroll-math.ts so sheet and popup never drift:
   // 'fixed' keeps the 011 rule exactly (base − round(base × absence /
@@ -642,7 +721,6 @@ export async function computeSalaryLine(
   // clock pairs, overtime pay (per-employee tick only) and the
   // refreshment line. ALL of it is 0 while the tenant's advanced
   // payroll is OFF — the line below is then the pre-191 line exactly.
-  const settings = await payrollSettingsOfSession(client);
   const advanced = settings.advanced_enabled;
   const dutyHours = num(p.duty_hours) || settings.duty_hours;
   const breakMinutes =
@@ -700,6 +778,7 @@ export async function computeSalaryLine(
     user_id: userId,
     days_present: present + half * 0.5,
     days_absent: absentEquiv,
+    auto_absent_days: autoAbsent,
     days_leave: leave,
     base_paisa: base,
     absence_deduction_paisa: deduction,
@@ -862,6 +941,7 @@ export async function employeeDetail(
         user_id: userId,
         days_present: num(l.days_present),
         days_absent: num(l.days_absent),
+        auto_absent_days: num(l.auto_absent_days),
         days_leave: num(l.days_leave),
         base_paisa: num(l.base_paisa),
         absence_deduction_paisa: num(l.absence_deduction_paisa),
@@ -1346,8 +1426,9 @@ export async function generateSalarySheet(
           bonuses_paisa, net_paisa, commission_sales_paisa, commission_paisa,
           staff_advance_outstanding_paisa, staff_advance_deduction_paisa,
           self_order_outstanding_paisa, self_order_deduction_paisa,
-          worked_hours, overtime_hours, overtime_paisa, refreshment_paisa)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+          worked_hours, overtime_hours, overtime_paisa, refreshment_paisa,
+          auto_absent_days)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
       [
         session.tenantId, sheetId, line.user_id, line.days_present,
         line.days_absent, line.days_leave, line.base_paisa,
@@ -1357,7 +1438,7 @@ export async function generateSalarySheet(
         line.staff_advance_deduction_paisa,
         line.self_order_outstanding_paisa, line.self_order_deduction_paisa,
         line.worked_hours, line.overtime_hours, line.overtime_paisa,
-        line.refreshment_paisa,
+        line.refreshment_paisa, line.auto_absent_days,
       ],
     );
   }
@@ -1395,6 +1476,7 @@ export async function fetchSalarySheet(client: PoolClient, sheetId: string) {
     ...l,
     days_present: num(l.days_present),
     days_absent: num(l.days_absent),
+    auto_absent_days: num(l.auto_absent_days),
     days_leave: num(l.days_leave),
     // Staff pack (031) bigint columns arrive as strings too.
     commission_sales_paisa: num(l.commission_sales_paisa),
@@ -1805,13 +1887,17 @@ export async function regularizeAttendance(
 // ---------------------------------------------------------------------------
 // Month register (191) — staff × days grid with per-day codes, worked
 // + overtime hours, and per-employee totals. Codes: P present, L late
-// (past duty start + grace; no fine), H half, A absent, LV leave,
-// OFF weekly off, "" unmarked.
+// (past duty start + grace; no fine), H half, A absent, AA auto
+// absent (past workday, no record — derived, never written), LV
+// leave, OFF weekly off, "" unmarked. A present day missing one
+// punch carries incomplete = "OUT missing" / "IN missing".
 // ---------------------------------------------------------------------------
 export interface RegisterDay {
   date: string;
   code: string;
   status: string | null;
+  auto_absent: boolean;
+  incomplete: string | null;
   clock_in_at: string | null;
   clock_out_at: string | null;
   worked_minutes: number;
@@ -1833,7 +1919,9 @@ export interface RegisterEmployee {
     present: number;
     late: number;
     half: number;
-    absent: number;
+    absent: number; // written absent + auto absent
+    auto_absent: number;
+    incomplete: number;
     leave: number;
     off: number;
     worked_hours: number;
@@ -1855,9 +1943,12 @@ export async function payrollRegister(
     dates.push(`${month}-${String(d).padStart(2, "0")}`);
   }
   const isOff = (date: string) =>
+    settings.weekly_off_day !== "none" &&
     WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, Number(date.slice(8, 10)))).getUTCDay()] ===
-    settings.weekly_off_day;
+      settings.weekly_off_day;
   const startMinutes = dutyStartMinutesOfDay(settings.duty_start_time);
+  const todayYMD = await karachiTodayYMD(client);
+  const leaveByUser = await approvedLeaveDatesByUser(client, month);
 
   const emps = await client.query<{
     user_id: string;
@@ -1867,9 +1958,13 @@ export async function payrollRegister(
     duty_hours: string | number | null;
     break_minutes: number | null;
     overtime_enabled: boolean | null;
+    join_date: string | null;
+    created_date: string | null;
   }>(
     `SELECT u.id AS user_id, u.full_name, u.staff_code, p.designation,
-            p.duty_hours, p.break_minutes, p.overtime_enabled
+            p.duty_hours, p.break_minutes, p.overtime_enabled,
+            p.join_date::text AS join_date,
+            (u.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS created_date
        FROM users u
        LEFT JOIN employee_profiles p ON p.user_id = u.id
       WHERE (u.is_active OR (u.email IS NULL AND u.role_id IS NULL))
@@ -1902,9 +1997,27 @@ export async function payrollRegister(
         : num(e.break_minutes);
     const otOn = e.overtime_enabled === true;
     const totals = {
-      present: 0, late: 0, half: 0, absent: 0, leave: 0, off: 0,
+      present: 0, late: 0, half: 0, absent: 0, auto_absent: 0,
+      incomplete: 0, leave: 0, off: 0,
       worked_hours: 0, overtime_hours: 0,
     };
+    // Auto-absent derivation — the same one the salary sheet
+    // deducts (advanced payroll ON only; register rows here are
+    // already active staff, record-only included).
+    const autoDates = new Set(
+      settings.advanced_enabled
+        ? autoAbsentDates({
+            year: y,
+            month: m,
+            weeklyOffDay: settings.weekly_off_day,
+            approvedLeaveDates: leaveByUser.get(e.user_id) ?? [],
+            startDate: e.join_date ?? e.created_date,
+            deriveMissing: true,
+            todayYMD,
+            recordedDates: dates.filter((d) => byUserDate.has(`${e.user_id}|${d}`)),
+          })
+        : [],
+    );
     let workedTotal = 0;
     let overtimeTotal = 0;
     const days: RegisterDay[] = dates.map((date) => {
@@ -1923,15 +2036,25 @@ export async function payrollRegister(
         breakMinutes,
         overtimeEnabled: otOn,
       });
+      const autoAbsent = autoDates.has(date);
       const code = registerDayCode({
         status: r?.status ?? null,
         late,
         isWeeklyOff: isOff(date),
+        autoAbsent,
+      });
+      const incomplete = incompleteDayLabel({
+        status: r?.status ?? null,
+        hasClockIn: clockIn !== null,
+        hasClockOut: clockOut !== null,
+        isPastDay: date < todayYMD,
       });
       if (code === "P" || code === "L") totals.present += 1;
       if (code === "L") totals.late += 1;
       if (code === "H") totals.half += 1;
-      if (code === "A") totals.absent += 1;
+      if (code === "A" || code === "AA") totals.absent += 1;
+      if (code === "AA") totals.auto_absent += 1;
+      if (incomplete) totals.incomplete += 1;
       if (code === "LV") totals.leave += 1;
       if (code === "OFF") totals.off += 1;
       workedTotal += work.workedMinutes;
@@ -1940,6 +2063,8 @@ export async function payrollRegister(
         date,
         code,
         status: r?.status ?? null,
+        auto_absent: autoAbsent,
+        incomplete,
         clock_in_at: clockIn ? clockIn.toISOString() : null,
         clock_out_at: clockOut ? clockOut.toISOString() : null,
         worked_minutes: work.workedMinutes,
@@ -2028,6 +2153,7 @@ export async function employeeAttendanceSummaries(
     });
     byUser.set(r.user_id, arr);
   }
+  const leaveByUser = await approvedLeaveDatesByUser(client, m);
   const summaries: Record<string, EmployeeAttendanceSummary> = {};
   for (const e of emps.rows) {
     summaries[e.user_id] = summarizeAttendanceMonth({
@@ -2037,9 +2163,12 @@ export async function employeeAttendanceSummaries(
       dutyStartMinutes: startMinutes,
       graceMinutes: settings.late_grace_minutes,
       startDate: e.join_date ?? e.created_date,
-      deriveMissing: e.employment_status === "active",
+      // Auto-absent is part of advanced payroll: gate OFF derives
+      // nothing, exactly like the salary sheet and the register.
+      deriveMissing: settings.advanced_enabled && e.employment_status === "active",
       todayYMD,
       days: byUser.get(e.user_id) ?? [],
+      approvedLeaveDates: leaveByUser.get(e.user_id) ?? [],
     });
   }
   return { month: m, summaries };
