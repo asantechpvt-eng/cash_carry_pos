@@ -471,6 +471,15 @@ export async function GET(req: Request, { params }: Ctx) {
     premiumDepartment === null || premiumDepartment === "all"
       ? null
       : premiumDepartment;
+  // Fast moving items (owner Dec 8, 2026): the Top Selling
+  // screen's category filter threads through its export too, so
+  // the file matches the filtered screen.
+  const premiumCategoryRaw = url.searchParams.get("category");
+  const premiumCategory =
+    premiumCategoryRaw === null ? null : premiumCategoryRaw.trim();
+  if (premiumCategory !== null && (premiumCategory.length === 0 || premiumCategory.length > 120)) {
+    return badRequest("category must be between 1 and 120 characters");
+  }
   const premiumItemId = url.searchParams.get("itemId");
   if (premiumItemId !== null && premiumItemId.length > 128) {
     return badRequest("itemId must be at most 128 characters");
@@ -1151,6 +1160,7 @@ export async function GET(req: Request, { params }: Ctx) {
         days,
         limit,
         departmentId: premiumDepartmentId,
+        category: premiumCategory,
       });
       return topSellingExportTable(report.rows, days);
     }

@@ -5,11 +5,15 @@
 import type { PoolClient } from "pg";
 import { dateWindow } from "@/lib/retail-insights";
 import {
+  attachStockCover,
   computeTopSelling,
   topSellingTotals,
   type TopSellingItemRow,
   type TopSellingRow,
 } from "@/lib/retail-top-selling";
+
+/** The sentinel for products with a blank/NULL category. */
+export const UNCATEGORISED = "uncategorised";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -26,7 +30,7 @@ function todayInTenantTz(): string {
 
 export async function fetchTopSelling(
   client: PoolClient,
-  args: { days: number; limit: number; departmentId?: string | null },
+  args: { days: number; limit: number; departmentId?: string | null; category?: string | null },
 ): Promise<{ days: number; rows: TopSellingRow[]; totals: ReturnType<typeof topSellingTotals> }> {
   const endDate = todayInTenantTz();
   const from = dateWindow(endDate, args.days)[0];
@@ -41,15 +45,26 @@ export async function fetchTopSelling(
     values.push(dept);
     deptClause = ` AND p.department_id = $${values.length}`;
   }
+  // Fast moving items (owner Dec 8, 2026): narrow the ranking to
+  // one category ("uncategorised" = blank/NULL category). The
+  // category is free text on products — exact match, trimmed.
+  const category = (args.category ?? "").trim();
+  let categoryClause = "";
+  if (category === UNCATEGORISED) {
+    categoryClause = " AND (p.category IS NULL OR btrim(p.category) = '')";
+  } else if (category !== "") {
+    values.push(category);
+    categoryClause = ` AND p.category = $${values.length}`;
+  }
   const res = await client.query(
     `SELECT i.product_id, i.product_name, i.sale_id, i.base_qty,
-            i.line_total_paisa, p.cost_paisa
+            i.line_total_paisa, p.cost_paisa, p.category
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
         AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${deptClause}`,
+        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${deptClause}${categoryClause}`,
     values,
   );
   const items: TopSellingItemRow[] = res.rows.map((r) => ({
@@ -59,7 +74,27 @@ export async function fetchTopSelling(
     base_qty: num(r.base_qty),
     line_total_paisa: num(r.line_total_paisa),
     cost_paisa: num(r.cost_paisa ?? 0),
+    category: typeof r.category === "string" ? r.category : "",
   }));
-  const rows = computeTopSelling(items, { limit: args.limit });
+  const ranked = computeTopSelling(items, { limit: args.limit });
+  // Current stock per ranked product, one query — the cover the
+  // owner asked for (Dec 8, 2026): stock on hand ÷ daily sale rate.
+  // Stock is pooled for retail (branch scoping lands with the
+  // branch-switcher train); the same pooled total the Stock screen
+  // shows is used here, so the two can never disagree.
+  const stockById = new Map<string, number>();
+  if (ranked.length > 0) {
+    const stockRes = await client.query(
+      `SELECT product_id, SUM(qty_on_hand) AS qty
+         FROM stock_batches
+        WHERE product_id = ANY($1::uuid[])
+        GROUP BY product_id`,
+      [ranked.map((r) => r.product_id)],
+    );
+    for (const r of stockRes.rows) {
+      stockById.set(r.product_id as string, num(r.qty));
+    }
+  }
+  const rows = attachStockCover(ranked, stockById, args.days);
   return { days: args.days, rows, totals: topSellingTotals(rows) };
 }

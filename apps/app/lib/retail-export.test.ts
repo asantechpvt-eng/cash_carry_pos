@@ -135,10 +135,10 @@ test("stock-health CSV keeps the old sections and columns", () => {
 
 test("top-selling and monthly tables carry the same figures as the screen rows", () => {
   const top = topSellingExportTable([
-    { rank: 1, product_id: "p1", product_name: "Rice 1kg", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000 },
+    { rank: 1, product_id: "p1", product_name: "Rice 1kg", category: "Grocery", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000, stock_qty: 3, daily_rate: 0.17, days_cover: 18, reorder_status: "ok" },
   ], 30);
-  assert.deepEqual(top.rows, [[1, "Rice 1kg", 5, 2, 50000, 250000, 100000]]);
-  assert.equal(renderCsv(top).split("\r\n")[1], "1,Rice 1kg,5,2,500.00,2500.00,1000.00");
+  assert.deepEqual(top.rows, [[1, "Rice 1kg", 5, 2, 50000, 250000, 100000, 3, 0.17, 18, "OK"]]);
+  assert.equal(renderCsv(top).split("\r\n")[1], "1,Rice 1kg,5,2,500.00,2500.00,1000.00,3,0.17,18,OK");
 
   const monthly = monthlyExportTable([
     { month: "2026-01", label: "Jan", revenue_paisa: 150000, cost_paisa: 70000, profit_paisa: 80000, bills: 2 },
@@ -226,7 +226,7 @@ test("PDF renders a real %PDF file carrying the title and a money figure", () =>
 
 test("Excel renders a real .xlsx whose cells hold the same figures as numbers", () => {
   const xlsx = renderXlsx(topSellingExportTable([
-    { rank: 1, product_id: "p1", product_name: "Rice 1kg", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000 },
+    { rank: 1, product_id: "p1", product_name: "Rice 1kg", category: "Grocery", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000, stock_qty: 3, daily_rate: 0.17, days_cover: 18, reorder_status: "ok" },
   ], 30));
   assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");
   const wb = XLSX.read(xlsx, { type: "buffer" });
@@ -234,9 +234,9 @@ test("Excel renders a real .xlsx whose cells hold the same figures as numbers", 
   const rows = XLSX.utils.sheet_to_json(ws, { header: 1 }) as unknown[][];
   const headerIdx = rows.findIndex((r) => r[0] === "Rank");
   assert.ok(headerIdx >= 0, "header row present");
-  assert.deepEqual(rows[headerIdx], ["Rank", "Product", "Units Sold", "Bills", "Avg Price (Rs)", "Revenue (Rs)", "Profit (est.) (Rs)"]);
+  assert.deepEqual(rows[headerIdx], ["Rank", "Product", "Units Sold", "Bills", "Avg Price (Rs)", "Revenue (Rs)", "Profit (est.) (Rs)", "Current Stock", "Daily Sale", "Days Cover", "Status"]);
   // Money cells are numeric rupees, not text — the sheet can be summed.
-  assert.deepEqual(rows[headerIdx + 1], [1, "Rice 1kg", 5, 2, 500, 2500, 1000]);
+  assert.deepEqual(rows[headerIdx + 1], [1, "Rice 1kg", 5, 2, 500, 2500, 1000, 3, 0.17, 18, "OK"]);
 });
 
 test("dashboard table carries the screen's summary, branches and recent sales", () => {

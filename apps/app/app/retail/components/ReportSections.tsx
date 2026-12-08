@@ -21,7 +21,8 @@ import {
   filterPurchaseGrns,
   filterTopSelling,
 } from "@/lib/retail-list-search";
-import { sortTopSellingByUnits } from "@/lib/retail-top-selling";
+import { sortTopSellingByUnits, reorderStatusLabel } from "@/lib/retail-top-selling";
+import type { RetailCategoryRow } from "@/lib/retail-categories";
 import { karachiMonthRange } from "@/lib/retail-dates";
 import {
   FilterDateRange,
@@ -38,6 +39,7 @@ import {
   Card,
   EmptyNote,
   ErrorBox,
+  Pill,
   StatCard,
   btnCls,
   btnGhostCls,
@@ -574,17 +576,25 @@ interface TopSellingRow {
   rank: number;
   product_id: string;
   product_name: string;
+  category: string;
   units_sold: number;
   bills: number;
   avg_price_paisa: number;
   revenue_paisa: number;
   cost_paisa: number;
   profit_paisa: number;
+  stock_qty: number;
+  daily_rate: number;
+  days_cover: number | null;
+  reorder_status: "order" | "low" | "ok" | "unknown";
 }
 
 export function TopSellingSection({ initialDepartment }: { initialDepartment?: string } = {}) {
   const [days, setDays] = useState(30);
-  const [rankBy, setRankBy] = useState<"revenue" | "units">("revenue");
+  // Fast moving items (owner Dec 8, 2026): ranked by units sold by
+  // default — the owner wants to see what moves fastest first; the
+  // Revenue view re-sorts the same rows.
+  const [rankBy, setRankBy] = useState<"revenue" | "units">("units");
   // Premium filter (owner Dec 7): department — the server ranks
   // within the department only ("general" = products with no
   // department). The hub carries its scope here.
@@ -594,6 +604,15 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
   // REPORT (re-runs the ranking).
   const [item, setItem] = useState<PickerOption | null>(null);
   const [generation, setGeneration] = useState(0);
+  // Fast moving items (owner Dec 8, 2026): category — the server
+  // ranks within the category only ("uncategorised" = blank/NULL
+  // category). Options come from the derived categories list.
+  const [category, setCategory] = useState<string>("all");
+  const [categories, setCategories] = useState<RetailCategoryRow[] | null>(null);
+  // "Needs order only" — show just the rows whose cover is under
+  // 14 days (Order now + Low stock), so the owner sees at a glance
+  // what to buy before the shelf runs out.
+  const [needsOrderOnly, setNeedsOrderOnly] = useState(false);
   const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -602,8 +621,22 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
     let live = true;
     (async () => {
       try {
+        const res = await apiGet<{ categories: RetailCategoryRow[] }>("/api/retail/categories");
+        if (live) setCategories(res.categories);
+      } catch {
+        if (live) setCategories([]);
+      }
+    })();
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
         const query = new URLSearchParams({ days: String(days) });
         if (department !== "all") query.set("department", department);
+        if (category !== "all") query.set("category", category);
         const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } }>(
           `/api/retail/reports/top-selling?${query.toString()}`,
         );
@@ -616,13 +649,18 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
       }
     })();
     return () => { live = false; };
-  }, [days, department, generation]);
+  }, [days, department, category, generation]);
 
   const rows = report === null ? [] : rankBy === "units" ? sortTopSellingByUnits(report.rows) : report.rows;
+  const searched = useMemo(() => filterTopSelling(rows, query), [rows, query]);
   const visible = useMemo(
-    () => filterTopSelling(rows, query).filter((r) => item === null || r.product_id === item.id),
-    [rows, query, item],
+    () => {
+      const picked = item === null ? searched : searched.filter((r) => r.product_id === item.id);
+      return needsOrderOnly ? picked.filter((r) => r.reorder_status === "order" || r.reorder_status === "low") : picked;
+    },
+    [searched, item, needsOrderOnly],
   );
+  const needsOrderCount = rows.filter((r) => r.reorder_status === "order" || r.reorder_status === "low").length;
 
   return (
     <Card title="Top selling products">
@@ -631,9 +669,11 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
         item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
         department={{ value: department, onChange: setDepartment }}
         onGenerate={() => setGeneration((g) => g + 1)}
-        hasActiveFilters={department !== "all" || query.trim() !== "" || item !== null}
+        hasActiveFilters={department !== "all" || category !== "all" || needsOrderOnly || query.trim() !== "" || item !== null}
         onClear={() => {
           setDepartment("all");
+          setCategory("all");
+          setNeedsOrderOnly(false);
           setQuery("");
           setItem(null);
         }}
@@ -643,9 +683,15 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
           ...(department !== "all"
             ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
             : []),
+          ...(category !== "all"
+            ? [{ key: "category", label: `Category: ${category === "uncategorised" ? "Uncategorised" : category}`, onRemove: () => setCategory("all") }]
+            : []),
+          ...(needsOrderOnly
+            ? [{ key: "needs-order", label: "Needs order only", onRemove: () => setNeedsOrderOnly(false) }]
+            : []),
         ]}
         exportBase="/api/retail/exports/top-selling"
-        exportQuery={`days=${days}${department !== "all" ? `&department=${department}` : ""}`}
+        exportQuery={`days=${days}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}`}
         extra={
           <>
             <span className="text-sm text-muted">Period:</span>
@@ -677,6 +723,29 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             >
               Units sold
             </button>
+            {categories !== null && categories.length > 0 && (
+              <FilterSelect
+                label="Category"
+                value={category}
+                onChange={setCategory}
+                options={[
+                  { value: "all", label: "All categories" },
+                  ...categories.map((c) => ({
+                    value: c.category === "" ? "uncategorised" : c.category,
+                    label: `${c.label} (${c.product_count})`,
+                  })),
+                ]}
+              />
+            )}
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <input
+                type="checkbox"
+                checked={needsOrderOnly}
+                onChange={(e) => setNeedsOrderOnly(e.target.checked)}
+                aria-label="Show only items that need ordering"
+              />
+              Needs order only
+            </label>
             <label className="text-sm text-muted">
               Search
               <input
@@ -688,7 +757,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
                 aria-label="Search top selling products"
               />
             </label>
-            <span className="text-xs text-muted">Ranked by {rankBy === "units" ? "units sold" : "revenue"} — the same products, the same figures, only the order changes. Profit is an estimate — revenue minus lines valued at current product cost.</span>
+            <span className="text-xs text-muted">Ranked by {rankBy === "units" ? "units sold" : "revenue"} — the same products, the same figures, only the order changes. Profit is an estimate — revenue minus lines valued at current product cost. Days cover = current stock ÷ daily sale rate: under 7 days means order now, under 14 days means low stock.</span>
           </>
         }
       />
@@ -704,6 +773,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             <p className="mb-3 text-sm text-muted">
               Top {rows.length} products: {formatPaisa(report.totals.revenue_paisa)} revenue · {formatPaisa(report.totals.profit_paisa)} profit (est.) · {report.totals.units_sold} units
               {query.trim() !== "" && ` · ${visible.length} shown`}
+              {needsOrderCount > 0 && ` · ${needsOrderCount} need ordering`}
             </p>
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
@@ -716,6 +786,10 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
                     <th className={thNumCls}>Avg Price</th>
                     <th className={thNumCls}>Revenue</th>
                     <th className={thNumCls}>Profit (est.)</th>
+                    <th className={thNumCls}>Current Stock</th>
+                    <th className={thNumCls}>Daily Sale</th>
+                    <th className={thNumCls}>Days Cover</th>
+                    <th className={thCls}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -728,6 +802,14 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
                       <td className={tdNumCls}>{formatPaisa(r.avg_price_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(r.revenue_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(r.profit_paisa)}</td>
+                      <td className={tdNumCls}>{r.stock_qty}</td>
+                      <td className={tdNumCls}>{r.daily_rate}</td>
+                      <td className={tdNumCls}>{r.days_cover === null ? "—" : r.days_cover}</td>
+                      <td className={tdCls}>
+                        <Pill tone={r.reorder_status === "order" ? "red" : r.reorder_status === "low" ? "amber" : r.reorder_status === "ok" ? "green" : "neutral"}>
+                          {reorderStatusLabel(r.reorder_status)}
+                        </Pill>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

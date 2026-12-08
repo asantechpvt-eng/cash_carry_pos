@@ -11,7 +11,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
 
-// GET /api/retail/reports/top-selling?days=7|30|90&limit=20 — the
+// GET /api/retail/reports/top-selling?days=7|30|90&limit=20&category=<name> — the
 // Top Selling ranking (Phase 5, Xona parity). Owner/supervisor
 // only, gated on retail_counter (035 business-type gate first).
 //
@@ -49,9 +49,17 @@ export async function GET(req: Request) {
   if (department !== null && department !== "general" && !isUuid(department)) {
     return badRequest("department must be a valid id or 'general'");
   }
+  // Fast moving items (owner Dec 8, 2026): ?category=<name> narrows
+  // the ranking to one category ("uncategorised" = blank/NULL
+  // category). Exact match on the free-text category, trimmed.
+  const categoryRaw = params.get("category");
+  const category = categoryRaw === null ? null : categoryRaw.trim();
+  if (category !== null && (category.length === 0 || category.length > 120)) {
+    return badRequest("category must be between 1 and 120 characters");
+  }
 
   const report = await withTenant(session.tenantId, (client) =>
-    fetchTopSelling(client, { days, limit, departmentId: department ?? null }),
+    fetchTopSelling(client, { days, limit, departmentId: department ?? null, category }),
   );
 
   return NextResponse.json(report);

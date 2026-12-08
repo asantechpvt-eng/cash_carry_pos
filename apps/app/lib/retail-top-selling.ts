@@ -20,12 +20,17 @@ export interface TopSellingItemRow {
   line_total_paisa: number;
   /** The product's CURRENT cost per base unit, integer paisa. */
   cost_paisa: number;
+  /** The product's category ("" = uncategorised). Optional: older
+   *  callers pass sale lines without it. */
+  category?: string;
 }
 
 export interface TopSellingRow {
   rank: number;
   product_id: string;
   product_name: string;
+  /** The product's category ("" = uncategorised). */
+  category: string;
   units_sold: number;
   /** Distinct completed bills containing the product. */
   bills: number;
@@ -35,10 +40,88 @@ export interface TopSellingRow {
   cost_paisa: number;
   /** revenue − cost, at current cost: an ESTIMATE, see above. */
   profit_paisa: number;
+  /** Units on hand across batches right now (0 when unknown). */
+  stock_qty: number;
+  /** Units sold per day over the window (units ÷ days). */
+  daily_rate: number;
+  /** Days the current stock lasts at the window's daily rate
+   *  (stock ÷ daily rate, 1 decimal) — null when nothing sold. */
+  days_cover: number | null;
+  /** Reorder flag from the cover: "order" below
+   *  REORDER_COVER_DAYS, "low" below LOW_COVER_DAYS, "ok" above,
+   *  "unknown" when no cover could be computed. */
+  reorder_status: ReorderStatus;
 }
+
+export type ReorderStatus = "order" | "low" | "ok" | "unknown";
+
+/** Stock cover below this many days means "Order now" (red). */
+export const REORDER_COVER_DAYS = 7;
+/** Stock cover below this many days means "Low stock" (amber). */
+export const LOW_COVER_DAYS = 14;
 
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** The label shown for a reorder status, on screen and in exports. */
+export function reorderStatusLabel(status: string): string {
+  return status === "order" ? "Order now" : status === "low" ? "Low stock" : status === "ok" ? "OK" : "—";
+}
+
+/**
+ * Stock cover for one product: how many units sell per day over
+ * the window, how many days the stock on hand lasts at that rate,
+ * and the reorder flag. Pure, so the tests pin the thresholds:
+ * cover < 7 days = "order", < 14 = "low", otherwise "ok"; no sales
+ * in the window means no rate and no cover ("unknown").
+ */
+export function computeStockCover(
+  stockQty: number,
+  unitsSold: number,
+  days: number,
+): { daily_rate: number; days_cover: number | null; reorder_status: ReorderStatus } {
+  const stock = Number.isFinite(stockQty) && stockQty > 0 ? stockQty : 0;
+  const daily_rate = days > 0 && unitsSold > 0 ? round2(unitsSold / days) : 0;
+  if (daily_rate <= 0) {
+    return { daily_rate: 0, days_cover: null, reorder_status: "unknown" };
+  }
+  // Cover from the UNROUNDED rate (stock × days ÷ units) — the
+  // rounded daily rate is display-only; using it here would skew
+  // slow sellers (e.g. 1 unit in 30 days: 300 days, not 333).
+  const days_cover = round1((stock * days) / unitsSold);
+  const reorder_status: ReorderStatus =
+    days_cover < REORDER_COVER_DAYS ? "order" : days_cover < LOW_COVER_DAYS ? "low" : "ok";
+  return { daily_rate, days_cover, reorder_status };
+}
+
+/**
+ * Attach current stock + cover to already-ranked rows. `stockById`
+ * maps product id → units on hand (missing = 0). Ranks and figures
+ * are untouched — only the stock columns are added.
+ */
+export function attachStockCover(
+  rows: readonly TopSellingRow[],
+  stockById: ReadonlyMap<string, number> | Record<string, number>,
+  days: number,
+): TopSellingRow[] {
+  const get = (id: string): number => {
+    const v = stockById instanceof Map ? stockById.get(id) : stockById[id];
+    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  return rows.map((row) => {
+    const stock_qty = get(row.product_id);
+    const cover = computeStockCover(stock_qty, row.units_sold, days);
+    return { ...row, stock_qty, ...cover };
+  });
 }
 
 /**
@@ -53,12 +136,12 @@ export function computeTopSelling(
   const limit = opts.limit ?? 20;
   const byProduct = new Map<
     string,
-    { name: string; units: number; revenue: number; cost: number; bills: Set<string> }
+    { name: string; category: string; units: number; revenue: number; cost: number; bills: Set<string> }
   >();
   for (const item of items) {
     let p = byProduct.get(item.product_id);
     if (!p) {
-      p = { name: item.product_name, units: 0, revenue: 0, cost: 0, bills: new Set() };
+      p = { name: item.product_name, category: (item.category ?? "").trim(), units: 0, revenue: 0, cost: 0, bills: new Set() };
       byProduct.set(item.product_id, p);
     }
     p.units = round3(p.units + Number(item.base_qty));
@@ -70,12 +153,20 @@ export function computeTopSelling(
     .map(([product_id, p]) => ({
       product_id,
       product_name: p.name,
+      category: p.category,
       units_sold: p.units,
       bills: p.bills.size,
       avg_price_paisa: p.units > 0 ? Math.round(p.revenue / p.units) : 0,
       revenue_paisa: p.revenue,
       cost_paisa: p.cost,
       profit_paisa: p.revenue - p.cost,
+      // Stock cover is attached later by attachStockCover (the
+      // store knows the stock); without it the row honestly reports
+      // unknown stock rather than inventing a cover.
+      stock_qty: 0,
+      daily_rate: 0,
+      days_cover: null,
+      reorder_status: "unknown" as ReorderStatus,
     }))
     .sort(
       (a, b) =>

@@ -21,6 +21,7 @@ import { saleMethodDisplay } from "./retail-sales-page.ts";
 import type { SplitLeg } from "./retail-sale.ts";
 import type { MonthlyRow } from "./retail-monthly.ts";
 import type { TopSellingRow } from "./retail-top-selling.ts";
+import { reorderStatusLabel } from "./retail-top-selling.ts";
 import type { ManualProfitRecord } from "./retail-manual-profits.ts";
 import type { RetailSalesReportRow } from "./retail-dashboard.ts";
 import type { DayCloseBucket } from "./retail-day-close.ts";
@@ -1011,7 +1012,7 @@ export function monthlyExportTable(months: readonly MonthlyRow[], year: number):
 export function topSellingExportTable(rows: readonly TopSellingRow[], days: number): ExportTable {
   return {
     title: `Top Selling Products — Last ${days} Days`,
-    subtitle: "Ranked by revenue. Profit is an estimate: revenue minus lines valued at current product cost.",
+    subtitle: "Ranked by revenue. Profit is an estimate: revenue minus lines valued at current product cost. Days cover = current stock ÷ daily sale rate; Order now = under 7 days of cover, Low stock = under 14 days.",
     columns: [
       { key: "rank", header: "Rank", format: "int" },
       { key: "product_name", header: "Product" },
@@ -1020,10 +1021,16 @@ export function topSellingExportTable(rows: readonly TopSellingRow[], days: numb
       { key: "avg_price_paisa", header: "Avg Price (Rs)", format: "money" },
       { key: "revenue_paisa", header: "Revenue (Rs)", format: "money" },
       { key: "profit_paisa", header: "Profit (est.) (Rs)", format: "money" },
+      { key: "stock_qty", header: "Current Stock", format: "qty" },
+      { key: "daily_rate", header: "Daily Sale", format: "qty" },
+      { key: "days_cover", header: "Days Cover", format: "qty" },
+      { key: "reorder_status", header: "Status" },
     ],
     rows: rows.map((r) => [
       r.rank, r.product_name, r.units_sold, r.bills,
       r.avg_price_paisa, r.revenue_paisa, r.profit_paisa,
+      r.stock_qty ?? 0, r.daily_rate ?? 0, r.days_cover ?? "",
+      reorderStatusLabel(r.reorder_status),
     ]),
   };
 }
