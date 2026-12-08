@@ -10,6 +10,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   dedupeKeyFor,
+  defaultPrefs,
+  isNotificationKind,
   mergePrefs,
   pickRecipientIds,
   prefFor,
@@ -157,6 +159,7 @@ test("soundForKind: every kind maps to its planned category", () => {
     stock_demand_decided: "ding",
     low_stock: "warn",
     stock_out: "warn",
+    expiring_soon: "warn",
     session_variance: "warn",
     theft_flag: "warn",
     subscription_expiring: "warn",
@@ -175,6 +178,7 @@ test("voiceForKind: exactly the major events are spoken (voice layer data)", () 
   const spoken = NOTIFICATION_KINDS.filter((k) => voiceForKind(k)).sort();
   assert.deepEqual(spoken, [
     "bill_requested",
+    "expiring_soon",
     "low_stock",
     "online_order",
     "order_paid",
@@ -785,4 +789,22 @@ test("restaurant / desi / unknown tenants keep the full kind list", () => {
       String(type),
     );
   }
+});
+
+/* ------------- expiring_soon (Dec 8 2026, owner expiry alerts) ------------- */
+
+test("expiring_soon: a real kind, retail-visible, toast + sound on by default", () => {
+  assert.ok(isNotificationKind("expiring_soon"));
+  assert.ok(
+    (RETAIL_NOTIFICATION_KINDS as readonly string[]).includes("expiring_soon"),
+  );
+  assert.equal(NOTIFICATION_KIND_META.expiring_soon.label, "Items expiring soon");
+  assert.equal(NOTIFICATION_KIND_META.expiring_soon.tone, "amber");
+  assert.equal(soundForKind("expiring_soon"), "warn");
+  // Absent from stored prefs = toast + sound on (the owner hears
+  // the alert the first day it exists, with no setup).
+  assert.deepEqual(prefFor(defaultPrefs(), "expiring_soon"), {
+    toast: true,
+    sound: true,
+  });
 });

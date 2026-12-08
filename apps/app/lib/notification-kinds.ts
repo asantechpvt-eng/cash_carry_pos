@@ -17,6 +17,12 @@
 //   theft_flag            other Theft Radar flags (sweep)
 //   subscription_expiring subscription expiring/expired/cancelled (sweep)
 //
+// Retail expiry alerts (Dec 8, 2026, owner: "alert wala ... alert
+// khud e gaib ho jaya kryn thori der bd or notifications m b alerts
+// show hon"):
+//   expiring_soon         retail batches expiring within the tenant's
+//                         warning window (sweep, one summary a day)
+//
 // Lifecycle completion (Oct 2026, owner: "jaha jaha alerts lgna
 // chahye hr kam py alerts hota h wo hona chahye"):
 //   order_preparing       the kitchen started an order (first ticket)
@@ -80,6 +86,7 @@ export const NOTIFICATION_KINDS = [
   "stock_demand_decided",
   "low_stock",
   "stock_out",
+  "expiring_soon",
   "session_variance",
   "theft_flag",
   "subscription_expiring",
@@ -103,6 +110,7 @@ export const RETAIL_NOTIFICATION_KINDS = [
   "advance_requested",
   "low_stock",
   "stock_out",
+  "expiring_soon",
   "session_variance",
   "theft_flag",
   "subscription_expiring",
@@ -177,6 +185,7 @@ export const NOTIFICATION_KIND_META: Record<
   stock_demand_decided: { icon: "📦", tone: "sky", label: "Stock demand decisions", sound: "ding" },
   low_stock: { icon: "📉", tone: "amber", label: "Low stock warnings", sound: "warn", voice: true },
   stock_out: { icon: "🚫", tone: "amber", label: "Out of stock warnings", sound: "warn" },
+  expiring_soon: { icon: "⌛", tone: "amber", label: "Items expiring soon", sound: "warn", voice: true },
   session_variance: { icon: "⚠️", tone: "amber", label: "Till session cash variance", sound: "warn" },
   theft_flag: { icon: "🚨", tone: "amber", label: "Theft Radar flags", sound: "warn" },
   subscription_expiring: { icon: "⏳", tone: "amber", label: "Subscription reminders", sound: "warn" },

@@ -1177,6 +1177,11 @@ export async function fetchStockAlerts(
    *  branch's batches, so the alerts always agree with the Stock
    *  screen's per-branch table. Absent = pooled, as before. */
   scope?: BranchStockScope | null,
+  /** Expiry window (days) — the tenant's retail_expiry_warning_days
+   *  setting (202, default 30 = EXPIRING_SOON_DAYS). The stock
+   *  screen's per-product "attention" status keeps the 30-day
+   *  constant; the alert LISTS follow the setting. */
+  expiringWithinDays = EXPIRING_SOON_DAYS,
 ) {
   const stock = await fetchStock(client, today, threshold, scope);
   // Batch-level expiry lists need the batch rows, not just summaries.
@@ -1197,7 +1202,7 @@ export async function fetchStockAlerts(
     const row = moneyRow(b);
     const exp = b.expiry_date as string;
     if (exp < today) expired.push(row);
-    else if (isExpiringSoon(exp, today)) expiring.push(row);
+    else if (isExpiringSoon(exp, today, expiringWithinDays)) expiring.push(row);
   }
   const lowStock = stock
     .filter((s) => s.low_stock)
@@ -1214,6 +1219,6 @@ export async function fetchStockAlerts(
     expiring_soon: expiring,
     expired,
     threshold,
-    expiring_within_days: EXPIRING_SOON_DAYS,
+    expiring_within_days: expiringWithinDays,
   };
 }

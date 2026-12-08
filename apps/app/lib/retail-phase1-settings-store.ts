@@ -10,7 +10,7 @@ import {
 } from "@/lib/retail-phase1-settings";
 
 export const PHASE1_SETTINGS_COLS =
-  "retail_po_approval_required, retail_reorder_enabled, retail_reorder_lead_days, retail_markdown_enabled, retail_markdown_percent, retail_markdown_hours_before_expiry";
+  "retail_po_approval_required, retail_reorder_enabled, retail_reorder_lead_days, retail_markdown_enabled, retail_markdown_percent, retail_markdown_hours_before_expiry, retail_expiry_warning_days";
 
 export async function fetchRetailPhase1Settings(
   client: PoolClient,

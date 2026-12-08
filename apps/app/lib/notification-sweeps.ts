@@ -27,6 +27,8 @@ import { getSubscriptionState } from "@/lib/subscriptions";
 import { featureEnabledWithClient } from "@/lib/features";
 import { formatPaisa } from "@/lib/money";
 import { tradingDayOf } from "@/lib/notification-kinds";
+import { buildRetailExpiryAlert } from "@/lib/retail-expiry-alert-text";
+import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
 import {
   createNotifications,
   notifyRoles,
@@ -87,6 +89,9 @@ export async function runNotificationSweeps(
     if (await featureEnabledWithClient(client, tenantId, "inventory")) {
       await stockSweep(client, tenantId);
     }
+    if (await featureEnabledWithClient(client, tenantId, "retail_catalog")) {
+      await retailExpirySweep(client, tenantId);
+    }
     if (await featureEnabledWithClient(client, tenantId, "reports")) {
       await radarSweep(client, tenantId);
     }
@@ -103,6 +108,74 @@ export async function runNotificationSweeps(
   if (await featureEnabledWithClient(client, tenantId, "inventory")) {
     await stockSweep(client, tenantId);
   }
+}
+
+/** Retail near-expiry fan-out (owner Dec 8, 2026: "alert wala ...
+ *  alert khud e gaib ho jaya kryn thori der bd or notifications m b
+ *  alerts show hon") — one summary a day to owner + supervisor
+ *  when batches are expiring within the tenant's warning window
+ *  (retail_expiry_warning_days, migration 202, default 30) or
+ *  already expired with stock on hand.
+ *
+ *  The predicate is the same one fetchStockAlerts uses
+ *  (isExpiringSoon: expiry in [today, today + window]), but as a
+ *  focused query — the sweep runs on every bell poll (throttled to
+ *  5 min) and must not pay fetchStock's full-catalog cost. The
+ *  toast rides the row through the bell's existing live-arrival
+ *  path (NotificationCenter: fresh rows < 90 s old toast with a
+ *  6 s auto-dismiss, × to close, click opens /retail/stock where
+ *  the alerts section lists the batches); the row stays in the
+ *  bell until read. Dedupe = trading day, so repeat polls never
+ *  duplicate and the owner is not re-toasted for the same day's
+ *  summary — a new batch entering the window alerts the next day. */
+async function retailExpirySweep(
+  client: PoolClient,
+  tenantId: string,
+): Promise<void> {
+  const settings = await fetchRetailPhase1Settings(client);
+  const days = settings.retail_expiry_warning_days;
+  const today = tradingDayOf(new Date());
+  const expiring = await client.query<{
+    product_name: string;
+    expiry_date: string;
+    qty_on_hand: number;
+  }>(
+    `SELECT p.name AS product_name,
+            b.expiry_date::text AS expiry_date,
+            b.qty_on_hand
+       FROM stock_batches b JOIN products p ON p.id = b.product_id
+      WHERE b.qty_on_hand > 0 AND b.expiry_date IS NOT NULL
+        AND b.expiry_date::date >= $1::date
+        AND b.expiry_date::date <= ($1::date + $2)
+      ORDER BY b.expiry_date ASC`,
+    [today, days],
+  );
+  const expired = await client.query<{ count: string }>(
+    `SELECT count(*)::text AS count
+       FROM stock_batches b
+      WHERE b.qty_on_hand > 0 AND b.expiry_date IS NOT NULL
+        AND b.expiry_date::date < $1::date`,
+    [today],
+  );
+  const expiredCount = Number(expired.rows[0]?.count ?? 0);
+  if (expiring.rows.length === 0 && expiredCount === 0) return;
+  const { title, body, totalCount } = buildRetailExpiryAlert({
+    expiring: expiring.rows.map((r) => ({
+      product_name: r.product_name,
+      expiry_date: r.expiry_date,
+      qty_on_hand: Number(r.qty_on_hand),
+    })),
+    expiredCount,
+    today,
+  });
+  await notifyRoles(client, tenantId, ["owner", "supervisor"], {
+    kind: "expiring_soon",
+    title,
+    body,
+    href: "/retail/stock",
+    payload: { count: totalCount, expired_count: expiredCount },
+    dedupeSubject: today,
+  });
 }
 
 async function reservationSoonSweep(

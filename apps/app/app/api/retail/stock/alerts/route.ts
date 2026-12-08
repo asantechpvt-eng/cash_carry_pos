@@ -17,13 +17,16 @@ import {
   fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
+import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
 
 // GET /api/retail/stock/alerts — the three stock alert lists:
 //   low_stock     — products at or below the tenant's low-stock
 //                   level (default 5 base units, migration 140 —
 //                   the same level the stock screen classifies
 //                   against, so the two never disagree);
-//   expiring_soon — batches with qty on hand expiring within 30 days;
+//   expiring_soon — batches with qty on hand expiring within the
+//                   tenant's warning window (retail_expiry_warning_days,
+//                   migration 202, default 30 days);
 //   expired       — batches with qty on hand past their expiry date.
 // Gated on retail_catalog (NOT a separate inventory key) for
 // consistency with every other retail stock route — the retail pack
@@ -79,7 +82,14 @@ export async function GET(req: Request) {
       session.tenantId,
       branchId,
     );
-    return fetchStockAlerts(client, undefined, threshold, stockScope);
+    const settings = await fetchRetailPhase1Settings(client);
+    return fetchStockAlerts(
+      client,
+      undefined,
+      threshold,
+      stockScope,
+      settings.retail_expiry_warning_days,
+    );
   });
   return NextResponse.json({
     alerts,

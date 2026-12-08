@@ -90,11 +90,13 @@ export async function PATCH(req: Request) {
       retail_markdown_hours_before_expiry:
         patch.retail_markdown_hours_before_expiry ??
         cur.retail_markdown_hours_before_expiry,
+      retail_expiry_warning_days:
+        patch.retail_expiry_warning_days ?? cur.retail_expiry_warning_days,
     };
     await client.query(
       `INSERT INTO tenant_settings
          (tenant_id, ${PHASE1_SETTINGS_COLS})
-       VALUES ($1, $2, $3, $4, $5, $6)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_po_approval_required = EXCLUDED.retail_po_approval_required,
          retail_reorder_enabled = EXCLUDED.retail_reorder_enabled,
@@ -102,6 +104,7 @@ export async function PATCH(req: Request) {
          retail_markdown_enabled = EXCLUDED.retail_markdown_enabled,
          retail_markdown_percent = EXCLUDED.retail_markdown_percent,
          retail_markdown_hours_before_expiry = EXCLUDED.retail_markdown_hours_before_expiry,
+         retail_expiry_warning_days = EXCLUDED.retail_expiry_warning_days,
          updated_at = now()`,
       [
         session.tenantId,
@@ -111,6 +114,7 @@ export async function PATCH(req: Request) {
         values.retail_markdown_enabled,
         values.retail_markdown_percent,
         values.retail_markdown_hours_before_expiry,
+        values.retail_expiry_warning_days,
       ],
     );
     await audit(client, session, "retail.settings.stock.update", "tenant_settings", session.tenantId, { ...values });

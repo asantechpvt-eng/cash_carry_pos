@@ -7,6 +7,9 @@
 //   retail_markdown_enabled     boolean NOT NULL DEFAULT false
 //   retail_markdown_percent     integer NOT NULL DEFAULT 20
 //   retail_markdown_hours_before_expiry integer NOT NULL DEFAULT 24
+//   retail_expiry_warning_days  integer NOT NULL DEFAULT 30     (202,
+//     expiry alerts: batches expiring within this many days toast +
+//     land in the bell; 30 = the old EXPIRING_SOON_DAYS constant)
 // Defaults preserve behaviour for tenants that never open the
 // settings: POs need approval, suggestions are on, markdown is OFF
 // (manual-only by default — the owner turns the rule on).
@@ -19,6 +22,7 @@ export interface RetailPhase1Settings {
   retail_markdown_enabled: boolean;
   retail_markdown_percent: number;
   retail_markdown_hours_before_expiry: number;
+  retail_expiry_warning_days: number;
 }
 
 export interface RetailPhase1SettingsRow {
@@ -28,6 +32,7 @@ export interface RetailPhase1SettingsRow {
   retail_markdown_enabled?: boolean | null;
   retail_markdown_percent?: string | number | null;
   retail_markdown_hours_before_expiry?: string | number | null;
+  retail_expiry_warning_days?: string | number | null;
 }
 
 export const PHASE1_DEFAULTS: RetailPhase1Settings = {
@@ -37,6 +42,7 @@ export const PHASE1_DEFAULTS: RetailPhase1Settings = {
   retail_markdown_enabled: false,
   retail_markdown_percent: 20,
   retail_markdown_hours_before_expiry: 24,
+  retail_expiry_warning_days: 30,
 };
 
 function intOr(
@@ -78,6 +84,12 @@ export function resolveRetailPhase1Settings(
       1,
       720,
     ),
+    retail_expiry_warning_days: intOr(
+      row?.retail_expiry_warning_days,
+      PHASE1_DEFAULTS.retail_expiry_warning_days,
+      1,
+      90,
+    ),
   };
 }
 
@@ -88,6 +100,7 @@ export interface RetailPhase1Patch {
   retail_markdown_enabled?: boolean;
   retail_markdown_percent?: number;
   retail_markdown_hours_before_expiry?: number;
+  retail_expiry_warning_days?: number;
 }
 
 function pick(
@@ -142,6 +155,7 @@ export function parseRetailPhase1Patch(
     ["retail_reorder_lead_days", "reorderLeadDays", "retail_reorder_lead_days", 0, 365],
     ["retail_markdown_percent", "markdownPercent", "retail_markdown_percent", 0, 100],
     ["retail_markdown_hours_before_expiry", "markdownHoursBeforeExpiry", "retail_markdown_hours_before_expiry", 1, 720],
+    ["retail_expiry_warning_days", "expiryWarningDays", "retail_expiry_warning_days", 1, 90],
   ] as const) {
     const { present, value } = pick(body, snake, camel);
     if (!present) continue;

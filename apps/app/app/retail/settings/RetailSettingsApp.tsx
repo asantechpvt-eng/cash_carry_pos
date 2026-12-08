@@ -1667,6 +1667,7 @@ function StockTruthCard() {
   const [markdownEnabled, setMarkdownEnabled] = useState(false);
   const [markdownPercent, setMarkdownPercent] = useState("20");
   const [markdownHours, setMarkdownHours] = useState("24");
+  const [expiryWarningDays, setExpiryWarningDays] = useState("30");
 
   const apply = useCallback((s: RetailPhase1Settings) => {
     setPoApproval(s.retail_po_approval_required);
@@ -1675,6 +1676,7 @@ function StockTruthCard() {
     setMarkdownEnabled(s.retail_markdown_enabled);
     setMarkdownPercent(String(s.retail_markdown_percent));
     setMarkdownHours(String(s.retail_markdown_hours_before_expiry));
+    setExpiryWarningDays(String(s.retail_expiry_warning_days));
   }, []);
 
   useEffect(() => {
@@ -1697,6 +1699,7 @@ function StockTruthCard() {
     const lead = Number(reorderLeadDays);
     const pct = Number(markdownPercent);
     const hours = Number(markdownHours);
+    const expiryDays = Number(expiryWarningDays);
     if (!Number.isInteger(lead) || lead < 0 || lead > 365) {
       setError("Reorder lead days must be a whole number between 0 and 365.");
       return;
@@ -1707,6 +1710,10 @@ function StockTruthCard() {
     }
     if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
       setError("Markdown window must be a whole number of hours between 1 and 720.");
+      return;
+    }
+    if (!Number.isInteger(expiryDays) || expiryDays < 1 || expiryDays > 90) {
+      setError("Expiry warning must be a whole number of days between 1 and 90.");
       return;
     }
     setBusy(true);
@@ -1721,6 +1728,7 @@ function StockTruthCard() {
           retailMarkdownEnabled: markdownEnabled,
           retailMarkdownPercent: pct,
           retailMarkdownHoursBeforeExpiry: hours,
+          retailExpiryWarningDays: expiryDays,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { settings?: RetailPhase1Settings; error?: string };
@@ -1772,6 +1780,9 @@ function StockTruthCard() {
             </Field>
             <Field label="Markdown window (hours)" hint="Batches expiring within this many hours are marked down by the rule.">
               <input inputMode="numeric" value={markdownHours} onChange={(e) => setMarkdownHours(e.target.value)} className={inputCls} placeholder="24" />
+            </Field>
+            <Field label="Expiry warning (days)" hint="Batches expiring within this many days show an alert that pops up and lands in Notifications.">
+              <input inputMode="numeric" value={expiryWarningDays} onChange={(e) => setExpiryWarningDays(e.target.value)} className={inputCls} placeholder="30" />
             </Field>
           </div>
           {notice && (
