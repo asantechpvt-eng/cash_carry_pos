@@ -17,8 +17,8 @@ const LANGS: GuideLang[] = ["en", "roman", "ur"];
 
 const FORBIDDEN = /\b(restaurant|kkr|bakery|baker|karkhana)\b/i;
 
-test("guidance covers the live retail surface (76 topics, unique ids)", () => {
-  assert.equal(RETAIL_GUIDE_TOPICS.length, 76);
+test("guidance covers the live retail surface (77 topics, unique ids)", () => {
+  assert.equal(RETAIL_GUIDE_TOPICS.length, 77);
   const ids = RETAIL_GUIDE_TOPICS.map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length);
 });
@@ -70,6 +70,7 @@ test("how-to asks route to the guide in English and Roman Urdu", () => {
     ["printer not connected kya karun", "counter.printer"],
     ["udhaar reminder kaise bhejun", "customers.reminders"],
     ["vendor schemes kya hain", "stock.view"],
+    ["color scheme kaise badlun", "settings.color_scheme"],
   ];
   for (const [question, id] of pairs) {
     assert.equal(detectRetailGuideTopic(question)?.id, id, question);

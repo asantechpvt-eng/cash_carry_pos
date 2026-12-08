@@ -2249,6 +2249,39 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     ],
   },
   {
+    id: "settings.color_scheme",
+    menu: { label: "System Configuration", href: "/retail/settings" },
+    what: {
+      en: "Color Scheme (System Configuration) lets the owner build the shop's own light-mode and dark-mode colours — including button colours — instead of using the default green.",
+      roman: "Color Scheme (System Configuration) se owner shop ke apne light-mode aur dark-mode colours bana sakta hai — button colours ke sath — default green ki jagah.",
+      ur: "Color Scheme (System Configuration) سے مالک دکان کے اپنے لائٹ موڈ اور ڈارک موڈ کے رنگ بنا سکتا ہے — بٹن کے رنگوں سمیت — ڈیفالٹ سبز کی جگہ۔",
+    },
+    steps: {
+      en: [
+        "Open System Configuration from the sidebar (owner only).",
+        "Open the Color Scheme card.",
+        "Pick a preset — Alkareem default, Royal Blue, Gold, Teal, Violet or Crimson — or set each colour yourself with the picker or hex, for Light and Dark separately.",
+        "Watch the live preview, then press Save. Reset returns to the default colours.",
+      ],
+      roman: [
+        "Sidebar se System Configuration kholein (sirf owner).",
+        "Color Scheme card kholein.",
+        "Preset chunein — Alkareem default, Royal Blue, Gold, Teal, Violet ya Crimson — ya har colour khud set karein picker ya hex se, Light aur Dark ke liye alag alag.",
+        "Live preview dekhein, phir Save dabayein. Reset se default colours wapas aate hain.",
+      ],
+      ur: [
+        "سائیڈبار سے System Configuration کھولیں (صرف مالک)۔",
+        "Color Scheme کارڈ کھولیں۔",
+        "پری سیٹ چنیں — Alkareem default، Royal Blue، Gold، Teal، Violet یا Crimson — یا ہر رنگ خود سیٹ کریں پکر یا ہیکس سے، Light اور Dark کے لیے الگ الگ۔",
+        "لائیو پیش نظارہ دیکھیں، پھر Save دبائیں۔ Reset سے ڈیفالٹ رنگ واپس آتے ہیں۔",
+      ],
+    },
+    keywords: [
+      "color scheme", "colour scheme", "theme", "dark mode", "light mode",
+      "button color", "button colour", "colors", "colours", "رنگ",
+    ],
+  },
+  {
     id: "day_close",
     menu: { label: "Day Close", href: "/retail/day-close" },
     what: {
