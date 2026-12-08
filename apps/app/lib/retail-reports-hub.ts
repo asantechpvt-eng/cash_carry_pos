@@ -317,6 +317,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         keywords: "inventory worth stock value a-02",
         roles: MANAGERS,
       },
+      {
+        id: "audit",
+        title: "Audit Stock Report",
+        description: "Physical stock audits — counted vs system stock, variance qty and amount, loss and gain, by date.",
+        keywords: "audit stock count variance theft physical loss gain",
+        roles: MANAGERS,
+      },
     ],
   },
   {

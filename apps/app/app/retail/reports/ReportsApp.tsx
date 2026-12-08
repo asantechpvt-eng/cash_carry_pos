@@ -60,6 +60,7 @@ import {
   PurchasesSection,
   ReportPrintShell,
   ReturnItemsSection,
+  AuditReportSection,
   TopSellingSection,
   karachiMonthRangeDefaults,
   karachiToday,
@@ -1289,6 +1290,7 @@ function ExportsCard() {
     { kind: "salesperson-sales", label: "Sales by Salesperson (C-11)" },
     { kind: "discounted-items", label: "Discounted Items Detail (J23)" },
     { kind: "return-items", label: "Return Items Report" },
+    { kind: "audit", label: "Audit Stock Report" },
     { kind: "audit-trail", label: "Audit Trail (B)" },
   ];
   return (
@@ -4992,6 +4994,7 @@ function InventoryAgeingSaleSection() {
 const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "sales-by-day": () => <SalesReportSection />,
   "return-items": (dept) => <ReturnItemsSection initialDepartment={dept} />,
+  audit: () => <AuditReportSection />,
   "sales-insights": () => <InsightsSection />,
   "top-selling": (dept) => <TopSellingSection initialDepartment={dept} />,
   "salesperson-sales": () => <SalespersonSalesSection />,

@@ -157,7 +157,10 @@ export async function fetchProductMovement(
        WHERE s.status = 'void' AND i.product_id = $1
          AND ($2::uuid IS NULL OR s.branch_id = $2)
       UNION ALL
-      -- Manual adjustments (signed qty_delta already).
+      -- Manual adjustments (signed qty_delta already). Audit
+      -- variances (audit_variance / count_variance) ride the
+      -- 'audit' branch below, so one physical adjustment never
+      -- shows twice.
       SELECT 'adjustment'::text,
              a.reason_code,
              a.created_at, a.qty_delta, b.batch_no,
@@ -168,6 +171,23 @@ export async function fetchProductMovement(
         LEFT JOIN stock_locations l ON l.id = a.location_id
        WHERE a.product_id = $1
          AND ($2::uuid IS NULL OR l.branch_id = $2 OR (l.branch_id IS NULL AND $2 = $3))
+         AND a.reason_code NOT IN ('audit_variance', 'count_variance')
+      UNION ALL
+      -- Audit adjustments (owner Dec 8, 2026 — Audit Stock): the
+      -- variance a physical audit applied to this product. The
+      -- note names the audit session, so the count is traceable
+      -- back to it.
+      SELECT 'audit'::text,
+             'Audit adjustment',
+             a.created_at, a.qty_delta, b.batch_no,
+             COALESCE(l.name, 'Main Store'),
+             a.note, NULL, NULL
+        FROM retail_stock_adjustments a
+        LEFT JOIN stock_batches b ON b.id = a.batch_id
+        LEFT JOIN stock_locations l ON l.id = a.location_id
+       WHERE a.product_id = $1
+         AND ($2::uuid IS NULL OR l.branch_id = $2 OR (l.branch_id IS NULL AND $2 = $3))
+         AND a.reason_code IN ('audit_variance', 'count_variance')
       UNION ALL
       -- Transfers out (dispatched) — stock leaves the source.
       SELECT 'transfer_out'::text,

@@ -13,6 +13,7 @@ import {
   readStoredRetailBranch,
 } from "@/lib/retail-branch-selection";
 import { BinEditor, StockWave1Sections, type StockWave1Section } from "./StockWave1Sections";
+import AuditStockSection from "./AuditStockSection";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
@@ -210,7 +211,7 @@ export default function StockApp() {
   // the rest (GRNs, adjustments, returns, counts, vendor schemes)
   // live behind their own tabs. KPI boxes sit collapsed behind one
   // summary line (KKR-style) so they stop eating the page.
-  const [tab, setTab] = useState<"stock" | "grns" | StockWave1Section>("stock");
+  const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section>("stock");
   const [toolsOpen, setToolsOpen] = useState(false);
   const [kpiOpen, setKpiOpen] = useState(false);
 
@@ -443,6 +444,7 @@ export default function StockApp() {
             { key: "adjustments", label: "Adjustments" },
             { key: "returns", label: "Purchase Returns" },
             { key: "counts", label: "Stock Counts" },
+            { key: "audit", label: "Audit Stock" },
             { key: "vendor", label: "Vendor Schemes" },
           ] as const
         ).map((t) => (
@@ -895,7 +897,9 @@ export default function StockApp() {
       </>
       )}
 
-      {tab !== "stock" && tab !== "grns" && (
+      {tab === "audit" && <AuditStockSection />}
+
+      {tab !== "stock" && tab !== "grns" && tab !== "audit" && (
       <StockWave1Sections
         section={tab}
         products={(data?.stock ?? []).map((r) => ({

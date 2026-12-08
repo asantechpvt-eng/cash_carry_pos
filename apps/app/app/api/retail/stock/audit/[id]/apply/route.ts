@@ -1,0 +1,50 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  error,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { parseApplyAuditBody } from "@/lib/retail-audit";
+import { applyAuditLine, applyAuditRemaining } from "@/lib/retail-audit-store";
+
+// POST /api/retail/stock/audit/[id]/apply — apply one line's
+// variance ({lineId}) or every counted pending line ({all:true}).
+// Applying a line twice is a no-op (alreadyApplied), never a
+// double count. No reason or remark is required to adjust.
+const ROLES = ["owner", "supervisor"] as const;
+
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function POST(req: Request, { params }: Ctx) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_catalog");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "stock");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ROLES]);
+  if (denied) return denied;
+  const { id } = await params;
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const parsed = parseApplyAuditBody(body);
+  if ("error" in parsed) return badRequest(parsed.error);
+  if ("all" in parsed) {
+    const outcome = await withTenant(session.tenantId, (client) =>
+      applyAuditRemaining(client, session, id),
+    );
+    if ("error" in outcome) return error(400, outcome.error);
+    return NextResponse.json({ audit: outcome.audit, applied: outcome.applied });
+  }
+  const outcome = await withTenant(session.tenantId, (client) =>
+    applyAuditLine(client, session, id, parsed.line_id),
+  );
+  if ("error" in outcome) return error(400, outcome.error);
+  return NextResponse.json({ audit: outcome.audit, alreadyApplied: outcome.alreadyApplied });
+}

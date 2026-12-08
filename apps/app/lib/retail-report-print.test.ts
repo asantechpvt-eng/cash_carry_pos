@@ -103,5 +103,6 @@ test("print header title source: every hub report carries a printable title", ()
   // Reports, Account Ledger, Supplier Ledgers, Store Wise Sale
   // Summary, Inventory Average Cost, Inventory Snapshot, Cut Size,
   // Inventory Ageing (Purchase Based), Inventory Ageing (Sale Based).
-  assert.equal(allReports().length, 40, "the hub catalog holds 40 reports");
+  // Audit Stock train (owner Dec 8, 2026): +1 — Audit Stock Report.
+  assert.equal(allReports().length, 41, "the hub catalog holds 41 reports");
 });

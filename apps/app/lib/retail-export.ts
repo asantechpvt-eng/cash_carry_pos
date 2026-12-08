@@ -2042,6 +2042,68 @@ export function returnItemsExportTable(
  *  stored per-line discount is above zero. Gross is the line
  *  total plus its discount; bill-level discounts are not
  *  spread. */
+
+// Audit Stock Report (owner Dec 8, 2026) — same rows as the Audit
+// Stock Report section: every counted audit line in the range,
+// with the variance and its amount (loss RED, gain GREEN on the
+// screen; the file carries the signed variance).
+export interface AuditExportRow {
+  audit_date: string;
+  counted_by: string;
+  branch_name: string;
+  sku: string;
+  product_name: string;
+  expected_qty: number;
+  counted_qty: number;
+  variance_qty: number;
+  value_paisa: number;
+}
+
+export function auditExportTable(
+  rows: readonly AuditExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const loss = rows.filter((r) => r.variance_qty < 0);
+  const gain = rows.filter((r) => r.variance_qty > 0);
+  return {
+    title: "Audit Stock Report",
+    subtitle: `Physical stock audits from ${from} to ${to} — counted vs system stock, variance qty and amount. Negative variance is stock missing (loss); positive variance is stock found (gain).`,
+    columns: [
+      { key: "audit_date", header: "Audit Date" },
+      { key: "counted_by", header: "Counted By" },
+      { key: "branch_name", header: "Branch" },
+      { key: "sku", header: "Barcode / SKU" },
+      { key: "product_name", header: "Item" },
+      { key: "expected_qty", header: "System Stock", format: "qty" },
+      { key: "counted_qty", header: "Physical Count", format: "qty" },
+      { key: "variance_qty", header: "Variance Qty", format: "qty" },
+      { key: "value_paisa", header: "Variance Amount (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.audit_date,
+      r.counted_by,
+      r.branch_name,
+      r.sku,
+      r.product_name,
+      r.expected_qty,
+      r.counted_qty,
+      r.variance_qty,
+      r.value_paisa,
+    ]),
+    totals: [
+      "",
+      "Total",
+      "",
+      "",
+      "",
+      rows.reduce((s, r) => s + r.expected_qty, 0),
+      rows.reduce((s, r) => s + r.counted_qty, 0),
+      rows.reduce((s, r) => s + r.variance_qty, 0),
+      rows.reduce((s, r) => s + (r.variance_qty < 0 ? -r.value_paisa : r.value_paisa), 0),
+    ],
+  };
+}
 export function discountedItemsExportTable(
   rows: readonly DiscountedItemExportRow[],
   from: string,

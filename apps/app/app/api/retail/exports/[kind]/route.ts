@@ -46,6 +46,7 @@ import {
   discountedItemsExportTable,
   itemSalesReportExportTable,
   returnItemsExportTable,
+  auditExportTable,
   salespersonSalesExportTable,
   salesReportExportTable,
   stockExportTable,
@@ -97,6 +98,7 @@ import { formatAuditDetails } from "@/lib/retail-reports-c7";
 import { fetchSalespersonSales } from "@/lib/retail-salesperson-report-store";
 import { fetchDiscountedItems } from "@/lib/retail-discounted-items-store";
 import { fetchReturnItems } from "@/lib/retail-return-items-store";
+import { fetchAuditReport } from "@/lib/retail-audit-store";
 import {
   parseStoredSplitLegs,
   summarizeSplitLegs,
@@ -289,7 +291,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
-    kind === "customer-ledger-list" || kind === "supplier-ledger-list"
+    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -310,7 +312,7 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "bank-deposits" || kind === "customer-receipts" || kind === "supplier-payments" ||
       kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
-      kind === "return-items" || kind === "account-ledger") {
+      kind === "return-items" || kind === "account-ledger" || kind === "audit") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -567,7 +569,7 @@ export async function GET(req: Request, { params }: Ctx) {
   // branch/department is a 400 and never an empty file.
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
-    kind === "dashboard" || kind === "supplier-payables";
+    kind === "dashboard" || kind === "supplier-payables" || kind === "audit";
   let branchFilter: string | null = null;
   let deptFilter: string | null = null;
   if (filterable) {
@@ -1522,6 +1524,30 @@ export async function GET(req: Request, { params }: Ctx) {
         premiumDepartmentId,
       );
       return withShopName(returnItemsExportTable(report.rows, from, to));
+    }
+    if (kind === "audit") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchAuditReport(client, {
+        from,
+        to,
+        branchId: branchFilter,
+        q: url.searchParams.get("q"),
+      });
+      return withShopName(auditExportTable(
+        report.rows.map((r) => ({
+          audit_date: r.audit_date ?? "",
+          counted_by: r.counted_by ?? "",
+          branch_name: r.branch_name ?? "",
+          sku: r.sku,
+          product_name: r.name,
+          expected_qty: r.expected_qty,
+          counted_qty: r.counted_qty,
+          variance_qty: r.variance_qty,
+          value_paisa: r.value_paisa,
+        })),
+        from,
+        to,
+      ));
     }
     if (kind === "account-ledger") {
       const { from, to } = range as { from: string; to: string };

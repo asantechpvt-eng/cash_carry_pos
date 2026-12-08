@@ -28,6 +28,7 @@ export type MovementKind =
   | "sale_return"
   | "sale_void"
   | "adjustment"
+  | "audit"
   | "transfer_out"
   | "transfer_in"
   | "purchase_return"
@@ -50,6 +51,7 @@ export const MOVEMENT_KIND_LABELS: Record<MovementKind, string> = {
   sale_return: "Sale return — stock returned",
   sale_void: "Sale voided — stock returned",
   adjustment: "Stock adjustment",
+  audit: "Audit adjustment",
   transfer_out: "Transfer out",
   transfer_in: "Transfer in",
   purchase_return: "Returned to supplier",

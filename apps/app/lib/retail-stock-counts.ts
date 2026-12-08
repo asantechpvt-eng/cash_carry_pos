@@ -15,6 +15,7 @@ export const ADJUSTMENT_REASON_CODES = [
   "theft",
   "correction",
   "count_variance",
+  "audit_variance",
   "production_wastage",
   "other",
 ] as const;
@@ -27,6 +28,7 @@ export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReasonCode, string> = {
   theft: "Theft",
   correction: "Correction",
   count_variance: "Count variance",
+  audit_variance: "Audit variance",
   production_wastage: "Production wastage",
   other: "Other",
 };
@@ -35,7 +37,7 @@ export function isAdjustmentReasonCode(value: unknown): value is AdjustmentReaso
   return typeof value === "string" && (ADJUSTMENT_REASON_CODES as readonly string[]).includes(value);
 }
 
-export const COUNT_TYPES = ["full", "cycle"] as const;
+export const COUNT_TYPES = ["full", "cycle", "audit"] as const;
 export type CountType = (typeof COUNT_TYPES)[number];
 
 const UUID_RE =
@@ -151,8 +153,8 @@ export function parseCreateCountBody(
   let count_type: CountType = "full";
   const rawType = body.countType ?? body.count_type;
   if (rawType !== undefined && rawType !== null) {
-    if (rawType !== "full" && rawType !== "cycle") {
-      return { error: "countType must be full or cycle" };
+    if (rawType !== "full" && rawType !== "cycle" && rawType !== "audit") {
+      return { error: "countType must be full, cycle or audit" };
     }
     count_type = rawType;
   }
@@ -225,9 +227,13 @@ export function parseAdjustmentBody(
   if (!isAdjustmentReasonCode(reason)) {
     return { error: `reasonCode must be one of: ${ADJUSTMENT_REASON_CODES.join(", ")}` };
   }
-  // count_variance rows are written by count finalization only.
+  // count_variance / audit_variance rows are written by count
+  // finalization / audit apply only — never by a manual POST.
   if (reason === "count_variance") {
     return { error: "count_variance is recorded automatically when a count is finalized" };
+  }
+  if (reason === "audit_variance") {
+    return { error: "audit_variance is recorded automatically when an audit line is adjusted" };
   }
   let note: string | null = null;
   const rawNote = body.note;

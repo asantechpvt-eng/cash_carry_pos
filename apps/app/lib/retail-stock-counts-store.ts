@@ -45,7 +45,7 @@ function qtyRow<T extends Record<string, unknown>>(row: T): T {
 const COUNT_COLS =
   "id, location_id, count_type, blind, status, created_by, finalized_by, finalized_at, created_at, updated_at";
 const LINE_COLS =
-  "id, count_id, product_id, batch_id, expected_qty, counted_qty, variance_qty, created_at, updated_at";
+  "id, count_id, product_id, batch_id, expected_qty, counted_qty, variance_qty, adjusted_at, adjusted_by, created_at, updated_at";
 const ADJ_COLS =
   "id, product_id, batch_id, location_id, count_id, qty_delta, reason_code, note, created_by, approved_by, created_at";
 // JOINed reads must qualify every column: products and stock_batches
@@ -302,6 +302,11 @@ export async function finalizeCount(
   let adjustments = 0;
   for (const raw of linesRes.rows) {
     const line = qtyRow(raw);
+    // (Audit Stock, owner Dec 8, 2026) A line already adjusted
+    // per-row (adjusted_at set) is skipped — finalizing must never
+    // apply the same variance twice. Full/cycle counts never set
+    // adjusted_at, so their behaviour is unchanged.
+    if ((line as Record<string, unknown>).adjusted_at != null) continue;
     const variance = computeVariance(num(line.expected_qty), num(line.counted_qty));
     if (variance === 0) continue;
     const applied = await applyStockDelta(client, session.tenantId, {

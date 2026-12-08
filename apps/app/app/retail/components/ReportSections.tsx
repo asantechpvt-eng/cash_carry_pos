@@ -1652,3 +1652,213 @@ export function ReturnItemsSection({ initialDepartment }: { initialDepartment?: 
     </Card>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Audit Stock Report (owner Dec 8, 2026) — every counted audit line
+// in the date range: system stock vs physical count, variance qty
+// and amount. Loss is RED (stock missing), gain is GREEN (stock
+// found). Date is the audit's own date. Printable through
+// ReportPrintShell; same rows as the CSV / PDF / Excel export.
+// ---------------------------------------------------------------------------
+
+interface AuditReportRow {
+  session_id: string;
+  audit_date: string | null;
+  counted_by: string | null;
+  branch_name: string | null;
+  sku: string;
+  name: string;
+  expected_qty: number;
+  counted_qty: number;
+  variance_qty: number;
+  value_paisa: number;
+}
+
+interface AuditReportTotals {
+  lines: number;
+  loss_qty: number;
+  gain_qty: number;
+  loss_value_paisa: number;
+  gain_value_paisa: number;
+  net_value_paisa: number;
+}
+
+export function AuditReportSection() {
+  const [range, setRange] = useState(() => {
+    const today = karachiToday();
+    return { from: today, to: today };
+  });
+  const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("all");
+  const [branches, setBranches] = useState<PickerOption[] | null>(null);
+  const [rows, setRows] = useState<AuditReportRow[] | null>(null);
+  const [totals, setTotals] = useState<AuditReportTotals | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void apiGet<{ branches: { id: string; name: string }[] }>("/api/branches").then((res) => {
+      if (!("error" in res)) {
+        setBranches(res.branches.map((b) => ({ value: b.id, label: b.name })));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (search.trim() !== "") query.set("q", search.trim());
+        if (branch !== "all") query.set("branch", branch);
+        const res = await apiGet<{
+          rows: AuditReportRow[];
+          totals: AuditReportTotals;
+        }>(`/api/retail/reports/audit?${query.toString()}`);
+        if (live) {
+          setRows(res.rows);
+          setTotals(res.totals);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range, search, branch]);
+
+  const exportQuery = (() => {
+    const q = new URLSearchParams({ from: range.from, to: range.to });
+    if (search.trim() !== "") q.set("q", search.trim());
+    if (branch !== "all") q.set("branch", branch);
+    return q.toString();
+  })();
+
+  const fmtQty = (qty: number) =>
+    Number.isInteger(qty) ? String(qty) : String(Math.round(qty * 1000) / 1000);
+
+  return (
+    <ReportPrintShell title="Audit Stock Report">
+      <Card title="Audit Stock Report">
+        <PremiumFilterBar
+          title="Filter"
+          hasActiveFilters={branch !== "all" || search.trim() !== ""}
+          onClear={() => {
+            setBranch("all");
+            setSearch("");
+          }}
+          resultText={rows !== null ? `${rows.length} ${rows.length === 1 ? "line" : "lines"}` : undefined}
+          activeChips={
+            branch !== "all"
+              ? [
+                  {
+                    key: "branch",
+                    label: `Branch: ${branches?.find((b) => b.value === branch)?.label ?? branch}`,
+                    onRemove: () => setBranch("all"),
+                  },
+                ]
+              : []
+          }
+        >
+          <FilterDateRange range={range} onChange={setRange} />
+          {branches !== null && branches.length > 0 && (
+            <FilterSelect
+              label="Branch"
+              value={branch}
+              onChange={setBranch}
+              options={[
+                { value: "all", label: "All branches" },
+                ...branches.map((b) => ({ value: b.value, label: b.label })),
+              ]}
+            />
+          )}
+          <label className="text-sm text-muted">
+            Search item
+            <input
+              type="search"
+              className={inputCls}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Item name, barcode or SKU"
+              aria-label="Search audit item by name, barcode or SKU"
+            />
+          </label>
+          <span className="text-xs text-muted">
+            Physical stock audits in this period — counted vs system stock. Negative variance is
+            stock missing (loss, red); positive variance is stock found (gain, green).
+            {totals !== null &&
+              ` ${totals.lines} counted lines · loss ${fmtQty(totals.loss_qty)} items ${formatPaisa(totals.loss_value_paisa)} · gain ${fmtQty(totals.gain_qty)} items ${formatPaisa(totals.gain_value_paisa)}.`}
+          </span>
+          <span className="ml-auto">
+            <ExportButtons base="/api/retail/exports/audit" query={exportQuery} />
+          </span>
+        </PremiumFilterBar>
+        <ErrorBox error={error} />
+        {rows !== null && rows.length === 0 && (
+          <EmptyNote>No audits were counted in this period.</EmptyNote>
+        )}
+        {rows !== null && rows.length > 0 && totals !== null && (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>Audit Date</th>
+                  <th className={thCls}>Counted By</th>
+                  <th className={thCls}>Branch</th>
+                  <th className={thCls}>Item</th>
+                  <th className={thNumCls}>System Stock</th>
+                  <th className={thNumCls}>Physical Count</th>
+                  <th className={thNumCls}>Variance</th>
+                  <th className={thNumCls}>Variance Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr
+                    key={`${r.session_id}-${r.sku}-${i}`}
+                    className={`border-t border-line ${trCls}`}
+                  >
+                    <td className={tdCls}>{r.audit_date ?? "—"}</td>
+                    <td className={tdCls}>{r.counted_by ?? "—"}</td>
+                    <td className={tdCls}>{r.branch_name ?? "Whole shop"}</td>
+                    <td className={tdCls}>
+                      {r.name}
+                      <span className="text-faint"> · {r.sku}</span>
+                    </td>
+                    <td className={tdNumCls}>{fmtQty(r.expected_qty)}</td>
+                    <td className={tdNumCls}>{fmtQty(r.counted_qty)}</td>
+                    <td
+                      className={`${tdNumCls} ${r.variance_qty < 0 ? "font-semibold text-red-600" : r.variance_qty > 0 ? "font-semibold text-green-600" : ""}`}
+                    >
+                      {r.variance_qty > 0 ? `+${fmtQty(r.variance_qty)}` : fmtQty(r.variance_qty)}
+                    </td>
+                    <td
+                      className={`${tdNumCls} ${r.variance_qty < 0 ? "font-semibold text-red-600" : r.variance_qty > 0 ? "font-semibold text-green-600" : ""}`}
+                    >
+                      {formatPaisa(r.value_paisa)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className={`border-t border-line ${trCls} font-semibold`}>
+                  <td className={tdCls}>Total</td>
+                  <td className={tdCls} />
+                  <td className={tdCls} />
+                  <td className={tdCls} />
+                  <td className={tdNumCls}>{fmtQty(rows.reduce((s, r) => s + r.expected_qty, 0))}</td>
+                  <td className={tdNumCls}>{fmtQty(rows.reduce((s, r) => s + r.counted_qty, 0))}</td>
+                  <td className={tdNumCls}>{fmtQty(rows.reduce((s, r) => s + r.variance_qty, 0))}</td>
+                  <td
+                    className={`${tdNumCls} ${totals.net_value_paisa < 0 ? "text-red-600" : totals.net_value_paisa > 0 ? "text-green-600" : ""}`}
+                  >
+                    {formatPaisa(totals.net_value_paisa)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </ReportPrintShell>
+  );
+}

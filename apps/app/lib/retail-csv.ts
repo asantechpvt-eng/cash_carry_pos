@@ -68,6 +68,11 @@ export const RETAIL_EXPORT_KINDS = [
   // (same table the builder screen shows, so the file can never
   // disagree with the screen).
   "all-items",
+  // Owner Dec 8, 2026: Audit Stock Report — same rows as the Audit
+  // Stock Report section (counted vs system stock, variance qty
+  // and amount, loss and gain), so the file can never disagree
+  // with the screen.
+  "audit",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 
