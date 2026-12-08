@@ -1062,6 +1062,18 @@ export default function CounterApp() {
   // The preview uses the same pure evaluation as the server; the
   // sale transaction re-evaluates and remains the source of truth.
   const [schemes, setSchemes] = useState<RetailScheme[]>([]);
+  // (speed-46810) Slice loads carry only their own schemes (the
+  // full ~27k list made every counter response ~8.5 MB). Merge by
+  // id so an item found by search/scan keeps its default discount
+  // in the preview; never replace with a smaller slice set.
+  const mergeSchemes = useCallback((incoming: RetailScheme[] | undefined) => {
+    if (!incoming || incoming.length === 0) return;
+    setSchemes((prev) => {
+      const byId = new Map(prev.map((s) => [s.id, s]));
+      for (const s of incoming) byId.set(s.id, s);
+      return [...byId.values()];
+    });
+  }, []);
   const [loyaltySettings, setLoyaltySettings] = useState<{
     enabled: boolean;
     pointsPer100Rs: number;
@@ -1331,7 +1343,7 @@ export default function CounterApp() {
     // whether this session may see cost / margin at all.
     setCanViewMargin(data.canViewMargin === true);
     setDepartments((data.departments ?? []).filter((d: DepartmentRow) => d.is_active !== false));
-    setSchemes(data.schemes ?? []);
+    mergeSchemes(data.schemes ?? []);
     if (data.loyalty) setLoyaltySettings(data.loyalty);
     setCustomerTypes(data.customerTypes ?? []);
     setCustomerSecurityOn(data.customerSecurityOn === true);
@@ -1418,12 +1430,13 @@ export default function CounterApp() {
           if (seq !== searchSeqRef.current) return;
           const list = (data.products ?? []) as ProductRow[];
           accumulateProducts(list);
+          mergeSchemes(data.schemes);
           setProducts(list);
         })
         .catch(() => {});
     }, 250);
     return () => clearTimeout(t);
-  }, [search, branchId, counterNo, catalogSeq, accumulateProducts]);
+  }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes]);
 
   const loadRecent = useCallback(async () => {
     const query = branchId
@@ -2960,6 +2973,7 @@ export default function CounterApp() {
         if (list.length === 0) return false;
         const product = list[0];
         accumulateProducts(list);
+        mergeSchemes(data.schemes);
         if (scaleParsed) {
           addLine(product, null, scaleParsed.weightKg, true);
           setNotice(
@@ -2989,7 +3003,7 @@ export default function CounterApp() {
         return false;
       }
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, addLine],
+    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, addLine],
   );
 
   // (speed-46810) Shared server search for the popups (Product
@@ -3008,12 +3022,13 @@ export default function CounterApp() {
         const data = await res.json().catch(() => ({}));
         const list = (data.products ?? []) as ProductRow[];
         accumulateProducts(list);
+        mergeSchemes(data.schemes);
         return list;
       } catch {
         return [];
       }
     },
-    [branchId, counterNo, accumulateProducts],
+    [branchId, counterNo, accumulateProducts, mergeSchemes],
   );
 
   // The Classic entry's submit: the cached lookup only (sync

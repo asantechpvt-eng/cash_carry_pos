@@ -44,6 +44,44 @@ export async function fetchActiveSchemes(client: PoolClient, now: Date): Promise
   return all.filter((s) => isSchemeActiveAt(s, now));
 }
 
+/** (speed-46810, owner Dec 8 "Software slow bht ho gya h") Active
+ *  schemes that can affect a counter slice only — same relevance
+ *  rule as lib/retail-schemes.schemesForSlice, pushed into SQL so
+ *  a 240-row browse load no longer reads all ~27k standing
+ *  default-discount schemes. The active-window check stays in JS
+ *  (isSchemeActiveAt) so semantics match fetchActiveSchemes
+ *  exactly. */
+export async function fetchActiveSchemesForSlice(
+  client: PoolClient,
+  now: Date,
+  productIds: readonly string[],
+  categories: readonly string[],
+): Promise<RetailScheme[]> {
+  const res = await client.query(
+    `SELECT ${SCHEME_COLS} FROM retail_schemes
+      WHERE is_active = true
+        AND (
+          config->>'productId' = ANY($1)
+          OR config->>'category' = ANY($2)
+          OR (
+            config->>'productId' IS NULL
+            AND config->>'category' IS NULL
+            AND (
+              config->'lines' IS NULL
+              OR jsonb_array_length(config->'lines') = 0
+              OR EXISTS (
+                SELECT 1 FROM jsonb_array_elements(config->'lines') AS l
+                 WHERE l->>'productId' = ANY($1)
+              )
+            )
+          )
+        )
+      ORDER BY name`,
+    [productIds, categories],
+  );
+  return res.rows.map((r) => toScheme(r)).filter((s) => isSchemeActiveAt(s, now));
+}
+
 export async function insertScheme(
   client: PoolClient,
   tenantId: string,

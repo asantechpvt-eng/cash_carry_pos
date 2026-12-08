@@ -469,20 +469,68 @@ export function resolveProductDefaultDiscountScheme(
 export function resolveDefaultDiscountByProduct(
   schemes: readonly RetailScheme[],
 ): Map<string, DefaultDiscountValue> {
-  const productIds = new Set<string>();
+  // (speed-46810, owner Dec 8 "Software slow bht ho gya h") Single
+  // pass, grouped by product. The old shape called
+  // resolveProductDefaultDiscountScheme once per product, and that
+  // filters the WHOLE scheme list each time — with 27,210 imported
+  // default-discount schemes that is ~740M synchronous iterations
+  // on every counter load, blocking the Node event loop (the
+  // post-swap wedge: next-server at 100% CPU answering nothing).
+  // Same tier rule, same oldest-first tiebreak, O(n) total.
+  const tier = (s: RetailScheme): number => {
+    const marked = s.config.defaultDiscount === true;
+    if (marked && s.is_active) return 1;
+    if (!marked && s.is_active) return 2;
+    if (marked) return 3;
+    return 4;
+  };
+  const best = new Map<string, RetailScheme>();
   for (const s of schemes) {
-    if (isSimpleDiscountScheme(s) && s.config.productId) {
-      productIds.add(s.config.productId);
+    if (!isSimpleDiscountScheme(s) || !s.config.productId) continue;
+    const prev = best.get(s.config.productId);
+    if (!prev) {
+      best.set(s.config.productId, s);
+      continue;
     }
+    const byTier = tier(s) - tier(prev);
+    const wins =
+      byTier < 0 ||
+      (byTier === 0 &&
+        ((s.created_at ?? "") < (prev.created_at ?? "") ||
+          ((s.created_at ?? "") === (prev.created_at ?? "") && s.id < prev.id)));
+    if (wins) best.set(s.config.productId, s);
   }
   const out = new Map<string, DefaultDiscountValue>();
-  for (const productId of productIds) {
-    const resolved = resolveProductDefaultDiscountScheme(schemes, productId);
-    if (!resolved || !resolved.is_active) continue;
+  for (const [productId, resolved] of best) {
+    if (!resolved.is_active) continue;
     const value = defaultDiscountValueOf(resolved);
     if (value) out.set(productId, value);
   }
   return out;
+}
+
+/** (speed-46810) The schemes that can affect a counter slice: scoped
+ *  to one of the slice's products, to one of its categories, a
+ *  bundle touching a slice product, or bill-level (no product /
+ *  category / bundle lines). Everything else — at Alkareem scale
+ *  ~27k standing default discounts for products NOT in the slice —
+ *  stays server-side; shipping them made every counter response
+ *  ~8.5 MB. The client merges slices by scheme id, so an item
+ *  found by search/scan brings its schemes with it. */
+export function schemesForSlice(
+  schemes: readonly RetailScheme[],
+  productIds: ReadonlySet<string>,
+  categories: ReadonlySet<string>,
+): RetailScheme[] {
+  return schemes.filter((s) => {
+    const c = s.config;
+    if (c.productId) return productIds.has(c.productId);
+    if (c.category) return categories.has(c.category);
+    if (c.lines && c.lines.length > 0) {
+      return c.lines.some((l) => productIds.has(l.productId));
+    }
+    return true;
+  });
 }
 
 /** (owner Dec 6) The catalog payload's default_discount shape

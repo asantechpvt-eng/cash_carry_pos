@@ -18,6 +18,7 @@ import {
   parseVendorBenefitBody,
   resolveDefaultDiscountByProduct,
   resolveProductDefaultDiscountScheme,
+  schemesForSlice,
   summarizeVendorBenefits,
   type RetailScheme,
   type SchemeBillLine,
@@ -400,4 +401,28 @@ test("vendor benefit parsing + supplier totals", () => {
   assert.equal(totals[0].discount_paisa, 2000);
   assert.equal(totals[0].rebate_due_paisa, 5000);
   assert.equal(totals[0].free_qty, 12);
+});
+
+test("schemesForSlice: only slice-relevant schemes ship (speed-46810)", () => {
+  const mine = dd({ id: "mine", config: { productId: P1, amountPaisa: 100, defaultDiscount: true } });
+  const other = dd({ id: "other", config: { productId: P2, amountPaisa: 100, defaultDiscount: true } });
+  const cat = dd({ id: "cat", config: { category: "Grocery", amountPaisa: 100 } });
+  const catOther = dd({ id: "cat2", config: { category: "Toys", amountPaisa: 100 } });
+  const bundleHit = scheme({ id: "b1", type: "bundle", config: { lines: [{ productId: P1, qty: 1 }], discountPaisa: 100 } });
+  const bundleMiss = scheme({ id: "b2", type: "bundle", config: { lines: [{ productId: P2, qty: 1 }], discountPaisa: 100 } });
+  const billLevel = dd({ id: "bill", config: { percent: 5 } });
+  const out = schemesForSlice(
+    [mine, other, cat, catOther, bundleHit, bundleMiss, billLevel],
+    new Set([P1]),
+    new Set(["Grocery"]),
+  ).map((x) => x.id);
+  assert.deepEqual(out, ["mine", "cat", "b1", "bill"]);
+});
+
+test("resolveDefaultDiscountByProduct: tier + oldest tiebreak at scale shape (speed-46810)", () => {
+  const older = dd({ id: "z-older", created_at: "2026-01-01T00:00:00Z", config: { productId: P1, amountPaisa: 100, defaultDiscount: true } });
+  const newer = dd({ id: "a-newer", created_at: "2026-02-01T00:00:00Z", config: { productId: P1, amountPaisa: 200, defaultDiscount: true } });
+  const unmarked = dd({ id: "u", created_at: "2025-01-01T00:00:00Z", config: { productId: P1, amountPaisa: 300 } });
+  const byProduct = resolveDefaultDiscountByProduct([newer, unmarked, older]);
+  assert.deepEqual(byProduct.get(P1), { type: "flat_off", amountPaisa: 100 });
 });

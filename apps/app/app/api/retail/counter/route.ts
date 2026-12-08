@@ -17,7 +17,10 @@ import {
 } from "@/lib/branch-stock";
 import { fetchDepartments } from "@/lib/retail-departments-store";
 import { fetchTierPricingEnabled } from "@/lib/retail-tiers-store";
-import { fetchActiveSchemes } from "@/lib/retail-schemes-store";
+import {
+  fetchActiveSchemes,
+  fetchActiveSchemesForSlice,
+} from "@/lib/retail-schemes-store";
 import { resolveDefaultDiscountByProduct } from "@/lib/retail-schemes";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { canRoleBackdate, canRoleEditPrice } from "@/lib/retail-counter-settings";
@@ -248,9 +251,26 @@ export async function GET(req: Request) {
     // promise a saving then either). Same shape as the product
     // detail read.
     const wave2 = await fetchRetailWave2Settings(client);
-    const activeSchemes = wave2.retail_schemes_enabled
-      ? await fetchActiveSchemes(client, new Date())
-      : [];
+    // (speed-46810) Slice loads read only the schemes that can
+    // affect the slice (SQL-scoped); full-catalog loads keep the
+    // whole active set exactly as before.
+    const isSlice = !!(qParam || barcodeParam || limitParam !== undefined);
+    const activeSchemes = !wave2.retail_schemes_enabled
+      ? []
+      : isSlice
+        ? await fetchActiveSchemesForSlice(
+            client,
+            new Date(),
+            products.map((p) => p.id as string),
+            [
+              ...new Set(
+                products
+                  .map((p) => (p as { category?: string | null }).category)
+                  .filter((c): c is string => !!c),
+              ),
+            ],
+          )
+        : await fetchActiveSchemes(client, new Date());
     const defaultDiscountByProduct =
       resolveDefaultDiscountByProduct(activeSchemes);
     const productsWithMarkdown = products.map((p) => {
@@ -324,6 +344,11 @@ export async function GET(req: Request) {
       // Wave 2 (b4/b6): active schemes for the bill preview (the sale
       // transaction re-evaluates them server-side) + loyalty
       // settings so the counter can show balances and redemption.
+      // (speed-46810) Slice loads carry only the schemes that can
+      // affect the slice (fetchActiveSchemesForSlice above) —
+      // shipping all ~27k standing default discounts made every
+      // counter response ~8.5 MB. The client merges slices by
+      // scheme id. Full-catalog loads keep the whole list.
       schemes: activeSchemes,
       schemesEnabled: wave2.retail_schemes_enabled,
       // (190, Candela completion T7) Active gift coupons for the
