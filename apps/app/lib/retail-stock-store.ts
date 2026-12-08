@@ -1173,7 +1173,8 @@ export async function fetchStockSummary(
   );
   const expiringItems = await client.query(
     `SELECT name, nearest_expiry, total_qty, base_unit FROM (${agg}) s
-      WHERE ${expCond} ORDER BY nearest_expiry, name LIMIT 5`,
+      WHERE ${expCond} AND (${tParam}::numeric IS NOT NULL)
+      ORDER BY nearest_expiry, name LIMIT 5`,
     params,
   );
   const t = totals.rows[0];
