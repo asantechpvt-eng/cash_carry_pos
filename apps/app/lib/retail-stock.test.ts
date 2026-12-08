@@ -641,6 +641,35 @@ test("item history: movement API returns batches and vendor receipts", async () 
 // receipts, adjustments — with today's counts on every tab, and
 // the Today quick range one tap away. Tab counts follow the
 // range, so the count and the rows on screen always agree.
+// Branch scoping (Dec 8, owner HARD rule — no branch's data ever
+// mixes): the history batches and receipts in the movement API
+// must be scoped to the same branch as the movements and the
+// stock figure — batches reuse the branch batch clause, receipts
+// use the GRN leg's branch rule (NULL branch = Main Branch).
+test("item history: batches + receipts are branch-scoped like the movements", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(
+    new URL("../app/api/retail/stock/movement/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    route.includes("WHERE product_id = $1 AND qty_on_hand > 0${clause ? clause.sql : \"\"}"),
+    "the history batches query must apply the branch batch clause",
+  );
+  assert.ok(
+    route.includes("($2::uuid IS NULL OR g.branch_id = $2 OR (g.branch_id IS NULL AND $2 = $3))"),
+    "the history receipts query must filter GRNs by branch (NULL = Main Branch)",
+  );
+  assert.ok(
+    route.includes("[productId, branchId, mainBranchId]"),
+    "receipts must bind the requested branch + Main Branch ids",
+  );
+  assert.ok(
+    route.includes("branch_filter: branchId ?? \"all\""),
+    "the response must still report the branch filter",
+  );
+});
+
 test("today view: default is Today (PKT), tab counts follow the date range", async () => {
   const { countByKindGroups } = await import("./retail-stock.ts");
   const groups = {
