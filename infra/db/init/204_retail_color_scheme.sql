@@ -1,5 +1,5 @@
 -- ============================================================================
--- AsanTech POS — 200: Retail color scheme builder (tenant theme customization)
+-- AsanTech POS — 204: Retail color scheme builder (tenant theme customization)
 -- ============================================================================
 -- Owner order, 8 Dec 2026: "Setting configuration m ak color scheme
 -- wala option b dalo ta k owner light mode or dark dono ki color
@@ -32,5 +32,5 @@ ALTER TABLE tenant_settings
     ADD COLUMN IF NOT EXISTS color_scheme jsonb NULL;
 
 INSERT INTO _meta.schema_version (version, description)
-VALUES (200, 'Retail color scheme builder (owner Dec 8): tenant_settings.color_scheme jsonb — per-mode (light/dark) primary, buttonBg, buttonText, accent, success, background, surface, text; NULL = the current Alkareem look')
+VALUES (204, 'Retail color scheme builder (owner Dec 8): tenant_settings.color_scheme jsonb — per-mode (light/dark) primary, buttonBg, buttonText, accent, success, background, surface, text; NULL = the current Alkareem look')
 ON CONFLICT (version) DO NOTHING;
