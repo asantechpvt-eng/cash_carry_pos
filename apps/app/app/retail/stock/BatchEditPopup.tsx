@@ -334,7 +334,7 @@ function ConfirmCostChange({
         Repricing revalues the whole pile on hand at the new cost.
       </p>
       <div className="flex gap-2">
-        <button type="button" disabled={busy} onClick={onConfirm} className={`${btnCls} min-h-11 flex-1`}>
+        <button type="button" autoFocus disabled={busy} onClick={onConfirm} className={`${btnCls} min-h-11 flex-1`}>
           {busy ? "Saving…" : "Confirm cost change"}
         </button>
         <button type="button" onClick={onBack} className={`${btnGhostCls} min-h-11`}>
