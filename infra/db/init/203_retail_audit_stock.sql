@@ -29,7 +29,7 @@
 
 -- 1. Audit is a count type.
 ALTER TABLE retail_stock_counts
-  DROP CONSTRAINT retail_stock_counts_count_type_check;
+  DROP CONSTRAINT IF EXISTS retail_stock_counts_count_type_check;
 ALTER TABLE retail_stock_counts
   ADD CONSTRAINT retail_stock_counts_count_type_check
   CHECK (count_type IN ('full', 'cycle', 'audit'));
@@ -49,12 +49,17 @@ ALTER TABLE retail_stock_count_lines
   ADD COLUMN IF NOT EXISTS adjusted_at timestamptz,
   ADD COLUMN IF NOT EXISTS adjusted_by uuid REFERENCES users (id) ON DELETE SET NULL;
 
--- 4. The audit variance reason code.
+-- 4. The audit variance reason code. The new CHECK must keep every
+-- reason the live constraint already allows: the live definition
+-- carries 'production_wastage' and 'leftover_spoilage' too
+-- (production adjustments), and staging rows already use both —
+-- a list built from the retail-only reasons would refuse the
+-- migration on existing rows. 'audit_variance' is the one addition.
 ALTER TABLE retail_stock_adjustments
-  DROP CONSTRAINT retail_stock_adjustments_reason_code_check;
+  DROP CONSTRAINT IF EXISTS retail_stock_adjustments_reason_code_check;
 ALTER TABLE retail_stock_adjustments
   ADD CONSTRAINT retail_stock_adjustments_reason_code_check
-  CHECK (reason_code IN ('damage', 'expiry', 'theft', 'correction', 'count_variance', 'audit_variance', 'other'));
+  CHECK (reason_code IN ('damage', 'expiry', 'theft', 'correction', 'count_variance', 'audit_variance', 'other', 'production_wastage', 'leftover_spoilage'));
 
 INSERT INTO _meta.schema_version (version, description)
 VALUES (203, 'Audit Stock (owner Dec 8): count_type audit on retail_stock_counts (branch_id, audit_date, counted_by, remarks), adjusted_at/adjusted_by on count lines for idempotent per-row Adjust, audit_variance reason code on the adjustment ledger.')

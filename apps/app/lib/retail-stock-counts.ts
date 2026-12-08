@@ -17,6 +17,7 @@ export const ADJUSTMENT_REASON_CODES = [
   "count_variance",
   "audit_variance",
   "production_wastage",
+  "leftover_spoilage",
   "other",
 ] as const;
 
@@ -30,6 +31,7 @@ export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReasonCode, string> = {
   count_variance: "Count variance",
   audit_variance: "Audit variance",
   production_wastage: "Production wastage",
+  leftover_spoilage: "Leftover spoilage",
   other: "Other",
 };
 
