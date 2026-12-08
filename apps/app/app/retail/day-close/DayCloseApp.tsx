@@ -723,7 +723,7 @@ export default function DayCloseApp() {
 
       {/* Void confirmation dialog — supervisor PIN required */}
       {voidSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Void sale">
           <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-ink">Void Sale</h2>

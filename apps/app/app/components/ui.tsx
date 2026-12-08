@@ -8,6 +8,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { rememberBackReturn } from "@/lib/sidebar-scroll";
+import {
+  isPopupArrowKey,
+  isPopupCloseButton,
+  popupArrowStep,
+} from "@/lib/popup-arrow-keys";
 import { IconInbox } from "./icons";
 
 export const inputCls =
@@ -85,6 +90,177 @@ export function useEscapeClose(open: boolean, onClose: () => void) {
       if (i >= 0) escapeCloseStack.splice(i, 1);
     };
   }, [open]);
+}
+
+/* Arrow keys control popup buttons, Enter selects (owner
+   Dec 8, 2026 ~21:41, Holding popup View/Resume/Discard:
+   "side arrow sy resume button pr ja k enter press kru to
+   resume ho jay" + "isi trha baki popup mn b hona chahye").
+   ONE global handler for every modal popup
+   (role="dialog" + aria-modal="true"), mounted once in the
+   root layout:
+   - Left/Right/Up/Down move focus between the topmost
+     popup's buttons (wrapping, × included), Enter/Space
+     activate the focused button (native button behaviour —
+     the handler only keeps the screen behind from also
+     seeing the key).
+   - A button-only popup (Holding, confirms, delete) opens
+     with its first real action focused, so arrows work at
+     once with no mouse. A popup with editable fields keeps
+     its own autofocus — arrows inside an input/select stay
+     cursor/select movement, never button jumps, and the
+     cashier is never trapped (Tab/Esc untouched).
+   - No popup open: the handler does nothing, so counter
+     grid Up/Down line movement, search-dropdown arrows and
+     native <select> arrows are exactly as before. */
+function popupButtons(dialog: Element): HTMLElement[] {
+  return Array.from(
+    dialog.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href]',
+    ),
+  ).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility !== "hidden",
+  );
+}
+
+function topmostPopup(): Element | null {
+  const dialogs = document.querySelectorAll(
+    '[role="dialog"][aria-modal="true"]',
+  );
+  for (let i = dialogs.length - 1; i >= 0; i--) {
+    if (dialogs[i].getClientRects().length > 0) return dialogs[i];
+  }
+  return null;
+}
+
+function focusPopupButton(el: HTMLElement) {
+  // focusVisible so the ring shows for keyboard navigation
+  // even though focus moved from script (Chrome option; the
+  // cast keeps older TS DOM libs happy, unknown options are
+  // ignored by browsers that do not support it).
+  el.focus({ focusVisible: true } as FocusOptions);
+}
+
+function defaultPopupButton(dialog: Element): HTMLElement | null {
+  const buttons = popupButtons(dialog);
+  return (
+    buttons.find(
+      (b) =>
+        !isPopupCloseButton(b.getAttribute("aria-label"), b.textContent ?? ""),
+    ) ??
+    buttons[0] ??
+    null
+  );
+}
+
+function isEditableField(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type = (el as HTMLInputElement).type;
+    return !["button", "submit", "reset", "checkbox", "radio"].includes(type);
+  }
+  return (el as HTMLElement).isContentEditable === true;
+}
+
+export function PopupArrowKeys() {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const dialog = topmostPopup();
+      if (!dialog) return;
+      const active = document.activeElement;
+      const activeInDialog = !!active && dialog.contains(active);
+      // Typing fields keep their arrows/Enter exactly as-is.
+      if (activeInDialog && isEditableField(active)) return;
+
+      if (isPopupArrowKey(e.key)) {
+        const buttons = popupButtons(dialog);
+        if (buttons.length === 0) return;
+        const current = activeInDialog
+          ? buttons.indexOf(active as HTMLElement)
+          : -1;
+        // Focus is on something else inside the popup (a row,
+        // a link list): leave its own arrow handling alone.
+        if (activeInDialog && current < 0 && active !== dialog) return;
+        const next = popupArrowStep(current, buttons.length, e.key);
+        if (next < 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        focusPopupButton(buttons[next]);
+        return;
+      }
+
+      if (e.key === "Enter" || e.key === " ") {
+        if (activeInDialog && active?.tagName === "BUTTON") {
+          // Native Enter/Space clicks the focused button; just
+          // keep the counter behind the popup from also acting
+          // on the key (Enter-to-add, Space shortcuts).
+          e.stopPropagation();
+          return;
+        }
+        if (!activeInDialog && e.key === "Enter") {
+          // Focus never entered the popup: Enter focuses the
+          // first action instead of punching through to the
+          // screen behind — never a blind activation.
+          const target = defaultPopupButton(dialog);
+          if (!target) return;
+          e.preventDefault();
+          e.stopPropagation();
+          focusPopupButton(target);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey, true);
+
+    // Button-only popups open with the first real action
+    // focused. Popups with editable fields keep their own
+    // autofocus; if focus is already inside, never steal it.
+    const seen = new WeakSet<Element>();
+    function maybeFocus(dialog: Element) {
+      if (seen.has(dialog)) return;
+      seen.add(dialog);
+      requestAnimationFrame(() => {
+        if (!dialog.isConnected) return;
+        const active = document.activeElement;
+        if (active && dialog.contains(active)) return;
+        const hasEditable = Array.from(
+          dialog.querySelectorAll("input, textarea, select"),
+        ).some(
+          (el) => el.getClientRects().length > 0 && isEditableField(el),
+        );
+        if (hasEditable) return;
+        const target = defaultPopupButton(dialog);
+        if (target) focusPopupButton(target);
+      });
+    }
+    document
+      .querySelectorAll('[role="dialog"][aria-modal="true"]')
+      .forEach(maybeFocus);
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        m.addedNodes.forEach((node) => {
+          if (!(node instanceof Element)) return;
+          if (node.matches('[role="dialog"][aria-modal="true"]')) {
+            maybeFocus(node);
+          }
+          node
+            .querySelectorAll?.('[role="dialog"][aria-modal="true"]')
+            .forEach(maybeFocus);
+        });
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      observer.disconnect();
+    };
+  }, []);
+  return null;
 }
 
 /* Table tokens — premium data tables: micro-caps header labels on an

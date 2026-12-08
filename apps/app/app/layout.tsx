@@ -14,6 +14,7 @@ import "@fontsource/manrope/800.css";
 import "./globals.css";
 import { headers } from "next/headers";
 import AppShell from "./components/AppShell";
+import { PopupArrowKeys } from "./components/ui";
 import { SIDEBAR_INIT_SCRIPT } from "@/lib/sidebar";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { getTenantBrandingByHostname } from "@/lib/tenant-branding";
@@ -71,6 +72,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             (lib/theme.ts): defaults to dark, sets data-theme="light"
             only when the browser stored that choice. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <PopupArrowKeys />
         <AppShell>{children}</AppShell>
       </body>
     </html>

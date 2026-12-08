@@ -859,7 +859,7 @@ export default function SupplierLedgerApp({
 
       {payOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Record payment">
             <div
               className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void recordPayment())}
@@ -939,7 +939,7 @@ export default function SupplierLedgerApp({
 
       {openingOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Opening balance">
             <div
               className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void recordOpening())}
