@@ -29,6 +29,7 @@ import {
 } from "../../../components/ui";
 import {
   ADJUSTMENT_MOVEMENT_KINDS,
+  AUDIT_MOVEMENT_KINDS,
   MOVEMENT_KIND_LABELS,
   PRODUCTION_MOVEMENT_KINDS,
   PRODUCTION_USE_MOVEMENT_KINDS,
@@ -126,7 +127,8 @@ export default function MovementApp() {
   // (goods sent back to the supplier only), "Sale Return",
   // "Voided Sales", "Adjustments", "Transfer In", "Transfer Out",
   // "Production Use" (stock consumed in karkhana), "Production"
-  // (finished goods produced) and "Return movement" (returns
+  // (finished goods produced), "Audit" (audit-count variance) and
+  // "Return movement" (returns
   // only: sale returns, voided sales, purchase returns). Zero
   // counts stay visible — no tab is ever hidden. The date +
   // item filters above apply to every tab.
@@ -138,6 +140,7 @@ export default function MovementApp() {
     | "sale_return"
     | "sale_void"
     | "adjustment"
+    | "audit"
     | "transfer_in"
     | "transfer_out"
     | "production_use"
@@ -151,6 +154,7 @@ export default function MovementApp() {
     sale_return: SALE_RETURN_MOVEMENT_KINDS as string[],
     sale_void: VOIDED_SALE_MOVEMENT_KINDS as string[],
     adjustment: ADJUSTMENT_MOVEMENT_KINDS as string[],
+    audit: AUDIT_MOVEMENT_KINDS as string[],
     transfer_in: TRANSFER_IN_MOVEMENT_KINDS as string[],
     transfer_out: TRANSFER_OUT_MOVEMENT_KINDS as string[],
     production_use: PRODUCTION_USE_MOVEMENT_KINDS as string[],
@@ -165,6 +169,7 @@ export default function MovementApp() {
     sale_return: "All sale return kinds",
     sale_void: "All voided sale kinds",
     adjustment: "All adjustment kinds",
+    audit: "All audit kinds",
     transfer_in: "All transfer in kinds",
     transfer_out: "All transfer out kinds",
     production_use: "All production use kinds",
@@ -179,6 +184,7 @@ export default function MovementApp() {
     sale_return: "No sale return movements match these filters.",
     sale_void: "No voided sale movements match these filters.",
     adjustment: "No adjustment movements match these filters.",
+    audit: "No audit movements match these filters.",
     transfer_in: "No transfer in movements match these filters.",
     transfer_out: "No transfer out movements match these filters.",
     production_use: "No production use movements match these filters.",
@@ -371,6 +377,7 @@ export default function MovementApp() {
                 ["sale_return", "Sale Return"],
                 ["sale_void", "Voided Sales"],
                 ["adjustment", "Adjustments"],
+                ["audit", "Audit"],
                 ["transfer_in", "Transfer In"],
                 ["transfer_out", "Transfer Out"],
                 ["production_use", "Production Use"],

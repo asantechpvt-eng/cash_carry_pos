@@ -63,6 +63,10 @@ export const PURCHASE_RETURN_MOVEMENT_KINDS: MovementKind[] = [
 export const SALE_RETURN_MOVEMENT_KINDS: MovementKind[] = ["sale_return"];
 export const VOIDED_SALE_MOVEMENT_KINDS: MovementKind[] = ["sale_void"];
 export const ADJUSTMENT_MOVEMENT_KINDS: MovementKind[] = ["adjustment"];
+/** Audit-count variance (owner Dec 8, 2026 — every kind gets a
+ *  tab): stock found short/extra in an audit count. Separate from
+ *  plain adjustments, which exclude audit reasons. */
+export const AUDIT_MOVEMENT_KINDS: MovementKind[] = ["audit"];
 export const TRANSFER_IN_MOVEMENT_KINDS: MovementKind[] = ["transfer_in"];
 export const TRANSFER_OUT_MOVEMENT_KINDS: MovementKind[] = ["transfer_out"];
 export const PRODUCTION_USE_MOVEMENT_KINDS: MovementKind[] = [

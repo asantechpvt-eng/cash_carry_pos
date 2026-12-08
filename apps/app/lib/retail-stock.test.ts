@@ -342,6 +342,7 @@ test("movement tabs: Sale / Purchase / Purchase Return cover exactly their own k
 test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
   const {
     ADJUSTMENT_MOVEMENT_KINDS,
+    AUDIT_MOVEMENT_KINDS,
     MOVEMENT_KIND_LABELS,
     PRODUCTION_MOVEMENT_KINDS,
     PRODUCTION_USE_MOVEMENT_KINDS,
@@ -357,6 +358,9 @@ test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
   assert.deepEqual([...SALE_RETURN_MOVEMENT_KINDS].sort(), ["sale_return"]);
   assert.deepEqual([...VOIDED_SALE_MOVEMENT_KINDS].sort(), ["sale_void"]);
   assert.deepEqual([...ADJUSTMENT_MOVEMENT_KINDS].sort(), ["adjustment"]);
+  // Audit-count variance is its own tab (owner Dec 8) — plain
+  // adjustments exclude audit reasons, so neither hides the other.
+  assert.deepEqual([...AUDIT_MOVEMENT_KINDS].sort(), ["audit"]);
   assert.deepEqual([...TRANSFER_IN_MOVEMENT_KINDS].sort(), ["transfer_in"]);
   assert.deepEqual([...TRANSFER_OUT_MOVEMENT_KINDS].sort(), ["transfer_out"]);
   // Production Use and Production are SEPARATE tabs (owner Dec 8):
@@ -374,6 +378,7 @@ test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
     SALE_RETURN_MOVEMENT_KINDS,
     VOIDED_SALE_MOVEMENT_KINDS,
     ADJUSTMENT_MOVEMENT_KINDS,
+    AUDIT_MOVEMENT_KINDS,
     TRANSFER_IN_MOVEMENT_KINDS,
     TRANSFER_OUT_MOVEMENT_KINDS,
     PRODUCTION_USE_MOVEMENT_KINDS,
@@ -391,6 +396,7 @@ test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
     ...SALE_RETURN_MOVEMENT_KINDS,
     ...VOIDED_SALE_MOVEMENT_KINDS,
     ...ADJUSTMENT_MOVEMENT_KINDS,
+    ...AUDIT_MOVEMENT_KINDS,
     ...TRANSFER_IN_MOVEMENT_KINDS,
     ...TRANSFER_OUT_MOVEMENT_KINDS,
     ...PRODUCTION_USE_MOVEMENT_KINDS,
