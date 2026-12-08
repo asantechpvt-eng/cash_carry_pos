@@ -7,6 +7,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -21,7 +22,7 @@ import { isBranchScopedBusinessType } from "@/lib/branch-stock";
 // once dispatched, the batch allocations recorded at dispatch.
 // (Phase B/D3) A branch-bound reader sees only transfers touching
 // their branch — anything else is a 404, so the transfer's
-// existence does not leak across branches. Head office sees all.
+// existence does not leak across branches. Only the owner sees all.
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -44,7 +45,9 @@ export async function GET(_req: Request, { params }: Ctx) {
   const meta = await withTenant(session.tenantId, (client) =>
     fetchReportScopeMeta(client, session.tenantId, session.userId),
   );
+  const actorRole = await sessionRole(session);
   if (
+    actorRole !== "owner" &&
     isBranchScopedBusinessType(meta.businessType) &&
     meta.userBranchId !== null
   ) {

@@ -81,6 +81,7 @@ export async function POST(req: Request) {
       role,
       businessType: meta.businessType,
       userBranchId: meta.userBranchId,
+      mainBranchId: meta.mainBranchId,
       userId: session.userId,
       requestedBranchId: parsed.input.branch_id,
       requestedCounterNo: parsed.input.counter_no,

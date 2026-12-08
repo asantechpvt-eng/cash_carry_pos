@@ -20,6 +20,7 @@ import { audit } from "@/lib/api";
 import {
   branchOfLocation,
   effectiveActorBranchId,
+  fetchMainBranchId,
   isBranchScopedBusinessType,
   resolveBranchStockScope,
   type BranchStockScope,
@@ -352,6 +353,7 @@ export async function sendPurchaseReturn(
     const senderBranchId = effectiveActorBranchId(
       senderBranch.rows[0]?.role_name ?? null,
       senderBranch.rows[0]?.branch_id ?? null,
+      await fetchMainBranchId(client, session.tenantId),
     );
     if (senderBranchId !== null && senderBranchId !== effective) {
       return {

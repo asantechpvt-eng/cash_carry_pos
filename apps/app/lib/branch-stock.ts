@@ -36,30 +36,82 @@ export function isBranchScopedBusinessType(value: unknown): boolean {
 }
 
 /**
- * Head-office roles are never branch-bound: owner / supervisor see
- * and work ALL branches (owner order, Dec 8, 2026 — the owner sees
- * Branch 1, Branch 2 and the consolidated view). Branch binding
- * applies to branch staff (cashiers and other limited roles).
- * The user row may still carry a branch_id for a head-office user
- * (the live owner row does) — the binding rules below must ignore
- * it, never refuse on it.
+ * ONLY the owner is never branch-bound (owner order, Dec 8, 2026
+ * ~14:46 PKT: "cashier k pas to just branch 1 ya branch 2 e ani
+ * chahye wo change na kr sky … ye haq to sirf owner ko jona chahye
+ * tha" — branch switching is the owner's right only). Every other
+ * role — supervisor/manager, cashier, all staff — is bound to
+ * their own branch and cannot switch, not even by mistake. The
+ * owner row may still carry a branch_id — ignore it, never refuse
+ * on it.
  */
 export function isHeadOfficeRole(role: string | null | undefined): boolean {
-  const r = (role ?? "").toLowerCase();
-  return r === "owner" || r === "supervisor";
+  return (role ?? "").toLowerCase() === "owner";
+}
+
+/** True when this role may switch branches — the owner only. */
+export function canSwitchBranch(role: string | null | undefined): boolean {
+  return isHeadOfficeRole(role);
 }
 
 /**
- * The effective branch binding for one actor: head-office roles
- * resolve to null (unbound — may work any branch); everyone else
- * keeps their user-row branch. Every store that reads
- * `users.branch_id` for an actor passes it through here first.
+ * The effective branch binding for one actor: the owner resolves
+ * to null (unbound — may work any branch); everyone else keeps
+ * their user-row branch, and a non-owner with NO branch on their
+ * row defaults to the main branch (Branch 1 — "branch 1 bydefault
+ * ho") and is bound there until the owner assigns them a branch
+ * in Users. Every store that reads `users.branch_id` for an actor
+ * passes it through here first.
  */
 export function effectiveActorBranchId(
   role: string | null | undefined,
   userBranchId: string | null,
+  mainBranchId: string | null = null,
 ): string | null {
-  return isHeadOfficeRole(role) ? null : userBranchId;
+  if (isHeadOfficeRole(role)) return null;
+  return userBranchId ?? mainBranchId;
+}
+
+/** The branch lock for one actor, resolved from DB facts. */
+export interface ActorBranchLock {
+  isOwner: boolean;
+  /** The branch a non-owner is bound to; null for the owner (and
+   *  when the tenant has no branches at all). */
+  boundBranchId: string | null;
+  mainBranchId: string | null;
+  userBranchId: string | null;
+  branches: { id: string; name: string; is_active: boolean }[];
+}
+
+/**
+ * Pure refusal for an explicit branch request under the lock:
+ * absent (null/undefined/"") is never a refusal — it means the
+ * actor's own branch; "all" and any other branch are refused for
+ * a non-owner. The owner is never refused here (unknown-branch
+ * validation stays with each route).
+ */
+export function branchLockRefused(
+  lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId">,
+  requestedRaw: string | null | undefined,
+): string | null {
+  if (lock.isOwner) return null;
+  const requested = (requestedRaw ?? "").trim();
+  if (requested === "") return null;
+  if (requested === "all" || (lock.boundBranchId !== null && requested !== lock.boundBranchId)) {
+    return "Only the owner can switch branches — you can only work in your own branch";
+  }
+  return null;
+}
+
+/** The effective branch filter under the lock: owner absent/"all"
+ *  = every branch (null); non-owner always their bound branch. */
+export function lockedBranchId(
+  lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId">,
+  requestedRaw: string | null | undefined,
+): string | null {
+  if (!lock.isOwner) return lock.boundBranchId;
+  const requested = (requestedRaw ?? "").trim();
+  return requested === "" || requested === "all" ? null : requested;
 }
 
 /** A batch row as the FEFO queries return it. */
@@ -164,27 +216,31 @@ export function branchBatchWhereClause(
 }
 
 /**
- * Cross-branch sale rule (spec §3.1): a cashier whose user row
- * carries a branch may only sell for THAT branch. Head-office staff
- * (owner/supervisor — `role`, or no branch on their user row) may
- * sell for any branch. A missing explicit branch means "the
- * cashier's own branch" and is never a refusal. Pure — the sale
- * store calls it before any stock moves.
+ * Cross-branch sale rule (spec §3.1 + owner Dec 8 ~14:46): only
+ * the owner may sell for any branch. Every other role may only
+ * sell for their own branch (their user-row branch, or the main
+ * branch when their row carries none). A missing explicit branch
+ * means "their own branch" and is never a refusal. Pure — the
+ * sale store calls it before any stock moves.
  */
 export function crossBranchSaleRefused(args: {
   businessType: string | null;
   requestedBranchId: string | null;
   cashierBranchId: string | null;
-  /** The actor's role (lowercase); owner/supervisor are never
-   *  refused even when their user row carries a branch_id. */
+  /** The actor's role (lowercase); only the owner is never
+   *  refused, even when their user row carries a branch_id. */
   role?: string | null;
+  /** Main branch (Branch 1) — the bound branch for a non-owner
+   *  whose user row carries no branch. */
+  mainBranchId?: string | null;
 }): string | null {
   if (!isBranchScopedBusinessType(args.businessType)) return null;
   if (isHeadOfficeRole(args.role ?? null)) return null;
   if (!args.requestedBranchId) return null;
-  if (!args.cashierBranchId) return null;
-  if (args.requestedBranchId === args.cashierBranchId) return null;
-  return "This sale belongs to another branch — a cashier can only sell stock from their own branch";
+  const bound = args.cashierBranchId ?? args.mainBranchId ?? null;
+  if (!bound) return null;
+  if (args.requestedBranchId === bound) return null;
+  return "This sale belongs to another branch — staff can only sell stock from their own branch. Only the owner can switch branches";
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +281,54 @@ export async function resolveBranchStockScope(
     mainBranchId: main.rows[0]?.id ?? null,
     locations: locations.rows,
   });
+}
+
+/** The tenant's main branch id (oldest branch = Branch 1), or null. */
+export async function fetchMainBranchId(
+  client: PoolClient,
+  tenantId: string,
+): Promise<string | null> {
+  const res = await client.query<{ id: string }>(
+    "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1",
+    [tenantId],
+  );
+  return res.rows[0]?.id ?? null;
+}
+
+/**
+ * Resolve one actor's branch lock from the DB (inside the caller's
+ * withTenant transaction): the owner is unbound; every other role
+ * is bound to their user-row branch, defaulting to the main branch
+ * (Branch 1) when their row carries none.
+ */
+export async function fetchActorBranchLock(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  role: string | null | undefined,
+): Promise<ActorBranchLock> {
+  const user = await client.query<{ branch_id: string | null }>(
+    "SELECT branch_id FROM users WHERE id = $1",
+    [userId],
+  );
+  const branches = await client.query<{
+    id: string;
+    name: string;
+    is_active: boolean;
+  }>(
+    "SELECT id, name, is_active FROM branches WHERE tenant_id = $1 ORDER BY created_at, name",
+    [tenantId],
+  );
+  const mainBranchId = branches.rows[0]?.id ?? null;
+  const userBranchId = user.rows[0]?.branch_id ?? null;
+  const isOwner = isHeadOfficeRole(role);
+  return {
+    isOwner,
+    boundBranchId: isOwner ? null : (userBranchId ?? mainBranchId),
+    mainBranchId,
+    userBranchId,
+    branches: branches.rows,
+  };
 }
 
 /**

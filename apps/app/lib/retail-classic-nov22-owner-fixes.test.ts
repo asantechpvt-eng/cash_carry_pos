@@ -22,7 +22,8 @@ const counterApp = read("../app/retail/counter/CounterApp.tsx");
 test("nov22 fix4: Classic header carries the toolbar controls (CounterApp passes them in)", () => {
   for (const prop of [
     "branches={branches}",
-    "onBranchIdChange={setBranchId}",
+    "onBranchIdChange={(id) => { if (canSwitchBranch) setBranchId(id); }}",
+    "canSwitchBranch={canSwitchBranch}",
     "onOpenSidebar={toggleRetailSidebar}",
     "view={view}",
     "onViewChange={changeView}",
@@ -41,7 +42,7 @@ test("nov22 fix4: Classic header carries the toolbar controls (CounterApp passes
     "the Classic header strip must carry the Branch select near Invoice #",
   );
   assert.ok(
-    classic.includes("onChange={(e) => onBranchIdChange(e.target.value)}"),
+    classic.includes("onChange={(e) => { if (canSwitchBranch) onBranchIdChange(e.target.value); }}"),
     "the header Branch select must change the counter's branch",
   );
   assert.ok(

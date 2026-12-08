@@ -11,7 +11,7 @@
 // location rules for branch-scoped tenants).
 import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "@/lib/api";
-import { fetchBranchFefoBatches, branchOfLocation, effectiveActorBranchId, isBranchScopedBusinessType, resolveBranchStockScope } from "@/lib/branch-stock";
+import { fetchBranchFefoBatches, branchOfLocation, effectiveActorBranchId, fetchMainBranchId, isBranchScopedBusinessType, resolveBranchStockScope } from "@/lib/branch-stock";
 import { allocateFefo } from "@/lib/retail-sale";
 import {
   rollUpAssemblyCost,
@@ -279,6 +279,7 @@ async function resolveStockLocation(
   const receiverBranchId = effectiveActorBranchId(
     receiver.rows[0]?.role_name ?? null,
     receiver.rows[0]?.branch_id ?? null,
+    await fetchMainBranchId(client, session.tenantId),
   );
   if (receiverBranchId !== null && locationBranchId !== receiverBranchId) {
     return { ok: false, error: "The receiving location belongs to another branch", status: 400 };

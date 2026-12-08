@@ -124,6 +124,7 @@ interface DayCloseResponse {
     branch_id: string | null;
     cashier_user_id: string | null;
     cashier_scoped: boolean;
+    branch_locked?: boolean;
   };
   all_branches: { id: string; name: string }[];
 }
@@ -363,7 +364,7 @@ export default function DayCloseApp() {
                 onChange={(e) => setDate(e.target.value)}
               />
             </label>
-            {data && data.all_branches.length > 1 && !data.scope.cashier_scoped && (
+            {data && data.all_branches.length > 1 && !data.scope.cashier_scoped && !data.scope.branch_locked && (
               <label className="flex items-center gap-2 text-sm text-muted">
                 Branch
                 <select
@@ -404,6 +405,11 @@ export default function DayCloseApp() {
       {data && data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing only your own sales at your branch and counter — other branches and cashiers are hidden from this view.
+        </p>
+      )}
+      {data && data.scope.branch_locked && !data.scope.cashier_scoped && (
+        <p className="mb-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
+          Showing your branch only — branch switching is the owner&apos;s right.
         </p>
       )}
       {/* Easy day close FIRST (owner Dec 3 ~18:40-18:42): the

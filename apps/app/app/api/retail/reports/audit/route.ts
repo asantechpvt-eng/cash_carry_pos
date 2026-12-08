@@ -1,10 +1,17 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
+import {
   badRequest,
   isUuid,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { fetchAuditReport } from "@/lib/retail-audit-store";
 import {
@@ -30,12 +37,18 @@ export async function GET(req: Request) {
   if (branch !== null && branch !== "all" && !isUuid(branch)) {
     return badRequest("branch must be a valid id or 'all'");
   }
+const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branch);
+  if (branchRefused) return forbidden(branchRefused);
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
     ...(await fetchAuditReport(client, {
       from: parsed.from,
       to: parsed.to,
-      branchId: branch === null || branch === "all" ? null : branch,
+      branchId: lockedBranchId(branchLock, branch),
       q: params.get("q"),
     })),
   }));

@@ -12,7 +12,9 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
-import { resolveReportScope } from "@/lib/retail-counter-session";
+import { fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 import {
   buildXonaDailySeries,
   grossProfitEstimatePaisa,
@@ -169,24 +171,9 @@ export async function GET(req: Request) {
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const requestedBranchId = parsedBranch.branchId;
 
-  const meta = await withTenant(session.tenantId, async (client) => {
-    const bt = await client.query<{ business_type: string | null }>(
-      "SELECT business_type FROM tenants WHERE id = $1",
-      [session.tenantId],
-    );
-    const user = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
-      [session.userId],
-    );
-    const branches = await client.query<{ id: string; name: string }>(
-      "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
-    );
-    return {
-      businessType: bt.rows[0]?.business_type ?? null,
-      userBranchId: user.rows[0]?.branch_id ?? null,
-      branches: branches.rows,
-    };
-  });
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
 
   const isChain =
     meta.businessType === "bakery" ||
@@ -209,8 +196,10 @@ export async function GET(req: Request) {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
+    requestedAll: branchParam === "all",
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
@@ -544,6 +533,7 @@ export async function GET(req: Request) {
         branch_id: scope.branchId,
         cashier_user_id: scope.cashierUserId,
         cashier_scoped: scope.cashierScoped,
+        branch_locked: scope.branchLocked,
       },
       business: {
         periods: businessPeriods,

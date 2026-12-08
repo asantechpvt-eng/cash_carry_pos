@@ -3,8 +3,10 @@
 // Lives in the AppShell header on retail-family screens: a pill
 // showing the current branch ("Branch 1", "Branch 2" or "All
 // branches") and, for owner/supervisor with more than one branch,
-// a dropdown to switch. A cashier sees a static pill with their own
-// branch — no dropdown, no switching (the server enforces this too).
+// a dropdown to switch. Every other role (supervisor, cashier, all
+// staff) sees a static pill with their own branch — no dropdown,
+// no switching, not even by mistake (owner order Dec 8 ~14:46;
+// the server enforces this too).
 // Switching writes the shared selection (localStorage + ?branch= in
 // the URL + a window event) so every branch-aware screen follows at
 // once. Simple English labels only; no KKR / restaurant / bakery
@@ -73,11 +75,27 @@ export default function BranchSwitcher({
       stored: urlBranch ?? readStoredRetailBranch(),
     });
     setSelection(resolved);
-  }, [branches, userBranchId, role, searchParams]);
+    // Branch lock: staff selection is forced to their own branch —
+    // overwrite any stored cross-branch value on this device and
+    // clean the URL, so every screen follows their branch only.
+    if (!isBranchSwitchAllowed(role) && resolved) {
+      if (readStoredRetailBranch() !== resolved) {
+        writeRetailBranchSelection(resolved);
+      }
+      if (urlBranch !== null && urlBranch !== resolved) {
+        const params = new URLSearchParams(searchParams.toString());
+        params.delete("branch");
+        const qs = params.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      }
+    }
+  }, [branches, userBranchId, role, searchParams, pathname, router]);
 
   useEffect(() => {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
+      // Staff never follow a switch event away from their branch.
+      if (!isBranchSwitchAllowed(role)) return;
       if (typeof detail === "string" && detail !== "") setSelection(detail);
     };
     window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);

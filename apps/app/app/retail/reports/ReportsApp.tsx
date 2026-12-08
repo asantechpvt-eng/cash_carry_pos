@@ -76,6 +76,7 @@ import { LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
 import type { LedgerRange } from "@/lib/retail-ledgers";
 import { buildCsv } from "@/lib/retail-csv";
 import type { StockRow } from "@/lib/retail-stock-store";
+import { useBranchLock } from "../components/useBranchLock";
 import {
   FilterDateRange,
   FilterPicker,
@@ -188,6 +189,12 @@ function SalesReportSection() {
     setBranchState(next);
     writeRetailBranchSelection(next);
   }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   useEffect(() => {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
@@ -286,7 +293,7 @@ function SalesReportSection() {
           ],
         }}
         branch={
-          report && report.branches.length > 1
+          report && report.branches.length > 1 && branchLock.canSwitch
             ? {
                 value: branch,
                 onChange: setBranch,
@@ -532,6 +539,12 @@ function ConsolidatedReportSection() {
     setBranchState(next);
     writeRetailBranchSelection(next);
   }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   useEffect(() => {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
@@ -580,7 +593,7 @@ function ConsolidatedReportSection() {
     <Card title="Consolidated report — branches, departments, P&L">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        {report && report.branches.length > 1 && (
+        {report && report.branches.length > 1 && branchLock.canSwitch && (
           <label className="text-sm text-muted">
             Branch
             <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
@@ -2197,6 +2210,12 @@ function SupplierPayablesSection() {
     setBranchState(next);
     writeRetailBranchSelection(next);
   }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   useEffect(() => {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
@@ -2255,7 +2274,7 @@ function SupplierPayablesSection() {
         where unattributed is legacy rows written before any branch was recorded.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        {branches.length > 1 && (
+        {branches.length > 1 && branchLock.canSwitch && (
           <label className="text-sm text-muted">
             Branch
             <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>

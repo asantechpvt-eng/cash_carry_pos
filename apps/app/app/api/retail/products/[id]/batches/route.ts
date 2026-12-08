@@ -9,9 +9,16 @@ import {
   requireSession,
   sessionRole,
   unauthorized,
+  forbidden,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { branchBatchWhereClause, resolveBranchStockScope } from "@/lib/branch-stock";
+import {
+  branchBatchWhereClause,
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+  resolveBranchStockScope,
+} from "@/lib/branch-stock";
 
 // GET /api/retail/products/[id]/batches?branchId= (190, Candela
 // completion T7 — Candela J19 batch details). The product's
@@ -44,6 +51,12 @@ export async function GET(req: Request, { params }: Ctx) {
   const branchParam = new URL(req.url).searchParams.get("branchId");
   const branchId = branchParam && isUuid(branchParam) ? branchParam : null;
   const role = await sessionRole(session);
+const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, role),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchParam);
+  if (branchRefused) return forbidden(branchRefused);
+  const effectiveBranchId = lockedBranchId(branchLock, branchParam);
   const canViewCost = role === "owner" || role === "supervisor";
 
   const data = await withTenant(session.tenantId, async (client) => {
@@ -52,7 +65,7 @@ export async function GET(req: Request, { params }: Ctx) {
       [id],
     );
     if (product.rowCount === 0) return null;
-    const scope = await resolveBranchStockScope(client, session.tenantId, branchId);
+    const scope = await resolveBranchStockScope(client, session.tenantId, effectiveBranchId);
     const clause = branchBatchWhereClause(scope, 2);
     const batches = await client.query(
       `SELECT id, batch_no, expiry_date::text AS expiry_date,

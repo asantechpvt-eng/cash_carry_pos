@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { fetchActorBranchLock } from "@/lib/branch-stock";
 import {
   fetchRetailSale,
   fetchRetailSaleProfitPaisa,
@@ -58,6 +59,12 @@ export async function GET(
   const sale = await withTenant(session.tenantId, async (client) => {
     const found = await fetchRetailSale(client, id);
     if (!found) return null;
+    // Branch lock: staff only ever read their own branch's bills.
+    if (role !== "owner") {
+      const lock = await fetchActorBranchLock(
+        client, session.tenantId, session.userId, role);
+      if (found.branch_id !== lock.boundBranchId) return null;
+    }
     const [tenant, branch, customer, cashier] = await Promise.all([
       client.query<{ name: string }>(
         "SELECT name FROM tenants WHERE id = $1",

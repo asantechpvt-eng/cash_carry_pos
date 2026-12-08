@@ -914,6 +914,8 @@ export default function CounterApp() {
   const [receiptCopies, setReceiptCopies] = useState(1);
   const [printStickers, setPrintStickers] = useState(false);
   const [canViewMargin, setCanViewMargin] = useState(false);
+  // Branch lock: only the owner can switch branch at the counter.
+  const [canSwitchBranch, setCanSwitchBranch] = useState(false);
   const [checkoutNote, setCheckoutNote] = useState("");
   // (173, Candela C5) Line return — the modal's target: the bill
   // + its lines with the still-returnable quantity each. Voided
@@ -1292,6 +1294,8 @@ export default function CounterApp() {
   // default, reset on every fresh bill (mirrors F8 profit).
   const [railCostShown, setRailCostShown] = useState(false);
   const canViewMarginRef = useRef(false);
+  const canSwitchBranchRef = useRef(false);
+  canSwitchBranchRef.current = canSwitchBranch;
   canViewMarginRef.current = canViewMargin;
   const [creditPin, setCreditPin] = useState("");
   const [creditApprovalNeeded, setCreditApprovalNeeded] = useState(false);
@@ -1342,6 +1346,7 @@ export default function CounterApp() {
     // (173, Candela C5) Margin gate — the server's verdict on
     // whether this session may see cost / margin at all.
     setCanViewMargin(data.canViewMargin === true);
+    setCanSwitchBranch(data.canSwitchBranch === true);
     setDepartments((data.departments ?? []).filter((d: DepartmentRow) => d.is_active !== false));
     mergeSchemes(data.schemes ?? []);
     if (data.loyalty) setLoyaltySettings(data.loyalty);
@@ -1372,6 +1377,11 @@ export default function CounterApp() {
     // falls through); else the user's own branch, else the first
     // branch (Branch 1).
     setBranchId((prev) => {
+      // Branch lock: staff always sell from their own branch —
+      // stored/URL selection never moves them.
+      if (data.canSwitchBranch === false && data.userBranchId) {
+        return data.userBranchId;
+      }
       if (prev) return prev;
       const url =
         typeof window === "undefined"
@@ -1457,7 +1467,9 @@ export default function CounterApp() {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
       if (typeof detail === "string" && detail !== "" && detail !== "all") {
-        setBranchId(detail);
+        // Staff follow only their own branch (the switcher writes
+        // it for them); the owner follows every switch.
+        setBranchId((prev) => (canSwitchBranchRef.current || !prev ? detail : prev));
       }
     };
     window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
@@ -6936,9 +6948,11 @@ export default function CounterApp() {
             style={{ marginTop: 0, width: 150, height: 32, minHeight: 32, fontSize: 12, padding: "0 8px" }}
             aria-label="Branch"
             value={branchId}
-            onChange={(e) => setBranchId(e.target.value)}
+            disabled={!canSwitchBranch}
+            title={canSwitchBranch ? "Branch" : "Your branch — only the owner can switch branches"}
+            onChange={(e) => { if (canSwitchBranch) setBranchId(e.target.value); }}
           >
-            {branches.map((b) => (
+            {(canSwitchBranch ? branches : branches.filter((b) => b.id === branchId)).map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
@@ -7186,7 +7200,8 @@ export default function CounterApp() {
           counterNo={counterNo}
           branchId={branchId}
           branches={branches}
-          onBranchIdChange={setBranchId}
+          onBranchIdChange={(id) => { if (canSwitchBranch) setBranchId(id); }}
+          canSwitchBranch={canSwitchBranch}
           onOpenSidebar={toggleRetailSidebar}
           view={view}
           onViewChange={changeView}

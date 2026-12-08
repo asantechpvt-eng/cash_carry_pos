@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
+import {
   badRequest,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { fetchPerBranchSupplierPayables } from "@/lib/retail-supplier-ledger-store";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
@@ -33,7 +40,13 @@ export async function GET(req: Request) {
   const branchParam = url.searchParams.get("branch");
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
-  const requestedBranchId = parsedBranch.branchId;
+  const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchParam);
+  if (branchRefused) return forbidden(branchRefused);
+const requestedBranchId = lockedBranchId(branchLock, branchParam);
 
   // Explicit outcome union — see the note on GetOutcome in
   // day-close/cash-counts: without it TS normalises the
@@ -72,8 +85,8 @@ export async function GET(req: Request) {
         (s, b) => s + b.total_payable_paisa,
         0,
       ),
-      consolidated_total_paisa: full.consolidated_total_paisa,
-      unattributed_paisa: full.unattributed_paisa,
+      consolidated_total_paisa: branchLock.isOwner ? full.consolidated_total_paisa : branches.reduce((s,b)=>s+b.total_payable_paisa,0),
+      unattributed_paisa: branchLock.isOwner ? full.unattributed_paisa : 0,
     };
   });
   if ("error" in report) return badRequest(report.error);

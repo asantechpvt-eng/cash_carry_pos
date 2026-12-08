@@ -19,8 +19,13 @@
 //   * cashier     → own branch + own sales only. A cashier bound to
 //                   a branch (users.branch_id) can never see — or
 //                   sell from — another branch or counter.
-//   * owner / supervisor → all branches + the consolidated total;
-//                   may narrow to one branch / counter by request.
+//   * supervisor  → own branch only (all cashiers of that branch).
+//                   Owner order Dec 8 ~14:46 PKT: branch switching
+//                   is the OWNER's right only — a supervisor cannot
+//                   switch, not even by mistake. No branch on the
+//                   user row = Branch 1 (main), bound there.
+//   * owner       → all branches + the consolidated total; may
+//                   narrow to one branch / counter by request.
 //   * any other role → refused here (the routes' role gate runs
 //     first; this is the second lock).
 //
@@ -56,6 +61,9 @@ export interface ReportScope {
   cashierUserId: string | null;
   /** True when the scope is a cashier's own slice (the UI says so). */
   cashierScoped: boolean;
+  /** True when the actor is branch-locked (every non-owner): the UI
+   *  must not offer a branch picker / "All branches" at all. */
+  branchLocked: boolean;
 }
 
 type SessionResult = { session: CounterSession } | { error: string };
@@ -71,13 +79,14 @@ function parseCounterNo(value: unknown): number | null {
 /**
  * Resolve the counter session a cashier (or head-office user) works
  * at: the branch they are bound to plus the counter they picked.
- * A branch-bound cashier asking for another branch is refused with
- * the same plain message the sale store refuses a cross-branch sale
- * with (one message for "cannot sell / cannot work there"). Head-
- * office staff (owner/supervisor — `role`) may pick any branch even
- * when their user row carries a branch_id (the live owner row does):
- * the role, not the row, decides. The counter defaults to 1; a
- * non-integer or < 1 counter is an error, never a silent default.
+ * Staff asking for another branch are refused with the same plain
+ * message the sale store refuses a cross-branch sale with (one
+ * message for "cannot sell / cannot work there"). Only the owner
+ * may pick any branch even when their user row carries a branch_id
+ * (the live owner row does): the role, not the row, decides. A
+ * non-owner with no branch on their row is bound to the main
+ * branch (Branch 1). The counter defaults to 1; a non-integer or
+ * < 1 counter is an error, never a silent default.
  */
 export function resolveCounterSession(args: {
   businessType: string | null;
@@ -85,9 +94,11 @@ export function resolveCounterSession(args: {
   userId: string;
   requestedBranchId?: string | null;
   requestedCounterNo?: unknown;
-  /** The actor's role (lowercase); owner/supervisor are never
+  /** The actor's role (lowercase); only the owner is never
    *  branch-bound. */
   role?: string | null;
+  /** Main branch (Branch 1) for a non-owner with no branch row. */
+  mainBranchId?: string | null;
 }): SessionResult {
   const requested = args.requestedCounterNo ?? null;
   const parsed = parseCounterNo(requested);
@@ -95,13 +106,18 @@ export function resolveCounterSession(args: {
     return { error: "Counter number must be a whole number of 1 or more" };
   }
   const counterNo = parsed ?? 1;
-  const actorBranchId = effectiveActorBranchId(args.role ?? null, args.userBranchId);
+  const actorBranchId = effectiveActorBranchId(
+    args.role ?? null,
+    args.userBranchId,
+    args.mainBranchId ?? null,
+  );
   if (isBranchScopedBusinessType(args.businessType)) {
     const refused = crossBranchSaleRefused({
       businessType: args.businessType,
       requestedBranchId: args.requestedBranchId ?? null,
       cashierBranchId: args.userBranchId,
       role: args.role ?? null,
+      mainBranchId: args.mainBranchId ?? null,
     });
     if (refused) return { error: refused };
   }
@@ -116,14 +132,14 @@ export function resolveCounterSession(args: {
 
 /**
  * Resolve which slice of the sales a role may see. Cashiers see
- * only their own branch (their user row's branch_id) and only their
- * own sales (cashier_user_id = self) — their branch/counter sales
- * by construction, since the sale store refuses a cross-branch sale
- * and records the counter on every sale. A cashier explicitly asking
- * for another branch is an error, not a silent re-scope.
- * Owner / supervisor see all branches and the consolidated total,
- * narrowed only by an explicit branch / counter request. Other roles
- * are refused.
+ * only their own branch and only their own sales. Supervisors see
+ * only their own branch (every cashier of it) — owner order Dec 8
+ * ~14:46 PKT: branch switching is the owner's right only, so a
+ * supervisor asking for another branch (or "all") is refused, not
+ * silently re-scoped. A non-owner with no branch on their user row
+ * is bound to the main branch (Branch 1). The owner sees all
+ * branches and the consolidated total, narrowed only by an explicit
+ * branch / counter request. Other roles are refused.
  */
 export function resolveReportScope(args: {
   role: string | null | undefined;
@@ -132,6 +148,10 @@ export function resolveReportScope(args: {
   userId: string;
   requestedBranchId?: string | null;
   requestedCounterNo?: unknown;
+  /** Main branch (Branch 1) for a non-owner with no branch row. */
+  mainBranchId?: string | null;
+  /** The request explicitly asked for "all" branches. */
+  requestedAll?: boolean;
 }): ScopeResult {
   const role = (args.role ?? "").toLowerCase();
   if (role !== "owner" && role !== "supervisor" && role !== "cashier") {
@@ -143,24 +163,25 @@ export function resolveReportScope(args: {
     return { error: "Counter number must be a whole number of 1 or more" };
   }
   const counterNo = parsedCounter;
-  if (role === "cashier") {
+  if (role !== "owner") {
+    const boundBranchId = args.userBranchId ?? args.mainBranchId ?? null;
     const requested = args.requestedBranchId ?? null;
     if (
-      requested !== null &&
-      args.userBranchId !== null &&
-      requested !== args.userBranchId
+      args.requestedAll === true ||
+      (requested !== null && boundBranchId !== null && requested !== boundBranchId)
     ) {
       return {
         error:
-          "Cashiers can only view their own branch — a cashier can only sell stock from their own branch",
+          "Only the owner can switch branches — you can only view your own branch",
       };
     }
     return {
       scope: {
-        branchId: args.userBranchId,
+        branchId: boundBranchId,
         counterNo,
-        cashierUserId: args.userId,
-        cashierScoped: true,
+        cashierUserId: role === "cashier" ? args.userId : null,
+        cashierScoped: role === "cashier",
+        branchLocked: true,
       },
     };
   }
@@ -170,6 +191,7 @@ export function resolveReportScope(args: {
       counterNo,
       cashierUserId: null,
       cashierScoped: false,
+      branchLocked: false,
     },
   };
 }
@@ -208,25 +230,38 @@ export async function fetchReportScopeMeta(
   userId: string,
 ): Promise<{
   businessType: string | null;
+  /** Effective bound branch for a non-owner (their row branch, or
+   *  the main branch when the row carries none); the raw row value
+   *  for the owner (who is never bound by it). */
   userBranchId: string | null;
+  mainBranchId: string | null;
   branches: { id: string; name: string; is_active: boolean }[];
 }> {
   const bt = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",
     [tenantId],
   );
-  const user = await client.query<{ branch_id: string | null }>(
-    "SELECT branch_id FROM users WHERE id = $1",
+  const user = await client.query<{
+    branch_id: string | null;
+    role_name: string | null;
+  }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1`,
     [userId],
   );
   const branches = await client.query<{
     id: string;
     name: string;
     is_active: boolean;
-  }>("SELECT id, name, is_active FROM branches ORDER BY name");
+  }>("SELECT id, name, is_active FROM branches ORDER BY created_at, name");
+  const mainBranchId = branches.rows[0]?.id ?? null;
+  const rawBranchId = user.rows[0]?.branch_id ?? null;
+  const isOwner = (user.rows[0]?.role_name ?? "").toLowerCase() === "owner";
   return {
     businessType: bt.rows[0]?.business_type ?? null,
-    userBranchId: user.rows[0]?.branch_id ?? null,
+    userBranchId: isOwner ? rawBranchId : (rawBranchId ?? mainBranchId),
+    mainBranchId,
     branches: branches.rows,
   };
 }

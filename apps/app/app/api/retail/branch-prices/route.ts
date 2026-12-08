@@ -8,8 +8,15 @@ import {
   requireRole,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import {
   parseBranchPricesBody,
 } from "@/lib/retail-branch-prices";
@@ -40,6 +47,13 @@ export async function GET(req: Request) {
   if (denied) return denied;
   const branchId = new URL(req.url).searchParams.get("branchId");
   if (!branchId || !UUID_RE.test(branchId)) return badRequest("branchId must be a valid id");
+const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchId);
+  if (branchRefused) return forbidden(branchRefused);
+
   const overrides = await withTenant(session.tenantId, async (client) => {
     const branch = await client.query(
       `SELECT id FROM branches WHERE id = $1 AND is_active = true`,
@@ -76,6 +90,13 @@ export async function PUT(req: Request) {
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseBranchPricesBody(body);
   if ("error" in parsed) return badRequest(parsed.error);
+const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, parsed.branchId);
+  if (branchRefused) return forbidden(branchRefused);
+
   try {
     const outcome: { count: number } | { error: string; status: number } =
       await withTenant(session.tenantId, async (client) => {

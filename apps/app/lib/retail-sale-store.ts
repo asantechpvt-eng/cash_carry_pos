@@ -85,6 +85,7 @@ import { isCounterTenderEnabled } from "@/lib/retail-counter-payments";
 import {
   branchBatchWhereClause,
   crossBranchSaleRefused,
+  fetchMainBranchId,
   fetchBranchFefoBatches,
   resolveBranchStockScope,
   type BranchStockScope,
@@ -483,7 +484,7 @@ export async function createRetailSale(
   // since Dec 8, 2026 — owner order: Cash & Carry runs two
   // branches): a branch-bound cashier may only sell for THAT
   // branch — an explicit other branch is a plain 403, never a
-  // silent pool. Head-office staff (owner/supervisor) may sell for
+  // silent pool. Only the owner may sell for
   // any branch even when their user row carries a branch_id (the
   // live owner row does) — the role, not the row, decides.
   const cashierRow = await client.query<{
@@ -506,6 +507,7 @@ export async function createRetailSale(
     requestedBranchId: input.branchId ?? null,
     cashierBranchId,
     role: cashierRow.rows[0]?.role_name ?? null,
+    mainBranchId: await fetchMainBranchId(client, tenantId),
   });
   if (refused) return { error: refused, status: 403 };
   const stockScope = await resolveBranchStockScope(client, tenantId, branchId);

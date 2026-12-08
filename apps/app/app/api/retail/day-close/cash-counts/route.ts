@@ -13,6 +13,11 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
+import {
   fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
@@ -79,7 +84,13 @@ export async function GET(req: Request) {
   // unvalidated value threw in Postgres and surfaced as a 500.
   const parsedBranch = parseCashCountsBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
-  const requestedBranchId = parsedBranch.branchId;
+  const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchParam);
+  if (branchRefused) return forbidden(branchRefused);
+const requestedBranchId = lockedBranchId(branchLock, branchParam);
   const data: GetOutcome = await withTenant(session.tenantId, async (client) => {
     if (requestedBranchId !== null) {
       const br = await client.query<{ id: string }>(
@@ -141,6 +152,7 @@ export async function POST(req: Request) {
       role,
       businessType: meta.businessType,
       userBranchId: meta.userBranchId,
+      mainBranchId: meta.mainBranchId,
       userId: session.userId,
       requestedBranchId: parsed.input.branch_id,
     });

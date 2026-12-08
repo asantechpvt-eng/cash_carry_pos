@@ -92,8 +92,10 @@ export async function GET(req: Request) {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
+    requestedAll: params.get("branch") === "all",
   });
   if ("error" in scoped) {
     return NextResponse.json({ error: scoped.error }, { status: 403 });

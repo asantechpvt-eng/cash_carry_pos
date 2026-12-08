@@ -27,6 +27,10 @@ import {
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
 import { getTenantBusinessType } from "@/lib/features";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+} from "@/lib/branch-stock";
 
 // /api/retail/users — owner user management for retail tenants
 // (owner order, Dec 3 2026: "user add krny ka option b ho khud owner
@@ -84,11 +88,20 @@ export async function GET() {
     const branches = await client.query(
       "SELECT id, name FROM branches WHERE is_active = true ORDER BY created_at",
     );
+    // Branch lock (owner Dec 8, 2026): a non-owner only ever sees
+    // their own branch in the add form — new staff they add belong
+    // to that branch. The owner sees every branch.
+    let visibleBranches = branches.rows;
+    if (session.role !== "owner") {
+      const lock = await fetchActorBranchLock(
+        client, session.tenantId, session.userId, session.role);
+      visibleBranches = branches.rows.filter((b) => b.id === lock.boundBranchId);
+    }
     // No-bakery sweep: the karigar role exists only for a bakery
     // tenant, so a retail / department-store tenant never sees it
     // in the add form either.
     const businessType = await getTenantBusinessType(client, session.tenantId);
-    return { users: res.rows, branches: branches.rows, businessType };
+    return { users: res.rows, branches: visibleBranches, businessType };
   });
   return NextResponse.json({
     users: data.users,
@@ -147,6 +160,14 @@ export async function POST(req: Request) {
   if (parsed.branchId !== null && !isUuid(parsed.branchId)) {
     return badRequest("branchId is invalid");
   }
+  // Branch lock: a non-owner adding staff can only place them in
+  // their own branch (absent = their branch, enforced below).
+  if (session.role !== "owner") {
+    const lock = await withTenant(session.tenantId, (client) =>
+      fetchActorBranchLock(client, session.tenantId, session.userId, session.role));
+    const refused = branchLockRefused(lock, parsed.branchId);
+    if (refused) return forbidden(refused);
+  }
 
   const passwordHash = await bcrypt.hash(parsed.password, 10);
   const pinHash = parsed.pin ? await bcrypt.hash(parsed.pin, 10) : null;
@@ -165,6 +186,10 @@ export async function POST(req: Request) {
           [branch],
         );
         if (b.rowCount === 0) return { badBranch: true as const };
+      } else if (session.role !== "owner") {
+        const lock = await fetchActorBranchLock(
+          client, session.tenantId, session.userId, session.role);
+        branch = lock.boundBranchId;
       } else {
         const b = await client.query(
           "SELECT id FROM branches ORDER BY created_at ASC LIMIT 1",

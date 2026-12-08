@@ -43,6 +43,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
+import { useBranchLock } from "../components/useBranchLock";
 
 interface LocationRow {
   id: string;
@@ -143,6 +144,12 @@ export default function TransfersApp() {
   // branch-scoped reader never sees the picker because the API
   // already limits their list to their own branch.
   const [branchFilter, setBranchFilter] = useState("all");
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchFilter(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   const [error, setError] = useState<string | null>(null);
   // Search (Nov 2026): the list is capped server-side at the 100
   // most recent, so the search runs in SQL (?q=) before that cap.
@@ -220,6 +227,32 @@ export default function TransfersApp() {
     ],
     [locations],
   );
+
+  // Branch lock: staff send transfers FROM their own branch only
+  // (destination may be the other branch — that is the point of a
+  // transfer). The server enforces the source branch too.
+  const fromLocationOptions = useMemo(() => {
+    if (branchLock.canSwitch || !branchLock.boundBranchId) return locationOptions;
+    const own = locations.filter(
+      (l) => l.is_active && l.branch_id === branchLock.boundBranchId);
+    const opts = own.map((l) => ({ value: l.id, label: l.name }));
+    // Main Store pool belongs to Branch 1 (first branch).
+    if (branchLock.branches[0]?.id === branchLock.boundBranchId) {
+      opts.unshift({ value: MAIN_STORE, label: "Main Store" });
+    }
+    return opts.length > 0 ? opts : locationOptions;
+  }, [branchLock.canSwitch, branchLock.boundBranchId, branchLock.branches, locationOptions, locations]);
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setLocBranch(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    if (!branchLock.canSwitch && fromLocationOptions.length > 0 &&
+        !fromLocationOptions.some((o) => o.value === fromLoc)) {
+      setFromLoc(fromLocationOptions[0].value);
+    }
+  }, [branchLock.canSwitch, fromLocationOptions, fromLoc]);
 
   async function addLocation() {
     setLocBusy(true);
@@ -387,8 +420,8 @@ export default function TransfersApp() {
               value={locBranch}
               onChange={(e) => setLocBranch(e.target.value)}
             >
-              <option value="">No branch</option>
-              {branches.map((b) => (
+              {branchLock.canSwitch && <option value="">No branch</option>}
+              {(branchLock.canSwitch ? branches : branches.filter((b) => b.id === branchLock.boundBranchId)).map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
@@ -408,7 +441,7 @@ export default function TransfersApp() {
 
       {/* ---------- Transfers ---------- */}
       <Card title="Transfers">
-        {branches.length > 1 && (
+        {branches.length > 1 && branchLock.canSwitch && (
           <div className="mb-3 flex items-center gap-2 text-sm">
             <label htmlFor="transfer-branch-filter" className="text-muted">
               Branch
@@ -566,7 +599,7 @@ export default function TransfersApp() {
                       setLines((ls) => ls.map((l) => ({ ...l, batchId: "" })));
                     }}
                   >
-                    {locationOptions.map((o) => (
+                    {fromLocationOptions.map((o) => (
                       <option key={o.value || "main"} value={o.value}>
                         {o.label}
                       </option>

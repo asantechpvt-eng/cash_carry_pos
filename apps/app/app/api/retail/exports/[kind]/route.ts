@@ -7,8 +7,15 @@ import {
   requireRole,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { matchesCategory } from "@/lib/retail-categories";
@@ -592,7 +599,13 @@ export async function GET(req: Request, { params }: Ctx) {
     const branchParam = url.searchParams.get("branch");
     const parsedBranch = parseRetailBranchParam(branchParam);
     if ("error" in parsedBranch) return badRequest(parsedBranch.error);
-    branchFilter = parsedBranch.branchId;
+const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchParam);
+  if (branchRefused) return forbidden(branchRefused);
+    branchFilter = lockedBranchId(branchLock, branchParam);
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
     if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables") && deptFilter !== null) {

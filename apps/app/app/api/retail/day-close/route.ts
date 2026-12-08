@@ -16,7 +16,9 @@ import {
   type DayCloseManualReturnRow,
   type DayCloseSaleRow,
 } from "@/lib/retail-day-close";
-import { resolveReportScope } from "@/lib/retail-counter-session";
+import { fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 import { theftRadarThresholds } from "@/lib/reports-full";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
@@ -121,28 +123,9 @@ export async function GET(req: Request) {
   // Tenant facts the role + scope decisions need: business type,
   // the caller's own branch, and the branch list (for validation
   // and for the picker's all_branches).
-  const meta = await withTenant(session.tenantId, async (client) => {
-    const bt = await client.query<{ business_type: string | null }>(
-      "SELECT business_type FROM tenants WHERE id = $1",
-      [session.tenantId],
-    );
-    const user = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
-      [session.userId],
-    );
-    const branches = await client.query<{
-      id: string;
-      name: string;
-      is_active: boolean;
-    }>(
-      "SELECT id, name, is_active FROM branches ORDER BY name",
-    );
-    return {
-      businessType: bt.rows[0]?.business_type ?? null,
-      userBranchId: user.rows[0]?.branch_id ?? null,
-      branches: branches.rows,
-    };
-  });
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
 
   const isChain =
     meta.businessType === "bakery" ||
@@ -168,8 +151,10 @@ export async function GET(req: Request) {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
+    requestedAll: branchParam === "all",
     requestedCounterNo,
   });
   if ("error" in scoped) return forbidden(scoped.error);
@@ -459,6 +444,7 @@ export async function GET(req: Request) {
       branch_id: scope.branchId,
       cashier_user_id: scope.cashierUserId,
       cashier_scoped: scope.cashierScoped,
+      branch_locked: scope.branchLocked,
     },
     all_branches: meta.branches
       .filter((b) => b.is_active)

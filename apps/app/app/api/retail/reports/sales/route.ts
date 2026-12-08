@@ -8,8 +8,15 @@ import {
   requireRole,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
   isRetailSalesGroupBy,
@@ -122,7 +129,13 @@ export async function GET(req: Request) {
   const branchParam = params.get("branch");
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
-  const requestedBranchId = parsedBranch.branchId;
+  const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchParam);
+  if (branchRefused) return forbidden(branchRefused);
+const requestedBranchId = lockedBranchId(branchLock, branchParam);
   const deptParam = params.get("department");
   const requestedDeptId =
     deptParam === null || deptParam === "all" ? null : deptParam;

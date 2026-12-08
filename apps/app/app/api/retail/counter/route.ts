@@ -13,6 +13,7 @@ import { fetchCounterCatalog } from "@/lib/retail-sale-store";
 import {
   crossBranchSaleRefused,
   effectiveActorBranchId,
+  fetchMainBranchId,
   resolveBranchStockScope,
 } from "@/lib/branch-stock";
 import { fetchDepartments } from "@/lib/retail-departments-store";
@@ -102,14 +103,15 @@ export async function GET(req: Request) {
     );
     const userBranchId = user.rows[0]?.branch_id ?? null;
     // The preview branch: the page's pick wins, else the actor's
-    // own branch. Head-office staff (owner/supervisor) are never
+    // own branch. Only the owner is never
     // branch-bound — the role, not the user row, decides (Dec 8,
     // 2026: the live owner row carries a branch_id but may work
     // either branch). A branch-bound cashier asking for another
     // branch is a plain 400, never a silent pool — same rule as the
     // sale transaction.
     const role = await sessionRole(session);
-    const actorBranchId = effectiveActorBranchId(role, userBranchId);
+    const mainBranchId = await fetchMainBranchId(client, session.tenantId);
+    const actorBranchId = effectiveActorBranchId(role, userBranchId, mainBranchId);
     let previewBranchId = actorBranchId;
     if (branchIdParam) {
       const branch = await client.query(
@@ -126,8 +128,9 @@ export async function GET(req: Request) {
         requestedBranchId: branchIdParam,
         cashierBranchId: userBranchId,
         role,
+        mainBranchId,
       });
-      if (refused) return { error: refused, status: 400 };
+      if (refused) return { error: refused, status: 403 };
       previewBranchId = branchIdParam;
     }
     if (!previewBranchId) {
@@ -336,7 +339,9 @@ export async function GET(req: Request) {
       // columns + Show Profit when this is false.
       canViewMargin,
       branches: branches.rows,
-      userBranchId,
+      userBranchId: actorBranchId ?? userBranchId,
+      canSwitchBranch: role === "owner",
+      role,
       departments,
       // Wave 1 (b3): lets the counter preview tier prices only when
       // the tenant has quantity-break pricing switched on.

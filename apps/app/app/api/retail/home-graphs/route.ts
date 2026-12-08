@@ -10,7 +10,9 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { resolveReportScope } from "@/lib/retail-counter-session";
+import { fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 import {
   buildXonaDailySeries,
   shiftDate,
@@ -74,20 +76,9 @@ export async function GET() {
   const moduleDenied = await requireRetailModule(session, "dashboard");
   if (moduleDenied) return moduleDenied;
 
-  const meta = await withTenant(session.tenantId, async (client) => {
-    const bt = await client.query<{ business_type: string | null }>(
-      "SELECT business_type FROM tenants WHERE id = $1",
-      [session.tenantId],
-    );
-    const user = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
-      [session.userId],
-    );
-    return {
-      businessType: bt.rows[0]?.business_type ?? null,
-      userBranchId: user.rows[0]?.branch_id ?? null,
-    };
-  });
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
 
   const isChain =
     meta.businessType === "bakery" ||
@@ -103,6 +94,7 @@ export async function GET() {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId: null,
   });

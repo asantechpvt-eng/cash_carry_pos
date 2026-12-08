@@ -49,6 +49,7 @@ import { assertRetailMonthOpen } from "./retail-month-close-store.ts";
 import {
   branchBatchWhereClause,
   effectiveActorBranchId,
+  fetchMainBranchId,
   resolveBranchStockScope,
 } from "./branch-stock.ts";
 import { resolveUnitPricePaisa } from "./retail-sale.ts";
@@ -992,6 +993,7 @@ export async function createManualReturn(
     const actorBranchId = effectiveActorBranchId(
       actor.rows[0]?.role_name ?? null,
       actor.rows[0]?.branch_id ?? null,
+      await fetchMainBranchId(client, input.tenantId),
     );
     if (actorBranchId !== null && actorBranchId !== input.branchId) {
       return {

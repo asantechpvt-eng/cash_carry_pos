@@ -8,8 +8,15 @@ import {
   requireRole,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import { parseCreateAuditBody } from "@/lib/retail-audit";
 import { createAudit, fetchAudits } from "@/lib/retail-audit-store";
 import { todayInTenantTz } from "@/lib/retail-report-route";
@@ -28,8 +35,14 @@ export async function GET(req: Request) {
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
   const branchId = new URL(req.url).searchParams.get("branch_id");
+const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchId);
+  if (branchRefused) return forbidden(branchRefused);
   const audits = await withTenant(session.tenantId, (client) =>
-    fetchAudits(client, branchId),
+    fetchAudits(client, lockedBranchId(branchLock, branchId)),
   );
   return NextResponse.json({ audits });
 }
@@ -49,8 +62,16 @@ export async function POST(req: Request) {
   // refused (the Record Payment Date pattern).
   const parsed = parseCreateAuditBody(body, todayInTenantTz());
   if ("error" in parsed) return badRequest(parsed.error);
+const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, parsed.branch_id);
+  if (branchRefused) return forbidden(branchRefused);
+  // Non-owner audit always audits their own branch.
+  const auditInput = branchLock.isOwner ? parsed : { ...parsed, branch_id: branchLock.boundBranchId };
   const outcome = await withTenant(session.tenantId, (client) =>
-    createAudit(client, session, parsed),
+    createAudit(client, session, auditInput),
   );
   if ("error" in outcome) return error(400, outcome.error);
   return NextResponse.json({ audit: outcome.audit }, { status: 201 });

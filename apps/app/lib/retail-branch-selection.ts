@@ -11,11 +11,13 @@
 //
 // Rules (owner orders):
 //   * Branch 1 is the default — a fresh device opens Branch 1.
-//   * Owner / supervisor may pick Branch 1, Branch 2 or All
-//     branches (the combined view). A cashier sees ONLY their own
-//     branch — no switching, ever (the server enforces this too;
-//     this is only the display rule).
-//   * "all" is never a cashier's selection: a cashier resolves to
+//   * ONLY the owner may pick Branch 1, Branch 2 or All branches
+//     (owner order Dec 8 ~14:46 PKT: "ye haq to sirf owner ko jona
+//     chahye tha"). Every other role — supervisor, cashier, all
+//     staff — sees ONLY their own branch, no switching, not even
+//     by mistake (the server enforces this too; this is only the
+//     display rule).
+//   * "all" is never a non-owner's selection: staff resolve to
 //     their own branch even when the stored value says "all".
 "use client";
 
@@ -52,11 +54,10 @@ export function writeRetailBranchSelection(selection: string): void {
   );
 }
 
-/** May this role switch branches? Owner / supervisor only — a
- *  cashier is bound to their own branch. */
+/** May this role switch branches? The OWNER only — every other
+ *  role is bound to their own branch. */
 export function isBranchSwitchAllowed(role: string | null | undefined): boolean {
-  const r = (role ?? "").toLowerCase();
-  return r === "owner" || r === "supervisor";
+  return (role ?? "").toLowerCase() === "owner";
 }
 
 export interface BranchListRow {
@@ -67,7 +68,7 @@ export interface BranchListRow {
 /**
  * Resolve the effective selection from the branch list: a stored /
  * URL value wins when it names a real branch (or "all" for head
- * office); a cashier always resolves to their own branch; everyone
+ * office); staff always resolve to their own branch; the owner
  * else defaults to the FIRST branch (Branch 1 — the oldest branch,
  * first by created_at; the API returns branches ordered by name,
  * so "Branch 1" sorts first too). Pure — the switcher and the
@@ -83,7 +84,8 @@ export function resolveRetailBranchSelection(args: {
   if (branches.length === 0) return null;
   const stored = (args.stored ?? "").trim();
   if (!isBranchSwitchAllowed(role)) {
-    // A cashier sees only their own branch — even a stored "all".
+    // Staff see only their own branch — even a stored "all".
+    // No branch on the row = Branch 1 (first branch), bound there.
     if (userBranchId && branches.some((b) => b.id === userBranchId)) {
       return userBranchId;
     }

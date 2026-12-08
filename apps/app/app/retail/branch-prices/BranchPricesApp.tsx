@@ -38,6 +38,7 @@ import {
   theadCls,
   trCls,
 } from "../../components/ui";
+import { useBranchLock } from "../components/useBranchLock";
 
 interface BranchRow {
   id: string;
@@ -98,6 +99,12 @@ function paisaToRupees(value: number | null): string {
 export default function BranchPricesApp() {
   const [branches, setBranches] = useState<BranchRow[]>([]);
   const [branchId, setBranchId] = useState("");
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchId(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [pricingEnabled, setPricingEnabled] = useState<boolean | null>(null);
@@ -305,8 +312,9 @@ export default function BranchPricesApp() {
         </p>
       )}
 
-      <Card title="Choose a branch">
+      <Card title={branchLock.canSwitch ? "Choose a branch" : "Your branch"}>
         <div className="grid gap-3 sm:grid-cols-2">
+          {branchLock.canSwitch ? (
           <Field label="Branch">
             <select
               className={selectCls}
@@ -320,6 +328,13 @@ export default function BranchPricesApp() {
               ))}
             </select>
           </Field>
+          ) : (
+          <Field label="Branch">
+            <p className="flex h-10 items-center text-sm font-semibold text-ink">
+              {branchName || branchLock.boundBranchName || "Your branch"}
+            </p>
+          </Field>
+          )}
           <Field label="Find a product">
             <input
               className={inputCls}

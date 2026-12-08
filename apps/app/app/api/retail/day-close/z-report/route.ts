@@ -81,8 +81,10 @@ export async function GET(req: Request) {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
+    requestedAll: branchParam === "all",
     requestedCounterNo,
   });
   if ("error" in scoped) return forbidden(scoped.error);

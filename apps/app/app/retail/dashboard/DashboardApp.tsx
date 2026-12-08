@@ -153,6 +153,7 @@ interface DashboardResponse {
     branch_id: string | null;
     cashier_user_id: string | null;
     cashier_scoped: boolean;
+    branch_locked?: boolean;
   };
   business: BusinessBlock;
   xona: XonaBlock;
@@ -788,7 +789,7 @@ export default function DashboardApp() {
         back={{ href: "/", label: "Home" }}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {data && data.branches.length > 1 && !data.scope.cashier_scoped && (
+            {data && data.branches.length > 1 && !data.scope.cashier_scoped && !data.scope.branch_locked && (
               <label className="flex items-center gap-2 text-sm text-muted">
                 Branch
                 <select
@@ -829,7 +830,12 @@ export default function DashboardApp() {
           Showing only your own sales at your branch — other branches and cashiers are hidden from this view. Stock value and credit outstanding below are your branch&apos;s.
         </p>
       )}
-      {data && branch !== "all" && (
+      {data && data.scope.branch_locked && !data.scope.cashier_scoped && (
+        <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
+          Showing your branch only — branch switching is the owner&apos;s right.
+        </p>
+      )}
+      {data && branch !== "all" && !data.scope.branch_locked && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing {data.branches.find((b) => b.id === branch)?.name ?? "one branch"} only — today&apos;s sales, profit estimate, recent sales and this month&apos;s figures are that branch&apos;s, as are the per-branch stock value and credit cards. Expenses are the whole chain&apos;s.
         </p>
@@ -1416,7 +1422,7 @@ export default function DashboardApp() {
                     <option value="counter">Counter</option>
                   </select>
                 </label>
-                {data && data.branches.length > 1 && !data.scope.cashier_scoped && (
+                {data && data.branches.length > 1 && !data.scope.cashier_scoped && !data.scope.branch_locked && (
                   <label className="flex items-center gap-2 text-sm text-muted">
                     Branch
                     <select

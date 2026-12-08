@@ -6,8 +6,15 @@ import {
   requireRole,
   requireSession,
   unauthorized,
+  forbidden,
+  sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import { parseCashCountsBranchParam } from "@/lib/retail-cash-counts";
 import {
   fetchCashCounts,
@@ -69,7 +76,13 @@ export async function GET(req: Request) {
   }
   const parsedBranch = parseCashCountsBranchParam(params.get("branch"));
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
-  const requestedBranchId = parsedBranch.branchId;
+  const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, params.get("branch"));
+  if (branchRefused) return forbidden(branchRefused);
+const requestedBranchId = lockedBranchId(branchLock, params.get("branch"));
   type Outcome =
     | {
         expected: Awaited<ReturnType<typeof fetchCounterDrawerExpected>>;

@@ -449,6 +449,7 @@ interface ClassicCounterViewProps {
       CounterApp already fetched for the toolbar — no new fetch. */
   branches: BranchRow[];
   onBranchIdChange: (id: string) => void;
+  canSwitchBranch?: boolean;
   onOpenSidebar: () => void;
   view: RetailCounterView;
   onViewChange: (view: RetailCounterView) => void;
@@ -1015,6 +1016,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     branchId,
     branches,
     onBranchIdChange,
+    canSwitchBranch = false,
     onOpenSidebar,
     view,
     onViewChange,
@@ -2916,10 +2918,12 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             className="rounded-lg border border-line bg-inset text-ink"
             style={{ width: 104, height: 24, minHeight: 24, fontSize: 12, padding: "0 8px" }}
             value={branchId}
-            onChange={(e) => onBranchIdChange(e.target.value)}
+            onChange={(e) => { if (canSwitchBranch) onBranchIdChange(e.target.value); }}
+            disabled={!canSwitchBranch}
+            title={canSwitchBranch ? "Branch" : "Your branch — only the owner can switch branches"}
             aria-label="Branch"
           >
-            {branches.map((b) => (
+            {(canSwitchBranch ? branches : branches.filter((b) => b.id === branchId)).map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>

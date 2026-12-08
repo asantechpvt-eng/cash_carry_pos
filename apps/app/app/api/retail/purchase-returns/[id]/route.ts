@@ -7,6 +7,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -19,7 +20,7 @@ import { isBranchScopedBusinessType } from "@/lib/branch-stock";
 // (Phase B/D3) A branch-bound reader sees only returns derived to
 // their branch (fetchReturnDetail.branch_id); anything else —
 // another branch, or a mixed / unattributed return — is a 404.
-// Head office sees all.
+// Only the owner sees all.
 const ROLES = ["owner", "supervisor"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -40,7 +41,9 @@ export async function GET(_req: Request, { params }: Ctx) {
   const meta = await withTenant(session.tenantId, (client) =>
     fetchReportScopeMeta(client, session.tenantId, session.userId),
   );
+  const actorRole = await sessionRole(session);
   if (
+    actorRole !== "owner" &&
     isBranchScopedBusinessType(meta.businessType) &&
     meta.userBranchId !== null &&
     (purchaseReturn.branch_id as string | null) !== meta.userBranchId

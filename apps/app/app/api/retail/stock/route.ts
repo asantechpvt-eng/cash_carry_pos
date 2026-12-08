@@ -131,8 +131,10 @@ export async function GET(req: Request) {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
+    requestedAll: url.searchParams.get("branch") === "all",
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const branchId = effectiveListBranchId({

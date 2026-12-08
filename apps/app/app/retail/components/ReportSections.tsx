@@ -57,6 +57,7 @@ import {
   theadCls,
   trCls,
 } from "../../components/ui";
+import { useBranchLock } from "./useBranchLock";
 
 // ---------------------------------------------------------------------------
 // Shared export buttons (Phase 5, Xona parity) — every report section
@@ -628,6 +629,12 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
     setBranchState(next);
     writeRetailBranchSelection(next);
   }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   useEffect(() => {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
@@ -761,7 +768,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             >
               Units sold
             </button>
-            {report !== null && report.branches.length > 1 && (
+            {report !== null && report.branches.length > 1 && branchLock.canSwitch && (
               <FilterSelect
                 label="Branch"
                 value={branch}
@@ -1821,6 +1828,12 @@ export function AuditReportSection() {
   });
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("all");
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranch(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
   const [branches, setBranches] = useState<{ id: string; name: string }[] | null>(null);
   const [rows, setRows] = useState<AuditReportRow[] | null>(null);
   const [totals, setTotals] = useState<AuditReportTotals | null>(null);
@@ -1881,7 +1894,7 @@ export function AuditReportSection() {
           }}
           resultText={rows !== null ? `${rows.length} ${rows.length === 1 ? "line" : "lines"}` : undefined}
           activeChips={
-            branch !== "all"
+            branch !== "all" && branchLock.canSwitch
               ? [
                   {
                     key: "branch",
@@ -1893,7 +1906,7 @@ export function AuditReportSection() {
           }
         >
           <FilterDateRange range={range} onChange={setRange} />
-          {branches !== null && branches.length > 0 && (
+          {branches !== null && branches.length > 0 && branchLock.canSwitch && (
             <FilterSelect
               label="Branch"
               value={branch}

@@ -70,7 +70,7 @@ function roleLabel(role: string | null): string {
   return isRetailMatrixRole(role) ? RETAIL_MATRIX_ROLE_LABELS[role] : role;
 }
 
-type RowAction = "edit" | "role" | "pin" | "password" | null;
+type RowAction = "edit" | "role" | "branch" | "pin" | "password" | null;
 
 export default function UsersApp() {
   const [users, setUsers] = useState<RetailUserRow[]>([]);
@@ -103,6 +103,7 @@ export default function UsersApp() {
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editRole, setEditRole] = useState("");
+  const [editBranch, setEditBranch] = useState("");
   const [newPin, setNewPin] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -162,6 +163,7 @@ export default function UsersApp() {
     setEditName(u.full_name);
     setEditPhone(u.phone ?? "");
     setEditRole(u.role_name ?? "");
+    setEditBranch(u.branch_id ?? branches[0]?.id ?? "");
     setNewPin("");
     setNewPassword("");
   }
@@ -222,6 +224,15 @@ export default function UsersApp() {
         body: JSON.stringify({ role: editRole }),
       });
     }, "Role changed.");
+  }
+
+  async function onBranchSave(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/branch`, {
+        method: "PUT",
+        body: JSON.stringify({ branchId: editBranch }),
+      });
+    }, "Branch changed — the user now works in that branch only.");
   }
 
   async function onPinSave(u: RetailUserRow) {
@@ -316,7 +327,7 @@ export default function UsersApp() {
                   value={branchId}
                   onChange={(e) => setBranchId(e.target.value)}
                 >
-                  <option value="">Main branch</option>
+                  <option value="">{branches[0]?.name ?? "Main branch"}</option>
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
@@ -423,6 +434,16 @@ export default function UsersApp() {
                                     Role
                                   </button>
                                 )}
+                                {isOwner && !isMe && u.role_name !== "owner" && branches.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className={btnGhostCls}
+                                    disabled={busy}
+                                    onClick={() => openAction(u, "branch")}
+                                  >
+                                    Branch
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className={btnGhostCls}
@@ -511,6 +532,35 @@ export default function UsersApp() {
                                   onClick={() => void onRoleSave(u)}
                                 >
                                   Change role
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {open && action === "branch" && (
+                          <tr key={`${u.user_id}-branch`} className={trCls}>
+                            <td className={tdCls} colSpan={7}>
+                              <div className="flex flex-wrap items-end gap-3">
+                                <Field label="Branch" hint="Staff work in their own branch only. Only the owner can change it.">
+                                  <select
+                                    className={selectCls}
+                                    value={editBranch}
+                                    onChange={(e) => setEditBranch(e.target.value)}
+                                  >
+                                    {branches.map((b) => (
+                                      <option key={b.id} value={b.id}>
+                                        {b.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </Field>
+                                <button
+                                  type="button"
+                                  className={btnCls}
+                                  disabled={busy || !editBranch}
+                                  onClick={() => void onBranchSave(u)}
+                                >
+                                  Change branch
                                 </button>
                               </div>
                             </td>

@@ -14,6 +14,7 @@ import {
   branchBatchWhereClause,
   branchOfLocation,
   effectiveActorBranchId,
+  fetchMainBranchId,
   isBranchScopedBusinessType,
   type BranchStockScope,
 } from "@/lib/branch-stock";
@@ -552,6 +553,7 @@ export async function createGrn(
     const creatorBranchId = effectiveActorBranchId(
       creator.rows[0]?.role_name ?? null,
       creator.rows[0]?.branch_id ?? null,
+      await fetchMainBranchId(client, session.tenantId),
     );
     if (
       creatorBranchId !== null &&
@@ -841,6 +843,7 @@ export async function postGrn(
     const receiverBranchId = effectiveActorBranchId(
       receiver.rows[0]?.role_name ?? null,
       receiver.rows[0]?.branch_id ?? null,
+      await fetchMainBranchId(client, session.tenantId),
     );
     if (receiverBranchId !== null) {
       if (grnBranchId !== null && grnBranchId !== receiverBranchId) {

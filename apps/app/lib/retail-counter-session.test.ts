@@ -1,7 +1,7 @@
 // Unit tests for the counter-session + report scoping rules
 // (lib/retail-counter-session.ts, Phase B/D2): a cashier's session
 // is bound to their (branch, counter, cashier) triple and can never
-// reach another branch; owners/supervisors see all branches and the
+// reach another branch; only the owner sees all branches and the
 // consolidated total. Run: node --test lib/retail-counter-session.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -49,13 +49,14 @@ test("a branch cashier cannot work another branch's counter", () => {
   assert.match(r.error, /only sell stock from their own branch/);
 });
 
-test("head-office staff with no branch may pick any branch", () => {
+test("the owner with no branch may pick any branch", () => {
   const r = resolveCounterSession({
     businessType: "department_store",
     userBranchId: null,
     userId: ALI,
     requestedBranchId: NORTH,
     requestedCounterNo: 3,
+    role: "owner",
   });
   assert.ok("session" in r);
   assert.equal(r.session.branchId, NORTH);
@@ -100,6 +101,8 @@ test("an owner with a branch on their user row may still work the other branch",
   });
   assert.ok("session" in r);
   assert.equal(r.session.branchId, NORTH);
+  // Branch lock (owner Dec 8 ~14:46): the supervisor is bound to
+  // their own branch like a cashier — only the owner may switch.
   const supervisor = resolveCounterSession({
     businessType: "retail",
     userBranchId: MAIN,
@@ -107,8 +110,8 @@ test("an owner with a branch on their user row may still work the other branch",
     requestedBranchId: NORTH,
     role: "supervisor",
   });
-  assert.ok("session" in supervisor);
-  assert.equal(supervisor.session.branchId, NORTH);
+  assert.ok("error" in supervisor);
+  assert.match(supervisor.error, /own branch/);
 });
 
 test("report scope: a cashier sees only their own branch and their own sales", () => {
@@ -134,7 +137,7 @@ test("report scope: a cashier asking for another branch is refused", () => {
     requestedBranchId: NORTH,
   });
   assert.ok("error" in r);
-  assert.match(r.error, /only view their own branch/);
+  assert.match(r.error, /only the owner can switch branches/i);
 });
 
 test("report scope: a cashier may narrow to one of their own counters", () => {
@@ -151,8 +154,8 @@ test("report scope: a cashier may narrow to one of their own counters", () => {
   assert.equal(r.scope.cashierUserId, ALI);
 });
 
-test("report scope: owner and supervisor see all branches and the consolidated total", () => {
-  for (const role of ["owner", "supervisor", "Owner", "SUPERVISOR"]) {
+test("report scope: only the owner sees all branches and the consolidated total", () => {
+  for (const role of ["owner", "Owner"]) {
     const r = resolveReportScope({
       role,
       businessType: "department_store",
@@ -167,7 +170,7 @@ test("report scope: owner and supervisor see all branches and the consolidated t
   }
 });
 
-test("report scope: owner/supervisor may narrow to one branch or counter", () => {
+test("report scope: the owner may narrow to one branch or counter", () => {
   const r = resolveReportScope({
     role: "owner",
     businessType: "department_store",

@@ -243,20 +243,26 @@ test("cross-branch sale is refused with a plain message; HO staff are exempt", (
     }),
     null,
   );
-  assert.equal(
+  // Branch lock (owner Dec 8 ~14:46): a supervisor is bound like
+  // every other staff member — only the owner may switch.
+  assert.match(
     crossBranchSaleRefused({
       businessType: "retail",
       requestedBranchId: BRANCH_B,
       cashierBranchId: BRANCH_A,
       role: "supervisor",
-    }),
-    null,
+    }) ?? "",
+    /own branch/,
   );
   assert.equal(isHeadOfficeRole("owner"), true);
-  assert.equal(isHeadOfficeRole("supervisor"), true);
+  assert.equal(isHeadOfficeRole("supervisor"), false);
   assert.equal(isHeadOfficeRole("cashier"), false);
   assert.equal(effectiveActorBranchId("owner", BRANCH_A), null);
   assert.equal(effectiveActorBranchId("cashier", BRANCH_A), BRANCH_A);
+  assert.equal(effectiveActorBranchId("supervisor", BRANCH_A), BRANCH_A);
+  // Non-owner with no branch defaults to Branch 1 (main), bound there.
+  assert.equal(effectiveActorBranchId("supervisor", null, BRANCH_A), BRANCH_A);
+  assert.equal(effectiveActorBranchId("cashier", null, BRANCH_A), BRANCH_A);
 });
 
 // ---- Fake-client tests: the filter must be IN the SQL -------------

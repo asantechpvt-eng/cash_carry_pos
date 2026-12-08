@@ -25,6 +25,7 @@ import { audit } from "@/lib/api";
 import {
   branchOfLocation,
   effectiveActorBranchId,
+  fetchMainBranchId,
   isBranchScopedBusinessType,
 } from "@/lib/branch-stock";
 import {
@@ -298,6 +299,7 @@ async function actorTransferRefusal(
   const userBranchId = effectiveActorBranchId(
     user.rows[0]?.role_name ?? null,
     user.rows[0]?.branch_id ?? null,
+    await fetchMainBranchId(client, session.tenantId),
   );
   if (userBranchId === null) return null;
   const fromBranch = await branchOfLocation(

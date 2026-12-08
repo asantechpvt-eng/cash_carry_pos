@@ -75,8 +75,10 @@ export async function GET(req: Request, { params }: Ctx) {
     role,
     businessType: meta.businessType,
     userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
+    requestedAll: branchParam === "all",
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const branchId = effectiveListBranchId({
