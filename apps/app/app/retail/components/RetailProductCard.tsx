@@ -22,6 +22,7 @@
 import { formatPaisa } from "@/lib/money";
 import {
   retailCategoryColor,
+  retailStockCountText,
   retailStockLabel,
   retailStockState,
   type RetailStockState,
@@ -53,6 +54,7 @@ export function RetailProductCard({
   markdownPercent = null,
   discountPaisa = 0,
   disabled = false,
+  showStockNumber = false,
   onClick,
   ariaLabel,
 }: {
@@ -91,6 +93,11 @@ export function RetailProductCard({
    *  a pill so the saving is unambiguous. 0/absent = none. */
   discountPaisa?: number;
   disabled?: boolean;
+  /** (Dec 8 2026, sell without stock) Counter only: an
+   *  out-of-stock tile shows its minus figure ("Out of Stock ·
+   *  −5") instead of the bare label, so the shortage is visible
+   *  where the sale happens. The catalog leaves it off. */
+  showStockNumber?: boolean;
   onClick?: () => void;
   ariaLabel?: string;
 }) {
@@ -190,7 +197,9 @@ export function RetailProductCard({
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${PILL_CLS[state]}`}
               >
-                {retailStockLabel(stockQty as number)}
+                {showStockNumber && (stockQty as number) < 0
+                  ? `Out of Stock · ${retailStockCountText(stockQty as number)}`
+                  : retailStockLabel(stockQty as number)}
               </span>
             ) : activePill ? (
               <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">

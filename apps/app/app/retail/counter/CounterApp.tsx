@@ -26,7 +26,6 @@ import {
   computeLineTotalPaisa,
   qtyStepForBaseUnit,
   resolveUnitPricePaisa,
-  stockBadge,
   stockShortfalls,
   todayInKarachi,
   type RateType,
@@ -97,6 +96,7 @@ import {
 } from "@/lib/retail-offline";
 import {
   cheapestPriceCandidate,
+  retailTileDisabled,
   retailUnitLabel,
 } from "@/lib/retail-card";
 import {
@@ -7322,7 +7322,14 @@ export default function CounterApp() {
                   F3 Product List's 300-row cap); search narrows
                   the rest. Catalogs under the cap are unchanged. */}
               {visibleProducts.slice(0, 240).map((product) => {
-                const out = stockBadge(product.stock_qty) === "Out of Stock";
+                // (Dec 8 2026, sell without stock) An out-of-stock
+                // tile is dead only while the tenant blocks
+                // oversells — in warn/allow it stays tappable, and
+                // the tile shows its minus figure.
+                const out = retailTileDisabled(
+                  product.stock_qty,
+                  counterSettings.retail_negative_stock_mode,
+                );
                 const hero = heroByProduct.get(product.id) ?? heroFor(product);
                 return (
                   <RetailProductCard
@@ -7338,6 +7345,7 @@ export default function CounterApp() {
                     markdownPercent={product.markdown_percent ?? null}
                     discountPaisa={hero.discountPaisa}
                     disabled={out}
+                    showStockNumber
                     onClick={() => {
                       pickProduct(product);
                       // (Dec 3, Cards shortcut parity) Focus

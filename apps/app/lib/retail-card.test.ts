@@ -11,6 +11,7 @@ import {
   retailStockCountText,
   retailStockLabel,
   retailStockState,
+  retailTileDisabled,
   retailUnitLabel,
 } from "./retail-card.ts";
 
@@ -64,6 +65,21 @@ test("stock count text: bare quantity for the list row's 'N left'", () => {
   assert.equal(retailStockCountText(0), "0");
   assert.equal(retailStockCountText(2.5), "2.5");
   assert.equal(retailStockCountText(12.25), "12.25");
+  assert.equal(retailStockCountText(-5), "-5");
+});
+
+// (Dec 8 2026, sell without stock) A Cards tile is dead only
+// while the tenant blocks oversells — in warn/allow the tile stays
+// tappable so the short sale can happen; in-stock and low tiles
+// are never disabled by this rule.
+test("tile disabled: out-of-stock tiles are dead only in block mode", () => {
+  assert.equal(retailTileDisabled(0, "block"), true);
+  assert.equal(retailTileDisabled(-5, "block"), true);
+  assert.equal(retailTileDisabled(0, "warn"), false);
+  assert.equal(retailTileDisabled(-5, "allow"), false);
+  assert.equal(retailTileDisabled(3, "block"), false);
+  assert.equal(retailTileDisabled(50, "block"), false);
+  assert.equal(retailTileDisabled(50, "allow"), false);
 });
 
 test("hero price: the cheapest candidate wins and carries its unit label", () => {

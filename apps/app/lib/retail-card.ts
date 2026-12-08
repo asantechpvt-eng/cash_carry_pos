@@ -8,6 +8,7 @@
 // the counter dialog and the card can never disagree.
 
 import { stockBadge } from "./retail-sale.ts";
+import type { NegativeStockMode } from "./retail-counter-settings.ts";
 
 /** Fixed accent colours for the categories a retail shop actually
  *  uses. Keys are lower-cased; lookup is case-insensitive. */
@@ -95,6 +96,17 @@ export function retailStockLabel(qty: number): string {
   if (state === "out") return "Out of Stock";
   const qtyText = retailStockCountText(qty);
   return state === "low" ? `Low · ${qtyText}` : `In Stock · ${qtyText}`;
+}
+
+/**
+ * (Dec 8 2026, sell without stock) Whether the counter's Cards tile
+ * for this product is dead: an out-of-stock tile stays dead only
+ * while the tenant blocks oversells. In warn/allow the tile stays
+ * tappable — selling short is the point — and the tile keeps its red
+ * "Out of Stock" pill, so the cashier still sees the shortage.
+ */
+export function retailTileDisabled(qty: number, mode: NegativeStockMode): boolean {
+  return retailStockState(qty) === "out" && mode === "block";
 }
 
 export interface RetailPriceCandidate {

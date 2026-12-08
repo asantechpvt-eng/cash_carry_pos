@@ -15,6 +15,7 @@ test("defaults preserve pre-Wave-1 behaviour", () => {
     retail_dead_stock_days: 90,
     retail_forecast_lead_days: 7,
     retail_low_stock_threshold: 5,
+    retail_negative_stock_mode: "block",
   });
   assert.deepEqual(resolveRetailWave1Settings({}), resolveRetailWave1Settings(null));
 });
@@ -33,6 +34,7 @@ test("stored values resolve; pg numeric strings parse; junk falls back", () => {
     retail_dead_stock_days: 45,
     retail_forecast_lead_days: 14,
     retail_low_stock_threshold: 12,
+    retail_negative_stock_mode: "block",
   });
   assert.equal(resolveRetailWave1Settings({ retail_dead_stock_days: -3 }).retail_dead_stock_days, 90);
   assert.equal(resolveRetailWave1Settings({ retail_forecast_lead_days: 9999 }).retail_forecast_lead_days, 7);
@@ -69,4 +71,30 @@ test("patch accepts the low-stock threshold in both spellings and validates it",
   assert.ok("error" in parseRetailWave1Patch({ retail_low_stock_threshold: 100001 }));
   assert.ok("error" in parseRetailWave1Patch({ retail_low_stock_threshold: 2.5 }));
   assert.ok("error" in parseRetailWave1Patch({ retailLowStockThreshold: "10" }));
+});
+
+// (Dec 8 2026, sell without stock) The Operations card's toggle
+// writes allow/block onto the negative-stock mode the Counter
+// Behaviour card owns as a 3-way choice — same column, same
+// validation; an untouched "warn" resolves through unchanged.
+test("negative stock mode: allow/warn resolve, junk falls back to block", () => {
+  assert.equal(resolveRetailWave1Settings({ retail_negative_stock_mode: "allow" }).retail_negative_stock_mode, "allow");
+  assert.equal(resolveRetailWave1Settings({ retail_negative_stock_mode: "warn" }).retail_negative_stock_mode, "warn");
+  assert.equal(resolveRetailWave1Settings({ retail_negative_stock_mode: "yes" }).retail_negative_stock_mode, "block");
+  assert.equal(resolveRetailWave1Settings({ retail_negative_stock_mode: null }).retail_negative_stock_mode, "block");
+});
+
+test("negative stock mode patch accepts both spellings and validates", () => {
+  assert.deepEqual(parseRetailWave1Patch({ retailNegativeStockMode: "allow" }), {
+    patch: { retail_negative_stock_mode: "allow" },
+  });
+  assert.deepEqual(parseRetailWave1Patch({ retail_negative_stock_mode: "warn" }), {
+    patch: { retail_negative_stock_mode: "warn" },
+  });
+  assert.deepEqual(parseRetailWave1Patch({ retail_negative_stock_mode: "block" }), {
+    patch: { retail_negative_stock_mode: "block" },
+  });
+  assert.ok("error" in parseRetailWave1Patch({ retailNegativeStockMode: "yes" }));
+  assert.ok("error" in parseRetailWave1Patch({ retail_negative_stock_mode: true }));
+  assert.equal(retailWave1PatchIsEmpty({ retail_negative_stock_mode: "allow" }), false);
 });

@@ -1537,6 +1537,14 @@ function OperationsCard() {
   const [deadDays, setDeadDays] = useState("90");
   const [leadDays, setLeadDays] = useState("7");
   const [lowStockThreshold, setLowStockThreshold] = useState("5");
+  // (Dec 8 2026, sell without stock) The same negative-stock mode
+  // the Counter Behaviour card owns as a 3-way choice, shown here
+  // as a plain on/off: on = sell even when stock is short (allow),
+  // off = refuse (block). `loaded` remembers what the server sent
+  // so a save that never touched the toggle never rewrites a
+  // "warn" the owner set in Counter Behaviour.
+  const [negativeStockMode, setNegativeStockMode] = useState<NegativeStockMode>("block");
+  const [loadedNegativeStockMode, setLoadedNegativeStockMode] = useState<NegativeStockMode>("block");
 
   const apply = useCallback((s: RetailWave1Settings) => {
     setTierEnabled(s.retail_tier_pricing_enabled);
@@ -1544,6 +1552,8 @@ function OperationsCard() {
     setDeadDays(String(s.retail_dead_stock_days));
     setLeadDays(String(s.retail_forecast_lead_days));
     setLowStockThreshold(String(s.retail_low_stock_threshold));
+    setNegativeStockMode(s.retail_negative_stock_mode);
+    setLoadedNegativeStockMode(s.retail_negative_stock_mode);
   }, []);
 
   useEffect(() => {
@@ -1589,6 +1599,12 @@ function OperationsCard() {
           retailDeadStockDays: dead,
           retailForecastLeadDays: lead,
           retailLowStockThreshold: lowStock,
+          // Only rewrite the mode when this card's toggle moved it
+          // — otherwise a "warn" set in Counter Behaviour survives
+          // an unrelated operations save untouched.
+          ...(negativeStockMode !== loadedNegativeStockMode
+            ? { retailNegativeStockMode: negativeStockMode }
+            : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { settings?: RetailWave1Settings; error?: string };
@@ -1621,6 +1637,19 @@ function OperationsCard() {
               <span>
                 Blind stock counts
                 <span className="block text-xs text-muted">New stock counts hide the expected quantities during counting; expected quantities and variances appear only after the count is finalized.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-ink2">
+              <input type="checkbox" className="mt-0.5" checked={negativeStockMode !== "block"} onChange={(e) => setNegativeStockMode(e.target.checked ? "allow" : "block")} aria-label="Sell without stock" />
+              <span>
+                Sell without stock
+                <span className="block text-xs text-muted">
+                  {negativeStockMode === "block"
+                    ? "When off, a sale that needs more stock than is on hand is refused."
+                    : negativeStockMode === "warn"
+                      ? "On — the cashier is asked first before selling short. Change how it asks in Counter Behaviour."
+                      : "When on, the counter sells even when the stock is short. Stock goes below zero (minus) until new goods arrive."}
+                </span>
               </span>
             </label>
           </div>
