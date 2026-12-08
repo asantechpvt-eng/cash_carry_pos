@@ -410,6 +410,9 @@ export default function StockApp() {
           <Link href="/retail/stock/movement" className={btnGhostCls}>
             Movement History
           </Link>
+          <Link href="/retail/stock/rate-compare" className={btnGhostCls}>
+            Compare Rates
+          </Link>
           <Link href="/retail/stock/recall" className={btnGhostCls}>
             Lot Recall
           </Link>
@@ -708,7 +711,10 @@ export default function StockApp() {
                       <td className={tdCls}>
                         <button type="button" className={btnGhostCls} onClick={() => toggle(r.product_id)} disabled={r.batch_count === 0}>
                           {expanded.has(r.product_id) ? "Hide" : "View"}
-                        </button>
+                        </button>{" "}
+                        <Link href={`/retail/stock/rate-compare?product_id=${r.product_id}`} className={btnGhostCls}>
+                          Rates
+                        </Link>
                       </td>
                     </tr>
                     {expanded.has(r.product_id) &&

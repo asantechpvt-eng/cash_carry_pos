@@ -477,6 +477,8 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/stock/matrix",
     "/retail/stock/markdown",
     "/retail/stock/movement",
+    // Supplier rate compare (owner Dec 8, 2026).
+    "/retail/stock/rate-compare",
     "/retail/stock/recall",
     // Candela C4 (172): GRN detail (printout + PO history).
     "/retail/stock/grn-detail",

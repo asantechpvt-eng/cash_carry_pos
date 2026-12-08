@@ -111,6 +111,9 @@ export default function PurchasesApp() {
             <Link href="/retail/stock/receive" className={btnGhostCls}>
               Receive wizard
             </Link>
+            <Link href="/retail/stock/rate-compare" className={btnGhostCls}>
+              Compare rates
+            </Link>
           </>
         }
       />

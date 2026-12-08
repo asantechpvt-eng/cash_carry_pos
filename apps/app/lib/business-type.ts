@@ -576,6 +576,9 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/stock/matrix",
   "/retail/stock/markdown",
   "/retail/stock/movement",
+  // Supplier rate compare (owner Dec 8, 2026): one item's rates
+  // from every supplier, cheapest first.
+  "/retail/stock/rate-compare",
   "/retail/stock/recall",
   // Candela C4 (172): GRN detail (printout + PO history).
   "/retail/stock/grn-detail",
