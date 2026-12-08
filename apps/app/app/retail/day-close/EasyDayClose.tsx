@@ -26,6 +26,9 @@ import {
   PK_DENOMINATIONS_PAISA,
 } from "@/lib/retail-cash-counts";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
+// (Dec 8, 2026 — Asan voice) The day-close announcement event
+// (AvatarCompanion speaks it; no notification row is created).
+import { RETAIL_DAY_CLOSE_COMPLETED_EVENT } from "@/lib/voice-announcements";
 import {
   Card,
   btnCls,
@@ -336,6 +339,14 @@ export function DayCloseSteps({
       setClosedNow(res.count);
       setAgain(false);
       setCountedRs("");
+      // (Dec 8, 2026 — Asan voice) Speak the closed day on this
+      // device (AvatarCompanion listens). Fire-and-forget — a
+      // missing listener or a TTS failure can never touch the close.
+      try {
+        window.dispatchEvent(new Event(RETAIL_DAY_CLOSE_COMPLETED_EVENT));
+      } catch {
+        /* voice is best-effort */
+      }
       onClosed?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "The day could not be closed. Try again.");

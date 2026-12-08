@@ -26,6 +26,7 @@ interface Brief {
   suggestions: string[];
   pin_required: boolean;
   model_available: boolean;
+  business_type?: string | null;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -177,6 +178,7 @@ export default function AssistantApp() {
             <AgentChat
               role={brief.role}
               suggestions={brief.suggestions}
+              businessType={brief.business_type}
               onModelState={setModelAvailable}
             />
           </div>

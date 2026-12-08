@@ -15,8 +15,10 @@ import {
   aiModelAvailable,
   getAiProvider,
   AI_SYSTEM_PROMPT,
+  AI_SYSTEM_PROMPT_RETAIL,
 } from "@/lib/ai/provider";
 import { answerFiguresAreFaithful } from "@/lib/ai/facts";
+import { fetchBusinessType, isRetailTenant } from "@/lib/ai/retail-facts";
 
 // POST /api/ai/explain { id } — ask the model to phrase ONE alert in
 // plain words. The client sends only the alert's stable id; the
@@ -43,9 +45,11 @@ export async function POST(req: Request) {
         }
       : { kind: "role", role, userId: session.userId };
 
-  const { alerts } = await withTenant(session.tenantId, (client) =>
-    computeSmartAlerts(client, session.tenantId, audience),
-  );
+  const { alerts, isRetail } = await withTenant(session.tenantId, async (client) => {
+    const { alerts } = await computeSmartAlerts(client, session.tenantId, audience);
+    const businessType = await fetchBusinessType(client, session.tenantId);
+    return { alerts, isRetail: isRetailTenant(businessType) };
+  });
   const alert = alerts.find((a) => a.id === id);
   if (!alert) return notFound("That alert is no longer active");
 
@@ -57,7 +61,9 @@ export async function POST(req: Request) {
         .join("; ");
       const text = await getAiProvider().complete(
         [
-          { role: "system", content: AI_SYSTEM_PROMPT },
+          // Retail tenants get the retail system prompt (no
+          // restaurant words) — same rule as the ask path.
+          { role: "system", content: isRetail ? AI_SYSTEM_PROMPT_RETAIL : AI_SYSTEM_PROMPT },
           {
             role: "user",
             content: `FIGURES (the only facts you may use):\nAlert: ${alert.title}\n${figures}\nDetail: ${alert.detail}\n\nQUESTION: Explain this alert in one or two plain sentences — what happened and what should be checked first.`,

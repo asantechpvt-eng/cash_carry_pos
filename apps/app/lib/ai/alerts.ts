@@ -24,6 +24,8 @@
 
 import type { PoolClient } from "pg";
 import { fetchLowStock } from "@/lib/inventory";
+import { fetchLowStockThreshold, fetchStockAlerts } from "@/lib/retail-stock-store";
+import { fetchBusinessType, isRetailTenant } from "@/lib/ai/retail-facts";
 import { theftRadar } from "@/lib/reports-full";
 import { computeRiderDay } from "@/lib/delivery";
 import { getSubscriptionState } from "@/lib/subscriptions";
@@ -34,6 +36,7 @@ import { TRADING_DAY_SQL } from "@/lib/orders-board";
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertRule =
   | "low_stock"
+  | "expiring_soon"
   | "theft_radar"
   | "kds_waiting"
   | "long_session"
@@ -122,6 +125,79 @@ async function lowStockAlerts(client: PoolClient): Promise<SmartAlert[]> {
         })),
       ],
       href: "/inventory",
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------
+// Retail rules (Dec 8, 2026 — Asan for Cash & Carry). The restaurant
+// rules above read restaurant tables (ingredients, KOT tickets,
+// riders) that a shop does not have, so for a retail tenant they
+// would only ever feed the widget a wrong/empty dot. Retail gets
+// two rules, both from fetchStockAlerts — the SAME rows the Stock
+// screen uses, with the tenant's own low-stock threshold, so an
+// alert's figure always matches the screen it links to.
+//   low_stock     — products at or below reorder level.
+//   expiring_soon — batches expiring within 30 days with stock on
+//                   hand (not yet expired; already-expired batches
+//                   are the expiry-alerts notification sweep's job,
+//                   not a second Smart Alert).
+// Neither alert carries money figures, so every staff role sees the
+// same two rules — no PIN gate, no manager-only split.
+// ---------------------------------------------------------------------
+
+async function retailLowStockAlerts(
+  client: PoolClient,
+  tenantId: string,
+): Promise<SmartAlert[]> {
+  const threshold = await fetchLowStockThreshold(client, tenantId);
+  const { low_stock } = await fetchStockAlerts(client, undefined, threshold);
+  if (low_stock.length === 0) return [];
+  const names = low_stock.slice(0, 5).map((r) => r.name as string);
+  return [
+    {
+      id: "low_stock",
+      rule: "low_stock",
+      severity: "warning",
+      title: `${low_stock.length} product${low_stock.length === 1 ? " is" : "s are"} at or below reorder level`,
+      detail: `Stock check: ${names.join(", ")}${low_stock.length > names.length ? ` and ${low_stock.length - names.length} more` : ""} need reordering before they run out.`,
+      figures: [
+        { label: "Low products", value: String(low_stock.length) },
+        ...low_stock.slice(0, 5).map((r) => ({
+          label: r.name as string,
+          value: `${r.total_qty} left`,
+        })),
+      ],
+      href: "/retail/stock",
+    },
+  ];
+}
+
+async function retailExpiringSoonAlerts(
+  client: PoolClient,
+  tenantId: string,
+): Promise<SmartAlert[]> {
+  const threshold = await fetchLowStockThreshold(client, tenantId);
+  const { expiring_soon } = await fetchStockAlerts(client, undefined, threshold);
+  if (expiring_soon.length === 0) return [];
+  const names = expiring_soon
+    .slice(0, 3)
+    .map((b) => `${b.product_name as string} (${b.expiry_date as string})`);
+  return [
+    {
+      id: "expiring_soon",
+      rule: "expiring_soon",
+      severity: "warning",
+      title: `${expiring_soon.length} batch${expiring_soon.length === 1 ? " is" : "es are"} expiring soon`,
+      detail: `Expiry check: ${names.join(", ")}${expiring_soon.length > names.length ? ` and ${expiring_soon.length - names.length} more` : ""} — sell or use these first.`,
+      figures: [
+        { label: "Expiring batches", value: String(expiring_soon.length) },
+        ...expiring_soon.slice(0, 5).map((b) => ({
+          label: b.product_name as string,
+          value: `expires ${b.expiry_date as string} · ${b.qty_on_hand as number} left`,
+        })),
+      ],
+      href: "/retail/stock",
     },
   ];
 }
@@ -338,6 +414,25 @@ export async function computeSmartAlerts(
   tenantId: string,
   audience: AlertAudience,
 ): Promise<AlertsResult> {
+  // Retail tenants branch FIRST: the restaurant rules below read
+  // restaurant tables (ingredients, KOT tickets, riders) that a
+  // shop does not have. Retail gets low stock + expiring soon from
+  // the same rows the Stock screen uses — the same two rules for
+  // every staff role (no money figures, so no PIN gate).
+  const businessType = await fetchBusinessType(client, tenantId);
+  if (isRetailTenant(businessType)) {
+    const alerts: SmartAlert[] = [];
+    alerts.push(...(await retailLowStockAlerts(client, tenantId)));
+    alerts.push(...(await retailExpiringSoonAlerts(client, tenantId)));
+    const order: Record<AlertSeverity, number> = {
+      critical: 0,
+      warning: 1,
+      info: 2,
+    };
+    alerts.sort((a, b) => order[a.severity] - order[b.severity]);
+    return { alerts, pin_required: false };
+  }
+
   const thresholds = await alertThresholds(client, tenantId);
 
   if (audience.kind === "role") {

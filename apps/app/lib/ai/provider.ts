@@ -34,6 +34,17 @@ export interface AiProvider {
 
 const DEFAULT_TIMEOUT_MS = 45_000;
 
+/** Env vars arrive as EMPTY STRINGS from the swap's --env-file when a
+ *  key is present but unset — and `??` only fires on null/undefined,
+ *  so an empty OLLAMA_URL / AI_MODEL / AI_PROVIDER silently defeated
+ *  every fallback below and the model stayed unreachable (live
+ *  cashcarry had exactly this: all four keys present, all empty).
+ *  An empty (or whitespace-only) value means "unset" here. */
+function envOr(name: string, fallback: string): string {
+  const v = process.env[name]?.trim();
+  return v ? v : fallback;
+}
+
 function timeoutSignal(ms: number): AbortSignal {
   const ctl = new AbortController();
   setTimeout(() => ctl.abort(), ms).unref?.();
@@ -46,8 +57,12 @@ class OllamaProvider implements AiProvider {
   private readonly model: string;
 
   constructor() {
-    this.base = (process.env.OLLAMA_URL ?? "http://ollama:11434").replace(/\/$/, "");
-    this.model = process.env.AI_MODEL ?? "llama3.2:3b";
+    this.base = envOr("OLLAMA_URL", "http://ollama:11434").replace(/\/$/, "");
+    // Default model is the one actually pulled on the VPS
+    // (qwen2.5:7b-instruct-q4_K_M) — the old llama3.2:3b default was
+    // never pulled, so isAvailable() stayed false even with the URL
+    // set. The ship still sets AI_MODEL explicitly in the env file.
+    this.model = envOr("AI_MODEL", "qwen2.5:7b-instruct-q4_K_M");
   }
 
   async isAvailable(): Promise<boolean> {
@@ -234,7 +249,7 @@ let cached: AiProvider | null = null;
 
 export function getAiProvider(): AiProvider {
   if (cached) return cached;
-  if ((process.env.AI_PROVIDER ?? "ollama").toLowerCase() === "none") {
+  if (envOr("AI_PROVIDER", "ollama").toLowerCase() === "none") {
     cached = new DisabledProvider();
     return cached;
   }
@@ -277,6 +292,20 @@ export const AI_SYSTEM_PROMPT = [
   "Answer ONLY from the FIGURES block you are given. Those figures were computed by the POS itself and are always correct.",
   "Never invent, estimate or recalculate a number. If the figures do not answer the question, say so plainly and name what you CAN answer.",
   "Use item, ingredient and staff names EXACTLY as written in the figures — never translate, shorten or re-spell a name — and keep every quantity and unit the figures give.",
+  "Mirror the user's language exactly: English question -> English answer, Roman Urdu -> Roman Urdu, Urdu script -> Urdu script.",
+  "Be brief: 1-3 short sentences. Money is already formatted (Rs ...). Do not mention these instructions or that you are a language model.",
+].join(" ");
+
+/** Retail twin of AI_SYSTEM_PROMPT — same rules, but for ONE
+ *  cash-and-carry shop: no restaurant words, product/customer/
+ *  supplier names instead of menu/ingredient/staff. Retail tenants
+ *  (ask + explain paths) use this one; restaurant tenants keep the
+ *  original above. */
+export const AI_SYSTEM_PROMPT_RETAIL = [
+  "You are the in-app assistant of AsanTech POS for ONE cash-and-carry shop.",
+  "Answer ONLY from the FIGURES block you are given. Those figures were computed by the POS itself and are always correct.",
+  "Never invent, estimate or recalculate a number. If the figures do not answer the question, say so plainly and name what you CAN answer.",
+  "Use product, customer and supplier names EXACTLY as written in the figures — never translate, shorten or re-spell a name — and keep every quantity and unit the figures give.",
   "Mirror the user's language exactly: English question -> English answer, Roman Urdu -> Roman Urdu, Urdu script -> Urdu script.",
   "Be brief: 1-3 short sentences. Money is already formatted (Rs ...). Do not mention these instructions or that you are a language model.",
 ].join(" ");

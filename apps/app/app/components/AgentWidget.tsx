@@ -38,6 +38,7 @@ interface BriefLite {
   role: string;
   suggestions: string[];
   model_available: boolean;
+  business_type?: string | null;
 }
 
 export default function AgentWidget() {
@@ -183,6 +184,7 @@ export default function AgentWidget() {
             <AgentChat
               role={brief.role}
               suggestions={brief.suggestions}
+              businessType={brief.business_type}
               compact
             />
           </div>

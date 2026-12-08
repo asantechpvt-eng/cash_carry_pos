@@ -246,6 +246,85 @@ export function spokenGreeting(lang: AnnouncementLang): string {
     : "Hello, I'm Asan. Ask me anything about your POS.";
 }
 
+// ---------------------------------------------------------------------
+// Retail spoken announcements (Dec 8, 2026 — Asan for Cash & Carry).
+//
+// Retail has no sale-paid notification kind (a row per bill would
+// spam the bell), so the counter speaks through window events
+// instead: the counter fires RETAIL_SALE_COMPLETED_EVENT with the
+// bill's real figures right after a sale completes, and Day Close
+// fires RETAIL_DAY_CLOSE_COMPLETED_EVENT. AvatarCompanion listens
+// for both and speaks them under the same voice pref + mute gate
+// as the notification announcements above. No notification row is
+// created by either event.
+// ---------------------------------------------------------------------
+
+export const RETAIL_SALE_COMPLETED_EVENT = "asantech:retail-sale-completed";
+export const RETAIL_DAY_CLOSE_COMPLETED_EVENT =
+  "asantech:retail-day-close-completed";
+
+export interface RetailSaleCompletedDetail {
+  /** Bill number assigned at completion ("" when unknown). */
+  billNo: string;
+  /** Bill net total, paisa. */
+  totalPaisa: number;
+  /** How the bill finished: paid in full, part-paid, or on credit
+   *  (unpaid). Defaults to "paid". */
+  kind?: "paid" | "partial" | "credit";
+  /** Amount actually received, paisa (partial only). */
+  givenPaisa?: number;
+}
+
+/** Paisa → "2,106" / "2,106.50" (no "Rs", no trailing .00) — the
+ *  spoken templates add the currency word themselves. */
+function formatAmount(paisa: number): string {
+  const rs = Math.round(paisa) / 100;
+  return rs.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+/** "Bill 123 paid. Rs 2,106 received." — real figures from the
+ *  counter's completion event, never invented. The words match how
+ *  the bill actually finished: a credit bill is "on credit", never
+ *  "paid"; a part-payment names what was received of the total. */
+export function retailSaleAnnouncement(
+  d: RetailSaleCompletedDetail,
+  lang: AnnouncementLang,
+): string {
+  const amt = formatAmount(d.totalPaisa);
+  const given = formatAmount(d.givenPaisa ?? d.totalPaisa);
+  const kind = d.kind ?? "paid";
+  if (lang === "ur") {
+    const num = d.billNo ? toUrduDigits(d.billNo) : null;
+    if (kind === "credit") {
+      const head = num
+        ? `بل نمبر ${num} ادھار پر درج ہوا۔`
+        : "بل ادھار پر درج ہوا۔";
+      return `${head} کل ${toUrduDigits(amt)} روپے۔`;
+    }
+    if (kind === "partial") {
+      return `جزوی ادائیگی۔ ${toUrduDigits(amt)} روپے میں سے ${toUrduDigits(given)} روپے موصول ہوئے۔`;
+    }
+    const head = num ? `بل نمبر ${num} ادا ہو گیا ہے۔` : "بل ادا ہو گیا ہے۔";
+    return `${head} ${toUrduDigits(amt)} روپے موصول ہوئے۔`;
+  }
+  if (kind === "credit") {
+    const head = d.billNo ? `Bill ${d.billNo} on credit.` : "Bill on credit.";
+    return `${head} Total Rs ${amt}.`;
+  }
+  if (kind === "partial") {
+    return `Partial payment. Rs ${given} received of Rs ${amt}.`;
+  }
+  const head = d.billNo ? `Bill ${d.billNo} paid.` : "Bill paid.";
+  return `${head} Rs ${amt} received.`;
+}
+
+/** "Day closed. The cash drawer has been counted..." */
+export function retailDayCloseAnnouncement(lang: AnnouncementLang): string {
+  return lang === "ur"
+    ? "دن بند ہو گیا ہے۔ کیش دراز گن لیا گیا ہے اور دن کے حسابات بند کر دیے گئے ہیں۔"
+    : "Day closed. The cash drawer has been counted and the day's books are closed.";
+}
+
 /** The "Test voice" sample line, in the device's announcement
  *  language. */
 export function testVoiceLine(lang: AnnouncementLang): string {

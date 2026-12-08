@@ -18,6 +18,7 @@
 // card (lib/avatar-prefs.ts).
 import { useEffect, useRef, useState } from "react";
 import { apiPost } from "@/lib/client";
+import { isRetailFamilyBusinessType } from "@/lib/business-type";
 import { AvatarFigure } from "./AvatarCompanion";
 import { useSoundState } from "./alerts";
 import { speakText, stopSpeaking } from "@/lib/tts";
@@ -70,14 +71,43 @@ const GUIDE_CHIPS: Record<string, string[]> = {
   rider: ["How does rider settlement work?"],
 };
 
+/** Retail guide/help prompts per role — the same shape as
+ *  GUIDE_CHIPS, but every question is a retail one the retail
+ *  guidance module answers with steps (lib/ai/retail-guidance.ts).
+ *  No restaurant words anywhere. */
+const RETAIL_GUIDE_CHIPS: Record<string, string[]> = {
+  owner: [
+    "How do I make a sale?",
+    "How do I add a new product?",
+    "How do I close the day?",
+    "How do I make a GRN?",
+  ],
+  supervisor: [
+    "How do I make a sale?",
+    "How do I add a new product?",
+    "How do I close the day?",
+    "How do I make a GRN?",
+  ],
+  cashier: [
+    "How do I make a sale?",
+    "How do I give a discount?",
+    "How does day close work?",
+  ],
+};
+
 export default function AgentChat({
   role,
   suggestions,
+  businessType,
   compact = false,
   onModelState,
 }: {
   role: string;
   suggestions: string[];
+  /** Tenant business type from /api/ai/brief — picks the retail
+   *  chips for a shop, the restaurant chips otherwise. Absent
+   *  (old cached brief) means the restaurant chips, as before. */
+  businessType?: string | null;
   compact?: boolean;
   onModelState?: (available: boolean) => void;
 }) {
@@ -239,7 +269,11 @@ export default function AgentChat({
     }
   }
 
-  const chips = GUIDE_CHIPS[role] ?? [];
+  const chips = (
+    businessType != null && isRetailFamilyBusinessType(businessType)
+      ? RETAIL_GUIDE_CHIPS[role] ?? []
+      : GUIDE_CHIPS[role] ?? []
+  );
 
   return (
     <div>

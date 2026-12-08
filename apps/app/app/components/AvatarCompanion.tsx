@@ -47,8 +47,13 @@ import {
 import {
   announcementForNotification,
   announcementSpeaksForKind,
+  retailDayCloseAnnouncement,
+  retailSaleAnnouncement,
+  RETAIL_DAY_CLOSE_COMPLETED_EVENT,
+  RETAIL_SALE_COMPLETED_EVENT,
   spokenGreeting,
   testVoiceLine,
+  type RetailSaleCompletedDetail,
 } from "@/lib/voice-announcements";
 import { speakText, stopSpeaking } from "@/lib/tts";
 import {
@@ -325,6 +330,40 @@ export default function AvatarCompanion({
       });
     });
     return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Retail spoken announcements (Dec 8, 2026 — Asan for Cash &
+  // Carry). The counter fires RETAIL_SALE_COMPLETED_EVENT with the
+  // bill's real figures right after a sale completes, and Day Close
+  // fires RETAIL_DAY_CLOSE_COMPLETED_EVENT — NO notification row
+  // (a row per bill would spam the bell). Same voice pref + mute
+  // gate as the notification announcements above, same
+  // announcement language. A TTS failure can never touch the sale
+  // or day-close flow that fired the event.
+  useEffect(() => {
+    const onSale = (e: Event) => {
+      const p = prefsRef.current;
+      if (!p.voice || mutedRef.current) return;
+      const d = (e as CustomEvent<RetailSaleCompletedDetail>).detail;
+      if (!d) return;
+      speakText(retailSaleAnnouncement(d, p.announceLang), {
+        lang: p.announceLang,
+      });
+    };
+    const onDayClose = () => {
+      const p = prefsRef.current;
+      if (!p.voice || mutedRef.current) return;
+      speakText(retailDayCloseAnnouncement(p.announceLang), {
+        lang: p.announceLang,
+      });
+    };
+    window.addEventListener(RETAIL_SALE_COMPLETED_EVENT, onSale);
+    window.addEventListener(RETAIL_DAY_CLOSE_COMPLETED_EVENT, onDayClose);
+    return () => {
+      window.removeEventListener(RETAIL_SALE_COMPLETED_EVENT, onSale);
+      window.removeEventListener(RETAIL_DAY_CLOSE_COMPLETED_EVENT, onDayClose);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

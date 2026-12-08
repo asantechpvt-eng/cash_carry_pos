@@ -22,13 +22,19 @@ import type { SessionClaims } from "@/lib/auth";
 import { formatPaisa } from "@/lib/money";
 import { fetchStock } from "@/lib/retail-stock-store";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
-import { aiModelAvailable, getAiProvider, AI_SYSTEM_PROMPT } from "@/lib/ai/provider";
+import { aiModelAvailable, getAiProvider, AI_SYSTEM_PROMPT_RETAIL } from "@/lib/ai/provider";
 import { isStockValueQuestion } from "@/lib/ai/stock-value-guard";
 import {
   matchRetailIntent,
   productNameCandidate,
   type RetailIntent,
 } from "@/lib/ai/retail-intents";
+import {
+  detectRetailGuideTopic,
+  detectRetailGuideTopicBare,
+  findRetailMenuHint,
+  retailGuidanceText,
+} from "@/lib/ai/retail-guidance";
 import type { Lang } from "@/lib/ai/lang";
 import type { AiCard, AskResult, RoleBrief } from "@/lib/ai/facts";
 
@@ -125,12 +131,12 @@ const RETAIL_CASHIER_SUGGESTIONS = [
 
 const RETAIL_HELP: Record<"manager" | "cashier", { en: string; roman: string }> = {
   manager: {
-    en: "Ask me about today's sales, top items, low stock, expiring stock, any product's stock or price, or customer credit — total or by name. I only guide and report — I never change, add or delete anything myself.",
-    roman: "Mujh se aaj ki sale, top items, low stock, expire honay wala stock, kisi product ka stock ya price (\"cheeni ka stock?\"), ya customer ka khata — total ya naam se — poochein. Main sirf guide aur report karta hoon — khud kuch change, add ya delete nahi karta.",
+    en: "Ask me about today's sales, top items, low stock, expiring stock, any product's stock or price, or customer credit — total or by name. You can also ask me how to do anything in the software — making a sale, a GRN, day close, a report — and I will walk you through it step by step. I only guide and report — I never change, add or delete anything myself.",
+    roman: "Mujh se aaj ki sale, top items, low stock, expire honay wala stock, kisi product ka stock ya price (\"cheeni ka stock?\"), ya customer ka khata — total ya naam se — poochein. Aap mujh se software mein koi bhi kaam karne ka tareeqa bhi pooch sakte hain — sale, GRN, day close, report — main step by step bata doon ga. Main sirf guide aur report karta hoon — khud kuch change, add ya delete nahi karta.",
   },
   cashier: {
-    en: "Ask me about low stock, expiring stock, top items, or any product's stock or price. Shop totals and credit stay on the owner's screens. I only guide and report — I never change anything myself.",
-    roman: "Mujh se low stock, expire honay wala stock, top items, ya kisi product ka stock ya price (\"cheeni ka stock?\") poochein. Shop ke totals aur khata owner ki screens par hi rahen ge. Main sirf guide aur report karta hoon — khud kuch change nahi karta.",
+    en: "Ask me about low stock, expiring stock, top items, or any product's stock or price. You can also ask me how to do anything in the software — making a sale, a return, a hold — and I will walk you through it step by step. Shop totals and credit stay on the owner's screens. I only guide and report — I never change anything myself.",
+    roman: "Mujh se low stock, expire honay wala stock, top items, ya kisi product ka stock ya price (\"cheeni ka stock?\") poochein. Aap mujh se software mein koi bhi kaam karne ka tareeqa bhi pooch sakte hain — sale, return, hold — main step by step bata doon ga. Shop ke totals aur khata owner ki screens par hi rahen ge. Main sirf guide aur report karta hoon — khud kuch change nahi karta.",
   },
 };
 
@@ -475,10 +481,8 @@ export async function answerRetailQuestion(
   const isManager = role === "owner" || role === "supervisor";
   const base = { source: "template" as const, model_available: await aiModelAvailable(), cards: [] as AiCard[], action_id: null };
 
-  // 1. Scope guard — before any figure exists.
-  if (PAYROLL_WORDS.test(question)) {
-    return { ...base, answer: retailRefusalText("payroll", isManager, lang), intent: "refused", refused: true, pin_required: false };
-  }
+  // 1. Scope guard — cross-tenant and stock value first: those
+  // refusals are absolute, even for a how-to ask.
   if (CROSS_TENANT.test(question)) {
     return { ...base, answer: retailRefusalText("scope", isManager, lang), intent: "refused", refused: true, pin_required: false };
   }
@@ -486,16 +490,65 @@ export async function answerRetailQuestion(
     return { ...base, answer: retailRefusalText("stock_value", isManager, lang), intent: "refused", refused: true, pin_required: false };
   }
 
+  // 1b. How-to / imperative / what-is guide — BEFORE the payroll
+  // figures guard and the figure intents. A guide answer carries
+  // NO figures (steps only, pointing at the screen that holds the
+  // figures behind its own PIN), so the payroll-figures refusal
+  // does not apply to it — and if the guide ran after that guard,
+  // the payroll how-to topics could never fire at all, since every
+  // one of them names salary/payroll. Quantity patterns never match
+  // here (they stay figure asks and hit the guards below). No role
+  // refusal for guidance: it executes nothing, and the screen
+  // itself enforces access (steps say "(owner/supervisor only)"
+  // where the screen is role-gated).
+  const guideTopic = detectRetailGuideTopic(question);
+  if (guideTopic) {
+    return {
+      ...base,
+      answer: retailGuidanceText(guideTopic, lang),
+      intent: "retail_guide",
+      refused: false,
+      pin_required: false,
+      action_id: `guide:${guideTopic.id}`,
+    };
+  }
+
+  // 1c. Payroll figures guard — money figures only, never guidance.
+  if (PAYROLL_WORDS.test(question)) {
+    return { ...base, answer: retailRefusalText("payroll", isManager, lang), intent: "refused", refused: true, pin_required: false };
+  }
+
   // 2. Intent.
   const intent = matchRetailIntent(question);
   if (!intent) {
+    // 2b. Bare-subject guide — runs AFTER the figure intents, so
+    // "aaj ki sale" still answers with the figure, not the guide.
+    const bareTopic = detectRetailGuideTopicBare(question);
+    if (bareTopic) {
+      return {
+        ...base,
+        answer: retailGuidanceText(bareTopic, lang),
+        intent: "retail_guide",
+        refused: false,
+        pin_required: false,
+        action_id: `guide:${bareTopic.id}`,
+      };
+    }
+    // 2c. Honest unknown fallback — never invented steps. When the
+    // closest menu location is known, point at it; otherwise say so.
+    const hint = findRetailMenuHint(question);
     const scope = isManager ? RETAIL_SCOPE_TEXT.manager : RETAIL_SCOPE_TEXT.cashier;
+    const pointer = hint
+      ? lang === "en"
+        ? ` You can find it under ${hint.label} in the sidebar.`
+        : ` Aap ise sidebar mein ${hint.label} ke neeche pa sakte hain.`
+      : "";
     return {
       ...base,
       answer:
         lang === "en"
-          ? `That question is outside the information I can see. I can help with: ${scope.en} — try asking about one of those.`
-          : `Ye sawal mere paas mojood maloomat se bahir hai. Main in cheezon mein madad kar sakta hoon: ${scope.roman} — inhi mein se kuch poochein.`,
+          ? `That question is outside the information I can see. I can help with: ${scope.en} — try asking about one of those.${pointer}`
+          : `Ye sawal mere paas mojood maloomat se bahir hai. Main in cheezon mein madad kar sakta hoon: ${scope.roman} — inhi mein se kuch poochein.${pointer}`,
       intent: "unknown",
       refused: false,
       pin_required: false,
@@ -546,7 +599,7 @@ export async function answerRetailQuestion(
   if (available && modelFacts) {
     try {
       const text = await getAiProvider().complete([
-        { role: "system", content: AI_SYSTEM_PROMPT },
+        { role: "system", content: AI_SYSTEM_PROMPT_RETAIL },
         {
           role: "user",
           content: `FIGURES (the only facts you may use):\n${modelFacts}\n\nQUESTION: ${question}`,

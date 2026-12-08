@@ -213,6 +213,12 @@ import {
   computeSaleReturn,
   type ReturnSaleInput,
 } from "@/lib/retail-sale-returns";
+// (Dec 8, 2026 — Asan voice) The completed-sale announcement event
+// (AvatarCompanion speaks it; no notification row is created).
+import {
+  RETAIL_SALE_COMPLETED_EVENT,
+  type RetailSaleCompletedDetail,
+} from "@/lib/voice-announcements";
 import type { RetailReceiptSettings } from "@/lib/retail-receipt-settings";
 import {
   resolveRetailCashSettings,
@@ -4871,7 +4877,11 @@ export default function CounterApp() {
     };
   };
 
-  const afterSale = async (message: string, receipt?: RetailReceiptData) => {
+  const afterSale = async (
+    message: string,
+    receipt?: RetailReceiptData,
+    sale?: { kind: "paid" | "partial" | "credit"; givenPaisa: number },
+  ) => {
     // Direct print (Nov 2026): with Print ticked, the receipt
     // goes out SILENTLY first; only a failed or unavailable
     // silent send arms the browser dialog. Unticked = no print
@@ -4916,6 +4926,30 @@ export default function CounterApp() {
     }
     setNotice(message + printSuffix);
     publishDisplayRef.current?.("completed");
+    // (Dec 8, 2026 — Asan voice) Speak the completed sale on this
+    // device: bill number + net total, in the device's announcement
+    // language (AvatarCompanion listens). Fire-and-forget — a
+    // missing listener or a TTS failure can never touch the sale.
+    // A credit bill is announced as on credit, never as paid.
+    if (receipt) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent<RetailSaleCompletedDetail>(
+            RETAIL_SALE_COMPLETED_EVENT,
+            {
+              detail: {
+                billNo: receipt.billRef,
+                totalPaisa: receipt.totalPaisa,
+                kind: sale?.kind ?? "paid",
+                givenPaisa: sale?.givenPaisa ?? receipt.totalPaisa,
+              },
+            },
+          ),
+        );
+      } catch {
+        /* voice is best-effort */
+      }
+    }
     setLines([]);
     // (189) The completed bill's return lines go with it — the
     // next bill starts with no returns.
@@ -5688,6 +5722,15 @@ export default function CounterApp() {
               : `Bill completed. Total ${formatPaisa(data.sale.total_paisa)}${changeText}.${data.sale.rateType === "wholesale" ? " Wholesale rate applied." : ""}`) +
           mixedText,
         receipt,
+        {
+          kind:
+            effStatus === "unpaid"
+              ? "credit"
+              : effStatus === "partial"
+                ? "partial"
+                : "paid",
+          givenPaisa: Number(data.sale.given_paisa ?? data.sale.total_paisa),
+        },
       );
       return "completed";
     } catch {
