@@ -199,6 +199,18 @@ test("categoryCounts: counts per category, most first, blank = No category", () 
   ]);
 });
 
+test("category helpers: a fact without category counts as uncategorised (purchase-suggestion facts carry none)", () => {
+  // (Dec 8 fix) ProductSalesFact.category is optional — the
+  // purchase-suggestion producer never sets it, so the helpers
+  // must treat undefined exactly like null, never crash on .trim().
+  const { category: _omit, ...noCategory } = fact({ product_id: "x", last_sale_date: null });
+  const dead = findDeadStock([noCategory as ProductSalesFact], 90, TODAY);
+  assert.equal(dead.length, 1);
+  assert.deepEqual(categoryCounts(dead), [{ category: null, count: 1 }]);
+  assert.deepEqual(filterFactsByCategory(dead, UNCATEGORISED).map((f) => f.product_id), ["x"]);
+  assert.deepEqual(filterFactsByCategory(dead, "Grocery"), []);
+});
+
 test("pageOf: 1-based pages, out-of-range pages are empty", () => {
   const rows = [1, 2, 3, 4, 5];
   assert.deepEqual(pageOf(rows, 1, 2), [1, 2]);

@@ -40,11 +40,16 @@ export interface ProductSalesFact {
   /** YYYY-MM-DD of the most recent completed sale, or null = never sold. */
   last_sale_date: string | null;
   units_sold_30d: number;
-  /** Derived product category (text), null = no category set. */
-  category: string | null;
+  /** Derived product category (text), null = no category set.
+   *  Optional: only the stock-health read selects it — other
+   *  producers (purchase suggestions) do not carry it, and the
+   *  category helpers treat a missing value as uncategorised. */
+  category?: string | null;
   /** Standing retail price, paisa — the discount popup shows the
-   *  net price against it. */
-  retail_price_paisa: number;
+   *  net price against it. Optional for the same reason: only the
+   *  stock-health read selects it; the dead-stock UI rows always
+   *  carry it (see DeadRow / SlowStockRow). */
+  retail_price_paisa?: number;
   /** Standing Default Discount, when the read attached it (paged
    *  reads attach it for the returned rows; unpaged bulk reads
    *  such as the export leave it undefined). Null = no discount. */
@@ -93,11 +98,11 @@ export interface CategoryCount {
 }
 
 export function categoryCounts(
-  dead: readonly { category: string | null }[],
+  dead: readonly { category?: string | null }[],
 ): CategoryCount[] {
   const map = new Map<string | null, number>();
   for (const row of dead) {
-    const key = row.category === null || row.category.trim() === "" ? null : row.category;
+    const key = row.category == null || row.category.trim() === "" ? null : row.category;
     map.set(key, (map.get(key) ?? 0) + 1);
   }
   return [...map.entries()]
@@ -111,13 +116,13 @@ export function categoryCounts(
 
 /** Narrow facts to one category: "" / undefined = all,
  *  UNCATEGORISED = no category set, otherwise an exact match. */
-export function filterFactsByCategory<T extends { category: string | null }>(
+export function filterFactsByCategory<T extends { category?: string | null }>(
   facts: readonly T[],
   category: string | null | undefined,
 ): T[] {
   if (category === undefined || category === null || category === "") return [...facts];
   if (category === UNCATEGORISED) {
-    return facts.filter((f) => f.category === null || f.category.trim() === "");
+    return facts.filter((f) => f.category == null || f.category.trim() === "");
   }
   return facts.filter((f) => f.category === category);
 }
