@@ -75,11 +75,11 @@ export async function computeMonthSummary(
     [from, to],
   );
   const cogs = await client.query(
-    `SELECT COALESCE(sum(rsb.qty * sb.cost_paisa), 0) AS cost
+    `SELECT COALESCE(sum(rsb.qty * COALESCE(rsb.unit_cost_paisa, sb.cost_paisa, 0)), 0) AS cost
        FROM retail_sale_batches rsb
        JOIN retail_sale_items rsi ON rsi.id = rsb.sale_item_id
        JOIN retail_sales rs ON rs.id = rsi.sale_id
-       JOIN stock_batches sb ON sb.id = rsb.batch_id
+       LEFT JOIN stock_batches sb ON sb.id = rsb.batch_id
       WHERE rs.status = 'completed' AND rs.sale_date >= $1::date AND rs.sale_date <= $2::date`,
     [from, to],
   );

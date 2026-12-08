@@ -84,7 +84,8 @@ const GRN_PRINT_CSS = `
 
 interface GrnItem {
   id: string;
-  product_id: string;
+  product_id: string | null;
+  product_name: string | null;
   qty: number;
   cost_paisa: number;
   batch_no: string | null;
@@ -257,7 +258,7 @@ export default function GrnDetailApp() {
   const lineRows = useMemo(() => {
     if (!grn || !data) return [];
     return grn.items.map((item) => {
-      const info = data.line_info[item.product_id];
+      const info = item.product_id ? data.line_info[item.product_id] : undefined;
       const effCost = grnEffectiveUnitCostPaisa({
         qty: item.qty,
         cost_paisa: item.cost_paisa,
@@ -266,7 +267,7 @@ export default function GrnDetailApp() {
       });
       return {
         item,
-        info: info ?? null,
+        info: info ?? undefined,
         gross: Math.round(item.qty * item.cost_paisa),
         effCost,
         lastCost: data.po_history?.last_costs.find((c) => c.product_id === item.product_id) ?? null,
@@ -411,7 +412,7 @@ export default function GrnDetailApp() {
       [],
       ["Product", "Product Code", "Batch", "Expiry", "Unit Qty", "Cost (Rs)", "Discount (Rs)", "Purchase Tax (Rs)", "Effective Cost (Rs)", "Total Amt (Rs)", "Comments"],
       ...lineRows.map((r) => [
-        r.info?.name ?? r.item.product_id,
+        r.info?.name ?? r.item.product_name ?? r.item.product_id ?? "Deleted product",
         r.info?.sku ?? "",
         r.item.batch_no ?? "",
         r.item.expiry_date ?? "",
@@ -591,7 +592,7 @@ export default function GrnDetailApp() {
               {lineRows.map((r) => (
                 <tr key={r.item.id} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>
-                    <span className="font-medium text-ink">{r.info?.name ?? r.item.product_id}</span>
+                    <span className="font-medium text-ink">{r.info?.name ?? r.item.product_name ?? r.item.product_id ?? "Deleted product"}</span>
                     <span className="block text-xs text-muted">{r.info?.sku ?? ""}</span>
                     {r.item.comment && <span className="block text-xs text-muted">{r.item.comment}</span>}
                     {r.lastCost && <span className="block text-xs text-muted">Last posted cost {formatPaisa(r.lastCost.cost_paisa)} ({r.lastCost.grn_no})</span>}
@@ -697,7 +698,7 @@ export default function GrnDetailApp() {
             <tbody>
               {lineRows.map((r) => (
                 <tr key={r.item.id}>
-                  <td>{r.info?.name ?? r.item.product_id}{r.item.comment ? ` — ${r.item.comment}` : ""}</td>
+                  <td>{r.info?.name ?? r.item.product_name ?? r.item.product_id ?? "Deleted product"}{r.item.comment ? ` — ${r.item.comment}` : ""}</td>
                   <td>{r.item.batch_no?.trim() || "—"}</td>
                   <td className="num">{r.item.qty}</td>
                   <td className="num">{formatPaisa(r.item.cost_paisa)}</td>
@@ -795,7 +796,7 @@ export default function GrnDetailApp() {
             <div className="mt-4 space-y-3">
               <p className="text-sm font-medium text-ink2">Line comments</p>
               {grn.items.map((item) => (
-                <Field key={item.id} label={data.line_info[item.product_id]?.name ?? item.product_id}>
+                <Field key={item.id} label={(item.product_id ? data.line_info[item.product_id]?.name : undefined) ?? item.product_name ?? item.product_id ?? "Deleted product"}>
                   <input
                     className={inputCls}
                     value={eCommentsByLine[item.id] ?? ""}

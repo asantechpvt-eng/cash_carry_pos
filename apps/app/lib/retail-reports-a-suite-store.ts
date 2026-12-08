@@ -297,22 +297,22 @@ export async function fetchIncomeStatement(
     [from, to],
   );
   const cogs = await client.query(
-    `SELECT COALESCE(ROUND(SUM(sb.qty * b.cost_paisa)), 0) AS cogs_paisa
+    `SELECT COALESCE(ROUND(SUM(sb.qty * COALESCE(sb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_paisa
        FROM retail_sale_batches sb
        JOIN retail_sale_items i ON i.id = sb.sale_item_id
        JOIN retail_sales s ON s.id = i.sale_id
-       JOIN stock_batches b ON b.id = sb.batch_id
+       LEFT JOIN stock_batches b ON b.id = sb.batch_id
       WHERE s.status = 'completed'
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date`,
     [from, to],
   );
   const cogsReturned = await client.query(
-    `SELECT COALESCE(ROUND(SUM(rb.qty * b.cost_paisa)), 0) AS cogs_returned_paisa
+    `SELECT COALESCE(ROUND(SUM(rb.qty * COALESCE(rb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_returned_paisa
        FROM retail_sale_return_batches rb
        JOIN retail_sale_return_items ri ON ri.id = rb.return_item_id
        JOIN retail_sale_returns r ON r.id = ri.return_id
        JOIN retail_sales s ON s.id = r.sale_id
-       JOIN stock_batches b ON b.id = rb.batch_id
+       LEFT JOIN stock_batches b ON b.id = rb.batch_id
       WHERE s.status = 'completed'
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date`,
     [from, to],

@@ -79,8 +79,8 @@ test("saleSearchClauses: item ID and item name filters are EXISTS contains-match
   });
   assert.equal(clauses.length, 2);
   assert.match(clauses[0], /EXISTS \(SELECT 1 FROM retail_sale_items i2/);
-  assert.match(clauses[0], /JOIN products p2 ON p2\.id = i2\.product_id/);
-  assert.match(clauses[0], /POSITION\(LOWER\(\$1\) IN LOWER\(p2\.sku\)\) > 0/);
+  assert.match(clauses[0], /LEFT JOIN products p2 ON p2\.id = i2\.product_id/);
+  assert.match(clauses[0], /POSITION\(LOWER\(\$1\) IN LOWER\(COALESCE\(p2\.sku, i2\.product_sku, ''\)\)\) > 0/);
   assert.match(clauses[0], /POSITION\(LOWER\(\$1\) IN LOWER\(COALESCE\(p2\.barcode, ''\)\)\) > 0/);
   assert.match(clauses[1], /POSITION\(LOWER\(\$2\) IN LOWER\(i2\.product_name\)\) > 0/);
   assert.deepEqual(values, ["SUGAR-1KG", "sugar"]);

@@ -70,7 +70,7 @@ export async function fetchTopSelling(
   }
   const res = await client.query(
     `SELECT i.product_id, i.product_name, i.sale_id, i.base_qty,
-            i.line_total_paisa, p.cost_paisa, p.category
+            i.line_total_paisa, COALESCE(i.cost_paisa, p.cost_paisa, 0) AS cost_paisa, p.category
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id

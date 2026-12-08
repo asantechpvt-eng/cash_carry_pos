@@ -219,13 +219,13 @@ export async function fetchConsolidatedReport(
   }
   const itemsRes = await client.query(
     `SELECT s.branch_id, i.department_id, d.name AS department_name,
-            i.base_qty, p.cost_paisa, i.line_total_paisa, i.sale_id,
+            i.base_qty, COALESCE(i.cost_paisa, p.cost_paisa, 0) AS cost_paisa, i.line_total_paisa, i.sale_id,
             (SELECT COALESCE(SUM(ri.qty * i.factor_to_base), 0)
                FROM retail_sale_return_items ri
               WHERE ri.sale_item_id = i.id) AS returned_base_qty
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
-       JOIN products p ON p.id = i.product_id
+       LEFT JOIN products p ON p.id = i.product_id
        LEFT JOIN departments d ON d.id = i.department_id
       WHERE s.status = 'completed'
         AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date

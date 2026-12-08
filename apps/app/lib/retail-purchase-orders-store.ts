@@ -73,11 +73,12 @@ async function fetchPoDetail(client: PoolClient, poId: string): Promise<PoSummar
   if (head.rowCount === 0) return null;
   const h = head.rows[0];
   const linesRes = await client.query(
-    `SELECT l.id, l.product_id, p.name AS product_name, p.sku, p.base_unit,
+    `SELECT l.id, l.product_id, COALESCE(p.name, l.product_name) AS product_name,
+            COALESCE(p.sku, l.product_sku) AS sku, p.base_unit,
             l.qty, l.qty_received, l.cost_paisa, l.batch_no,
             l.expiry_date::text AS expiry_date
        FROM retail_purchase_order_items l
-       JOIN products p ON p.id = l.product_id
+       LEFT JOIN products p ON p.id = l.product_id
       WHERE l.po_id = $1 ORDER BY l.created_at, l.id`,
     [poId],
   );

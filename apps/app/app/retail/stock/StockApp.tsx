@@ -15,6 +15,7 @@ import {
 import { BinEditor, StockWave1Sections, type StockWave1Section } from "./StockWave1Sections";
 import AuditStockSection from "./AuditStockSection";
 import DirectPurchasePopup from "./DirectPurchasePopup";
+import { DeleteProductButton } from "../components/DeleteProductButton";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
 import {
@@ -740,7 +741,12 @@ export default function StockApp() {
                         </button>{" "}
                         <Link href={`/retail/stock/rate-compare?product_id=${r.product_id}`} className={btnGhostCls}>
                           Rates
-                        </Link>
+                        </Link>{" "}
+                        <DeleteProductButton
+                          productId={r.product_id}
+                          productName={r.name}
+                          onDeleted={() => setReloadKey((k) => k + 1)}
+                        />
                       </td>
                     </tr>
                     {expanded.has(r.product_id) &&

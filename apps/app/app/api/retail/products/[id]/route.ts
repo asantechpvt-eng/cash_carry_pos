@@ -22,6 +22,7 @@ import {
   retailPgErrorResponse,
 } from "@/lib/retail-product-store";
 import { syncProductDefaultDiscount } from "@/lib/retail-schemes-store";
+import { deleteProductPermanently } from "@/lib/retail-product-delete-store";
 
 // /api/retail/products/[id] — read, replace, deactivate one product.
 // The feature + business-type gate is identical to the list route:
@@ -230,8 +231,13 @@ export async function PUT(req: Request, { params }: Ctx) {
   }
 }
 
-// DELETE — deactivate (stock batches and history keep their reference).
-export async function DELETE(_req: Request, { params }: Ctx) {
+// DELETE — deactivate (stock batches and history keep their
+// reference). With ?permanent=1 — permanent delete (owner order
+// Dec 8, 2026 ~19:37 PKT): product, stock in every branch, units,
+// prices and schemes are removed for good; history rows keep
+// their snapshots and detach (migration 208). Owner/supervisor
+// only, same gate as product edit; cashier is a 403.
+export async function DELETE(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
@@ -242,6 +248,45 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
+
+  const permanent = new URL(req.url).searchParams.get("permanent") === "1";
+  if (permanent) {
+    const outcome = await withTenant(session.tenantId, async (client) => {
+      const result = await deleteProductPermanently(client, id);
+      if (result.status === "deleted") {
+        await audit(client, session, "retail.product.delete", "product", id, {
+          name: result.preview.name,
+          sku: result.preview.sku,
+          barcode: result.preview.barcode,
+          stock_qty_removed: result.preview.stock_qty,
+          stock_value_paisa_removed: result.preview.stock_value_paisa,
+          batch_count: result.preview.batch_count,
+          branches: result.preview.branches,
+          sale_lines_kept: result.preview.sale_lines,
+          grn_lines_kept: result.preview.grn_lines,
+          schemes_removed: result.schemesRemoved,
+        });
+      }
+      return result;
+    });
+    if (outcome.status === "missing") return notFound("Product not found");
+    if (outcome.status === "blocked") {
+      return error(
+        409,
+        `"${outcome.preview.name}" is used in bakery production and cannot be deleted permanently. Use Inactive instead.`,
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      deleted: {
+        name: outcome.preview.name,
+        sku: outcome.preview.sku,
+        stock_qty_removed: outcome.preview.stock_qty,
+        stock_value_paisa_removed: outcome.preview.stock_value_paisa,
+      },
+    });
+  }
+
   const row = await withTenant(session.tenantId, async (client) => {
     const res = await client.query(
       `UPDATE products SET is_active = false, updated_at = now()

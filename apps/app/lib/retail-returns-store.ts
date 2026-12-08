@@ -62,10 +62,11 @@ export async function fetchReturnDetail(client: PoolClient, returnId: string) {
   const head = await client.query(`SELECT ${HEAD_COLS} FROM retail_purchase_returns WHERE id = $1`, [returnId]);
   if (head.rowCount === 0) return null;
   const lines = await client.query(
-    `SELECT ${LINE_SELECT_COLS}, p.name AS product_name, p.sku AS product_sku, p.base_unit, b.batch_no AS batch_no,
+    `SELECT ${LINE_SELECT_COLS}, COALESCE(p.name, l.product_name) AS product_name,
+            COALESCE(p.sku, l.product_sku) AS product_sku, p.base_unit, b.batch_no AS batch_no,
             b.location_id AS batch_location_id, loc.branch_id AS batch_branch_id
        FROM retail_purchase_return_lines l
-       JOIN products p ON p.id = l.product_id
+       LEFT JOIN products p ON p.id = l.product_id
        LEFT JOIN stock_batches b ON b.id = l.batch_id
        LEFT JOIN stock_locations loc ON loc.id = b.location_id
       WHERE l.return_id = $1 ORDER BY l.created_at, l.id`,

@@ -2300,9 +2300,9 @@ export function saleSearchClauses(
     const ph = push(itemId);
     clauses.push(
       `EXISTS (SELECT 1 FROM retail_sale_items i2
-                JOIN products p2 ON p2.id = i2.product_id
+                LEFT JOIN products p2 ON p2.id = i2.product_id
                WHERE i2.sale_id = ${saleRef}.id
-                 AND (POSITION(LOWER(${ph}) IN LOWER(p2.sku)) > 0
+                 AND (POSITION(LOWER(${ph}) IN LOWER(COALESCE(p2.sku, i2.product_sku, ''))) > 0
                       OR POSITION(LOWER(${ph}) IN LOWER(COALESCE(p2.barcode, ''))) > 0))`,
     );
   }
@@ -2331,7 +2331,7 @@ export async function fetchRetailSaleProfitPaisa(
 ): Promise<number> {
   if (sale.status === "void") return 0;
   const res = await client.query(
-    `SELECT COALESCE(sum(ROUND(i.base_qty * COALESCE(p.cost_paisa, 0))), 0) AS cost_paisa
+    `SELECT COALESCE(sum(ROUND(i.base_qty * COALESCE(i.cost_paisa, p.cost_paisa, 0))), 0) AS cost_paisa
        FROM retail_sale_items i
        LEFT JOIN products p ON p.id = i.product_id
       WHERE i.sale_id = $1`,
@@ -2395,7 +2395,7 @@ export async function fetchRetailSaleSummaries(
             u.full_name AS cashier_name, b.name AS branch_name,
             (SELECT count(*)::int FROM retail_sale_items i WHERE i.sale_id = s.id) AS item_count,
             (SELECT COALESCE(sum(i.base_qty), 0) FROM retail_sale_items i WHERE i.sale_id = s.id) AS units,
-            (SELECT COALESCE(sum(ROUND(i.base_qty * COALESCE(p.cost_paisa, 0))), 0)
+            (SELECT COALESCE(sum(ROUND(i.base_qty * COALESCE(i.cost_paisa, p.cost_paisa, 0))), 0)
                FROM retail_sale_items i
                LEFT JOIN products p ON p.id = i.product_id
               WHERE i.sale_id = s.id) AS cost_paisa

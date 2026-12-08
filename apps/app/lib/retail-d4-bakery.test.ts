@@ -876,7 +876,7 @@ class FakeDb {
       }
       return done();
     }
-    if (s.includes("FROM stock_transfer_items i JOIN products p ON p.id = i.product_id")) {
+    if (s.includes("FROM stock_transfer_items i LEFT JOIN products p ON p.id = i.product_id")) {
       // Dispatch items.
       const items = this.transferItems.filter((i) => i.transfer_id === params[0]);
       for (const i of items) {

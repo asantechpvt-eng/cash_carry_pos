@@ -164,12 +164,13 @@ export async function fetchCountDetail(client: PoolClient, countId: string) {
   if (head.rowCount === 0) return null;
   const count = head.rows[0];
   const lines = await client.query(
-    `SELECT ${LINE_SELECT_COLS}, p.name AS product_name, p.sku AS product_sku, p.base_unit,
+    `SELECT ${LINE_SELECT_COLS}, COALESCE(p.name, l.product_name) AS product_name,
+            COALESCE(p.sku, l.product_sku) AS product_sku, p.base_unit,
             b.batch_no AS batch_no
        FROM retail_stock_count_lines l
-       JOIN products p ON p.id = l.product_id
+       LEFT JOIN products p ON p.id = l.product_id
        LEFT JOIN stock_batches b ON b.id = l.batch_id
-      WHERE l.count_id = $1 ORDER BY p.name, b.expiry_date NULLS LAST, b.received_at`,
+      WHERE l.count_id = $1 ORDER BY COALESCE(p.name, l.product_name), b.expiry_date NULLS LAST, b.received_at`,
     [countId],
   );
   const shaped = lines.rows.map((r) =>
@@ -409,10 +410,11 @@ export async function fetchCountVarianceValue(
 
 export async function fetchAdjustments(client: PoolClient) {
   const res = await client.query(
-    `SELECT ${ADJ_SELECT_COLS}, p.name AS product_name, p.sku AS product_sku, p.base_unit,
+    `SELECT ${ADJ_SELECT_COLS}, COALESCE(p.name, a.product_name) AS product_name,
+            COALESCE(p.sku, a.product_sku) AS product_sku, p.base_unit,
             b.batch_no AS batch_no
        FROM retail_stock_adjustments a
-       JOIN products p ON p.id = a.product_id
+       LEFT JOIN products p ON p.id = a.product_id
        LEFT JOIN stock_batches b ON b.id = a.batch_id
       ORDER BY a.created_at DESC LIMIT 200`,
   );

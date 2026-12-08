@@ -102,7 +102,7 @@ const GRN_COLS =
   "discount_total_paisa, purchase_tax_total_paisa, advance_tax_percent, advance_tax_paisa, adj_amount_paisa, " +
   "grand_total_paisa, created_by, created_at, updated_at";
 const ITEM_COLS =
-  "id, grn_id, product_id, qty, cost_paisa, batch_no, expiry_date::text AS expiry_date, " +
+  "id, grn_id, product_id, product_name, qty, cost_paisa, batch_no, expiry_date::text AS expiry_date, " +
   "discount_percent, discount_paisa, purchase_tax_percent, purchase_tax_paisa, landed_cost_paisa, comment, " +
   "created_at, updated_at";
 
@@ -1404,10 +1404,10 @@ export async function fetchStockSalesProfit(
     [branchId ?? null],
   );
   const itemsRes = await client.query(
-    `SELECT i.base_qty, p.cost_paisa
+    `SELECT i.base_qty, COALESCE(i.cost_paisa, p.cost_paisa, 0) AS cost_paisa
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
-       JOIN products p ON p.id = i.product_id
+       LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
         AND ($1::uuid IS NULL OR s.branch_id = $1)`,
     [branchId ?? null],

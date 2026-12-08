@@ -47,6 +47,7 @@ import {
   type GroupingRow,
 } from "@/lib/retail-product-grouping";
 import { RetailProductCard } from "../components/RetailProductCard";
+import { DeleteProductButton } from "../components/DeleteProductButton";
 import {
   Card,
   EmptyNote,
@@ -903,6 +904,17 @@ export default function ProductsCatalog({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Deactivate failed");
     }
+  }
+
+  // Permanent delete (owner Dec 8, 2026) — the shared
+  // DeleteProductButton ran the two-step confirm and the DELETE;
+  // here we only clear any open panel/form for the gone product
+  // and reload the list.
+  async function onProductDeleted(productId: string, name: string) {
+    if (detail?.product.id === productId) setDetail(null);
+    if (editing?.id === productId) resetForm();
+    await load();
+    setNotice(`"${name}" deleted permanently.`);
   }
 
   /** Form submit = validate, then show the preview. NO write here. */
@@ -2133,6 +2145,11 @@ export default function ProductsCatalog({
               {detail.product.is_active && (
                 <button type="button" className={btnDangerCls} onClick={() => void onDeactivate(detail.product)}>Deactivate</button>
               )}
+              <DeleteProductButton
+                productId={detail.product.id}
+                productName={detail.product.name}
+                onDeleted={(id, name) => void onProductDeleted(id, name)}
+              />
               <button type="button" className={btnGhostCls} onClick={() => setDetail(null)}>← Back to products</button>
             </div>
           }
@@ -2484,6 +2501,11 @@ export default function ProductsCatalog({
                     {p.is_active && (
                       <button type="button" className={btnDangerCls} onClick={() => void onDeactivate(p)}>Deactivate</button>
                     )}
+                    <DeleteProductButton
+                      productId={p.id}
+                      productName={p.name}
+                      onDeleted={(id, name) => void onProductDeleted(id, name)}
+                    />
                   </span>
                 </div>
               );
@@ -2550,6 +2572,11 @@ export default function ProductsCatalog({
                         {p.is_active && (
                           <button type="button" className={btnDangerCls} onClick={() => void onDeactivate(p)}>Deactivate</button>
                         )}
+                        <DeleteProductButton
+                          productId={p.id}
+                          productName={p.name}
+                          onDeleted={(id, name) => void onProductDeleted(id, name)}
+                        />
                       </span>
                     </td>
                   </tr>

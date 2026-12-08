@@ -535,13 +535,15 @@ export async function fetchProductProfit(
   // discount base excludes NFD lines — C2 — so the allocator must
   // too, or the per-product discount would exceed the bill's).
   const lines = await client.query(
-    `SELECT i.id AS item_id, i.sale_id, i.product_id, p.name, p.sku, p.base_unit,
+    `SELECT i.id AS item_id, i.sale_id, i.product_id,
+            COALESCE(p.name, i.product_name) AS name,
+            COALESCE(p.sku, i.product_sku) AS sku, p.base_unit,
             p.department_id, p.supplier_id, s.customer_id,
             i.base_qty, i.line_total_paisa, p.not_for_discount,
             s.discount_paisa AS sale_discount_paisa
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
-       JOIN products p ON p.id = i.product_id
+       LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date`,
     [from, to],
@@ -563,12 +565,12 @@ export async function fetchProductProfit(
   const returnBatches = await client.query(
     `SELECT ri.sale_item_id,
             COALESCE(SUM(rb.qty), 0) AS return_base_qty,
-            COALESCE(ROUND(SUM(rb.qty * b.cost_paisa)), 0) AS cogs_returned_paisa
+            COALESCE(ROUND(SUM(rb.qty * COALESCE(rb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_returned_paisa
        FROM retail_sale_return_batches rb
        JOIN retail_sale_return_items ri ON ri.id = rb.return_item_id
        JOIN retail_sale_returns r ON r.id = ri.return_id
        JOIN retail_sales s ON s.id = r.sale_id
-       JOIN stock_batches b ON b.id = rb.batch_id
+       LEFT JOIN stock_batches b ON b.id = rb.batch_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
       GROUP BY ri.sale_item_id`,
@@ -576,9 +578,9 @@ export async function fetchProductProfit(
   );
   const cogs = await client.query(
     `SELECT sb.sale_item_id,
-            COALESCE(ROUND(SUM(sb.qty * b.cost_paisa)), 0) AS cogs_paisa
+            COALESCE(ROUND(SUM(sb.qty * COALESCE(sb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_paisa
        FROM retail_sale_batches sb
-       JOIN stock_batches b ON b.id = sb.batch_id
+       LEFT JOIN stock_batches b ON b.id = sb.batch_id
        JOIN retail_sale_items i ON i.id = sb.sale_item_id
        JOIN retail_sales s ON s.id = i.sale_id
       WHERE s.status = 'completed'

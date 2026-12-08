@@ -193,12 +193,13 @@ export async function fetchTransferDetail(client: PoolClient, transferId: string
   );
   if (head.rowCount === 0) return null;
   const items = await client.query(
-    `SELECT i.id, i.transfer_id, i.product_id, p.name AS product_name,
-            p.sku, p.base_unit, i.batch_id, i.qty,
+    `SELECT i.id, i.transfer_id, i.product_id,
+            COALESCE(p.name, i.product_name) AS product_name,
+            COALESCE(p.sku, i.product_sku) AS sku, p.base_unit, i.batch_id, i.qty,
             i.batch_no, i.expiry_date::text AS expiry_date,
             i.created_at, i.updated_at
        FROM stock_transfer_items i
-       JOIN products p ON p.id = i.product_id
+       LEFT JOIN products p ON p.id = i.product_id
       WHERE i.transfer_id = $1 ORDER BY i.created_at, i.id`,
     [transferId],
   );
@@ -579,8 +580,9 @@ export async function dispatchTransfer(
   if (dispatchRefused) return dispatchRefused;
   const fromLocationId = (head.from_location_id as string | null) ?? null;
   const items = await client.query(
-    `SELECT i.id, i.product_id, i.batch_id, i.qty, p.name AS product_name
-       FROM stock_transfer_items i JOIN products p ON p.id = i.product_id
+    `SELECT i.id, i.product_id, i.batch_id, i.qty,
+            COALESCE(p.name, i.product_name) AS product_name
+       FROM stock_transfer_items i LEFT JOIN products p ON p.id = i.product_id
       WHERE i.transfer_id = $1 ORDER BY i.created_at, i.id`,
     [transferId],
   );

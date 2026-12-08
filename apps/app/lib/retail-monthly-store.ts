@@ -31,7 +31,7 @@ export async function fetchMonthlySalesProfit(
     total_paisa: num(r.total_paisa),
   }));
   const itemsRes = await client.query(
-    `SELECT i.base_qty, p.cost_paisa,
+    `SELECT i.base_qty, COALESCE(i.cost_paisa, p.cost_paisa, 0) AS cost_paisa,
             (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id

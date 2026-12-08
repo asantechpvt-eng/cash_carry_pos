@@ -87,7 +87,7 @@ export async function fetchReturnItems(
             NULL::text AS reason
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
-       JOIN products p ON p.id = i.product_id
+       LEFT JOIN products p ON p.id = i.product_id
        LEFT JOIN customers c ON c.id = s.customer_id
       WHERE i.qty < 0
         AND s.status = 'completed'

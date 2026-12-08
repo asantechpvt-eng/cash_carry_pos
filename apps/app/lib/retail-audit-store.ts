@@ -219,7 +219,7 @@ export async function fetchAuditDetail(
   if (opts.q && opts.q.trim() !== "") {
     params.push(`%${opts.q.trim()}%`);
     filters.push(
-      `(p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length} OR COALESCE(p.barcode, '') ILIKE $${params.length})`,
+      `(COALESCE(p.name, l.product_name, '') ILIKE $${params.length} OR COALESCE(p.sku, l.product_sku, '') ILIKE $${params.length} OR COALESCE(p.barcode, '') ILIKE $${params.length})`,
     );
   }
   if (opts.category && opts.category !== "all") {
@@ -229,7 +229,7 @@ export async function fetchAuditDetail(
   }
   const where = filters.join(" AND ");
   const totalRes = await client.query(
-    `SELECT count(*)::int AS n FROM retail_stock_count_lines l JOIN products p ON p.id = l.product_id WHERE ${where}`,
+    `SELECT count(*)::int AS n FROM retail_stock_count_lines l LEFT JOIN products p ON p.id = l.product_id WHERE ${where}`,
     params,
   );
   const total = Number(totalRes.rows[0]?.n ?? 0);
@@ -237,13 +237,15 @@ export async function fetchAuditDetail(
   const lineParams = [...params, pageSize, offset];
   const linesRes = await client.query(
     `SELECT l.id, l.product_id, l.expected_qty, l.counted_qty, l.variance_qty, l.adjusted_at,
-            p.sku, p.barcode, p.name, p.category, p.base_unit, p.cost_paisa,
+            COALESCE(p.sku, l.product_sku) AS sku, p.barcode,
+            COALESCE(p.name, l.product_name) AS name, p.category, p.base_unit,
+            COALESCE(l.cost_paisa, p.cost_paisa, 0) AS cost_paisa,
             u.full_name AS adjusted_by_name
        FROM retail_stock_count_lines l
-       JOIN products p ON p.id = l.product_id
+       LEFT JOIN products p ON p.id = l.product_id
        LEFT JOIN users u ON u.id = l.adjusted_by
       WHERE ${where}
-      ORDER BY p.name
+      ORDER BY COALESCE(p.name, l.product_name)
       LIMIT $${lineParams.length - 1} OFFSET $${lineParams.length}`,
     lineParams,
   );
@@ -273,9 +275,10 @@ export async function fetchAuditDetail(
   });
   // Session totals over ALL lines (not just this page).
   const totalsRes = await client.query(
-    `SELECT l.expected_qty, l.counted_qty, p.cost_paisa
+    `SELECT l.expected_qty, l.counted_qty,
+            COALESCE(l.cost_paisa, p.cost_paisa, 0) AS cost_paisa
        FROM retail_stock_count_lines l
-       JOIN products p ON p.id = l.product_id
+       LEFT JOIN products p ON p.id = l.product_id
       WHERE l.count_id = $1 AND l.counted_qty IS NOT NULL`,
     [auditId],
   );
@@ -651,10 +654,12 @@ export async function scanAuditLine(
   const onHand = await fetchOnHandByProduct(client, scope.scope);
   const lineRes = await client.query(
     `SELECT l.id, l.product_id, l.expected_qty, l.counted_qty, l.variance_qty, l.adjusted_at,
-            p.sku, p.barcode, p.name, p.category, p.base_unit, p.cost_paisa,
+            COALESCE(p.sku, l.product_sku) AS sku, p.barcode,
+            COALESCE(p.name, l.product_name) AS name, p.category, p.base_unit,
+            COALESCE(l.cost_paisa, p.cost_paisa, 0) AS cost_paisa,
             u.full_name AS adjusted_by_name
        FROM retail_stock_count_lines l
-       JOIN products p ON p.id = l.product_id
+       LEFT JOIN products p ON p.id = l.product_id
        LEFT JOIN users u ON u.id = l.adjusted_by
       WHERE l.id = $1`,
     [lineId],
@@ -740,18 +745,21 @@ export async function fetchAuditReport(
     let rowWhere = "l.count_id = ANY($1) AND l.counted_qty IS NOT NULL";
     if (args.q && args.q.trim() !== "") {
       rowParams.push(`%${args.q.trim()}%`);
-      rowWhere += ` AND (p.name ILIKE $${rowParams.length} OR p.sku ILIKE $${rowParams.length} OR COALESCE(p.barcode, '') ILIKE $${rowParams.length})`;
+      rowWhere += ` AND (COALESCE(p.name, l.product_name, '') ILIKE $${rowParams.length} OR COALESCE(p.sku, l.product_sku, '') ILIKE $${rowParams.length} OR COALESCE(p.barcode, '') ILIKE $${rowParams.length})`;
     }
     const rowsRes = await client.query(
       `SELECT l.count_id, COALESCE(c.audit_date, c.created_at::date)::text AS audit_date,
               c.counted_by, b.name AS branch_name,
-              p.sku, p.name, l.expected_qty, l.counted_qty, p.cost_paisa
+              COALESCE(p.sku, l.product_sku) AS sku,
+              COALESCE(p.name, l.product_name) AS name,
+              l.expected_qty, l.counted_qty,
+              COALESCE(l.cost_paisa, p.cost_paisa, 0) AS cost_paisa
          FROM retail_stock_count_lines l
          JOIN retail_stock_counts c ON c.id = l.count_id
-         JOIN products p ON p.id = l.product_id
+         LEFT JOIN products p ON p.id = l.product_id
          LEFT JOIN branches b ON b.id = c.branch_id
         WHERE ${rowWhere}
-        ORDER BY audit_date DESC, p.name`,
+        ORDER BY audit_date DESC, COALESCE(p.name, l.product_name)`,
       rowParams,
     );
     rows = rowsRes.rows.map((r) => {

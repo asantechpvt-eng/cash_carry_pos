@@ -328,11 +328,13 @@ export async function fetchAssemblies(
   limit = 100,
 ): Promise<AssemblyListRow[]> {
   const res = await client.query(
-    `SELECT a.id, a.assembly_no, a.product_id, p.name AS product_name, p.sku AS product_sku,
+    `SELECT a.id, a.assembly_no, a.product_id,
+            COALESCE(p.name, a.product_name) AS product_name,
+            COALESCE(p.sku, a.product_sku) AS product_sku,
             a.qty, a.unit_cost_paisa, a.total_cost_paisa, a.status, a.note, a.created_at, a.reversed_at,
             u.full_name AS created_by_name
        FROM retail_assemblies a
-       JOIN products p ON p.id = a.product_id
+       LEFT JOIN products p ON p.id = a.product_id
        LEFT JOIN users u ON u.id = a.created_by
       ORDER BY a.created_at DESC, a.assembly_no DESC
       LIMIT $1`,
@@ -544,8 +546,9 @@ export async function unassemble(
   assemblyId: string,
 ): Promise<Outcome<AssemblyListRow>> {
   const head = await client.query(
-    `SELECT a.id, a.assembly_no, a.product_id, a.qty, a.status, a.produced_batch_id, p.name AS product_name
-       FROM retail_assemblies a JOIN products p ON p.id = a.product_id
+    `SELECT a.id, a.assembly_no, a.product_id, a.qty, a.status, a.produced_batch_id,
+            COALESCE(p.name, a.product_name) AS product_name
+       FROM retail_assemblies a LEFT JOIN products p ON p.id = a.product_id
       WHERE a.id = $1 FOR UPDATE`,
     [assemblyId],
   );
