@@ -14,6 +14,7 @@ import {
 } from "@/lib/retail-branch-selection";
 import { BinEditor, StockWave1Sections, type StockWave1Section } from "./StockWave1Sections";
 import AuditStockSection from "./AuditStockSection";
+import StockTransfersSection from "./StockTransfersSection";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import { DeleteProductButton } from "../components/DeleteProductButton";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
@@ -239,7 +240,7 @@ export default function StockApp() {
   // the rest (GRNs, adjustments, returns, counts, vendor schemes)
   // live behind their own tabs. KPI boxes sit collapsed behind one
   // summary line (KKR-style) so they stop eating the page.
-  const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section>("stock");
+  const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section | "transfers">("stock");
   const [toolsOpen, setToolsOpen] = useState(false);
   const [kpiOpen, setKpiOpen] = useState(false);
 
@@ -462,6 +463,10 @@ export default function StockApp() {
             { key: "counts", label: "Stock Counts" },
             { key: "audit", label: "Audit Stock" },
             { key: "vendor", label: "Vendor Schemes" },
+            // Dec 8, 2026, owner order: branch transfers inside
+            // Stock, category-wise — same rows as the Reports
+            // "Branch Transfers Report".
+            { key: "transfers", label: "Transfers" },
           ] as const
         ).map((t) => (
           <button
@@ -949,7 +954,9 @@ export default function StockApp() {
 
       {tab === "audit" && <AuditStockSection />}
 
-      {tab !== "stock" && tab !== "grns" && tab !== "audit" && (
+      {tab === "transfers" && <StockTransfersSection />}
+
+      {tab !== "stock" && tab !== "grns" && tab !== "audit" && tab !== "transfers" && (
       <StockWave1Sections
         section={tab}
         products={(data?.stock ?? []).map((r) => ({

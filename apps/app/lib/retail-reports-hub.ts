@@ -331,6 +331,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         keywords: "audit stock count variance theft physical loss gain",
         roles: MANAGERS,
       },
+      {
+        id: "branch-transfers",
+        title: "Branch Transfers Report",
+        description: "Stock moved between branches — sent, in transit and received, item by item with categories.",
+        keywords: "branch transfer stock move sent received d-32",
+        roles: MANAGERS,
+      },
     ],
   },
   {

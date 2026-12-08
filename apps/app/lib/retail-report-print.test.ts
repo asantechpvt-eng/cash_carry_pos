@@ -106,5 +106,7 @@ test("print header title source: every hub report carries a printable title", ()
   // Audit Stock train (owner Dec 8, 2026): +1 — Audit Stock Report.
   // Price change history train (owner Dec 8, 2026): +1 — Price
   // Change History (B).
-  assert.equal(allReports().length, 42, "the hub catalog holds 42 reports");
+  // Branch transfers train (owner Dec 8, 2026): +1 — Branch
+  // Transfers Report.
+  assert.equal(allReports().length, 43, "the hub catalog holds 43 reports");
 });

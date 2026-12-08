@@ -34,7 +34,9 @@ import {
   planDispatchAllocation,
   planReceiveMerges,
   sameLocation,
+  transferActorSideAllowed,
   transferFlowKind,
+  type TransferActorSide,
   transferTouchesBranch as transferTouchesBranchPure,
   type LocationInput,
   type SourceBatch,
@@ -277,6 +279,7 @@ async function actorTransferRefusal(
   session: SessionClaims,
   fromLocationId: string | null,
   toLocationId: string | null,
+  side: TransferActorSide = "touch",
 ): Promise<{ error: string; status: number } | null> {
   // Restaurant / desi tenants are not branch-scoped: branch-bound
   // staff there keep the old, unchecked behaviour. (Retail IS
@@ -313,10 +316,16 @@ async function actorTransferRefusal(
     session.tenantId,
     toLocationId,
   );
-  if (transferTouchesBranchPure(fromBranch, toBranch, userBranchId)) return null;
+  if (transferActorSideAllowed(side, fromBranch, toBranch, userBranchId)) {
+    return null;
+  }
   return {
     error:
-      "This transfer does not touch your branch — branch staff can only work on transfers for their own branch",
+      side === "from"
+        ? "Only the owner can switch branches — you can only send stock from your own branch"
+        : side === "to"
+          ? "Only the owner can switch branches — you can only receive stock into your own branch"
+          : "This transfer does not touch your branch — branch staff can only work on transfers for their own branch",
     status: 403,
   };
 }
@@ -439,6 +448,7 @@ export async function createTransfer(
       session,
       input.from_location_id,
       input.to_location_id,
+      "from",
     );
     if (refused) return refused;
   }
@@ -576,6 +586,7 @@ export async function dispatchTransfer(
     session,
     (head.from_location_id as string | null) ?? null,
     (head.to_location_id as string | null) ?? null,
+    "from",
   );
   if (dispatchRefused) return dispatchRefused;
   const fromLocationId = (head.from_location_id as string | null) ?? null;
@@ -710,6 +721,7 @@ export async function receiveTransfer(
     session,
     (head.from_location_id as string | null) ?? null,
     (head.to_location_id as string | null) ?? null,
+    "to",
   );
   if (receiveRefused) return receiveRefused;
   const toLocationId = (head.to_location_id as string | null) ?? null;
@@ -848,4 +860,180 @@ export async function cancelTransfer(
     allocations_returned: returned,
   });
   return { value: (await fetchTransferDetail(client, transferId))! };
+}
+
+// ---------------------------------------------------------------------------
+// Transfers — report (Dec 8, 2026, owner order: Branch 1 → Branch 2
+// transfer record with a report in Reports AND in Stock, category-wise).
+// One item-level row per transfer line, so the report and the Stock
+// tab can filter by category and the download can match the screen
+// row for row. Value comes from the dispatch allocations (qty ×
+// cost); a draft has no allocations yet, so its value is 0 and its
+// unit cost is null (the UI shows "—").
+// ---------------------------------------------------------------------------
+
+export interface TransferReportRow {
+  transfer_id: string;
+  transfer_no: string;
+  created_at: string;
+  created_date: string;
+  dispatched_at: string | null;
+  received_at: string | null;
+  status: string;
+  from_location_id: string | null;
+  from_location_name: string;
+  from_branch_id: string | null;
+  from_branch_name: string;
+  to_location_id: string | null;
+  to_location_name: string;
+  to_branch_id: string | null;
+  to_branch_name: string;
+  product_id: string;
+  product_name: string;
+  sku: string;
+  category: string | null;
+  qty: number;
+  unit_cost_paisa: number | null;
+  value_paisa: number;
+}
+
+export interface TransferReportFilters {
+  /** NULL = all branches. */
+  branchId?: string | null;
+  /** PKT dates (YYYY-MM-DD); NULL = no date filter (all time). */
+  from?: string | null;
+  to?: string | null;
+  /** "all" or one of the transfer statuses. */
+  status?: string;
+  /** "all", a category name, or "none" (no category). */
+  category?: string;
+  /** Matches transfer no / product name / SKU in SQL. */
+  q?: string;
+}
+
+export interface TransferReportCategory {
+  /** "none" when the product has no category. */
+  value: string;
+  label: string;
+  rows: number;
+}
+
+const TRANSFER_REPORT_WHERE = `($1::uuid IS NULL
+     OR COALESCE(fl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $1
+     OR COALESCE(tl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $1)
+    AND ($2::date IS NULL OR (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $2::date)
+    AND ($3::date IS NULL OR (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $3::date)
+    AND ($4::text IS NULL OR t.status = $4)
+    AND ($6::text IS NULL OR t.transfer_no ILIKE $6 ESCAPE '\\' OR p.name ILIKE $6 ESCAPE '\\' OR p.sku ILIKE $6 ESCAPE '\\')`;
+
+const TRANSFER_REPORT_FROM = `stock_transfers t
+  JOIN stock_transfer_items i ON i.transfer_id = t.id
+  JOIN products p ON p.id = i.product_id
+  LEFT JOIN stock_locations fl ON fl.id = t.from_location_id
+  LEFT JOIN stock_locations tl ON tl.id = t.to_location_id
+  LEFT JOIN branches fb ON fb.id = fl.branch_id
+  LEFT JOIN branches tb ON tb.id = tl.branch_id
+  LEFT JOIN (
+    SELECT transfer_item_id,
+           SUM(qty * cost_paisa)::bigint AS value_paisa,
+           CASE WHEN SUM(qty) > 0 THEN ROUND(SUM(qty * cost_paisa) / SUM(qty))::bigint ELSE NULL END AS unit_cost_paisa
+      FROM stock_transfer_batches GROUP BY transfer_item_id
+  ) ab ON ab.transfer_item_id = i.id`;
+
+export async function fetchTransferReport(
+  client: PoolClient,
+  opts: TransferReportFilters = {},
+): Promise<{
+  rows: TransferReportRow[];
+  categories: TransferReportCategory[];
+  totals: { transfers: number; qty: number; value_paisa: number };
+}> {
+  const branchId = opts.branchId ?? null;
+  const from = opts.from ?? null;
+  const to = opts.to ?? null;
+  const status = opts.status && opts.status !== "all" ? opts.status : null;
+  const category = opts.category ?? "all";
+  const rawQ = (opts.q ?? "").trim();
+  const pattern =
+    rawQ === "" ? null : `%${rawQ.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  // The category predicate is $5 and is applied to the rows query
+  // only — the category bar counts run under the same filters
+  // WITHOUT it, so picking a category never collapses the bar.
+  // Both queries carry `($5::text IS NULL OR TRUE)`: when the
+  // category is "all"/"none" $5 is NULL and otherwise unreferenced,
+  // and Postgres refuses an untyped parameter (42P18, drive-caught).
+  const categoryWhere =
+    category === "all"
+      ? "TRUE"
+      : category === "none"
+        ? "(p.category IS NULL OR btrim(p.category) = '')"
+        : "p.category = $5";
+  const rowsRes = await client.query(
+    `SELECT t.id AS transfer_id, t.transfer_no,
+            t.created_at, (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS created_date,
+            t.dispatched_at, t.received_at, t.status,
+            t.from_location_id, COALESCE(fl.name, 'Main Store') AS from_location_name,
+            COALESCE(fl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) AS from_branch_id,
+            COALESCE(fb.name, (SELECT name FROM branches ORDER BY created_at, name LIMIT 1)) AS from_branch_name,
+            t.to_location_id, COALESCE(tl.name, 'Main Store') AS to_location_name,
+            COALESCE(tl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) AS to_branch_id,
+            COALESCE(tb.name, (SELECT name FROM branches ORDER BY created_at, name LIMIT 1)) AS to_branch_name,
+            i.product_id, p.name AS product_name, p.sku, p.category,
+            i.qty,
+            ab.unit_cost_paisa AS unit_cost_paisa,
+            COALESCE(ab.value_paisa, 0) AS value_paisa
+       FROM ${TRANSFER_REPORT_FROM}
+      WHERE ${TRANSFER_REPORT_WHERE} AND ${categoryWhere}
+        AND ($5::text IS NULL OR TRUE)
+      ORDER BY t.created_at DESC, t.transfer_no, p.name`,
+    [branchId, from, to, status, category === "all" || category === "none" ? null : category, pattern],
+  );
+  const catsRes = await client.query(
+    `SELECT COALESCE(NULLIF(btrim(p.category), ''), 'No category') AS label,
+            CASE WHEN p.category IS NULL OR btrim(p.category) = '' THEN 'none' ELSE p.category END AS value,
+            COUNT(*)::int AS rows
+       FROM ${TRANSFER_REPORT_FROM}
+      WHERE ${TRANSFER_REPORT_WHERE} AND ($5::text IS NULL OR TRUE)
+      GROUP BY label, value
+      ORDER BY rows DESC, label`,
+    [branchId, from, to, status, null, pattern],
+  );
+  const rows: TransferReportRow[] = rowsRes.rows.map((r) => ({
+    transfer_id: r.transfer_id as string,
+    transfer_no: r.transfer_no as string,
+    created_at: r.created_at as string,
+    created_date: r.created_date as string,
+    dispatched_at: (r.dispatched_at as string | null) ?? null,
+    received_at: (r.received_at as string | null) ?? null,
+    status: r.status as string,
+    from_location_id: (r.from_location_id as string | null) ?? null,
+    from_location_name: r.from_location_name as string,
+    from_branch_id: (r.from_branch_id as string | null) ?? null,
+    from_branch_name: r.from_branch_name as string,
+    to_location_id: (r.to_location_id as string | null) ?? null,
+    to_location_name: r.to_location_name as string,
+    to_branch_id: (r.to_branch_id as string | null) ?? null,
+    to_branch_name: r.to_branch_name as string,
+    product_id: r.product_id as string,
+    product_name: r.product_name as string,
+    sku: r.sku as string,
+    category: (r.category as string | null) ?? null,
+    qty: num(r.qty),
+    unit_cost_paisa:
+      r.unit_cost_paisa === null || r.unit_cost_paisa === undefined
+        ? null
+        : num(r.unit_cost_paisa),
+    value_paisa: num(r.value_paisa),
+  }));
+  const categories: TransferReportCategory[] = catsRes.rows.map((r) => ({
+    value: r.value as string,
+    label: r.label as string,
+    rows: num(r.rows),
+  }));
+  const totals = {
+    transfers: new Set(rows.map((r) => r.transfer_id)).size,
+    qty: Math.round(rows.reduce((s, r) => s + r.qty, 0) * 1000) / 1000,
+    value_paisa: rows.reduce((s, r) => s + r.value_paisa, 0),
+  };
+  return { rows, categories, totals };
 }

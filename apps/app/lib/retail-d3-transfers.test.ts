@@ -1386,20 +1386,36 @@ test("a transfer never appears in any day-close bucket (D2 reconciliation anchor
   );
 });
 
-test("retail is scoped: a transfer touching the actor's branch stays allowed for branch-bound staff", async () => {
+test("branch lock: staff send only from their own branch, receive only into it (owner Dec 8)", async () => {
   const db = seedDeptStore();
   db.businessType = "retail";
   const client = db.asClient();
-  const created = await createTransfer(client, session(SUP_B), {
+  // SUP_B is bound to Branch 2: creating a Branch 1 -> Branch 2
+  // transfer (From is not their branch) is refused, stock untouched.
+  const refused = await createTransfer(client, session(SUP_B), {
     from_location_id: LOC_MAIN_STORE,
     to_location_id: LOC_B_STORE,
+    items: [{ product_id: P1, qty: 1, batch_id: null }],
+  });
+  assert.ok("error" in refused && refused.status === 403, JSON.stringify(refused));
+  assert.equal(db.batchQty(BATCH_A2), 5);
+  // The reverse direction is theirs to send: Branch 2 -> Branch 1.
+  const created = await createTransfer(client, session(SUP_B), {
+    from_location_id: LOC_B_STORE,
+    to_location_id: LOC_MAIN_STORE,
     items: [{ product_id: P1, qty: 1, batch_id: null }],
   });
   assert.ok(!("error" in created), JSON.stringify(created));
   if ("error" in created) return;
   const dispatched = await dispatchTransfer(client, session(SUP_B), created.value.id as string);
   assert.ok(!("error" in dispatched), JSON.stringify(dispatched));
-  assert.equal(db.batchQty(BATCH_A2), 4);
+  assert.equal(db.batchQty(BATCH_B1), 9);
+  // Receiving into Branch 1 is not Branch 2 staff work.
+  const receiveRefused = await receiveTransfer(client, session(SUP_B), created.value.id as string);
+  assert.ok(
+    "error" in receiveRefused && receiveRefused.status === 403,
+    JSON.stringify(receiveRefused),
+  );
 });
 
 // ---------------------------------------------------------------------------

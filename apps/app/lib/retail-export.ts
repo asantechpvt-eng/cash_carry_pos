@@ -1067,6 +1067,86 @@ export function purchasesExportTable(rows: readonly PurchaseExportRow[], from: s
   };
 }
 
+// Branch transfers report (Dec 8, 2026, owner order): the same
+// item-level rows the Reports screen and the Stock tab show — one
+// row per transfer line, so the file can never disagree with the
+// screen. A draft line has no dispatch allocations yet, so its
+// unit cost is null (renders blank, the export convention for
+// "not yet") and its value is 0 — nothing has moved yet.
+export interface TransferExportRow {
+  transfer_no: string;
+  created_date: string;
+  from_name: string;
+  to_name: string;
+  status: string;
+  product_name: string;
+  sku: string;
+  category: string | null;
+  qty: number;
+  unit_cost_paisa: number | null;
+  value_paisa: number;
+}
+
+export function transfersExportTable(
+  rows: readonly TransferExportRow[],
+  from: string | null,
+  to: string | null,
+): ExportTable {
+  const range =
+    from !== null && to !== null
+      ? `From ${from} to ${to}`
+      : from !== null
+        ? `From ${from}`
+        : to !== null
+          ? `Up to ${to}`
+          : "All time";
+  return {
+    title: "Branch Transfers Report",
+    subtitle: range,
+    columns: [
+      { key: "transfer_no", header: "Transfer" },
+      { key: "created_date", header: "Date" },
+      { key: "from_name", header: "From" },
+      { key: "to_name", header: "To" },
+      { key: "status", header: "Status" },
+      { key: "product_name", header: "Product" },
+      { key: "sku", header: "SKU" },
+      { key: "category", header: "Category" },
+      { key: "qty", header: "Qty", format: "qty" },
+      { key: "unit_cost_paisa", header: "Unit Cost (Rs)", format: "money" },
+      { key: "value_paisa", header: "Value (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.transfer_no,
+      r.created_date,
+      r.from_name,
+      r.to_name,
+      r.status,
+      r.product_name,
+      r.sku,
+      r.category === null || r.category.trim() === "" ? "No category" : r.category,
+      r.qty,
+      r.unit_cost_paisa,
+      r.value_paisa,
+    ]),
+    totals: [
+      "Total",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      rows.reduce((s, r) => s + r.qty, 0),
+      // No meaningful total for a unit-cost column — null renders
+      // blank in CSV/PDF/XLSX ("" would render as 0.00).
+      null,
+      rows.reduce((s, r) => s + r.value_paisa, 0),
+    ],
+  };
+}
+
 export interface ExpenseExportRow {
   expense_date: string;
   category_name: string;

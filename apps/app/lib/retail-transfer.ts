@@ -187,6 +187,27 @@ export function transferTouchesBranch(
   return fromBranchId === branchId || toBranchId === branchId;
 }
 
+/**
+ * Branch lock (owner Dec 8, 2026 ~14:46): which side of a transfer
+ * a branch-bound staff member may act on. Creating / dispatching
+ * sends stock OUT, so the From side must be their own branch —
+ * Branch 2 staff can never send Branch 1 stock. Receiving brings
+ * stock IN, so the To side must be their own branch. Cancelling
+ * only undoes, so either side touching their branch is enough.
+ * The owner is never bound (the store passes no bound branch).
+ */
+export type TransferActorSide = "from" | "to" | "touch";
+export function transferActorSideAllowed(
+  side: TransferActorSide,
+  fromBranchId: string | null,
+  toBranchId: string | null,
+  branchId: string,
+): boolean {
+  if (side === "from") return fromBranchId === branchId;
+  if (side === "to") return toBranchId === branchId;
+  return transferTouchesBranch(fromBranchId, toBranchId, branchId);
+}
+
 // ---------------------------------------------------------------------------
 // Transfer creation payload
 // ---------------------------------------------------------------------------
@@ -355,6 +376,64 @@ export function totalSourceQty(batches: readonly SourceBatch[]): number {
     0,
   );
   return milli / 1000;
+}
+
+export interface TransferReportRowLike {
+  transfer_id: string;
+  qty: number;
+  value_paisa: number;
+}
+
+/**
+ * Display label for a product category (the Retaillion CAT text on
+ * products.category): NULL / blank = "No category". The transfers
+ * report + Stock transfers tab group by this label, and the client
+ * sends "none" back for it (see fetchTransferReport).
+ */
+export function transferCategoryLabel(category: string | null): string {
+  const t = (category ?? "").trim();
+  return t.length > 0 ? t : "No category";
+}
+
+/**
+ * Display label for a transfer location. The NULL location IS
+ * Branch 1's "Main Store" (the pooled location predates branches),
+ * so it is labelled with its branch — otherwise Branch 1's Main
+ * Store and Branch 2's "Main Store — Branch 2" look identical in
+ * the report, the Stock tab and the export. A real location already
+ * carries its own name (Branch 2's is "Main Store — Branch 2"),
+ * so it is shown as-is.
+ */
+export function transferLocationLabel(
+  locationId: string | null,
+  locationName: string,
+  branchName: string,
+): string {
+  return locationId === null ? `${locationName} — ${branchName}` : locationName;
+}
+
+/**
+ * Totals over transfer-report rows: distinct transfers, total
+ * quantity, total value (paisa). Draft transfers carry no
+ * allocations, so their value_paisa is 0 and they add nothing to
+ * the value total — the unit-cost column shows "—" for them.
+ */
+export function summarizeTransferRows(
+  rows: readonly TransferReportRowLike[],
+): { transfers: number; qty: number; value_paisa: number } {
+  const transfers = new Set<string>();
+  let qty = 0;
+  let value = 0;
+  for (const r of rows) {
+    transfers.add(r.transfer_id);
+    qty += r.qty;
+    value += r.value_paisa;
+  }
+  return {
+    transfers: transfers.size,
+    qty: Math.round(qty * 1000) / 1000,
+    value_paisa: value,
+  };
 }
 
 // ---------------------------------------------------------------------------

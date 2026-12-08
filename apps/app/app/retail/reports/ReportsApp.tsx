@@ -77,6 +77,8 @@ import type { LedgerRange } from "@/lib/retail-ledgers";
 import { buildCsv } from "@/lib/retail-csv";
 import type { StockRow } from "@/lib/retail-stock-store";
 import { useBranchLock } from "../components/useBranchLock";
+import type { TransferReportRow } from "@/lib/retail-transfer-store";
+import { transferCategoryLabel, transferLocationLabel } from "@/lib/retail-transfer";
 import {
   FilterDateRange,
   FilterPicker,
@@ -5275,6 +5277,274 @@ function InventoryAgeingSaleSection() {
 }
 
 // ---------------------------------------------------------------------------
+// Branch Transfers Report (Dec 8, 2026, owner order: Branch 1 →
+// Branch 2 transfer record with a report in Reports AND in Stock,
+// category-wise). Item-level rows from
+// GET /api/retail/reports/transfers — the same rows the Stock tab
+// and the export use, so the three can never disagree. The date is
+// OPTIONAL: "All time" fetches with no from/to (the API + export
+// treat that as all time, not the current month).
+// ---------------------------------------------------------------------------
+
+const TRANSFER_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft",
+  in_transit: "In transit",
+  received: "Received",
+  cancelled: "Cancelled",
+};
+
+interface TransferReportApi {
+  rows: TransferReportRow[];
+  categories: { value: string; label: string; rows: number }[];
+  totals: { transfers: number; qty: number; value_paisa: number };
+  all_branches: { id: string; name: string }[];
+  branch_filter: string;
+}
+
+function BranchTransfersSection() {
+  const [range, setRange] = useState<{ from: string; to: string } | null>(monthRangeDefaults);
+  const [branch, setBranch] = useState("all");
+  // Branch lock (owner Dec 8 ~14:46): staff are bound to their own
+  // branch — no branch picker, no "All branches" for non-owners.
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranch(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  const [status, setStatus] = useState("all");
+  const [category, setCategory] = useState("all");
+  const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [report, setReport] = useState<TransferReportApi | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    let live = true;
+    const query = new URLSearchParams();
+    if (range !== null) {
+      query.set("from", range.from);
+      query.set("to", range.to);
+    }
+    if (branch !== "all") query.set("branch", branch);
+    if (status !== "all") query.set("status", status);
+    if (category !== "all") query.set("category", category);
+    if (debouncedQ !== "") query.set("q", debouncedQ);
+    (async () => {
+      try {
+        const res = await apiGet<TransferReportApi>(
+          `/api/retail/reports/transfers?${query.toString()}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [range, branch, status, category, debouncedQ]);
+
+  const totalRows = report ? report.categories.reduce((s, c) => s + c.rows, 0) : 0;
+  const exportQuery = [
+    range !== null ? `from=${range.from}&to=${range.to}` : "",
+    branch !== "all" ? `branch=${branch}` : "",
+    status !== "all" ? `status=${status}` : "",
+    category !== "all" ? `category=${encodeURIComponent(category)}` : "",
+    debouncedQ !== "" ? `q=${encodeURIComponent(debouncedQ)}` : "",
+  ]
+    .filter(Boolean)
+    .join("&");
+
+  return (
+    <Card title="Branch Transfers Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Stock moved between branches — sent, in transit and received, item by item. Pick a
+        category below to see only that category; the download matches the filters above.
+      </p>
+      <PremiumFilterBar
+        title="Filter transfers"
+        hasActiveFilters={
+          range === null || (branchLock.canSwitch && branch !== "all") || status !== "all" || category !== "all" || q !== ""
+        }
+        onClear={() => {
+          setRange(monthRangeDefaults);
+          setBranch(branchLock.canSwitch ? "all" : (branchLock.boundBranchId ?? "all"));
+          setStatus("all");
+          setCategory("all");
+          setQ("");
+        }}
+        resultText={
+          report
+            ? `${report.totals.transfers} ${report.totals.transfers === 1 ? "transfer" : "transfers"} · ${report.rows.length} ${report.rows.length === 1 ? "line" : "lines"}`
+            : undefined
+        }
+        activeChips={[
+          ...(range === null
+            ? [{ key: "range", label: "All time", onRemove: () => setRange(monthRangeDefaults) }]
+            : []),
+          ...(branch !== "all" && branchLock.canSwitch
+            ? [{ key: "branch", label: `Branch: ${report?.all_branches.find((b) => b.id === branch)?.name ?? branch}`, onRemove: () => setBranch("all") }]
+            : []),
+          ...(status !== "all"
+            ? [{ key: "status", label: `Status: ${TRANSFER_STATUS_LABELS[status] ?? status}`, onRemove: () => setStatus("all") }]
+            : []),
+          ...(category !== "all"
+            ? [{ key: "category", label: `Category: ${report?.categories.find((c) => c.value === category)?.label ?? category}`, onRemove: () => setCategory("all") }]
+            : []),
+        ]}
+      >
+        {range !== null ? (
+          <>
+            <FilterDateRange range={range} onChange={setRange} />
+            <button type="button" className={btnGhostCls} onClick={() => setRange(null)}>
+              All time
+            </button>
+          </>
+        ) : (
+          <button type="button" className={btnGhostCls} onClick={() => setRange(monthRangeDefaults)}>
+            Pick dates
+          </button>
+        )}
+        {report && report.all_branches.length > 1 && branchLock.canSwitch && (
+          <FilterSelect
+            label="Branch"
+            value={branch}
+            onChange={setBranch}
+            options={[{ value: "all", label: "All branches" }, ...report.all_branches.map((b) => ({ value: b.id, label: b.name }))]}
+          />
+        )}
+        <FilterSelect
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "draft", label: "Draft" },
+            { value: "in_transit", label: "In transit" },
+            { value: "received", label: "Received" },
+            { value: "cancelled", label: "Cancelled" },
+          ]}
+        />
+        <label className="block min-w-[200px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search
+          <input
+            className={inputCls}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Transfer no, product or SKU"
+            aria-label="Search transfers"
+          />
+        </label>
+        <ExportButtons base="/api/retail/exports/transfers" query={exportQuery} />
+        <a href="/retail/transfers" className="text-sm font-semibold text-accent underline underline-offset-2">
+          Open Transfers
+        </a>
+      </PremiumFilterBar>
+      {report && report.categories.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter by category">
+          <button
+            type="button"
+            aria-pressed={category === "all"}
+            onClick={() => setCategory("all")}
+            className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+              category === "all"
+                ? "bg-grad-primary text-white"
+                : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+            }`}
+          >
+            All ({totalRows})
+          </button>
+          {report.categories.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              aria-pressed={category === c.value}
+              onClick={() => setCategory(c.value)}
+              className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                category === c.value
+                  ? "bg-grad-primary text-white"
+                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+              }`}
+            >
+              {c.label} ({c.rows})
+            </button>
+          ))}
+        </div>
+      )}
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading transfers…</p>}
+      {report && (
+        report.rows.length === 0 ? (
+          <EmptyNote>No transfers in this range. Create one from the Transfers screen.</EmptyNote>
+        ) : (
+          <>
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Transfer</th>
+                    <th className={thCls}>Date</th>
+                    <th className={thCls}>From</th>
+                    <th className={thCls}>To</th>
+                    <th className={thCls}>Status</th>
+                    <th className={thCls}>Product</th>
+                    <th className={thCls}>SKU</th>
+                    <th className={thCls}>Category</th>
+                    <th className={thNumCls}>Qty</th>
+                    <th className={thNumCls}>Unit Cost</th>
+                    <th className={thNumCls}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.rows.map((r) => (
+                    <tr key={`${r.transfer_id}:${r.product_id}`} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>
+                        <span className="font-medium text-ink">{r.transfer_no}</span>
+                      </td>
+                      <td className={tdCls}>{r.created_date}</td>
+                      <td className={tdCls}>{transferLocationLabel(r.from_location_id, r.from_location_name, r.from_branch_name)}</td>
+                      <td className={tdCls}>{transferLocationLabel(r.to_location_id, r.to_location_name, r.to_branch_name)}</td>
+                      <td className={tdCls}>{TRANSFER_STATUS_LABELS[r.status] ?? r.status}</td>
+                      <td className={tdCls}>
+                        <span className="font-medium text-ink">{r.product_name}</span>
+                      </td>
+                      <td className={tdCls}>{r.sku}</td>
+                      <td className={tdCls}>{transferCategoryLabel(r.category)}</td>
+                      <td className={tdNumCls}>{r.qty}</td>
+                      <td className={tdNumCls}>{r.unit_cost_paisa === null ? "—" : formatPaisa(r.unit_cost_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.value_paisa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-line font-semibold">
+                    <td className={tdCls} colSpan={8}>
+                      Total — {report.totals.transfers} {report.totals.transfers === 1 ? "transfer" : "transfers"}
+                    </td>
+                    <td className={tdNumCls}>{report.totals.qty}</td>
+                    <td className={tdNumCls} />
+                    <td className={tdNumCls}>{formatPaisa(report.totals.value_paisa)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
+        )
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Reports hub (Dec 1, 2026 — owner complaint: the old page stacked
 // every report into one endless scroll). The hub shows grouped
 // report cards (lib/retail-reports-hub.ts); opening a card renders
@@ -5330,6 +5600,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "cut-size": () => <CutSizeSection />,
   "inventory-ageing-purchase": () => <InventoryAgeingPurchaseSection />,
   "inventory-ageing-sale": () => <InventoryAgeingSaleSection />,
+  "branch-transfers": () => <BranchTransfersSection />,
   "custom-reports": () => <CustomReportBuilder />,
 };
 

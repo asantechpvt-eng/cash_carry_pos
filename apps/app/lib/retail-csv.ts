@@ -76,6 +76,9 @@ export const RETAIL_EXPORT_KINDS = [
   // Owner Dec 8, 2026: Price Change History (B) — same table as the
   // report screen, so the file can never disagree with it.
   "price-change-history",
+  // Owner Dec 8, 2026: Branch Transfers Report — same item-level
+  // rows as the Reports screen and the Stock transfers tab.
+  "transfers",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

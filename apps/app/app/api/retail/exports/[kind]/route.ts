@@ -66,6 +66,7 @@ import {
   suppliersExportTable,
   taxExportTable,
   topSellingExportTable,
+  transfersExportTable,
   type ExportTable,
 } from "@/lib/retail-export";
 import { CUSTOMER_COLUMNS } from "@/lib/customers";
@@ -162,6 +163,8 @@ import {
   fetchAllItemsReport,
   type AllItemsRow,
 } from "@/lib/retail-reports-custom";
+import { fetchTransferReport } from "@/lib/retail-transfer-store";
+import { transferLocationLabel } from "@/lib/retail-transfer";
 import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
 
 const CUSTOMER_LEDGER_KIND_LABELS: Record<string, string> = {
@@ -180,7 +183,7 @@ const CUSTOMER_LEDGER_KIND_LABELS: Record<string, string> = {
 // bank-deposits | customer-receipts | supplier-payments |
 // cash-position | product-profit | audit-trail | dashboard |
 // supplier-payables | customer-sales | salesperson-sales |
-// discounted-items.
+// discounted-items | transfers.
 // format defaults to csv (the pre-Phase-5 behaviour, byte-identical);
 // pdf and xlsx render the SAME table the CSV does, so the three
 // formats can never disagree with each other or with the screen.
@@ -304,7 +307,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
-    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit"
+    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -329,6 +332,35 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "return-items" || kind === "account-ledger" || kind === "audit") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
+  // transfers (Dec 8, 2026): the date is OPTIONAL on the transfers
+  // report — absent from/to means ALL time, not the current month
+  // (monthRange above would silently narrow an All-time download
+  // to this month and the file would disagree with the screen).
+  // "" here means "no bound"; the builder maps it back to null.
+  if (kind === "transfers") {
+    const fromP = url.searchParams.get("from");
+    const toP = url.searchParams.get("to");
+    if (
+      (fromP !== null && (!DATE_RE.test(fromP) || !isRealDate(fromP))) ||
+      (toP !== null && (!DATE_RE.test(toP) || !isRealDate(toP))) ||
+      (fromP !== null && toP !== null && fromP > toP)
+    ) {
+      return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+    }
+    range = { from: fromP ?? "", to: toP ?? "" };
+  }
+  if (kind === "transfers") {
+    const statusRaw = url.searchParams.get("status") ?? "all";
+    if (statusRaw !== "all" && !["draft", "in_transit", "received", "cancelled"].includes(statusRaw)) {
+      return badRequest("status must be one of: all, draft, in_transit, received, cancelled");
+    }
+    if ((url.searchParams.get("category") ?? "").length > 120) {
+      return badRequest("category is too long");
+    }
+    if ((url.searchParams.get("q") ?? "").length > 120) {
+      return badRequest("q is too long");
+    }
   }
   // (Dec 7, owner order) Per-party ledger reports: ?range=<preset
   // or custom> (&from=YYYY-MM-DD&to=YYYY-MM-DD for custom) +
@@ -593,7 +625,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits";
+    kind === "bank-deposits" || kind === "transfers";
   let branchFilter: string | null = null;
   let deptFilter: string | null = null;
   if (filterable) {
@@ -609,7 +641,7 @@ const branchRole = await sessionRole(session);
     branchFilter = lockedBranchId(branchLock, branchParam);
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1960,6 +1992,43 @@ const branchRole = await sessionRole(session);
             payable_paisa: payableById.get(r.id) ?? 0,
             added_on: karachiDateOf(r.created_at),
           })),
+        ),
+      );
+    }
+    // transfers (Dec 8, 2026, owner order): the Branch Transfers
+    // Report — the same item-level rows the Reports screen and the
+    // Stock tab show, so the file can never disagree with them.
+    // (Trap to keep in mind: the stock-health block below is the
+    // fallthrough for any kind with no branch above — a transfers
+    // branch here is what keeps this kind from silently returning
+    // a stock-health file.)
+    if (kind === "transfers") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchTransferReport(client, {
+        branchId: branchFilter,
+        from: from === "" ? null : from,
+        to: to === "" ? null : to,
+        status: url.searchParams.get("status") ?? "all",
+        category: url.searchParams.get("category") ?? "all",
+        q: (url.searchParams.get("q") ?? "").trim(),
+      });
+      return withShopName(
+        transfersExportTable(
+          report.rows.map((r) => ({
+            transfer_no: r.transfer_no,
+            created_date: r.created_date,
+            from_name: transferLocationLabel(r.from_location_id, r.from_location_name, r.from_branch_name),
+            to_name: transferLocationLabel(r.to_location_id, r.to_location_name, r.to_branch_name),
+            status: r.status,
+            product_name: r.product_name,
+            sku: r.sku,
+            category: r.category,
+            qty: r.qty,
+            unit_cost_paisa: r.unit_cost_paisa,
+            value_paisa: r.value_paisa,
+          })),
+          from === "" ? null : from,
+          to === "" ? null : to,
         ),
       );
     }

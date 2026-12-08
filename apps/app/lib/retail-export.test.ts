@@ -26,6 +26,7 @@ import {
   supplierPayablesExportTable,
   suppliersExportTable,
   topSellingExportTable,
+  transfersExportTable,
 } from "./retail-export.ts";
 
 test("one party's ledger export: totals Balance is the final running balance, not 0.00 (Dec 8)", () => {
@@ -153,7 +154,7 @@ test("grouped sales-report table carries the day rows plus the totals footer", (
     bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
     cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
     jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
-    voids_count: 0, voids_paisa: 0, ...over,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, ...over,
   });
   const table = salesReportExportTable({
     rows: [
@@ -191,7 +192,7 @@ test("sales-report subtitle carries the split breakdown when present", () => {
     bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
     cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
     jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
-    voids_count: 0, voids_paisa: 0, ...over,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, ...over,
   });
   const table = salesReportExportTable({
     rows: [],
@@ -384,4 +385,34 @@ test("directory exports (Dec 7): customers + suppliers tables carry the screen's
   const supLines = supCsv.trim().split("\r\n");
   assert.ok(supLines[0].startsWith("Supplier,Contact,Phone,Email,Address,Payable (Rs),Added On"), "supplier header row");
   assert.ok(supLines[1].startsWith("Ali Traders,Ali,0300 1112223,,Main Bazaar,7500.00,2026-11-01"), "supplier row carries the screen figures");
+});
+
+test("branch transfers export (Dec 8): same item-level rows as the report screen, draft cost blank", () => {
+  const table = transfersExportTable([
+    {
+      transfer_no: "TR-1", created_date: "2026-12-08",
+      from_name: "Main Store — Branch 1", to_name: "Main Store — Branch 2",
+      status: "received", product_name: "TAPAL JAR 200G", sku: "TAPAL-200",
+      category: "Tea", qty: 10, unit_cost_paisa: 45000, value_paisa: 450000,
+    },
+    {
+      transfer_no: "TR-2", created_date: "2026-12-08",
+      from_name: "Main Store — Branch 1", to_name: "Main Store — Branch 2",
+      status: "draft", product_name: "POINTER", sku: "PTR-1",
+      category: null, qty: 5, unit_cost_paisa: null, value_paisa: 0,
+    },
+  ], "2026-12-01", "2026-12-31");
+  // The CSV carries no title row (renderCsv renders headers + rows
+  // only); the title + subtitle live on the table (PDF/XLSX show
+  // them), so they are asserted here, not on the CSV lines.
+  assert.equal(table.title, "Branch Transfers Report");
+  assert.equal(table.subtitle, "From 2026-12-01 to 2026-12-31");
+  const csv = renderCsv(table);
+  const lines = csv.trim().split("\r\n");
+  assert.ok(lines.some((l) => l.startsWith("Transfer,Date,From,To,Status,Product,SKU,Category,Qty,Unit Cost (Rs),Value (Rs)")), "header row");
+  assert.ok(lines.some((l) => l.startsWith("TR-1,2026-12-08,Main Store — Branch 1,Main Store — Branch 2,received,TAPAL JAR 200G,TAPAL-200,Tea,10,450.00,4500.00")), "received row carries cost + value");
+  assert.ok(lines.some((l) => l.startsWith("TR-2,2026-12-08,Main Store — Branch 1,Main Store — Branch 2,draft,POINTER,PTR-1,No category,5,,0.00")), "draft row: no category label, blank unit cost, zero value");
+  assert.ok(lines.some((l) => l.startsWith("Total,,,,,,,,15,,4500.00")), "totals row: qty + value");
+  const allTime = transfersExportTable([], null, null);
+  assert.equal(allTime.subtitle, "All time", "no dates = All time subtitle");
 });

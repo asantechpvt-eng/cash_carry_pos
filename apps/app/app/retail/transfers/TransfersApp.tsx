@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
+import { transferLocationLabel } from "@/lib/retail-transfer";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import Modal from "../../components/Modal";
@@ -218,14 +219,36 @@ export default function TransfersApp() {
   useRetailRefresh(() => setReloadKey((k) => k + 1));
 
   const locations = locationsData?.locations ?? [];
+  // (Dec 8, 2026, branch transfers) The table shows the same
+  // branch-labelled location names as the wizard: the NULL "Main
+  // Store" is Branch 1's, so it reads "Main Store — Branch 1".
+  const branchName = (id: string | null | undefined): string =>
+    branches.find((b) => b.id === id)?.name ?? "—";
+  // labelled "Main Store — Branch 1" whenever a second branch
+  // exists, and a real location gets its branch appended unless
+  // its name already carries it (Branch 2's store is named
+  // "Main Store — Branch 2"). The wizard must never silently
+  // pick the wrong branch's store.
   const locationOptions = useMemo(
     () => [
-      { value: MAIN_STORE, label: "Main Store" },
+      {
+        value: MAIN_STORE,
+        label:
+          branches.length > 1
+            ? `Main Store — ${branches[0]?.name ?? "Branch 1"}`
+            : "Main Store",
+      },
       ...locations
         .filter((l) => l.is_active)
-        .map((l) => ({ value: l.id, label: l.name })),
+        .map((l) => ({
+          value: l.id,
+          label:
+            l.branch_name && !l.name.includes(l.branch_name)
+              ? `${l.name} — ${l.branch_name}`
+              : l.name,
+        })),
     ],
-    [locations],
+    [locations, branches],
   );
 
   // Branch lock: staff send transfers FROM their own branch only
@@ -509,8 +532,8 @@ export default function TransfersApp() {
                       <td className={tdCls}>
                         <span className="font-semibold text-ink">{t.transfer_no}</span>
                       </td>
-                      <td className={tdCls}>{t.from_location_name}</td>
-                      <td className={tdCls}>{t.to_location_name}</td>
+                      <td className={tdCls}>{transferLocationLabel(t.from_location_id, t.from_location_name, branchName(t.from_branch_id))}</td>
+                      <td className={tdCls}>{transferLocationLabel(t.to_location_id, t.to_location_name, branchName(t.to_branch_id))}</td>
                       <td className={tdNumCls}>{t.item_count}</td>
                       <td className={tdNumCls}>{fmtQty(t.total_qty)}</td>
                       <td className={tdCls}>
