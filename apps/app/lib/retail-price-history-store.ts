@@ -341,8 +341,8 @@ export async function fetchPriceChangeHistory(
             END AS old_retail_explicit
        FROM audit_log a
        LEFT JOIN users u ON u.id = a.actor_user_id
-       LEFT JOIN products p ON p.id = a.entity_id AND a.entity_type = 'product'
-       LEFT JOIN stock_batches b ON b.id = a.entity_id AND a.entity_type = 'stock_batch'
+       LEFT JOIN products p ON p.id::text = a.entity_id AND a.entity_type = 'product'
+       LEFT JOIN stock_batches b ON b.id::text = a.entity_id AND a.entity_type = 'stock_batch'
        LEFT JOIN products pb ON pb.id = b.product_id
       WHERE ${whereSql}
       ORDER BY a.created_at DESC, a.id DESC

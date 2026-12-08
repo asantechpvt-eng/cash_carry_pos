@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildPriceHistoryEntries,
+  fetchPriceChangeHistory,
   type NormalizedPriceAuditRow,
 } from "./retail-price-history-store.ts";
 
@@ -204,4 +205,33 @@ test("entries come out newest first", () => {
   assert.equal(entries.length, 2);
   assert.equal(entries[0].audit_id, 71);
   assert.equal(entries[1].audit_id, 70);
+});
+
+// Regression (Dec 8, 2026 staging drive): audit_log.entity_id is TEXT
+// while products.id / stock_batches.id are UUID — a bare
+// `p.id = a.entity_id` join makes Postgres fail the whole history
+// query with "operator does not exist: uuid = text" (500 on every
+// call). The joins must compare the UUID side as text.
+test("fetch joins compare entity_id as text, never bare uuid = text", async () => {
+  const seen: string[] = [];
+  const client = {
+    query: async (text: string) => {
+      seen.push(text);
+      return { rows: [] };
+    },
+  } as unknown as Parameters<typeof fetchPriceChangeHistory>[0];
+  const out = await fetchPriceChangeHistory(
+    client,
+    "00000000-0000-0000-0000-000000000000",
+    "2026-12-08",
+    "2026-12-08",
+    { productId: "11111111-1111-1111-1111-111111111111" },
+  );
+  assert.equal(out.rows.length, 0);
+  assert.equal(out.total, 0);
+  const main = seen[0];
+  assert.match(main, /p\.id::text = a\.entity_id/);
+  assert.match(main, /b\.id::text = a\.entity_id/);
+  assert.doesNotMatch(main, /p\.id = a\.entity_id/);
+  assert.doesNotMatch(main, /b\.id = a\.entity_id/);
 });
