@@ -145,6 +145,14 @@ export async function POST(req: Request) {
     if (parsed.branchId !== null && !isUuid(parsed.branchId)) {
       return badRequest("branchId is invalid");
     }
+    // Branch lock (owner Dec 8, 2026): same rule as a login account —
+    // a non-owner can only place staff in their own branch.
+    if (session.role !== "owner") {
+      const lock = await withTenant(session.tenantId, (client) =>
+        fetchActorBranchLock(client, session.tenantId, session.userId, session.role));
+      const refused = branchLockRefused(lock, parsed.branchId);
+      if (refused) return forbidden(refused);
+    }
     try {
       const result = await withTenant(session.tenantId, async (client) => {
         let branch = parsed.branchId;
@@ -154,6 +162,10 @@ export async function POST(req: Request) {
             [branch],
           );
           if (b.rowCount === 0) return { badBranch: true as const };
+        } else if (session.role !== "owner") {
+          const lock = await fetchActorBranchLock(
+            client, session.tenantId, session.userId, session.role);
+          branch = lock.boundBranchId;
         } else {
           const b = await client.query(
             "SELECT id FROM branches ORDER BY created_at ASC LIMIT 1",
