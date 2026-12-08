@@ -114,7 +114,13 @@ export function attachStockCover(
   days: number,
 ): TopSellingRow[] {
   const get = (id: string): number => {
-    const v = stockById instanceof Map ? stockById.get(id) : stockById[id];
+    // NOTE (Dec 8, 2026): the `as Record` is load-bearing. The false
+    // branch of `instanceof Map` does NOT narrow
+    // `ReadonlyMap<string, number> | Record<string, number>` — a
+    // ReadonlyMap is not assignable to Map, so TS keeps the union and
+    // indexing it is TS7053 (this killed the first VPS `next build`).
+    // At runtime the non-Map case is always the Record.
+    const v = stockById instanceof Map ? stockById.get(id) : (stockById as Record<string, number>)[id];
     return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
   };
   return rows.map((row) => {
