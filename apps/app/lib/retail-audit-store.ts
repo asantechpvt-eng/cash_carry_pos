@@ -624,8 +624,15 @@ export async function scanAuditLine(
   );
   if (head.rowCount === 0) return { error: "Audit not found", missing: true };
   if (head.rows[0].status !== "draft") return { error: "This audit has already been finalized" };
+  // Alternate + nested (pack-unit) barcodes scan here too (owner
+  // Dec 8, 2026 — Candela barcode completion): every code that
+  // resolves at the counter resolves in the audit.
   const product = await client.query(
-    "SELECT id FROM products WHERE is_active = true AND (barcode = $1 OR sku = $1) LIMIT 1",
+    `SELECT id FROM products WHERE is_active = true AND (
+       barcode = $1 OR sku = $1
+       OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
+       OR id IN (SELECT product_id FROM product_units WHERE barcode = $1)
+     ) LIMIT 1`,
     [code],
   );
   if (product.rowCount === 0) return { error: "Item not found — check the barcode and try again", notFound: true };

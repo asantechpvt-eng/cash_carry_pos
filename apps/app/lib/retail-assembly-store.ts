@@ -21,6 +21,11 @@ import {
   type BomLineInput,
 } from "@/lib/retail-candela-c3";
 import { parseExpiryDate, parseQty } from "@/lib/retail-stock";
+import {
+  BARCODE_GENERATE_MAX,
+  mintBarcodeCandidate,
+  mintBarcodeSeries,
+} from "@/lib/retail-barcodes";
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: string; status?: number };
 
@@ -230,6 +235,103 @@ export async function deleteProductBarcode(
     return { ok: false, error: "Barcode not found", status: 404 };
   }
   return { ok: true, value: null };
+}
+
+/**
+ * Multiple barcode generation (owner Dec 8, 2026 — Candela parity,
+ * better: generate + print in one click from the product screen).
+ *   mode "same"   — one code for many labels: the product's own
+ *                   barcode when it has one, else one generated code
+ *                   saved as an alternate. Nothing new is saved when
+ *                   the product already carries a barcode.
+ *   mode "unique" — a series of `count` fresh codes, each saved as
+ *                   an alternate barcode (label "Generated") so
+ *                   every printed label scans immediately.
+ * Every minted code is checked against the whole tenant (product,
+ * pack-unit and alternate barcodes, plus SKUs) and re-minted on a
+ * clash — a generated label can never scan to the wrong product.
+ */
+export async function generateProductBarcodes(
+  client: PoolClient,
+  tenantId: string,
+  productId: string,
+  rawMode: unknown,
+  rawCount: unknown,
+): Promise<
+  Outcome<{ mode: "same" | "unique"; codes: string[]; created: AltBarcodeRow[] }>
+> {
+  const mode = rawMode === "unique" ? "unique" : rawMode === "same" ? "same" : null;
+  if (!mode) return { ok: false, error: "Choose same barcode or unique series", status: 400 };
+  const count = Math.floor(Number(rawCount));
+  if (!Number.isFinite(count) || count < 1 || count > BARCODE_GENERATE_MAX) {
+    return {
+      ok: false,
+      error: `Labels must be between 1 and ${BARCODE_GENERATE_MAX}`,
+      status: 400,
+    };
+  }
+  const head = await client.query(
+    "SELECT id, barcode, is_active FROM products WHERE id = $1",
+    [productId],
+  );
+  if (head.rowCount === 0) return { ok: false, error: "Product not found", status: 404 };
+  if (head.rows[0].is_active !== true) {
+    return { ok: false, error: "Cannot generate barcodes for an inactive product", status: 400 };
+  }
+
+  async function codeIsFree(code: string): Promise<boolean> {
+    if (await findBarcodeOwner(client, code)) return false;
+    const sku = await client.query("SELECT id FROM products WHERE sku = $1", [code]);
+    return sku.rowCount === 0;
+  }
+  async function mintFree(sequence: number): Promise<string> {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const code = mintBarcodeCandidate(sequence);
+      if (await codeIsFree(code)) return code;
+    }
+    throw new Error("Could not generate a free barcode — try again");
+  }
+  async function saveAlt(code: string): Promise<AltBarcodeRow> {
+    const res = await client.query(
+      `INSERT INTO product_barcodes (tenant_id, product_id, barcode, label)
+       VALUES ($1, $2, $3, 'Generated')
+       RETURNING id, barcode, label`,
+      [tenantId, productId, code],
+    );
+    const row = res.rows[0];
+    return { id: row.id as string, barcode: row.barcode as string, label: (row.label as string | null) ?? null };
+  }
+
+  if (mode === "same") {
+    const own = (head.rows[0].barcode as string | null)?.trim();
+    if (own) return { ok: true, value: { mode, codes: [own], created: [] } };
+    const existing = await fetchProductBarcodes(client, productId);
+    if (existing.length > 0) {
+      return { ok: true, value: { mode, codes: [existing[0].barcode], created: [] } };
+    }
+    const code = await mintFree(1);
+    const created = [await saveAlt(code)];
+    return { ok: true, value: { mode, codes: [code], created } };
+  }
+
+  // Unique series: one random body so labels read in order; if any
+  // code in the series clashes, re-mint the whole series body.
+  let codes: string[] = [];
+  for (let attempt = 0; attempt < 50; attempt++) {
+    codes = mintBarcodeSeries(count);
+    let allFree = true;
+    for (const code of codes) {
+      if (!(await codeIsFree(code))) { allFree = false; break; }
+    }
+    if (allFree) break;
+    codes = [];
+  }
+  if (codes.length === 0) {
+    throw new Error("Could not generate free barcodes — try again");
+  }
+  const created: AltBarcodeRow[] = [];
+  for (const code of codes) created.push(await saveAlt(code));
+  return { ok: true, value: { mode, codes, created } };
 }
 
 // ---------------------------------------------------------------------------

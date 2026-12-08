@@ -36,6 +36,10 @@ import {
   type RetailProductRow,
 } from "@/lib/retail-catalog";
 import { retailUnitLabel } from "@/lib/retail-card";
+import { nestedChainLabel } from "@/lib/retail-barcodes";
+import { retailStickersHtml } from "@/lib/retail-stickers";
+import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
+import BarcodeSvg from "../../components/BarcodeSvg";
 import {
   defaultDiscountUnitSavingPaisa,
   defaultDiscountValueFromPayload,
@@ -530,6 +534,11 @@ export default function ProductsCatalog({
   const [altBusy, setAltBusy] = useState(false);
   const [altError, setAltError] = useState<string | null>(null);
   const [altPopup, setAltPopup] = useState<{ barcode: string; label: string } | null>(null);
+  // (owner Dec 8, 2026) Multiple barcode generation: same code many
+  // labels, or a unique series — generate + print in one click.
+  const [genMode, setGenMode] = useState<"same" | "unique">("same");
+  const [genCount, setGenCount] = useState("20");
+  const [genBusy, setGenBusy] = useState(false);
   // Popups (owner Dec 6): Esc closes the topmost one from
   // anywhere — never mid-save.
   useEscapeClose(groupingPopup !== null, () => {
@@ -840,8 +849,58 @@ export default function ProductsCatalog({
     }
   }
 
-  async function deleteAltBarcode(barcodeId: string) {
+  /** Generate barcodes + print labels in one click (owner Dec 8,
+   *  2026). Same mode prints `count` copies of the one code; unique
+   *  mode prints each generated code once. Saved codes scan at the
+   *  counter immediately. */
+  async function generateAndPrintBarcodes() {
     if (!editing) return;
+    const count = Math.floor(Number(genCount));
+    if (!Number.isFinite(count) || count < 1 || count > 200) {
+      setAltError("Labels must be between 1 and 200.");
+      return;
+    }
+    setGenBusy(true);
+    setAltError(null);
+    try {
+      const res = await apiPost<{
+        mode: "same" | "unique";
+        codes: string[];
+        created: AltBarcodeRow[];
+      }>(`/api/retail/products/${editing.id}/barcodes/generate`, {
+        mode: genMode,
+        count,
+      });
+      if (res.created.length > 0) {
+        setAltBarcodes((cur) => [...(cur ?? []), ...res.created]);
+      }
+      const pricePaisa = rupeesToPaisa(draft.retailPrice.trim()) ?? 0;
+      const labelCodes =
+        res.mode === "same"
+          ? Array.from({ length: count }, () => res.codes[0])
+          : res.codes;
+      printReceiptHtmlViaBrowser(
+        retailStickersHtml(
+          labelCodes.map((code) => ({
+            name: draft.name.trim() || editing.name,
+            pricePaisa,
+            code,
+          })),
+        ),
+      );
+      setNotice(
+        res.mode === "same"
+          ? `${count} labels of barcode ${res.codes[0]} sent to print.`
+          : `${res.codes.length} unique barcodes generated and sent to print — each one scans to this product.`,
+      );
+    } catch (e) {
+      setAltError(e instanceof Error ? e.message : "Could not generate barcodes.");
+    } finally {
+      setGenBusy(false);
+    }
+  }
+
+  async function deleteAltBarcode(barcodeId: string) {    if (!editing) return;
     if (!confirm("Remove this alternate barcode? Scans of it will stop resolving to this product.")) return;
     setAltBusy(true);
     setAltError(null);
@@ -1752,17 +1811,31 @@ export default function ProductsCatalog({
                 {!editing ? (
                   <p className="text-sm text-muted">Save the product first, then add alternate barcodes.</p>
                 ) : (
-                  <div className="space-y-1">
+                  <div className="space-y-2">
+                    <p className="text-xs text-muted">
+                      Every barcode below scans to this product — counter, stock audit, GRN receive and search.
+                    </p>
                     {(draft.units ?? [])
                       .filter((u) => u.barcode.trim())
                       .map((u, i) => (
-                        <p key={`unit-${i}`} className="text-sm text-muted">
-                          {u.barcode.trim()} — pack unit “{u.unitName.trim() || "—"}” (nested)
-                        </p>
+                        <div key={`unit-${i}`} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-inset/30 px-3 py-2">
+                          <span className="rounded-md bg-white px-2 py-1">
+                            <BarcodeSvg value={u.barcode.trim()} height={22} moduleWidth={1} showValue={false} />
+                          </span>
+                          <span className="text-sm text-ink">
+                            {u.barcode.trim()}
+                            <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                              {u.unitName.trim() || "Pack"} · nested
+                            </span>
+                          </span>
+                        </div>
                       ))}
                     {(altBarcodes ?? []).map((b) => (
-                      <div key={b.id} className="flex flex-wrap items-center gap-3">
-                        <span className="text-sm text-ink">
+                      <div key={b.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-inset/30 px-3 py-2">
+                        <span className="rounded-md bg-white px-2 py-1">
+                          <BarcodeSvg value={b.barcode} height={22} moduleWidth={1} showValue={false} />
+                        </span>
+                        <span className="min-w-0 flex-1 text-sm text-ink">
                           {b.barcode}
                           {b.label ? <span className="ml-2 text-xs text-muted">— {b.label}</span> : null}
                         </span>
@@ -1780,31 +1853,113 @@ export default function ProductsCatalog({
                         <button type="button" onClick={() => setAltError(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
                       </p>
                     )}
-                    <button type="button" className={`${btnGhostCls} mt-1`} onClick={() => setAltPopup({ barcode: "", label: "" })}>
+                    <button type="button" className={btnGhostCls} onClick={() => setAltPopup({ barcode: "", label: "" })}>
                       + Add alternate barcode
                     </button>
+                    {/* Multiple barcode generation (owner Dec 8, 2026):
+                        generate + print in one click. */}
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-3">
+                      <p className="text-sm font-semibold text-ink">Generate barcodes &amp; print labels</p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        No company barcode? Generate your own here — printed labels scan to this product straight away.
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <div className="flex overflow-hidden rounded-lg border border-line" role="group" aria-label="Barcode generation mode">
+                          <button
+                            type="button"
+                            aria-pressed={genMode === "same"}
+                            onClick={() => setGenMode("same")}
+                            className={`px-3 py-1.5 text-sm font-medium ${genMode === "same" ? "bg-emerald-600 text-white" : "bg-inset text-muted"}`}
+                          >
+                            Same barcode, many labels
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={genMode === "unique"}
+                            onClick={() => setGenMode("unique")}
+                            className={`px-3 py-1.5 text-sm font-medium ${genMode === "unique" ? "bg-emerald-600 text-white" : "bg-inset text-muted"}`}
+                          >
+                            Unique series
+                          </button>
+                        </div>
+                        <label className="flex items-center gap-2 text-sm text-muted">
+                          Labels
+                          <input
+                            type="number"
+                            min="1"
+                            max="200"
+                            value={genCount}
+                            onChange={(e) => setGenCount(e.target.value)}
+                            className="w-20 rounded-lg border border-line bg-inset px-2 py-1.5 text-center text-ink"
+                            aria-label="Number of labels"
+                          />
+                        </label>
+                        <button type="button" className={btnCls} disabled={genBusy} onClick={() => void generateAndPrintBarcodes()}>
+                          {genBusy ? "Generating…" : "Generate & Print"}
+                        </button>
+                      </div>
+                      <p className="mt-1.5 text-xs text-muted">
+                        {genMode === "same"
+                          ? "One barcode, printed on every label — best for shelf stickers."
+                          : "A different barcode on every label, in series — best when every piece needs its own number."}
+                      </p>
+                    </div>
                   </div>
                 )}
               </FormSection>
 
-              <FormSection title="Pack sizes" hasError={Boolean(fieldErrors.units)} wide>
-                <div className="space-y-1">
+              <FormSection title="Nested Barcodes — Carton → Pack → Piece" hasError={Boolean(fieldErrors.units)} wide>
+                <p className="mb-2 text-xs text-muted">
+                  Each level has its own barcode and price. Scanning a carton sells the whole carton,
+                  scanning a pack sells one pack, scanning a piece sells one piece — stock is counted
+                  in {draft.baseUnit.trim() || "piece"}s, so it always stays exact.
+                </p>
+                {draft.units.some((u) => Number(u.factorToBase) > 1) && (
+                  <p className="mb-2 inline-block rounded-full bg-emerald-500/15 px-3 py-1 text-sm font-semibold text-emerald-300">
+                    {nestedChainLabel(
+                      draft.units.map((u) => ({
+                        unitName: u.unitName.trim(),
+                        factorToBase: Number(u.factorToBase) || 0,
+                        barcode: u.barcode.trim() || null,
+                        retailPricePaisa: null,
+                      })),
+                      draft.baseUnit.trim() || "piece",
+                    )}
+                  </p>
+                )}
+                <div className="space-y-2">
                   {draft.units.map((u, i) => (
                     // (Dec 2, one-price wholesale) One price per
                     // pack size too — the unit Wholesale Price
                     // input is gone with the product's.
-                    <div key={i} className="grid gap-2 md:grid-cols-[1fr_1fr_0.6fr_1fr_auto]">
-                      <input value={u.unitName} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, unitName: e.target.value } : x)) })} className={inputCls} placeholder="Carton" aria-label="Unit name" />
-                      <input value={u.barcode} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, barcode: e.target.value } : x)) })} className={inputCls} placeholder="Pack barcode" aria-label="Unit barcode" />
-                      <input value={u.factorToBase} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, factorToBase: e.target.value } : x)) })} className={inputCls} placeholder="Factor (e.g. 12)" inputMode="decimal" aria-label="Factor to base unit" />
-                      <input value={u.retailPrice} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, retailPrice: e.target.value } : x)) })} className={inputCls} placeholder="Retail Price Rs" inputMode="decimal" aria-label="Unit retail price" />
-                      <button type="button" className={btnDangerCls} onClick={() => set({ units: draft.units.filter((_, j) => j !== i) })}>Remove</button>
+                    <div key={i} className="rounded-xl border border-line bg-inset/30 px-3 py-2">
+                      <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto_0.6fr_1fr_auto]">
+                        <input value={u.unitName} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, unitName: e.target.value } : x)) })} className={inputCls} placeholder="Carton" aria-label="Unit name" />
+                        <input value={u.barcode} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, barcode: e.target.value } : x)) })} className={inputCls} placeholder="Level barcode" aria-label="Unit barcode" />
+                        <button
+                          type="button"
+                          className={btnGhostCls}
+                          title="Generate a barcode for this level"
+                          onClick={() => set({ units: draft.units.map((x, j) => (j === i ? { ...x, barcode: generateBarcode12() } : x)) })}
+                        >
+                          Generate
+                        </button>
+                        <input value={u.factorToBase} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, factorToBase: e.target.value } : x)) })} className={inputCls} placeholder="Contains (e.g. 120)" inputMode="decimal" aria-label="Pieces in this level" />
+                        <input value={u.retailPrice} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, retailPrice: e.target.value } : x)) })} className={inputCls} placeholder="Level Price Rs" inputMode="decimal" aria-label="Unit retail price" />
+                        <button type="button" className={btnDangerCls} onClick={() => set({ units: draft.units.filter((_, j) => j !== i) })}>Remove</button>
+                      </div>
+                      {Number(u.factorToBase) > 1 && (
+                        <p className="mt-1 text-xs text-muted">
+                          1 {u.unitName.trim() || "level"} = {u.factorToBase} {draft.baseUnit.trim() || "piece"}
+                          {u.barcode.trim() ? ` · scan ${u.barcode.trim()} to sell one ${u.unitName.trim() || "level"}` : " · add or generate its barcode so it can be scanned"}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
                 {fieldErrors.units && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.units}</span>}
                 <button type="button" className={`${btnGhostCls} mt-2`} onClick={() => set({ units: [...draft.units, { ...emptyUnitDraft }] })}>
-                  + Add pack size
+                  + Add level (carton / pack)
                 </button>
               </FormSection>
 

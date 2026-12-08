@@ -161,6 +161,12 @@ export async function GET(req: Request) {
         // name/sku/barcode (196), so every arm can use an index.
         conds.push(
           `(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR brand ILIKE ${p} OR category ILIKE ${p}` +
+            // Alternate + nested pack-unit barcodes are searchable
+            // everywhere the product search runs (owner Dec 8, 2026
+            // — Candela barcode completion; GRN receive, stock and
+            // movement pickers all ride this search).
+            ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p})` +
+            ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${p})` +
             ` OR supplier_id IN (SELECT id FROM suppliers WHERE name ILIKE ${p})` +
             ` OR line_item_id IN (SELECT id FROM retail_line_items WHERE name ILIKE ${p})` +
             ` OR subcategory_id IN (SELECT id FROM retail_subcategories WHERE name ILIKE ${p})` +
