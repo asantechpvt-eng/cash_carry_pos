@@ -66,3 +66,122 @@ export function clampSidebarNavScroll(
   if (!Number.isFinite(saved) || saved <= 0) return 0;
   return Math.min(Math.floor(saved), Math.max(0, scrollHeight - clientHeight));
 }
+
+// ------------------------------------------------------------------
+// Back-return place (owner order 8 Dec 2026 ~19:52, Prices
+// screenshot): "back krny sy usi tab m active rahu ... dashboard
+// arrow pr click kru to dashboard k start m pohnch jta hu phr
+// scroll krna prta h". Restoring only the saved sidebar scrollTop
+// is not enough: when the tab was opened via Find, a dashboard
+// card or a direct link, there is no saved position (or Find
+// filtering clamped it away), so back landed on the Dashboard
+// with the sidebar at the top and the tab he came from far below
+// the fold. So the back pill now records WHERE he is coming from;
+// on landing, AppShell makes that tab's sidebar item visible
+// (and highlighted) and restores the landing page's own content
+// scroll. Session-scoped, best-effort, never throws.
+// ------------------------------------------------------------------
+
+export const BACK_RETURN_KEY = "asantech.backreturn.v1";
+export const PAGE_SCROLL_KEY_PREFIX = "asantech.pagescroll.v1:";
+
+export type BackReturn = { from: string; to: string; at: number };
+
+/** Record a back-pill click: leaving `from`, landing on `to`. */
+export function rememberBackReturn(from: string, to: string): void {
+  try {
+    if (typeof window === "undefined" || !from || !to || from === to) return;
+    const value: BackReturn = { from, to, at: Date.now() };
+    window.sessionStorage.setItem(BACK_RETURN_KEY, JSON.stringify(value));
+  } catch {
+    // Storage unavailable — back still navigates, just unrestored.
+  }
+}
+
+/** The recorded back-return, or null when absent/stale/junk. */
+export function readBackReturn(maxAgeMs = 30_000): BackReturn | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.sessionStorage.getItem(BACK_RETURN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<BackReturn>;
+    if (
+      typeof parsed.from !== "string" ||
+      typeof parsed.to !== "string" ||
+      typeof parsed.at !== "number" ||
+      !parsed.from ||
+      !parsed.to ||
+      Date.now() - parsed.at > maxAgeMs
+    ) {
+      return null;
+    }
+    return { from: parsed.from, to: parsed.to, at: parsed.at };
+  } catch {
+    return null;
+  }
+}
+
+export function clearBackReturn(): void {
+  try {
+    if (typeof window === "undefined") return;
+    window.sessionStorage.removeItem(BACK_RETURN_KEY);
+  } catch {
+    // best-effort only
+  }
+}
+
+/**
+ * Which sidebar item represents `pathname`? Exact href wins;
+ * otherwise the longest href that is a path prefix
+ * (/retail/stock/movement -> /retail/stock). "/" only matches
+ * itself. Null when no sidebar item owns the page.
+ */
+export function matchNavHref(
+  pathname: string,
+  hrefs: readonly string[],
+): string | null {
+  if (!pathname) return null;
+  let best: string | null = null;
+  for (const href of hrefs) {
+    if (!href) continue;
+    if (href === pathname) return href;
+    if (
+      href !== "/" &&
+      pathname.startsWith(`${href}/`) &&
+      (best === null || href.length > best.length)
+    ) {
+      best = href;
+    }
+  }
+  return best;
+}
+
+/** Save a page's window scrollY (0 clears it). Never throws. */
+export function writePageScroll(pathname: string, value: number): void {
+  try {
+    if (typeof window === "undefined" || !pathname) return;
+    const key = `${PAGE_SCROLL_KEY_PREFIX}${pathname}`;
+    if (!Number.isFinite(value) || value <= 0) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    window.sessionStorage.setItem(key, String(Math.floor(value)));
+  } catch {
+    // best-effort only
+  }
+}
+
+/** Saved window scrollY for a page, or 0. Never throws. */
+export function readPageScroll(pathname: string): number {
+  try {
+    if (typeof window === "undefined" || !pathname) return 0;
+    const raw = window.sessionStorage.getItem(
+      `${PAGE_SCROLL_KEY_PREFIX}${pathname}`,
+    );
+    if (raw === null) return 0;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}

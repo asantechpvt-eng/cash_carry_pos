@@ -6,6 +6,8 @@
 // builds on these inherits the design-program upgrades centrally.
 import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { rememberBackReturn } from "@/lib/sidebar-scroll";
 import { IconInbox } from "./icons";
 
 export const inputCls =
@@ -151,6 +153,13 @@ export function PageHeader({
    */
   tone?: "dark" | "light";
 }) {
+  const pathname = usePathname() ?? "/";
+  // Back-return place (owner order 8 Dec 2026 ~19:52): record the
+  // tab being left so the landing page can put the sidebar back
+  // at that tab (visible + highlighted) instead of the top.
+  const onBackClick = () => {
+    if (back) rememberBackReturn(pathname, back.href);
+  };
   if (tone) {
     const dark = tone === "dark";
     return (
@@ -170,6 +179,7 @@ export function PageHeader({
           // parent ("← Stock"); aria-label keeps the destination.
           <Link
             href={back.href}
+            onClick={onBackClick}
             aria-label={`Back to ${back.label}`}
             title={`Back to ${back.label}`}
             className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
@@ -217,6 +227,7 @@ export function PageHeader({
         // counter's own back arrow — PageHeader never toggles.
         <Link
           href={back.href}
+          onClick={onBackClick}
           aria-label={`Back to ${back.label}`}
           title={`Back to ${back.label}`}
           className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"

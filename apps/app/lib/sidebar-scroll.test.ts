@@ -12,10 +12,17 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BACK_RETURN_KEY,
   clampSidebarNavScroll,
+  clearBackReturn,
   isElementVisibleInScrollParent,
+  matchNavHref,
+  readBackReturn,
+  readPageScroll,
   readSidebarNavScroll,
+  rememberBackReturn,
   SIDEBAR_NAV_SCROLL_KEY,
+  writePageScroll,
   writeSidebarNavScroll,
 } from "./sidebar-scroll.ts";
 
@@ -91,6 +98,66 @@ test("active-item visibility check matches the viewport", () => {
     isElementVisibleInScrollParent({ top: 100, bottom: 700 }, nav),
     true,
   );
+});
+
+// --- back-return place (owner Dec 8 ~19:52, Prices screenshot) ---
+test("back-return round-trips the tab being left", () => {
+  installFakeWindow();
+  rememberBackReturn("/retail/prices", "/retail/dashboard");
+  const back = readBackReturn();
+  assert.equal(back?.from, "/retail/prices");
+  assert.equal(back?.to, "/retail/dashboard");
+  clearBackReturn();
+  assert.equal(readBackReturn(), null);
+});
+
+test("back-return ignores same-page, empty and stale records", () => {
+  const store = installFakeWindow();
+  rememberBackReturn("/retail/prices", "/retail/prices");
+  assert.equal(readBackReturn(), null);
+  rememberBackReturn("", "/retail/dashboard");
+  assert.equal(readBackReturn(), null);
+  store.set(
+    BACK_RETURN_KEY,
+    JSON.stringify({
+      from: "/retail/prices",
+      to: "/retail/dashboard",
+      at: Date.now() - 60_000,
+    }),
+  );
+  assert.equal(readBackReturn(), null, "stale back-return must not land");
+  store.set(BACK_RETURN_KEY, "junk{");
+  assert.equal(readBackReturn(), null);
+});
+
+test("matchNavHref: exact wins, else longest prefix, / is exact-only", () => {
+  const hrefs = [
+    "/",
+    "/retail/dashboard",
+    "/retail/stock",
+    "/retail/credit",
+    "/retail/credit/reminders",
+    "/retail/prices",
+  ];
+  assert.equal(matchNavHref("/retail/prices", hrefs), "/retail/prices");
+  assert.equal(
+    matchNavHref("/retail/credit/reminders", hrefs),
+    "/retail/credit/reminders",
+  );
+  assert.equal(matchNavHref("/retail/stock/movement", hrefs), "/retail/stock");
+  assert.equal(matchNavHref("/retail/credit/abc", hrefs), "/retail/credit");
+  assert.equal(matchNavHref("/", hrefs), "/");
+  assert.equal(matchNavHref("/retail/unknown", hrefs), null);
+  assert.equal(matchNavHref("", hrefs), null);
+});
+
+test("page scroll round-trips per route and clears on zero", () => {
+  installFakeWindow();
+  writePageScroll("/retail/dashboard", 640);
+  assert.equal(readPageScroll("/retail/dashboard"), 640);
+  assert.equal(readPageScroll("/retail/stock"), 0);
+  writePageScroll("/retail/dashboard", 0);
+  assert.equal(readPageScroll("/retail/dashboard"), 0);
 });
 
 // --- source pins: the wiring must exist where the fix lives ---
@@ -169,5 +236,41 @@ test("AppShell saves + restores the sidebar nav scroll", () => {
   assert.ok(
     refIdx < bareIdx,
     "sidebar scroll hooks must sit above the bare early return",
+  );
+});
+
+test("back pill records came-from; landing shows that tab highlighted", () => {
+  // Owner Dec 8 ~19:52: back from Prices landed at the dashboard
+  // start with scroll hunting. The pill must record the tab being
+  // left (both PageHeader branches) and AppShell must land with
+  // that tab visible + highlighted, content scroll restored.
+  assert.ok(
+    ui.includes("rememberBackReturn(pathname, back.href)"),
+    "PageHeader back must record the tab being left",
+  );
+  assert.equal(
+    ui.split("onClick={onBackClick}").length - 1,
+    2,
+    "both PageHeader back branches must record the back-return",
+  );
+  assert.ok(
+    appShell.includes("readBackReturn()"),
+    "AppShell must consume the back-return record on landing",
+  );
+  assert.ok(
+    appShell.includes("matchNavHref(cameFrom, hrefs)"),
+    "AppShell must resolve the came-from tab to its sidebar item",
+  );
+  assert.ok(
+    appShell.includes('data-last-visited={lastVisited ? "true" : undefined}'),
+    "came-from sidebar item must carry the last-visited highlight",
+  );
+  assert.ok(
+    appShell.includes("readPageScroll(pathname)"),
+    "back landing must restore the page content scroll",
+  );
+  assert.ok(
+    appShell.includes('if (navQuery !== "") return;'),
+    "Find-filtered nav scrolling must not overwrite the saved place",
   );
 });

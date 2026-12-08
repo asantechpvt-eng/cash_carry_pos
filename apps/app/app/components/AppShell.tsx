@@ -98,9 +98,14 @@ import {
   firstSidebarMatch,
 } from "@/lib/sidebar-search";
 import {
+  clearBackReturn,
   clampSidebarNavScroll,
   isElementVisibleInScrollParent,
+  matchNavHref,
+  readBackReturn,
+  readPageScroll,
   readSidebarNavScroll,
+  writePageScroll,
   writeSidebarNavScroll,
 } from "@/lib/sidebar-scroll";
 import { currentTheme } from "@/lib/theme";
@@ -1579,6 +1584,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // scrolled into view if it is still outside the viewport, so the
   // tab the user is on is always visible. While Find is filtering
   // the list the restore stays out of the way.
+  //
+  // Back-return place (owner order 8 Dec 2026 ~19:52, Prices
+  // screenshot): "back krny sy usi tab m active rahu ... dashboard
+  // arrow pr click kru to dashboard k start m pohnch jta hu phr
+  // scroll krna prta h". Saved-scroll restore alone misses every
+  // tab opened via Find / a dashboard card / a direct link (no
+  // saved position, or Find filtering clamped it away). So the
+  // back pill records the tab being left (rememberBackReturn in
+  // ui.tsx) and ANY arrival from another tab is tracked here;
+  // on landing the came-from tab's sidebar item is made visible
+  // + highlighted, and a back-pill landing also restores the
+  // page's own content scroll. The saved place still wins when
+  // it already shows the came-from tab.
   // NOTE (Rules of Hooks, React #310, Oct 25 2026): these hooks
   // MUST sit above the `if (bare) return` below — on /login and
   // /pin the shell returns bare, and a hook below the return
@@ -1587,7 +1605,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // below the bare return.
   const navScrollRef = useRef<HTMLElement | null>(null);
   const navScrollSaveQueued = useRef(false);
+  const prevPathnameRef = useRef<string | null>(null);
+  const cameFromRef = useRef<string | null>(null);
+  const [lastVisitedHref, setLastVisitedHref] = useState<string | null>(null);
   const saveNavScrollTop = (scrollTop: number) => {
+    // While Find filters the list its height collapses and the
+    // browser clamps scrollTop — saving that clamp would destroy
+    // the owner's real place. Filtered scrolling is not saved.
+    if (navQuery !== "") return;
     if (navScrollSaveQueued.current) return;
     navScrollSaveQueued.current = true;
     requestAnimationFrame(() => {
@@ -1595,6 +1620,48 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       writeSidebarNavScroll(scrollTop);
     });
   };
+  // Track the tab being left on every navigation; clear a stale
+  // Find filter so the full sidebar (and the came-from tab) is
+  // what greets the owner on landing.
+  useEffect(() => {
+    const prev = prevPathnameRef.current;
+    if (prev !== null && prev !== pathname) {
+      cameFromRef.current = prev;
+      if (navQuery !== "") setNavQuery("");
+    }
+    prevPathnameRef.current = pathname;
+    // navQuery is read for the clear only; re-running on typing
+    // would re-record cameFrom. Pathname changes drive this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+  // Save each page's content scroll so a back-pill landing can
+  // restore the exact place (dashboard start complaint above).
+  useEffect(() => {
+    if (
+      pathname === "/login" ||
+      pathname === "/pin" ||
+      pathname.startsWith("/store") ||
+      pathname === "/retail/counter/display"
+    ) {
+      return;
+    }
+    let queued = false;
+    const onScroll = () => {
+      // After a navigation the browser scrolls to top; that event
+      // must not overwrite the page just left (its listener is
+      // still attached until effects re-run).
+      if (window.location.pathname !== pathname || queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (window.location.pathname === pathname) {
+          writePageScroll(pathname, window.scrollY);
+        }
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [pathname]);
   useEffect(() => {
     if (meStatus === "loading" || navQuery !== "") return;
     const nav = navScrollRef.current;
@@ -1610,16 +1677,67 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       // dragged the nav back up to 85 with Stock off-screen — the
       // exact complaint this feature exists to fix).
       nav.scrollTop = saved;
-      return;
     }
-    const active = nav.querySelector('[data-active="true"]');
-    if (active instanceof HTMLElement) {
-      const navRect = nav.getBoundingClientRect();
-      const rect = active.getBoundingClientRect();
-      if (!isElementVisibleInScrollParent(rect, navRect)) {
-        active.scrollIntoView({ block: "nearest" });
+    // Came-from tab: the back pill's record wins; any other
+    // arrival (sidebar link, browser back) uses the tracked
+    // previous tab. Consumed once handled so later Find typing
+    // never re-scrolls the nav under the owner.
+    const backReturn = readBackReturn();
+    const backLanding = backReturn !== null && backReturn.to === pathname;
+    const cameFrom = backLanding ? backReturn.from : cameFromRef.current;
+    let handledCameFrom = false;
+    if (cameFrom && cameFrom !== pathname) {
+      const hrefs = [...nav.querySelectorAll("a[href]")].map((a) =>
+        a.getAttribute("href"),
+      ).filter((h): h is string => h !== null);
+      const href = matchNavHref(cameFrom, hrefs);
+      const el = href
+        ? nav.querySelector(`a[href="${href}"]`)
+        : null;
+      if (href && el instanceof HTMLElement) {
+        handledCameFrom = true;
+        setLastVisitedHref(href);
+        const navRect = nav.getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        if (!isElementVisibleInScrollParent(rect, navRect)) {
+          // Centre the came-from tab in the nav viewport by
+          // moving only the nav (scrollIntoView could also move
+          // the window). This is the "usi tab m active rahu"
+          // landing: no scroll hunting from the top.
+          nav.scrollTop +=
+            rect.top - navRect.top - (nav.clientHeight - rect.height) / 2;
+          writeSidebarNavScroll(nav.scrollTop);
+        }
       }
     }
+    if (saved === 0 && !handledCameFrom) {
+      const active = nav.querySelector('[data-active="true"]');
+      if (active instanceof HTMLElement) {
+        const navRect = nav.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        if (!isElementVisibleInScrollParent(rect, navRect)) {
+          active.scrollIntoView({ block: "nearest" });
+        }
+      }
+    }
+    if (backLanding) {
+      // Restore the landing page's content scroll (async dashboard
+      // content grows the page, so retry briefly; never fight a
+      // scroll the owner already made past the saved place).
+      const y = readPageScroll(pathname);
+      if (y > 0) {
+        const restore = () => {
+          if (window.location.pathname === pathname && window.scrollY < y - 4) {
+            window.scrollTo(0, y);
+          }
+        };
+        requestAnimationFrame(restore);
+        window.setTimeout(restore, 250);
+        window.setTimeout(restore, 700);
+      }
+      clearBackReturn();
+    }
+    cameFromRef.current = null;
   }, [pathname, meStatus, hideRetailSidebar, navQuery]);
 
   if (bare) return <>{children}</>;
@@ -1676,6 +1794,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const navLink = (item: (typeof NAV)[number]) => {
     const active = isActive(pathname, item.href);
+    // Back-return landing (owner Dec 8 ~19:52): the tab just left
+    // stays highlighted so the owner sees where he was.
+    const lastVisited = !active && item.href === lastVisitedHref;
     const I = item.icon;
     // Retail premium sidebar (Dec 1, design train, owner order —
     // beat the FINTO reference): card-style items — the icon sits
@@ -1692,11 +1813,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           aria-label={item.label}
           aria-current={active ? "page" : undefined}
           data-active={active ? "true" : undefined}
+          data-last-visited={lastVisited ? "true" : undefined}
           onClick={() => setMobileNavOpen(false)}
           className={`shell-navlink group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
             active
               ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
-              : "text-muted brand-navhover hover:text-ink"
+              : lastVisited
+                ? "bg-emerald-500/10 text-ink ring-1 ring-emerald-500/50"
+                : "text-muted brand-navhover hover:text-ink"
           }`}
         >
           <span
@@ -1733,11 +1857,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         aria-label={item.label}
         aria-current={active ? "page" : undefined}
         data-active={active ? "true" : undefined}
+        data-last-visited={lastVisited ? "true" : undefined}
         onClick={() => setMobileNavOpen(false)}
         className={`shell-navlink group relative flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
           active
             ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
-            : "text-muted brand-navhover hover:text-ink"
+            : lastVisited
+              ? "bg-emerald-500/10 text-ink ring-1 ring-emerald-500/50"
+              : "text-muted brand-navhover hover:text-ink"
         }`}
       >
         <I className="h-5 w-5 shrink-0" />
