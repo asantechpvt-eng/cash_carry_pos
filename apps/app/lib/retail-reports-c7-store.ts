@@ -39,12 +39,35 @@ const PKT_DATE_A = `(a.created_at AT TIME ZONE 'Asia/Karachi')::date`;
 // ---------------------------------------------------------------------------
 // A-21 — Bank Deposit Summary
 // ---------------------------------------------------------------------------
+//
+// Owner Dec 8, 2026: "Bank deposit ki report mi bn rhi bank m bill
+// kr rhy / Split wala b isi trha" — bills paid via bank never
+// showed here because this fetch read ONLY drawer bank deposits
+// (retail_cash_movements kind='bank_deposit', recorded at day
+// close). A bill paid by bank transfer — or the bank leg of a
+// split bill — reaches the bank just the same, so A-21 now unions
+// all three ways money reaches the bank:
+//   bank_bill   — payment_method='bank_transfer', whole bill total
+//   split_bank  — the bank_transfer leg of a split bill, leg amount
+//                 only (never the whole bill total)
+//   deposit     — drawer cash deposited at day close (as before)
+// Card sales stay in A-27 (Day Wise Bank Summary) — a card bill is
+// not a bank deposit in the owner's sense. Void bills never count
+// (status='completed' only, same as A-27).
+
+export type BankDepositSource = "bank_bill" | "split_bank" | "deposit";
 
 export interface BankDepositDetail {
   date: string;
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
+  source: BankDepositSource;
+  /** Bill id for bank_bill / split_bank rows, null for deposits. */
+  sale_id: string | null;
+  customer_name: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
   note: string | null;
   counter_no: number;
   created_by_name: string | null;
@@ -55,27 +78,88 @@ export async function fetchBankDeposits(
   client: PoolClient,
   from: string,
   to: string,
+  // Branch lock (owner Dec 8, 2026): null = all branches (owner
+  // chain view); a branch id narrows every source to that branch
+  // only — another branch's bank money never leaks in. Legacy
+  // NULL-branch rows show only in the all-branches view.
+  branchId: string | null = null,
 ): Promise<{
   entries: BankDepositDetail[];
   summary: ReturnType<typeof summarizeBankDeposits>;
 }> {
+  const branchClause = (alias: string) =>
+    branchId !== null ? `AND ${alias}.branch_id = $3` : "";
+  const params = branchId !== null ? [from, to, branchId] : [from, to];
   const res = await client.query(
-    `SELECT m.business_date::text AS date, m.bank_id, b.name AS bank_name,
-            m.amount_paisa, m.note, m.counter_no, u.full_name AS created_by_name,
-            m.created_at
-       FROM retail_cash_movements m
-       LEFT JOIN retail_banks b ON b.id = m.bank_id
-       LEFT JOIN users u ON u.id = m.created_by
-      WHERE m.kind = 'bank_deposit'
-        AND m.business_date >= $1::date AND m.business_date <= $2::date
-      ORDER BY m.business_date, m.created_at`,
-    [from, to],
+    `SELECT * FROM (
+       SELECT m.business_date::text AS date, m.bank_id, b.name AS bank_name,
+              m.amount_paisa, 'deposit' AS source,
+              NULL::uuid AS sale_id, NULL::text AS customer_name,
+              m.branch_id, br.name AS branch_name,
+              m.note, m.counter_no, u.full_name AS created_by_name,
+              m.created_at
+         FROM retail_cash_movements m
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN branches br ON br.id = m.branch_id
+         LEFT JOIN users u ON u.id = m.created_by
+        WHERE m.kind = 'bank_deposit'
+          AND m.business_date >= $1::date AND m.business_date <= $2::date
+          ${branchClause("m")}
+       UNION ALL
+       SELECT (${PKT_DATE})::text AS date, s.payment_bank_id AS bank_id,
+              b.name AS bank_name, s.total_paisa AS amount_paisa,
+              'bank_bill' AS source, s.id AS sale_id,
+              COALESCE(c.name, s.walk_in_name) AS customer_name,
+              s.branch_id, br.name AS branch_name,
+              s.note, s.counter_no, u.full_name AS created_by_name,
+              s.created_at
+         FROM retail_sales s
+         LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
+         LEFT JOIN branches br ON br.id = s.branch_id
+         LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE s.status = 'completed'
+          AND s.payment_method = 'bank_transfer'
+          AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+          ${branchClause("s")}
+       UNION ALL
+       -- Split legs: camelCase keys (paymentBankId / amountPaisa) —
+       -- reading snake_case returns NULL for every leg and split
+       -- bank legs silently vanish (same note as A-27).
+       SELECT (${PKT_DATE})::text AS date,
+              (leg->>'paymentBankId')::uuid AS bank_id,
+              b.name AS bank_name,
+              (leg->>'amountPaisa')::bigint AS amount_paisa,
+              'split_bank' AS source, s.id AS sale_id,
+              COALESCE(c.name, s.walk_in_name) AS customer_name,
+              s.branch_id, br.name AS branch_name,
+              s.note, s.counter_no, u.full_name AS created_by_name,
+              s.created_at
+         FROM retail_sales s,
+              jsonb_array_elements(s.split_legs) AS leg
+         LEFT JOIN retail_banks b ON b.id = (leg->>'paymentBankId')::uuid
+         LEFT JOIN branches br ON br.id = s.branch_id
+         LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE s.status = 'completed'
+          AND s.payment_method = 'split'
+          AND leg->>'method' = 'bank_transfer'
+          AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+          ${branchClause("s")}
+     ) rows
+     ORDER BY date, created_at`,
+    params,
   );
   const entries: BankDepositDetail[] = res.rows.map((r) => ({
     date: r.date as string,
     bank_id: (r.bank_id as string | null) ?? null,
     bank_name: (r.bank_name as string | null) ?? null,
     amount_paisa: num(r.amount_paisa),
+    source: r.source as BankDepositSource,
+    sale_id: (r.sale_id as string | null) ?? null,
+    customer_name: (r.customer_name as string | null) ?? null,
+    branch_id: (r.branch_id as string | null) ?? null,
+    branch_name: (r.branch_name as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     counter_no: num(r.counter_no),
     created_by_name: (r.created_by_name as string | null) ?? null,

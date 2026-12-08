@@ -2362,16 +2362,54 @@ interface BankDepositDetailRow {
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
+  source: "bank_bill" | "split_bank" | "deposit";
+  sale_id: string | null;
+  customer_name: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
   note: string | null;
   counter_no: number;
   created_by_name: string | null;
   created_at: string;
 }
 
+const BANK_DEPOSIT_SOURCE_LABEL: Record<BankDepositDetailRow["source"], string> = {
+  bank_bill: "Bank bill",
+  split_bank: "Split bill (bank part)",
+  deposit: "Drawer deposit",
+};
+
 function BankDepositsSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  // Branch follows the header switcher (owner Dec 8, 2026); staff
+  // are bound to their own branch and never see the picker.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   const [report, setReport] = useState<{
     business_name: string | null;
+    branches: { id: string; name: string }[];
+    branch_filter: string;
     entries: BankDepositDetailRow[];
     summary: {
       by_day: { date: string; banks: BankDepositDayRow[]; day_total_paisa: number; day_deposits: number }[];
@@ -2386,16 +2424,11 @@ function BankDepositsSection() {
     let live = true;
     (async () => {
       try {
-        const res = await apiGet<{
-          business_name: string | null;
-          entries: BankDepositDetailRow[];
-          summary: {
-            by_day: { date: string; banks: BankDepositDayRow[]; day_total_paisa: number; day_deposits: number }[];
-            by_bank: BankDepositDayRow[];
-            grand_total_paisa: number;
-            grand_deposits: number;
-          };
-        }>(`/api/retail/reports/bank-deposits?from=${range.from}&to=${range.to}`);
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (branch !== "all") query.set("branch", branch);
+        const res = await apiGet<NonNullable<typeof report>>(
+          `/api/retail/reports/bank-deposits?${query.toString()}`,
+        );
         if (live) {
           setReport(res);
           setError(null);
@@ -2407,18 +2440,30 @@ function BankDepositsSection() {
     return () => {
       live = false;
     };
-  }, [range]);
+  }, [range, branch]);
 
+  const exportQuery = `from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}`;
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-        Every bank deposit in the range, grouped by day and by bank. A deposit with no bank
-        recorded lands under &ldquo;Unassigned (no bank recorded)&rdquo; so the summary still ties
-        to the day&apos;s money.
+        Bank-paid bills, the bank part of split bills and drawer deposits in the range, grouped
+        by day and by bank. A row with no bank recorded lands under &ldquo;Unassigned (no bank
+        recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/bank-deposits" query={`from=${range.from}&to=${range.to}`} />
+        {report && report.branches.length > 1 && branchLock.canSwitch && (
+          <label className="text-sm text-muted">
+            Branch
+            <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
+              <option value="all">All branches</option>
+              {report.branches.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <ExportButtons base="/api/retail/exports/bank-deposits" query={exportQuery} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading bank deposits…</p>}
@@ -2426,9 +2471,12 @@ function BankDepositsSection() {
         <>
           <p className="mb-3 text-sm font-semibold text-ink">
             {report.business_name ?? "Bank Deposit Summary Report"} — {range.from} to {range.to}
+            {report.branches.length > 1
+              ? ` — ${report.branch_filter === "all" ? "all branches" : (report.branches.find((b) => b.id === report.branch_filter)?.name ?? "")}`
+              : ""}
           </p>
           {report.summary.by_day.length === 0 ? (
-            <EmptyNote>No bank deposits in this range.</EmptyNote>
+            <EmptyNote>No bank bills or deposits in this range.</EmptyNote>
           ) : (
             <>
               <div className={tableWrapCls}>
@@ -2438,7 +2486,7 @@ function BankDepositsSection() {
                       <th className={thCls}>Day</th>
                       <th className={thCls}>Bank</th>
                       <th className={thNumCls}>Amount</th>
-                      <th className={thNumCls}>Deposits</th>
+                      <th className={thNumCls}>Entries</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2463,13 +2511,16 @@ function BankDepositsSection() {
                   </tfoot>
                 </table>
               </div>
-              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Deposits in this range</p>
+              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Bank entries in this range</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
                   <thead className={theadCls}>
                     <tr>
                       <th className={thCls}>Day</th>
                       <th className={thCls}>Bank</th>
+                      <th className={thCls}>Type</th>
+                      <th className={thCls}>Customer</th>
+                      <th className={thCls}>Branch</th>
                       <th className={thNumCls}>Amount</th>
                       <th className={thNumCls}>Counter</th>
                       <th className={thCls}>Recorded By</th>
@@ -2481,6 +2532,9 @@ function BankDepositsSection() {
                       <tr key={`${e.created_at}::${i}`} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{e.date}</td>
                         <td className={`${tdCls} font-medium text-ink`}>{e.bank_name ?? "Unassigned (no bank recorded)"}</td>
+                        <td className={tdCls}>{BANK_DEPOSIT_SOURCE_LABEL[e.source]}</td>
+                        <td className={tdCls}>{e.customer_name ?? "—"}</td>
+                        <td className={tdCls}>{e.branch_name ?? "—"}</td>
                         <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
                         <td className={tdNumCls}>{e.counter_no}</td>
                         <td className={tdCls}>{e.created_by_name ?? "—"}</td>

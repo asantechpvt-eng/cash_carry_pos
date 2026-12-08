@@ -141,8 +141,8 @@ export const REPORT_GROUPS: ReportGroup[] = [
       {
         id: "bank-deposits",
         title: "Bank Deposit Summary Report (A-21)",
-        description: "Cash and cheques deposited into bank accounts.",
-        keywords: "bank deposits a-21",
+        description: "Bank-paid bills, split bank parts and cash deposited into bank accounts.",
+        keywords: "bank deposits bank bill split a-21",
         roles: MANAGERS,
       },
       {

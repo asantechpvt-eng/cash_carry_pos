@@ -1380,6 +1380,10 @@ export interface BankDepositExportRow {
   date: string;
   bank_name: string;
   amount_paisa: number;
+  /** "Bank bill" | "Split bill (bank part)" | "Drawer deposit". */
+  source_label: string;
+  customer_name: string | null;
+  branch_name: string | null;
   note: string | null;
   counter_no: number;
   created_by_name: string | null;
@@ -1393,19 +1397,23 @@ export function bankDepositsExportTable(
   const total = rows.reduce((s, r) => s + r.amount_paisa, 0);
   return {
     title: "Bank Deposit Summary Report (A-21)",
-    subtitle: `Every bank deposit in the range, ${from} to ${to}. A deposit with no bank recorded reads "Unassigned (no bank recorded)".`,
+    subtitle: `Bank-paid bills, the bank part of split bills and drawer deposits, ${from} to ${to}. A row with no bank recorded reads "Unassigned (no bank recorded)".`,
     columns: [
       { key: "date", header: "Day" },
       { key: "bank_name", header: "Bank" },
+      { key: "source_label", header: "Type" },
+      { key: "customer_name", header: "Customer" },
+      { key: "branch_name", header: "Branch" },
       { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
       { key: "counter_no", header: "Counter", format: "int" },
       { key: "created_by_name", header: "Recorded By" },
       { key: "note", header: "Note" },
     ],
     rows: rows.map((r) => [
-      r.date, r.bank_name, r.amount_paisa, r.counter_no, r.created_by_name ?? "", r.note ?? "",
+      r.date, r.bank_name, r.source_label, r.customer_name ?? "", r.branch_name ?? "",
+      r.amount_paisa, r.counter_no, r.created_by_name ?? "", r.note ?? "",
     ]),
-    totals: ["Total", "", total, null, "", ""],
+    totals: ["Total", "", "", "", "", total, null, "", ""],
   };
 }
 

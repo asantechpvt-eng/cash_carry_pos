@@ -592,7 +592,8 @@ export async function GET(req: Request, { params }: Ctx) {
   // branch/department is a 400 and never an empty file.
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
-    kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling";
+    kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
+    kind === "bank-deposits";
   let branchFilter: string | null = null;
   let deptFilter: string | null = null;
   if (filterable) {
@@ -608,7 +609,7 @@ const branchRole = await sessionRole(session);
     branchFilter = lockedBranchId(branchLock, branchParam);
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1434,12 +1435,20 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "bank-deposits") {
       const { from, to } = range as { from: string; to: string };
-      const { entries } = await fetchBankDeposits(client, from, to);
+      const { entries } = await fetchBankDeposits(client, from, to, branchFilter);
       return withShopName(bankDepositsExportTable(
         entries.map((e) => ({
           date: e.date,
           bank_name: e.bank_name ?? "Unassigned (no bank recorded)",
           amount_paisa: e.amount_paisa,
+          source_label:
+            e.source === "bank_bill"
+              ? "Bank bill"
+              : e.source === "split_bank"
+                ? "Split bill (bank part)"
+                : "Drawer deposit",
+          customer_name: e.customer_name,
+          branch_name: e.branch_name,
           note: e.note,
           counter_no: e.counter_no,
           created_by_name: e.created_by_name,

@@ -46,6 +46,22 @@ test("A-21 deposits: empty range is zero everywhere", () => {
   assert.deepEqual(s, { by_day: [], by_bank: [], grand_total_paisa: 0, grand_deposits: 0 });
 });
 
+test("A-21 mixed sources: bank bill + split bank part + drawer deposit tie to one total", () => {
+  // Owner Dec 8, 2026: bank-paid bills and the bank leg of split
+  // bills were missing — only drawer deposits showed. The store
+  // now unions all three; the summary must tie across sources.
+  const s = summarizeBankDeposits([
+    { date: "2026-12-08", bank_id: "meezan", bank_name: "MEEZAN", amount_paisa: 103_000 }, // bank bill
+    { date: "2026-12-08", bank_id: "meezan", bank_name: "MEEZAN", amount_paisa: 39_700 }, // split bank part
+    { date: "2026-12-08", bank_id: "meezan", bank_name: "MEEZAN", amount_paisa: 50_000 }, // drawer deposit
+    { date: "2026-12-08", bank_id: null, bank_name: null, amount_paisa: 10_000 }, // no bank recorded
+  ]);
+  assert.equal(s.grand_total_paisa, 202_700);
+  assert.equal(s.grand_deposits, 4);
+  assert.equal(s.by_bank.find((b) => b.bank_name === "MEEZAN")!.amount_paisa, 192_700);
+  assert.equal(s.by_day[0].day_total_paisa, s.grand_total_paisa);
+});
+
 test("A-09 receipts: running balance starts at the pre-range outstanding and ties", () => {
   const s = summarizeCustomerReceipts(
     [
