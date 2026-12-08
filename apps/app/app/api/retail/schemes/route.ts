@@ -11,7 +11,7 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { parseSchemeBody } from "@/lib/retail-schemes";
-import { fetchAllSchemes, insertScheme } from "@/lib/retail-schemes-store";
+import { fetchAllSchemes, fetchSchemesPage, insertScheme } from "@/lib/retail-schemes-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -23,7 +23,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
@@ -32,10 +32,37 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
-  const data = await withTenant(session.tenantId, async (client) => ({
-    schemes: await fetchAllSchemes(client),
-    settings: await fetchRetailWave2Settings(client),
-  }));
+  // (speed round 2) Paged mode: q + limit/offset server-side with
+  // total. Without limit the full list loads exactly as before.
+  const sp = new URL(req.url).searchParams;
+  const limitRaw = sp.get("limit");
+  let limit: number | undefined;
+  if (limitRaw !== null) {
+    limit = Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      return badRequest("limit must be a whole number between 1 and 500");
+    }
+  }
+  const offsetRaw = sp.get("offset");
+  let offset = 0;
+  if (offsetRaw !== null) {
+    offset = Number(offsetRaw);
+    if (!Number.isInteger(offset) || offset < 0) {
+      return badRequest("offset must be a whole number >= 0");
+    }
+  }
+  const data = await withTenant(session.tenantId, async (client) => {
+    const settings = await fetchRetailWave2Settings(client);
+    if (limit === undefined) {
+      return { schemes: await fetchAllSchemes(client), settings };
+    }
+    const page = await fetchSchemesPage(client, {
+      q: sp.get("q") ?? "",
+      limit,
+      offset,
+    });
+    return { schemes: page.schemes, total: page.total, settings };
+  });
   return NextResponse.json(data);
 }
 

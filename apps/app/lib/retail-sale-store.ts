@@ -50,7 +50,7 @@ import {
   evaluateSchemes,
   type SchemeEvaluation,
 } from "@/lib/retail-schemes";
-import { fetchActiveSchemes } from "@/lib/retail-schemes-store";
+import { fetchActiveSchemesForSlice } from "@/lib/retail-schemes-store";
 import { planRedemption, pointsEarnedFor } from "@/lib/retail-loyalty";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import type { SplitLeg } from "@/lib/retail-sale";
@@ -897,7 +897,19 @@ export async function createRetailSale(
   let lineSchemeDiscountsPaisa: number[] = [];
   if (wave2.retail_schemes_enabled) {
     const now = new Date();
-    const schemes = await fetchActiveSchemes(client, now);
+    // (speed round 2) Only schemes that can affect THIS bill —
+    // its products, their categories, bundle schemes and
+    // bill-level schemes — not all ~27k standing discounts.
+    const schemes = await fetchActiveSchemesForSlice(
+      client,
+      now,
+      [...new Set(lines.map((l) => l.productId))],
+      [
+        ...new Set(
+          lines.map((l) => l.category).filter((c): c is string => !!c),
+        ),
+      ],
+    );
     if (schemes.length > 0) {
       schemeEval = evaluateSchemes(
         // (170, Candela C2) Schemes never see a Not For Discount

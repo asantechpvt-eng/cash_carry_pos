@@ -80,7 +80,7 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
           apiGet<{ overrides: CustomerPriceApiOverride[] }>(
             `/api/retail/customers/${customer.id}/prices`,
           ),
-          apiGet<{ products: OverrideProduct[] }>("/api/retail/products"),
+          apiGet<{ products: OverrideProduct[] }>("/api/retail/products?light=1"),
         ]);
         if (cancelled) return;
         setProducts(p.products ?? []);

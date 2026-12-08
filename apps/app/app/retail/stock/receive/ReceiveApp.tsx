@@ -262,7 +262,7 @@ export default function ReceiveApp() {
     let live = true;
     (async () => {
       try {
-        const res = await apiGet<{ products: ProductRow[] }>("/api/retail/products");
+        const res = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
         if (live) setProducts(res.products ?? []);
       } catch (e) {
         if (live) setError((e as Error).message);

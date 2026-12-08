@@ -130,6 +130,28 @@ export function useRetailProducts(): PickerOption[] | null {
   return options;
 }
 
+/** (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
+ *  Server-side product search for pickers: typing queries the
+ *  counter picker slice (top 50 by name/SKU/barcode) instead of
+ *  downloading id/name/sku for all 46,817 products on every screen
+ *  that mounts a picker. Empty text = first 50. */
+export function useRetailProductSearch(): (
+  q: string,
+) => Promise<PickerOption[]> {
+  return useCallback(async (q: string) => {
+    const query = q.trim();
+    const path = query
+      ? `/api/retail/counter?picker=1&q=${encodeURIComponent(query)}`
+      : "/api/retail/counter?picker=1&limit=50";
+    try {
+      const r = await apiGet<{ products: { id: string; name: string; sku: string }[] }>(path);
+      return (r.products ?? []).map((p) => ({ id: p.id, label: p.name, sub: p.sku }));
+    } catch {
+      return [];
+    }
+  }, []);
+}
+
 export function useRetailCustomers(): PickerOption[] | null {
   const [options, setOptions] = useState<PickerOption[] | null>(null);
   useEffect(() => {
@@ -307,6 +329,7 @@ export function FilterPicker({
   label,
   placeholder,
   options,
+  searchOptions,
   value,
   onPick,
   onClear,
@@ -316,6 +339,9 @@ export function FilterPicker({
   label: string;
   placeholder: string;
   options: PickerOption[] | null;
+  /** (speed round 2) Async server search; when set, typing fetches
+   *  matching options instead of filtering a downloaded list. */
+  searchOptions?: (q: string) => Promise<PickerOption[]>;
   value: PickerOption | null;
   onPick: (option: PickerOption) => void;
   onClear: () => void;
@@ -371,7 +397,23 @@ export function FilterPicker({
     el?.scrollIntoView({ block: "nearest" });
   }, [highlight, open]);
 
+  const [remoteOptions, setRemoteOptions] = useState<PickerOption[]>([]);
+  useEffect(() => {
+    if (!searchOptions || !open) return;
+    let live = true;
+    const t = setTimeout(() => {
+      void searchOptions(text).then((rows) => {
+        if (live) setRemoteOptions(rows);
+      });
+    }, 180);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [searchOptions, open, text]);
+
   const matches = useMemo(() => {
+    if (searchOptions) return remoteOptions.slice(0, 8);
     if (!options) return [];
     const needle = text.trim().toLowerCase();
     if (!needle) return options.slice(0, 8);
@@ -382,7 +424,7 @@ export function FilterPicker({
           (o.sub ?? "").toLowerCase().includes(needle),
       )
       .slice(0, 8);
-  }, [options, text]);
+  }, [options, text, searchOptions, remoteOptions]);
 
   useEffect(() => {
     setHighlight(0);

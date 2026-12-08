@@ -55,7 +55,7 @@ import {
 import { resolveUnitPricePaisa } from "./retail-sale.ts";
 import { canRoleEditPrice } from "./retail-counter-settings.ts";
 import { fetchRetailCounterSettings } from "./retail-counter-settings-store.ts";
-import { fetchActiveSchemes } from "./retail-schemes-store.ts";
+import { fetchActiveSchemesForSlice } from "./retail-schemes-store.ts";
 import { fetchRetailWave2Settings } from "./retail-wave2-settings-store.ts";
 import {
   netUnitPriceAfterDefaultDiscount,
@@ -721,7 +721,12 @@ async function resolveManualReturnLines(
   const wave2 = await fetchRetailWave2Settings(client);
   const defaultDiscountByProduct = wave2.retail_schemes_enabled
     ? resolveDefaultDiscountByProduct(
-        await fetchActiveSchemes(client, new Date()),
+        await fetchActiveSchemesForSlice(
+          client,
+          new Date(),
+          [...new Set(args.lines.map((l) => l.productId))],
+          [],
+        ),
       )
     : new Map();
   const stockScope = await resolveBranchStockScope(

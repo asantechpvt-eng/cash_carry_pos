@@ -86,23 +86,61 @@ export async function fetchAllItemsReport(
   filters: AllItemsFilters = {},
 ): Promise<AllItemsRow[]> {
   const threshold = await fetchLowStockThreshold(client, tenantId);
+  // (speed round 2) Filters in SQL + batch aggregate join — the
+  // old shape grouped the whole catalog then filtered in JS.
+  // Status uses classifyItemStatus' rule against the effective
+  // threshold (per-product alert, else tenant level).
+  const values: unknown[] = [threshold];
+  const conds: string[] = [];
+  if (filters.itemId) {
+    values.push(filters.itemId);
+    conds.push(`p.id = $${values.length}`);
+  }
+  if (filters.supplierId) {
+    values.push(filters.supplierId);
+    conds.push(`p.supplier_id = $${values.length}`);
+  }
+  if (filters.departmentId === "general") {
+    conds.push(`p.department_id IS NULL`);
+  } else if (filters.departmentId) {
+    values.push(filters.departmentId);
+    conds.push(`p.department_id = $${values.length}`);
+  }
+  if (filters.status && filters.status !== "all") {
+    if (filters.status === "out") conds.push(`COALESCE(b.total_qty, 0) <= 0`);
+    else if (filters.status === "low")
+      conds.push(
+        `COALESCE(b.total_qty, 0) > 0 AND COALESCE(b.total_qty, 0) <= COALESCE(p.low_stock_alert, $1)`,
+      );
+    else
+      conds.push(
+        `COALESCE(b.total_qty, 0) > COALESCE(p.low_stock_alert, $1)`,
+      );
+  }
+  const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
   const res = await client.query(
     `SELECT p.id, p.sku, p.barcode, p.name, p.brand, p.category, p.base_unit,
             p.department_id, d.name AS department_name,
             p.supplier_id, s.name AS supplier_name,
             p.cost_paisa, p.retail_price_paisa, p.wholesale_price_paisa,
             p.is_active, p.low_stock_alert,
-            COALESCE(SUM(b.qty_on_hand), 0) AS total_qty,
-            COALESCE(SUM(b.qty_on_hand * b.cost_paisa), 0) AS stock_value_paisa,
-            CASE WHEN SUM(b.qty_on_hand) > 0
-                 THEN ROUND(SUM(b.qty_on_hand * b.cost_paisa) / SUM(b.qty_on_hand))
-                 ELSE NULL END AS average_cost_paisa
+            COALESCE(b.total_qty, 0) AS total_qty,
+            COALESCE(b.stock_value_paisa, 0) AS stock_value_paisa,
+            b.average_cost_paisa
        FROM products p
        LEFT JOIN departments d ON d.id = p.department_id
        LEFT JOIN suppliers s ON s.id = p.supplier_id
-       LEFT JOIN stock_batches b ON b.product_id = p.id
-      GROUP BY p.id, d.name, s.name
+       LEFT JOIN (
+         SELECT product_id, SUM(qty_on_hand) AS total_qty,
+                SUM(qty_on_hand * cost_paisa) AS stock_value_paisa,
+                CASE WHEN SUM(qty_on_hand) > 0
+                     THEN ROUND(SUM(qty_on_hand * cost_paisa) / SUM(qty_on_hand))
+                     ELSE NULL END AS average_cost_paisa
+           FROM stock_batches GROUP BY product_id
+       ) b ON b.product_id = p.id
+      ${where}
       ORDER BY p.name`,
+    values,
   );
   const rows: AllItemsRow[] = res.rows.map((r) => {
     const totalQty = Math.round(num(r.total_qty) * 1000) / 1000;

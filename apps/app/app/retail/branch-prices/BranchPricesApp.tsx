@@ -122,7 +122,7 @@ export default function BranchPricesApp() {
     try {
       const [b, p, s] = await Promise.all([
         apiGet<{ branches: BranchRow[] }>("/api/branches"),
-        apiGet<{ products: ProductRow[] }>("/api/retail/products"),
+        apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1"),
         apiGet<{ settings: { retail_branch_pricing_enabled: boolean } }>(
           "/api/retail/settings/phase4",
         ),

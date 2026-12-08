@@ -20,7 +20,11 @@ import {
   insertUnits,
   retailPgErrorResponse,
 } from "@/lib/retail-product-store";
-import { syncProductDefaultDiscount } from "@/lib/retail-schemes-store";
+import {
+  fetchProductDefaultDiscountSchemes,
+  syncProductDefaultDiscount,
+} from "@/lib/retail-schemes-store";
+import { defaultDiscountValueOf } from "@/lib/retail-schemes";
 
 // Retail catalog API (036, Retail POS C1 step 2) — data foundation
 // only; the catalog screens are a later step. Every route is behind
@@ -96,12 +100,18 @@ export async function GET(req: Request) {
       if (query) {
         values.push(`%${query}%`);
         const p = `$${values.length}`;
+        // (speed round 2) IN-subqueries, not per-row EXISTS: the
+        // planner hashes the (small) name-matched id sets once
+        // instead of probing four tables for every one of 46,817
+        // products. Same nine fields, same matches. brand/category
+        // carry pg_trgm indexes from migration 206, like
+        // name/sku/barcode (196), so every arm can use an index.
         conds.push(
           `(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR brand ILIKE ${p} OR category ILIKE ${p}` +
-            ` OR EXISTS (SELECT 1 FROM suppliers s WHERE s.id = products.supplier_id AND s.name ILIKE ${p})` +
-            ` OR EXISTS (SELECT 1 FROM retail_line_items li WHERE li.id = products.line_item_id AND li.name ILIKE ${p})` +
-            ` OR EXISTS (SELECT 1 FROM retail_subcategories sc WHERE sc.id = products.subcategory_id AND sc.name ILIKE ${p})` +
-            ` OR EXISTS (SELECT 1 FROM retail_product_groups pg WHERE pg.id = products.product_group_id AND pg.name ILIKE ${p}))`,
+            ` OR supplier_id IN (SELECT id FROM suppliers WHERE name ILIKE ${p})` +
+            ` OR line_item_id IN (SELECT id FROM retail_line_items WHERE name ILIKE ${p})` +
+            ` OR subcategory_id IN (SELECT id FROM retail_subcategories WHERE name ILIKE ${p})` +
+            ` OR product_group_id IN (SELECT id FROM retail_product_groups WHERE name ILIKE ${p}))`,
         );
       }
       if (departmentId !== null) {
@@ -134,27 +144,103 @@ export async function GET(req: Request) {
             : ""),
         limit !== undefined ? [...values, limit, offset] : values,
       );
-      // (speed train, owner Dec 6) One batched read for the whole
-      // list — the old per-row fetchProductDetail loop cost ~4
-      // queries per product and made this the slowest retail
-      // endpoint measured. Same shape, same order, same figures.
-      // (speed-46810) In paged mode the batched read covers only
-      // the page's ids.
-      const products = await fetchProductDetails(
-        client,
-        idsRes.rows.map((r) => r.id as string),
-      );
+      // (speed round 2) light=1: the dropdown/table pages that
+      // load the whole catalog (Prices, Branch Prices, Labels,
+      // Receive, Schemes...) get only the fields they render, in
+      // one query + units/alt-barcodes/default-discount batches —
+      // not the full 47-column detail shape per product.
+      const light = sp.get("light") === "1";
+      let products: unknown[];
+      if (light) {
+        const ids = idsRes.rows.map((r) => r.id as string);
+        const rowsRes = await client.query(
+          `SELECT id, sku, barcode, name, brand, category, department_id,
+                  supplier_id, base_unit, cost_paisa, retail_price_paisa,
+                  wholesale_price_paisa, is_active, is_sellable,
+                  low_stock_alert, not_for_discount, no_barcode_print,
+                  product_type
+             FROM products WHERE id = ANY($1)`,
+          [ids],
+        );
+        const unitsRes = await client.query(
+          `SELECT id, product_id, unit_name, factor_to_base, barcode,
+                  retail_price_paisa, wholesale_price_paisa
+             FROM product_units WHERE product_id = ANY($1)
+            ORDER BY factor_to_base, unit_name`,
+          [ids],
+        );
+        const altRes = await client.query(
+          `SELECT id, product_id, barcode, label FROM product_barcodes
+            WHERE product_id = ANY($1) ORDER BY created_at`,
+          [ids],
+        );
+        const ddSchemes = await fetchProductDefaultDiscountSchemes(client, ids);
+        const unitsBy = new Map<string, Record<string, unknown>[]>();
+        for (const u of unitsRes.rows) {
+          const list = unitsBy.get(u.product_id as string) ?? [];
+          list.push(u);
+          unitsBy.set(u.product_id as string, list);
+        }
+        const altBy = new Map<string, { id: string; barcode: string; label: string | null }[]>();
+        for (const r of altRes.rows) {
+          const list = altBy.get(r.product_id as string) ?? [];
+          list.push({ id: r.id as string, barcode: r.barcode as string, label: (r.label as string | null) ?? null });
+          altBy.set(r.product_id as string, list);
+        }
+        const byId = new Map(rowsRes.rows.map((r) => [r.id as string, r]));
+        products = ids.map((id) => {
+          const row = byId.get(id);
+          if (!row) return null;
+          const ddScheme = ddSchemes.get(id) ?? null;
+          const ddValue = ddScheme && ddScheme.is_active ? defaultDiscountValueOf(ddScheme) : null;
+          return {
+            ...row,
+            cost_paisa: Number(row.cost_paisa),
+            retail_price_paisa: Number(row.retail_price_paisa),
+            wholesale_price_paisa:
+              row.wholesale_price_paisa === null
+                ? null
+                : Number(row.wholesale_price_paisa),
+            units: (unitsBy.get(id) ?? []).map((u) => ({
+              ...u,
+              retail_price_paisa: Number(u.retail_price_paisa),
+              wholesale_price_paisa:
+                u.wholesale_price_paisa === null
+                  ? null
+                  : Number(u.wholesale_price_paisa),
+            })),
+            alt_barcodes: altBy.get(id) ?? [],
+            default_discount:
+              ddValue === null
+                ? null
+                : ddValue.type === "flat_off"
+                  ? { type: "flat_off" as const, amount_paisa: ddValue.amountPaisa }
+                  : { type: "percent_off" as const, percent: ddValue.percent },
+          };
+        });
+      } else {
+        // (speed train, owner Dec 6) One batched read for the whole
+        // list — the old per-row fetchProductDetail loop cost ~4
+        // queries per product. Same shape, same order, same figures.
+        products = await fetchProductDetails(
+          client,
+          idsRes.rows.map((r) => r.id as string),
+        );
+      }
       // True catalog totals (unfiltered) for the header cards and
-      // the form's category suggestions — the list itself may be
-      // a filtered page, but the cards always show the catalog.
+      // the form's category suggestions. (speed round 2) One scan
+      // for counts + category list instead of three.
       const totals = await client.query(
-        `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE is_active)::int AS active, COUNT(DISTINCT category)::int AS cats FROM products`,
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE is_active)::int AS active,
+                COUNT(DISTINCT category)::int AS cats,
+                ARRAY(SELECT DISTINCT category FROM products
+                       WHERE category IS NOT NULL AND btrim(category) <> ''
+                       ORDER BY category) AS categories
+           FROM products`,
       );
       const units = await client.query(
-        `SELECT COUNT(*)::int AS n FROM product_units u JOIN products p ON p.id = u.product_id`,
-      );
-      const cats = await client.query(
-        `SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND btrim(category) <> '' ORDER BY category`,
+        `SELECT COUNT(*)::int AS n FROM product_units`,
       );
       return {
         products,
@@ -162,7 +248,7 @@ export async function GET(req: Request) {
         activeCount: totals.rows[0].active as number,
         unitCount: units.rows[0].n as number,
         categoryCount: totals.rows[0].cats as number,
-        categories: cats.rows.map((r) => r.category as string),
+        categories: (totals.rows[0].categories as string[] | null) ?? [],
       };
     });
   return NextResponse.json({ products, total, activeCount, unitCount, categoryCount, categories });

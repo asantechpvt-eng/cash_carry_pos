@@ -28,7 +28,7 @@ import {
   PremiumFilterBar,
   useRetailCategories,
   useRetailDepartments,
-  useRetailProducts,
+  useRetailProductSearch,
   useRetailSuppliers,
   type PickerOption,
 } from "../components/PremiumFilterBar";
@@ -208,7 +208,7 @@ export default function StockApp() {
       : pickedCategory
         ? `Category: ${pickedCategory.label} · ${pickedCategory.sub ?? ""}`.trim()
         : `Category: ${categoryFilter === "" ? "Uncategorised" : categoryFilter}`;
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
   const suppliers = useRetailSuppliers();
   // Any filter/search change restarts at page 1.
   useEffect(() => {
@@ -654,7 +654,7 @@ export default function StockApp() {
           <FilterPicker
             label="Item"
             placeholder="Type code, name or SKU, or press F1"
-            options={products}
+            options={null} searchOptions={productSearch}
             value={item}
             onPick={setItem}
             onClear={() => setItem(null)}

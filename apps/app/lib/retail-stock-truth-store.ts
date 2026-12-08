@@ -597,41 +597,57 @@ export async function setBatchMarkdown(
 export async function fetchSuggestionFacts(
   client: PoolClient,
 ): Promise<SuggestionFact[]> {
+  // (speed round 2) Candidates only: a product can be suggested
+  // only with recent sales (velocity) or a reorder point it has
+  // fallen to/below. The old shape ran a LATERAL last-supplier
+  // probe for every one of 46,817 products; now it runs only for
+  // candidates. Same suggestions out (buildPurchaseSuggestions
+  // re-applies its exact rules to these facts).
   const res = await client.query(
-    `SELECT p.id AS product_id, p.sku, p.name, p.base_unit,
-            p.low_stock_alert, p.shelf_life_days,
-            COALESCE(SUM(b.qty_on_hand), 0) AS stock_qty,
-            COALESCE(SUM(b.qty_on_hand * b.cost_paisa), 0) AS stock_value_paisa,
-            COALESCE(s.units_sold_30d, 0) AS units_sold_30d,
-            s.last_sale_date,
-            g.supplier_id AS last_supplier_id,
+    `WITH stock AS (
+       SELECT product_id, SUM(qty_on_hand) AS stock_qty,
+              SUM(qty_on_hand * cost_paisa) AS stock_value_paisa
+         FROM stock_batches GROUP BY product_id
+     ), sales AS (
+       SELECT i.product_id, SUM(i.base_qty) AS units_sold_30d,
+              MAX(s.created_at) AS last_sale_date
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+        WHERE s.status = 'completed'
+          AND s.created_at >= now() - interval '30 days'
+        GROUP BY i.product_id
+     ), candidates AS (
+       SELECT p.id AS product_id, p.sku, p.name, p.base_unit,
+              p.low_stock_alert, p.shelf_life_days,
+              COALESCE(st.stock_qty, 0) AS stock_qty,
+              COALESCE(st.stock_value_paisa, 0) AS stock_value_paisa,
+              COALESCE(sa.units_sold_30d, 0) AS units_sold_30d,
+              sa.last_sale_date
+         FROM products p
+         LEFT JOIN stock st ON st.product_id = p.id
+         LEFT JOIN sales sa ON sa.product_id = p.id
+        WHERE p.is_active = true
+          AND (
+            COALESCE(sa.units_sold_30d, 0) > 0
+            OR (
+              p.low_stock_alert IS NOT NULL AND p.low_stock_alert > 0
+              AND COALESCE(st.stock_qty, 0) <= p.low_stock_alert
+            )
+          )
+     )
+     SELECT c.*, g.supplier_id AS last_supplier_id,
             g.supplier_name AS last_supplier_name,
             g.cost_paisa AS last_cost_paisa
-       FROM products p
-       LEFT JOIN stock_batches b ON b.product_id = p.id
-       LEFT JOIN (
-         SELECT i.product_id,
-                SUM(i.base_qty) AS units_sold_30d,
-                MAX(s.created_at) AS last_sale_date
-           FROM retail_sale_items i
-           JOIN retail_sales s ON s.id = i.sale_id
-          WHERE s.status = 'completed'
-            AND s.created_at >= now() - interval '30 days'
-          GROUP BY i.product_id
-       ) s ON s.product_id = p.id
+       FROM candidates c
        LEFT JOIN LATERAL (
          SELECT i.supplier_id, i.supplier_name, gi.cost_paisa
            FROM retail_grn_items gi
            JOIN retail_grns i ON i.id = gi.grn_id
-          WHERE gi.product_id = p.id AND i.status = 'posted'
+          WHERE gi.product_id = c.product_id AND i.status = 'posted'
           ORDER BY COALESCE(i.posted_at, i.created_at) DESC, gi.created_at DESC
           LIMIT 1
        ) g ON true
-      WHERE p.is_active = true
-      GROUP BY p.id, p.sku, p.name, p.base_unit, p.low_stock_alert, p.shelf_life_days,
-               s.units_sold_30d, s.last_sale_date,
-               g.supplier_id, g.supplier_name, g.cost_paisa
-      ORDER BY p.name`,
+      ORDER BY c.name`,
   );
   return res.rows.map((r) => ({
     product_id: r.product_id as string,

@@ -36,7 +36,7 @@ import {
   FilterSelect,
   useRetailCustomers,
   useRetailDepartments,
-  useRetailProducts,
+  useRetailProductSearch,
   useRetailSuppliers,
   type PickerOption,
 } from "./PremiumFilterBar";
@@ -127,7 +127,7 @@ export function NimbusReportFilter({
   extra?: ReactNode;
 }) {
   const customers = useRetailCustomers();
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
   const suppliers = useRetailSuppliers();
   const departments = useRetailDepartments();
   // Nimbus shows the second row open ("Less Option"); collapse hides
@@ -244,7 +244,7 @@ export function NimbusReportFilter({
                   <FilterPicker
                     label="Item Code"
                     placeholder="Enter Item Code or press F1"
-                    options={products}
+                    options={null} searchOptions={productSearch}
                     value={item.value}
                     onPick={item.onPick}
                     onClear={item.onClear}

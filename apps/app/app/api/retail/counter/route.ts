@@ -186,7 +186,7 @@ export async function GET(req: Request) {
         pickerWhere += ` AND department_id = $${pickerValues.length}`;
       }
       const pickerRows = await client.query(
-        `SELECT id, name, sku FROM products ${pickerWhere} ORDER BY name${qParam ? " LIMIT 50" : ""}`,
+        `SELECT id, name, sku FROM products ${pickerWhere} ORDER BY name${qParam ? " LIMIT 50" : limitParam !== undefined ? ` LIMIT ${limitParam}` : ""}`,
         pickerValues,
       );
       return { products: pickerRows.rows };

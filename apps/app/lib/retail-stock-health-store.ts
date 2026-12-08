@@ -28,18 +28,32 @@ export async function fetchStockHealth(
   settings: RetailWave1Settings,
   today = todayIso(),
 ) {
+  // (speed round 2) Aggregate joins, not four correlated
+  // subqueries per product (46,817 x 4 probes). Same facts.
   const products = await client.query(
     `SELECT p.id, p.sku, p.name, p.base_unit,
-            COALESCE((SELECT SUM(qty_on_hand) FROM stock_batches b WHERE b.product_id = p.id), 0) AS stock_qty,
-            COALESCE((SELECT SUM(qty_on_hand * cost_paisa) FROM stock_batches b WHERE b.product_id = p.id), 0) AS stock_value,
-            (SELECT MAX(s.created_at)::date::text FROM retail_sale_items i
-               JOIN retail_sales s ON s.id = i.sale_id
-              WHERE i.product_id = p.id AND s.status = 'completed') AS last_sale_date,
-            COALESCE((SELECT SUM(i.base_qty) FROM retail_sale_items i
-               JOIN retail_sales s ON s.id = i.sale_id
-              WHERE i.product_id = p.id AND s.status = 'completed'
-                AND s.created_at >= (now() - interval '30 days')), 0) AS units_sold_30d
-       FROM products p WHERE p.is_active = true ORDER BY p.name`,
+            COALESCE(b.stock_qty, 0) AS stock_qty,
+            COALESCE(b.stock_value, 0) AS stock_value,
+            s.last_sale_date,
+            COALESCE(s.units_sold_30d, 0) AS units_sold_30d
+       FROM products p
+       LEFT JOIN (
+         SELECT product_id, SUM(qty_on_hand) AS stock_qty,
+                SUM(qty_on_hand * cost_paisa) AS stock_value
+           FROM stock_batches GROUP BY product_id
+       ) b ON b.product_id = p.id
+       LEFT JOIN (
+         SELECT i.product_id,
+                MAX(s.created_at)::date::text AS last_sale_date,
+                SUM(i.base_qty) FILTER (
+                  WHERE s.created_at >= (now() - interval '30 days')
+                ) AS units_sold_30d
+           FROM retail_sale_items i
+           JOIN retail_sales s ON s.id = i.sale_id
+          WHERE s.status = 'completed'
+          GROUP BY i.product_id
+       ) s ON s.product_id = p.id
+      WHERE p.is_active = true ORDER BY p.name`,
   );
   const facts: ProductSalesFact[] = products.rows.map((r) => ({
     product_id: r.id as string,

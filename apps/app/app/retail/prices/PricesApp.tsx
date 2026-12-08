@@ -96,7 +96,7 @@ export default function PricesApp() {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiGet<{ products: ProductRow[] }>("/api/retail/products");
+      const data = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
       setProducts(data.products ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load products");

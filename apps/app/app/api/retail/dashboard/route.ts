@@ -21,19 +21,17 @@ import {
   groupXonaWeeks,
   summarizeBusinessPeriods,
   summarizeRetailSales,
-  summarizeStockValues,
   sumXonaMonth,
   todayItemsSold,
   topXonaProducts,
   xonaMonthBounds,
   type RetailReportSaleRow,
-  type StockValueRow,
   type XonaDailyItemRow,
   type XonaDailySaleRow,
 } from "@/lib/retail-dashboard";
 import { isOverLimit } from "@/lib/retail-credit";
 import { fetchManualExpenseTotalPaisa } from "@/lib/retail-expenses-store";
-import { fetchStock } from "@/lib/retail-stock-store";
+import { fetchStockSummary } from "@/lib/retail-stock-store";
 import {
   fetchPerBranchCredit,
   fetchPerBranchStockValue,
@@ -281,42 +279,16 @@ export async function GET(req: Request) {
       })),
     );
 
-    const stockRows = await fetchStock(client);
+    // (speed round 2) Stock figures in SQL — no full-catalog read.
+    const stockSummary = await fetchStockSummary(client);
     const stock = {
-      total_products: stockRows.length,
-      stock_value_paisa: stockRows.reduce(
-        (sum, s) => sum + s.stock_value_paisa,
-        0,
-      ),
-      low_stock_count: stockRows.filter((s) => s.low_stock).length,
-      expiring_soon_count: stockRows.filter((s) => s.expiring_soon).length,
-      expired_count: stockRows.filter((s) => s.has_expired).length,
-      // (T9 3.3/3.4) The dashboard's Low Stock + Expiring Soon
-      // cards list the worst few by name — same rows, same flags
-      // as the counts above, so card and count can never disagree.
-      low_stock_items: stockRows
-        .filter((s) => s.low_stock)
-        .sort((a, b) => a.total_qty - b.total_qty || a.name.localeCompare(b.name))
-        .slice(0, 5)
-        .map((s) => ({
-          name: s.name,
-          total_qty: s.total_qty,
-          base_unit: s.base_unit,
-        })),
-      expiring_items: stockRows
-        .filter((s) => s.expiring_soon && s.nearest_expiry !== null)
-        .sort(
-          (a, b) =>
-            String(a.nearest_expiry).localeCompare(String(b.nearest_expiry)) ||
-            a.name.localeCompare(b.name),
-        )
-        .slice(0, 5)
-        .map((s) => ({
-          name: s.name,
-          nearest_expiry: s.nearest_expiry,
-          total_qty: s.total_qty,
-          base_unit: s.base_unit,
-        })),
+      total_products: stockSummary.total_products,
+      stock_value_paisa: stockSummary.stock_value_paisa,
+      low_stock_count: stockSummary.low_stock_count,
+      expiring_soon_count: stockSummary.expiring_soon_count,
+      expired_count: stockSummary.expired_count,
+      low_stock_items: stockSummary.low_stock_items,
+      expiring_items: stockSummary.expiring_items,
     };
 
     // Credit position: per-customer ledger sums (the ledger IS the
@@ -465,27 +437,17 @@ export async function GET(req: Request) {
       allTimeExpenseRes.rows[0]?.total_paisa ?? 0,
     );
 
-    // Stock values: the fetchStock rows carry batch cost + retail
-    // price; wholesale prices come from products (NULL wholesale =
-    // 0 in the wholesale value — see lib/retail-dashboard).
-    const wholesaleRes = await client.query(
-      `SELECT id, wholesale_price_paisa FROM products`,
-    );
-    const wholesaleByProduct = new Map<string, number | null>(
-      wholesaleRes.rows.map((r) => [
-        r.id as string,
-        r.wholesale_price_paisa == null
-          ? null
-          : num(r.wholesale_price_paisa),
-      ]),
-    );
-    const stockValueRows: StockValueRow[] = stockRows.map((s) => ({
-      total_qty: s.total_qty,
-      cost_value_paisa: s.stock_value_paisa,
-      retail_price_paisa: s.retail_price_paisa,
-      wholesale_price_paisa: wholesaleByProduct.get(s.product_id) ?? null,
-    }));
-    const stockValues = summarizeStockValues(stockValueRows);
+    // Stock values: same per-product rounding as
+    // summarizeStockValues, aggregated in SQL (fetchStockSummary).
+    const stockValues = {
+      cost_value_paisa: stockSummary.stock_value_paisa,
+      value_with_profit_paisa: stockSummary.retail_value_paisa,
+      wholesale_profit_paisa: stockSummary.wholesale_value_paisa,
+      profit_after_sale_paisa:
+        stockSummary.retail_value_paisa - stockSummary.stock_value_paisa,
+      profit_after_sale_wholesale_paisa:
+        stockSummary.wholesale_value_paisa - stockSummary.stock_value_paisa,
+    };
 
     const recentSales = [...salesRes.rows]
       .slice(-10)

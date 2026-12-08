@@ -6,8 +6,7 @@
 // carrying the old name.
 import type { PoolClient } from "pg";
 import {
-  aggregateCategories,
-  type CategoryProductRow,
+  categoryLabel,
   type RetailCategoryRow,
 } from "@/lib/retail-categories";
 
@@ -18,23 +17,41 @@ function num(value: unknown): number {
 export async function fetchCategorySummary(
   client: PoolClient,
 ): Promise<RetailCategoryRow[]> {
+  // (speed round 2) Aggregate by category in SQL — the old shape
+  // returned one row per product (46,817) and aggregated in JS.
+  // Same figures: product count, stock qty, stock value at cost
+  // and at retail (per-product qty x price, as aggregateCategories).
   const res = await client.query(
-    `SELECT p.category,
-            COALESCE(SUM(b.qty_on_hand), 0) AS stock_qty,
-            p.cost_paisa, p.retail_price_paisa
-       FROM products p
-       LEFT JOIN stock_batches b ON b.product_id = p.id
-      WHERE p.is_active = true
-      GROUP BY p.id, p.category, p.cost_paisa, p.retail_price_paisa
-      ORDER BY p.category NULLS LAST`,
+    `SELECT TRIM(COALESCE(category, '')) AS category,
+            COUNT(*)::int AS product_count,
+            ROUND(COALESCE(SUM(stock_qty), 0) * 1000) / 1000 AS stock_qty,
+            COALESCE(SUM(ROUND(stock_qty * cost_paisa)), 0) AS stock_value_paisa,
+            COALESCE(SUM(ROUND(stock_qty * retail_price_paisa)), 0) AS retail_value_paisa
+       FROM (
+         SELECT p.category, p.cost_paisa, p.retail_price_paisa,
+                COALESCE(SUM(b.qty_on_hand), 0) AS stock_qty
+           FROM products p
+           LEFT JOIN stock_batches b ON b.product_id = p.id
+          WHERE p.is_active = true
+          GROUP BY p.id, p.category, p.cost_paisa, p.retail_price_paisa
+       ) per_product
+      GROUP BY TRIM(COALESCE(category, ''))
+      ORDER BY (TRIM(COALESCE(category, '')) = ''), TRIM(COALESCE(category, ''))`,
   );
-  const rows: CategoryProductRow[] = res.rows.map((r) => ({
-    category: (r.category as string | null) ?? null,
-    stock_qty: num(r.stock_qty),
-    cost_paisa: num(r.cost_paisa),
-    retail_price_paisa: num(r.retail_price_paisa),
-  }));
-  return aggregateCategories(rows);
+  return res.rows.map((r) => {
+    const category = r.category as string;
+    const cost = Math.round(num(r.stock_value_paisa));
+    const retail = Math.round(num(r.retail_value_paisa));
+    return {
+      category,
+      label: categoryLabel(category),
+      product_count: Number(r.product_count),
+      stock_qty: num(r.stock_qty),
+      cost_value_paisa: cost,
+      retail_value_paisa: retail,
+      profit_value_paisa: retail - cost,
+    };
+  });
 }
 
 /**

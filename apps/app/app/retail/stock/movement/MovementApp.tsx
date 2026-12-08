@@ -33,7 +33,7 @@ import {
   FilterSelect,
   PremiumFilterBar,
   karachiToday,
-  useRetailProducts,
+  useRetailProductSearch,
   type PickerOption,
 } from "../../components/PremiumFilterBar";
 
@@ -68,7 +68,7 @@ export default function MovementApp() {
   const productId = searchParams.get("product_id") ?? "";
   const [data, setData] = useState<MovementResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
   // Premium filters (owner Dec 7): specific item (the picker),
   // date range and movement kind — all on one bar. The range
   // defaults to all time so no movement is ever hidden; narrowing
@@ -204,7 +204,7 @@ export default function MovementApp() {
         <FilterPicker
           label="Item"
           placeholder="Type code, name or SKU — or press F1"
-          options={products}
+          options={null} searchOptions={productSearch}
           value={picked}
           onPick={(p) => router.push(`/retail/stock/movement?product_id=${p.id}`)}
           onClear={() => router.push("/retail/stock/movement")}

@@ -58,7 +58,7 @@ export default function ImportProducts() {
 
   // The existing catalog drives duplicate detection in the preview.
   useEffect(() => {
-    apiGet<{ products: RetailProductRow[] }>("/api/retail/products")
+    apiGet<{ products: RetailProductRow[] }>("/api/retail/products?light=1")
       .then((d) =>
         setExisting((d.products ?? []).map((p) => ({ sku: p.sku, barcode: p.barcode }))),
       )
@@ -94,7 +94,7 @@ export default function ImportProducts() {
     const failed: CommitResult["failed"] = [];
     for (const row of rows) {
       try {
-        await apiPost("/api/retail/products", buildProductPayload(row.draft));
+        await apiPost("/api/retail/products?light=1", buildProductPayload(row.draft));
         succeeded++;
       } catch (e) {
         failed.push({
@@ -107,7 +107,7 @@ export default function ImportProducts() {
     setResult({ succeeded, failed });
     setBusy(false);
     // Refresh the duplicate baseline so a second preview is honest.
-    apiGet<{ products: RetailProductRow[] }>("/api/retail/products")
+    apiGet<{ products: RetailProductRow[] }>("/api/retail/products?light=1")
       .then((d) =>
         setExisting((d.products ?? []).map((p) => ({ sku: p.sku, barcode: p.barcode }))),
       )

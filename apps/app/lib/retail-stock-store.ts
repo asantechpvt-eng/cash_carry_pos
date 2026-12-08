@@ -44,7 +44,7 @@ import {
   resolveRetailWave1Settings,
   type RetailWave1SettingsRow,
 } from "@/lib/retail-wave1-settings";
-import { fetchActiveSchemes } from "@/lib/retail-schemes-store";
+import { fetchActiveSchemesForSlice } from "@/lib/retail-schemes-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { resolveDefaultDiscountByProduct } from "@/lib/retail-schemes";
 
@@ -320,7 +320,7 @@ export async function fetchGrnLineProductInfo(
   const wave2 = await fetchRetailWave2Settings(client);
   const defaultDiscountByProduct = wave2.retail_schemes_enabled
     ? resolveDefaultDiscountByProduct(
-        await fetchActiveSchemes(client, new Date()),
+        await fetchActiveSchemesForSlice(client, new Date(), productIds, []),
       )
     : new Map();
   for (const p of products.rows) {
@@ -1002,6 +1002,117 @@ export function todayIso(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
+
+// (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
+// Per-product stock aggregate in SQL. The old fetchStock read every
+// product + every batch and aggregated in JS — at 46,817 products
+// that made Stock / Dashboard / Daily Summary / Alerts wait on a
+// full-catalog transfer. Same figures, computed where the data is:
+// total qty (3dp, as before), batch count, nearest expiry (qty > 0),
+// expired flags, stock value (per-batch ROUND(qty x cost) summed,
+// as before). Params are appended to `params`; returns the subquery.
+function stockAggSql(
+  params: unknown[],
+  today: string,
+  scope?: BranchStockScope | null,
+): string {
+  params.push(today);
+  const todayParam = `$${params.length}`;
+  let clauseSql = "";
+  if (scope && scope.scoped) {
+    const clause = branchBatchWhereClause(scope, params.length + 1);
+    clauseSql = clause.sql.replaceAll("location_id", "b.location_id");
+    params.push(...clause.params);
+  }
+  return `SELECT p.id AS product_id, p.sku, p.name, p.barcode, p.base_unit,
+            p.retail_price_paisa, p.wholesale_price_paisa, p.is_active,
+            p.low_stock_alert, p.department_id, d.name AS department_name,
+            p.category,
+            ROUND(COALESCE(SUM(b.qty_on_hand), 0) * 1000) / 1000 AS total_qty,
+            COUNT(b.id)::int AS batch_count,
+            MIN(b.expiry_date) FILTER (WHERE b.qty_on_hand > 0 AND b.expiry_date IS NOT NULL)::text AS nearest_expiry,
+            COALESCE(BOOL_OR(b.qty_on_hand > 0 AND b.expiry_date < ${todayParam}::date), false) AS has_expired,
+            COUNT(*) FILTER (WHERE b.qty_on_hand > 0 AND b.expiry_date < ${todayParam}::date)::int AS expired_batch_count,
+            COALESCE(SUM(ROUND(b.qty_on_hand * b.cost_paisa)), 0) AS stock_value_paisa
+       FROM products p
+       LEFT JOIN departments d ON d.id = p.department_id
+       LEFT JOIN stock_batches b ON b.product_id = p.id${clauseSql}
+      GROUP BY p.id, d.name`;
+}
+
+function toStockRow(
+  p: Record<string, unknown>,
+  today: string,
+  threshold: number,
+  batches: Record<string, unknown>[],
+): StockRow {
+  const total = Number(p.total_qty);
+  const nearest = (p.nearest_expiry as string | null) ?? null;
+  const hasExpired = p.has_expired === true;
+  const effectiveThreshold = effectiveLowStockThreshold(
+    (p.low_stock_alert as number | null) ?? null,
+    threshold,
+  );
+  const facts = { total_qty: total, nearest_expiry: nearest, has_expired: hasExpired };
+  return {
+    product_id: p.product_id as string,
+    sku: p.sku as string,
+    name: p.name as string,
+    barcode: (p.barcode as string | null) ?? null,
+    base_unit: p.base_unit as string,
+    retail_price_paisa: Number(p.retail_price_paisa),
+    is_active: p.is_active as boolean,
+    low_stock_alert: (p.low_stock_alert as number | null) ?? null,
+    department_id: (p.department_id as string | null) ?? null,
+    department_name: (p.department_name as string | null) ?? null,
+    category: (p.category as string | null) ?? null,
+    total_qty: total,
+    batch_count: Number(p.batch_count),
+    nearest_expiry: nearest,
+    has_expired: hasExpired,
+    expired_batch_count: Number(p.expired_batch_count),
+    stock_value_paisa: Number(p.stock_value_paisa),
+    stock_retail_value_paisa: Math.round(total * Number(p.retail_price_paisa)),
+    low_stock: isLowStock(total, effectiveThreshold),
+    expiring_soon: isExpiringSoon(nearest, today),
+    status: stockStatus(facts, today, effectiveThreshold),
+    batches,
+  };
+}
+
+async function fetchBatchesByProduct(
+  client: PoolClient,
+  scope?: BranchStockScope | null,
+  productIds?: readonly string[],
+): Promise<Map<string, Record<string, unknown>[]>> {
+  const params: unknown[] = [];
+  let where = "WHERE 1 = 1";
+  if (productIds) {
+    params.push(productIds);
+    where += ` AND product_id = ANY($${params.length})`;
+  }
+  if (scope && scope.scoped) {
+    const clause = branchBatchWhereClause(scope, params.length + 1);
+    where += clause.sql;
+    params.push(...clause.params);
+  }
+  const batches = await client.query(
+    `SELECT id, product_id, batch_no,
+            expiry_date::text AS expiry_date,
+            qty_on_hand, cost_paisa, received_at, location_id, bin_code
+       FROM stock_batches ${where}
+      ORDER BY expiry_date NULLS LAST, received_at`,
+    params,
+  );
+  const byProduct = new Map<string, Record<string, unknown>[]>();
+  for (const b of batches.rows) {
+    const list = byProduct.get(b.product_id) ?? [];
+    list.push(moneyRow(b));
+    byProduct.set(b.product_id, list);
+  }
+  return byProduct;
+}
+
 export async function fetchStock(
   client: PoolClient,
   today = todayIso(),
@@ -1012,82 +1123,225 @@ export async function fetchStock(
    *  pooled, exactly as before. */
   scope?: BranchStockScope | null,
 ): Promise<StockRow[]> {
+  const params: unknown[] = [];
+  const agg = stockAggSql(params, today, scope);
   const products = await client.query(
-    `SELECT p.id, p.sku, p.barcode, p.name, p.base_unit, p.retail_price_paisa, p.is_active,
-            p.low_stock_alert, p.department_id, d.name AS department_name, p.category
-       FROM products p
-       LEFT JOIN departments d ON d.id = p.department_id
-      ORDER BY p.name`,
+    `SELECT * FROM (${agg}) s ORDER BY s.name`,
+    params,
   );
-  const clause =
-    scope && scope.scoped ? branchBatchWhereClause(scope, 1) : null;
-  const batches = await client.query(
-    `SELECT id, product_id, batch_no,
-            expiry_date::text AS expiry_date,
-            qty_on_hand, cost_paisa, received_at, location_id, bin_code
-       FROM stock_batches ${clause ? `WHERE 1 = 1 ${clause.sql}` : ""}
-      ORDER BY expiry_date NULLS LAST, received_at`,
-    clause ? clause.params : [],
+  const byProduct = await fetchBatchesByProduct(client, scope);
+  return products.rows.map((p) =>
+    toStockRow(p, today, threshold, byProduct.get(p.product_id as string) ?? []),
   );
-  const byProduct = new Map<string, Record<string, unknown>[]>();
-  for (const b of batches.rows) {
-    const list = byProduct.get(b.product_id) ?? [];
-    list.push(moneyRow(b));
-    byProduct.set(b.product_id, list);
+}
+
+
+/** (speed round 2) Dashboard / Daily Summary stock figures in SQL —
+ *  counts, values and the worst-five lists, without transferring
+ *  the whole catalog to JS. Same classification as fetchStock rows:
+ *  low = total <= effective threshold (per-product alert, else the
+ *  tenant level passed in); expiring = nearest expiry within
+ *  EXPIRING_SOON_DAYS; values rounded per product as before. */
+export async function fetchStockSummary(
+  client: PoolClient,
+  today = todayIso(),
+  threshold = LOW_STOCK_THRESHOLD,
+) {
+  const params: unknown[] = [];
+  const agg = stockAggSql(params, today, null);
+  params.push(threshold, today, EXPIRING_SOON_DAYS);
+  const tParam = `$${params.length - 2}`;
+  const todayParam = `$${params.length - 1}`;
+  const daysParam = `$${params.length}`;
+  const lowCond = `total_qty <= COALESCE(low_stock_alert, ${tParam})`;
+  const expCond = `nearest_expiry IS NOT NULL AND nearest_expiry >= ${todayParam}::date AND nearest_expiry <= ${todayParam}::date + ${daysParam}::int`;
+  const totals = await client.query(
+    `SELECT COUNT(*)::int AS total_products,
+            COALESCE(SUM(stock_value_paisa), 0) AS stock_value_paisa,
+            COALESCE(SUM(ROUND(total_qty * retail_price_paisa)), 0) AS retail_value_paisa,
+            COALESCE(SUM(ROUND(total_qty * COALESCE(wholesale_price_paisa, 0))), 0) AS wholesale_value_paisa,
+            COUNT(*) FILTER (WHERE ${lowCond})::int AS low_stock_count,
+            COUNT(*) FILTER (WHERE ${expCond})::int AS expiring_soon_count,
+            COUNT(*) FILTER (WHERE has_expired)::int AS expired_count
+       FROM (${agg}) s`,
+    params,
+  );
+  const lowItems = await client.query(
+    `SELECT name, total_qty, base_unit FROM (${agg}) s
+      WHERE ${lowCond} ORDER BY total_qty, name LIMIT 5`,
+    params,
+  );
+  const expiringItems = await client.query(
+    `SELECT name, nearest_expiry, total_qty, base_unit FROM (${agg}) s
+      WHERE ${expCond} ORDER BY nearest_expiry, name LIMIT 5`,
+    params,
+  );
+  const t = totals.rows[0];
+  return {
+    total_products: Number(t.total_products),
+    stock_value_paisa: Number(t.stock_value_paisa),
+    retail_value_paisa: Number(t.retail_value_paisa),
+    wholesale_value_paisa: Number(t.wholesale_value_paisa),
+    low_stock_count: Number(t.low_stock_count),
+    expiring_soon_count: Number(t.expiring_soon_count),
+    expired_count: Number(t.expired_count),
+    low_stock_items: lowItems.rows.map((r) => ({
+      name: r.name as string,
+      total_qty: Number(r.total_qty),
+      base_unit: r.base_unit as string,
+    })),
+    expiring_items: expiringItems.rows.map((r) => ({
+      name: r.name as string,
+      nearest_expiry: r.nearest_expiry as string,
+      total_qty: Number(r.total_qty),
+      base_unit: r.base_unit as string,
+    })),
+  };
+}
+
+export interface StockPageArgs {
+  today?: string;
+  threshold: number;
+  scope?: BranchStockScope | null;
+  productId?: string | null;
+  supplierProductIds?: ReadonlySet<string> | null;
+  category?: string | null;
+  filter: "all" | "in_stock" | "low" | "out" | "expired";
+  department?: string | null;
+  q?: string;
+  limit: number;
+  offset: number;
+}
+
+/** (speed round 2) The Stock screen's paged read in SQL: KPI cards
+ *  + tab counts over the item/supplier/category-filtered set, the
+ *  page over the fully filtered set — exactly the sets the route
+ *  computed in JS over the full catalog before. Status-tab rules
+ *  use the tenant threshold (filterStockRows' rule); the KPI low
+ *  count uses the per-product effective level (computeStockKpis'
+ *  rule via each row's low_stock flag). */
+export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
+  const today = args.today ?? todayIso();
+  const params: unknown[] = [];
+  const agg = stockAggSql(params, today, args.scope);
+  const baseConds: string[] = [];
+  if (args.productId) {
+    params.push(args.productId);
+    baseConds.push(`product_id = $${params.length}`);
   }
-  return products.rows.map((p) => {
-    const list = byProduct.get(p.id) ?? [];
-    let total = 0;
-    let value = 0;
-    let nearest: string | null = null;
-    let hasExpired = false;
-    let expiredBatchCount = 0;
-    for (const b of list) {
-      const qty = Number(b.qty_on_hand);
-      total += qty;
-      value += Math.round(qty * Number(b.cost_paisa));
-      const exp = (b.expiry_date as string | null) ?? null;
-      if (exp) {
-        if (exp < today && qty > 0) {
-          hasExpired = true;
-          expiredBatchCount += 1;
-        }
-        if (qty > 0 && (nearest === null || exp < nearest)) nearest = exp;
-      }
+  if (args.supplierProductIds) {
+    params.push([...args.supplierProductIds]);
+    baseConds.push(`product_id = ANY($${params.length})`);
+  }
+  if (args.category !== null && args.category !== undefined) {
+    params.push(args.category.trim());
+    baseConds.push(`TRIM(COALESCE(category, '')) = $${params.length}`);
+  }
+  const baseWhere = baseConds.length ? `WHERE ${baseConds.join(" AND ")}` : "";
+  params.push(args.threshold);
+  const tParam = `$${params.length}`;
+  const kpi = await client.query(
+    `SELECT COUNT(*)::int AS total_products,
+            COUNT(*) FILTER (WHERE total_qty <= COALESCE(low_stock_alert, ${tParam}))::int AS low_stock_count,
+            COUNT(*) FILTER (WHERE total_qty <= 0)::int AS out_of_stock_count,
+            COUNT(*) FILTER (WHERE has_expired)::int AS expired_count,
+            COALESCE(SUM(expired_batch_count), 0)::int AS expired_batch_count,
+            COALESCE(SUM(stock_value_paisa), 0) AS purchase_price_paisa,
+            COALESCE(SUM(ROUND(total_qty * retail_price_paisa)), 0) AS stock_retail_value_paisa,
+            COUNT(*)::int AS fc_all,
+            COUNT(*) FILTER (WHERE total_qty > ${tParam})::int AS fc_in_stock,
+            COUNT(*) FILTER (WHERE total_qty > 0 AND total_qty <= ${tParam})::int AS fc_low,
+            COUNT(*) FILTER (WHERE total_qty <= 0)::int AS fc_out,
+            COUNT(*) FILTER (WHERE has_expired)::int AS fc_expired
+       FROM (${agg}) s ${baseWhere}`,
+    params,
+  );
+  const listConds = [...baseConds];
+  if (args.filter === "in_stock") listConds.push(`total_qty > ${tParam}`);
+  else if (args.filter === "low") listConds.push(`total_qty > 0 AND total_qty <= ${tParam}`);
+  else if (args.filter === "out") listConds.push(`total_qty <= 0`);
+  else if (args.filter === "expired") listConds.push(`has_expired`);
+  if (args.department && args.department !== "all") {
+    if (args.department === "general") listConds.push(`department_id IS NULL`);
+    else {
+      params.push(args.department);
+      listConds.push(`department_id = $${params.length}`);
     }
-    total = Math.round(total * 1000) / 1000;
-    const facts = { total_qty: total, nearest_expiry: nearest, has_expired: hasExpired };
-    // Effective level (Xona clone, migration 144): the product's own
-    // alert when set, else the tenant default passed in.
-    const effectiveThreshold = effectiveLowStockThreshold(
-      (p.low_stock_alert as number | null) ?? null,
-      threshold,
-    );
-    return {
-      product_id: p.id,
-      sku: p.sku,
-      name: p.name,
-      barcode: p.barcode,
-      base_unit: p.base_unit,
-      retail_price_paisa: Number(p.retail_price_paisa),
-      is_active: p.is_active,
-      low_stock_alert: (p.low_stock_alert as number | null) ?? null,
-      department_id: (p.department_id as string | null) ?? null,
-      department_name: (p.department_name as string | null) ?? null,
-      category: (p.category as string | null) ?? null,
-      total_qty: total,
-      batch_count: list.length,
-      nearest_expiry: nearest,
-      has_expired: hasExpired,
-      expired_batch_count: expiredBatchCount,
-      stock_value_paisa: value,
-      stock_retail_value_paisa: Math.round(total * Number(p.retail_price_paisa)),
-      low_stock: isLowStock(total, effectiveThreshold),
-      expiring_soon: isExpiringSoon(nearest, today),
-      status: stockStatus(facts, today, effectiveThreshold),
-      batches: list,
-    };
-  });
+  }
+  const q = (args.q ?? "").trim();
+  if (q) {
+    params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const p = `$${params.length}`;
+    listConds.push(`(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p})`);
+  }
+  const listWhere = listConds.length ? `WHERE ${listConds.join(" AND ")}` : "";
+  const totalRes = await client.query(
+    `SELECT COUNT(*)::int AS n FROM (${agg}) s ${listWhere}`,
+    params,
+  );
+  params.push(args.limit, args.offset);
+  const page = await client.query(
+    `SELECT * FROM (${agg}) s ${listWhere} ORDER BY s.name
+      LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
+  );
+  const byProduct = await fetchBatchesByProduct(
+    client,
+    args.scope,
+    page.rows.map((r) => r.product_id as string),
+  );
+  const k = kpi.rows[0];
+  return {
+    stock: page.rows.map((p) =>
+      toStockRow(p, today, args.threshold, byProduct.get(p.product_id as string) ?? []),
+    ),
+    total: Number(totalRes.rows[0].n),
+    kpis: {
+      total_products: Number(k.total_products),
+      low_stock_count: Number(k.low_stock_count),
+      out_of_stock_count: Number(k.out_of_stock_count),
+      expired_count: Number(k.expired_count),
+      expired_batch_count: Number(k.expired_batch_count),
+      purchase_price_paisa: Number(k.purchase_price_paisa),
+      stock_retail_value_paisa: Number(k.stock_retail_value_paisa),
+    },
+    filterCounts: {
+      all: Number(k.fc_all),
+      in_stock: Number(k.fc_in_stock),
+      low: Number(k.fc_low),
+      out: Number(k.fc_out),
+      expired: Number(k.fc_expired),
+    },
+  };
+}
+
+
+/** (speed round 2) Quantities only — for screens that need on-hand
+ *  per product across the catalog (Reports cut-size) without the
+ *  full stock row shape. */
+export async function fetchStockQuantities(
+  client: PoolClient,
+  scope?: BranchStockScope | null,
+): Promise<{ product_id: string; total_qty: number }[]> {
+  const params: unknown[] = [];
+  let clauseSql = "";
+  if (scope && scope.scoped) {
+    const clause = branchBatchWhereClause(scope, 1);
+    clauseSql = clause.sql.replaceAll("location_id", "b.location_id");
+    params.push(...clause.params);
+  }
+  const res = await client.query(
+    `SELECT p.id AS product_id,
+            ROUND(COALESCE(SUM(b.qty_on_hand), 0) * 1000) / 1000 AS total_qty
+       FROM products p
+       LEFT JOIN stock_batches b ON b.product_id = p.id${clauseSql}
+      GROUP BY p.id`,
+    params,
+  );
+  return res.rows.map((r) => ({
+    product_id: r.product_id as string,
+    total_qty: Number(r.total_qty),
+  }));
 }
 
 /**
@@ -1186,18 +1440,30 @@ export async function fetchStockAlerts(
    *  constant; the alert LISTS follow the setting. */
   expiringWithinDays = EXPIRING_SOON_DAYS,
 ) {
-  const stock = await fetchStock(client, today, threshold, scope);
-  // Batch-level expiry lists need the batch rows, not just summaries.
+  // (speed round 2) SQL lists — the old shape ran fetchStock over
+  // the whole catalog and filtered in JS. Same rows, same order
+  // (low by name; batches by expiry), same effective threshold.
+  const params: unknown[] = [];
+  const agg = stockAggSql(params, today, scope);
+  params.push(threshold);
+  const low = await client.query(
+    `SELECT product_id, sku, name, base_unit, total_qty
+       FROM (${agg}) s
+      WHERE total_qty <= COALESCE(low_stock_alert, $${params.length})
+      ORDER BY name`,
+    params,
+  );
   const clause =
-    scope && scope.scoped ? branchBatchWhereClause(scope, 1) : null;
+    scope && scope.scoped ? branchBatchWhereClause(scope, 3) : null;
   const batches = await client.query(
     `SELECT b.id, b.product_id, p.name AS product_name, b.batch_no,
             b.expiry_date::text AS expiry_date, b.qty_on_hand, b.cost_paisa
        FROM stock_batches b JOIN products p ON p.id = b.product_id
       WHERE b.qty_on_hand > 0 AND b.expiry_date IS NOT NULL
+        AND b.expiry_date <= $1::date + $2::int
         ${clause ? clause.sql.replaceAll("location_id", "b.location_id") : ""}
       ORDER BY b.expiry_date`,
-    clause ? clause.params : [],
+    [today, expiringWithinDays, ...(clause ? clause.params : [])],
   );
   const expiring: Record<string, unknown>[] = [];
   const expired: Record<string, unknown>[] = [];
@@ -1207,18 +1473,15 @@ export async function fetchStockAlerts(
     if (exp < today) expired.push(row);
     else if (isExpiringSoon(exp, today, expiringWithinDays)) expiring.push(row);
   }
-  const lowStock = stock
-    .filter((s) => s.low_stock)
-    .map((s) => ({
-      product_id: s.product_id,
-      sku: s.sku,
-      name: s.name,
-      base_unit: s.base_unit,
-      total_qty: s.total_qty,
-      threshold,
-    }));
   return {
-    low_stock: lowStock,
+    low_stock: low.rows.map((r) => ({
+      product_id: r.product_id as string,
+      sku: r.sku as string,
+      name: r.name as string,
+      base_unit: r.base_unit as string,
+      total_qty: Number(r.total_qty),
+      threshold,
+    })),
     expiring_soon: expiring,
     expired,
     threshold,

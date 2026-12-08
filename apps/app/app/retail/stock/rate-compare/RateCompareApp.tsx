@@ -27,7 +27,7 @@ import {
 import {
   FilterPicker,
   PremiumFilterBar,
-  useRetailProducts,
+  useRetailProductSearch,
   type PickerOption,
 } from "../../components/PremiumFilterBar";
 
@@ -42,7 +42,7 @@ export default function RateCompareApp() {
   const [data, setData] = useState<RateCompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
 
   const load = useCallback(async (id: string) => {
     setLoading(true);
@@ -101,7 +101,7 @@ export default function RateCompareApp() {
           <FilterPicker
             label="Item"
             placeholder="Type code, name or SKU — or press F1"
-            options={products}
+            options={null} searchOptions={productSearch}
             value={picked}
             onPick={(p) => router.push(`/retail/stock/rate-compare?product_id=${p.id}`)}
             onClear={() => router.push("/retail/stock/rate-compare")}

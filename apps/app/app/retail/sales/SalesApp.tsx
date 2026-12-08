@@ -57,7 +57,7 @@ import {
   FilterPicker,
   FilterSelect,
   PremiumFilterBar,
-  useRetailProducts,
+  useRetailProductSearch,
   type PickerOption,
 } from "../components/PremiumFilterBar";
 
@@ -89,7 +89,7 @@ export default function SalesApp() {
   // Premium filter (owner Dec 7): specific item — the server
   // returns only bills containing that item (SKU/barcode match).
   const [item, setItem] = useState<PickerOption | null>(null);
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
 
   // PIN void dialog (the same void Day Close uses).
   const [voidSale, setVoidSale] = useState<RetailSaleSummaryRow | null>(null);
@@ -254,7 +254,7 @@ export default function SalesApp() {
           <FilterPicker
             label="Item"
             placeholder="Type code, name or SKU — or press F1"
-            options={products}
+            options={null} searchOptions={productSearch}
             value={item}
             onPick={setItem}
             onClear={() => setItem(null)}

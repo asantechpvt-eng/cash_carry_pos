@@ -11,7 +11,11 @@ import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
-import { filterSchemes } from "@/lib/retail-list-search";
+import {
+  FilterPicker,
+  useRetailProductSearch,
+  type PickerOption,
+} from "../components/PremiumFilterBar";
 import type { RetailScheme, SchemeType } from "@/lib/retail-schemes";
 import type { RetailCoupon } from "@/lib/retail-coupons";
 import {
@@ -31,12 +35,6 @@ import {
   trCls,
 } from "../../components/ui";
 
-interface ProductRow {
-  id: string;
-  name: string;
-  sku: string;
-  category: string | null;
-}
 
 const TYPE_LABELS: Record<SchemeType, string> = {
   buy_x_get_y: "Buy X, Get Y Free",
@@ -64,7 +62,12 @@ function describe(scheme: RetailScheme): string {
 
 export default function SchemesApp() {
   const [schemes, setSchemes] = useState<RetailScheme[]>([]);
-  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [schemesTotal, setSchemesTotal] = useState(0);
+  const [categories, setCategories] = useState<string[]>([]);
+  const productSearch = useRetailProductSearch();
+  const [productPick, setProductPick] = useState<PickerOption | null>(null);
+  const [bundlePick, setBundlePick] = useState<PickerOption | null>(null);
+  const [pickedNames, setPickedNames] = useState<Record<string, string>>({});
   const [enabled, setEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -87,39 +90,40 @@ export default function SchemesApp() {
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
 
-  const load = useCallback(async () => {
+  // (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
+  // Server-searched first page (100) + total — the screen used to
+  // download all ~27k schemes and the whole catalog, then render
+  // every row. Categories ride the products totals; product picks
+  // search the server (FilterPicker + useRetailProductSearch).
+  const [query, setQuery] = useState("");
+  const load = useCallback(async (q = "") => {
     try {
-      const data = await apiGet<{ schemes: RetailScheme[]; settings: { retail_schemes_enabled: boolean } }>("/api/retail/schemes");
+      const data = await apiGet<{ schemes: RetailScheme[]; total?: number; settings: { retail_schemes_enabled: boolean } }>(
+        `/api/retail/schemes?limit=100&q=${encodeURIComponent(q)}`,
+      );
       setSchemes(data.schemes ?? []);
+      setSchemesTotal(data.total ?? (data.schemes ?? []).length);
       setEnabled(data.settings?.retail_schemes_enabled !== false);
-      const prod = await apiGet<{ products: ProductRow[] }>("/api/retail/products");
-      setProducts(prod.products ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load schemes");
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const t = setTimeout(() => void load(query), query ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [load, query]);
+  useEffect(() => {
+    apiGet<{ categories: string[] }>("/api/retail/products?limit=1")
+      .then((d) => setCategories(d.categories ?? []))
+      .catch(() => setCategories([]));
+  }, []);
+
 
   // Header refresh button: re-fetch schemes in place.
-  useRetailRefresh(() => load());
+  useRetailRefresh(() => load(query));
 
-  const categories = [...new Set(products.map((p) => p.category).filter(Boolean))] as string[];
-  const productName = (id: string) => products.find((p) => p.id === id)?.name ?? id;
-  const [query, setQuery] = useState("");
-  const visibleSchemes = useMemo(() => {
-    const matched = filterSchemes(
-      schemes.map((s) => ({
-        id: s.id,
-        name: s.name,
-        typeLabel: TYPE_LABELS[s.type],
-        ruleText: describe(s),
-        is_active: s.is_active,
-      })),
-      query,
-    );
-    const ids = new Set(matched.map((m) => m.id));
-    return schemes.filter((s) => ids.has(s.id));
-  }, [schemes, query]);
+  const productName = (id: string) => pickedNames[id] ?? id;
+  const visibleSchemes = schemes;
 
   function buildConfig(): Record<string, unknown> | { error: string } {
     if (type === "buy_x_get_y") {
@@ -236,7 +240,7 @@ export default function SchemesApp() {
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
       <Card title="Current schemes">
-        {schemes.length === 0 ? (
+        {schemesTotal === 0 && !query ? (
           <EmptyNote>No schemes yet. Create the first one below.</EmptyNote>
         ) : (
           <>
@@ -253,7 +257,7 @@ export default function SchemesApp() {
                 />
               </label>
               <span className="text-xs text-muted">
-                {visibleSchemes.length} of {schemes.length} schemes shown
+                {visibleSchemes.length} of {schemesTotal} schemes shown
               </span>
             </div>
             {visibleSchemes.length === 0 ? (
@@ -321,12 +325,22 @@ export default function SchemesApp() {
           {type !== "bundle" && (
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Product (optional for percent / flat off)" hint="For Buy X Get Y a product is required. Percent / flat off may target a product, a category, or the whole bill.">
-                <select value={productId} onChange={(e) => setProductId(e.target.value)} className={inputCls}>
-                  <option value="">— Whole bill / category —</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
-                  ))}
-                </select>
+                <FilterPicker
+                  label="Product"
+                  placeholder="Search product (empty = whole bill / category)"
+                  options={null}
+                  searchOptions={productSearch}
+                  value={productPick}
+                  onPick={(o) => {
+                    setProductPick(o);
+                    setProductId(o.id);
+                    setPickedNames((cur) => ({ ...cur, [o.id]: o.label }));
+                  }}
+                  onClear={() => {
+                    setProductPick(null);
+                    setProductId("");
+                  }}
+                />
               </Field>
               {(type === "percent_off" || type === "flat_off") && (
                 <Field label="Category (used only when no product is selected)">
@@ -365,12 +379,22 @@ export default function SchemesApp() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-end gap-3">
                 <Field label="Bundle product">
-                  <select value={bundleProductId} onChange={(e) => setBundleProductId(e.target.value)} className={inputCls}>
-                    <option value="">— Select a product —</option>
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
-                    ))}
-                  </select>
+                  <FilterPicker
+                    label="Bundle product"
+                    placeholder="Search product"
+                    options={null}
+                    searchOptions={productSearch}
+                    value={bundlePick}
+                    onPick={(o) => {
+                      setBundlePick(o);
+                      setBundleProductId(o.id);
+                      setPickedNames((cur) => ({ ...cur, [o.id]: o.label }));
+                    }}
+                    onClear={() => {
+                      setBundlePick(null);
+                      setBundleProductId("");
+                    }}
+                  />
                 </Field>
                 <Field label="Quantity in the set">
                   <input inputMode="decimal" value={bundleQty} onChange={(e) => setBundleQty(e.target.value)} className={inputCls} />

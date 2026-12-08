@@ -38,6 +38,36 @@ export async function fetchAllSchemes(client: PoolClient): Promise<RetailScheme[
   return res.rows.map((r) => toScheme(r));
 }
 
+
+/** (speed round 2) One page of schemes + total, server-searched by
+ *  name/type. The Promotion screen used to download all ~27k
+ *  standing default-discount schemes and render every row. */
+export async function fetchSchemesPage(
+  client: PoolClient,
+  args: { q?: string; limit: number; offset: number },
+): Promise<{ schemes: RetailScheme[]; total: number }> {
+  const q = (args.q ?? "").trim();
+  const values: unknown[] = [];
+  let where = "";
+  if (q) {
+    values.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    where = `WHERE name ILIKE $1 OR type ILIKE $1`;
+  }
+  const totalRes = await client.query(
+    `SELECT COUNT(*)::int AS n FROM retail_schemes ${where}`,
+    values,
+  );
+  const res = await client.query(
+    `SELECT ${SCHEME_COLS} FROM retail_schemes ${where}
+      ORDER BY name LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    [...values, args.limit, args.offset],
+  );
+  return {
+    schemes: res.rows.map((r) => toScheme(r)),
+    total: Number(totalRes.rows[0].n),
+  };
+}
+
 /** Schemes active at `now` (switch + window) — the sale path's set. */
 export async function fetchActiveSchemes(client: PoolClient, now: Date): Promise<RetailScheme[]> {
   const all = await fetchAllSchemes(client);
@@ -177,8 +207,22 @@ export async function fetchProductDefaultDiscountSchemes(
     [productIds],
   );
   const schemes = res.rows.map((r) => toScheme(r));
+  // (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
+  // Group by product first — resolving each id against the WHOLE
+  // fetched list is O(products × schemes): on the full catalog
+  // (46,817 × 27,210) that blocked the event loop for minutes and
+  // every tab that loads the catalog hung. Same tier rule per
+  // product, O(n) total.
+  const byProduct = new Map<string, RetailScheme[]>();
+  for (const s of schemes) {
+    const pid = s.config.productId;
+    if (!pid) continue;
+    const list = byProduct.get(pid) ?? [];
+    list.push(s);
+    byProduct.set(pid, list);
+  }
   for (const id of productIds) {
-    out.set(id, resolveProductDefaultDiscountScheme(schemes, id));
+    out.set(id, resolveProductDefaultDiscountScheme(byProduct.get(id) ?? [], id));
   }
   return out;
 }

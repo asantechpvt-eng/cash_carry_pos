@@ -35,7 +35,6 @@ import {
   FilterSelect,
   PremiumFilterBar,
   useRetailDepartments,
-  useRetailProducts,
   useRetailSuppliers,
   type PickerOption,
 } from "./PremiumFilterBar";

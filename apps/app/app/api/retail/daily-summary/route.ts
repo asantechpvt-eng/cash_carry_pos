@@ -13,7 +13,7 @@ import {
   summarizeRetailSales,
   type RetailReportSaleRow,
 } from "@/lib/retail-dashboard";
-import { fetchStock } from "@/lib/retail-stock-store";
+import { fetchStockSummary } from "@/lib/retail-stock-store";
 import { fetchTenantName } from "@/lib/retail-report-route";
 import { waNumber } from "@/lib/retail-whatsapp";
 
@@ -104,7 +104,7 @@ export async function GET() {
       })),
     );
 
-    const stockRows = await fetchStock(client);
+    const stockSummary = await fetchStockSummary(client);
     const khataRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total FROM credit_transactions`,
     );
@@ -127,8 +127,8 @@ export async function GET() {
       profit_paisa: profit,
       cash_paisa: totals.cash_paisa,
       bills: totals.bills,
-      low_stock_count: stockRows.filter((s) => s.low_stock).length,
-      expiring_count: stockRows.filter((s) => s.expiring_soon).length,
+      low_stock_count: stockSummary.low_stock_count,
+      expiring_count: stockSummary.expiring_soon_count,
       khata_outstanding_paisa: num(khataRes.rows[0]?.total ?? 0),
       owner_whatsapp: ownerWhatsapp.length >= 10 ? ownerWhatsapp : null,
     };

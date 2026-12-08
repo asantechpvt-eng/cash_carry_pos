@@ -122,7 +122,7 @@ export default function DirectPurchasePopup({
         /* location picker stays hidden — the API enforces the rule */
       }
       try {
-        const p = await apiGet<{ products: ProductRow[] }>("/api/retail/products");
+        const p = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
         if (live) setProducts((p.products ?? []).filter((x) => x.is_active));
       } catch (e) {
         if (live) setError((e as Error).message);

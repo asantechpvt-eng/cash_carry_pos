@@ -85,7 +85,7 @@ import {
   karachiMonthRange,
   useRetailCustomers,
   useRetailDepartments,
-  useRetailProducts,
+  useRetailProductSearch,
   type PickerOption,
 } from "../components/PremiumFilterBar";
 import { CustomReportBuilder } from "../components/CustomReportBuilder";
@@ -3584,7 +3584,7 @@ function PriceChangeHistorySection() {
   const [item, setItem] = useState<PickerOption | null>(null);
   const [sourceFilter, setSourceFilter] = useState("");
   const [actorFilter, setActorFilter] = useState("");
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
   const [report, setReport] = useState<{
     business_name: string | null;
     rows: PriceHistoryRow[];
@@ -3595,14 +3595,24 @@ function PriceChangeHistorySection() {
   const [error, setError] = useState<string | null>(null);
 
   // ?product_id= deep link (product detail panel): resolve the label
-  // once the product list loads.
+  // with one product read (speed round 2 — no catalog download).
   const productIdParam = searchParams.get("product_id");
   useEffect(() => {
-    if (productIdParam && !item && products) {
-      const found = products.find((p) => p.id === productIdParam);
-      if (found) setItem(found);
-    }
-  }, [productIdParam, products, item]);
+    if (!productIdParam || item) return;
+    let live = true;
+    apiGet<{ product: { id: string; name: string; sku: string } }>(
+      `/api/retail/products/${productIdParam}`,
+    )
+      .then((d) => {
+        if (live && d.product) {
+          setItem({ id: d.product.id, label: d.product.name, sub: d.product.sku });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [productIdParam, item]);
 
   useEffect(() => {
     let live = true;
@@ -3686,7 +3696,7 @@ function PriceChangeHistorySection() {
         <FilterPicker
           label="Item"
           placeholder="Type code, name or SKU — or press F1"
-          options={products}
+          options={null} searchOptions={productSearch}
           value={item}
           onPick={setItem}
           onClear={() => setItem(null)}
@@ -4515,7 +4525,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
 
   useEffect(() => {
     let live = true;
-    apiGet<{ stock: StockRow[] }>("/api/retail/stock")
+    apiGet<{ stock: StockRow[] }>("/api/retail/stock?light=1")
       .then((r) => {
         if (live) {
           setStock(r.stock ?? []);
@@ -4846,8 +4856,8 @@ function CutSizeSection() {
     (async () => {
       try {
         const [p, s] = await Promise.all([
-          apiGet<{ products: CutSizeProduct[] }>("/api/retail/products"),
-          apiGet<{ stock: StockRow[] }>("/api/retail/stock"),
+          apiGet<{ products: CutSizeProduct[] }>("/api/retail/products?light=1"),
+          apiGet<{ stock: StockRow[] }>("/api/retail/stock?light=1"),
         ]);
         if (live) {
           setProducts(p.products ?? []);

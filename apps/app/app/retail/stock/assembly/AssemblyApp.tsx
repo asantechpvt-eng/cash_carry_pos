@@ -100,7 +100,7 @@ export default function AssemblyApp() {
     void load();
     void (async () => {
       try {
-        const res = await apiGet<{ products: CatalogProduct[] }>("/api/retail/products");
+        const res = await apiGet<{ products: CatalogProduct[] }>("/api/retail/products?light=1");
         setProducts(res.products ?? []);
       } catch {
         /* the list still renders without the picker */

@@ -67,7 +67,7 @@ import {
   karachiMonthRange,
   useRetailCustomers,
   useRetailDepartments,
-  useRetailProducts,
+  useRetailProductSearch,
   useRetailSuppliers,
   type PickerOption,
 } from "./PremiumFilterBar";
@@ -763,7 +763,7 @@ export function CustomReportBuilder() {
     topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
-  const products = useRetailProducts();
+  const productSearch = useRetailProductSearch();
   const customers = useRetailCustomers();
   const suppliers = useRetailSuppliers();
   const departments = useRetailDepartments();
@@ -1079,7 +1079,7 @@ export function CustomReportBuilder() {
                 <FilterPicker
                   label="Item Code"
                   placeholder="Type code, name or SKU — or press F1"
-                  options={products}
+                  options={null} searchOptions={productSearch}
                   value={item}
                   onPick={(o) => {
                     setItem(o);

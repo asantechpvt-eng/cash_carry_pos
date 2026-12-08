@@ -15,6 +15,8 @@ import { matchesCategory } from "@/lib/retail-categories";
 import {
   fetchLowStockThreshold,
   fetchStock,
+  fetchStockPage,
+  fetchStockQuantities,
   fetchStockSalesProfit,
   fetchSupplierProductIds,
 } from "@/lib/retail-stock-store";
@@ -178,6 +180,51 @@ export async function GET(req: Request) {
       session.tenantId,
       branchId,
     );
+    if (url.searchParams.get("light") === "1") {
+      const quantities = await fetchStockQuantities(client, stockScope);
+      return {
+        stock: quantities,
+        summary: null,
+        total: quantities.length,
+        filterCounts: null,
+      };
+    }
+    // (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
+    // Paged mode in SQL: KPIs + tab counts + page computed in the
+    // database instead of aggregating the whole catalog in JS on
+    // every Stock open. Same sets, same figures (fetchStockPage).
+    if (limit !== undefined) {
+      const supplierIds =
+        supplierId !== null
+          ? await fetchSupplierProductIds(client, supplierId)
+          : null;
+      const paged = await fetchStockPage(client, {
+        threshold,
+        scope: stockScope,
+        productId,
+        supplierProductIds: supplierIds,
+        category,
+        filter: filterParam,
+        department: departmentParam,
+        q: qParam,
+        limit,
+        offset,
+      });
+      const profit = await fetchStockSalesProfit(client, branchId);
+      return {
+        stock: paged.stock,
+        summary: {
+          ...paged.kpis,
+          total_sales_profit_paisa: profit.gross_profit_estimate_paisa,
+          stock_value_paisa: paged.kpis.purchase_price_paisa,
+          low_stock_threshold: threshold,
+          total_sales_paisa: profit.total_sales_paisa,
+          completed_bills: profit.completed_bills,
+        },
+        total: paged.total,
+        filterCounts: paged.filterCounts,
+      };
+    }
     let stock = await fetchStock(client, undefined, threshold, stockScope);
     if (productId !== null) {
       stock = stock.filter((r) => r.product_id === productId);
