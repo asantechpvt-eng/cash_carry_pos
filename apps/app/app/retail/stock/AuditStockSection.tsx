@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
-import { karachiToday, type PickerOption } from "../components/PremiumFilterBar";
+import { karachiToday } from "../components/PremiumFilterBar";
 import {
   Card,
   EmptyNote,
@@ -111,7 +111,7 @@ export default function AuditStockSection() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AuditDetail | null>(null);
   const [categories, setCategories] = useState<CategoryRow[] | null>(null);
-  const [branches, setBranches] = useState<PickerOption[] | null>(null);
+  const [branches, setBranches] = useState<{ id: string; name: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Create form (date defaults today, counted-by defaults to me,
@@ -178,7 +178,7 @@ export default function AuditStockSection() {
     });
     void apiGet<{ branches: { id: string; name: string }[] }>("/api/branches").then((res) => {
       if (!("error" in res)) {
-        setBranches(res.branches.map((b) => ({ value: b.id, label: b.name })));
+        setBranches(res.branches);
       }
     });
     void loadAudits();
@@ -336,7 +336,7 @@ export default function AuditStockSection() {
 
   if (me && me.role_name !== "owner" && me.role_name !== "supervisor") {
     return (
-      <Card>
+      <Card title="Audit stock">
         <EmptyNote>Audit stock is available to the owner and supervisor.</EmptyNote>
       </Card>
     );
@@ -350,11 +350,10 @@ export default function AuditStockSection() {
 
   return (
     <div className="space-y-4">
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
+      {error ? <ErrorBox error={error} /> : null}
 
       {!detail ? (
-        <Card>
-          <h3 className="text-base font-semibold">New audit</h3>
+        <Card title="New audit">
           <p className="text-sm text-slate-500">
             Count items physically and compare with the system stock. Date defaults to today and
             remarks are optional — only the item and its physical count are required.
@@ -388,8 +387,8 @@ export default function AuditStockSection() {
               >
                 <option value="">Whole shop</option>
                 {(branches ?? []).map((b) => (
-                  <option key={b.value} value={b.value}>
-                    {b.label}
+                  <option key={b.id} value={b.id}>
+                    {b.name}
                   </option>
                 ))}
               </select>
@@ -429,8 +428,7 @@ export default function AuditStockSection() {
       ) : null}
 
       {!detail ? (
-        <Card>
-          <h3 className="text-base font-semibold">Past audits</h3>
+        <Card title="Past audits">
           {audits === null ? (
             <EmptyNote>Loading audits…</EmptyNote>
           ) : audits.length === 0 ? (
@@ -484,7 +482,7 @@ export default function AuditStockSection() {
 
       {detail ? (
         <div className="space-y-4">
-          <Card>
+          <Card title={`Audit ${detail.audit_date ?? ""} · ${detail.counted_by ?? ""}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <button
@@ -498,9 +496,6 @@ export default function AuditStockSection() {
                 >
                   ← All audits
                 </button>
-                <h3 className="mt-1 text-base font-semibold">
-                  Audit {detail.audit_date ?? ""} · {detail.counted_by ?? ""}
-                </h3>
                 <p className="text-sm text-slate-500">
                   {detail.branch_name ?? "Whole shop"}
                   {detail.remarks ? ` · ${detail.remarks}` : ""}
@@ -550,7 +545,7 @@ export default function AuditStockSection() {
           </Card>
 
           {detail.status === "draft" ? (
-            <Card>
+            <Card title="Scan barcode">
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">Scan barcode</span>
                 <input
@@ -582,7 +577,7 @@ export default function AuditStockSection() {
             </Card>
           ) : null}
 
-          <Card>
+          <Card title="Audit items">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 className={category === "all" ? btnCls : btnGhostCls}

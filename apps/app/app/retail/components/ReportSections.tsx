@@ -1690,7 +1690,7 @@ export function AuditReportSection() {
   });
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("all");
-  const [branches, setBranches] = useState<PickerOption[] | null>(null);
+  const [branches, setBranches] = useState<{ id: string; name: string }[] | null>(null);
   const [rows, setRows] = useState<AuditReportRow[] | null>(null);
   const [totals, setTotals] = useState<AuditReportTotals | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1698,7 +1698,7 @@ export function AuditReportSection() {
   useEffect(() => {
     void apiGet<{ branches: { id: string; name: string }[] }>("/api/branches").then((res) => {
       if (!("error" in res)) {
-        setBranches(res.branches.map((b) => ({ value: b.id, label: b.name })));
+        setBranches(res.branches);
       }
     });
   }, []);
@@ -1754,7 +1754,7 @@ export function AuditReportSection() {
               ? [
                   {
                     key: "branch",
-                    label: `Branch: ${branches?.find((b) => b.value === branch)?.label ?? branch}`,
+                    label: `Branch: ${branches?.find((b) => b.id === branch)?.name ?? branch}`,
                     onRemove: () => setBranch("all"),
                   },
                 ]
@@ -1769,7 +1769,7 @@ export function AuditReportSection() {
               onChange={setBranch}
               options={[
                 { value: "all", label: "All branches" },
-                ...branches.map((b) => ({ value: b.value, label: b.label })),
+                ...branches.map((b) => ({ value: b.id, label: b.name })),
               ]}
             />
           )}

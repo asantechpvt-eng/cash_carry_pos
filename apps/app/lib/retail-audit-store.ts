@@ -439,7 +439,7 @@ export async function saveAuditEntries(
   return { audit: detail };
 }
 
-function auditNote(head: { audit_date: unknown; counted_by: unknown; remarks: unknown }): string {
+function auditNote(head: Record<string, unknown>): string {
   const date = head.audit_date ? String(head.audit_date).slice(0, 10) : "";
   const parts = [`Audit${date ? ` ${date}` : ""}`];
   if (head.counted_by) parts.push(`counted by ${head.counted_by}`);
@@ -633,7 +633,7 @@ export async function scanAuditLine(
   const scope = await resolveAuditScope(client, session.tenantId, (head.rows[0].branch_id as string | null) ?? null);
   let lineId: string;
   let existed = false;
-  if (existing.rowCount > 0) {
+  if ((existing.rowCount ?? 0) > 0) {
     lineId = existing.rows[0].id as string;
     existed = true;
   } else {
@@ -715,7 +715,7 @@ export interface AuditReport {
  *  with per-line variance + value, and loss/gain totals. */
 export async function fetchAuditReport(
   client: PoolClient,
-  args: { from: string; to: string; branchId?: string | null; q?: string },
+  args: { from: string; to: string; branchId?: string | null; q?: string | null },
 ): Promise<AuditReport> {
   const params: unknown[] = [args.from, args.to];
   let where = "c.count_type = 'audit' AND COALESCE(c.audit_date, c.created_at::date) >= $1 AND COALESCE(c.audit_date, c.created_at::date) <= $2";

@@ -22,9 +22,9 @@ import { computeVariance, isValidCountedQty } from "./retail-stock-counts.ts";
 
 export type VarianceTone = "loss" | "gain" | "none";
 
-export function varianceTone(varianceQty: number): VarianceTone {
-  if (varianceQty < 0) return "loss";
-  if (varianceQty > 0) return "gain";
+export function varianceTone(varianceQty: number | null): VarianceTone {
+  if (varianceQty !== null && varianceQty < 0) return "loss";
+  if (varianceQty !== null && varianceQty > 0) return "gain";
   return "none";
 }
 
