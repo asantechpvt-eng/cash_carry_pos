@@ -290,11 +290,17 @@ export async function fetchCashPosition(
       GROUP BY (${PKT_DATE_T})`,
     [from, to],
   );
+  // (207) Cash Shortage hits excluded from the cash-position
+  // expenses: the shortage expense is the variance, so including
+  // it would pull expected closing down to the counted figure and
+  // zero the variance column it is meant to explain. The hit
+  // still shows in Expenses / A-01 / Month Close.
   const expenses = await client.query(
     `SELECT expense_date::text AS date,
             COALESCE(SUM(amount_paisa), 0) AS expenses_paisa
        FROM expenses
-      WHERE status = 'active' AND expense_date >= $1::date AND expense_date <= $2::date
+      WHERE status = 'active' AND source_cash_count_id IS NULL
+        AND expense_date >= $1::date AND expense_date <= $2::date
       GROUP BY expense_date`,
     [from, to],
   );

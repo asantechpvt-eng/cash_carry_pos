@@ -326,10 +326,14 @@ export async function GET(req: Request) {
       return { conds, vals };
     };
     const expQ = easyConditions(false, true);
+    // (207) Exclude Cash Shortage hits (source_cash_count_id set):
+    // the shortage expense IS the variance — counting it in
+    // "Cash you should have" would hide the shortfall it records.
     const expRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total, count(*)::int AS n
          FROM expenses
         WHERE expense_date = $1::date AND status = 'active'
+          AND source_cash_count_id IS NULL
           ${expQ.conds.length ? `AND ${expQ.conds.join(" AND ")}` : ""}`,
       expQ.vals,
     );

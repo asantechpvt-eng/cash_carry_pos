@@ -90,6 +90,7 @@ class FakeDb {
     journal_entries: [],
     journal_lines: [],
     retail_cash_counts: [],
+    retail_manual_profits: [],
     retail_cash_movements: [],
     retail_loyalty_transactions: [],
     retail_held_receipts: [],
@@ -204,12 +205,35 @@ class FakeDb {
       );
       return this.q([{ total: rows.reduce((a, r) => a + num(r.amount_paisa), 0) }]);
     }
+    // (207) Month Close other income = manual profits in range
+    // (Cash Extra hits included).
+    if (s.includes("FROM retail_manual_profits") && s.includes("sum(amount_paisa)")) {
+      const rows = this.tables.retail_manual_profits.filter(
+        (r) =>
+          String(r.profit_date) >= String(p[0]) &&
+          String(r.profit_date) <= String(p[1]),
+      );
+      return this.q([{ total: rows.reduce((a, r) => a + num(r.amount_paisa), 0) }]);
+    }
     if (s.includes("FROM retail_cash_counts") && s.includes("count(*)")) {
-      const rows = this.tables.retail_cash_counts.filter(
+      // (207) Latest counted row per counter/day/branch only — a
+      // re-save inserts a new row and must not double the variance.
+      const inRange = this.tables.retail_cash_counts.filter(
         (r) =>
           String(r.business_date) >= String(p[0]) &&
-          String(r.business_date) <= String(p[1]),
+          String(r.business_date) <= String(p[1]) &&
+          r.counted_cash_paisa !== null &&
+          r.counted_cash_paisa !== undefined,
       );
+      const latest = new Map<string, Row>();
+      for (const r of inRange) {
+        const key = `${r.counter_no}|${r.business_date}|${r.branch_id ?? ""}`;
+        const prev = latest.get(key);
+        if (!prev || String(r.created_at) >= String(prev.created_at)) {
+          latest.set(key, r);
+        }
+      }
+      const rows = [...latest.values()];
       return this.q([
         {
           n: rows.length,

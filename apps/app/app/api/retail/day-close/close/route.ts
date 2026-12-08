@@ -18,6 +18,7 @@ import {
 } from "@/lib/retail-counter-session";
 import { parseCashCountBody } from "@/lib/retail-cash-counts";
 import { submitCashCount } from "@/lib/retail-cash-counts-store";
+import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import {
   summarizeDayClose,
   type DayCloseManualReturnRow,
@@ -180,7 +181,14 @@ export async function POST(req: Request) {
       const moneyReceivedPaisa = num(receivedRes.rows[0]?.received);
 
       // Expenses today (active only), branch-scoped when in scope.
-      const expConditions: string[] = ["expense_date = $1::date", "status = 'active'"];
+      // (207) Cash Shortage hits excluded — the shortage expense
+      // is the variance itself; including it would lower expected
+      // cash by the short amount on every re-save.
+      const expConditions: string[] = [
+        "expense_date = $1::date",
+        "status = 'active'",
+        "source_cash_count_id IS NULL",
+      ];
       const expValues: unknown[] = [date];
       if (effectiveBranchId !== null) {
         expValues.push(effectiveBranchId);
@@ -259,6 +267,11 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(outcome, { status: 201 });
   } catch (err) {
+    // (207) A closed month/period refuses the cash short/extra
+    // hit — surface its plain message, never a bare 500.
+    if (err instanceof CashVarianceHitError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

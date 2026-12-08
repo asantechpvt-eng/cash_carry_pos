@@ -2731,6 +2731,7 @@ function MonthClosingCard() {
                     Sales {formatPaisa(row.summary.sales_total_paisa)} ({row.summary.sales_count} bills) ·
                     Profit {formatPaisa(row.summary.profit_paisa)} ·
                     Expenses {formatPaisa(row.summary.expenses_paisa)} ·
+                    Other income {formatPaisa(row.summary.other_income_paisa ?? 0)} ·
                     Cash counts {row.summary.cash_counts} (variance {formatPaisa(row.summary.cash_variance_paisa)}) ·
                     Receivable {formatPaisa(row.summary.receivables_paisa)} ·
                     Payable {formatPaisa(row.summary.payables_paisa)}

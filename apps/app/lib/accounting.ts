@@ -52,6 +52,7 @@ export const ACCOUNT_CODES = {
   discountsGiven: "4030",
   otherIncome: "4040",
   operatingExpenses: "5000",
+  cashShortage: "5060",
   cogs: "5100",
   riderFees: "5200",
   salaryExpense: "5300",
@@ -87,6 +88,11 @@ const DEFAULT_ACCOUNTS: {
   { code: "5030", name: "Supplies Expense", type: "expense" },
   { code: "5040", name: "Marketing Expense", type: "expense" },
   { code: "5050", name: "Repairs & Maintenance", type: "expense" },
+  // Cash Shortage (207): a Day Close drawer shortfall journals here
+  // (Dr Cash Shortage / Cr Cash) so the short amount hits profit
+  // like any other expense. ensureChartOfAccounts inserts it for
+  // existing tenants on their next accounting use.
+  { code: "5060", name: "Cash Shortage", type: "expense" },
   { code: "5100", name: "COGS", type: "expense" },
   { code: "5200", name: "Rider Fees", type: "expense" },
   { code: "5300", name: "Salary Expense", type: "expense" },
@@ -99,6 +105,11 @@ const DEFAULT_CATEGORIES: { name: string; accountCode: string }[] = [
   { name: "Marketing", accountCode: "5040" },
   { name: "Repairs & Maintenance", accountCode: "5050" },
   { name: "Miscellaneous", accountCode: "5000" },
+  // Cash Shortage (207): system category for Day Close shortfalls.
+  // Deliberately NOT an AUTO category (lib/expense-management-core)
+  // — the short amount is real recorded money out, so it counts in
+  // the manual expense totals, A-01 and Month Close like rent does.
+  { name: "Cash Shortage", accountCode: "5060" },
 ];
 
 export async function ensureChartOfAccounts(

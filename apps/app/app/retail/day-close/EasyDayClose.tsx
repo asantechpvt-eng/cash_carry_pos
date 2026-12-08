@@ -254,7 +254,7 @@ export function EasySummary({
   );
 }
 
-function DifferenceLine({ countedPaisa, shouldHavePaisa }: { countedPaisa: number; shouldHavePaisa: number }) {
+function DifferenceLine({ countedPaisa, shouldHavePaisa, recorded }: { countedPaisa: number; shouldHavePaisa: number; recorded?: boolean }) {
   const diff = cashDifference(countedPaisa, shouldHavePaisa);
   if (diff.kind === "match") {
     return (
@@ -267,12 +267,14 @@ function DifferenceLine({ countedPaisa, shouldHavePaisa }: { countedPaisa: numbe
     return (
       <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-base font-semibold text-red-500">
         Cash is SHORT by {formatPaisa(diff.diffPaisa)} — counted cash is less than it should be.
+        {recorded ? " Recorded as a Cash Shortage expense." : ""}
       </p>
     );
   }
   return (
     <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-semibold text-emerald-600">
       Cash is EXTRA by {formatPaisa(diff.diffPaisa)} — counted cash is more than it should be.
+      {recorded ? " Recorded as Cash Extra income." : ""}
     </p>
   );
 }
@@ -375,6 +377,7 @@ export function DayCloseSteps({
             <DifferenceLine
               countedPaisa={closed.counted_cash_paisa}
               shouldHavePaisa={closed.expected_cash_paisa}
+              recorded
             />
           )}
           <button
@@ -918,6 +921,7 @@ export function CashDrawerNote({
                   <DifferenceLine
                     countedPaisa={saved.counted_cash_paisa ?? 0}
                     shouldHavePaisa={saved.expected_cash_paisa}
+                    recorded
                   />
                 )}
                 <button

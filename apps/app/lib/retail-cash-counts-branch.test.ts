@@ -158,6 +158,35 @@ class FakeDb {
         );
       return this.q(rows.map((r) => ({ ...r, counted_by_name: null })));
     }
+    // (207) Cash short/extra hit sync (lib/retail-cash-variance-
+    // hit-store.ts) runs inside submitCashCount. This suite pins
+    // branch scoping of counts, not the hit itself (that is
+    // retail-cash-variance-hit.test.ts), so the hit's queries get
+    // empty/idempotent answers here.
+    if (s.includes("JOIN retail_cash_counts")) return this.q([]);
+    if (s.includes("FROM retail_closed_months")) return this.q([]);
+    if (s.includes("FROM accounting_periods")) return this.q([]);
+    if (s.includes("FROM users WHERE id")) {
+      return this.q([{ branch_id: MAIN, full_name: "Usman" }]);
+    }
+    if (s.includes("INSERT INTO accounts")) return this.q([]);
+    if (s.includes("INSERT INTO expense_categories")) return this.q([]);
+    if (s.includes("FROM expense_categories")) {
+      return this.q([{ id: "cat-shortage", account_id: "acc-5060" }]);
+    }
+    if (s.includes("SELECT id FROM accounts WHERE code")) {
+      return this.q([{ id: `acc-${p[0]}` }]);
+    }
+    if (s.includes("INSERT INTO journal_entries")) {
+      return this.q([{ id: "journal-1" }]);
+    }
+    if (s.includes("INSERT INTO journal_lines")) return this.q([]);
+    if (s.includes("FROM journal_entries e")) {
+      return this.q([{ id: "journal-1", is_reversed: false }]);
+    }
+    if (s.includes("FROM journal_lines l")) return this.q([]);
+    if (s.includes("INSERT INTO expenses")) return this.q([]);
+    if (s.includes("INSERT INTO audit_log")) return this.q([]);
     throw new Error(`FakeDb: unexpected query: ${s.slice(0, 120)}`);
   }
 }

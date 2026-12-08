@@ -89,10 +89,30 @@ export async function computeMonthSummary(
       WHERE status = 'active' AND expense_date >= $1::date AND expense_date <= $2::date`,
     [from, to],
   );
+  // (207) Other income = manual profits in the month, Cash Extra
+  // hits included — the same basis A-01 adds to net income, so
+  // Month Close and A-01 agree. Cash Shortage hits are already
+  // inside expenses_paisa above (they are expense rows).
+  const otherIncome = await client.query(
+    `SELECT COALESCE(sum(amount_paisa), 0)::bigint AS total
+       FROM retail_manual_profits
+      WHERE profit_date >= $1::date AND profit_date <= $2::date`,
+    [from, to],
+  );
+  // (207) Variance over the LATEST counted row per counter/day/
+  // branch only: a re-save inserts a new count row, and summing
+  // every row double-counted the same drawer (and disagreed with
+  // the single hit entry the books hold).
   const cash = await client.query(
     `SELECT count(*)::bigint AS n, COALESCE(sum(variance_paisa), 0)::bigint AS variance
-       FROM retail_cash_counts
-      WHERE business_date >= $1::date AND business_date <= $2::date`,
+       FROM (
+         SELECT DISTINCT ON (counter_no, business_date, branch_id)
+                variance_paisa
+           FROM retail_cash_counts
+          WHERE business_date >= $1::date AND business_date <= $2::date
+            AND counted_cash_paisa IS NOT NULL
+          ORDER BY counter_no, business_date, branch_id, created_at DESC
+       ) latest`,
     [from, to],
   );
   const receivables = await client.query(
@@ -129,6 +149,7 @@ export async function computeMonthSummary(
     sales_total_paisa: salesTotal,
     profit_paisa: salesTotal - Math.round(num(cogs.rows[0].cost)),
     expenses_paisa: num(expenses.rows[0].total),
+    other_income_paisa: num(otherIncome.rows[0].total),
     cash_counts: num(cash.rows[0].n),
     cash_variance_paisa: num(cash.rows[0].variance),
     receivables_paisa: num(receivables.rows[0].total),

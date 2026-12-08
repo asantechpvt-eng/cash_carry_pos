@@ -23,6 +23,7 @@ import {
 } from "@/lib/retail-counter-session";
 import { parseCashCountBody, parseCashCountsBranchParam } from "@/lib/retail-cash-counts";
 import { fetchCashCounts, submitCashCount } from "@/lib/retail-cash-counts-store";
+import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -178,6 +179,11 @@ export async function POST(req: Request) {
     if ("error" in outcome) return badRequest(outcome.error);
     return NextResponse.json(outcome, { status: 201 });
   } catch (err) {
+    // (207) A closed month/period refuses the cash short/extra
+    // hit — surface its plain message, never a bare 500.
+    if (err instanceof CashVarianceHitError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

@@ -16,6 +16,7 @@ import {
 } from "@/lib/retail-day-close";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import { splitLegsFromStored } from "@/lib/retail-split";
+import { syncCashVarianceHit } from "@/lib/retail-cash-variance-hit-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -181,6 +182,7 @@ export async function submitCashCount(
         : computeExpectedCashPaisa(floatPaisa, cashSales) - Math.max(drops, 0);
     variance = computeCashVariancePaisa(input.counted_cash_paisa, expected);
   }
+  let row: Record<string, unknown>;
   if (existing.rowCount) {
     const res = await client.query(
       `UPDATE retail_cash_counts
@@ -192,19 +194,41 @@ export async function submitCashCount(
         WHERE id = $1 RETURNING *`,
       [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, input.branch_id, input.denominations_paisa],
     );
-    return shape(res.rows[0]);
+    row = shape(res.rows[0]);
+  } else {
+    const res = await client.query(
+      `INSERT INTO retail_cash_counts
+         (tenant_id, branch_id, counter_no, business_date, float_paisa,
+          counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by, note,
+          denominations_paisa)
+       VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [tenantId, input.branch_id, input.counter_no, input.business_date, floatPaisa,
+       input.counted_cash_paisa, expected, variance, userId, input.note,
+       input.denominations_paisa],
+    );
+    row = shape(res.rows[0]);
   }
-  const res = await client.query(
-    `INSERT INTO retail_cash_counts
-       (tenant_id, branch_id, counter_no, business_date, float_paisa,
-        counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by, note,
-        denominations_paisa)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [tenantId, input.branch_id, input.counter_no, input.business_date, floatPaisa,
-     input.counted_cash_paisa, expected, variance, userId, input.note,
-     input.denominations_paisa],
-  );
-  return shape(res.rows[0]);
+  // (207, owner Dec 8) The variance HITS the books: short -> one
+  // linked Cash Shortage expense, extra -> one linked Cash Extra
+  // income, balanced -> none. This is the one chokepoint both Day
+  // Close save routes share, so no save path can skip the hit.
+  // A closed month/period throws CashVarianceHitError and the
+  // caller's transaction rolls the whole close back loudly.
+  if (input.counted_cash_paisa !== null) {
+    await syncCashVarianceHit(
+      client,
+      { tenantId, userId, pinVerified: false, role: null },
+      {
+        id: row.id as string,
+        branch_id: (row.branch_id as string | null) ?? null,
+        counter_no: num(row.counter_no),
+        business_date: String(row.business_date).slice(0, 10),
+        variance_paisa: variance,
+        counted_by: userId,
+      },
+    );
+  }
+  return row;
 }
 
 export interface CounterDrawerExpected {
@@ -310,7 +334,14 @@ export async function fetchCounterDrawerExpected(
   );
   const moneyReceivedPaisa = num(receivedRes.rows[0]?.received);
 
-  const expConditions: string[] = ["expense_date = $1::date", "status = 'active'"];
+  // (207) Cash Shortage hits are excluded: the shortage expense is
+  // the variance itself, so counting it here would lower expected
+  // cash by the short amount and chase its own tail on re-save.
+  const expConditions: string[] = [
+    "expense_date = $1::date",
+    "status = 'active'",
+    "source_cash_count_id IS NULL",
+  ];
   const expValues: unknown[] = [businessDate];
   if (branchId) {
     expValues.push(branchId);
