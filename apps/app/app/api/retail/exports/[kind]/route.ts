@@ -158,6 +158,7 @@ import {
 } from "@/lib/retail-stock-store";
 import { filterStockRows, type StockFilter } from "@/lib/retail-stock";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
+import { parseDeadDaysParam } from "@/lib/retail-stock-health";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
 import {
   fetchAllItemsReport,
@@ -2033,12 +2034,23 @@ const branchRole = await sessionRole(session);
       );
     }
     // stock-health: reuse the Wave 1 report builder so the file can
-    // never disagree with the Reports screen.
+    // never disagree with the Reports screen. The dead-stock
+    // filters ride along (dead_days / category / q) so the file
+    // matches the filtered list on screen; movers, ageing and
+    // reorder are the whole catalog either way.
     const settingsRes = await client.query(
       "SELECT retail_dead_stock_days, retail_forecast_lead_days FROM tenant_settings LIMIT 1",
     );
     const settings = resolveRetailWave1Settings((settingsRes.rows[0] ?? null) as RetailWave1SettingsRow | null);
-    const report = await fetchStockHealth(client, settings);
+    const deadDays = parseDeadDaysParam(
+      url.searchParams.get("dead_days"),
+      settings.retail_dead_stock_days,
+    );
+    const report = await fetchStockHealth(client, settings, undefined, {
+      deadDays,
+      category: url.searchParams.get("category") ?? "",
+      q: url.searchParams.get("q") ?? "",
+    });
     return stockHealthExportTable(report);
   });
   if (table === null) {

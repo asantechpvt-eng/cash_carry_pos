@@ -6,12 +6,25 @@ import type { PoolClient } from "pg";
 import {
   buildReorderSuggestions,
   buildSlowStockRows,
+  categoryCounts,
+  DEAD_STOCK_PAGE_SIZE,
+  filterFactsByCategory,
+  filterFactsByQuery,
   findDeadStock,
+  pageOf,
   rankMovers,
   summarizeAgeing,
   type BatchAgeFact,
+  type CategoryCount,
+  type DeadStockRow,
   type ProductSalesFact,
 } from "@/lib/retail-stock-health";
+import {
+  defaultDiscountValueOf,
+} from "@/lib/retail-schemes";
+import {
+  fetchProductDefaultDiscountSchemes,
+} from "@/lib/retail-schemes-store";
 import type { RetailWave1Settings } from "@/lib/retail-wave1-settings";
 
 function num(value: unknown): number {
@@ -23,15 +36,30 @@ export function todayIso(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
+export interface StockHealthOptions {
+  /** Idle threshold in days; defaults to the tenant setting. */
+  deadDays?: number;
+  /** Category filter: "" = all, "__none__" = no category set. */
+  category?: string;
+  /** Name/SKU substring filter. */
+  q?: string;
+  /** When set, the dead-stock list is paged (1-based). */
+  page?: number;
+  /** Page size, default 100, max 200. */
+  pageSize?: number;
+}
+
 export async function fetchStockHealth(
   client: PoolClient,
   settings: RetailWave1Settings,
   today = todayIso(),
+  opts: StockHealthOptions = {},
 ) {
+  const deadDays = opts.deadDays ?? settings.retail_dead_stock_days;
   // (speed round 2) Aggregate joins, not four correlated
   // subqueries per product (46,817 x 4 probes). Same facts.
   const products = await client.query(
-    `SELECT p.id, p.sku, p.name, p.base_unit,
+    `SELECT p.id, p.sku, p.name, p.base_unit, p.category, p.retail_price_paisa,
             COALESCE(b.stock_qty, 0) AS stock_qty,
             COALESCE(b.stock_value, 0) AS stock_value,
             s.last_sale_date,
@@ -64,7 +92,53 @@ export async function fetchStockHealth(
     stock_value_paisa: Math.round(num(r.stock_value)),
     last_sale_date: (r.last_sale_date as string | null) ?? null,
     units_sold_30d: num(r.units_sold_30d),
+    category: (r.category as string | null) ?? null,
+    retail_price_paisa: num(r.retail_price_paisa),
   }));
+
+  // The dead / slow lists honour the search filter; movers, ageing
+  // and reorder keep the whole catalog — a dead-stock filter must
+  // never change the other sections of the report.
+  const searched = filterFactsByQuery(facts, opts.q);
+  const deadAll = findDeadStock(searched, deadDays, today);
+  // Chip-bar counts are computed on the dead list BEFORE the
+  // category filter (so every chip stays visible), and the totals
+  // below are the category-filtered figures the screen shows.
+  const counts: CategoryCount[] = categoryCounts(deadAll);
+  const deadInCategory = filterFactsByCategory(deadAll, opts.category);
+  const deadTotal = deadInCategory.length;
+  const deadValue = deadInCategory.reduce((s, d) => s + d.stock_value_paisa, 0);
+  const paged =
+    opts.page === undefined
+      ? deadInCategory
+      : pageOf(deadInCategory, opts.page, opts.pageSize ?? DEAD_STOCK_PAGE_SIZE);
+  const slow = buildSlowStockRows(searched, deadDays, today);
+
+  // Standing Default Discounts, attached only for the rows the
+  // screen actually shows (one page + the 50 slow rows): the
+  // batched read resolves per product, so attaching for an
+  // unpaged 46k-row list would be unbounded work. The slow list
+  // is capped at 50, so its rows always carry their discount.
+  // Only ACTIVE resolutions are shown — an inactive scheme
+  // applies nothing anywhere, so no surface may show its saving.
+  const attachDiscounts = opts.page !== undefined || deadTotal <= 500;
+  let dead_stock: DeadStockRow[] = paged;
+  let slow_stock = slow;
+  {
+    const deadIds = attachDiscounts ? paged.map((r) => r.product_id) : [];
+    const ids = [...new Set([...deadIds, ...slow.map((r) => r.product_id)])];
+    const schemes = await fetchProductDefaultDiscountSchemes(client, ids);
+    const attach = <T extends { product_id: string }>(row: T) => {
+      const scheme = schemes.get(row.product_id);
+      return {
+        ...row,
+        default_discount:
+          scheme && scheme.is_active ? defaultDiscountValueOf(scheme) : null,
+      };
+    };
+    if (attachDiscounts) dead_stock = paged.map(attach);
+    slow_stock = slow.map(attach);
+  }
 
   const batches = await client.query(
     `SELECT product_id, qty_on_hand, cost_paisa, received_at::date::text AS received_date
@@ -83,10 +157,21 @@ export async function fetchStockHealth(
       retail_dead_stock_days: settings.retail_dead_stock_days,
       retail_forecast_lead_days: settings.retail_forecast_lead_days,
     },
-    dead_stock: findDeadStock(facts, settings.retail_dead_stock_days, today),
+    dead_stock,
+    dead_stock_total: deadTotal,
+    dead_stock_value_paisa: deadValue,
+    // Totals before the category filter (threshold + search still
+    // apply) — the stat cards use these so a category click does
+    // not rewrite the report summary.
+    dead_stock_total_all: deadAll.length,
+    dead_stock_value_all_paisa: deadAll.reduce((s, d) => s + d.stock_value_paisa, 0),
+    dead_stock_days: deadDays,
+    category_counts: counts,
+    category_filter: opts.category ?? "",
+    q_filter: opts.q ?? "",
     // (T9 3.7) One ranked Slow / Dead list for the Top Selling
     // page's second tab — same facts, dead first.
-    slow_stock: buildSlowStockRows(facts, settings.retail_dead_stock_days, today),
+    slow_stock,
     movers: rankMovers(facts),
     ageing: summarizeAgeing(batchFacts, today),
     suggested_reorder: buildReorderSuggestions(facts, settings.retail_forecast_lead_days),

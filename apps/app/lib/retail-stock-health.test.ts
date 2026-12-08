@@ -6,10 +6,17 @@ import {
   ageingBucketKey,
   buildReorderSuggestions,
   buildSlowStockRows,
+  categoryCounts,
+  filterFactsByCategory,
+  filterFactsByQuery,
   findDeadStock,
+  pageOf,
+  parseDeadDaysParam,
+  parsePageParams,
   rankMovers,
   suggestReorder,
   summarizeAgeing,
+  UNCATEGORISED,
   type ProductSalesFact,
 } from "./retail-stock-health.ts";
 
@@ -25,6 +32,8 @@ function fact(partial: Partial<ProductSalesFact>): ProductSalesFact {
     stock_value_paisa: 10000,
     last_sale_date: TODAY,
     units_sold_30d: 30,
+    category: "Grocery",
+    retail_price_paisa: 15000,
     ...partial,
   };
 }
@@ -126,4 +135,74 @@ test("slow stock rows: limit caps the list, dead keeps priority", () => {
     2,
   );
   assert.deepEqual(rows.map((r) => r.product_id), ["a", "b"]);
+});
+
+// (Owner Dec 8, dead-stock report) Threshold / category / search /
+// paging controls for the working dead-stock list.
+test("parseDeadDaysParam: valid days pass, junk falls back to the setting", () => {
+  assert.equal(parseDeadDaysParam(null, 90), 90);
+  assert.equal(parseDeadDaysParam("30", 90), 30);
+  assert.equal(parseDeadDaysParam("180", 90), 180);
+  assert.equal(parseDeadDaysParam("0", 90), 90);
+  assert.equal(parseDeadDaysParam("-5", 90), 90);
+  assert.equal(parseDeadDaysParam("abc", 90), 90);
+  assert.equal(parseDeadDaysParam("30.5", 90), 90);
+  assert.equal(parseDeadDaysParam("99999", 90), 90);
+});
+
+test("parsePageParams: page >= 1, page size capped at 200, defaults 1/100", () => {
+  assert.deepEqual(parsePageParams(null, null), { page: 1, pageSize: 100 });
+  assert.deepEqual(parsePageParams("3", "50"), { page: 3, pageSize: 50 });
+  assert.deepEqual(parsePageParams("0", "500"), { page: 1, pageSize: 200 });
+  assert.deepEqual(parsePageParams("abc", "xyz"), { page: 1, pageSize: 100 });
+});
+
+test("filterFactsByCategory: all, one category, uncategorised", () => {
+  const facts = [
+    fact({ product_id: "a", category: "Grocery" }),
+    fact({ product_id: "b", category: "Toiletries" }),
+    fact({ product_id: "c", category: null }),
+    fact({ product_id: "d", category: "  " }),
+  ];
+  assert.deepEqual(filterFactsByCategory(facts, "").map((f) => f.product_id), ["a", "b", "c", "d"]);
+  assert.deepEqual(filterFactsByCategory(facts, "Grocery").map((f) => f.product_id), ["a"]);
+  assert.deepEqual(filterFactsByCategory(facts, UNCATEGORISED).map((f) => f.product_id), ["c", "d"]);
+  assert.deepEqual(filterFactsByCategory(facts, "Nope").map((f) => f.product_id), []);
+});
+
+test("filterFactsByQuery: name/SKU substring, case-insensitive, blank = all", () => {
+  const facts = [
+    fact({ product_id: "a", name: "Basmati Rice 5kg", sku: "BAS-5" }),
+    fact({ product_id: "b", name: "Coca-Cola 1.5L", sku: "COLA-15" }),
+  ];
+  assert.deepEqual(filterFactsByQuery(facts, "").map((f) => f.product_id), ["a", "b"]);
+  assert.deepEqual(filterFactsByQuery(facts, "basmati").map((f) => f.product_id), ["a"]);
+  assert.deepEqual(filterFactsByQuery(facts, "cola-15").map((f) => f.product_id), ["b"]);
+  assert.deepEqual(filterFactsByQuery(facts, "tea").map((f) => f.product_id), []);
+});
+
+test("categoryCounts: counts per category, most first, blank = No category", () => {
+  const dead = findDeadStock(
+    [
+      fact({ product_id: "a", category: "Grocery", last_sale_date: null }),
+      fact({ product_id: "b", category: "Grocery", last_sale_date: null }),
+      fact({ product_id: "c", category: null, last_sale_date: null }),
+      fact({ product_id: "d", category: "Toiletries", last_sale_date: null }),
+    ],
+    90,
+    TODAY,
+  );
+  assert.deepEqual(categoryCounts(dead), [
+    { category: "Grocery", count: 2 },
+    { category: null, count: 1 },
+    { category: "Toiletries", count: 1 },
+  ]);
+});
+
+test("pageOf: 1-based pages, out-of-range pages are empty", () => {
+  const rows = [1, 2, 3, 4, 5];
+  assert.deepEqual(pageOf(rows, 1, 2), [1, 2]);
+  assert.deepEqual(pageOf(rows, 3, 2), [5]);
+  assert.deepEqual(pageOf(rows, 4, 2), []);
+  assert.deepEqual(pageOf(rows, 0, 2), [1, 2]);
 });

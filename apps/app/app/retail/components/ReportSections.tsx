@@ -30,6 +30,14 @@ import { sortTopSellingByUnits, reorderStatusLabel } from "@/lib/retail-top-sell
 import type { RetailCategoryRow } from "@/lib/retail-categories";
 import { karachiMonthRange } from "@/lib/retail-dates";
 import {
+  netUnitPriceAfterDefaultDiscount,
+  type DefaultDiscountValue,
+} from "@/lib/retail-schemes";
+import {
+  DeadStockDiscountButton,
+  discountLabel,
+} from "./DeadStockDiscount";
+import {
   FilterDateRange,
   FilterPicker,
   FilterSelect,
@@ -898,6 +906,9 @@ interface SlowStockRow {
   units_sold_30d: number;
   days_since_last_sale: number | null;
   dead: boolean;
+  category: string | null;
+  retail_price_paisa: number;
+  default_discount?: DefaultDiscountValue | null;
 }
 
 export function SlowStockSection() {
@@ -907,6 +918,7 @@ export function SlowStockSection() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -929,7 +941,7 @@ export function SlowStockSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [refreshTick]);
 
   const rows = report?.slow_stock ?? [];
   const visible = useMemo(() => {
@@ -947,7 +959,8 @@ export function SlowStockSection() {
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock that is not moving: dead stock first (no sale in {deadDays} days, or
         never sold), then the slowest sellers of the last 30 days. Value is at batch
-        cost — the money locked on the shelf. Use Markdown to clear it.
+        cost — the money locked on the shelf. Use Markdown or a Default Discount
+        to clear it.
       </p>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <label className="text-sm text-muted">
@@ -990,6 +1003,7 @@ export function SlowStockSection() {
                     <th className={thNumCls}>Sold (30d)</th>
                     <th className={thNumCls}>On Hand</th>
                     <th className={thNumCls}>Value Locked</th>
+                    <th className={thCls}>Discount</th>
                     <th className={thCls}>Action</th>
                   </tr>
                 </thead>
@@ -1017,12 +1031,31 @@ export function SlowStockSection() {
                       </td>
                       <td className={tdNumCls}>{formatPaisa(r.stock_value_paisa)}</td>
                       <td className={tdCls}>
-                        <Link
-                          href="/retail/stock/markdown"
-                          className="font-semibold text-emerald-400 hover:underline"
-                        >
-                          Markdown →
-                        </Link>
+                        {r.default_discount ? (
+                          <>
+                            <span className="font-semibold text-emerald-400">{discountLabel(r.default_discount)}</span>
+                            <span className="block text-xs text-muted">Net {formatPaisa(netUnitPriceAfterDefaultDiscount(r.retail_price_paisa, r.default_discount))}</span>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className={tdCls}>
+                        <span className="flex flex-wrap items-center gap-3">
+                          <Link
+                            href="/retail/stock/markdown"
+                            className="font-semibold text-emerald-400 hover:underline"
+                          >
+                            Markdown →
+                          </Link>
+                          <DeadStockDiscountButton
+                            productId={r.product_id}
+                            productName={r.name}
+                            retailPricePaisa={r.retail_price_paisa}
+                            current={r.default_discount ?? null}
+                            onSaved={() => setRefreshTick((t) => t + 1)}
+                          />
+                        </span>
                       </td>
                     </tr>
                   ))}

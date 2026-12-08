@@ -23,6 +23,14 @@ import {
   toggleReportGroup,
 } from "@/lib/retail-reports-hub";
 import { formatPaisa } from "@/lib/money";
+import {
+  netUnitPriceAfterDefaultDiscount,
+  type DefaultDiscountValue,
+} from "@/lib/retail-schemes";
+import {
+  DeadStockDiscountButton,
+  discountLabel,
+} from "../components/DeadStockDiscount";
 import { formatAuditDetails } from "@/lib/retail-reports-c7";
 import {
   PRICE_HISTORY_FIELD_LABELS,
@@ -102,6 +110,9 @@ interface Fact {
   stock_value_paisa: number;
   last_sale_date: string | null;
   units_sold_30d: number;
+  category: string | null;
+  retail_price_paisa: number;
+  default_discount?: DefaultDiscountValue | null;
 }
 interface DeadRow extends Fact {
   days_since_last_sale: number | null;
@@ -115,6 +126,18 @@ interface Report {
   generated_for_date: string;
   settings: { retail_dead_stock_days: number; retail_forecast_lead_days: number };
   dead_stock: DeadRow[];
+  /** Total dead products in the filtered set (all pages). */
+  dead_stock_total: number;
+  /** Locked value of the filtered dead set (all pages). */
+  dead_stock_value_paisa: number;
+  /** Dead totals before the category filter (threshold + search
+   *  still apply) — the stat cards use these. */
+  dead_stock_total_all: number;
+  dead_stock_value_all_paisa: number;
+  /** Idle threshold the list was built with (days). */
+  dead_stock_days: number;
+  /** Per-category counts inside the dead set (chip bar). */
+  category_counts: { category: string | null; count: number }[];
   movers: { fast: Fact[]; slow: Fact[] };
   ageing: { key: string; label: string; qty: number; value_paisa: number; batch_count: number }[];
   suggested_reorder: Suggestion[];
@@ -3880,23 +3903,72 @@ function ZReportsSection() {
 function StockHealthSection() {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Dead-stock working list (owner Dec 8): idle threshold, category
+  // chips, name/SKU search and paging. deadDays starts null so the
+  // first load uses the tenant setting; the select then drives it.
+  const [deadDays, setDeadDays] = useState<number | null>(null);
+  const [category, setCategory] = useState("");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(query);
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     let live = true;
     (async () => {
       try {
-        const res = await apiGet<{ report: Report }>("/api/retail/reports/stock-health");
-        if (live) setReport(res.report);
+        const params = new URLSearchParams({ page: String(page) });
+        if (deadDays !== null) params.set("dead_days", String(deadDays));
+        if (category !== "") params.set("category", category);
+        if (debouncedQuery.trim() !== "") params.set("q", debouncedQuery.trim());
+        const res = await apiGet<{ report: Report }>(
+          `/api/retail/reports/stock-health?${params.toString()}`,
+        );
+        if (live) {
+          setReport(res.report);
+          if (deadDays === null) setDeadDays(res.report.settings.retail_dead_stock_days);
+          setError(null);
+        }
       } catch (e) {
         if (live) setError((e as Error).message);
       }
     })();
     return () => { live = false; };
-  }, []);
+  }, [deadDays, category, debouncedQuery, page, refreshTick]);
 
-  const deadDays = report?.settings.retail_dead_stock_days ?? 90;
+  const settingDays = report?.settings.retail_dead_stock_days ?? 90;
+  const effectiveDeadDays = deadDays ?? settingDays;
   const leadDays = report?.settings.retail_forecast_lead_days ?? 7;
   const ageingValue = report?.ageing.reduce((s, b) => s + b.value_paisa, 0) ?? 0;
+  const deadTotal = report?.dead_stock_total ?? report?.dead_stock.length ?? 0;
+  const deadValue = report?.dead_stock_value_paisa
+    ?? report?.dead_stock.reduce((s, d) => s + d.stock_value_paisa, 0) ?? 0;
+  // Stat-card figures ignore the category filter (they describe
+  // the whole dead set for the chosen threshold + search).
+  const deadStatTotal = report?.dead_stock_total_all ?? deadTotal;
+  const deadStatValue = report?.dead_stock_value_all_paisa ?? deadValue;
+  // "All" chip total = the dead set before the category filter
+  // (threshold + search still apply — it is the sum of the chips).
+  const deadAllTotal = (report?.category_counts ?? []).reduce((s, c) => s + c.count, 0);
+  const totalPages = Math.max(1, Math.ceil(deadTotal / 100));
+  const dayOptions = [...new Set([settingDays, 30, 90, 180])].sort((a, b) => a - b);
+  const dayLabel = (d: number) =>
+    d === 30 ? "1 month" : d === 90 ? "3 months" : d === 180 ? "6 months" : `${d} days`;
+  const exportQuery = (() => {
+    const params = new URLSearchParams();
+    params.set("dead_days", String(effectiveDeadDays));
+    if (category !== "") params.set("category", category);
+    if (debouncedQuery.trim() !== "") params.set("q", debouncedQuery.trim());
+    return params.toString();
+  })();
 
   return (
     <div className="space-y-6">
@@ -3906,15 +3978,15 @@ function StockHealthSection() {
       {report && (
         <>
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <StatCard label="Dead Stock Products" value={String(report.dead_stock.length)} sub={`Stock on hand, no sale in ${deadDays} days`} icon={<span aria-hidden>▦</span>} alert={report.dead_stock.length > 0} />
-            <StatCard label="Dead Stock Value" value={formatPaisa(report.dead_stock.reduce((s, d) => s + d.stock_value_paisa, 0))} sub="Valued at batch cost" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="Dead Stock Products" value={String(deadStatTotal)} sub={`Stock on hand, no sale in ${effectiveDeadDays} days`} icon={<span aria-hidden>▦</span>} alert={deadStatTotal > 0} />
+            <StatCard label="Dead Stock Value" value={formatPaisa(deadStatValue)} sub="Valued at batch cost" icon={<span aria-hidden>Rs</span>} />
             <StatCard label="Ageing Stock Value" value={formatPaisa(ageingValue)} sub="All batches on hand, at cost" icon={<span aria-hidden>◷</span>} />
             <StatCard label="Reorder Suggestions" value={String(report.suggested_reorder.length)} sub={`Lead time ${leadDays} days (setting)`} icon={<span aria-hidden>↻</span>} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">Stock health export:</span>
-            <ExportButtons base="/api/retail/exports/stock-health" />
+            <ExportButtons base="/api/retail/exports/stock-health" query={exportQuery} />
           </div>
 
           <Card title="Suggested reorder (based on recent sales)">
@@ -3953,34 +4025,147 @@ function StockHealthSection() {
             )}
           </Card>
 
-          <Card title={`Dead stock — no sale in ${deadDays} days`}>
-            {report.dead_stock.length === 0 ? (
-              <EmptyNote>No dead stock. Every stocked product has sold within the dead-stock window.</EmptyNote>
-            ) : (
-              <div className={tableWrapCls}>
-                <table className="w-full text-sm">
-                  <thead className={theadCls}>
-                    <tr>
-                      <th className={thCls}>Product</th>
-                      <th className={thNumCls}>Stock on Hand</th>
-                      <th className={thNumCls}>Stock Value</th>
-                      <th className={thCls}>Last Sale</th>
-                      <th className={thNumCls}>Days Since Last Sale</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.dead_stock.map((d) => (
-                      <tr key={d.product_id} className={`border-t border-line ${trCls}`}>
-                        <td className={tdCls}><span className="font-medium text-ink">{d.name}</span> <span className="text-xs text-faint">{d.sku}</span></td>
-                        <td className={tdNumCls}>{fmtQty(d.stock_qty, d.base_unit)}</td>
-                        <td className={tdNumCls}>{formatPaisa(d.stock_value_paisa)}</td>
-                        <td className={tdCls}>{d.last_sale_date ?? "Never sold"}</td>
-                        <td className={tdNumCls}>{d.days_since_last_sale === null ? "—" : d.days_since_last_sale}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <Card title={`Dead stock — no sale in ${effectiveDeadDays} days`}>
+            <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+              Stock that has not sold for the chosen window. Pick a
+              threshold, filter by category, and set a Default Discount
+              on a row to clear it — the counter, the product list and
+              return refunds all use the same discount at once.
+            </p>
+            <div className="mb-3 flex flex-wrap items-end gap-2">
+              <label className="text-sm text-muted">
+                No sale in
+                <select
+                  className={inputCls}
+                  value={effectiveDeadDays}
+                  onChange={(e) => {
+                    setDeadDays(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  aria-label="Dead stock threshold"
+                >
+                  {dayOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {dayLabel(d)}{d === settingDays ? " (setting)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm text-muted">
+                Search
+                <input
+                  type="text"
+                  className={inputCls}
+                  value={query}
+                  placeholder="Search by product name or SKU"
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search dead stock products"
+                />
+              </label>
+            </div>
+            {(report.category_counts?.length ?? 0) > 0 && (
+              <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter dead stock by category">
+                <button
+                  type="button"
+                  onClick={() => { setCategory(""); setPage(1); }}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${category === "" ? "border-emerald-500 bg-emerald-500/15 text-emerald-300" : "border-line bg-panel text-muted hover:text-ink"}`}
+                >
+                  All ({deadAllTotal})
+                </button>
+                {report.category_counts.map((c) => (
+                  <button
+                    key={c.category ?? "__none__"}
+                    type="button"
+                    onClick={() => { setCategory(c.category ?? "__none__"); setPage(1); }}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${(c.category ?? "__none__") === category ? "border-emerald-500 bg-emerald-500/15 text-emerald-300" : "border-line bg-panel text-muted hover:text-ink"}`}
+                  >
+                    {c.category ?? "No category"} ({c.count})
+                  </button>
+                ))}
               </div>
+            )}
+            {deadTotal === 0 ? (
+              <EmptyNote>No dead stock. Every stocked product has sold within the dead-stock window.</EmptyNote>
+            ) : report.dead_stock.length === 0 ? (
+              <EmptyNote>No products match these filters.</EmptyNote>
+            ) : (
+              <>
+                <p className="mb-3 text-sm text-muted">
+                  {deadTotal} dead product{deadTotal === 1 ? "" : "s"} ·{" "}
+                  {formatPaisa(deadValue)} locked at batch cost
+                  {totalPages > 1 && ` · Page ${page} of ${totalPages}`}
+                </p>
+                <div className={tableWrapCls}>
+                  <table className="w-full text-sm">
+                    <thead className={theadCls}>
+                      <tr>
+                        <th className={thCls}>Product</th>
+                        <th className={thCls}>Category</th>
+                        <th className={thCls}>Last Sale</th>
+                        <th className={thNumCls}>Days Since Sale</th>
+                        <th className={thNumCls}>On Hand</th>
+                        <th className={thNumCls}>Stock Value</th>
+                        <th className={thNumCls}>Retail</th>
+                        <th className={thCls}>Discount</th>
+                        <th className={thCls}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.dead_stock.map((d) => (
+                        <tr key={d.product_id} className={`border-t border-line ${trCls}`}>
+                          <td className={tdCls}><span className="font-medium text-ink">{d.name}</span> <span className="text-xs text-faint">{d.sku}</span></td>
+                          <td className={tdCls}>{d.category ?? "—"}</td>
+                          <td className={tdCls}>{d.last_sale_date ?? "Never sold"}</td>
+                          <td className={tdNumCls}>{d.days_since_last_sale === null ? "—" : d.days_since_last_sale}</td>
+                          <td className={tdNumCls}>{fmtQty(d.stock_qty, d.base_unit)}</td>
+                          <td className={tdNumCls}>{formatPaisa(d.stock_value_paisa)}</td>
+                          <td className={tdNumCls}>{formatPaisa(d.retail_price_paisa)}</td>
+                          <td className={tdCls}>
+                            {d.default_discount ? (
+                              <>
+                                <span className="font-semibold text-emerald-400">{discountLabel(d.default_discount)}</span>
+                                <span className="block text-xs text-muted">Net {formatPaisa(netUnitPriceAfterDefaultDiscount(d.retail_price_paisa, d.default_discount))}</span>
+                              </>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          <td className={tdCls}>
+                            <DeadStockDiscountButton
+                              productId={d.product_id}
+                              productName={d.name}
+                              retailPricePaisa={d.retail_price_paisa}
+                              current={d.default_discount ?? null}
+                              onSaved={() => setRefreshTick((t) => t + 1)}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {totalPages > 1 && (
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      className={btnGhostCls}
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      ← Previous
+                    </button>
+                    <span className="text-sm text-muted">Page {page} of {totalPages}</span>
+                    <button
+                      type="button"
+                      className={btnGhostCls}
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Next →
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </Card>
 

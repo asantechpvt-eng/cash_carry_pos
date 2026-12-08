@@ -19,6 +19,16 @@
 //                     This is a sales-velocity rule, labelled on
 //                     screen exactly as "Suggested reorder (based on
 //                     recent sales)".
+//
+// (Owner Dec 8, dead-stock report) The dead-stock list is also a
+// working list: the report screen lets the owner pick the idle
+// threshold (1 / 3 / 6 months), filter by category, search by
+// name/SKU, page through it, and set a Default Discount on a row
+// from the list. The helpers below (parseDeadDaysParam,
+// filterFactsByCategory, filterFactsByQuery, categoryCounts,
+// pageOf) are the pure rules behind those controls.
+
+import type { DefaultDiscountValue } from "./retail-schemes.ts";
 
 export interface ProductSalesFact {
   product_id: string;
@@ -30,6 +40,108 @@ export interface ProductSalesFact {
   /** YYYY-MM-DD of the most recent completed sale, or null = never sold. */
   last_sale_date: string | null;
   units_sold_30d: number;
+  /** Derived product category (text), null = no category set. */
+  category: string | null;
+  /** Standing retail price, paisa — the discount popup shows the
+   *  net price against it. */
+  retail_price_paisa: number;
+  /** Standing Default Discount, when the read attached it (paged
+   *  reads attach it for the returned rows; unpaged bulk reads
+   *  such as the export leave it undefined). Null = no discount. */
+  default_discount?: DefaultDiscountValue | null;
+}
+
+/** Threshold choices the dead-stock report offers (days). */
+export const DEAD_STOCK_DAY_OPTIONS = [30, 90, 180] as const;
+
+/** Sentinel category value meaning "no category set". */
+export const UNCATEGORISED = "__none__";
+
+/** Dead-stock page size the report screen uses. */
+export const DEAD_STOCK_PAGE_SIZE = 100;
+
+/** Parse ?dead_days= — an integer 1..3650, else the fallback
+ *  (the tenant setting). Never throws, never trusts the client. */
+export function parseDeadDaysParam(raw: string | null, fallback: number): number {
+  if (raw === null) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 3650) return fallback;
+  return n;
+}
+
+/** Parse ?page= / ?page_size= — page >= 1, page size 1..200. */
+export function parsePageParams(
+  rawPage: string | null,
+  rawPageSize: string | null,
+): { page: number; pageSize: number } {
+  const page = Number(rawPage);
+  const pageSize = Number(rawPageSize);
+  return {
+    page: rawPage === null || !Number.isInteger(page) || page < 1 ? 1 : page,
+    pageSize:
+      rawPageSize === null || !Number.isInteger(pageSize) || pageSize < 1
+        ? DEAD_STOCK_PAGE_SIZE
+        : Math.min(pageSize, 200),
+  };
+}
+
+/** Per-category counts inside a dead-stock list (the chip bar).
+ *  Sorted most products first; null = "No category". */
+export interface CategoryCount {
+  category: string | null;
+  count: number;
+}
+
+export function categoryCounts(
+  dead: readonly { category: string | null }[],
+): CategoryCount[] {
+  const map = new Map<string | null, number>();
+  for (const row of dead) {
+    const key = row.category === null || row.category.trim() === "" ? null : row.category;
+    map.set(key, (map.get(key) ?? 0) + 1);
+  }
+  return [...map.entries()]
+    .map(([category, count]) => ({ category, count }))
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        String(a.category ?? "").localeCompare(String(b.category ?? "")),
+    );
+}
+
+/** Narrow facts to one category: "" / undefined = all,
+ *  UNCATEGORISED = no category set, otherwise an exact match. */
+export function filterFactsByCategory<T extends { category: string | null }>(
+  facts: readonly T[],
+  category: string | null | undefined,
+): T[] {
+  if (category === undefined || category === null || category === "") return [...facts];
+  if (category === UNCATEGORISED) {
+    return facts.filter((f) => f.category === null || f.category.trim() === "");
+  }
+  return facts.filter((f) => f.category === category);
+}
+
+/** Narrow facts by name/SKU substring (case-insensitive); blank
+ *  query returns everything. */
+export function filterFactsByQuery<T extends { name: string; sku: string }>(
+  facts: readonly T[],
+  q: string | null | undefined,
+): T[] {
+  const needle = (q ?? "").trim().toLowerCase();
+  if (!needle) return [...facts];
+  return facts.filter(
+    (f) =>
+      f.name.toLowerCase().includes(needle) ||
+      f.sku.toLowerCase().includes(needle),
+  );
+}
+
+/** One page of rows (1-based page). Out-of-range pages return []. */
+export function pageOf<T>(rows: readonly T[], page: number, pageSize: number): T[] {
+  const p = Math.max(1, Math.floor(page));
+  const s = Math.max(1, Math.floor(pageSize));
+  return rows.slice((p - 1) * s, p * s);
 }
 
 export function daysBetween(fromDate: string, toDate: string): number {
