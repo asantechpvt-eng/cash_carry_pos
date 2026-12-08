@@ -1677,6 +1677,32 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
   useEffect(() => {
     if (meStatus === "loading" || navQuery !== "") return;
+    // Back-pill landing: restore the page's content scroll FIRST
+    // and independently of the sidebar — most retail tabs hide
+    // the sidebar, so gating this on the nav existing would skip
+    // it exactly where it matters (drive Dec 8: Prices content
+    // saved 800, restored 0). Async content grows the page, so
+    // retry briefly; never fight a scroll already past the place.
+    const backReturn = readBackReturn();
+    const backLanding = backReturn !== null && backReturn.to === pathname;
+    if (backLanding) {
+      const y = readPageScroll(pathname);
+      if (y > 0) {
+        const restore = () => {
+          if (window.location.pathname !== pathname) return;
+          const el = document.querySelector(".retail-scroll");
+          if (el instanceof HTMLElement) {
+            if (el.scrollTop < y - 4) el.scrollTop = y;
+          } else if (window.scrollY < y - 4) {
+            window.scrollTo(0, y);
+          }
+        };
+        requestAnimationFrame(restore);
+        window.setTimeout(restore, 250);
+        window.setTimeout(restore, 700);
+      }
+      clearBackReturn();
+    }
     const nav = navScrollRef.current;
     if (!nav) return;
     const saved = clampSidebarNavScroll(
@@ -1695,8 +1721,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     // arrival (sidebar link, browser back) uses the tracked
     // previous tab. Consumed once handled so later Find typing
     // never re-scrolls the nav under the owner.
-    const backReturn = readBackReturn();
-    const backLanding = backReturn !== null && backReturn.to === pathname;
     const cameFrom = backLanding ? backReturn.from : cameFromRef.current;
     let handledCameFrom = false;
     if (cameFrom && cameFrom !== pathname) {
@@ -1732,27 +1756,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           active.scrollIntoView({ block: "nearest" });
         }
       }
-    }
-    if (backLanding) {
-      // Restore the landing page's content scroll (async dashboard
-      // content grows the page, so retry briefly; never fight a
-      // scroll the owner already made past the saved place).
-      const y = readPageScroll(pathname);
-      if (y > 0) {
-        const restore = () => {
-          if (window.location.pathname !== pathname) return;
-          const el = document.querySelector(".retail-scroll");
-          if (el instanceof HTMLElement) {
-            if (el.scrollTop < y - 4) el.scrollTop = y;
-          } else if (window.scrollY < y - 4) {
-            window.scrollTo(0, y);
-          }
-        };
-        requestAnimationFrame(restore);
-        window.setTimeout(restore, 250);
-        window.setTimeout(restore, 700);
-      }
-      clearBackReturn();
     }
     cameFromRef.current = null;
   }, [pathname, meStatus, hideRetailSidebar, navQuery]);
