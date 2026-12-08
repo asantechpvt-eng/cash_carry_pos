@@ -247,12 +247,15 @@ export async function GET(req: Request, { params }: Ctx) {
   // callers, each file must match its own screen.
   const isBuilderExport = url.searchParams.get("source") === "builder";
 
+  // (Rebase fix, Dec 8: the first arm must NOT include "customers" —
+  // the third arm below gates the customers export on the "customers"
+  // feature, exactly as on base 19e858c. Adding customers to the
+  // first arm made the third arm unreachable and tsc flagged TS2367.)
   const featureKey =
     kind === "credit" ||
     kind === "ledgers" ||
     kind === "customer-ledger" ||
-    kind === "customer-ledger-list" ||
-    kind === "customers"
+    kind === "customer-ledger-list"
       ? "udhaar"
       : kind === "products" ||
           kind === "stock" ||
