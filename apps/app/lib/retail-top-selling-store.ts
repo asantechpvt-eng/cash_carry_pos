@@ -3,6 +3,7 @@
 // aggregation in lib/retail-top-selling.ts. Days are Asia/Karachi
 // calendar days of retail_sales.created_at (the day-close rule).
 import type { PoolClient } from "pg";
+import { branchBatchWhereClause, resolveBranchStockScope } from "@/lib/branch-stock";
 import { dateWindow } from "@/lib/retail-insights";
 import {
   attachStockCover,
@@ -30,7 +31,7 @@ function todayInTenantTz(): string {
 
 export async function fetchTopSelling(
   client: PoolClient,
-  args: { days: number; limit: number; departmentId?: string | null; category?: string | null },
+  args: { tenantId: string; days: number; limit: number; departmentId?: string | null; category?: string | null; branchId?: string | null },
 ): Promise<{ days: number; rows: TopSellingRow[]; totals: ReturnType<typeof topSellingTotals> }> {
   const endDate = todayInTenantTz();
   const from = dateWindow(endDate, args.days)[0];
@@ -56,6 +57,17 @@ export async function fetchTopSelling(
     values.push(category);
     categoryClause = ` AND p.category = $${values.length}`;
   }
+  // Branch Switcher (owner Dec 8, 2026): ?branch=<id> narrows the
+  // ranking to one branch's sales; null (the "all" default) is the
+  // pooled chain view. Sales follow the sales-report rule — strict
+  // s.branch_id = $n, so a branch's ranking never counts another
+  // branch's bills.
+  const branchId = args.branchId ?? null;
+  let branchClause = "";
+  if (branchId !== null) {
+    values.push(branchId);
+    branchClause = ` AND s.branch_id = $${values.length}`;
+  }
   const res = await client.query(
     `SELECT i.product_id, i.product_name, i.sale_id, i.base_qty,
             i.line_total_paisa, p.cost_paisa, p.category
@@ -64,7 +76,7 @@ export async function fetchTopSelling(
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
         AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${deptClause}${categoryClause}`,
+        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${deptClause}${categoryClause}${branchClause}`,
     values,
   );
   const items: TopSellingItemRow[] = res.rows.map((r) => ({
@@ -79,17 +91,21 @@ export async function fetchTopSelling(
   const ranked = computeTopSelling(items, { limit: args.limit });
   // Current stock per ranked product, one query — the cover the
   // owner asked for (Dec 8, 2026): stock on hand ÷ daily sale rate.
-  // Stock is pooled for retail (branch scoping lands with the
-  // branch-switcher train); the same pooled total the Stock screen
-  // shows is used here, so the two can never disagree.
+  // Branch Switcher (Dec 8, 2026): the stock is scoped to the same
+  // branch as the sales (location-based scope from lib/branch-stock;
+  // the Main Branch keeps the legacy NULL pool), so this column
+  // always matches the Stock screen's on-hand for the same branch —
+  // the two can never disagree. Null branch ("all") stays pooled.
   const stockById = new Map<string, number>();
   if (ranked.length > 0) {
+    const scope = await resolveBranchStockScope(client, args.tenantId, branchId);
+    const stockClause = branchBatchWhereClause(scope, 2);
     const stockRes = await client.query(
       `SELECT product_id, SUM(qty_on_hand) AS qty
          FROM stock_batches
-        WHERE product_id = ANY($1::uuid[])
+        WHERE product_id = ANY($1::uuid[])${stockClause.sql}
         GROUP BY product_id`,
-      [ranked.map((r) => r.product_id)],
+      [ranked.map((r) => r.product_id), ...stockClause.params],
     );
     for (const r of stockRes.rows) {
       stockById.set(r.product_id as string, num(r.qty));

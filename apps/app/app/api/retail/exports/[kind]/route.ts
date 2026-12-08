@@ -585,7 +585,7 @@ export async function GET(req: Request, { params }: Ctx) {
   // branch/department is a 400 and never an empty file.
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
-    kind === "dashboard" || kind === "supplier-payables" || kind === "audit";
+    kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling";
   let branchFilter: string | null = null;
   let deptFilter: string | null = null;
   if (filterable) {
@@ -1157,10 +1157,12 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     if (kind === "top-selling") {
       const report = await fetchTopSelling(client, {
+        tenantId: session.tenantId,
         days,
         limit,
         departmentId: premiumDepartmentId,
         category: premiumCategory,
+        branchId: branchFilter,
       });
       return topSellingExportTable(report.rows, days);
     }

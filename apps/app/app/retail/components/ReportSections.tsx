@@ -7,9 +7,14 @@
 // Reports and its own tab. Moving the code changed no query: every
 // figure still comes from the same API the section already used.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+  writeRetailBranchSelection,
+} from "@/lib/retail-branch-selection";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa } from "@/lib/money";
 import {
@@ -609,11 +614,34 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
   // category). Options come from the derived categories list.
   const [category, setCategory] = useState<string>("all");
   const [categories, setCategories] = useState<RetailCategoryRow[] | null>(null);
+  // Branch Switcher (owner Dec 8, 2026): "all" or one branch id. The
+  // header switcher owns the selection: this picker follows it (URL
+  // ?branch=, stored selection, change event) and writes through the
+  // same shared selection so the header badge stays in sync. Shown
+  // only when the tenant has more than one branch.
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () =>
+      window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
   // "Needs order only" — show just the rows whose cover is under
   // 14 days (Order now + Low stock), so the owner sees at a glance
   // what to buy before the shelf runs out.
   const [needsOrderOnly, setNeedsOrderOnly] = useState(false);
-  const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } } | null>(null);
+  const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number }; branches: { id: string; name: string }[]; branch_filter: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
@@ -637,11 +665,17 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
         const query = new URLSearchParams({ days: String(days) });
         if (department !== "all") query.set("department", department);
         if (category !== "all") query.set("category", category);
-        const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number } }>(
+        if (branch !== "all") query.set("branch", branch);
+        const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number }; branches: { id: string; name: string }[]; branch_filter: string }>(
           `/api/retail/reports/top-selling?${query.toString()}`,
         );
         if (live) {
-          setReport(res);
+          setReport({
+            rows: res.rows,
+            totals: res.totals,
+            branches: res.branches ?? [],
+            branch_filter: res.branch_filter ?? "all",
+          });
           setError(null);
         }
       } catch (e) {
@@ -649,7 +683,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
       }
     })();
     return () => { live = false; };
-  }, [days, department, category, generation]);
+  }, [days, department, category, branch, generation]);
 
   const rows = report === null ? [] : rankBy === "units" ? sortTopSellingByUnits(report.rows) : report.rows;
   const searched = useMemo(() => filterTopSelling(rows, query), [rows, query]);
@@ -669,10 +703,11 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
         item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
         department={{ value: department, onChange: setDepartment }}
         onGenerate={() => setGeneration((g) => g + 1)}
-        hasActiveFilters={department !== "all" || category !== "all" || needsOrderOnly || query.trim() !== "" || item !== null}
+        hasActiveFilters={department !== "all" || category !== "all" || branch !== "all" || needsOrderOnly || query.trim() !== "" || item !== null}
         onClear={() => {
           setDepartment("all");
           setCategory("all");
+          setBranch("all");
           setNeedsOrderOnly(false);
           setQuery("");
           setItem(null);
@@ -680,6 +715,9 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
         resultText={report ? `${visible.length} of ${report.rows.length} products` : undefined}
         activeChips={[
           ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(branch !== "all"
+            ? [{ key: "branch", label: `Branch: ${report?.branches.find((b) => b.id === branch)?.name ?? branch}`, onRemove: () => setBranch("all") }]
+            : []),
           ...(department !== "all"
             ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
             : []),
@@ -691,7 +729,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             : []),
         ]}
         exportBase="/api/retail/exports/top-selling"
-        exportQuery={`days=${days}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}`}
+        exportQuery={`days=${days}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}`}
         extra={
           <>
             <span className="text-sm text-muted">Period:</span>
@@ -723,6 +761,17 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             >
               Units sold
             </button>
+            {report !== null && report.branches.length > 1 && (
+              <FilterSelect
+                label="Branch"
+                value={branch}
+                onChange={setBranch}
+                options={[
+                  { value: "all", label: "All branches" },
+                  ...report.branches.map((b) => ({ value: b.id, label: b.name })),
+                ]}
+              />
+            )}
             {categories !== null && categories.length > 0 && (
               <FilterSelect
                 label="Category"

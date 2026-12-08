@@ -9,9 +9,10 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
 
-// GET /api/retail/reports/top-selling?days=7|30|90&limit=20&category=<name> — the
+// GET /api/retail/reports/top-selling?days=7|30|90&limit=20&category=<name>&branch=<id|all> — the
 // Top Selling ranking (Phase 5, Xona parity). Owner/supervisor
 // only, gated on retail_counter (035 business-type gate first).
 //
@@ -57,10 +58,40 @@ export async function GET(req: Request) {
   if (category !== null && (category.length === 0 || category.length > 120)) {
     return badRequest("category must be between 1 and 120 characters");
   }
+  // Branch Switcher (owner Dec 8, 2026): ?branch=<id|all> narrows the
+  // ranking to one branch; "all" (the default) is the chain view.
+  // Same rule as the sales report — the branch list comes back so the
+  // screen renders its picker only when the tenant has > 1 branch.
+  const branchParam = params.get("branch");
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
 
-  const report = await withTenant(session.tenantId, (client) =>
-    fetchTopSelling(client, { days, limit, departmentId: department ?? null, category }),
-  );
+  const { report, branches } = await withTenant(session.tenantId, async (client) => {
+    const branchesRes = await client.query<{ id: string; name: string }>(
+      "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
+    );
+    if (
+      requestedBranchId !== null &&
+      !branchesRes.rows.some((b) => b.id === requestedBranchId)
+    ) {
+      return { report: null, branches: branchesRes.rows };
+    }
+    const report = await fetchTopSelling(client, {
+      tenantId: session.tenantId,
+      days,
+      limit,
+      departmentId: department ?? null,
+      category,
+      branchId: requestedBranchId,
+    });
+    return { report, branches: branchesRes.rows };
+  });
+  if (report === null) return badRequest("Unknown branch");
 
-  return NextResponse.json(report);
+  return NextResponse.json({
+    ...report,
+    branches,
+    branch_filter: requestedBranchId ?? "all",
+  });
 }
