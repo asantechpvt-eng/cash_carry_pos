@@ -3912,6 +3912,29 @@ function StockHealthSection() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [page, setPage] = useState(1);
   const [refreshTick, setRefreshTick] = useState(0);
+  // Last-sold date range (optional, inclusive).
+  const [lastSoldFrom, setLastSoldFrom] = useState("");
+  const [lastSoldTo, setLastSoldTo] = useState("");
+  // Branch scope follows the header switcher (owner) / own branch
+  // (staff — the server enforces the same lock).
+  const [branch, setBranch] = useState<string>(() => readStoredRetailBranch() ?? "all");
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranch(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") {
+        setBranch(detail);
+        setPage(1);
+      }
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -3929,6 +3952,9 @@ function StockHealthSection() {
         if (deadDays !== null) params.set("dead_days", String(deadDays));
         if (category !== "") params.set("category", category);
         if (debouncedQuery.trim() !== "") params.set("q", debouncedQuery.trim());
+        if (lastSoldFrom !== "") params.set("from", lastSoldFrom);
+        if (lastSoldTo !== "") params.set("to", lastSoldTo);
+        if (branch !== "all") params.set("branch", branch);
         const res = await apiGet<{ report: Report }>(
           `/api/retail/reports/stock-health?${params.toString()}`,
         );
@@ -3942,7 +3968,7 @@ function StockHealthSection() {
       }
     })();
     return () => { live = false; };
-  }, [deadDays, category, debouncedQuery, page, refreshTick]);
+  }, [deadDays, category, debouncedQuery, page, refreshTick, lastSoldFrom, lastSoldTo, branch]);
 
   const settingDays = report?.settings.retail_dead_stock_days ?? 90;
   const effectiveDeadDays = deadDays ?? settingDays;
@@ -3967,6 +3993,9 @@ function StockHealthSection() {
     params.set("dead_days", String(effectiveDeadDays));
     if (category !== "") params.set("category", category);
     if (debouncedQuery.trim() !== "") params.set("q", debouncedQuery.trim());
+    if (lastSoldFrom !== "") params.set("from", lastSoldFrom);
+    if (lastSoldTo !== "") params.set("to", lastSoldTo);
+    if (branch !== "all") params.set("branch", branch);
     return params.toString();
   })();
 
@@ -4062,6 +4091,26 @@ function StockHealthSection() {
                   aria-label="Search dead stock products"
                 />
               </label>
+              <label className="text-sm text-muted">
+                Last sold from
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={lastSoldFrom}
+                  onChange={(e) => { setLastSoldFrom(e.target.value); setPage(1); }}
+                  aria-label="Dead stock last sold from"
+                />
+              </label>
+              <label className="text-sm text-muted">
+                Last sold to
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={lastSoldTo}
+                  onChange={(e) => { setLastSoldTo(e.target.value); setPage(1); }}
+                  aria-label="Dead stock last sold to"
+                />
+              </label>
             </div>
             {(report.category_counts?.length ?? 0) > 0 && (
               <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter dead stock by category">
@@ -4123,7 +4172,7 @@ function StockHealthSection() {
                           <td className={tdCls}>
                             {d.default_discount ? (
                               <>
-                                <span className="font-semibold text-emerald-400">{discountLabel(d.default_discount)}</span>
+                                <span className="mr-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-300">Discounted</span><span className="font-semibold text-emerald-400">{discountLabel(d.default_discount)}</span>
                                 <span className="block text-xs text-muted">Net {formatPaisa(netUnitPriceAfterDefaultDiscount(d.retail_price_paisa, d.default_discount))}</span>
                               </>
                             ) : (

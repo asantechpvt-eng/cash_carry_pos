@@ -351,6 +351,20 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     range = { from: fromP ?? "", to: toP ?? "" };
   }
+  // stock-health (dead stock): ?from=&to= is the optional last-sold
+  // date range on screen — absent means no bound, never this month.
+  if (kind === "stock-health") {
+    const fromP = url.searchParams.get("from");
+    const toP = url.searchParams.get("to");
+    if (
+      (fromP !== null && fromP !== "" && (!DATE_RE.test(fromP) || !isRealDate(fromP))) ||
+      (toP !== null && toP !== "" && (!DATE_RE.test(toP) || !isRealDate(toP))) ||
+      (fromP && toP && fromP > toP)
+    ) {
+      return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+    }
+    range = { from: fromP ?? "", to: toP ?? "" };
+  }
   if (kind === "transfers") {
     const statusRaw = url.searchParams.get("status") ?? "all";
     if (statusRaw !== "all" && !["draft", "in_transit", "received", "cancelled"].includes(statusRaw)) {
@@ -626,8 +640,9 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers";
+    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health";
   let branchFilter: string | null = null;
+  let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
   if (filterable) {
     const branchParam = url.searchParams.get("branch");
@@ -640,6 +655,7 @@ const branchRole = await sessionRole(session);
   const branchRefused = branchLockRefused(branchLock, branchParam);
   if (branchRefused) return forbidden(branchRefused);
     branchFilter = lockedBranchId(branchLock, branchParam);
+    mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
     if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers") && deptFilter !== null) {
@@ -2050,6 +2066,10 @@ const branchRole = await sessionRole(session);
       deadDays,
       category: url.searchParams.get("category") ?? "",
       q: url.searchParams.get("q") ?? "",
+      lastSoldFrom: range?.from ?? "",
+      lastSoldTo: range?.to ?? "",
+      branchId: branchFilter,
+      mainBranchId,
     });
     return stockHealthExportTable(report);
   });

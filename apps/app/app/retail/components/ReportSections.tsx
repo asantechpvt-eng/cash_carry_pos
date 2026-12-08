@@ -919,6 +919,23 @@ export function SlowStockSection() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
+  // Branch scope follows the header switcher (owner) / own branch
+  // (staff — the server enforces the same lock).
+  const [branch, setBranch] = useState<string>(() => readStoredRetailBranch() ?? "all");
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranch(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranch(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -929,7 +946,7 @@ export function SlowStockSection() {
             slow_stock: SlowStockRow[];
             settings: { retail_dead_stock_days: number };
           };
-        }>("/api/retail/reports/stock-health");
+        }>(`/api/retail/reports/stock-health${branch !== "all" ? `?branch=${encodeURIComponent(branch)}` : ""}`);
         if (live) {
           setReport(res.report);
           setError(null);
@@ -941,7 +958,7 @@ export function SlowStockSection() {
     return () => {
       live = false;
     };
-  }, [refreshTick]);
+  }, [refreshTick, branch]);
 
   const rows = report?.slow_stock ?? [];
   const visible = useMemo(() => {
@@ -1033,7 +1050,7 @@ export function SlowStockSection() {
                       <td className={tdCls}>
                         {r.default_discount ? (
                           <>
-                            <span className="font-semibold text-emerald-400">{discountLabel(r.default_discount)}</span>
+                            <span className="mr-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-300">Discounted</span><span className="font-semibold text-emerald-400">{discountLabel(r.default_discount)}</span>
                             <span className="block text-xs text-muted">Net {formatPaisa(netUnitPriceAfterDefaultDiscount(r.retail_price_paisa, r.default_discount))}</span>
                           </>
                         ) : (

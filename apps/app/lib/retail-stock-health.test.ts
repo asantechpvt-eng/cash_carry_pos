@@ -8,6 +8,7 @@ import {
   buildSlowStockRows,
   categoryCounts,
   filterFactsByCategory,
+  filterFactsByLastSoldRange,
   filterFactsByQuery,
   findDeadStock,
   pageOf,
@@ -217,4 +218,25 @@ test("pageOf: 1-based pages, out-of-range pages are empty", () => {
   assert.deepEqual(pageOf(rows, 3, 2), [5]);
   assert.deepEqual(pageOf(rows, 4, 2), []);
   assert.deepEqual(pageOf(rows, 0, 2), [1, 2]);
+});
+
+test("dead stock last-sold range: inclusive bounds, never-sold drops out", () => {
+  const facts = [
+    fact({ product_id: "a", last_sale_date: "2026-06-01" }),
+    fact({ product_id: "b", last_sale_date: "2026-07-15" }),
+    fact({ product_id: "c", last_sale_date: "2026-08-01" }),
+    fact({ product_id: "d", last_sale_date: null }),
+  ];
+  assert.deepEqual(
+    filterFactsByLastSoldRange(facts, "2026-06-01", "2026-07-15").map((f) => f.product_id),
+    ["a", "b"],
+  );
+  assert.deepEqual(
+    filterFactsByLastSoldRange(facts, "2026-07-01", "").map((f) => f.product_id),
+    ["b", "c"],
+  );
+  assert.deepEqual(
+    filterFactsByLastSoldRange(facts, "", "").map((f) => f.product_id),
+    ["a", "b", "c", "d"],
+  );
 });

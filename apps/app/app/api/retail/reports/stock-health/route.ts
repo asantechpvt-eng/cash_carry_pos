@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
+  badRequest,
+  forbidden,
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
 import {
@@ -30,6 +39,12 @@ import { resolveRetailWave1Settings } from "@/lib/retail-wave1-settings";
 // set, not just the page. Movers, ageing and reorder ignore the
 // filters — they describe the whole catalog.
 const ROLES = ["owner", "supervisor"] as const;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isRealDate(s: string): boolean {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -41,6 +56,36 @@ export async function GET(req: Request) {
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
   const url = new URL(req.url);
+  // Last-sold date range (optional, inclusive): ?from=&to= narrow
+  // the dead/slow lists to products last sold in the range.
+  const from = url.searchParams.get("from") ?? "";
+  const to = url.searchParams.get("to") ?? "";
+  if (
+    (from !== "" && (!DATE_RE.test(from) || !isRealDate(from))) ||
+    (to !== "" && (!DATE_RE.test(to) || !isRealDate(to))) ||
+    (from !== "" && to !== "" && from > to)
+  ) {
+    return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
+  // Branch lock (owner Dec 8): only the owner may pick a branch or
+  // all branches; a supervisor is bound to their own branch and an
+  // explicit cross-branch / "all" request is refused.
+  const branchParam = url.searchParams.get("branch");
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const branchRole = await sessionRole(session);
+  const branchLock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+  );
+  const branchRefused = branchLockRefused(branchLock, branchParam);
+  if (branchRefused) return forbidden(branchRefused);
+  const branchId = lockedBranchId(branchLock, branchParam);
+  if (
+    branchId !== null &&
+    !branchLock.branches.some((b) => b.id === branchId && b.is_active)
+  ) {
+    return badRequest("Unknown branch");
+  }
   const report = await withTenant(session.tenantId, async (client) => {
     const settingsRes = await client.query(
       `SELECT retail_tier_pricing_enabled, retail_blind_counts_enabled,
@@ -62,6 +107,10 @@ export async function GET(req: Request) {
       q: url.searchParams.get("q") ?? "",
       page: url.searchParams.get("page") === null ? undefined : page,
       pageSize,
+      lastSoldFrom: from,
+      lastSoldTo: to,
+      branchId,
+      mainBranchId: branchLock.mainBranchId,
     });
   });
   return NextResponse.json({ report });

@@ -9,6 +9,7 @@ import {
   categoryCounts,
   DEAD_STOCK_PAGE_SIZE,
   filterFactsByCategory,
+  filterFactsByLastSoldRange,
   filterFactsByQuery,
   findDeadStock,
   pageOf,
@@ -31,9 +32,19 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-/** Today as YYYY-MM-DD in UTC (expiry/age dates are calendar dates). */
+/** Today as YYYY-MM-DD in Asia/Karachi — the shop's business day,
+ *  the same date basis the sales report uses. (Was UTC: at 08:11 PKT
+ *  the API said Dec 7 while the shop was on Dec 8, so a DB count on
+ *  the PKT date read 12-13 products higher than the API — the
+ *  boundary products flipped a day late. Last-sale and received
+ *  dates below use the same Karachi basis so idle days are exact.) */
 export function todayIso(now = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
 }
 
 export interface StockHealthOptions {
@@ -47,6 +58,18 @@ export interface StockHealthOptions {
   page?: number;
   /** Page size, default 100, max 200. */
   pageSize?: number;
+  /** Last-sold date range (inclusive YYYY-MM-DD, "" = no bound).
+   *  Narrows the dead/slow lists like the search filter. */
+  lastSoldFrom?: string;
+  lastSoldTo?: string;
+  /** Branch scope: a branch id narrows stock (by batch location)
+   *  and sales to that branch; null/undefined = all branches
+   *  (owner only — the route resolves the branch lock, staff are
+   *  always bound to their own branch). Legacy NULL-location
+   *  batches and NULL-branch sales belong to the main branch. */
+  branchId?: string | null;
+  /** Main (oldest) branch id — owner of the legacy NULL pools. */
+  mainBranchId?: string | null;
 }
 
 export async function fetchStockHealth(
@@ -58,6 +81,8 @@ export async function fetchStockHealth(
   const deadDays = opts.deadDays ?? settings.retail_dead_stock_days;
   // (speed round 2) Aggregate joins, not four correlated
   // subqueries per product (46,817 x 4 probes). Same facts.
+  const branchId = opts.branchId ?? null;
+  const mainBranchId = opts.mainBranchId ?? null;
   const products = await client.query(
     `SELECT p.id, p.sku, p.name, p.base_unit, p.category, p.retail_price_paisa,
             COALESCE(b.stock_qty, 0) AS stock_qty,
@@ -66,22 +91,29 @@ export async function fetchStockHealth(
             COALESCE(s.units_sold_30d, 0) AS units_sold_30d
        FROM products p
        LEFT JOIN (
-         SELECT product_id, SUM(qty_on_hand) AS stock_qty,
-                SUM(qty_on_hand * cost_paisa) AS stock_value
-           FROM stock_batches GROUP BY product_id
+         SELECT sb.product_id, SUM(sb.qty_on_hand) AS stock_qty,
+                SUM(sb.qty_on_hand * sb.cost_paisa) AS stock_value
+           FROM stock_batches sb
+           LEFT JOIN stock_locations loc ON loc.id = sb.location_id
+          WHERE ($1::uuid IS NULL OR loc.branch_id = $1
+                 OR (loc.branch_id IS NULL AND $1 = $2::uuid))
+          GROUP BY sb.product_id
        ) b ON b.product_id = p.id
        LEFT JOIN (
          SELECT i.product_id,
-                MAX(s.created_at)::date::text AS last_sale_date,
+                MAX((s.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS last_sale_date,
                 SUM(i.base_qty) FILTER (
                   WHERE s.created_at >= (now() - interval '30 days')
                 ) AS units_sold_30d
            FROM retail_sale_items i
            JOIN retail_sales s ON s.id = i.sale_id
           WHERE s.status = 'completed'
+            AND ($1::uuid IS NULL OR s.branch_id = $1
+                 OR (s.branch_id IS NULL AND $1 = $2::uuid))
           GROUP BY i.product_id
        ) s ON s.product_id = p.id
       WHERE p.is_active = true ORDER BY p.name`,
+    [branchId, mainBranchId],
   );
   const facts: ProductSalesFact[] = products.rows.map((r) => ({
     product_id: r.id as string,
@@ -99,7 +131,11 @@ export async function fetchStockHealth(
   // The dead / slow lists honour the search filter; movers, ageing
   // and reorder keep the whole catalog — a dead-stock filter must
   // never change the other sections of the report.
-  const searched = filterFactsByQuery(facts, opts.q);
+  const searched = filterFactsByLastSoldRange(
+    filterFactsByQuery(facts, opts.q),
+    opts.lastSoldFrom,
+    opts.lastSoldTo,
+  );
   const deadAll = findDeadStock(searched, deadDays, today);
   // Chip-bar counts are computed on the dead list BEFORE the
   // category filter (so every chip stays visible), and the totals
@@ -141,8 +177,14 @@ export async function fetchStockHealth(
   }
 
   const batches = await client.query(
-    `SELECT product_id, qty_on_hand, cost_paisa, received_at::date::text AS received_date
-       FROM stock_batches WHERE qty_on_hand > 0`,
+    `SELECT sb.product_id, sb.qty_on_hand, sb.cost_paisa,
+            (sb.received_at AT TIME ZONE 'Asia/Karachi')::date::text AS received_date
+       FROM stock_batches sb
+       LEFT JOIN stock_locations loc ON loc.id = sb.location_id
+      WHERE sb.qty_on_hand > 0
+        AND ($1::uuid IS NULL OR loc.branch_id = $1
+             OR (loc.branch_id IS NULL AND $1 = $2::uuid))`,
+    [branchId, mainBranchId],
   );
   const batchFacts: BatchAgeFact[] = batches.rows.map((r) => ({
     product_id: r.product_id as string,
@@ -169,6 +211,9 @@ export async function fetchStockHealth(
     category_counts: counts,
     category_filter: opts.category ?? "",
     q_filter: opts.q ?? "",
+    last_sold_from: opts.lastSoldFrom ?? "",
+    last_sold_to: opts.lastSoldTo ?? "",
+    branch_id: branchId,
     // (T9 3.7) One ranked Slow / Dead list for the Top Selling
     // page's second tab — same facts, dead first.
     slow_stock,

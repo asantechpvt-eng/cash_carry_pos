@@ -142,6 +142,24 @@ export function filterFactsByQuery<T extends { name: string; sku: string }>(
   );
 }
 
+/** Narrow facts by last-sold date range (inclusive YYYY-MM-DD
+ *  bounds, either may be empty). When a bound is set, never-sold
+ *  products drop out — they have no last-sold date to place in
+ *  the range. No bounds = everything. */
+export function filterFactsByLastSoldRange<
+  T extends { last_sale_date: string | null },
+>(facts: readonly T[], from: string | null | undefined, to: string | null | undefined): T[] {
+  const lo = (from ?? "").trim();
+  const hi = (to ?? "").trim();
+  if (!lo && !hi) return [...facts];
+  return facts.filter(
+    (f) =>
+      f.last_sale_date !== null &&
+      (!lo || f.last_sale_date >= lo) &&
+      (!hi || f.last_sale_date <= hi),
+  );
+}
+
 /** One page of rows (1-based page). Out-of-range pages return []. */
 export function pageOf<T>(rows: readonly T[], page: number, pageSize: number): T[] {
   const p = Math.max(1, Math.floor(page));
