@@ -135,8 +135,8 @@ export async function fetchBankDeposits(
               s.branch_id, br.name AS branch_name,
               s.note, s.counter_no, u.full_name AS created_by_name,
               s.created_at
-         FROM retail_sales s,
-              jsonb_array_elements(s.split_legs) AS leg
+         FROM retail_sales s
+         CROSS JOIN LATERAL jsonb_array_elements(s.split_legs) AS leg
          LEFT JOIN retail_banks b ON b.id = (leg->>'paymentBankId')::uuid
          LEFT JOIN branches br ON br.id = s.branch_id
          LEFT JOIN customers c ON c.id = s.customer_id
