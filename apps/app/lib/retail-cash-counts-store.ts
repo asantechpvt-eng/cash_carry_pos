@@ -9,6 +9,13 @@ import {
   computeExpectedCashPaisa,
   type CashCountInput,
 } from "@/lib/retail-cash-counts";
+import {
+  summarizeDayClose,
+  type DayCloseManualReturnRow,
+  type DayCloseSaleRow,
+} from "@/lib/retail-day-close";
+import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
+import { splitLegsFromStored } from "@/lib/retail-split";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -180,19 +187,165 @@ export async function submitCashCount(
           SET float_paisa = $2, counted_cash_paisa = $3,
               expected_cash_paisa = $4, variance_paisa = $5,
               counted_by = $6, note = COALESCE($7, note),
-              branch_id = COALESCE($8, branch_id), updated_at = now()
+              branch_id = COALESCE($8, branch_id),
+              denominations_paisa = $9, updated_at = now()
         WHERE id = $1 RETURNING *`,
-      [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, input.branch_id],
+      [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, input.branch_id, input.denominations_paisa],
     );
     return shape(res.rows[0]);
   }
   const res = await client.query(
     `INSERT INTO retail_cash_counts
        (tenant_id, branch_id, counter_no, business_date, float_paisa,
-        counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by, note)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by, note,
+        denominations_paisa)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
     [tenantId, input.branch_id, input.counter_no, input.business_date, floatPaisa,
-     input.counted_cash_paisa, expected, variance, userId, input.note],
+     input.counted_cash_paisa, expected, variance, userId, input.note,
+     input.denominations_paisa],
   );
   return shape(res.rows[0]);
+}
+
+export interface CounterDrawerExpected {
+  float_paisa: number;
+  cash_sale_paisa: number;
+  money_received_paisa: number;
+  expenses_paisa: number;
+  safe_drops_paisa: number;
+  /** float + cash sale + money received − expenses − safe drops. */
+  expected_paisa: number;
+}
+
+/**
+ * Per-counter expected-cash breakdown for the Cash Drawer Note
+ * (200) — the SAME figures the easy close route
+ * (POST /api/retail/day-close/close) snapshots as "Cash you
+ * should have" for that counter, computed here from the same
+ * queries so the note's live difference can never disagree with
+ * the stored variance: the counter's sales aggregated by
+ * summarizeDayClose (net of cash refunds), money received as the
+ * day's total (it carries no counter in the data), expenses
+ * branch-scoped when a branch is in scope, safe drops for this
+ * counter, and the recorded opening float (a float-only count
+ * row), else 0. Money received / expenses are day totals, so —
+ * exactly like the close route — the breakdown is exact for the
+ * single-counter shops this screen serves.
+ */
+export async function fetchCounterDrawerExpected(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  branchId?: string | null,
+): Promise<CounterDrawerExpected> {
+  const conditions: string[] = [
+    "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+    "s.counter_no = $2",
+  ];
+  const values: unknown[] = [businessDate, counterNo];
+  if (branchId) {
+    values.push(branchId);
+    conditions.push(`s.branch_id = $${values.length}`);
+  }
+  const salesRes = await client.query(
+    `SELECT s.branch_id, s.counter_no, s.cashier_user_id,
+            s.status, s.payment_method,
+            s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+            s.amount_received_paisa,
+            s.returned_paisa, s.returned_refund_paisa,
+            s.returned_credit_paisa, s.returned_gross_paisa,
+            s.returned_discount_paisa, s.return_offset_paisa,
+            s.split_legs
+       FROM retail_sales s
+      WHERE ${conditions.join(" AND ")}`,
+    values,
+  );
+  const rows: DayCloseSaleRow[] = salesRes.rows.map((r) => ({
+    branch_id: (r.branch_id as string | null) ?? null,
+    branch_name: null,
+    counter_no: num(r.counter_no),
+    cashier_user_id: r.cashier_user_id as string,
+    cashier_name: null,
+    status: r.status as string,
+    payment_method: r.payment_method as string,
+    subtotal_paisa: num(r.subtotal_paisa),
+    discount_paisa: num(r.discount_paisa),
+    total_paisa: num(r.total_paisa),
+    amount_received_paisa: num(r.amount_received_paisa),
+    returned_paisa: num(r.returned_paisa),
+    returned_refund_paisa: num(r.returned_refund_paisa),
+    returned_credit_paisa: num(r.returned_credit_paisa),
+    returned_gross_paisa: num(r.returned_gross_paisa),
+    returned_discount_paisa: num(r.returned_discount_paisa),
+    return_offset_paisa: num(r.return_offset_paisa),
+    split_legs: splitLegsFromStored(r.split_legs),
+  }));
+  let manualReturns: DayCloseManualReturnRow[] = [];
+  if (!branchId) {
+    const mrRes = await client.query(
+      `SELECT r.created_by AS cashier_user_id,
+              u.full_name AS cashier_name,
+              r.total_paisa, r.refund_paisa
+         FROM retail_sale_returns r
+         LEFT JOIN users u ON u.id = r.created_by
+        WHERE r.sale_id IS NULL
+          AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+      [businessDate],
+    );
+    manualReturns = mrRes.rows.map((r) => ({
+      cashier_user_id: r.cashier_user_id as string,
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      total_paisa: num(r.total_paisa),
+      refund_paisa: num(r.refund_paisa),
+    }));
+  }
+  const cashSalePaisa = summarizeDayClose(rows, manualReturns).consolidated.cash_paisa;
+
+  const receivedRes = await client.query(
+    `SELECT COALESCE(-SUM(amount_paisa), 0) AS received
+       FROM credit_transactions
+      WHERE kind = 'payment'
+        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+    [businessDate],
+  );
+  const moneyReceivedPaisa = num(receivedRes.rows[0]?.received);
+
+  const expConditions: string[] = ["expense_date = $1::date", "status = 'active'"];
+  const expValues: unknown[] = [businessDate];
+  if (branchId) {
+    expValues.push(branchId);
+    expConditions.push(`branch_id = $${expValues.length}`);
+  }
+  const expRes = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS total
+       FROM expenses WHERE ${expConditions.join(" AND ")}`,
+    expValues,
+  );
+  const expensesPaisa = num(expRes.rows[0]?.total);
+
+  const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null);
+
+  const floatRes = await client.query(
+    `SELECT float_paisa FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2
+        AND branch_id IS NOT DISTINCT FROM $3
+      ORDER BY created_at DESC LIMIT 1`,
+    [businessDate, counterNo, branchId ?? null],
+  );
+  const floatPaisa = floatRes.rowCount ? num(floatRes.rows[0].float_paisa) : 0;
+
+  return {
+    float_paisa: floatPaisa,
+    cash_sale_paisa: cashSalePaisa,
+    money_received_paisa: moneyReceivedPaisa,
+    expenses_paisa: expensesPaisa,
+    safe_drops_paisa: safeDropsPaisa,
+    expected_paisa: cashYouShouldHavePaisa({
+      floatPaisa,
+      cashSalePaisa,
+      moneyReceivedPaisa,
+      expensesPaisa,
+      safeDropsPaisa,
+    }),
+  };
 }

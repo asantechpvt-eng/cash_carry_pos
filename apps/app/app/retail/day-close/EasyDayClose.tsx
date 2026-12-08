@@ -20,7 +20,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
-import { cashDifference } from "@/lib/retail-day-close-easy";
+import { cashDifference, cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
+import {
+  denominationsTotalPaisa,
+  PK_DENOMINATIONS_PAISA,
+} from "@/lib/retail-cash-counts";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   Card,
@@ -28,6 +32,13 @@ import {
   btnGhostCls,
   DialogCloseButton,
   inputCls,
+  tableWrapCls,
+  tdCls,
+  tdNumCls,
+  thCls,
+  thNumCls,
+  theadCls,
+  trCls,
   useEscapeClose,
 } from "../../components/ui";
 
@@ -57,6 +68,11 @@ export interface EasyCount {
   variance_paisa: number | null;
   float_paisa: number;
   counted_by_name: string | null;
+  /** (200, Cash Drawer Note) The denomination breakdown + note +
+   *  time, so the saved drawer note is visible on reopen. */
+  denominations_paisa?: Record<string, number> | null;
+  note?: string | null;
+  created_at?: string | null;
 }
 
 export interface EasyBlock {
@@ -252,7 +268,7 @@ function DifferenceLine({ countedPaisa, shouldHavePaisa }: { countedPaisa: numbe
     );
   }
   return (
-    <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-base font-semibold text-amber-600">
+    <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-semibold text-emerald-600">
       Cash is EXTRA by {formatPaisa(diff.diffPaisa)} — counted cash is more than it should be.
     </p>
   );
@@ -556,5 +572,506 @@ export function DayClosePopup({
         )}
       </div>
     </div>
+  );
+}
+
+export interface DrawerNoteExpected {
+  float_paisa: number;
+  cash_sale_paisa: number;
+  money_received_paisa: number;
+  expenses_paisa: number;
+  safe_drops_paisa: number;
+  expected_cash_paisa: number;
+}
+
+export interface DrawerNoteCount {
+  id: string;
+  branch_id: string | null;
+  counter_no: number;
+  business_date: string;
+  float_paisa: number;
+  counted_cash_paisa: number | null;
+  expected_cash_paisa: number | null;
+  variance_paisa: number | null;
+  counted_by_name: string | null;
+  note: string | null;
+  denominations_paisa: Record<string, number> | null;
+  created_at: string;
+}
+
+interface DrawerNoteData {
+  date: string;
+  counter_no: number;
+  branch_filter: string;
+  blind_close_enabled: boolean;
+  default_float_paisa: number;
+  expected: DrawerNoteExpected | null;
+  counts: DrawerNoteCount[];
+}
+
+function denomLabel(denomPaisa: number): string {
+  const rs = denomPaisa / 100;
+  return `Rs ${rs.toLocaleString("en-PK")}${denomPaisa >= 1000 ? " note" : " coin"}`;
+}
+
+function denomBreakdownText(denoms: Record<string, number> | null): string {
+  if (!denoms || Object.keys(denoms).length === 0) return "Typed total";
+  return PK_DENOMINATIONS_PAISA.filter((d) => (denoms[String(d)] ?? 0) > 0)
+    .map((d) => `${denomLabel(d)} × ${denoms[String(d)]}`)
+    .join(" · ");
+}
+
+function fmtCountTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * Cash Drawer Note (owner Dec 8 ~05:17: "din ke end par kitna cash
+ * hona chahiye vs kitna hai, farq ek nazar mein dikhe").
+ *
+ * One card on the Day Close page, per counter: the expected cash
+ * breakdown (opening float + cash sale + money received − expenses
+ * − safe drops = Cash you should have — the same figures the easy
+ * close snapshots, so the live difference can never disagree with
+ * the stored variance), the drawer counted by notes/coins with the
+ * total adding up live, and the difference at a glance — SHORT in
+ * red, EXTRA in green, Balanced in green. Saving writes the same
+ * retail_cash_counts row the 1-2-3 close writes (with the
+ * denomination breakdown + counted-by + time), so the note is
+ * visible again when the day is reopened.
+ *
+ * Blind close: the expected figure and the live difference stay
+ * hidden until the counted amount is submitted (the blind
+ * property) — the card then reveals them from the submit response.
+ * This card replaces the old blind-only BlindCashCard on the page:
+ * float-only recording, counted submit, reveal and the counts list
+ * all live here now, for both modes.
+ */
+export function CashDrawerNote({
+  date,
+  branchId,
+  counters,
+  onSaved,
+}: {
+  date: string;
+  /** Branch id or "all" (page picker value). */
+  branchId: string;
+  /** Counter numbers with activity today (for the selector). */
+  counters: number[];
+  onSaved?: () => void;
+}) {
+  const [counterNo, setCounterNo] = useState<number>(counters[0] ?? 1);
+  const [data, setData] = useState<DrawerNoteData | null>(null);
+  const [floatRs, setFloatRs] = useState("");
+  const [denomCounts, setDenomCounts] = useState<Record<number, string>>({});
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [reveal, setReveal] = useState<DrawerNoteCount | null>(null);
+  const [again, setAgain] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({ date, counter: String(counterNo) });
+      if (branchId !== "all") query.set("branch", branchId);
+      const res = await apiGet<DrawerNoteData>(
+        `/api/retail/day-close/drawer-note?${query.toString()}`,
+      );
+      setData(res);
+      if (res.default_float_paisa > 0) {
+        setFloatRs((prev) => (prev === "" ? String(res.default_float_paisa / 100) : prev));
+      }
+    } catch {
+      setData(null);
+    }
+  }, [date, counterNo, branchId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (counters.length > 0 && !counters.includes(counterNo)) {
+      setCounterNo(counters[0]);
+    }
+  }, [counters, counterNo]);
+
+  // Header refresh button: re-fetch this section in place.
+  useRetailRefresh(() => load());
+
+  const blind = data?.blind_close_enabled === true;
+  const expected = data?.expected ?? null;
+
+  const denomCountsPaisa = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const d of PK_DENOMINATIONS_PAISA) {
+      const raw = denomCounts[d] ?? "";
+      const n = raw.trim() === "" ? 0 : Number(raw);
+      if (Number.isInteger(n) && n > 0) out[String(d)] = n;
+    }
+    return out;
+  }, [denomCounts]);
+  const hasTyped = useMemo(
+    () => Object.values(denomCounts).some((v) => v.trim() !== ""),
+    [denomCounts],
+  );
+  const countedTotalPaisa = useMemo(
+    () => denominationsTotalPaisa(denomCountsPaisa),
+    [denomCountsPaisa],
+  );
+
+  const floatPaisa = useMemo(() => {
+    if (floatRs.trim() === "") return expected?.float_paisa ?? 0;
+    return rupeesToPaisa(floatRs);
+  }, [floatRs, expected]);
+
+  // Live expected with the typed float (non-blind only): the
+  // breakdown lines come from the server; only the float is
+  // editable, and the close route uses the same rule (a typed
+  // float over 0 replaces the recorded one).
+  const liveExpectedPaisa = useMemo(() => {
+    if (!expected || floatPaisa === null) return null;
+    return cashYouShouldHavePaisa({
+      floatPaisa,
+      cashSalePaisa: expected.cash_sale_paisa,
+      moneyReceivedPaisa: expected.money_received_paisa,
+      expensesPaisa: expected.expenses_paisa,
+      safeDropsPaisa: expected.safe_drops_paisa,
+    });
+  }, [expected, floatPaisa]);
+
+  const savedForCounter = useMemo(
+    () =>
+      (data?.counts ?? [])
+        .filter((c) => c.counter_no === counterNo)
+        .sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
+    [data, counterNo],
+  );
+  const latestCounted = useMemo(
+    () => savedForCounter.find((c) => c.counted_cash_paisa !== null) ?? null,
+    [savedForCounter],
+  );
+  const showSaved = (reveal ?? latestCounted) && !again;
+
+  function resetForm() {
+    setDenomCounts({});
+    setNote("");
+  }
+
+  async function submit(counted: boolean) {
+    setErr(null);
+    if (floatPaisa === null || floatPaisa < 0) {
+      setErr("Enter a valid opening float amount, or leave it empty.");
+      return;
+    }
+    if (counted && !hasTyped) {
+      setErr("Count the notes and coins in the drawer first, then save.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = {
+        businessDate: date,
+        counterNo,
+        ...(branchId !== "all" ? { branchId } : {}),
+        floatPaisa,
+        ...(counted
+          ? {
+              countedCashPaisa: countedTotalPaisa,
+              denominations: denomCountsPaisa,
+            }
+          : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+      };
+      const res = blind
+        ? await apiPost<{ count: DrawerNoteCount }>("/api/retail/day-close/cash-counts", body)
+        : await apiPost<{ count: DrawerNoteCount }>("/api/retail/day-close/close", body);
+      setReveal(res.count);
+      setAgain(false);
+      resetForm();
+      await load();
+      onSaved?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "The drawer note could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Cash Drawer Note">
+      <p className="max-w-3xl text-sm leading-relaxed text-muted">
+        Count the drawer by notes and coins — the total adds up as you type, and the
+        difference against the cash that should be there shows at once. Short is red,
+        extra is green.
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        {counters.length > 1 && (
+          <label className="text-sm text-muted">
+            Counter
+            <select
+              className={inputCls}
+              value={counterNo}
+              onChange={(e) => {
+                setCounterNo(Number(e.target.value) || 1);
+                setReveal(null);
+                setAgain(false);
+              }}
+              aria-label="Counter number"
+            >
+              {counters.map((n) => (
+                <option key={n} value={n}>Counter {n}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {counters.length <= 1 && (
+          <span className="text-sm text-muted">
+            Counter {counterNo}
+          </span>
+        )}
+        <label className="text-sm text-muted">
+          Opening float (Rs, optional)
+          <input
+            className={inputCls}
+            type="text"
+            inputMode="decimal"
+            placeholder="0"
+            value={floatRs}
+            onChange={(e) => setFloatRs(e.target.value)}
+          />
+        </label>
+      </div>
+
+      {!blind && expected && (
+        <div className="mt-4 max-w-xl">
+          <SectionTitle>Cash you should have</SectionTitle>
+          {expected.float_paisa > 0 && (
+            <Row label="Opening float" value={formatPaisa(expected.float_paisa)} />
+          )}
+          <Row label="Cash sale" value={formatPaisa(expected.cash_sale_paisa)} />
+          {expected.money_received_paisa > 0 && (
+            <Row label="Money received from customers" value={formatPaisa(expected.money_received_paisa)} />
+          )}
+          {expected.expenses_paisa > 0 && (
+            <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />
+          )}
+          {expected.safe_drops_paisa > 0 && (
+            <Row label="Less: Safe drops" value={`− ${formatPaisa(expected.safe_drops_paisa)}`} />
+          )}
+          <div className="mt-2 flex items-baseline justify-between gap-4 rounded-xl bg-emerald-500/10 px-4 py-3">
+            <span className="text-base font-bold text-ink">Cash you should have</span>
+            <span className="text-2xl font-bold tabular-nums text-emerald-600">
+              {formatPaisa(liveExpectedPaisa ?? expected.expected_cash_paisa)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {showSaved && (reveal ?? latestCounted) ? (
+        <div className="mt-4">
+          {(() => {
+            const saved = reveal ?? latestCounted!;
+            return (
+              <>
+                <p
+                  className={`rounded-xl border px-4 py-3 text-base font-bold ${
+                    saved.variance_paisa === 0
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+                      : (saved.variance_paisa ?? 0) < 0
+                        ? "border-red-500/30 bg-red-500/10 text-red-500"
+                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+                  }`}
+                >
+                  Drawer note saved — Counter {saved.counter_no}
+                  {saved.counted_by_name ? ` · counted by ${saved.counted_by_name}` : ""}
+                  {saved.created_at ? ` · ${fmtCountTime(saved.created_at)}` : ""}
+                </p>
+                <div className="mt-3 max-w-xl">
+                  <Row label="Cash counted" value={formatPaisa(saved.counted_cash_paisa ?? 0)} strong />
+                  {saved.expected_cash_paisa !== null && (
+                    <Row label="Cash you should have" value={formatPaisa(saved.expected_cash_paisa)} />
+                  )}
+                  {saved.denominations_paisa && (
+                    <p className="py-1.5 text-xs text-muted">
+                      {denomBreakdownText(saved.denominations_paisa)}
+                    </p>
+                  )}
+                  {saved.note && (
+                    <p className="py-1.5 text-xs text-muted">Note: {saved.note}</p>
+                  )}
+                </div>
+                {saved.expected_cash_paisa !== null && (
+                  <DifferenceLine
+                    countedPaisa={saved.counted_cash_paisa ?? 0}
+                    shouldHavePaisa={saved.expected_cash_paisa}
+                  />
+                )}
+                <button
+                  type="button"
+                  className={`${btnGhostCls} mt-4`}
+                  onClick={() => {
+                    setAgain(true);
+                    setReveal(null);
+                  }}
+                >
+                  Count again
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      ) : (
+        <div
+          className="mt-4"
+          onKeyDown={(e) =>
+            handleEnterToNextField(e, () => {
+              if (!busy) void submit(true);
+            })
+          }
+        >
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">
+            Count the drawer
+          </p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            {PK_DENOMINATIONS_PAISA.map((d) => {
+              const countRaw = denomCounts[d] ?? "";
+              const n = countRaw.trim() === "" ? 0 : Number(countRaw);
+              const lineTotal = Number.isInteger(n) && n > 0 ? d * n : 0;
+              return (
+                <label key={d} className="w-[calc(50%-0.375rem)] text-sm text-muted sm:w-40">
+                  {denomLabel(d)}
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      className={`${inputCls} w-20 text-right tabular-nums`}
+                      type="number"
+                      min={0}
+                      step={1}
+                      placeholder="0"
+                      value={countRaw}
+                      aria-label={`Count of ${denomLabel(d)}`}
+                      onChange={(e) =>
+                        setDenomCounts((prev) => ({ ...prev, [d]: e.target.value }))
+                      }
+                    />
+                    <span className="min-w-0 flex-1 truncate text-right text-sm tabular-nums text-ink">
+                      {lineTotal > 0 ? formatPaisa(lineTotal) : "—"}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="mt-3 flex max-w-xl items-baseline justify-between gap-4 rounded-xl bg-panel px-4 py-3">
+            <span className="text-base font-bold text-ink">Counted cash</span>
+            <span className="text-2xl font-bold tabular-nums text-ink">
+              {formatPaisa(countedTotalPaisa)}
+            </span>
+          </div>
+          {!blind && liveExpectedPaisa !== null && hasTyped && (
+            <div className="max-w-xl">
+              <DifferenceLine countedPaisa={countedTotalPaisa} shouldHavePaisa={liveExpectedPaisa} />
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm text-muted">
+              Note (optional)
+              <input
+                className={inputCls}
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Anything to note about this count"
+              />
+            </label>
+            {blind && (
+              <button
+                type="button"
+                className={btnGhostCls}
+                disabled={busy}
+                onClick={() => void submit(false)}
+              >
+                Record Float Only
+              </button>
+            )}
+            <button
+              type="button"
+              className={btnCls}
+              disabled={busy}
+              onClick={() => void submit(true)}
+            >
+              {busy ? "Saving…" : blind ? "Submit Counted Cash" : "Save Drawer Note"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {err && (
+        <p className="mt-3 max-w-xl rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-500">
+          {err}
+        </p>
+      )}
+
+      {savedForCounter.length > 0 && (
+        <div className={`${tableWrapCls} mt-5`}>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+            Drawer notes today — Counter {counterNo}
+          </p>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Time</th>
+                <th className={thNumCls}>Float</th>
+                <th className={thNumCls}>Counted</th>
+                <th className={thNumCls}>Should have</th>
+                <th className={thNumCls}>Difference</th>
+                <th className={thCls}>Counted by</th>
+              </tr>
+            </thead>
+            <tbody>
+              {savedForCounter.map((row) => (
+                <tr key={row.id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{fmtCountTime(row.created_at)}</td>
+                  <td className={tdNumCls}>{formatPaisa(row.float_paisa)}</td>
+                  <td className={tdNumCls}>
+                    {row.counted_cash_paisa === null ? "—" : formatPaisa(row.counted_cash_paisa)}
+                  </td>
+                  <td className={tdNumCls}>
+                    {row.expected_cash_paisa === null ? "—" : formatPaisa(row.expected_cash_paisa)}
+                  </td>
+                  <td className={tdNumCls}>
+                    {row.variance_paisa === null ? (
+                      "—"
+                    ) : row.variance_paisa === 0 ? (
+                      <span className="font-semibold text-emerald-600">Balanced</span>
+                    ) : row.variance_paisa < 0 ? (
+                      <span className="font-semibold text-red-500">
+                        Short {formatPaisa(-row.variance_paisa)}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-emerald-600">
+                        Extra {formatPaisa(row.variance_paisa)}
+                      </span>
+                    )}
+                  </td>
+                  <td className={tdCls}>{row.counted_by_name ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {savedForCounter
+            .filter((r) => r.denominations_paisa)
+            .slice(0, 1)
+            .map((r) => (
+              <p key={r.id} className="mt-2 text-xs text-muted">
+                Latest breakdown: {denomBreakdownText(r.denominations_paisa)}
+                {r.note ? ` · Note: ${r.note}` : ""}
+              </p>
+            ))}
+        </div>
+      )}
+    </Card>
   );
 }

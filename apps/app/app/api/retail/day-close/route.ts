@@ -389,7 +389,7 @@ export async function GET(req: Request) {
     const countsRes = await client.query(
       `SELECT c.counter_no, c.counted_cash_paisa, c.expected_cash_paisa,
               c.variance_paisa, c.float_paisa, u.full_name AS counted_by_name,
-              c.created_at
+              c.denominations_paisa, c.note, c.created_at
          FROM retail_cash_counts c
          LEFT JOIN users u ON u.id = c.counted_by
         WHERE c.business_date = $1::date AND c.counted_cash_paisa IS NOT NULL
@@ -410,6 +410,14 @@ export async function GET(req: Request) {
         variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
         float_paisa: num(r.float_paisa),
         counted_by_name: (r.counted_by_name as string | null) ?? null,
+        // (200, Cash Drawer Note) The denomination breakdown + note
+        // + time, so the saved drawer note is visible on reopen.
+        denominations_paisa: (r.denominations_paisa as Record<string, number> | null) ?? null,
+        note: (r.note as string | null) ?? null,
+        created_at:
+          r.created_at instanceof Date
+            ? r.created_at.toISOString()
+            : String(r.created_at ?? ""),
       });
     }
     const wave2 = await fetchRetailWave2Settings(client);

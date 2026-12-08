@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import {
   computeCashVariancePaisa,
   computeExpectedCashPaisa,
+  denominationsTotalPaisa,
   isVarianceFlagged,
   parseCashCountBody,
   parseCashCountsBranchParam,
+  parseDenominations,
+  PK_DENOMINATIONS_PAISA,
 } from "./retail-cash-counts.ts";
 
 test("expected cash = float + cash sales", () => {
@@ -48,6 +51,78 @@ test("parseCashCountBody carries the branch (178): absent is unscoped, bad is an
   assert.ok("input" in unscoped);
   if ("input" in unscoped) assert.equal(unscoped.input.branch_id, null);
   assert.ok("error" in parseCashCountBody({ businessDate: "2026-11-24", branchId: "not-a-uuid" }));
+});
+
+test("denominations: total is the sum of note/coin counts (200, Cash Drawer Note)", () => {
+  assert.deepEqual(PK_DENOMINATIONS_PAISA, [
+    500000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100,
+  ]);
+  assert.equal(denominationsTotalPaisa({ "500000": 2, "100000": 5 }), 1500000);
+  assert.equal(denominationsTotalPaisa({}), 0);
+  assert.equal(denominationsTotalPaisa({ "100": 3, "200": 1 }), 500);
+});
+
+test("parseDenominations accepts known denominations, rejects the rest", () => {
+  const ok = parseDenominations({ "500000": 2, "100": 7 });
+  assert.ok("denominations" in ok);
+  if ("denominations" in ok) {
+    assert.deepEqual(ok.denominations, { "500000": 2, "100": 7 });
+  }
+  // Zero counts are dropped (they add nothing to the total).
+  const zeros = parseDenominations({ "500000": 0, "100000": 1 });
+  assert.ok("denominations" in zeros);
+  if ("denominations" in zeros) assert.deepEqual(zeros.denominations, { "100000": 1 });
+  assert.ok("error" in parseDenominations({ "250000": 1 }));
+  assert.ok("error" in parseDenominations({ "100000": -1 }));
+  assert.ok("error" in parseDenominations({ "100000": 1.5 }));
+  assert.ok("error" in parseDenominations({ "100000": "2" }));
+  assert.ok("error" in parseDenominations({ "100000": 100001 }));
+  assert.ok("error" in parseDenominations([100000]));
+  assert.ok("error" in parseDenominations("100000"));
+});
+
+test("parseCashCountBody: denominations must add up to the counted cash", () => {
+  const good = parseCashCountBody({
+    businessDate: "2026-12-08",
+    countedCashPaisa: 1500000,
+    denominations: { "500000": 2, "100000": 5 },
+  });
+  assert.ok("input" in good);
+  if ("input" in good) {
+    assert.deepEqual(good.input.denominations_paisa, { "500000": 2, "100000": 5 });
+    assert.equal(good.input.counted_cash_paisa, 1500000);
+  }
+  // Breakdown sum differs from the typed total — never silently accept.
+  assert.ok(
+    "error" in
+      parseCashCountBody({
+        businessDate: "2026-12-08",
+        countedCashPaisa: 1500000,
+        denominations: { "500000": 2, "100000": 4 },
+      }),
+  );
+  // Denominations cannot ride a float-only record.
+  assert.ok(
+    "error" in
+      parseCashCountBody({
+        businessDate: "2026-12-08",
+        floatPaisa: 50000,
+        denominations: { "100000": 1 },
+      }),
+  );
+  // Unknown denomination in the breakdown.
+  assert.ok(
+    "error" in
+      parseCashCountBody({
+        businessDate: "2026-12-08",
+        countedCashPaisa: 100000,
+        denominations: { "250000": 1 },
+      }),
+  );
+  // No denominations at all keeps the old plain-total flow.
+  const plain = parseCashCountBody({ businessDate: "2026-12-08", countedCashPaisa: 1000 });
+  assert.ok("input" in plain);
+  if ("input" in plain) assert.equal(plain.input.denominations_paisa, null);
 });
 
 test("parseCashCountsBranchParam (GET ?branch=): malformed is an error, valid UUID passes, absent/all is unscoped", () => {

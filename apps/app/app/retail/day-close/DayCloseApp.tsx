@@ -18,9 +18,8 @@ import {
 } from "@/lib/retail-branch-selection";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { discountPercent } from "@/lib/retail-day-close";
-import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { CashMovementsCard, ZReportButton } from "./CashTruthSections";
-import { DayCloseSteps, EasySummary, type EasyBlock } from "./EasyDayClose";
+import { CashDrawerNote, DayCloseSteps, EasySummary, type EasyBlock } from "./EasyDayClose";
 import DailySummaryButton from "../components/DailySummaryButton";
 import {
   Card,
@@ -165,206 +164,6 @@ function VoidsCell({ count, paisa }: { count: number; paisa: number }) {
     <span className="font-semibold text-red-300">
       {count} · {formatPaisa(paisa)}
     </span>
-  );
-}
-
-interface CashCountRow {
-  id: string;
-  branch_id: string | null;
-  counter_no: number;
-  business_date: string;
-  float_paisa: number;
-  counted_cash_paisa: number | null;
-  expected_cash_paisa: number | null;
-  variance_paisa: number | null;
-  counted_by_name: string | null;
-  note: string | null;
-}
-
-/**
- * Blind cash handling (062, Wave 2 k3) — only rendered when the
- * tenant enables blind close in System Configuration. The cashier enters
- * the opening float and, at close, the counted cash WITHOUT seeing
- * the expected figures; expected cash and variance are revealed only
- * after the counted amount is submitted (the server snapshots them
- * onto the stored count at that moment).
- * (178, DoE Train B) The card counts for the page's picked branch:
- * the branch picker above selects the branch, and the count is
- * stored + listed under that branch — two branches sharing a
- * counter number no longer mix into one row.
- */
-function BlindCashCard({ date, branch }: { date: string; branch: string }) {
-  const [enabled, setEnabled] = useState(false);
-  const [counts, setCounts] = useState<CashCountRow[]>([]);
-  const [counterNo, setCounterNo] = useState("1");
-  const [floatRs, setFloatRs] = useState("");
-  const [countedRs, setCountedRs] = useState("");
-  const [note, setNote] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [reveal, setReveal] = useState<CashCountRow | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const query = new URLSearchParams({ date });
-      if (branch !== "all") query.set("branch", branch);
-      const res = await apiGet<{ blind_close_enabled: boolean; default_float_paisa?: number; counts: CashCountRow[] }>(
-        `/api/retail/day-close/cash-counts?${query.toString()}`,
-      );
-      setEnabled(res.blind_close_enabled === true);
-      setCounts(res.counts ?? []);
-      // Phase 2 (165): prefill the float field with the owner's
-      // configured default float — only while the cashier has not
-      // typed anything yet, so a typed value is never clobbered.
-      if (res.default_float_paisa && res.default_float_paisa > 0) {
-        setFloatRs((prev) => (prev === "" ? String(res.default_float_paisa! / 100) : prev));
-      }
-    } catch {
-      setEnabled(false);
-    }
-  }, [date, branch]);
-  useEffect(() => { void load(); }, [load]);
-
-  // Header refresh button: re-fetch this section in place.
-  useRetailRefresh(() => load());
-
-  async function submit(counted: boolean) {
-    setErr(null);
-    setReveal(null);
-    const floatPaisa = floatRs.trim() === "" ? 0 : rupeesToPaisa(floatRs);
-    const countedPaisa = countedRs.trim() === "" ? null : rupeesToPaisa(countedRs);
-    if (floatPaisa === null || floatPaisa < 0) {
-      setErr("Enter a valid opening float amount, or leave it empty.");
-      return;
-    }
-    if (counted && (countedPaisa === null || countedPaisa < 0)) {
-      setErr("Enter the counted cash amount to close.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await apiPost<{ count: CashCountRow }>("/api/retail/day-close/cash-counts", {
-        businessDate: date,
-        counterNo: Number(counterNo) || 1,
-        // (178) The picked branch — "all" sends none (unscoped,
-        // the old single-branch behaviour); a picked branch stores
-        // the count under that branch.
-        ...(branch !== "all" ? { branchId: branch } : {}),
-        floatPaisa,
-        countedCashPaisa: counted ? countedPaisa : null,
-        note: note.trim() || undefined,
-      });
-      if (counted) setReveal(res.count);
-      setCountedRs("");
-      setNote("");
-      await load();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "The cash count could not be saved.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!enabled) return null;
-
-  return (
-    <Card title="Blind Cash Count">
-      <p className="max-w-3xl text-sm leading-relaxed text-muted">
-        Blind close is on for this shop. Enter the opening float at the start of the day if
-        this counter uses one. At close, enter the counted cash — the expected cash figure
-        stays hidden until the counted amount is submitted, then the expected cash and any
-        variance are shown and stored.
-      </p>
-      <div
-        className="mt-4 flex flex-wrap items-end gap-3"
-        onKeyDown={(e) =>
-          handleEnterToNextField(e, () => {
-            if (!busy) void submit(true);
-          })
-        }
-      >
-        <label className="text-sm text-muted">
-          Counter
-          <input className={inputCls} type="number" min={1} value={counterNo} onChange={(e) => setCounterNo(e.target.value)} />
-        </label>
-        <label className="text-sm text-muted">
-          Opening float (Rs, optional)
-          <input className={inputCls} type="text" inputMode="decimal" placeholder="0" value={floatRs} onChange={(e) => setFloatRs(e.target.value)} />
-        </label>
-        <label className="text-sm text-muted">
-          Counted cash (Rs)
-          <input className={inputCls} type="text" inputMode="decimal" placeholder="Count the drawer" value={countedRs} onChange={(e) => setCountedRs(e.target.value)} />
-        </label>
-        <label className="text-sm text-muted">
-          Note (optional)
-          <input className={inputCls} type="text" value={note} onChange={(e) => setNote(e.target.value)} />
-        </label>
-        <button type="button" className={btnGhostCls} disabled={busy} onClick={() => void submit(false)}>
-          Record Float Only
-        </button>
-        <button type="button" className={btnCls} disabled={busy} onClick={() => void submit(true)}>
-          Submit Counted Cash
-        </button>
-      </div>
-      {err && (
-        <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
-          <span className="min-w-0 flex-1">{err}</span>
-          <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
-        </p>
-      )}
-      {reveal && (
-        <div
-          className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
-            reveal.variance_paisa !== 0
-              ? "border-red-500/30 bg-red-500/[0.06] text-red-200"
-              : "border-emerald-500/30 bg-emerald-500/[0.06] text-emerald-200"
-          }`}
-        >
-          Count submitted for Counter {reveal.counter_no}. Expected cash{" "}
-          <strong>{formatPaisa(reveal.expected_cash_paisa ?? 0)}</strong> (float{" "}
-          {formatPaisa(reveal.float_paisa)} + cash sales) · Counted{" "}
-          <strong>{formatPaisa(reveal.counted_cash_paisa ?? 0)}</strong> · Variance{" "}
-          <strong>{formatPaisa(reveal.variance_paisa ?? 0)}</strong>
-          {reveal.variance_paisa !== 0 ? " — flagged for review." : " — matches exactly."}
-        </div>
-      )}
-      {counts.length > 0 && (
-        <div className={`${tableWrapCls} mt-4`}>
-          <table className="w-full text-sm">
-            <thead className={theadCls}>
-              <tr>
-                <th className={thCls}>Counter</th>
-                <th className={thNumCls}>Float</th>
-                <th className={thNumCls}>Counted</th>
-                <th className={thNumCls}>Expected</th>
-                <th className={thNumCls}>Variance</th>
-                <th className={thCls}>Counted By</th>
-              </tr>
-            </thead>
-            <tbody>
-              {counts.map((row) => (
-                <tr key={row.id} className={`border-t border-line ${trCls}`}>
-                  <td className={tdCls}>{row.counter_no}</td>
-                  <td className={tdNumCls}>{formatPaisa(row.float_paisa)}</td>
-                  <td className={tdNumCls}>{row.counted_cash_paisa === null ? "—" : formatPaisa(row.counted_cash_paisa)}</td>
-                  <td className={tdNumCls}>{row.expected_cash_paisa === null ? "—" : formatPaisa(row.expected_cash_paisa)}</td>
-                  <td className={tdNumCls}>
-                    {row.variance_paisa === null ? (
-                      "—"
-                    ) : row.variance_paisa !== 0 ? (
-                      <span className="font-semibold text-red-300">{formatPaisa(row.variance_paisa)} ⚠</span>
-                    ) : (
-                      formatPaisa(0)
-                    )}
-                  </td>
-                  <td className={tdCls}>{row.counted_by_name ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
   );
 }
 
@@ -607,9 +406,6 @@ export default function DayCloseApp() {
           Showing only your own sales at your branch and counter — other branches and cashiers are hidden from this view.
         </p>
       )}
-      <div className="mb-4">
-        <BlindCashCard date={date} branch={branch} />
-      </div>
       {/* Easy day close FIRST (owner Dec 3 ~18:40-18:42): the
           1-2-3 steps at the very top — how to close must be
           obvious before anything else — then today's plain
@@ -630,6 +426,21 @@ export default function DayCloseApp() {
           <Card title="Today's Summary">
             <EasySummary bucket={c} easy={data.easy} />
           </Card>
+          {/* Cash Drawer Note (owner Dec 8 ~05:17): count the drawer
+              by notes/coins, difference at a glance — replaces the
+              old blind-only BlindCashCard, whose float-only /
+              counted / reveal / list flow all live here now, for
+              both blind and open shops. */}
+          <CashDrawerNote
+            date={date}
+            branchId={branch}
+            counters={
+              data.counters.length > 0
+                ? data.counters.map((ct) => ct.counter_no)
+                : [counter.trim() === "" ? 1 : Number(counter) || 1]
+            }
+            onSaved={() => setReloadKey((k) => k + 1)}
+          />
         </div>
       )}
       {/* Cash truth (165, Phase 2): safe drops + bank deposits and

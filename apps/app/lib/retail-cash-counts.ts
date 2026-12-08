@@ -18,6 +18,69 @@ export function isVarianceFlagged(variancePaisa: number | null | undefined): boo
   return variancePaisa !== null && variancePaisa !== undefined && variancePaisa !== 0;
 }
 
+// Cash Drawer Note (owner Dec 8 ~05:17): the drawer is counted by
+// notes/coins — Pakistani denominations, in paisa. The breakdown is
+// {"500000": 2, "100000": 5, ...} (denomination -> count) and its
+// sum is the counted cash. Only these ten denominations exist in
+// circulation; anything else is a client error, never silently
+// folded into the total.
+export const PK_DENOMINATIONS_PAISA: readonly number[] = [
+  500000, // Rs 5,000 note
+  100000, // Rs 1,000 note
+  50000, // Rs 500 note
+  10000, // Rs 100 note
+  5000, // Rs 50 note
+  2000, // Rs 20 note
+  1000, // Rs 10 note
+  500, // Rs 5 coin
+  200, // Rs 2 coin
+  100, // Rs 1 coin
+];
+
+/** Sum of a denomination breakdown, in paisa. */
+export function denominationsTotalPaisa(
+  denominations: Record<string, number>,
+): number {
+  let total = 0;
+  for (const [denom, count] of Object.entries(denominations)) {
+    total += Number(denom) * count;
+  }
+  return total;
+}
+
+const MAX_DENOMINATION_COUNT = 100000;
+
+/**
+ * Validate a denomination breakdown body value:
+ *   { "500000": 2, "100000": 5, ... }
+ * Every key must be a known denomination, every count a
+ * non-negative whole number. An empty object is valid (total 0).
+ */
+export function parseDenominations(
+  value: unknown,
+): { denominations: Record<string, number> } | { error: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { error: "denominations must be an object of denomination to count" };
+  }
+  const out: Record<string, number> = {};
+  for (const [key, count] of Object.entries(value as Record<string, unknown>)) {
+    const denom = Number(key);
+    if (!Number.isInteger(denom) || !PK_DENOMINATIONS_PAISA.includes(denom)) {
+      return { error: `denominations has an unknown denomination: ${key}` };
+    }
+    if (
+      typeof count !== "number" ||
+      !Number.isInteger(count) ||
+      count < 0 ||
+      count > MAX_DENOMINATION_COUNT
+    ) {
+      return { error: `denominations count for ${key} must be a whole number between 0 and ${MAX_DENOMINATION_COUNT}` };
+    }
+    if (count > 0) out[String(denom)] = count;
+  }
+  return { denominations: out };
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isPaisa(v: unknown): v is number {
@@ -31,6 +94,10 @@ export interface CashCountInput {
   float_paisa: number;
   counted_cash_paisa: number | null;
   note: string | null;
+  /** Denomination breakdown of the counted cash (Cash Drawer Note,
+   *  200): {"500000": 2, ...}. Null when the count was typed as a
+   *  plain total or is a float-only row. */
+  denominations_paisa: Record<string, number> | null;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,8 +105,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /**
  * Parse a cash-count submit body:
  *   { counterNo?, businessDate, floatPaisa?, countedCashPaisa?, note?,
- *     branchId? }
+ *     branchId?, denominations? }
  * countedCashPaisa may be omitted/null for a float-only record.
+ * denominations (Cash Drawer Note, 200) is {"500000": 2, ...} and
+ * may only ride a counted submit — and its sum must equal
+ * countedCashPaisa exactly, so a typed total can never disagree
+ * with the notes actually counted.
  */
 export function parseCashCountBody(
   body: Record<string, unknown>,
@@ -87,6 +158,19 @@ export function parseCashCountBody(
     }
     note = body.note;
   }
+  let denominations: Record<string, number> | null = null;
+  const rawDenoms = body.denominations ?? body.denominationsPaisa ?? body.denominations_paisa;
+  if (rawDenoms !== undefined && rawDenoms !== null) {
+    const parsedDenoms = parseDenominations(rawDenoms);
+    if ("error" in parsedDenoms) return { error: parsedDenoms.error };
+    if (counted === null) {
+      return { error: "denominations need a counted cash amount — they cannot ride a float-only record" };
+    }
+    if (denominationsTotalPaisa(parsedDenoms.denominations) !== counted) {
+      return { error: "denominations do not add up to the counted cash amount" };
+    }
+    denominations = parsedDenoms.denominations;
+  }
   return {
     input: {
       counter_no: counterNo,
@@ -95,6 +179,7 @@ export function parseCashCountBody(
       float_paisa: floatPaisa,
       counted_cash_paisa: counted,
       note,
+      denominations_paisa: denominations,
     },
   };
 }
