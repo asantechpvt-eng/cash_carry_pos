@@ -1153,7 +1153,7 @@ export async function fetchStockSummary(
   const tParam = `$${params.length - 2}`;
   const todayParam = `$${params.length - 1}`;
   const daysParam = `$${params.length}`;
-  const lowCond = `total_qty <= COALESCE(low_stock_alert, ${tParam})`;
+  const lowCond = `total_qty <= COALESCE(low_stock_alert, ${tParam}::numeric)`;
   const expCond = `nearest_expiry IS NOT NULL AND nearest_expiry::date >= ${todayParam}::date AND nearest_expiry::date <= ${todayParam}::date + ${daysParam}::int`;
   const totals = await client.query(
     `SELECT COUNT(*)::int AS total_products,
