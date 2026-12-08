@@ -2771,12 +2771,21 @@ export default function RetailSettingsApp() {
   useEffect(() => {
     const section = searchParams.get("section");
     if (!section) return;
-    const t = window.setTimeout(() => {
-      document
-        .getElementById(`settings-${section}`)
-        ?.scrollIntoView({ block: "start" });
-    }, 150);
-    return () => window.clearTimeout(t);
+    // Cards grow as their data loads, so a single early scroll
+    // gets clamped short of the section (staging drive Dec 9:
+    // Banks stayed 2678px down). Retry briefly until the
+    // section sits at the top of the scroll region.
+    const timers = [150, 600, 1400, 2600].map((ms) =>
+      window.setTimeout(() => {
+        const el = document.getElementById(`settings-${section}`);
+        if (!el) return;
+        const top = el.getBoundingClientRect().top;
+        if (top < 0 || top > 220) {
+          el.scrollIntoView({ block: "start" });
+        }
+      }, ms),
+    );
+    return () => timers.forEach((t) => window.clearTimeout(t));
   }, [searchParams]);
 
   // Saved settings (source of the GST-rate origin note) + form state.
