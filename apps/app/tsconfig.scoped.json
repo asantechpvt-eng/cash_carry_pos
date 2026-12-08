@@ -3,6 +3,7 @@
   "extends": "./tsconfig.json",
   "files": [
     "lib/branch-stock.ts",
+    "lib/qz-tray.d.ts",
     "lib/business-type.ts",
     "lib/retail-counter-session.ts",
     "lib/retail-branch-selection.ts",
