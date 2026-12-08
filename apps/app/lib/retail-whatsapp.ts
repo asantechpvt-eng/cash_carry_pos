@@ -125,3 +125,109 @@ export function buildDailySummaryMessage(args: {
     `Expiring soon items: ${f.expiringCount}`,
   ].join("\n");
 }
+
+/** One bill line as the WhatsApp bill message lists it. */
+export interface BillMessageLine {
+  name: string;
+  qty: number;
+  lineTotalPaisa: number;
+}
+
+/** One payment row of the bill message ("Cash Paid: Rs 1,000"). */
+export interface BillPaymentLine {
+  label: string;
+  amountPaisa: number;
+}
+
+/** Short qty for the message — whole numbers read clean, kg
+ *  quantities keep at most 2 decimals with no trailing zeros. */
+function billQtyLabel(qty: number): string {
+  if (Number.isInteger(qty)) return String(qty);
+  return qty
+    .toFixed(2)
+    .replace(/0+$/, "")
+    .replace(/\.$/, "");
+}
+
+const BILL_METHOD_LABELS: Record<string, string> = {
+  cash: "Cash",
+  card: "Card",
+  jazzcash: "JazzCash",
+  easypaisa: "EasyPaisa",
+  bank_transfer: "Bank Transfer",
+  cash_on_delivery: "Cash on Delivery",
+  credit: "Credit",
+};
+
+/** Payment rows for the bill message, from the stored sale —
+ *  the same figures the bill detail screen shows, so the message
+ *  can never disagree with the screen it was tapped from.
+ *  Split bills list one row per leg (plus Balance when change is
+ *  owed); a plain cash bill reads Cash Paid + Balance; a credit
+ *  bill reads "Added to credit". */
+export function billPaymentLines(args: {
+  paymentMethod: string;
+  splitLegs?: { method: string; amountPaisa: number }[] | null;
+  totalPaisa: number;
+  cashPaidPaisa: number;
+  balancePaisa: number;
+}): BillPaymentLine[] {
+  if (args.paymentMethod === "credit") {
+    return [{ label: "Added to credit", amountPaisa: args.totalPaisa }];
+  }
+  if (args.paymentMethod === "split" && args.splitLegs && args.splitLegs.length > 0) {
+    const rows = args.splitLegs.map((leg) => ({
+      label: `${BILL_METHOD_LABELS[leg.method] ?? leg.method} Paid`,
+      amountPaisa: leg.amountPaisa,
+    }));
+    if (args.balancePaisa > 0) rows.push({ label: "Balance", amountPaisa: args.balancePaisa });
+    return rows;
+  }
+  const method = BILL_METHOD_LABELS[args.paymentMethod] ?? args.paymentMethod;
+  if (args.paymentMethod === "cash") {
+    const rows: BillPaymentLine[] = [];
+    if (args.cashPaidPaisa > 0) rows.push({ label: "Cash Paid", amountPaisa: args.cashPaidPaisa });
+    if (args.balancePaisa > 0) rows.push({ label: "Balance", amountPaisa: args.balancePaisa });
+    return rows;
+  }
+  return [{ label: `Paid by ${method}`, amountPaisa: args.totalPaisa }];
+}
+
+/**
+ * The bill message (WhatsApp bill, owner Dec 8): shop + bill no. +
+ * date + customer + items (at most 8 lines, then "+ N more items")
+ * + NET TOTAL + payment rows + thank-you. Simple English only,
+ * ASCII only — the slip's figures, never new ones.
+ */
+export function buildBillMessage(args: {
+  shopName: string;
+  billRef: string;
+  dateLabel: string;
+  customerName: string | null;
+  lines: BillMessageLine[];
+  totalPaisa: number;
+  paymentLines: BillPaymentLine[];
+}): string {
+  const out = [
+    `${args.shopName} - Bill ${args.billRef}`,
+    `Date: ${args.dateLabel}`,
+    `Customer: ${args.customerName ?? "Walking Customer"}`,
+  ];
+  if (args.lines.length > 0) {
+    out.push("Items:");
+    for (const l of args.lines.slice(0, 8)) {
+      out.push(
+        `- ${l.name} x ${billQtyLabel(l.qty)} = ${formatPaisa(l.lineTotalPaisa)}`,
+      );
+    }
+    if (args.lines.length > 8) {
+      out.push(`+ ${args.lines.length - 8} more items`);
+    }
+  }
+  out.push(`NET TOTAL: ${formatPaisa(args.totalPaisa)}`);
+  for (const p of args.paymentLines) {
+    out.push(`${p.label}: ${formatPaisa(p.amountPaisa)}`);
+  }
+  out.push("Thank you for shopping with us.");
+  return out.join("\n");
+}

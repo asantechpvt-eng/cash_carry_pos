@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  billPaymentLines,
+  buildBillMessage,
   buildDailySummaryMessage,
   buildKhataReminderMessage,
   buildSupplierReminderMessage,
@@ -108,4 +110,102 @@ test("daily summary: every figure present, profit labelled estimate", () => {
   assert.ok(msg.includes("Rs 12,540"));
   assert.ok(msg.includes("Low stock items: 4"));
   assert.ok(msg.includes("Expiring soon items: 2"));
+});
+
+test("bill message: shop, bill, date, customer, lines, totals, payment rows", () => {
+  const msg = buildBillMessage({
+    shopName: "Alkareem Cash and Carry",
+    billRef: "B-1234",
+    dateLabel: "8 Dec 2026, 5:19 PM",
+    customerName: "Bilal Super Store",
+    lines: [
+      { name: "Basmati Rice 5kg", qty: 2, lineTotalPaisa: 100000 },
+      { name: "Sugar 1kg", qty: 1.5, lineTotalPaisa: 21750 },
+    ],
+    totalPaisa: 121750,
+    paymentLines: [
+      { label: "Cash Paid", amountPaisa: 122000 },
+      { label: "Balance", amountPaisa: 250 },
+    ],
+  });
+  assert.ok(msg.includes("Alkareem Cash and Carry - Bill B-1234"));
+  assert.ok(msg.includes("Date: 8 Dec 2026, 5:19 PM"));
+  assert.ok(msg.includes("Customer: Bilal Super Store"));
+  assert.ok(msg.includes("- Basmati Rice 5kg x 2 = Rs 1,000"));
+  assert.ok(msg.includes("- Sugar 1kg x 1.5 = Rs 217.50"));
+  assert.ok(msg.includes("NET TOTAL: Rs 1,217.50"));
+  assert.ok(msg.includes("Cash Paid: Rs 1,220"));
+  assert.ok(msg.includes("Balance: Rs 2.50"));
+  assert.ok(msg.includes("Thank you for shopping with us."));
+  // Simple English only — ASCII throughout, no Roman Urdu.
+  assert.ok(/^[\x00-\x7F]*$/.test(msg));
+});
+
+test("bill message: more than 8 lines truncated with a count, walk-in customer", () => {
+  const lines = Array.from({ length: 10 }, (_, i) => ({
+    name: `Item ${i + 1}`,
+    qty: 1,
+    lineTotalPaisa: 10000,
+  }));
+  const msg = buildBillMessage({
+    shopName: "Shop",
+    billRef: "B-9",
+    dateLabel: "8 Dec 2026",
+    customerName: null,
+    lines,
+    totalPaisa: 100000,
+    paymentLines: [{ label: "Paid by Card", amountPaisa: 100000 }],
+  });
+  assert.ok(msg.includes("Customer: Walking Customer"));
+  assert.ok(msg.includes("- Item 8 x 1 = Rs 100"));
+  assert.ok(!msg.includes("Item 9"));
+  assert.ok(msg.includes("+ 2 more items"));
+  assert.ok(msg.includes("NET TOTAL: Rs 1,000"));
+  assert.ok(msg.includes("Paid by Card: Rs 1,000"));
+});
+
+test("bill payment lines: cash, credit, split legs, balance", () => {
+  assert.deepEqual(
+    billPaymentLines({
+      paymentMethod: "cash",
+      totalPaisa: 100000,
+      cashPaidPaisa: 100000,
+      balancePaisa: 0,
+    }),
+    [{ label: "Cash Paid", amountPaisa: 100000 }],
+  );
+  assert.deepEqual(
+    billPaymentLines({
+      paymentMethod: "credit",
+      totalPaisa: 50000,
+      cashPaidPaisa: 0,
+      balancePaisa: 0,
+    }),
+    [{ label: "Added to credit", amountPaisa: 50000 }],
+  );
+  assert.deepEqual(
+    billPaymentLines({
+      paymentMethod: "split",
+      splitLegs: [
+        { method: "cash", amountPaisa: 60000 },
+        { method: "card", amountPaisa: 40000 },
+      ],
+      totalPaisa: 100000,
+      cashPaidPaisa: 60000,
+      balancePaisa: 0,
+    }),
+    [
+      { label: "Cash Paid", amountPaisa: 60000 },
+      { label: "Card Paid", amountPaisa: 40000 },
+    ],
+  );
+  assert.deepEqual(
+    billPaymentLines({
+      paymentMethod: "card",
+      totalPaisa: 75000,
+      cashPaidPaisa: 0,
+      balancePaisa: 0,
+    }),
+    [{ label: "Paid by Card", amountPaisa: 75000 }],
+  );
 });

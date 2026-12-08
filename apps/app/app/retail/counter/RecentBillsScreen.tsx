@@ -18,6 +18,8 @@ import { formatPaisa } from "@/lib/money";
 import { DialogCloseButton } from "../../components/ui";
 import { formatBillQty } from "@/lib/retail-bill";
 import { todayInKarachi } from "@/lib/retail-sale";
+import { billPaymentLines } from "@/lib/retail-whatsapp";
+import { WhatsAppBillButton } from "../components/WhatsAppBillButton";
 import {
   saleBillRef,
   saleMethodDisplay,
@@ -59,6 +61,12 @@ interface RecentBillDetail {
   given_paisa: number | null;
   change_paisa: number | null;
   customer_name: string | null;
+  /** (WhatsApp bill, owner Dec 8) tenant name for the message
+   *  header, customer id for the optional save-number, and the
+   *  customer's saved phone (direct wa.me link when present). */
+  tenant_name: string | null;
+  customer_id: string | null;
+  customer_phone: string | null;
   items: RecentBillItem[];
 }
 
@@ -72,6 +80,15 @@ function karachiTime(iso: string): string {
     timeZone: "Asia/Karachi",
     hour: "numeric",
     minute: "2-digit",
+  });
+}
+
+function karachiDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-PK", {
+    timeZone: "Asia/Karachi",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
   });
 }
 
@@ -534,6 +551,37 @@ export function RecentBillsScreen(props: {
                         >
                           Void
                         </button>
+                        {/* (WhatsApp bill, owner Dec 8) One-click
+                            bill share — wa.me only, the cashier
+                            sends it himself. Hidden for void
+                            bills: no bill to send. */}
+                        <WhatsAppBillButton
+                          shopName={detail.tenant_name}
+                          billRef={saleBillRef(detail.id)}
+                          dateLabel={`${karachiDate(detail.created_at)}, ${karachiTime(detail.created_at)}`}
+                          customerName={detail.customer_name}
+                          customerId={detail.customer_id}
+                          customerPhone={detail.customer_phone}
+                          lines={detail.items.map((it) => {
+                            const netTotal =
+                              num(it.line_total_paisa) -
+                              num(it.scheme_discount_paisa);
+                            return {
+                              name: it.product_name,
+                              qty: num(it.qty),
+                              lineTotalPaisa: netTotal,
+                            };
+                          })}
+                          totalPaisa={num(detail.total_paisa)}
+                          paymentLines={billPaymentLines({
+                            paymentMethod: detail.payment_method,
+                            splitLegs: detail.split_legs,
+                            totalPaisa: num(detail.total_paisa),
+                            cashPaidPaisa: cashPaid,
+                            balancePaisa: balance,
+                          })}
+                          className={rowBtn}
+                        />
                       </>
                     )}
                   </div>

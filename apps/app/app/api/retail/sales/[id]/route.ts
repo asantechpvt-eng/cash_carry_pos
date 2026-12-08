@@ -76,11 +76,13 @@ export async function GET(
         [found.branch_id],
       ),
       found.customer_id
-        ? client.query<{ name: string }>(
-            "SELECT name FROM customers WHERE id = $1",
+        ? client.query<{ name: string; phone: string | null }>(
+            // (WhatsApp bill, owner Dec 8) phone for the one-click
+            // wa.me bill share — name-only before.
+            "SELECT name, phone FROM customers WHERE id = $1",
             [found.customer_id],
           )
-        : Promise.resolve({ rows: [] as { name: string }[] }),
+        : Promise.resolve({ rows: [] as { name: string; phone: string | null }[] }),
       client.query<{ full_name: string }>(
         "SELECT full_name FROM users WHERE id = $1",
         [found.cashier_user_id],
@@ -102,6 +104,7 @@ export async function GET(
       customer_name:
         customer.rows[0]?.name ??
         ((found.walk_in_name as string | null) ?? null),
+      customer_phone: customer.rows[0]?.phone ?? null,
       cashier_name: cashier.rows[0]?.full_name ?? null,
       profit_paisa,
     };
