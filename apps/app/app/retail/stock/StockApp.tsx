@@ -6,6 +6,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -241,6 +242,18 @@ export default function StockApp() {
   // live behind their own tabs. KPI boxes sit collapsed behind one
   // summary line (KKR-style) so they stop eating the page.
   const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section | "transfers">("stock");
+  // Sidebar Find deep link (owner order, 7 Dec 2026: inner tabs
+  // in search): ?tab=<key> opens that Stock tab directly —
+  // Audit Stock, Transfers, GRNs and the rest. Unknown values
+  // are ignored; the tab bar keeps working as before.
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  useEffect(() => {
+    const known = ["stock", "grns", "adjustments", "returns", "counts", "audit", "vendor", "transfers"];
+    if (tabParam && known.includes(tabParam)) {
+      setTab(tabParam as typeof tab);
+    }
+  }, [tabParam]);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [kpiOpen, setKpiOpen] = useState(false);
 

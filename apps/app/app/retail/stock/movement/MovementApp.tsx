@@ -191,7 +191,14 @@ export default function MovementApp() {
     production: "No production movements match these filters.",
     returns: "No return movements match these filters.",
   };
-  const [tab, setTab] = useState<MovementTab>("all");
+  // Sidebar Find deep link (owner order, 7 Dec 2026: inner tabs
+  // in search): ?tab=<kind> preselects that movement kind tab;
+  // it applies when an item's history is shown. Unknown values
+  // fall back to All movements.
+  const [tab, setTab] = useState<MovementTab>(() => {
+    const wanted = searchParams.get("tab");
+    return wanted && wanted in TAB_KINDS ? (wanted as MovementTab) : "all";
+  });
   // No-bakery sweep (Dec 7 2026): "production" movements exist
   // only for bakery tenants — a retail subtitle must not name them.
   // Unresolved → retail wording (fail closed). businessType is set

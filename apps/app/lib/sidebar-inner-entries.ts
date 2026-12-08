@@ -96,10 +96,11 @@ export const RETAIL_SETTINGS_SECTIONS: readonly {
   { id: "stock-truth", label: "Purchase Orders, Reorder & Markdown", keywords: "purchase orders reorder markdown" },
   { id: "phase4", label: "Branches, Department Tills & Roles", keywords: "branches tills roles departments" },
   { id: "receipt", label: "Receipt — Logo, Thank You Note & Scan to Pay", keywords: "receipt logo thank you qr scan to pay" },
+  { id: "color-scheme", label: "Color Scheme — Light & Dark", keywords: "color scheme colour light dark theme appearance" },
   { id: "wave2", label: "Schemes, Blind Close, Loyalty & Recovery", keywords: "schemes blind close loyalty recovery" },
   { id: "counter-behaviour", label: "Counter Behaviour", keywords: "counter behaviour" },
   { id: "cash", label: "Cash Handling", keywords: "cash handling" },
-  { id: "bakery-dept", label: "Bakery & Department Store — Transfers, Schemes & Loyalty", keywords: "bakery department store transfers schemes loyalty" },
+  { id: "bakery-dept", label: "Department Store — Transfers, Schemes & Loyalty", keywords: "department store transfers schemes loyalty" },
   { id: "store-hours", label: "Store Hours", keywords: "store hours opening times" },
   { id: "scale-test", label: "Weighing Scale Test", keywords: "weighing scale test weight" },
   { id: "wave3", label: "Weighing Scales, GST on Bills & Tax Authority", keywords: "weighing scales gst bills tax authority" },
@@ -127,6 +128,47 @@ export const STOCK_VIEWS: readonly {
   { href: "/retail/stock/posting", label: "Goods Receipts Posting", keywords: "goods receipts posting grn" },
   { href: "/retail/stock/purchase-counter", label: "Purchase Counter", keywords: "purchase counter stock received" },
   { href: "/retail/stock/recall", label: "Lot Recall", keywords: "lot recall batch" },
+  { href: "/retail/stock/rate-compare", label: "Compare Rates", keywords: "compare supplier rates cheapest purchase rate" },
+];
+
+// --- Stock page inner tabs (app/retail/stock/StockApp.tsx tab
+// bar; the main "Stock" tab is the page itself, already in the
+// sidebar). Deep link ?tab=<key> — StockApp reads it on open.
+export const STOCK_TABS: readonly {
+  id: string;
+  label: string;
+  keywords: string;
+}[] = [
+  { id: "grns", label: "GRNs", keywords: "grns goods received notes receipts" },
+  { id: "adjustments", label: "Adjustments", keywords: "stock adjustments adjust quantity" },
+  { id: "returns", label: "Purchase Returns", keywords: "purchase returns supplier return" },
+  { id: "counts", label: "Stock Counts", keywords: "stock counts counting physical count" },
+  { id: "audit", label: "Audit Stock", keywords: "audit stock count variance checking" },
+  { id: "vendor", label: "Vendor Schemes", keywords: "vendor schemes supplier schemes" },
+  { id: "transfers", label: "Transfers", keywords: "branch transfers stock transfer" },
+];
+
+// --- Movement History kind tabs (app/retail/stock/movement/
+// MovementApp.tsx; "All movements" is the page itself). Deep
+// link ?tab=<key> — MovementApp reads it on open and applies
+// it when an item's history is shown.
+export const MOVEMENT_TABS: readonly {
+  id: string;
+  label: string;
+  keywords: string;
+}[] = [
+  { id: "sale", label: "Sale", keywords: "movement sale sold" },
+  { id: "purchase", label: "Purchase", keywords: "movement purchase bought grn" },
+  { id: "purchase_return", label: "Purchase Return", keywords: "movement purchase return supplier" },
+  { id: "sale_return", label: "Sale Return", keywords: "movement sale return customer" },
+  { id: "sale_void", label: "Voided Sales", keywords: "movement voided sales cancelled" },
+  { id: "adjustment", label: "Adjustments", keywords: "movement adjustments" },
+  { id: "audit", label: "Audit", keywords: "movement audit variance" },
+  { id: "transfer_in", label: "Transfer In", keywords: "movement transfer in branch" },
+  { id: "transfer_out", label: "Transfer Out", keywords: "movement transfer out branch" },
+  { id: "production_use", label: "Production Use", keywords: "movement production use consumed" },
+  { id: "production", label: "Production", keywords: "movement production produced" },
+  { id: "returns", label: "Return movement", keywords: "movement return movement returns" },
 ];
 
 /**
@@ -202,6 +244,26 @@ export function buildSidebarInnerEntries(opts: {
         parentLabel: "Stock",
         parentShort: "Stock",
         keywords: view.keywords,
+      });
+    }
+    for (const tab of STOCK_TABS) {
+      out.push({
+        href: `/retail/stock?tab=${tab.id}`,
+        label: tab.label,
+        parentHref: "/retail/stock",
+        parentLabel: "Stock",
+        parentShort: "Stock",
+        keywords: tab.keywords,
+      });
+    }
+    for (const tab of MOVEMENT_TABS) {
+      out.push({
+        href: `/retail/stock/movement?tab=${tab.id}`,
+        label: tab.label,
+        parentHref: "/retail/stock",
+        parentLabel: "Movement History",
+        parentShort: "Movement",
+        keywords: tab.keywords,
       });
     }
   }

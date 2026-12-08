@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import {
   buildSidebarInnerEntries,
+  MOVEMENT_TABS,
   PAYROLL_TABS,
   RETAIL_SETTINGS_SECTIONS,
+  STOCK_TABS,
   STOCK_VIEWS,
   payrollTabsForRole,
 } from "./sidebar-inner-entries.ts";
@@ -164,10 +166,25 @@ test("keyword search finds inner entries by code and synonym", () => {
     filterSidebarItems(entries, "attendance").map((e) => e.href),
     ["/payroll?tab=attendance"],
   );
-  // "movement" finds Movement History under Stock.
-  assert.deepEqual(
-    filterSidebarItems(entries, "movement").map((e) => e.href),
-    ["/retail/stock/movement"],
+  // "movement" finds Movement History under Stock (first hit)
+  // and its kind tabs behind it.
+  const movementHits = filterSidebarItems(entries, "movement").map(
+    (e) => e.href,
+  );
+  assert.equal(movementHits[0], "/retail/stock/movement");
+  assert.ok(movementHits.includes("/retail/stock/movement?tab=purchase_return"));
+  // Current-live inner tabs (Dec 8): Stock tabs, Compare Rates,
+  // Color Scheme section, branch-transfers report.
+  const hrefs = entries.map((e) => e.href);
+  assert.ok(hrefs.includes("/retail/stock?tab=audit"));
+  assert.ok(hrefs.includes("/retail/stock?tab=transfers"));
+  assert.ok(hrefs.includes("/retail/stock/rate-compare"));
+  assert.ok(hrefs.includes("/retail/settings?section=color-scheme"));
+  assert.ok(hrefs.includes("/retail/reports?report=branch-transfers"));
+  assert.ok(hrefs.includes("/retail/reports?report=price-change-history"));
+  assert.equal(
+    entries.filter((e) => e.parentHref === "/retail/stock").length,
+    STOCK_VIEWS.length + STOCK_TABS.length + MOVEMENT_TABS.length,
   );
 });
 
@@ -226,6 +243,32 @@ test("deep-link readers are wired on the tabbed pages", () => {
     "utf8",
   );
   assert.ok(topSelling.includes('searchParams.get("tab")'));
+  const stock = readFileSync(
+    new URL("../app/retail/stock/StockApp.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(stock.includes('searchParams.get("tab")'));
+  // Every Stock tab label is on the Stock screen exactly.
+  for (const tab of STOCK_TABS) {
+    assert.ok(
+      stock.includes(`label: "${tab.label}"`) || stock.includes("label: `" + tab.label),
+      `StockApp must show the tab ${tab.label}`,
+    );
+  }
+  const movement = readFileSync(
+    new URL(
+      "../app/retail/stock/movement/MovementApp.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.ok(movement.includes('searchParams.get("tab")'));
+  for (const tab of MOVEMENT_TABS) {
+    assert.ok(
+      movement.includes(`"${tab.label}"`),
+      `MovementApp must show the tab ${tab.label}`,
+    );
+  }
 });
 
 test("AppShell wires the inner entries into Find (source markers)", () => {

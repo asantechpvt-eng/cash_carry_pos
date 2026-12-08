@@ -111,6 +111,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/stock/posting": "inventory",
   "/retail/stock/purchase-counter": "inventory",
   "/retail/stock/recall": "inventory",
+  "/retail/stock/rate-compare": "inventory",
 };
 
 /** Group an already-visible nav list (NAV order preserved inside
