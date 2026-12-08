@@ -94,13 +94,17 @@ export default function MovementApp() {
   // Manage buttons (Adjust / Return / Edit / Markdown) are
   // owner/supervisor only — the same cosmetic gate the shell
   // uses elsewhere (/api/me role; the APIs 403 the rest anyway).
+  // One /api/me call serves both the role gate and the
+  // no-bakery subtitle (businessType) below.
   const [canManage, setCanManage] = useState(false);
+  const [businessType, setBusinessType] = useState<string | null>(null);
   useEffect(() => {
     fetch("/api/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const role = d?.role as string | undefined;
         setCanManage(role === "owner" || role === "supervisor");
+        if (d?.businessType) setBusinessType(d.businessType);
       })
       .catch(() => setCanManage(false));
   }, []);
@@ -184,16 +188,8 @@ export default function MovementApp() {
   const [tab, setTab] = useState<MovementTab>("all");
   // No-bakery sweep (Dec 7 2026): "production" movements exist
   // only for bakery tenants — a retail subtitle must not name them.
-  // Unresolved → retail wording (fail closed).
-  const [businessType, setBusinessType] = useState<string | null>(null);
-
-  useEffect(() => {
-    apiGet<{ businessType?: string }>("/api/me")
-      .then((d) => {
-        if (d?.businessType) setBusinessType(d.businessType);
-      })
-      .catch(() => {});
-  }, []);
+  // Unresolved → retail wording (fail closed). businessType is set
+  // by the single /api/me call above (role gate + subtitle).
 
   // Branch (Dec 8, 2026 — Branch Switcher): the header switcher
   // owns the selection; this screen follows it via the URL (?branch=,
