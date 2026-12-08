@@ -226,17 +226,15 @@ test("ArrowUp/ArrowDown move the bill selection — working fields only (Dec 6)"
   assert.equal(resolveClassicKey({ ...KEY_BASE, key: "ArrowRight" }), null);
 });
 
-test("G holds the bill in Classic — never while typing in a field (Nov 30)", () => {
-  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "g" }), "hold-bill");
-  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "G" }), "hold-bill");
-  // Typing in a field: the letter types normally.
+test("plain G never holds — owner Dec 8 ~22:09, Alt+G only", () => {
+  // Every focus: no field, typing field, empty barcode field
+  // (the resting state where plain G used to hold), Cards parity.
+  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "g" }), null);
+  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "G" }), null);
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "g", typingInField: true }),
     null,
   );
-  // (Dec 2, shortcut audit) From an EMPTY barcode field — the
-  // resting state after an add — G holds; with text in it, G
-  // types (codes starting with G are never hijacked).
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
@@ -245,36 +243,20 @@ test("G holds the bill in Classic — never while typing in a field (Nov 30)", (
       barcodeFieldFocused: true,
       barcodeEmpty: true,
     }),
-    "hold-bill",
+    null,
   );
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
       key: "g",
-      typingInField: true,
-      barcodeFieldFocused: true,
-      barcodeEmpty: false,
+      classic: false,
+      cardsParity: true,
     }),
-    null,
-  );
-  // No bill, nothing to hold.
-  assert.equal(
-    resolveClassicKey({ ...KEY_BASE, key: "g", hasBill: false }),
-    null,
-  );
-  // Classic only.
-  assert.equal(
-    resolveClassicKey({ ...KEY_BASE, key: "g", classic: false }),
-    null,
-  );
-  // Ctrl+G is never hijacked.
-  assert.equal(
-    resolveClassicKey({ ...KEY_BASE, key: "g", ctrlOrMeta: true }),
     null,
   );
 });
 
-test("Alt+G holds the bill — owner Dec 8 ~21:33, plain G stays its twin", () => {
+test("Alt+G holds the bill — owner Dec 8 ~21:33, the only Hold shortcut", () => {
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "g", alt: true }),
     "hold-bill",
@@ -311,7 +293,7 @@ test("Alt+G holds the bill — owner Dec 8 ~21:33, plain G stays its twin", () =
     resolveClassicKey({ ...KEY_BASE, key: "g", alt: true, hasBill: false }),
     null,
   );
-  // Neither view flag: inert, like plain G.
+  // Neither view flag: inert.
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "g", alt: true, classic: false }),
     null,
@@ -1377,7 +1359,6 @@ test("parity: every Classic key resolves identically in Cards", () => {
     ["F12", "toggle-print"],
     ["End", "open-checkout"],
     ["Home", "delete-row-prompt"],
-    ["g", "hold-bill"],
     ["+", "plus-focus"],
     ["PageUp", "delete-last-line"],
     ["/", "slash-cycle"],
@@ -1479,10 +1460,9 @@ test("parity: typing guards still hold in Cards", () => {
     }),
     "delete-last-line",
   );
-  // (Dec 3, Cards shortcut parity audit) The empty-search rules
-  // for G and / hold in Cards too — the Cards pick now clears
-  // the search box on add, so the resting state is empty exactly
-  // like Classic's entry field.
+  // Plain G never holds in Cards either (owner Dec 8 ~22:09) —
+  // Alt+G is the only Hold shortcut; the empty-search rule for
+  // / still holds in Cards.
   assert.equal(
     resolveClassicKey({
       ...CARDS_BASE,
@@ -1491,7 +1471,7 @@ test("parity: typing guards still hold in Cards", () => {
       barcodeFieldFocused: true,
       barcodeEmpty: true,
     }),
-    "hold-bill",
+    null,
   );
   assert.equal(
     resolveClassicKey({

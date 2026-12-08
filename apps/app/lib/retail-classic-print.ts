@@ -119,9 +119,11 @@ export type ClassicKeyAction =
  *  Retrieve function-bar button — and Alt+P is Print Last (the
  *  exact F10 action; F10 stays wired as its twin). (Dec 8
  *  ~21:33, owner: "hold ki shortcut key alt g thi wo ku ni
- *  lgai") Alt+G is Hold — the exact G action, plain G stays
- *  wired as its twin; Alt+G inserts no text, so unlike plain
- *  G it also fires from the search / qty / price fields. Alt+T/Alt+P
+ *  lgai") Alt+G is Hold; plain G held as its twin until the
+ *  owner removed it the same night (~22:09: "plain G sy hold
+ *  ni hona chahye") — Alt+G only now, plain G types normally.
+ *  Alt+G inserts no text, so it also fires from the search /
+ *  qty / price fields. Alt+T/Alt+P
  *  insert no text, so they work from the entry field too; every
  *  other Alt combo still returns null, and Ctrl/Meta+Alt combos
  *  are never hijacked either. Classic only. (Dec 1, Candela
@@ -254,10 +256,12 @@ export function resolveClassicKey(input: {
   }
   if (input.alt) {
     // Alt+G (Dec 8 ~21:33, owner: "hold ki shortcut key alt g
-    // thi wo ku ni lgai"): Hold — the exact G action; plain G
-    // stays wired as its twin. Alt+G inserts no text, so it
-    // works from the search / qty / price working fields too
-    // (unlike plain G, which must type there).
+    // thi wo ku ni lgai"): Hold. Plain G held too until the
+    // owner corrected it the same night (~22:09: "plain G sy
+    // hold ni hona chahye yrrr") — Alt+G is now the ONLY Hold
+    // shortcut; plain G types normally everywhere. Alt+G
+    // inserts no text, so it works from the search / qty /
+    // price working fields too.
     if (parity && input.hasBill && (input.key === "g" || input.key === "G")) {
       return "hold-bill";
     }
@@ -368,23 +372,6 @@ export function resolveClassicKey(input: {
       if (input.hasLastReceipt || input.hasRecentSale) return "print-last";
       return null;
     }
-    case "g":
-    case "G":
-      // Hold (Nov 30): Classic only, and NEVER while typing in a
-      // field — the letter must type normally there. (Dec 2,
-      // shortcut audit: the cashier's focus rests in the barcode
-      // field, so G could never hold from the resting state.
-      // The minus-cycle precedent now applies: from an EMPTY
-      // barcode field G holds; with text in it, G types — codes
-      // starting with G (GHEE-1KG) are never hijacked.)
-      if (!parity || !input.hasBill) return null;
-      if (
-        input.typingInField &&
-        !(input.barcodeFieldFocused && input.barcodeEmpty)
-      ) {
-        return null;
-      }
-      return "hold-bill";
     case "+":
     case "=":
       // Plus focus toggle (Dec 3 ~18:22, owner correction —

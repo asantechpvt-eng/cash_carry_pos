@@ -992,6 +992,14 @@ export default function CounterApp() {
   // the POST returns 201, removed in resumeHeld / discardHeld the
   // moment the bill leaves the strip — both before any render.
   const serverHeldRef = useRef<KnownServerHold[]>([]);
+  // (Dec 8, owner hold-limit bug) Strip vs server desync guard:
+  // the strip merged server holds only on mount/online/refresh,
+  // so holds made since (another tab/counter, or a stale merge)
+  // were invisible — strip read [1/5] while the server cap check
+  // correctly counted 5 rows and refused the hold. Only the
+  // LATEST sync may apply its merge; a slow stale GET resolving
+  // after a newer sync must never overwrite fresher state.
+  const syncHoldsSeqRef = useRef(0);
   const [recentSales, setRecentSales] = useState<SaleRow[]>([]);
 
   // Receipt printing: the shop / cashier names come from /api/me
@@ -1597,9 +1605,15 @@ export default function CounterApp() {
   // where they were, and a full server (2 already) keeps the local
   // hold local with a plain notice instead of dropping it.
   const syncHolds = useCallback(async () => {
+    const seq = ++syncHoldsSeqRef.current;
     const fetchServerHolds = async (): Promise<ServerHeldReceipt[]> => {
       try {
-        const res = await fetch("/api/retail/counter/holds");
+        // Never a cached list: the strip must show the server's
+        // actual holds, or the cap alert fires against a count
+        // the cashier cannot see (owner Dec 8: [1/5] + full alert).
+        const res = await fetch("/api/retail/counter/holds", {
+          cache: "no-store",
+        });
         if (!res.ok) return [];
         const data = await res.json().catch(() => ({}));
         return Array.isArray(data.holds) ? data.holds : [];
@@ -1685,6 +1699,9 @@ export default function CounterApp() {
       getSentAtMs,
     );
     serverHeldRef.current = kept;
+    // A newer sync started while this one was in flight — its
+    // merge is fresher; this stale snapshot must not overwrite it.
+    if (seq !== syncHoldsSeqRef.current) return;
     setHeld(
       mergeHeldEntries(
         server,
@@ -1698,7 +1715,7 @@ export default function CounterApp() {
     );
     if (serverFullNotice && stillLocal.length > 0) {
       setNotice(
-        "The server already holds 2 bills — this bill stays on this device until one is resumed or discarded.",
+        "The server already holds 5 bills — this bill stays on this device until one is resumed or discarded.",
       );
     }
   }, [branchId]);
@@ -1712,7 +1729,19 @@ export default function CounterApp() {
     void syncHoldsRef.current();
     const onOnline = () => void syncHoldsRef.current();
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
+    // (Dec 8, owner hold-limit bug) Keep the strip honest while
+    // the counter stays open: holds made/resumed on another
+    // counter or tab must appear here without a reload, or the
+    // [n/5] count and the server cap disagree and the full alert
+    // fires against invisible bills. 15s poll + window focus.
+    const onFocus = () => void syncHoldsRef.current();
+    window.addEventListener("focus", onFocus);
+    const t = setInterval(() => void syncHoldsRef.current(), 15_000);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onFocus);
+      clearInterval(t);
+    };
   }, []);
 
   // Catalog refresh for the Classic view's in-place void: the void
@@ -2227,6 +2256,7 @@ export default function CounterApp() {
         // Alt+T (Nov 30): ClassicCounterView toggles the
         // held-bills (Retrieve) panel on this signal — the same
         // open path as the Retrieve function-bar button.
+        void syncHoldsRef.current();
         setRetrieveSignal((s) => s + 1);
         return;
       }
@@ -4712,7 +4742,7 @@ export default function CounterApp() {
     // was Candela's 2) — a hold past the cap refuses plainly. The
     // count is the MERGED strip (server + pending local), and the
     // server re-checks it (409) — the client is never trusted.
-    if (!canHoldMore(held.length)) {
+    if (!canHoldMore(heldRef.current.length)) {
       setErrorMsg(
         "Only 5 bills can be held at a time — resume or discard one first.",
       );
@@ -4848,7 +4878,7 @@ export default function CounterApp() {
               ),
             ];
           }
-          const next = [...held, { ...bill, serverId, pendingSync: false }];
+          const next = [...heldRef.current.filter((h) => h.id !== bill.id), { ...bill, serverId, pendingSync: false }];
           setHeld(next);
           writeHeld(next);
           clearAfterHold();
@@ -4867,6 +4897,10 @@ export default function CounterApp() {
               ? data.error
               : "Only 5 bills can be held at a time — resume or discard one first.",
           );
+          // Show the bills actually filling the cap: if this
+          // strip was stale, the cashier must see all 5 to
+          // resume/discard one (owner Dec 8: [1/5] + full alert).
+          void syncHoldsRef.current();
           return false;
         }
         // Any other server error falls through to the local hold
@@ -4879,7 +4913,7 @@ export default function CounterApp() {
     // device-local hold, unchanged: the bill is held on this device
     // and marked pending-sync, and syncHolds pushes it to the
     // server on load / when the browser comes back online.
-    const next = [...held, { ...bill, pendingSync: true }];
+    const next = [...heldRef.current.filter((h) => h.id !== bill.id), { ...bill, pendingSync: true }];
     setHeld(next);
     writeHeld(next);
     clearAfterHold();
@@ -4930,7 +4964,7 @@ export default function CounterApp() {
         // Already resumed on another counter: drop the dead entry
         // and never restore it — restoring it would sell the same
         // held bill twice.
-        const gone = held.filter((h) => h.id !== bill.id);
+        const gone = heldRef.current.filter((h) => h.id !== bill.id);
         setHeld(gone);
         writeHeld(gone);
         serverHeldRef.current = serverHeldRef.current.filter(
@@ -5052,7 +5086,7 @@ export default function CounterApp() {
     setReceiptType(bill.receiptType ?? "primary");
     setReceiptCopies(bill.receiptCopies ?? 1);
     setPrintStickers(bill.printStickers ?? false);
-    const next = held.filter((h) => h.id !== bill.id);
+    const next = heldRef.current.filter((h) => h.id !== bill.id);
     setHeld(next);
     writeHeld(next);
     // (179) Remove from the synchronous server-hold ref at once —
@@ -5089,7 +5123,7 @@ export default function CounterApp() {
         return;
       }
     }
-    const next = held.filter((h) => h.id !== bill.id);
+    const next = heldRef.current.filter((h) => h.id !== bill.id);
     setHeld(next);
     writeHeld(next);
     // (179) Same synchronous removal as resumeHeld: no merge may
