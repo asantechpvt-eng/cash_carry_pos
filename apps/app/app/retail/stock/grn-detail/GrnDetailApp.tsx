@@ -342,8 +342,9 @@ export default function GrnDetailApp() {
 
   // (180) Post a received GRN — this is what adds the stock and
   // moves the supplier payable. Branch-scoped tenants must pick
-  // the receiving location (loaded below); plain retail posts into
-  // the main store with no picker.
+  // the receiving location (loaded below); retail is branch-scoped
+  // since Dec 8, 2026, so it picks a location like bakery /
+  // department_store instead of posting into the main store.
   const [branchScoped, setBranchScoped] = useState(false);
   const [locations, setLocations] = useState<{ id: string; name: string; branch_name: string | null; is_active: boolean }[]>([]);
   const [postLocationId, setPostLocationId] = useState("");
@@ -354,7 +355,13 @@ export default function GrnDetailApp() {
     (async () => {
       try {
         const me = await apiGet<{ businessType?: string }>("/api/me");
-        const scoped = me.businessType === "bakery" || me.businessType === "department_store";
+        // Retail is branch-scoped too since Dec 8, 2026 (Branch
+        // Switcher) — the server refuses a location-free post for
+        // retail, so the picker must show there as well.
+        const scoped =
+          me.businessType === "bakery" ||
+          me.businessType === "department_store" ||
+          me.businessType === "retail";
         if (!live) return;
         setBranchScoped(scoped);
         if (scoped) {

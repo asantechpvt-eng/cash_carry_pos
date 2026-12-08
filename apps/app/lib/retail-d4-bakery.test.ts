@@ -233,6 +233,21 @@ class FakeDb {
       if (u) rows.push({ branch_id: u.branch_id ?? null });
       return done();
     }
+    // (Dec 8, 2026 — Branch Switcher) The stores read the actor's
+    // branch AND role in one query: owner/supervisor are head-office
+    // (never branch-bound). Resolve the role through the fixture's
+    // roles table, like the real LEFT JOIN would.
+    if (s.includes("SELECT u.branch_id, lower(r.name) AS role_name")) {
+      const u = this.users.find((x) => x.id === params[0]);
+      if (u) {
+        const role = this.roles.find((r) => r.id === u.role_id);
+        rows.push({
+          branch_id: u.branch_id ?? null,
+          role_name: role ? (role.name as string).toLowerCase() : null,
+        });
+      }
+      return done();
+    }
     if (s.includes("SELECT id FROM users WHERE id = $1")) {
       const u = this.users.find((x) => x.id === params[0]);
       if (u) rows.push({ id: u.id });

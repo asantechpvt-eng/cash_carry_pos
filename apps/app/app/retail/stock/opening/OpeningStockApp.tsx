@@ -108,7 +108,13 @@ export default function OpeningStockApp() {
       }
       try {
         const me = await apiGet<{ businessType?: string }>("/api/me");
-        const scoped = me.businessType === "bakery" || me.businessType === "department_store";
+        // Retail is branch-scoped too since Dec 8, 2026 (Branch
+        // Switcher) — the server refuses a location-free post for
+        // retail, so the picker must show there as well.
+        const scoped =
+          me.businessType === "bakery" ||
+          me.businessType === "department_store" ||
+          me.businessType === "retail";
         setBranchScoped(scoped);
         if (scoped) {
           const locs = await apiGet<{ locations: LocationRow[] }>("/api/retail/locations");

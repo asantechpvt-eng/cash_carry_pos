@@ -63,7 +63,7 @@ class FakeDb {
     { id: MAIN, name: "Main Branch", is_active: true, created_at: "2026-11-01T00:00:00Z" },
     { id: B2, name: "Branch 2", is_active: true, created_at: "2026-11-02T00:00:00Z" },
   ];
-  users: Row[] = [{ id: OWNER, branch_id: MAIN }];
+  users: Row[] = [{ id: OWNER, branch_id: MAIN, role_name: "owner" }];
   locations: Row[] = [
     { id: MAIN_STORE, name: "Main Store", kind: "store", branch_id: MAIN, is_active: true },
     { id: KARKHANA, name: "Karkhana", kind: "godown", branch_id: MAIN, is_active: true },
@@ -141,6 +141,15 @@ class FakeDb {
     if (s.includes("SELECT branch_id FROM users WHERE id = $1")) {
       const u = this.users.find((x) => x.id === params[0]);
       return ok(u ? [{ branch_id: u.branch_id }] : []);
+    }
+    // (Dec 8, 2026 — Branch Switcher) The stores read the actor's
+    // branch AND role in one query: owner/supervisor are head-office
+    // (never branch-bound). The fixture carries the role as role_name.
+    if (s.includes("SELECT u.branch_id, lower(r.name) AS role_name")) {
+      const u = this.users.find((x) => x.id === params[0]);
+      return ok(
+        u ? [{ branch_id: u.branch_id, role_name: (u.role_name as string | null) ?? null }] : [],
+      );
     }
     if (s.includes("SELECT id FROM users WHERE id = $1")) {
       return ok(this.users.filter((x) => x.id === params[0]).map((x) => ({ id: x.id })));

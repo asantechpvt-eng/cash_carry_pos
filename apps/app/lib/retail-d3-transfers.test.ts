@@ -73,7 +73,7 @@ const SUP_B = "16161616-1616-4161-8161-616161616161"; // supervisor, Branch 2
 
 type Row = Record<string, unknown>;
 
-function session(userId: string, role = "supervisor"): SessionClaims {
+function session(userId: string, role = "cashier"): SessionClaims {
   return { userId, tenantId: TENANT, pinVerified: true, role };
 }
 
@@ -206,6 +206,17 @@ class FakeDb {
     if (s.includes("SELECT branch_id FROM users WHERE id = $1")) {
       const u = this.users.find((x) => x.id === p[0]);
       return this.q(u ? [{ branch_id: u.branch_id }] : []);
+    }
+    // (Dec 8, 2026 — Branch Switcher) The stores read the actor's
+    // branch AND role in one query: owner/supervisor are head-office
+    // (never branch-bound), everyone else keeps their user-row
+    // branch (see effectiveActorBranchId). The fixture carries the
+    // role on the user row as role_name.
+    if (s.includes("SELECT u.branch_id, lower(r.name) AS role_name")) {
+      const u = this.users.find((x) => x.id === p[0]);
+      return this.q(
+        u ? [{ branch_id: u.branch_id, role_name: (u.role_name as string | null) ?? null }] : [],
+      );
     }
 
     // -- locations --------------------------------------------------
@@ -847,9 +858,13 @@ function seedDeptStore(): FakeDb {
     { id: BRANCH2, tenant_id: TENANT, name: "Branch 2", is_active: true, created_at: db.stamp() },
   ];
   db.users = [
-    { id: HO_USER, branch_id: null },
-    { id: SUP_A, branch_id: MAIN },
-    { id: SUP_B, branch_id: BRANCH2 },
+    // Branch staff are cashiers: owner/supervisor are head-office
+    // (Dec 8, 2026 — never branch-bound, even with a branch_id on
+    // the row), so the branch-bound fixtures must not be
+    // supervisors.
+    { id: HO_USER, branch_id: null, role_name: "owner" },
+    { id: SUP_A, branch_id: MAIN, role_name: "cashier" },
+    { id: SUP_B, branch_id: BRANCH2, role_name: "cashier" },
   ];
   db.locations = [
     { id: LOC_MAIN_STORE, tenant_id: TENANT, name: "Main Store", kind: "store", branch_id: MAIN, is_active: true },
@@ -974,11 +989,12 @@ test("effectiveListBranchId reuses the D2 report scope for list views", () => {
     effectiveListBranchId({ businessType: "department_store", scope: cashierScope.scope }),
     BRANCH2,
   );
-  // Plain retail is not branch-scoped: the same scope is ignored
-  // and the list stays whole.
+  // Retail IS branch-scoped since Dec 8, 2026 (Branch Switcher):
+  // the same scope applies and the list narrows to the cashier's
+  // branch — the pooled-retail behaviour is gone.
   assert.equal(
     effectiveListBranchId({ businessType: "retail", scope: cashierScope.scope }),
-    null,
+    BRANCH2,
   );
   const ownerScope = resolveReportScope({
     role: "owner",
@@ -1370,7 +1386,7 @@ test("a transfer never appears in any day-close bucket (D2 reconciliation anchor
   );
 });
 
-test("retail is unchecked: cross-location transfers stay allowed for branch-bound staff", async () => {
+test("retail is scoped: a transfer touching the actor's branch stays allowed for branch-bound staff", async () => {
   const db = seedDeptStore();
   db.businessType = "retail";
   const client = db.asClient();
@@ -1508,11 +1524,11 @@ test("GRN receive + post: branch-bound staff post only their own branch's GRN in
 // Before this fix the merge lookup had no location predicate, so a
 // receive merged into a godown/branch pile and the main-store pile
 // never formed (combined drive S3 3.4–3.6).
-test("GRN post (retail, no location): same-batch pile at another location is untouched; post lands in the main store", async () => {
+test("GRN post (retail, Main Store location): same-batch pile at another location is untouched; post lands in the Main Store", async () => {
   const db = seedDeptStore();
-  db.businessType = "retail"; // retail is not branch-scoped: no location required
+  db.businessType = "retail"; // retail is branch-scoped since Dec 8, 2026: the post takes the receiving location
   const client = db.asClient();
-  // BN-9 sits at the Main Godown (qty 7 @ Rs 95); no NULL pile exists.
+  // BN-9 sits at the Main Godown (qty 7 @ Rs 95); no Main Store pile exists.
   const grn = seedGrn(db, "grn-retail-recv", MAIN, "draft", 400);
   db.grnItems.push({
     id: "grni-retail-1",
@@ -1536,7 +1552,7 @@ test("GRN post (retail, no location): same-batch pile at another location is unt
     db.batches.filter((b) => b.product_id === P1 && b.batch_no === "BN-9" && (b.location_id ?? null) === null).length,
     0,
   );
-  const posted = await postGrn(client, session(HO_USER, "owner"), grn.id as string);
+  const posted = await postGrn(client, session(HO_USER, "owner"), grn.id as string, { locationId: LOC_MAIN_STORE });
   assert.ok(!("error" in posted), JSON.stringify(posted));
   if ("error" in posted) return;
   assert.equal(posted.grn!.status, "posted");
@@ -1544,14 +1560,14 @@ test("GRN post (retail, no location): same-batch pile at another location is unt
   const godown = db.batches.find((b) => b.id === BATCH_G1);
   assert.equal(num(godown!.qty_on_hand), 7);
   assert.equal(num(godown!.cost_paisa), 95);
-  // The post created a NEW main-store (NULL-location) pile.
+  // The post created a NEW main-store pile (at the Main Store location).
   const main = db.batches.find(
-    (b) => b.product_id === P1 && b.batch_no === "BN-9" && (b.location_id ?? null) === null,
+    (b) => b.product_id === P1 && b.batch_no === "BN-9" && b.location_id === LOC_MAIN_STORE,
   );
-  assert.ok(main, "retail post must create a NULL-location pile");
+  assert.ok(main, "retail post must create a Main Store pile");
   assert.equal(num(main!.qty_on_hand), 5);
   assert.equal(num(main!.cost_paisa), 20000);
-  // A second post of the same batch merges into the NULL pile
+  // A second post of the same batch merges into the Main Store pile
   // (weighted average: 5 @ 20000 + 5 @ 10000 → 10 @ 15000), and
   // the godown pile is still untouched.
   const grn2 = seedGrn(db, "grn-retail-recv-2", MAIN, "draft", 400);
@@ -1569,7 +1585,7 @@ test("GRN post (retail, no location): same-batch pile at another location is unt
   });
   const recorded2 = await receiveGrn(client, session(HO_USER, "owner"), grn2.id as string);
   assert.ok(!("error" in recorded2), JSON.stringify(recorded2));
-  const posted2 = await postGrn(client, session(HO_USER, "owner"), grn2.id as string);
+  const posted2 = await postGrn(client, session(HO_USER, "owner"), grn2.id as string, { locationId: LOC_MAIN_STORE });
   assert.ok(!("error" in posted2), JSON.stringify(posted2));
   assert.equal(num(main!.qty_on_hand), 10);
   assert.equal(num(main!.cost_paisa), 15000);
@@ -1772,18 +1788,21 @@ test("RTV create: a branch-bound creator cannot name another branch's batch", as
   assert.match(refused.error, /not at your branch/);
 });
 
-test("RTV send stays pooled for plain retail", async () => {
+test("RTV send (retail, branch-bound sender): FEFO deducts from the sender's branch only", async () => {
   const db = seedDeptStore();
   db.businessType = "retail";
   const client = db.asClient();
-  const created = await createRtv(db, HO_USER, [
+  // Retail is branch-scoped since Dec 8, 2026: an unnamed line
+  // draws FEFO from the sender's branch (Main), never pooled
+  // across branches — the old pooled-retail send is gone.
+  const created = await createRtv(db, SUP_A, [
     { product_id: P1, batch_id: null, qty: 4, cost_paisa: 100 },
   ]);
   assert.ok(!("error" in created));
   if ("error" in created) return;
-  const sent = await sendPurchaseReturn(client, session(HO_USER, "owner"), created.purchaseReturn!.id as string);
+  const sent = await sendPurchaseReturn(client, session(SUP_A), created.purchaseReturn!.id as string);
   assert.ok(!("error" in sent), JSON.stringify(sent));
-  // Pooled FEFO: earliest expiry anywhere (BN-2 at the Main Store).
+  // Branch FEFO: earliest expiry in Main (BN-2 at the Main Store).
   assert.equal(db.batchQty(BATCH_A2), 1);
   assert.equal(db.batchQty(BATCH_B1), 10);
 });

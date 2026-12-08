@@ -35,7 +35,9 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // costPaisa | cost, batchNo?, expiryDate? }] } — plus an optional
 // locationId: REQUIRED for bakery / department_store tenants at
 // posting (same rule as POST .../grns/[id]/post); the popup
-// offers the receiving-location picker there. Expiry is optional
+// offers the receiving-location picker there. Retail requires it
+// too since Dec 8, 2026 (Branch Switcher — retail is
+// branch-scoped). Expiry is optional
 // on every line (owner Dec 7, 2026): a blank line saves with no
 // expiry; a given date must be today or later. Owner +
 // supervisor only, like every other GRN write.

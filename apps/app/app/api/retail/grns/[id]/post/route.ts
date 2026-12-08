@@ -25,8 +25,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // is a 400 and changes nothing, so stock can never be doubled by
 // a retry. (157) Body may carry { locationId }: REQUIRED for
 // bakery / department_store tenants — the location of the receiving
-// branch, into which the batches land. Retail ignores it (a post
-// still lands in the main store).
+// branch, into which the batches land. Retail requires it too
+// since Dec 8, 2026 (Branch Switcher — retail is branch-scoped).
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };

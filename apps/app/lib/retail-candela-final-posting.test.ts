@@ -41,7 +41,7 @@ const SUP_B = "16161616-1616-4161-8161-616161616161"; // supervisor, Branch 2
 
 type Row = Record<string, unknown>;
 
-function session(userId: string, role = "supervisor"): SessionClaims {
+function session(userId: string, role = "cashier"): SessionClaims {
   return { userId, tenantId: TENANT, pinVerified: true, role };
 }
 
@@ -56,9 +56,13 @@ class FakeDb {
     { id: BRANCH2, name: "Branch 2", created_at: "2026-01-02T00:00:00Z" },
   ];
   users: Row[] = [
-    { id: HO_USER, branch_id: null },
-    { id: SUP_A, branch_id: MAIN },
-    { id: SUP_B, branch_id: BRANCH2 },
+    // Branch staff are cashiers: owner/supervisor are head-office
+    // (Dec 8, 2026 — never branch-bound, even with a branch_id on
+    // the row), so the branch-bound fixtures must not be
+    // supervisors.
+    { id: HO_USER, branch_id: null, role_name: "owner" },
+    { id: SUP_A, branch_id: MAIN, role_name: "cashier" },
+    { id: SUP_B, branch_id: BRANCH2, role_name: "cashier" },
   ];
   locations: Row[] = [
     { id: LOC_MAIN, branch_id: MAIN, is_active: true },
@@ -172,6 +176,17 @@ class FakeDb {
     if (s.includes("SELECT branch_id FROM users WHERE id = $1")) {
       const u = this.users.find((x) => x.id === p[0]);
       return this.q(u ? [{ branch_id: u.branch_id }] : []);
+    }
+    // (Dec 8, 2026 — Branch Switcher) The stores read the actor's
+    // branch AND role in one query: owner/supervisor are head-office
+    // (never branch-bound), everyone else keeps their user-row
+    // branch (see effectiveActorBranchId). The fixture carries the
+    // role on the user row as role_name.
+    if (s.includes("SELECT u.branch_id, lower(r.name) AS role_name")) {
+      const u = this.users.find((x) => x.id === p[0]);
+      return this.q(
+        u ? [{ branch_id: u.branch_id, role_name: (u.role_name as string | null) ?? null }] : [],
+      );
     }
     if (s.includes("SELECT branch_id, is_active FROM stock_locations WHERE id = $1")) {
       const loc = this.locations.find((l) => l.id === p[0]);
@@ -346,8 +361,10 @@ test("receive records the GRN only: no stock lands and no payable moves", async 
 test("post adds stock (weighted-average merge) and moves the payable", async () => {
   const db = new FakeDb();
   const client = db.asClient();
-  // 5 units already on hand @ Rs 100.
-  db.seedBatch(5, 10000);
+  // 5 units already on hand @ Rs 100, at the Main Store. Retail is
+  // branch-scoped since Dec 8, 2026, so the post takes the
+  // receiving location and merges within it.
+  db.seedBatch(5, 10000, LOC_MAIN);
   const grn = db.seedGrn("grn-1", 100000);
   db.seedItem(grn.id as string, 5, 20000);
 
@@ -356,7 +373,7 @@ test("post adds stock (weighted-average merge) and moves the payable", async () 
   assert.equal(db.batches.length, 1);
   assert.equal(num(db.batches[0].qty_on_hand), 5);
 
-  const posted = await postGrn(client, session(HO_USER, "owner"), grn.id as string);
+  const posted = await postGrn(client, session(HO_USER, "owner"), grn.id as string, { locationId: LOC_MAIN });
   assert.ok(!("error" in posted), JSON.stringify(posted));
   if ("error" in posted) return;
   assert.equal(posted.grn!.status, "posted");
@@ -387,7 +404,7 @@ test("double-post refuses and changes nothing; a second receive refuses too", as
   if (!("error" in again)) return;
   assert.match(again.error, /cannot be received again/);
 
-  const posted = await postGrn(client, session(HO_USER, "owner"), grn.id as string);
+  const posted = await postGrn(client, session(HO_USER, "owner"), grn.id as string, { locationId: LOC_MAIN });
   assert.ok(!("error" in posted));
   const qtyAfterFirstPost = num(db.batches[0].qty_on_hand);
   assert.equal(qtyAfterFirstPost, 5);
