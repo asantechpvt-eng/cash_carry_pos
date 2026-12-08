@@ -13,7 +13,7 @@ import { listCustomFields } from "@/lib/payroll";
 import { parseCustomFieldCreate } from "@/lib/payroll-custom-fields";
 
 // GET /api/payroll/custom-fields — the tenant's active owner-defined
-// employee fields (migration 199), in form order.
+// employee fields (migration 201), in form order.
 export async function GET() {
   const session = await requireSession();
   if (!session) return unauthorized();

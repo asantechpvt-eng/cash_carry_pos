@@ -58,7 +58,7 @@ export async function GET(req: Request) {
 //         salaryType?, dailyRatePaisa?, leaveAllowanceDays?,
 //         dutyHours?, breakMinutes?, overtimeEnabled?,
 //         refreshmentPaisa?, refreshmentMode?, customValues? }
-// customValues (199): { [fieldId]: value } for the owner's custom
+// customValues (201): { [fieldId]: value } for the owner's custom
 // fields — validated against the tenant's active definitions; an
 // empty value clears that field.
 // commissionPercent (staff pack, 031): percent of the staff member's
@@ -165,7 +165,7 @@ export async function PUT(req: Request) {
   ) {
     return badRequest("refreshmentMode must be 'per_day' or 'monthly'");
   }
-  // Owner-defined custom fields (migration 199): validated against
+  // Owner-defined custom fields (migration 201): validated against
   // the tenant's active definitions — unknown field ids are refused,
   // never silently stored. Empty values clear the field.
   const customFields = await withTenant(session.tenantId, (client) => listCustomFields(client));
@@ -258,7 +258,7 @@ export async function PUT(req: Request) {
        effectiveDuty, effectiveBreak, effectiveOt, effectiveRefreshment,
        effectiveRefreshmentMode],
     );
-    // Owner-defined custom fields (199): save alongside the profile
+    // Owner-defined custom fields (201): save alongside the profile
     // so the two never drift apart.
     await saveCustomFieldValues(client, session.tenantId, body.userId as string, customParsed);
     await audit(client, session, "payroll.profile_save", "user", body.userId as string, {

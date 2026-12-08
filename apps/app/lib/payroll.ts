@@ -435,7 +435,7 @@ export const EMPLOYEE_COLUMNS = `
   -- email NULL + role NULL is the signature; every login user was
   -- created with both, so this can never match a real account.
   (u.email IS NULL AND u.role_id IS NULL) AS record_only,
-  -- Owner-defined custom fields (migration 199): this employee's
+  -- Owner-defined custom fields (migration 201): this employee's
   -- values as [{ field_id, label, value }], active fields only.
   COALESCE((SELECT jsonb_agg(jsonb_build_object('field_id', f.id, 'label', f.label, 'value', v.value_text) ORDER BY f.sort_order, f.label)
               FROM employee_custom_field_values v
@@ -468,7 +468,7 @@ export async function listEmployees(client: PoolClient) {
 }
 
 // ---------------------------------------------------------------------------
-// Owner-defined custom employee fields (migration 199, owner Dec 8,
+// Owner-defined custom employee fields (migration 201, owner Dec 8,
 // 2026): definitions the owner creates himself, values per employee.
 // ---------------------------------------------------------------------------
 export interface CustomFieldRow {
