@@ -125,8 +125,11 @@ interface AlertBatch {
 interface AlertsResponse {
   alerts: {
     low_stock: { product_id: string; sku: string; name: string; total_qty: number; base_unit: string }[];
+    low_stock_count?: number;
     expiring_soon: AlertBatch[];
+    expiring_soon_count?: number;
     expired: AlertBatch[];
+    expired_count?: number;
   };
 }
 interface GrnRow {
@@ -524,6 +527,9 @@ export default function StockApp() {
                     {alerts.expired.map((b) => (
                       <li key={b.id}>{b.product_name} — batch {b.batch_no}, expired {b.expiry_date}, {String(b.qty_on_hand)} on hand</li>
                     ))}
+                    {(alerts.expired_count ?? alerts.expired.length) > alerts.expired.length && (
+                      <li>…and {(alerts.expired_count ?? 0) - alerts.expired.length} more expired batches</li>
+                    )}
                   </ul>
                 </div>
                 <button type="button" onClick={() => setExpiredDismissed(true)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
@@ -537,6 +543,9 @@ export default function StockApp() {
                     {alerts.expiring_soon.map((b) => (
                       <li key={b.id}>{b.product_name} — batch {b.batch_no}, expires {b.expiry_date}, {String(b.qty_on_hand)} on hand</li>
                     ))}
+                    {(alerts.expiring_soon_count ?? alerts.expiring_soon.length) > alerts.expiring_soon.length && (
+                      <li>…and {(alerts.expiring_soon_count ?? 0) - alerts.expiring_soon.length} more expiring batches</li>
+                    )}
                   </ul>
                 </div>
                 <button type="button" onClick={() => setExpiringDismissed(true)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
@@ -550,6 +559,9 @@ export default function StockApp() {
                     {alerts.low_stock.map((p) => (
                       <li key={p.product_id}>{p.name} ({p.sku}) — {fmtQty(p.total_qty, p.base_unit)} remaining</li>
                     ))}
+                    {(alerts.low_stock_count ?? alerts.low_stock.length) > alerts.low_stock.length && (
+                      <li>…and {(alerts.low_stock_count ?? 0) - alerts.low_stock.length} more low-stock items — see the Low tab</li>
+                    )}
                   </ul>
                 </div>
                 <button type="button" onClick={() => setLowStockDismissed(true)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>

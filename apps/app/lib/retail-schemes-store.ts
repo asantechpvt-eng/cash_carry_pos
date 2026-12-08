@@ -194,17 +194,20 @@ export async function fetchProductDefaultDiscountScheme(
  *  with no candidate map to null, exactly like the single read. */
 export async function fetchProductDefaultDiscountSchemes(
   client: PoolClient,
-  productIds: readonly string[],
+  /** null = every product (whole-catalog light loads: avoids
+   *  shipping 46,817 ids as one query parameter). */
+  productIds: readonly string[] | null,
 ): Promise<Map<string, RetailScheme | null>> {
   const out = new Map<string, RetailScheme | null>();
-  for (const id of productIds) out.set(id, null);
-  if (productIds.length === 0) return out;
+  if (productIds) for (const id of productIds) out.set(id, null);
+  if (productIds && productIds.length === 0) return out;
   const res = await client.query(
     `SELECT ${SCHEME_COLS} FROM retail_schemes
       WHERE type IN ('flat_off', 'percent_off')
-        AND config->>'productId' = ANY($1)
+        AND config->>'productId' IS NOT NULL
+        ${productIds ? "AND config->>'productId' = ANY($1)" : ""}
       ORDER BY created_at, id`,
-    [productIds],
+    productIds ? [productIds] : [],
   );
   const schemes = res.rows.map((r) => toScheme(r));
   // (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
@@ -221,7 +224,7 @@ export async function fetchProductDefaultDiscountSchemes(
     list.push(s);
     byProduct.set(pid, list);
   }
-  for (const id of productIds) {
+  for (const id of productIds ?? byProduct.keys()) {
     out.set(id, resolveProductDefaultDiscountScheme(byProduct.get(id) ?? [], id));
   }
   return out;

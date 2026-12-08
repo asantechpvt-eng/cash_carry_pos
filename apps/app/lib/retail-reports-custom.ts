@@ -90,8 +90,13 @@ export async function fetchAllItemsReport(
   // old shape grouped the whole catalog then filtered in JS.
   // Status uses classifyItemStatus' rule against the effective
   // threshold (per-product alert, else tenant level).
-  const values: unknown[] = [threshold];
+  const values: unknown[] = [];
   const conds: string[] = [];
+  let tParam = "";
+  if (filters.status === "low" || filters.status === "in") {
+    values.push(threshold);
+    tParam = `$${values.length}`;
+  }
   if (filters.itemId) {
     values.push(filters.itemId);
     conds.push(`p.id = $${values.length}`);
@@ -110,11 +115,11 @@ export async function fetchAllItemsReport(
     if (filters.status === "out") conds.push(`COALESCE(b.total_qty, 0) <= 0`);
     else if (filters.status === "low")
       conds.push(
-        `COALESCE(b.total_qty, 0) > 0 AND COALESCE(b.total_qty, 0) <= COALESCE(p.low_stock_alert, $1)`,
+        `COALESCE(b.total_qty, 0) > 0 AND COALESCE(b.total_qty, 0) <= COALESCE(p.low_stock_alert, ${tParam})`,
       );
     else
       conds.push(
-        `COALESCE(b.total_qty, 0) > COALESCE(p.low_stock_alert, $1)`,
+        `COALESCE(b.total_qty, 0) > COALESCE(p.low_stock_alert, ${tParam})`,
       );
   }
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";

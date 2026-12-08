@@ -137,44 +137,54 @@ export async function GET(req: Request) {
         `SELECT COUNT(*)::int AS n FROM products ${where}`,
         values,
       );
-      const idsRes = await client.query(
-        `SELECT id FROM products ${where} ORDER BY name` +
-          (limit !== undefined
-            ? ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`
-            : ""),
-        limit !== undefined ? [...values, limit, offset] : values,
-      );
+      const light = sp.get("light") === "1";
+      const idsRes = light
+        ? { rows: [] as { id: string }[] }
+        : await client.query(
+            `SELECT id FROM products ${where} ORDER BY name` +
+              (limit !== undefined
+                ? ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`
+                : ""),
+            limit !== undefined ? [...values, limit, offset] : values,
+          );
       // (speed round 2) light=1: the dropdown/table pages that
       // load the whole catalog (Prices, Branch Prices, Labels,
       // Receive, Schemes...) get only the fields they render, in
       // one query + units/alt-barcodes/default-discount batches —
       // not the full 47-column detail shape per product.
-      const light = sp.get("light") === "1";
       let products: unknown[];
       if (light) {
-        const ids = idsRes.rows.map((r) => r.id as string);
+        // Direct ordered select (no ids round-trip + ANY(46,817)).
         const rowsRes = await client.query(
           `SELECT id, sku, barcode, name, brand, category, department_id,
                   supplier_id, base_unit, cost_paisa, retail_price_paisa,
                   wholesale_price_paisa, is_active, is_sellable,
                   low_stock_alert, not_for_discount, no_barcode_print,
                   product_type
-             FROM products WHERE id = ANY($1)`,
-          [ids],
+             FROM products ${where} ORDER BY name` +
+            (limit !== undefined
+              ? ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`
+              : ""),
+          limit !== undefined ? [...values, limit, offset] : values,
         );
+        const ids = rowsRes.rows.map((r) => r.id as string);
+        const wholeCatalog = conds.length === 0 && limit === undefined;
         const unitsRes = await client.query(
           `SELECT id, product_id, unit_name, factor_to_base, barcode,
                   retail_price_paisa, wholesale_price_paisa
-             FROM product_units WHERE product_id = ANY($1)
+             FROM product_units ${wholeCatalog ? "" : "WHERE product_id = ANY($1)"}
             ORDER BY factor_to_base, unit_name`,
-          [ids],
+          wholeCatalog ? [] : [ids],
         );
         const altRes = await client.query(
           `SELECT id, product_id, barcode, label FROM product_barcodes
-            WHERE product_id = ANY($1) ORDER BY created_at`,
-          [ids],
+            ${wholeCatalog ? "" : "WHERE product_id = ANY($1)"} ORDER BY created_at`,
+          wholeCatalog ? [] : [ids],
         );
-        const ddSchemes = await fetchProductDefaultDiscountSchemes(client, ids);
+        const ddSchemes = await fetchProductDefaultDiscountSchemes(
+          client,
+          wholeCatalog ? null : ids,
+        );
         const unitsBy = new Map<string, Record<string, unknown>[]>();
         for (const u of unitsRes.rows) {
           const list = unitsBy.get(u.product_id as string) ?? [];

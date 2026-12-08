@@ -1154,7 +1154,7 @@ export async function fetchStockSummary(
   const todayParam = `$${params.length - 1}`;
   const daysParam = `$${params.length}`;
   const lowCond = `total_qty <= COALESCE(low_stock_alert, ${tParam})`;
-  const expCond = `nearest_expiry IS NOT NULL AND nearest_expiry >= ${todayParam}::date AND nearest_expiry <= ${todayParam}::date + ${daysParam}::int`;
+  const expCond = `nearest_expiry IS NOT NULL AND nearest_expiry::date >= ${todayParam}::date AND nearest_expiry::date <= ${todayParam}::date + ${daysParam}::int`;
   const totals = await client.query(
     `SELECT COUNT(*)::int AS total_products,
             COALESCE(SUM(stock_value_paisa), 0) AS stock_value_paisa,
@@ -1169,7 +1169,7 @@ export async function fetchStockSummary(
   const lowItems = await client.query(
     `SELECT name, total_qty, base_unit FROM (${agg}) s
       WHERE ${lowCond} ORDER BY total_qty, name LIMIT 5`,
-    params,
+    params.slice(0, 2),
   );
   const expiringItems = await client.query(
     `SELECT name, nearest_expiry, total_qty, base_unit FROM (${agg}) s
@@ -1256,7 +1256,7 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
        FROM (${agg}) s ${baseWhere}`,
     params,
   );
-  const listConds = [...baseConds];
+  const listConds = [...baseConds, `(${tParam}::numeric IS NOT NULL)`];
   if (args.filter === "in_stock") listConds.push(`total_qty > ${tParam}`);
   else if (args.filter === "low") listConds.push(`total_qty > 0 AND total_qty <= ${tParam}`);
   else if (args.filter === "out") listConds.push(`total_qty <= 0`);
@@ -1446,11 +1446,16 @@ export async function fetchStockAlerts(
   const params: unknown[] = [];
   const agg = stockAggSql(params, today, scope);
   params.push(threshold);
+  // (speed round 2) First 50 + true count: at 46,817 products the
+  // low list is ~46k rows (7 MB) and the Stock screen rendered
+  // every one as a list item on open. The banner shows the first
+  // 50 and the exact total; the Low tab lists them all paged.
   const low = await client.query(
-    `SELECT product_id, sku, name, base_unit, total_qty
+    `SELECT product_id, sku, name, base_unit, total_qty,
+            COUNT(*) OVER ()::int AS total_count
        FROM (${agg}) s
       WHERE total_qty <= COALESCE(low_stock_alert, $${params.length})
-      ORDER BY name`,
+      ORDER BY name LIMIT 50`,
     params,
   );
   const clause =
@@ -1474,6 +1479,9 @@ export async function fetchStockAlerts(
     else if (isExpiringSoon(exp, today, expiringWithinDays)) expiring.push(row);
   }
   return {
+    low_stock_count: low.rows.length ? Number(low.rows[0].total_count) : 0,
+    expiring_soon_count: expiring.length,
+    expired_count: expired.length,
     low_stock: low.rows.map((r) => ({
       product_id: r.product_id as string,
       sku: r.sku as string,
@@ -1482,8 +1490,8 @@ export async function fetchStockAlerts(
       total_qty: Number(r.total_qty),
       threshold,
     })),
-    expiring_soon: expiring,
-    expired,
+    expiring_soon: expiring.slice(0, 50),
+    expired: expired.slice(0, 50),
     threshold,
     expiring_within_days: expiringWithinDays,
   };
