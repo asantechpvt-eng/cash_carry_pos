@@ -12,7 +12,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { fetchGrnReturnable } from "@/lib/retail-returns-store";
 
-// GET /api/retail/grns/[id]/returnable (197) — what can still be
+// GET /api/retail/grns/[id]/returnable (211) — what can still be
 // returned from one GRN: the header + each received line with
 // received / already-returned (sent) / in-draft / remaining qty.
 // Owner + supervisor only — the same roles that may create a

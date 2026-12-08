@@ -236,7 +236,7 @@ export default function GrnDetailApp() {
   });
   const [editError, setEditError] = useState<string | null>(null);
 
-  // (197) Return items to the supplier — from this posted GRN.
+  // (211) Return items to the supplier — from this posted GRN.
   // Only a posted GRN has stock to return; the popup shows what
   // is still returnable per line (received − already returned)
   // and requires a reason. Owner/supervisor only (canViewMargin
@@ -630,7 +630,7 @@ export default function GrnDetailApp() {
         <Link href={`/retail/stock/labels?grn=${grn.id}`} className={btnGhostCls}>
           Print labels in GRN sequence
         </Link>
-        {/* (197) Return stock to the supplier from this GRN — only
+        {/* (211) Return stock to the supplier from this GRN — only
             once it is posted (received-only GRNs hold no stock). */}
         {grn.status === "posted" && canViewMargin && (
           <button type="button" className={btnGhostCls} onClick={() => void openReturn()}>
@@ -915,7 +915,7 @@ export default function GrnDetailApp() {
         </div>
       )}
 
-      {/* (197) Return items to the supplier from this posted GRN. */}
+      {/* (211) Return items to the supplier from this posted GRN. */}
       {returnOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Return items to supplier">
           <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5">

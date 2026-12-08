@@ -173,7 +173,7 @@ export interface PurchaseReturnSearchRow {
   return_no: string;
   supplier_name: string;
   status: string;
-  /** (197) Searchable too: reason + linked GRN. */
+  /** (211) Searchable too: reason + linked GRN. */
   reason?: string | null;
   grn_no?: string | null;
 }

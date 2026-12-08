@@ -179,7 +179,7 @@ export async function fetchReturns(
 }
 
 /**
- * (197) Already-returned qty for one GRN line: the sum of its
+ * (211) Already-returned qty for one GRN line: the sum of its
  * lines on SENT returns only. Drafts deduct nothing, so they do
  * not count — the send-time re-check below is what stops two
  * drafts from both going through on the same remaining stock.
@@ -199,7 +199,7 @@ async function sentReturnedQtyForGrnItem(
 }
 
 /**
- * (197) Refuse a GRN-linked line whose qty exceeds what its GRN
+ * (211) Refuse a GRN-linked line whose qty exceeds what its GRN
  * line still has returnable. Returns the error string, or null.
  */
 async function grnLineCapError(
@@ -216,7 +216,7 @@ async function grnLineCapError(
 }
 
 /**
- * (197) What can still be returned from one GRN: its received
+ * (211) What can still be returned from one GRN: its received
  * lines with already-returned (sent) and in-draft qtys, so the
  * GRN-detail popup can show remaining per line and refuse
  * over-returns before they reach the server.
@@ -264,15 +264,16 @@ export async function createPurchaseReturn(
     const s = await client.query("SELECT id FROM suppliers WHERE id = $1", [input.supplier_id]);
     if (s.rowCount === 0) return { error: "Supplier not found" };
   }
-  // (197) A GRN-linked return must name a real, POSTED GRN of
+  // (211) A GRN-linked return must name a real, POSTED GRN of
   // this tenant, from the same supplier — only a posted GRN has
   // stock to return (receive is record-only; posting lands the
   // stock and the payable), and another supplier's GRN is never
   // returnable under this supplier's name.
   let grnNo: string | null = null;
+  let grnBranchId: string | null = null;
   if (input.grn_id) {
     const g = await client.query(
-      `SELECT id, grn_no, supplier_id, supplier_name, status
+      `SELECT id, grn_no, supplier_id, supplier_name, status, branch_id
          FROM retail_grns WHERE id = $1 AND tenant_id = $2`,
       [input.grn_id, session.tenantId],
     );
@@ -294,6 +295,7 @@ export async function createPurchaseReturn(
       return { error: "This GRN belongs to a different supplier" };
     }
     grnNo = g.rows[0].grn_no as string;
+    grnBranchId = (g.rows[0].branch_id as string | null) ?? null;
   }
   // Resolve each line's cost: explicit cost wins, else the chosen
   // batch's cost, else the product's catalog cost.
@@ -316,13 +318,35 @@ export async function createPurchaseReturn(
     );
     creatorBranchId = creator.rows[0]?.branch_id ?? null;
   }
+  // (211) Branch lock: a branch-bound creator may only return
+  // against their own branch's GRN — another branch's GRN is
+  // refused at creation (owner/head office may return any).
+  if (scopedCreate && grnBranchId !== null) {
+    const actor = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
+      [session.userId],
+    );
+    const actorBranchId = effectiveActorBranchId(
+      actor.rows[0]?.role_name ?? null,
+      actor.rows[0]?.branch_id ?? null,
+      await fetchMainBranchId(client, session.tenantId),
+    );
+    if (actorBranchId !== null && actorBranchId !== grnBranchId) {
+      return { error: "This GRN belongs to another branch — branch staff can only return their own branch's GRNs" };
+    }
+  }
   const resolved: { product_id: string; batch_id: string | null; qty: number; cost_paisa: number; grn_item_id: string | null }[] = [];
   for (const item of input.items) {
     const product = await client.query("SELECT id, name, cost_paisa FROM products WHERE id = $1", [item.product_id]);
     if (product.rowCount === 0) return { error: "One of the selected products no longer exists" };
     let cost = item.cost_paisa ?? num(product.rows[0].cost_paisa);
     let batchId = item.batch_id;
-    // (197) GRN-line link: the line must belong to this GRN and
+    // (211) GRN-line link: the line must belong to this GRN and
     // name the same product, and the qty must fit what is still
     // returnable (received − already sent back). When the GRN
     // line names a batch, the return deducts from that batch —
@@ -521,7 +545,7 @@ export async function sendPurchaseReturn(
   }
   for (const raw of lines.rows) {
     const line = moneyRow(raw);
-    // (197) GRN-linked lines are re-capped at send time: another
+    // (211) GRN-linked lines are re-capped at send time: another
     // return may have been sent since this draft was created, and
     // the draft must not push the GRN past what it received.
     // (Already-sold stock is refused just below by

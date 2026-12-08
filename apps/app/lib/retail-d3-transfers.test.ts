@@ -790,7 +790,7 @@ class FakeDb {
       });
       return this.q([]);
     }
-    // (197) fetchReturnDetail now joins retail_grns for grn_no
+    // (211) fetchReturnDetail now joins retail_grns for grn_no
     // (aliased head, r.id = $1) — answer it like the bare head
     // query, with the GRN number resolved from the seeded GRNs.
     if (s.includes("FROM retail_purchase_returns r") && s.includes("LEFT JOIN retail_grns") && s.includes("WHERE r.id = $1")) {
@@ -1733,7 +1733,9 @@ async function createRtv(
   return createPurchaseReturn(db.asClient(), session(userId), {
     supplier_name: "Wholesale Supplier",
     supplier_id: SUP1,
-    items,
+    reason: "test return",
+    grn_id: null,
+    items: items.map((i) => ({ ...i, grn_item_id: null })),
   });
 }
 

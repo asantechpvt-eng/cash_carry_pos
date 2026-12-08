@@ -62,7 +62,7 @@ export interface PurchaseReturnLineInput {
   /** Cost per base unit in paisa; null = resolve from the batch /
    *  product cost in the store at creation time. */
   cost_paisa: number | null;
-  /** (197) The GRN line this return line comes from; null for the
+  /** (211) The GRN line this return line comes from; null for the
    *  old free-form returns. The store caps qty at
    *  received-minus-already-returned for this line. */
   grn_item_id: string | null;
@@ -71,14 +71,14 @@ export interface PurchaseReturnLineInput {
 export interface PurchaseReturnInput {
   supplier_name: string;
   supplier_id: string | null;
-  /** (197) Why the goods go back — required, 1–200 chars. */
+  /** (211) Why the goods go back — required, 1–200 chars. */
   reason: string;
-  /** (197) The GRN being returned against; null for free-form. */
+  /** (211) The GRN being returned against; null for free-form. */
   grn_id: string | null;
   items: PurchaseReturnLineInput[];
 }
 
-/** (197) How much of a GRN line is still returnable: what was
+/** (211) How much of a GRN line is still returnable: what was
  *  received minus what sent returns already took back. Drafts do
  *  not count — they deduct nothing until sent. Never negative. */
 export function grnLineRemainingQty(
@@ -107,7 +107,7 @@ export function parsePurchaseReturnBody(
     if (!isUuid(rawSupplier)) return { error: "supplierId must be a valid id" };
     supplier_id = rawSupplier;
   }
-  // (197) Reason is required — a return without a reason is not
+  // (211) Reason is required — a return without a reason is not
   // recorded. 1–200 chars, trimmed.
   const reasonRaw = body.reason;
   if (typeof reasonRaw !== "string" || reasonRaw.trim().length === 0) {
@@ -117,7 +117,7 @@ export function parsePurchaseReturnBody(
     return { error: "Reason must be 200 characters or less" };
   }
   const reason = reasonRaw.trim();
-  // (197) Optional GRN link — validated against the DB in the store
+  // (211) Optional GRN link — validated against the DB in the store
   // (exists, received, same supplier, qty caps per line).
   let grn_id: string | null = null;
   const rawGrn = body.grnId ?? body.grn_id;
@@ -153,7 +153,7 @@ export function parsePurchaseReturnBody(
       }
       cost_paisa = rawCost;
     }
-    // (197) Optional GRN-line link; the store verifies it belongs
+    // (211) Optional GRN-line link; the store verifies it belongs
     // to the return's GRN and caps the qty.
     let grn_item_id: string | null = null;
     const rawGrnItem = raw.grnItemId ?? raw.grn_item_id;

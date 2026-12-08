@@ -799,7 +799,7 @@ interface ReturnRow {
   total_claim_paisa: number;
   line_count: number;
   created_at: string;
-  /** (197) Why it went back + the GRN it came from. */
+  /** (211) Why it went back + the GRN it came from. */
   reason: string | null;
   grn_no: string | null;
 }
@@ -826,7 +826,7 @@ interface ReturnDetail {
   items: ReturnDetailLine[];
 }
 
-// (197) Print isolation for the return slip — same pattern as the
+// (211) Print isolation for the return slip — same pattern as the
 // GRN printout (LabelsApp): the scoped style removes everything
 // else only when printing.
 const RTV_PRINT_CSS = `
@@ -868,18 +868,18 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [supplier, setSupplier] = useState("");
-  // (197) Batch-row RETURN pre-selection: the Stock page's Return
+  // (211) Batch-row RETURN pre-selection: the Stock page's Return
   // button opens this tab with a product + batch already chosen.
   // The section mounts fresh with the tab, so the initial state
   // is the pre-selection; changing the product clears the batch.
   const [productId, setProductId] = useState(initialProductId ?? "");
   const [batchId, setBatchId] = useState(initialBatchId ?? "");
   const [qty, setQty] = useState("");
-  // (197) Reason is required on every return, free-form or GRN.
+  // (211) Reason is required on every return, free-form or GRN.
   const [reason, setReason] = useState("");
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  // (197) Detail + printable slip for one return.
+  // (211) Detail + printable slip for one return.
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const visible = useMemo(
@@ -1065,7 +1065,7 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
           )}
         </>
       )}
-      {/* (197) Return detail + printable slip. */}
+      {/* (211) Return detail + printable slip. */}
       {detail && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label={`Purchase return ${detail.return_no}`}>
           <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5">
