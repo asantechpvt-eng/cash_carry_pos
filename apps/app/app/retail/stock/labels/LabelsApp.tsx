@@ -36,6 +36,11 @@ import {
 import { sortByGrnSequence } from "@/lib/retail-stock";
 import BarcodeSvg from "../../../components/BarcodeSvg";
 import {
+  ProductPager,
+  fetchProductsByIds,
+  usePagedProducts,
+} from "../../components/usePagedProducts";
+import {
   Card,
   EmptyNote,
   ErrorBox,
@@ -66,6 +71,9 @@ interface ProductRow {
   units?: { barcode: string | null }[];
   /** (171, Candela C3) Alternate barcodes — printable codes too. */
   alt_barcodes?: { barcode: string }[];
+  /** (speed round 3) Distinct bin codes from the product's
+   *  batches (bins=1), branch-scoped server-side. */
+  bin_codes?: string[];
 }
 
 /** (owner Dec 6) The price a shelf label prints: net of the
@@ -159,11 +167,19 @@ export default function LabelsApp() {
   // (DOE #28) ?grn=<id> — opened from a GRN detail page: print
   // the GRN's lines in GRN line sequence order.
   const grnId = searchParams.get("grn") ?? "";
-  const [products, setProducts] = useState<ProductRow[] | null>(null);
-  const [binsByProduct, setBinsByProduct] = useState<Map<string, string[]>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Map<string, number>>(new Map());
+  // (speed round 3) Server page (100 rows) + server search, bins
+  // riding the page (bins=1) — neither the whole catalog nor the
+  // whole stock list downloads to open this screen. The selection
+  // keeps the full product row per id, so paging/searching never
+  // loses a chosen label.
+  const paged = usePagedProducts<ProductRow>({ bins: "1" }, setError);
+  const products = paged.loaded ? paged.rows : null;
+  const query = paged.search;
+  const setQuery = paged.setSearch;
+  const [selected, setSelected] = useState<
+    Map<string, { product: ProductRow; copies: number }>
+  >(new Map());
   // (171, Candela C3) The code each selected product prints — the
   // primary barcode/SKU by default, switchable to a pack-unit or
   // alternate barcode in the row.
@@ -175,36 +191,6 @@ export default function LabelsApp() {
   const [grnNote, setGrnNote] = useState<string | null>(null);
   const [grnBarDismissedFor, setGrnBarDismissedFor] = useState<string[] | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const res = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
-        if (live) setProducts(res.products ?? []);
-      } catch (e) {
-        if (live) setError((e as Error).message);
-      }
-    })();
-    // Bin codes live on stock batches (058) — the label prints the
-    // distinct bins a product currently sits in, when any are set.
-    (async () => {
-      try {
-        const res = await apiGet<{
-          stock: { product_id: string; batches: { bin_code?: string | null }[] }[];
-        }>("/api/retail/stock");
-        if (!live) return;
-        const map = new Map<string, string[]>();
-        for (const row of res.stock ?? []) {
-          const bins = [...new Set((row.batches ?? []).map((b) => b.bin_code).filter((b): b is string => Boolean(b)))];
-          if (bins.length > 0) map.set(row.product_id, bins);
-        }
-        setBinsByProduct(map);
-      } catch {
-        /* bins are an extra line only — labels still print without them */
-      }
-    })();
-    return () => { live = false; };
-  }, []);
 
   // (DOE #28) Opened from a GRN: load its lines and preselect one
   // copy of each line product, in GRN line order. Products the
@@ -223,9 +209,15 @@ export default function LabelsApp() {
         const ids = res.grn.items.map((i) => i.product_id);
         setGrnSequence(ids);
         setGrnNo(res.grn.grn_no);
+        // (speed round 3) Only the GRN's own products are fetched
+        // (by id, with bins) — not the whole catalog.
+        const grnProducts = await fetchProductsByIds<ProductRow>(ids, { bins: "1" });
+        if (!live) return;
         setSelected((cur) => {
           const next = new Map(cur);
-          for (const id of ids) if (!next.has(id)) next.set(id, 1);
+          for (const product of grnProducts) {
+            if (!next.has(product.id)) next.set(product.id, { product, copies: 1 });
+          }
           return next;
         });
       } catch {
@@ -235,39 +227,34 @@ export default function LabelsApp() {
     return () => { live = false; };
   }, [grnId]);
 
-  const visible = useMemo(() => {
-    const all = products ?? [];
-    const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || (p.barcode ?? "").toLowerCase().includes(q) || (p.alt_barcodes ?? []).some((a) => a.barcode.toLowerCase().includes(q)));
-  }, [products, query]);
+  const visible = products ?? [];
 
   // (DOE #28) In GRN-sequence mode the sheet follows the GRN line
-  // order; otherwise it follows catalog order.
-  const orderedProducts = useMemo(() => {
-    const all = products ?? [];
-    return grnSequence ? sortByGrnSequence(all, grnSequence) : all;
-  }, [products, grnSequence]);
-
+  // order; otherwise it follows catalog order (name order, the
+  // order the paged list reads in).
   const labelProducts = useMemo(() => {
+    const chosen = [...selected.values()].map((e) => e.product);
+    const ordered = grnSequence
+      ? sortByGrnSequence(chosen, grnSequence)
+      : chosen.sort((a, b) => a.name.localeCompare(b.name));
     const out: { product: ProductRow; copy: number; code: string }[] = [];
-    for (const p of orderedProducts) {
+    for (const p of ordered) {
       // (170, Candela C2) A product flagged No Barcode Print after
       // it was selected drops out of the sheet, not onto it.
       if (p.no_barcode_print === true) continue;
-      const copies = selected.get(p.id) ?? 0;
+      const copies = selected.get(p.id)?.copies ?? 0;
       const codes = printableCodes(p);
       const code = codeByProduct.get(p.id) ?? codes[0];
       for (let i = 0; i < copies; i++) out.push({ product: p, copy: i, code });
     }
     return out;
-  }, [orderedProducts, selected, codeByProduct]);
+  }, [grnSequence, selected, codeByProduct]);
 
-  function setCopies(id: string, copies: number) {
+  function setCopies(product: ProductRow, copies: number) {
     setSelected((cur) => {
       const next = new Map(cur);
-      if (copies <= 0) next.delete(id);
-      else next.set(id, Math.min(copies, 200));
+      if (copies <= 0) next.delete(product.id);
+      else next.set(product.id, { product, copies: Math.min(copies, 200) });
       return next;
     });
   }
@@ -318,7 +305,7 @@ export default function LabelsApp() {
           onKeyDown={(e) => handleEnterToNextField(e, () => {})}
         >
           {visible.map((p) => {
-            const copies = selected.get(p.id) ?? 0;
+            const copies = selected.get(p.id)?.copies ?? 0;
             // (170, Candela C2) No Barcode Print: the row is shown
             // but cannot be selected — the flag is the enforcement,
             // and hiding the product would hide why it is missing.
@@ -326,7 +313,7 @@ export default function LabelsApp() {
             return (
               <div key={p.id} className={`flex flex-wrap items-center gap-3 rounded-xl border border-line bg-inset/30 px-4 py-3 ${noPrint ? "opacity-60" : ""}`}>
                 <label className="flex min-w-0 flex-1 items-center gap-3">
-                  <input type="checkbox" checked={copies > 0} disabled={noPrint} onChange={(e) => setCopies(p.id, e.target.checked ? Math.max(copies, 1) : 0)} className="h-5 w-5 shrink-0" aria-label={`Select ${p.name} for labels`} />
+                  <input type="checkbox" checked={copies > 0} disabled={noPrint} onChange={(e) => setCopies(p, e.target.checked ? Math.max(copies, 1) : 0)} className="h-5 w-5 shrink-0" aria-label={`Select ${p.name} for labels`} />
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-ink">
                       {p.name}
@@ -341,7 +328,7 @@ export default function LabelsApp() {
                 </label>
                 <label className="flex items-center gap-2 text-sm text-muted">
                   Copies
-                  <input type="number" min="0" max="200" value={copies} disabled={noPrint} onChange={(e) => setCopies(p.id, Number(e.target.value))} className="w-20 rounded-lg border border-line bg-inset px-2 py-1.5 text-center text-ink disabled:opacity-40" aria-label={`Copies for ${p.name}`} />
+                  <input type="number" min="0" max="200" value={copies} disabled={noPrint} onChange={(e) => setCopies(p, Number(e.target.value))} className="w-20 rounded-lg border border-line bg-inset px-2 py-1.5 text-center text-ink disabled:opacity-40" aria-label={`Copies for ${p.name}`} />
                 </label>
                 {printableCodes(p).length > 1 && (
                   <label className="flex items-center gap-2 text-sm text-muted">
@@ -372,6 +359,7 @@ export default function LabelsApp() {
             );
           })}
         </div>
+        <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
         <p className="mt-3 text-sm text-muted">
           {labelProducts.length} label{labelProducts.length === 1 ? "" : "s"} ready to print. The bars are a real
           Code 128 barcode — scan one with any barcode scanner to check it reads the product code. The printed
@@ -384,7 +372,7 @@ export default function LabelsApp() {
         <Card title="Label Preview">
           <div className="retail-label-print">
             {labelProducts.map(({ product, copy, code }) => (
-              <Label key={`${product.id}-${code}-${copy}`} product={product} code={code} binCodes={binsByProduct.get(product.id)} />
+              <Label key={`${product.id}-${code}-${copy}`} product={product} code={code} binCodes={product.bin_codes} />
             ))}
           </div>
           <div className="mt-5">

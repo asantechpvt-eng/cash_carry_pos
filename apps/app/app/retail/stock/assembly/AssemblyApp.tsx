@@ -100,8 +100,21 @@ export default function AssemblyApp() {
     void load();
     void (async () => {
       try {
-        const res = await apiGet<{ products: CatalogProduct[] }>("/api/retail/products?light=1");
-        setProducts(res.products ?? []);
+        // (speed round 3) Only assembly-type active products —
+        // the whole catalog no longer downloads to fill this
+        // picker. Paged in 500s so a large assembly catalog
+        // still lists completely.
+        const all: CatalogProduct[] = [];
+        let offset = 0;
+        for (;;) {
+          const res = await apiGet<{ products: CatalogProduct[]; total: number }>(
+            `/api/retail/products?light=1&totals=0&product_type=assembly&active=1&limit=500&offset=${offset}`,
+          );
+          all.push(...(res.products ?? []));
+          offset += (res.products ?? []).length;
+          if (offset >= (res.total ?? 0) || (res.products ?? []).length === 0) break;
+        }
+        setProducts(all);
       } catch {
         /* the list still renders without the picker */
       }

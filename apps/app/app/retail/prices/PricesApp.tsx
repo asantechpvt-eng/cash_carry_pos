@@ -9,10 +9,15 @@
 // this screen states plainly that prices apply to all branches
 // immediately — there is no per-branch price to promise instead.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { apiGet, apiPost } from "@/lib/client";
+import { apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
+import {
+  ProductPager,
+  fetchAllMatchingProducts,
+  usePagedProducts,
+} from "../components/usePagedProducts";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import {
@@ -82,47 +87,31 @@ interface BulkResponse {
 }
 
 export default function PricesApp() {
-  const [products, setProducts] = useState<ProductRow[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // (speed round 3) Server page (100 rows) + server search — the
+  // whole 46,817-row catalog no longer downloads to open this
+  // screen. The selection keeps the full row per product id, so
+  // paging/searching never loses a ticked product and the preview
+  // still shows every chosen product.
+  const paged = usePagedProducts<ProductRow>(undefined, setError);
+  const products = paged.rows;
+  const loaded = paged.loaded;
+  const search = paged.search;
+  const setSearch = paged.setSearch;
+  const [selected, setSelected] = useState<ReadonlyMap<string, ProductRow>>(new Map());
+  const [selectingAll, setSelectingAll] = useState(false);
   const [retailPrice, setRetailPrice] = useState("");
   const [wholesalePrice, setWholesalePrice] = useState("");
   const [step, setStep] = useState<"select" | "preview">("select");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<BulkResult[] | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const data = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
-      setProducts(data.products ?? []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load products");
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // Header refresh button: re-fetch the current page in place.
+  useRetailRefresh(() => paged.reload());
 
-  // Header refresh button: re-fetch prices in place.
-  useRetailRefresh(() => load());
-
-  const q = search.trim().toLowerCase();
-  const visible = q
-    ? products.filter((p) =>
-        [p.name, p.sku, p.category ?? ""].join(" ").toLowerCase().includes(q),
-      )
-    : products;
-  // (speed-2000, owner Dec 6) Render cap: at 2000 products the
-  // table built 2000 checkbox rows on open. Selection lives in
-  // the `selected` id set (and "Select all shown" still covers
-  // every filtered product), so capping the RENDER at 300 loses
-  // nothing — search narrows the rest. Under the cap: unchanged.
-  const shownVisible = visible.slice(0, 300);
+  const visible = products;
+  const shownVisible = visible;
 
   const retailPaisa = retailPrice.trim() === "" ? null : rupeesToPaisa(retailPrice.trim());
   const wholesalePaisa =
@@ -135,31 +124,52 @@ export default function PricesApp() {
         ? "Enter a new retail price, a new wholesale price, or both."
         : null;
 
-  const chosen = useMemo(
-    () => products.filter((p) => selected.has(p.id)),
-    [products, selected],
-  );
+  const chosen = useMemo(() => [...selected.values()], [selected]);
 
-  function toggle(id: string, on: boolean) {
+  function toggle(p: ProductRow, on: boolean) {
     setSelected((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
+      const next = new Map(prev);
+      if (on) next.set(p.id, p);
+      else next.delete(p.id);
       return next;
     });
     setResults(null);
   }
 
-  function toggleAllVisible(on: boolean) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      for (const p of visible) {
-        if (on) next.add(p.id);
-        else next.delete(p.id);
-      }
-      return next;
-    });
+  // "Select all shown" still covers every product matching the
+  // search (not just this page) — the matching rows are fetched
+  // in 500-row pages on this explicit click only.
+  async function toggleAllVisible(on: boolean) {
     setResults(null);
+    if (!on) {
+      const ids = new Set(
+        paged.total <= visible.length
+          ? visible.map((p) => p.id)
+          : (await fetchAllMatchingProducts<ProductRow>(search)).map((p) => p.id),
+      );
+      setSelected((prev) => {
+        const next = new Map(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+      return;
+    }
+    setSelectingAll(true);
+    try {
+      const all =
+        paged.total <= visible.length
+          ? visible
+          : await fetchAllMatchingProducts<ProductRow>(search);
+      setSelected((prev) => {
+        const next = new Map(prev);
+        for (const p of all) next.set(p.id, p);
+        return next;
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to select products");
+    } finally {
+      setSelectingAll(false);
+    }
   }
 
   async function onConfirm() {
@@ -179,10 +189,10 @@ export default function PricesApp() {
           (res.failed > 0 ? ` ${res.failed} update${res.failed === 1 ? "" : "s"} failed — see below.` : ""),
       );
       setStep("select");
-      setSelected(new Set());
+      setSelected(new Map());
       setRetailPrice("");
       setWholesalePrice("");
-      await load();
+      paged.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bulk price update failed");
     } finally {
@@ -256,7 +266,7 @@ export default function PricesApp() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {chosen.map((p) => (
+                  {chosen.slice(0, 300).map((p) => (
                     <tr key={p.id} className={trCls}>
                       <td className={`${tdCls} font-medium`}>{p.name}</td>
                       <td className={tdCls}>{p.sku}</td>
@@ -283,6 +293,11 @@ export default function PricesApp() {
                 </tbody>
               </table>
             </div>
+            {chosen.length > 300 && (
+              <p className="text-center text-xs text-muted">
+                Showing first 300 of {chosen.length} selected — Confirm applies to all {chosen.length}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={btnGhostCls} disabled={busy} onClick={() => setStep("select")}>
                 ← Back to edit
@@ -348,7 +363,7 @@ export default function PricesApp() {
                 <input
                   type="checkbox"
                   checked={visible.length > 0 && visible.every((p) => selected.has(p.id))}
-                  onChange={(e) => toggleAllVisible(e.target.checked)}
+                  onChange={(e) => void toggleAllVisible(e.target.checked)}
                 />
                 Select all shown
               </label>
@@ -365,7 +380,7 @@ export default function PricesApp() {
             </div>
             {!loaded ? (
               <p className="text-sm text-muted">Loading products…</p>
-            ) : products.length === 0 ? (
+            ) : paged.total === 0 && !search.trim() ? (
               <EmptyNote>
                 No products yet. Add products in the{" "}
                 <Link href="/retail/products" className="underline underline-offset-2">
@@ -397,7 +412,7 @@ export default function PricesApp() {
                           <input
                             type="checkbox"
                             checked={selected.has(p.id)}
-                            onChange={(e) => toggle(p.id, e.target.checked)}
+                            onChange={(e) => toggle(p, e.target.checked)}
                             aria-label={`Select ${p.name}`}
                           />
                         </td>
@@ -430,10 +445,9 @@ export default function PricesApp() {
                 </table>
               </div>
             )}
-            {visible.length > 300 && (
-              <p className="mt-3 text-center text-xs text-muted">
-                Showing first 300 of {visible.length} — refine the search
-              </p>
+            <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
+            {selectingAll && (
+              <p className="mt-3 text-center text-xs text-muted">Selecting matching products…</p>
             )}
           </Card>
         </>

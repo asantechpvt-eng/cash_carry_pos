@@ -25,7 +25,6 @@ import {
   catalogPriceFor,
   overridesPutBody,
   removeOverrideRow,
-  searchOverrideProducts,
   unitOptionsFor,
   upsertOverrideRow,
   type CustomerPriceApiOverride,
@@ -33,6 +32,7 @@ import {
   type OverrideProduct,
 } from "@/lib/retail-customer-price-overrides-ui";
 import Modal from "../../components/Modal";
+import { fetchProductsByIds } from "../components/usePagedProducts";
 import {
   DialogCloseButton,
   EmptyNote,
@@ -52,7 +52,12 @@ interface CustomerPricesPopupProps {
 const VISIBLE_MATCHES = 8;
 
 export default function CustomerPricesPopup({ customer, onClose }: CustomerPricesPopupProps) {
-  const [products, setProducts] = useState<OverrideProduct[] | null>(null);
+  // (speed round 3) No whole-catalog download: override rows
+  // resolve their products by id, and the Add search queries the
+  // server (first 50 matches).
+  const [matches, setMatches] = useState<OverrideProduct[]>([]);
+  const [matchTotal, setMatchTotal] = useState(0);
+  const [selectedProduct, setSelectedProduct] = useState<OverrideProduct | null>(null);
   const [rows, setRows] = useState<OverrideDisplayRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +67,6 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
 
   // Add form: search -> pick a product -> unit -> price.
   const [search, setSearch] = useState("");
-  const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedUnitId, setSelectedUnitId] = useState("");
   const [addPrice, setAddPrice] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
@@ -76,15 +80,15 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
     let cancelled = false;
     (async () => {
       try {
-        const [d, p] = await Promise.all([
-          apiGet<{ overrides: CustomerPriceApiOverride[] }>(
-            `/api/retail/customers/${customer.id}/prices`,
-          ),
-          apiGet<{ products: OverrideProduct[] }>("/api/retail/products?light=1"),
-        ]);
+        const d = await apiGet<{ overrides: CustomerPriceApiOverride[] }>(
+          `/api/retail/customers/${customer.id}/prices`,
+        );
+        const ids = [...new Set((d.overrides ?? []).map((o) => o.productId))];
+        const products = ids.length
+          ? await fetchProductsByIds<OverrideProduct>(ids)
+          : [];
         if (cancelled) return;
-        setProducts(p.products ?? []);
-        setRows(buildOverrideDisplayRows(d.overrides ?? [], p.products ?? []));
+        setRows(buildOverrideDisplayRows(d.overrides ?? [], products));
         setError(null);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "Load failed");
@@ -105,14 +109,34 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const matches = useMemo(
-    () => searchOverrideProducts(products ?? [], search),
-    [products, search],
-  );
-  const selectedProduct = useMemo(
-    () => products?.find((p) => p.id === selectedProductId) ?? null,
-    [products, selectedProductId],
-  );
+  // Server search for the Add form (debounced). An empty query
+  // lists the first page of the catalog, as the old whole-list
+  // search did.
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      const params = new URLSearchParams({ light: "1", totals: "0", limit: "50" });
+      if (search.trim()) params.set("q", search.trim());
+      apiGet<{ products: OverrideProduct[]; total: number }>(
+        `/api/retail/products?${params.toString()}`,
+      )
+        .then((res) => {
+          if (!live) return;
+          setMatches(res.products ?? []);
+          setMatchTotal(res.total ?? 0);
+        })
+        .catch(() => {
+          if (live) {
+            setMatches([]);
+            setMatchTotal(0);
+          }
+        });
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [search]);
   const selectedUnitOptions = useMemo(
     () => (selectedProduct ? unitOptionsFor(selectedProduct) : []),
     [selectedProduct],
@@ -148,7 +172,7 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
         : `Added “${selectedProduct.name}” at ${formatPaisa(paisa)}. Press Save to apply.`,
     );
     setSearch("");
-    setSelectedProductId("");
+    setSelectedProduct(null);
     setSelectedUnitId("");
     setAddPrice("");
   }
@@ -331,26 +355,26 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
                     value={search}
                     onChange={(e) => {
                       setSearch(e.target.value);
-                      setSelectedProductId("");
+                      setSelectedProduct(null);
                       setAddError(null);
                     }}
                     placeholder="Search by name, SKU or barcode"
                     aria-label="Search products"
                   />
                 </label>
-                {products !== null && matches.length > 0 && (
+                {matches.length > 0 && (
                   <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
                     {matches.slice(0, VISIBLE_MATCHES).map((p) => (
                       <li key={p.id}>
                         <button
                           type="button"
                           onClick={() => {
-                            setSelectedProductId(p.id);
+                            setSelectedProduct(p);
                             setSelectedUnitId("");
                             setAddError(null);
                           }}
                           className={`block w-full px-3.5 py-2.5 text-left text-sm transition hover:bg-raised ${
-                            p.id === selectedProductId ? "bg-raised font-medium text-ink" : "text-ink2"
+                            p.id === selectedProduct?.id ? "bg-raised font-medium text-ink" : "text-ink2"
                           }`}
                         >
                           {p.name}
@@ -363,12 +387,12 @@ export default function CustomerPricesPopup({ customer, onClose }: CustomerPrice
                     ))}
                   </ul>
                 )}
-                {products !== null && matches.length > VISIBLE_MATCHES && (
+                {matchTotal > VISIBLE_MATCHES && (
                   <p className="mt-1 text-xs text-muted">
-                    {matches.length - VISIBLE_MATCHES} more — keep typing to narrow down.
+                    {matchTotal - VISIBLE_MATCHES} more — keep typing to narrow down.
                   </p>
                 )}
-                {products !== null && search.trim() !== "" && matches.length === 0 && (
+                {search.trim() !== "" && matches.length === 0 && (
                   <p className="mt-2 text-sm text-muted">
                     No products match “{search.trim()}”. Add the product in the catalog first.
                   </p>

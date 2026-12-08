@@ -9,8 +9,18 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
+import {
+  branchBatchWhereClause,
+  resolveBranchStockScope,
+} from "@/lib/branch-stock";
+import {
+  effectiveListBranchId,
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { parseProductBody } from "@/lib/retail-product-payload";
 import {
@@ -37,6 +47,21 @@ const WRITE_ROLES = ["owner", "supervisor"] as const;
 
 // GET /api/retail/products?q=&limit=&offset=&department_id=&supplier_id=&category=
 // — the tenant's products with their units.
+// (speed round 3, owner Dec 8 "Hr ak ak tab foran khulni chaye")
+// The whole-catalog edit screens (Prices, Branch Prices, Labels,
+// Receive, Opening, Assembly, Purchase Counter, Customer Prices)
+// page/search server-side through this same route; the extra
+// params they need, all additive:
+//   ids=<uuid,uuid…>     only these products (cap 500)
+//   codes=<code,code…>   exact SKU/barcode/alt-barcode/unit-barcode
+//                        match, case-insensitive (cap 1000)
+//   product_type=<type>  exact product_type (Assembly picker)
+//   active=1             active products only
+//   bins=1 (light only)  bin_codes per product, branch-scoped
+//                        exactly like GET /api/retail/stock with no
+//                        branch param (staff: own branch; owner: all)
+//   totals=0             skip the catalog-totals scans (the paged
+//                        screens never read them)
 // q matches name, SKU and barcode (case-insensitive substring),
 // plus brand, category, supplier name and the grouping names
 // (line item / subcategory / product group) — the same nine
@@ -92,6 +117,34 @@ export async function GET(req: Request) {
   if (supplierId !== null && supplierId !== "none" && !isUuid(supplierId)) {
     return badRequest("supplier_id must be a valid id or 'none'");
   }
+  // (speed round 3) ids/codes/product_type/active/bins/totals —
+  // see the header note. Validated before any query runs.
+  const idsParam = sp.get("ids");
+  let idsFilter: string[] | null = null;
+  if (idsParam !== null) {
+    idsFilter = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
+    if (idsFilter.length === 0 || idsFilter.length > 500 || !idsFilter.every(isUuid)) {
+      return badRequest("ids must be 1-500 product ids");
+    }
+  }
+  const codesParam = sp.get("codes");
+  let codesFilter: string[] | null = null;
+  if (codesParam !== null) {
+    codesFilter = codesParam
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (codesFilter.length === 0 || codesFilter.length > 1000) {
+      return badRequest("codes must be 1-1000 codes");
+    }
+  }
+  const productType = sp.get("product_type");
+  if (productType !== null && (productType.length === 0 || productType.length > 40)) {
+    return badRequest("product_type must be 1-40 characters");
+  }
+  const activeOnly = sp.get("active") === "1";
+  const withBins = sp.get("bins") === "1";
+  const skipTotals = sp.get("totals") === "0";
 
   const { products, total, activeCount, unitCount, categoryCount, categories } =
     await withTenant(session.tenantId, async (client) => {
@@ -132,6 +185,24 @@ export async function GET(req: Request) {
         values.push(category.trim());
         conds.push(`COALESCE(NULLIF(TRIM(category), ''), '') = $${values.length}`);
       }
+      if (idsFilter !== null) {
+        values.push(idsFilter);
+        conds.push(`id = ANY($${values.length})`);
+      }
+      if (codesFilter !== null) {
+        values.push(codesFilter);
+        const p = `$${values.length}`;
+        conds.push(
+          `(lower(sku) = ANY(${p}) OR lower(barcode) = ANY(${p})` +
+            ` OR id IN (SELECT product_id FROM product_barcodes WHERE lower(barcode) = ANY(${p}))` +
+            ` OR id IN (SELECT product_id FROM product_units WHERE lower(barcode) = ANY(${p})))`,
+        );
+      }
+      if (productType !== null) {
+        values.push(productType);
+        conds.push(`product_type = $${values.length}`);
+      }
+      if (activeOnly) conds.push(`is_active = true`);
       const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
       const totalRes = await client.query(
         `SELECT COUNT(*)::int AS n FROM products ${where}`,
@@ -160,7 +231,7 @@ export async function GET(req: Request) {
                   supplier_id, base_unit, cost_paisa, retail_price_paisa,
                   wholesale_price_paisa, is_active, is_sellable,
                   low_stock_alert, not_for_discount, no_barcode_print,
-                  product_type
+                  product_type, purchase_tax_percent, purchase_tax_basis
              FROM products ${where} ORDER BY name` +
             (limit !== undefined
               ? ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`
@@ -185,6 +256,54 @@ export async function GET(req: Request) {
           client,
           wholeCatalog ? null : ids,
         );
+        // (speed round 3) bins=1: the distinct bin codes each
+        // product's batches sit in (Barcode Labels prints them).
+        // Branch-scoped exactly like GET /api/retail/stock with no
+        // branch param — staff see their own branch's bins, the
+        // owner sees all — so the label never shows another
+        // branch's shelf to bound staff.
+        const binsBy = new Map<string, string[]>();
+        if (withBins && ids.length > 0) {
+          const meta = await fetchReportScopeMeta(
+            client,
+            session.tenantId,
+            session.userId,
+          );
+          const role = await sessionRole(session);
+          const scoped = resolveReportScope({
+            role,
+            businessType: meta.businessType,
+            userBranchId: meta.userBranchId,
+            mainBranchId: meta.mainBranchId,
+            userId: session.userId,
+            requestedBranchId: null,
+            requestedAll: false,
+          });
+          const branchId =
+            "error" in scoped
+              ? null
+              : effectiveListBranchId({
+                  businessType: meta.businessType,
+                  scope: scoped.scope,
+                });
+          const stockScope = await resolveBranchStockScope(
+            client,
+            session.tenantId,
+            branchId,
+          );
+          const clause = branchBatchWhereClause(stockScope, 2);
+          const binsRes = await client.query(
+            `SELECT product_id, bin_code FROM stock_batches
+              WHERE product_id = ANY($1) AND bin_code IS NOT NULL AND btrim(bin_code) <> ''${clause.sql}
+              GROUP BY product_id, bin_code ORDER BY product_id, bin_code`,
+            [ids, ...clause.params],
+          );
+          for (const r of binsRes.rows) {
+            const list = binsBy.get(r.product_id as string) ?? [];
+            list.push(r.bin_code as string);
+            binsBy.set(r.product_id as string, list);
+          }
+        }
         const unitsBy = new Map<string, Record<string, unknown>[]>();
         for (const u of unitsRes.rows) {
           const list = unitsBy.get(u.product_id as string) ?? [];
@@ -220,6 +339,7 @@ export async function GET(req: Request) {
                   : Number(u.wholesale_price_paisa),
             })),
             alt_barcodes: altBy.get(id) ?? [],
+            ...(withBins ? { bin_codes: binsBy.get(id) ?? [] } : {}),
             default_discount:
               ddValue === null
                 ? null
@@ -239,7 +359,20 @@ export async function GET(req: Request) {
       }
       // True catalog totals (unfiltered) for the header cards and
       // the form's category suggestions. (speed round 2) One scan
-      // for counts + category list instead of three.
+      // for counts + category list instead of three. (speed round
+      // 3) totals=0 skips both scans — the paged edit screens
+      // never read them, and at 46,817 products the scans are
+      // most of a page fetch's remaining cost.
+      if (skipTotals) {
+        return {
+          products,
+          total: totalRes.rows[0].n as number,
+          activeCount: 0,
+          unitCount: 0,
+          categoryCount: 0,
+          categories: [] as string[],
+        };
+      }
       const totals = await client.query(
         `SELECT COUNT(*)::int AS total,
                 COUNT(*) FILTER (WHERE is_active)::int AS active,

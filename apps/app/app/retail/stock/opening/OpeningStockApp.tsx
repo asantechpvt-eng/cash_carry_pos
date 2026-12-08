@@ -7,12 +7,14 @@
 // or imported from a CSV file (sku, qty, cost_rs, batch_no,
 // expiry_date) — the import is previewed first and nothing is
 // written until the user confirms.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { parseOpeningCsv, type OpeningCsvLine } from "@/lib/retail-candela-c3";
+import { FilterPicker, type PickerOption } from "../../components/PremiumFilterBar";
+import { fetchProductsByCodes } from "../../components/usePagedProducts";
 import {
   Card,
   EmptyNote,
@@ -60,6 +62,8 @@ interface LocationRow {
 interface FormLine {
   key: number;
   productId: string;
+  productName: string;
+  productSku: string;
   qty: string;
   costRs: string;
   batchNo: string;
@@ -70,7 +74,6 @@ let nextKey = 1;
 
 export default function OpeningStockApp() {
   const [entries, setEntries] = useState<OpeningRow[] | null>(null);
-  const [products, setProducts] = useState<CatalogProduct[] | null>(null);
   const [locations, setLocations] = useState<LocationRow[] | null>(null);
   const [branchScoped, setBranchScoped] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,12 +104,6 @@ export default function OpeningStockApp() {
     void load();
     void (async () => {
       try {
-        const res = await apiGet<{ products: CatalogProduct[] }>("/api/retail/products?light=1");
-        setProducts(res.products ?? []);
-      } catch {
-        /* the form still renders — the user sees the error on submit */
-      }
-      try {
         const me = await apiGet<{ businessType?: string }>("/api/me");
         // Retail is branch-scoped too since Dec 8, 2026 (Branch
         // Switcher) — the server refuses a location-free post for
@@ -128,24 +125,31 @@ export default function OpeningStockApp() {
     })();
   }, [load]);
 
-  const productBySku = useMemo(() => {
-    const map = new Map<string, CatalogProduct>();
-    for (const p of products ?? []) {
-      map.set(p.sku.trim().toLowerCase(), p);
-      if (p.barcode) map.set(p.barcode.trim().toLowerCase(), p);
-      for (const a of p.alt_barcodes ?? []) {
-        if (!map.has(a.barcode.trim().toLowerCase())) {
-          map.set(a.barcode.trim().toLowerCase(), p);
-        }
-      }
+  // (speed round 3) No whole-catalog download: the line picker
+  // searches server-side, and a CSV import resolves its SKUs with
+  // one exact codes lookup. Rows seen by either path are cached
+  // by code for the import preview.
+  const productByCodeRef = useRef(new Map<string, CatalogProduct>());
+  const searchProducts = useCallback(async (q: string): Promise<PickerOption[]> => {
+    const params = new URLSearchParams({ light: "1", totals: "0", limit: "50" });
+    if (q.trim()) params.set("q", q.trim());
+    try {
+      const res = await apiGet<{ products: CatalogProduct[] }>(
+        `/api/retail/products?${params.toString()}`,
+      );
+      return (res.products ?? []).map((p) => {
+        productByCodeRef.current.set(p.id, p);
+        return { id: p.id, label: p.name, sub: p.sku };
+      });
+    } catch {
+      return [];
     }
-    return map;
-  }, [products]);
+  }, []);
 
   function addLine() {
     setLines((cur) => [
       ...cur,
-      { key: nextKey++, productId: "", qty: "1", costRs: "", batchNo: "", expiryDate: "" },
+      { key: nextKey++, productId: "", productName: "", productSku: "", qty: "1", costRs: "", batchNo: "", expiryDate: "" },
     ]);
   }
 
@@ -160,11 +164,30 @@ export default function OpeningStockApp() {
   async function importCsv(file: File) {
     const text = await file.text();
     const parsed = parseOpeningCsv(text);
+    // Exact SKU/barcode/alt-barcode lookup for just the file's
+    // codes — the same match the old whole-catalog map made.
+    const found = await fetchProductsByCodes<CatalogProduct>(
+      parsed.lines.map((l) => l.sku.trim()),
+    ).catch(() => [] as CatalogProduct[]);
+    const byCode = new Map<string, CatalogProduct>();
+    for (const p of found) {
+      byCode.set(p.sku.trim().toLowerCase(), p);
+      if (p.barcode) byCode.set(p.barcode.trim().toLowerCase(), p);
+      for (const a of p.alt_barcodes ?? []) {
+        if (!byCode.has(a.barcode.trim().toLowerCase())) {
+          byCode.set(a.barcode.trim().toLowerCase(), p);
+        }
+      }
+      productByCodeRef.current.set(p.id, p);
+    }
     const resolved: OpeningCsvLine[] = [];
     const unresolved: string[] = [];
     for (const line of parsed.lines) {
-      if (productBySku.has(line.sku.trim().toLowerCase())) resolved.push(line);
-      else unresolved.push(line.sku);
+      const product = byCode.get(line.sku.trim().toLowerCase());
+      if (product) {
+        productByCodeRef.current.set(line.sku.trim().toLowerCase(), product);
+        resolved.push(line);
+      } else unresolved.push(line.sku);
     }
     setCsvPreview({ lines: resolved, errors: parsed.errors, unresolved });
   }
@@ -172,10 +195,12 @@ export default function OpeningStockApp() {
   function confirmCsvImport() {
     if (!csvPreview) return;
     const additions: FormLine[] = csvPreview.lines.map((l) => {
-      const product = productBySku.get(l.sku.trim().toLowerCase());
+      const product = productByCodeRef.current.get(l.sku.trim().toLowerCase());
       return {
         key: nextKey++,
         productId: product?.id ?? "",
+        productName: product?.name ?? "",
+        productSku: product?.sku ?? "",
         qty: String(l.qty),
         costRs: (l.costPaisa / 100).toString(),
         batchNo: l.batchNo === "OPENING" ? "" : l.batchNo,
@@ -266,19 +291,28 @@ export default function OpeningStockApp() {
                   {lines.map((line) => (
                     <tr key={line.key} className={trCls}>
                       <td className={tdCls}>
-                        <select
-                          className={`${inputCls} min-w-52`}
-                          value={line.productId}
-                          onChange={(e) => updateLine(line.key, { productId: e.target.value })}
-                          aria-label="Product"
-                        >
-                          <option value="">Pick a product…</option>
-                          {(products ?? []).map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({p.sku})
-                            </option>
-                          ))}
-                        </select>
+                        <FilterPicker
+                          label="Product"
+                          placeholder="Search by name, SKU or barcode"
+                          options={[]}
+                          searchOptions={searchProducts}
+                          value={
+                            line.productId
+                              ? { id: line.productId, label: line.productName, sub: line.productSku }
+                              : null
+                          }
+                          onPick={(o) =>
+                            updateLine(line.key, {
+                              productId: o.id,
+                              productName: o.label,
+                              productSku: o.sub ?? "",
+                            })
+                          }
+                          onClear={() =>
+                            updateLine(line.key, { productId: "", productName: "", productSku: "" })
+                          }
+                          ariaLabel="Product"
+                        />
                       </td>
                       <td className={tdNumCls}>
                         <input className={`${inputCls} w-24 text-right`} type="number" min="0" step="any" value={line.qty} onChange={(e) => updateLine(line.key, { qty: e.target.value })} aria-label="Quantity" />

@@ -25,6 +25,7 @@ import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { grnLineTotalPaisa, parseQty } from "@/lib/retail-stock";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
+import { fetchProductsByCodes } from "../components/usePagedProducts";
 import {
   DialogCloseButton,
   ErrorBox,
@@ -80,7 +81,9 @@ export default function DirectPurchasePopup({
   const [branchScoped, setBranchScoped] = useState(false);
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [locationId, setLocationId] = useState("");
-  const [products, setProducts] = useState<ProductRow[] | null>(null);
+  // (speed round 3) Server search (active products, first 50) —
+  // the whole catalog no longer downloads when the popup opens.
+  const [matches, setMatches] = useState<ProductRow[]>([]);
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [billNo, setBillNo] = useState("");
@@ -121,29 +124,41 @@ export default function DirectPurchasePopup({
       } catch {
         /* location picker stays hidden — the API enforces the rule */
       }
-      try {
-        const p = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
-        if (live) setProducts((p.products ?? []).filter((x) => x.is_active));
-      } catch (e) {
-        if (live) setError((e as Error).message);
-      }
     })();
     return () => {
       live = false;
     };
   }, []);
 
-  const visibleProducts = useMemo(() => {
-    const all = products ?? [];
-    const q = search.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.barcode ?? "").toLowerCase().includes(q),
-    );
-  }, [products, search]);
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setMatches([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      const params = new URLSearchParams({
+        light: "1",
+        totals: "0",
+        limit: "50",
+        active: "1",
+        q,
+      });
+      apiGet<{ products: ProductRow[] }>(`/api/retail/products?${params.toString()}`)
+        .then((res) => {
+          if (live) setMatches(res.products ?? []);
+        })
+        .catch(() => {
+          if (live) setMatches([]);
+        });
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [search]);
+  const visibleProducts = matches;
 
   function addProduct(p: ProductRow) {
     setError(null);
@@ -337,10 +352,27 @@ export default function DirectPurchasePopup({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    if (visibleProducts.length > 0) {
-                      addProduct(visibleProducts[0]);
-                      setSearch("");
-                    }
+                    void (async () => {
+                      const code = search.trim();
+                      if (!code) return;
+                      try {
+                        const exact = await fetchProductsByCodes<ProductRow>([code], {
+                          active: "1",
+                        });
+                        const hit = exact.find((x) => x.barcode === code) ?? exact[0];
+                        if (hit) {
+                          addProduct(hit);
+                          setSearch("");
+                          return;
+                        }
+                      } catch {
+                        /* fall through to the first match */
+                      }
+                      if (visibleProducts.length > 0) {
+                        addProduct(visibleProducts[0]);
+                        setSearch("");
+                      }
+                    })();
                   }
                 }}
                 aria-label="Search products"

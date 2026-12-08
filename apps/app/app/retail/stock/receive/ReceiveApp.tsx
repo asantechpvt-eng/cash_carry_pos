@@ -14,6 +14,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
+import {
+  ProductPager,
+  usePagedProducts,
+} from "../../components/usePagedProducts";
 import { GRN_WIZARD_BOTTOM_CLEARANCE_CLASS } from "@/lib/retail-grn-wizard-layout";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import {
@@ -123,8 +127,15 @@ export default function ReceiveApp() {
   const [branchId, setBranchId] = useState("");
   const [branches, setBranches] = useState<BranchRowLite[]>([]);
 
-  const [products, setProducts] = useState<ProductRow[] | null>(null);
-  const [search, setSearch] = useState("");
+  // (speed round 3) Server page (100 rows) + server search for
+  // the Items step — the whole catalog no longer downloads when
+  // the wizard reaches step 2. Added lines keep their product
+  // row, so paging/searching never loses a line.
+  const [error, setError] = useState<string | null>(null);
+  const paged = usePagedProducts<ProductRow>(undefined, setError);
+  const products = paged.loaded ? paged.rows : null;
+  const search = paged.search;
+  const setSearch = paged.setSearch;
   const [lines, setLines] = useState<Line[]>([]);
 
   // (172, Candela C4) GRN header depth — invoice/bill/due/payment/
@@ -213,7 +224,6 @@ export default function ReceiveApp() {
     return parts.join(" · ");
   }
 
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ grn_no: string; total_cost_paisa: number; grand_total_paisa: number; items: number } | null>(null);
   const [held, setHeld] = useState<{ grn_no: string; grand_total_paisa: number; items: number } | null>(null);
@@ -257,36 +267,9 @@ export default function ReceiveApp() {
     return () => { live = false; };
   }, []);
 
-  useEffect(() => {
-    if (step !== 1 || products !== null) return;
-    let live = true;
-    (async () => {
-      try {
-        const res = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
-        if (live) setProducts(res.products ?? []);
-      } catch (e) {
-        if (live) setError((e as Error).message);
-      }
-    })();
-    return () => { live = false; };
-  }, [step, products]);
 
-  async function searchProducts() {
-    try {
-      const q = encodeURIComponent(search.trim());
-      const res = await apiGet<{ products: ProductRow[] }>(`/api/retail/products${q ? `?q=${q}` : ""}`);
-      setProducts(res.products ?? []);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
 
-  const visibleProducts = useMemo(() => {
-    const all = products ?? [];
-    const q = search.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || (p.barcode ?? "").toLowerCase().includes(q));
-  }, [products, search]);
+  const visibleProducts = products ?? [];
 
   function addProduct(p: ProductRow) {
     setLines((cur) => {
@@ -723,8 +706,8 @@ export default function ReceiveApp() {
       {step === 1 && (
         <Card title="Step 2 — Items">
           <div className="mb-4 flex max-w-lg gap-2">
-            <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void searchProducts(); } }} aria-label="Search products" />
-            <button type="button" className={btnGhostCls} onClick={() => void searchProducts()}>Search</button>
+            <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); paged.reload(); } }} aria-label="Search products" />
+            <button type="button" className={btnGhostCls} onClick={() => paged.reload()}>Search</button>
           </div>
           {products === null && <p className="text-sm text-muted">Loading products…</p>}
           {products !== null && visibleProducts.length === 0 && (
@@ -745,6 +728,7 @@ export default function ReceiveApp() {
               );
             })}
           </div>
+          <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
           {lines.length > 0 && <p className="mt-4 text-sm text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} selected for this delivery.</p>}
         </Card>
       )}

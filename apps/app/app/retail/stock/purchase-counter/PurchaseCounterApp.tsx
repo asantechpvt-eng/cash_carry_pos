@@ -25,6 +25,7 @@ import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
+import { fetchProductsByCodes } from "../../components/usePagedProducts";
 import {
   Card,
   DialogCloseButton,
@@ -75,7 +76,13 @@ const cellInputCls = `${inputCls} mt-0 px-2 py-1.5 text-[13px]`;
 
 export default function PurchaseCounterApp() {
   const router = useRouter();
-  const [products, setProducts] = useState<ProductRow[] | null>(null);
+  // (speed round 3) Server search — the whole catalog no longer
+  // downloads to open the counter. `matches` is the current
+  // search's first 50; `catalogTotal` only tells the empty state
+  // apart from "no lines yet".
+  const [matches, setMatches] = useState<ProductRow[]>([]);
+  const [matchTotal, setMatchTotal] = useState(0);
+  const [catalogTotal, setCatalogTotal] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -93,8 +100,10 @@ export default function PurchaseCounterApp() {
     let live = true;
     (async () => {
       try {
-        const res = await apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1");
-        if (live) setProducts(res.products ?? []);
+        const res = await apiGet<{ products: ProductRow[]; total: number }>(
+          "/api/retail/products?light=1&totals=0&limit=1",
+        );
+        if (live) setCatalogTotal(res.total ?? 0);
       } catch (e) {
         if (live) setError((e as Error).message);
       }
@@ -130,24 +139,43 @@ export default function PurchaseCounterApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const visibleProducts = useMemo(() => {
-    const all = products ?? [];
-    const q = search.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.barcode ?? "").toLowerCase().includes(q),
-    );
-  }, [products, search]);
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setMatches([]);
+      setMatchTotal(0);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      const params = new URLSearchParams({ light: "1", totals: "0", limit: "50", q });
+      apiGet<{ products: ProductRow[]; total: number }>(
+        `/api/retail/products?${params.toString()}`,
+      )
+        .then((res) => {
+          if (!live) return;
+          setMatches(res.products ?? []);
+          setMatchTotal(res.total ?? 0);
+        })
+        .catch(() => {
+          if (live) {
+            setMatches([]);
+            setMatchTotal(0);
+          }
+        });
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [search]);
 
   // The search dropdown: matches for the typed text, capped so the
   // box stays short. Shown only while there is text to match.
   const dropdownMatches = useMemo(() => {
-    if (!search.trim() || products === null) return [];
-    return visibleProducts.slice(0, 8);
-  }, [search, products, visibleProducts]);
+    if (!search.trim()) return [];
+    return matches.slice(0, 8);
+  }, [search, matches]);
 
   function addProduct(p: ProductRow) {
     setLines((cur) => {
@@ -177,16 +205,23 @@ export default function PurchaseCounterApp() {
    *  adds immediately. Otherwise Enter adds the first match in
    *  the dropdown (the grid-entry way — the dropdown IS the
    *  search, so Enter picks its top result). */
-  function onSearchEnter() {
+  async function onSearchEnter() {
     const code = search.trim();
-    if (!code || !products) return;
-    for (const p of products) {
-      if (p.barcode === code) {
-        addAndRefocus(p);
+    if (!code) return;
+    // Exact barcode/SKU/alt-barcode/unit-barcode first (the scan
+    // rule), resolved server-side; otherwise the dropdown's first
+    // addable match, exactly as before.
+    try {
+      const exact = await fetchProductsByCodes<ProductRow>([code]);
+      const hit = exact.find((p) => p.barcode === code) ?? exact[0];
+      if (hit) {
+        addAndRefocus(hit);
         return;
       }
+    } catch {
+      /* fall through to the first match */
     }
-    const first = visibleProducts.find(
+    const first = matches.find(
       (p) => p.is_active && !lines.some((l) => l.product.id === p.id),
     );
     if (first) addAndRefocus(first);
@@ -361,7 +396,7 @@ export default function PurchaseCounterApp() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") onSearchEnter();
+              if (e.key === "Enter") void onSearchEnter();
             }}
             data-enter-next="off"
             aria-label="Scan barcode or search by name (press F2 to focus)"
@@ -406,9 +441,9 @@ export default function PurchaseCounterApp() {
                   </button>
                 );
               })}
-              {visibleProducts.length > dropdownMatches.length && (
+              {matchTotal > dropdownMatches.length && (
                 <p className="px-3 py-1.5 text-[11px] text-faint">
-                  {visibleProducts.length - dropdownMatches.length} more — keep typing to narrow
+                  {matchTotal - dropdownMatches.length} more — keep typing to narrow
                 </p>
               )}
             </div>
@@ -521,9 +556,9 @@ export default function PurchaseCounterApp() {
               <span aria-hidden />
             </div>
 
-            {products === null ? (
+            {catalogTotal === null ? (
               <p className="px-2 py-8 text-[13px] text-muted">Loading products…</p>
-            ) : products.length === 0 ? (
+            ) : catalogTotal === 0 ? (
               <div className="px-2 pt-3">
                 <EmptyNote>
                   No products are available yet. Add products in the Retail Catalog first.

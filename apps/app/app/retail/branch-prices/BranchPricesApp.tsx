@@ -39,6 +39,10 @@ import {
   trCls,
 } from "../../components/ui";
 import { useBranchLock } from "../components/useBranchLock";
+import {
+  ProductPager,
+  usePagedProducts,
+} from "../components/usePagedProducts";
 
 interface BranchRow {
   id: string;
@@ -105,10 +109,8 @@ export default function BranchPricesApp() {
       setBranchId(branchLock.boundBranchId);
     }
   }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
-  const [products, setProducts] = useState<ProductRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [pricingEnabled, setPricingEnabled] = useState<boolean | null>(null);
-  const [search, setSearch] = useState("");
   // Override inputs, keyed "productId:unitId-or-base", in rupees.
   const [retailInputs, setRetailInputs] = useState<Record<string, string>>({});
   const [wholesaleInputs, setWholesaleInputs] = useState<Record<string, string>>({});
@@ -118,17 +120,24 @@ export default function BranchPricesApp() {
   const [pricingOffDismissed, setPricingOffDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // (speed round 3) Server page (100 products) + server search —
+  // the whole catalog no longer downloads to open this screen.
+  // Typed overrides live in the input maps below, keyed by
+  // product:unit, so paging/searching never loses an edit.
+  const paged = usePagedProducts<ProductRow>(undefined, setError);
+  const products = paged.rows;
+  const search = paged.search;
+  const setSearch = paged.setSearch;
+
   const loadAll = useCallback(async () => {
     try {
-      const [b, p, s] = await Promise.all([
+      const [b, s] = await Promise.all([
         apiGet<{ branches: BranchRow[] }>("/api/branches"),
-        apiGet<{ products: ProductRow[] }>("/api/retail/products?light=1"),
         apiGet<{ settings: { retail_branch_pricing_enabled: boolean } }>(
           "/api/retail/settings/phase4",
         ),
       ]);
       setBranches(b.branches ?? []);
-      setProducts(p.products ?? []);
       setPricingEnabled(s.settings?.retail_branch_pricing_enabled === true);
       if (!branchId && (b.branches ?? []).length > 0) {
         setBranchId(b.branches[0].id);
@@ -174,10 +183,8 @@ export default function BranchPricesApp() {
   }, [branchId, loadOverrides]);
 
   const rows = useMemo<PriceRow[]>(() => {
-    const q = search.trim().toLowerCase();
     const out: PriceRow[] = [];
     for (const p of products) {
-      if (q && !p.name.toLowerCase().includes(q)) continue;
       const dd =
         p.not_for_discount === true
           ? null
@@ -213,13 +220,8 @@ export default function BranchPricesApp() {
       }
     }
     return out;
-  }, [products, search]);
-  // (speed-2000, owner Dec 6) Render cap: at 2000 products this
-  // form built 2000 input rows on open. Typed prices live in the
-  // retailInputs/wholesaleInputs maps and Save reads every row's
-  // map entry, so rendering the first 300 loses nothing — search
-  // narrows the rest. Under the cap: unchanged.
-  const shownRows = rows.slice(0, 300);
+  }, [products]);
+  const shownRows = rows;
 
   function setInput(
     key: string,
@@ -238,27 +240,33 @@ export default function BranchPricesApp() {
     setError(null);
     setNotice(null);
     const overrides: { productId: string; unitId: string | null; retailPricePaisa: number | null; wholesalePricePaisa: number | null }[] = [];
-    for (const row of rows) {
-      const retailRaw = (retailInputs[row.key] ?? "").trim();
-      const wholesaleRaw = (wholesaleInputs[row.key] ?? "").trim();
+    const nameOf = (key: string) => {
+      const row = rows.find((r) => r.key === key);
+      return row ? `"${row.productName}" (${row.unitName})` : "A branch price";
+    };
+    const keys = new Set([...Object.keys(retailInputs), ...Object.keys(wholesaleInputs)]);
+    for (const key of keys) {
+      const retailRaw = (retailInputs[key] ?? "").trim();
+      const wholesaleRaw = (wholesaleInputs[key] ?? "").trim();
       if (retailRaw === "" && wholesaleRaw === "") continue;
       const retailPricePaisa = retailRaw === "" ? null : rupeesToPaisa(retailRaw);
       const wholesalePricePaisa = wholesaleRaw === "" ? null : rupeesToPaisa(wholesaleRaw);
       if ((retailRaw !== "" && retailPricePaisa === null) || (wholesaleRaw !== "" && wholesalePricePaisa === null)) {
-        setError(`"${row.productName}" (${row.unitName}): enter a valid price in rupees (up to 2 decimals), or leave it empty to use the central price`);
+        setError(`${nameOf(key)}: enter a valid price in rupees (up to 2 decimals), or leave it empty to use the central price`);
         return;
       }
       if (retailPricePaisa !== null && retailPricePaisa < 0) {
-        setError(`"${row.productName}" (${row.unitName}): the retail price cannot be negative`);
+        setError(`${nameOf(key)}: the retail price cannot be negative`);
         return;
       }
       if (wholesalePricePaisa !== null && wholesalePricePaisa < 0) {
-        setError(`"${row.productName}" (${row.unitName}): the wholesale price cannot be negative`);
+        setError(`${nameOf(key)}: the wholesale price cannot be negative`);
         return;
       }
+      const sep = key.lastIndexOf(":");
       overrides.push({
-        productId: row.productId,
-        unitId: row.unitId,
+        productId: key.slice(0, sep),
+        unitId: key.slice(sep + 1) === "base" ? null : key.slice(sep + 1),
         retailPricePaisa,
         wholesalePricePaisa,
       });
@@ -347,7 +355,7 @@ export default function BranchPricesApp() {
       </Card>
 
       <Card title={branchId ? `Prices at ${branchName}` : "Prices"}>
-        {!loaded ? (
+        {!loaded || !paged.loaded ? (
           <p className="text-sm text-muted">Loading products…</p>
         ) : rows.length === 0 ? (
           <EmptyNote>No products found. Add products first, then set branch prices here.</EmptyNote>
@@ -410,11 +418,7 @@ export default function BranchPricesApp() {
                 </tbody>
               </table>
             </div>
-            {rows.length > 300 && (
-              <p className="mt-3 text-center text-xs text-muted">
-                Showing first 300 of {rows.length} — refine the search
-              </p>
-            )}
+            <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button className={btnCls} disabled={busy || !dirty}>
                 Save branch prices
