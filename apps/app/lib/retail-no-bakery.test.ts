@@ -58,6 +58,27 @@ test("retail modules: no bakery keys, no departments, no branches", () => {
   assert.ok(got.includes("settings"));
 });
 
+// Dec 8 2026 branch order supersedes the pin above for a
+// multi-branch retail tenant: Branches IS a retail module when
+// multi_branch is effectively on (Cash & Carry runs Branch 1 /
+// Branch 2). Departments stay hidden for retail, bakery keys too.
+test("retail modules with multi_branch: branches in, departments still out", () => {
+  const got = keys(
+    retailModulesForBusinessType("retail", { multiBranch: true }),
+  );
+  assert.ok(got.includes("branches"));
+  assert.ok(!got.includes("departments"));
+  for (const k of BAKERY_MODULE_KEYS) assert.ok(!got.includes(k), k);
+  assert.equal(got.length, RETAIL_MODULES.length - 10);
+  // Without the flag the same call fails closed (no branches).
+  assert.ok(
+    !keys(retailModulesForBusinessType("retail", { multiBranch: false })).includes("branches"),
+  );
+  assert.ok(
+    !keys(retailModulesForBusinessType("retail")).includes("branches"),
+  );
+});
+
 test("bakery modules: everything except branches (single-shop)", () => {
   const got = keys(retailModulesForBusinessType("bakery"));
   assert.ok(!got.includes("branches"));
@@ -134,12 +155,21 @@ test("nav: every /bakery/* href is hidden for retail, visible for bakery", () =>
   }
 });
 
-test("nav: departments + branches hidden for retail, split for bakery/dept", () => {
+// Dec 8 2026 branch order supersedes the branches half of this
+// pin: /retail/branches joined the RETAIL_NAV_ALLOWLIST (the shell
+// gates it behind the multi_branch feature key), so a retail tenant
+// is no longer nav-hidden from Branches by business type. Departments
+// stay hidden for retail; bakery still has no branches (single-shop).
+test("nav: departments hidden for retail; branches split bakery/dept, retail in allowlist", () => {
   assert.equal(navHiddenByBusinessType("/retail/departments", "retail"), true);
-  assert.equal(navHiddenByBusinessType("/retail/branches", "retail"), true);
+  assert.equal(navHiddenByBusinessType("/retail/branches", "retail"), false);
   assert.equal(navHiddenByBusinessType("/retail/departments", "bakery"), false);
   assert.equal(navHiddenByBusinessType("/retail/departments", "department_store"), false);
-  assert.equal(navHiddenByBusinessType("/retail/branches", "bakery"), true);
+  // Branches reaches a bakery through the retail spread too, so the
+  // allowlist alone does NOT hide it there — the hiding is the
+  // multi_branch feature key, forced OFF for a bakery (single-shop).
+  // navHiddenByBusinessType only answers the allowlist question.
+  assert.equal(navHiddenByBusinessType("/retail/branches", "bakery"), false);
   assert.equal(navHiddenByBusinessType("/retail/branches", "department_store"), false);
   assert.equal(isDepartmentNavAllowed("/retail/departments"), true);
   assert.equal(isDepartmentNavAllowed("/retail/branches"), true);

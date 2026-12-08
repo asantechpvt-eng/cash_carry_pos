@@ -151,7 +151,13 @@ export function isRetailMatrixRole(value: unknown): value is RetailMatrixRole {
 // columns, a Karigar row, and a Karigar role to assign. These
 // helpers are the single source for that filtering:
 //   * retail           → retail modules only (no bakery keys, no
-//                         departments, no branches) and no karigar
+//                         departments; branches ONLY when the tenant's
+//                         `multi_branch` feature is on — Dec 8 2026
+//                         owner order: Cash & Carry runs Branch 1 /
+//                         Branch 2, so Branches is a retail module
+//                         for a multi-branch retail tenant; a plain
+//                         single-branch retail tenant still sees no
+//                         branches) and no karigar
 //   * bakery           → everything except branches (single-shop)
 //   * department_store → retail modules + departments + branches,
 //                         no bakery keys, no karigar
@@ -180,9 +186,14 @@ export const DEPARTMENT_MODULE_KEYS = [
   "branches",
 ] as const;
 
-/** The retail-family modules this business type may see. */
+/** The retail-family modules this business type may see.
+ *  `opts.multiBranch` — pass the tenant's effective `multi_branch`
+ *  feature (from /api/me) for retail: a multi-branch retail tenant
+ *  sees the Branches module (Dec 8 2026 branch order); without it
+ *  (or false) retail fails closed to no branches, as before. */
 export function retailModulesForBusinessType(
   businessType: string | null | undefined,
+  opts?: { multiBranch?: boolean },
 ): (typeof RETAIL_MODULES)[number][] {
   if (businessType === "bakery") {
     return RETAIL_MODULES.filter((m) => m.key !== "branches");
@@ -192,12 +203,15 @@ export function retailModulesForBusinessType(
       (m) => !(BAKERY_MODULE_KEYS as readonly string[]).includes(m.key),
     );
   }
-  // retail + anything unresolved: fail closed.
-  return RETAIL_MODULES.filter(
-    (m) =>
-      !(BAKERY_MODULE_KEYS as readonly string[]).includes(m.key) &&
-      !(DEPARTMENT_MODULE_KEYS as readonly string[]).includes(m.key),
-  );
+  // retail + anything unresolved: fail closed. Departments are
+  // always excluded for retail; branches only when multi_branch
+  // is effectively on (Dec 8 2026).
+  return RETAIL_MODULES.filter((m) => {
+    if ((BAKERY_MODULE_KEYS as readonly string[]).includes(m.key)) return false;
+    if (m.key === "departments") return false;
+    if (m.key === "branches" && !opts?.multiBranch) return false;
+    return true;
+  });
 }
 
 /** The retail-family roles this business type may use. The karigar

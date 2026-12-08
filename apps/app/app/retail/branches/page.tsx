@@ -1,4 +1,4 @@
-import { requireDepartmentStorePage } from "@/lib/guard";
+import { requireBranchesPage } from "@/lib/guard";
 import BranchesApp from "./BranchesApp";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +9,11 @@ export const dynamic = "force-dynamic";
 // enforced by the APIs themselves (owner / supervisor, plus the
 // "multi_branch" feature key behind the business-type gate — a
 // single-branch tenant gets a 403 from the API and never sees the
-// sidebar entry).
+// sidebar entry). Guard (Dec 8, 2026): department_store passes, and
+// a retail tenant passes when multi_branch is effectively enabled
+// (owner order: Cash & Carry runs Branch 1 / Branch 2); a bakery
+// or a single-branch retail tenant is sent Home.
 export default async function RetailBranchesPage() {
-  await requireDepartmentStorePage();
+  await requireBranchesPage();
   return <BranchesApp />;
 }

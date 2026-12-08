@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { withTenant } from "@asantech/db";
 import { readSession, type SessionClaims } from "@/lib/auth";
-import { getTenantBusinessType } from "@/lib/features";
+import { getTenantBusinessType, tenantFeatureEnabled } from "@/lib/features";
 import {
   restaurantSuiteAllowed,
   type BusinessType,
@@ -80,10 +80,37 @@ export async function requireBakeryOrDepartmentPage(): Promise<SessionClaims> {
  *  sweep): /retail/branches. A bakery is single-shop
  *  (multi_branch OFF) and a plain retail tenant has no branches, so
  *  both are sent back Home by direct URL. Only department_store
- *  passes through. */
+ *  passes through. NOTE: /retail/branches no longer uses this guard
+ *  — see requireBranchesPage below (Dec 8 branch order). */
 export async function requireDepartmentStorePage(): Promise<SessionClaims> {
   const session = await requireAdminSession();
   const businessType = await sessionBusinessType(session);
   if (businessType !== "department_store") redirect("/");
   return session;
+}
+
+/** Admin page guard for the BRANCHES page (Dec 8, 2026 — owner
+ *  order: Cash & Carry runs two branches). A department_store
+ *  passes through as before, AND a retail tenant passes through
+ *  when its `multi_branch` feature is effectively enabled (the
+ *  business-type gate lets the key through for retail; the stored
+ *  row decides). The Dec 7 no-bakery sweep sent every
+ *  non-department_store tenant Home from /retail/branches, but the
+ *  later Dec 8 branch order makes Branches a retail feature for a
+ *  multi-branch retail tenant. A bakery stays single-shop
+ *  (multi_branch forced OFF) and a plain single-branch retail
+ *  tenant still goes Home. Departments stay blocked for retail —
+ *  only the Branches page is exempted. */
+export async function requireBranchesPage(): Promise<SessionClaims> {
+  const session = await requireAdminSession();
+  const businessType = await sessionBusinessType(session);
+  if (businessType === "department_store") return session;
+  if (businessType === "retail") {
+    const multiBranch = await tenantFeatureEnabled(
+      session.tenantId,
+      "multi_branch",
+    );
+    if (multiBranch) return session;
+  }
+  redirect("/");
 }

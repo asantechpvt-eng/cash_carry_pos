@@ -50,18 +50,22 @@ export default function RolesApp() {
   // No-bakery sweep (Dec 7 2026): the matrix shows only this
   // tenant's modules / roles — a retail tenant never sees a
   // Karkhana column or a Karigar row. Unresolved → retail set
-  // (fail closed).
+  // (fail closed). Dec 8 2026 branch order: a multi-branch retail
+  // tenant DOES see the Branches column (features.multi_branch
+  // from /api/me); departments stay hidden for retail.
   const [businessType, setBusinessType] = useState<string | null>(null);
+  const [multiBranch, setMultiBranch] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const [d, me] = await Promise.all([
         apiGet<RolesResponse>("/api/retail/roles"),
-        apiGet<{ businessType?: string }>("/api/me").catch(() => null),
+        apiGet<{ businessType?: string; features?: Record<string, boolean> }>("/api/me").catch(() => null),
       ]);
       setRolesEnabled(d.rolesEnabled);
       setPermissions(d.permissions ?? []);
       if (me?.businessType) setBusinessType(me.businessType);
+      setMultiBranch(me?.features?.multi_branch === true);
       setLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Load failed");
@@ -123,8 +127,8 @@ export default function RolesApp() {
   // (no-bakery sweep) — a retail tenant sees retail screens only,
   // and no Karigar row; a bakery keeps its karkhana modules.
   const modules = useMemo(
-    () => retailModulesForBusinessType(businessType),
-    [businessType],
+    () => retailModulesForBusinessType(businessType, { multiBranch }),
+    [businessType, multiBranch],
   );
   const rows = retailMatrixRolesForBusinessType(businessType).filter(
     (r) => r !== "owner",
