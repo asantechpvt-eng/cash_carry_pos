@@ -1444,6 +1444,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const themeMode = useAppTheme();
   useEffect(() => {
     if (bare) return;
+    // The listener MUST attach even when no scheme/brand is saved yet
+    // (vars null below): otherwise a save from the Color Scheme card
+    // fires into the void and the app never repaints (staging drive,
+    // 8 Dec 2026 — Royal Blue saved to API + DB, --brand-solid stayed
+    // the CSS default). The old code returned before addEventListener
+    // whenever vars was null, i.e. exactly the baseline state.
+    const onChange = (e: Event) => {
+      const next = parseColorScheme((e as CustomEvent).detail);
+      setColorScheme(next);
+      saveCachedColorScheme(bootStorage, me?.tenant?.slug ?? null, next);
+    };
+    window.addEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
     // The color scheme wins when it carries this mode; otherwise
     // the existing brand-colour derivation applies (a light-only
     // scheme never repaints dark mode, and a tenant with no scheme
@@ -1462,19 +1474,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         brandColor,
         mode: themeMode,
       });
-    if (!vars) return;
+    if (!vars) {
+      return () =>
+        window.removeEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
+    }
     const root = document.documentElement;
     const names = Object.keys(vars);
     for (const name of names) root.style.setProperty(name, vars[name]);
     // Re-apply immediately when the Color Scheme card saves or
     // resets (no reload): the card fires this event with the new
     // scheme in the detail.
-    const onChange = (e: Event) => {
-      const next = parseColorScheme((e as CustomEvent).detail);
-      setColorScheme(next);
-      saveCachedColorScheme(bootStorage, me?.tenant?.slug ?? null, next);
-    };
-    window.addEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
     return () => {
       window.removeEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
       for (const name of names) root.style.removeProperty(name);
