@@ -1,4 +1,4 @@
-import { requireBakeryOrDepartmentPage } from "@/lib/guard";
+import { requireDepartmentsPage } from "@/lib/guard";
 import DepartmentsApp from "./DepartmentsApp";
 
 export const dynamic = "force-dynamic";
@@ -8,9 +8,11 @@ export const dynamic = "force-dynamic";
 // every back-office screen; who may actually read/write is enforced
 // by the APIs themselves (owner / supervisor / cashier read,
 // owner / supervisor write, plus the "departments" feature key
-// behind the business-type gate — a plain retail tenant gets a 403
-// from the API and never sees the sidebar entry).
+// behind the business-type gate — the gate passes it through for
+// retail, bakery and department_store (Dec 7, 2026 + Dec 8, 2026
+// parent decision A), so a retail tenant opens this page from the
+// sidebar and creates departments here).
 export default async function RetailDepartmentsPage() {
-  await requireBakeryOrDepartmentPage();
+  await requireDepartmentsPage();
   return <DepartmentsApp />;
 }

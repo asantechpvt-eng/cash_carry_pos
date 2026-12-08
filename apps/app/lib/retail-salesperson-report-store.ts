@@ -21,7 +21,16 @@ export async function fetchSalespersonSales(
   client: PoolClient,
   from: string,
   to: string,
+  // Nimbus filter (owner Dec 7, 2026): narrow to lines in one
+  // department ("general" = lines carrying no department).
+  opts?: { departmentId?: string | null },
 ): Promise<ReturnType<typeof summarizeSalespersonSales>> {
+  const deptSql =
+    opts?.departmentId === "general"
+      ? ` AND i.department_id IS NULL`
+      : opts?.departmentId
+        ? ` AND i.department_id = $3`
+        : "";
   const res = await client.query(
     `SELECT s.id AS sale_id,
             i.salesperson_id AS line_sp_id,
@@ -41,9 +50,11 @@ export async function fetchSalespersonSales(
        LEFT JOIN retail_salespersons lsp ON lsp.id = i.salesperson_id
        LEFT JOIN retail_salespersons bsp ON bsp.id = s.salesperson_id
       WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptSql}
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
-    [from, to],
+    opts?.departmentId && opts.departmentId !== "general"
+      ? [from, to, opts.departmentId]
+      : [from, to],
   );
   const inputs: SalespersonSaleLineInput[] = res.rows.map((row) => ({
     sale_id: row.sale_id as string,

@@ -25,6 +25,8 @@ export async function fetchDiscountedItems(
   // Lines whose product is unknown drop out of a department view
   // (they carry no department to match).
   departmentId?: string | null,
+  // Nimbus filter (owner Dec 7, 2026): narrow to one item.
+  productId?: string | null,
 ): Promise<ReturnType<typeof summarizeDiscountedItems>> {
   const dept = departmentId ?? null;
   const values: unknown[] = [from, to];
@@ -34,6 +36,13 @@ export async function fetchDiscountedItems(
   } else if (dept) {
     values.push(dept);
     deptClause = ` AND p.department_id = $${values.length}`;
+  }
+  // Nimbus filter (owner Dec 7, 2026): one item — so the download
+  // matches the screen when an item is picked.
+  let productClause = "";
+  if (productId) {
+    values.push(productId);
+    productClause = ` AND i.product_id = $${values.length}`;
   }
   const res = await client.query(
     `SELECT s.id AS sale_id,
@@ -53,7 +62,7 @@ export async function fetchDiscountedItems(
        LEFT JOIN users u ON u.id = s.cashier_user_id
       WHERE s.status = 'completed'
         AND (i.discount_paisa + i.scheme_discount_paisa) > 0
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptClause}
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptClause}${productClause}
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
     values,
   );

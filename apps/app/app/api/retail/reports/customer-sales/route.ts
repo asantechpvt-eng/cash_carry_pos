@@ -23,6 +23,8 @@ import {
 // Σ spent == Σ bill totals − Σ returns.
 // Premium filters (owner Dec 7, 2026): ?customer_id=<uuid> narrows
 // to one customer — screen, totals and export all follow it.
+// Nimbus filters (owner Dec 7, 2026): ?department=<uuid>|general
+// narrows to bills carrying a line in one department.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -35,9 +37,13 @@ export async function GET(req: Request) {
   if (customerId !== null && !isUuid(customerId)) {
     return badRequest("customer_id must be a valid id");
   }
+  const department = params.get("department");
+  if (department !== null && department !== "general" && !isUuid(department)) {
+    return badRequest("department must be a valid id or 'general'");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchCustomerSales(client, parsed.from, parsed.to, customerId ?? null)),
+    ...(await fetchCustomerSales(client, parsed.from, parsed.to, customerId ?? null, department ?? null)),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });
 }

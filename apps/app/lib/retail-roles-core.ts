@@ -190,10 +190,16 @@ export const DEPARTMENT_MODULE_KEYS = [
  *  `opts.multiBranch` — pass the tenant's effective `multi_branch`
  *  feature (from /api/me) for retail: a multi-branch retail tenant
  *  sees the Branches module (Dec 8 2026 branch order); without it
- *  (or false) retail fails closed to no branches, as before. */
+ *  (or false) retail fails closed to no branches, as before.
+ *  `opts.departments` — pass the tenant's effective `departments`
+ *  feature (from /api/me) for retail: a retail tenant with the
+ *  departments feature sees the Departments module (Dec 8 2026
+ *  parent decision A — departments are a retail concept, not
+ *  bakery); without it (or false) retail fails closed to no
+ *  departments, as before. */
 export function retailModulesForBusinessType(
   businessType: string | null | undefined,
-  opts?: { multiBranch?: boolean },
+  opts?: { multiBranch?: boolean; departments?: boolean },
 ): (typeof RETAIL_MODULES)[number][] {
   if (businessType === "bakery") {
     return RETAIL_MODULES.filter((m) => m.key !== "branches");
@@ -203,12 +209,13 @@ export function retailModulesForBusinessType(
       (m) => !(BAKERY_MODULE_KEYS as readonly string[]).includes(m.key),
     );
   }
-  // retail + anything unresolved: fail closed. Departments are
-  // always excluded for retail; branches only when multi_branch
-  // is effectively on (Dec 8 2026).
+  // retail + anything unresolved: fail closed. Departments only
+  // when the departments feature is effectively on (Dec 8 2026
+  // parent decision A); branches only when multi_branch is
+  // effectively on (Dec 8 2026 branch order).
   return RETAIL_MODULES.filter((m) => {
     if ((BAKERY_MODULE_KEYS as readonly string[]).includes(m.key)) return false;
-    if (m.key === "departments") return false;
+    if (m.key === "departments" && !opts?.departments) return false;
     if (m.key === "branches" && !opts?.multiBranch) return false;
     return true;
   });

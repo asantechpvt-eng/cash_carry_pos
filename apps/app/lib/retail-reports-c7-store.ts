@@ -431,6 +431,8 @@ export async function fetchProductProfit(
   // Custom Report Builder "Item sales" (owner Dec 7, 2026, Nimbus
   // C-01 Items): the same rule for one customer (that customer's
   // bills only) and/or one supplier (that supplier's products only).
+  // Nimbus filters (owner Dec 7, 2026): ?supplier_id narrows to
+  // products from one supplier — same post-allocation drop.
   opts?: {
     productId?: string | null;
     departmentId?: string | null;
@@ -545,9 +547,10 @@ export async function fetchProductProfit(
   for (const row of lines.rows) {
     const pid = row.product_id as string;
     // Premium filters: drop lines outside the picked product /
-    // department here (after allocation, see above). "general"
-    // means lines carrying no department.
+    // department / supplier here (after allocation, see above).
+    // "general" means lines carrying no department.
     if (opts?.productId && pid !== opts.productId) continue;
+    if (opts?.supplierId && (row.supplier_id as string | null) !== opts.supplierId) continue;
     if (opts?.departmentId === "general") {
       if ((row.department_id as string | null) !== null) continue;
     } else if (
@@ -608,6 +611,10 @@ export async function fetchCustomerSales(
   // summariser — each sale's own returns travel with it, so the
   // filtered totals still tie.
   customerId?: string | null,
+  // Nimbus filter (owner Dec 7, 2026): narrow H to bills carrying
+  // a line in one department ("general" = lines with no
+  // department). Same per-sale narrowing, so totals still tie.
+  departmentId?: string | null,
 ): Promise<ReturnType<typeof summarizeCustomerSales>> {
   // Completed bills in the range, by PKT business date — the same
   // range rule as G. A bill with no customer attached aggregates
@@ -650,10 +657,22 @@ export async function fetchCustomerSales(
   }));
   // Premium filter: keep only this customer's bills (their own
   // returns travel with them, so the totals still tie).
-  const filtered =
+  let filtered =
     customerId != null && customerId !== ""
       ? inputs.filter((i) => i.customer_id === customerId)
       : inputs;
+  // Nimbus department filter: keep only bills carrying a line in
+  // the picked department ("general" = a line with no department).
+  if (departmentId != null && departmentId !== "") {
+    const deptSales = await client.query(
+      departmentId === "general"
+        ? `SELECT DISTINCT i.sale_id FROM retail_sale_items i WHERE i.department_id IS NULL`
+        : `SELECT DISTINCT i.sale_id FROM retail_sale_items i WHERE i.department_id = $1`,
+      departmentId === "general" ? [] : [departmentId],
+    );
+    const deptSaleIds = new Set(deptSales.rows.map((r) => r.sale_id as string));
+    filtered = filtered.filter((i) => deptSaleIds.has(i.sale_id));
+  }
   return summarizeCustomerSales(filtered);
 }
 

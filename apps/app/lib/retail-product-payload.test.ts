@@ -203,7 +203,7 @@ test("shelfLifeDays parses (whole days 1-365), absent means null (tenant default
   assert.match(err({ ...BASE, shelfLifeDays: "3" }), /shelfLifeDays must be a whole number/);
 });
 
-test("the departments gate: ON for department_store and bakery, OFF for retail, restaurant and desi (D2 correction, spec §7 Q8)", () => {
+test("the departments gate: ON for department_store, bakery and retail, OFF for restaurant and desi (D2 correction, spec §7 Q8; retail added Dec 7, 2026, owner: department-wise reports)", () => {
   // Exactly the check requireFeature("departments") performs.
   // A department store is allowed when its row is on or absent...
   assert.equal(gateFeatureKey("departments", true, "department_store"), true);
@@ -211,17 +211,24 @@ test("the departments gate: ON for department_store and bakery, OFF for retail, 
   // owner's locked decision is that a bakery also uses
   // departments — Bread / Cakes / Rusk / Biscuits)...
   assert.equal(gateFeatureKey("departments", true, "bakery"), true);
-  // ...and so is every other family denied.
-  assert.equal(gateFeatureKey("departments", true, "retail"), false);
+  // ...and so is plain retail (Dec 7, 2026: a single-shop cash &
+  // carry also uses departments — its reports group by department,
+  // Nimbus parity; Dec 8, 2026 extends the same pass-through to
+  // the chain key for retail)...
+  assert.equal(gateFeatureKey("departments", true, "retail"), true);
+  // ...and every other family is denied.
   assert.equal(gateFeatureKey("departments", true, "restaurant"), false);
   assert.equal(gateFeatureKey("departments", true, "desi_restaurant"), false);
   // ...and a department store is denied when the platform has
   // switched the module off.
   assert.equal(gateFeatureKey("departments", false, "department_store"), false);
   // multi_branch follows the same single-family rule — and stays
-  // OFF for the single-shop bakery.
+  // OFF for the single-shop bakery. (Dec 8, 2026 supersedes the
+  // retail half: the branch order lets multi_branch through for
+  // retail — Cash & Carry runs Branch 1 / Branch 2.)
   assert.equal(gateFeatureKey("multi_branch", true, "department_store"), true);
   assert.equal(gateFeatureKey("multi_branch", true, "bakery"), false);
+  assert.equal(gateFeatureKey("multi_branch", true, "retail"), true);
 });
 
 test("lowStockAlert parses a number, null clears, absent keeps", () => {

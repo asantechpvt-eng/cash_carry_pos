@@ -82,6 +82,7 @@ import {
   type PickerOption,
 } from "../components/PremiumFilterBar";
 import { CustomReportBuilder } from "../components/CustomReportBuilder";
+import { NimbusReportFilter } from "../components/NimbusReportFilter";
 
 interface Fact {
   product_id: string;
@@ -142,6 +143,18 @@ interface SalesDayRow {
   split_paisa: number;
 }
 
+interface ItemSalesRow {
+  key: string;
+  product_id: string;
+  product_name: string;
+  sku: string;
+  bills: number;
+  qty: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  total_paisa: number;
+}
+
 interface SplitBreakdownEntry {
   method: string;
   label: string;
@@ -152,6 +165,7 @@ function SalesReportSection() {
   const searchParams = useSearchParams();
   const [range, setRange] = useState(monthRangeDefaults);
   const [report, setReport] = useState<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown: SplitBreakdownEntry[] } | null>(null);
+  const [itemReport, setItemReport] = useState<{ rows: ItemSalesRow[]; totals: { bills: number; qty: number; gross_paisa: number; discount_paisa: number; total_paisa: number } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // (D2) Branch picker: "all" or one branch id. Shown only when
   // the tenant has more than one branch — a single-branch bakery
@@ -183,6 +197,18 @@ function SalesReportSection() {
   // The hub carries its department scope here (?department=).
   const [department, setDepartment] = useState<string>(() => searchParams.get("department") ?? "all");
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  // Nimbus filter panel (owner Dec 7, 2026): one customer, one
+  // item (type the code, or F1 for the list), one supplier, and
+  // the Report Type (Day / Items / Branch / Counter). The Apply
+  // checkboxes are Nimbus parity with real effect — off means the
+  // pick is ignored. GENERATE REPORT re-runs the fetch below.
+  const [customer, setCustomer] = useState<PickerOption | null>(null);
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [supplier, setSupplier] = useState<string>("all");
+  const [reportType, setReportType] = useState<string>("day");
+  const [applyDepartment, setApplyDepartment] = useState(true);
+  const [applyItem, setApplyItem] = useState(true);
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -203,14 +229,26 @@ function SalesReportSection() {
     let live = true;
     (async () => {
       try {
-        const query = new URLSearchParams({ from: range.from, to: range.to, groupBy: "day" });
+        const query = new URLSearchParams({ from: range.from, to: range.to, groupBy: reportType });
         if (branch !== "all") query.set("branch", branch);
-        if (department !== "all") query.set("department", department);
-        const res = await apiGet<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown?: SplitBreakdownEntry[] }>(
+        if (applyDepartment && department !== "all") query.set("department", department);
+        if (customer) query.set("customer_id", customer.id);
+        if (applyItem && item) query.set("product_id", item.id);
+        if (supplier !== "all") query.set("supplier_id", supplier);
+        const res = await apiGet<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown?: SplitBreakdownEntry[]; itemRows?: ItemSalesRow[]; itemTotals?: { bills: number; qty: number; gross_paisa: number; discount_paisa: number; total_paisa: number } }>(
           `/api/retail/reports/sales?${query.toString()}`,
         );
         if (live) {
-          setReport({ rows: res.rows, totals: res.totals, branches: res.branches ?? [], branch_filter: res.branch_filter ?? "all", split_breakdown: res.split_breakdown ?? [] });
+          if (reportType === "item") {
+            setItemReport({
+              rows: res.itemRows ?? [],
+              totals: res.itemTotals ?? { bills: 0, qty: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0 },
+            });
+            setReport(null);
+          } else {
+            setReport({ rows: res.rows, totals: res.totals, branches: res.branches ?? [], branch_filter: res.branch_filter ?? "all", split_breakdown: res.split_breakdown ?? [] });
+            setItemReport(null);
+          }
           setError(null);
         }
       } catch (e) {
@@ -218,53 +256,129 @@ function SalesReportSection() {
       }
     })();
     return () => { live = false; };
-  }, [range, branch, department]);
+  }, [range, branch, department, customer, item, supplier, reportType, applyDepartment, applyItem, generation]);
 
+  const exportQuery = `from=${range.from}&to=${range.to}&groupBy=${reportType}${branch !== "all" ? `&branch=${branch}` : ""}${applyDepartment && department !== "all" ? `&department=${department}` : ""}${customer ? `&customer_id=${customer.id}` : ""}${applyItem && item ? `&product_id=${item.id}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}`;
   return (
-    <Card title="Sales report — by day">
-      <PremiumFilterBar
+    <Card title="Store Sales Report (C-01)">
+      <NimbusReportFilter
         title="Filter sales"
-        hasActiveFilters={branch !== "all" || department !== "all"}
+        range={range}
+        onRangeChange={setRange}
+        customer={{ value: customer, onPick: setCustomer, onClear: () => setCustomer(null) }}
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        supplier={{ value: supplier, onChange: setSupplier }}
+        department={{ value: department, onChange: setDepartment }}
+        reportType={{
+          value: reportType,
+          onChange: setReportType,
+          options: [
+            { value: "day", label: "By day" },
+            { value: "item", label: "Items" },
+            { value: "branch", label: "By store" },
+            { value: "counter", label: "By counter" },
+          ],
+        }}
+        branch={
+          report && report.branches.length > 1
+            ? {
+                value: branch,
+                onChange: setBranch,
+                options: [{ value: "all", label: "All branches" }, ...report.branches.map((b) => ({ value: b.id, label: b.name }))],
+              }
+            : undefined
+        }
+        applyDepartment={{ checked: applyDepartment, onChange: setApplyDepartment }}
+        applyItem={{ checked: applyItem, onChange: setApplyItem }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={branch !== "all" || department !== "all" || customer !== null || item !== null || supplier !== "all" || reportType !== "day"}
         onClear={() => {
           setBranch("all");
           setDepartment("all");
+          setCustomer(null);
+          setItem(null);
+          setSupplier("all");
+          setReportType("day");
+          setApplyDepartment(true);
+          setApplyItem(true);
         }}
-        resultText={report ? `${report.rows.length} ${report.rows.length === 1 ? "day" : "days"}` : undefined}
+        resultText={
+          itemReport
+            ? `${itemReport.rows.length} ${itemReport.rows.length === 1 ? "item" : "items"}`
+            : report
+              ? `${report.rows.length} ${report.rows.length === 1 ? "day" : "days"}`
+              : undefined
+        }
         activeChips={[
           ...(branch !== "all"
             ? [{ key: "branch", label: `Branch: ${report?.branches.find((b) => b.id === branch)?.name ?? branch}`, onRemove: () => setBranch("all") }]
             : []),
-          ...(department !== "all"
+          ...(applyDepartment && department !== "all"
             ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments.find((d) => d.id === department)?.name ?? department}`, onRemove: () => setDepartment("all") }]
             : []),
+          ...(customer ? [{ key: "customer", label: `Customer: ${customer.label}`, onRemove: () => setCustomer(null) }] : []),
+          ...(applyItem && item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(supplier !== "all"
+            ? [{ key: "supplier", label: "Supplier", onRemove: () => setSupplier("all") }]
+            : []),
         ]}
-      >
-        <FilterDateRange range={range} onChange={setRange} />
-        {report && report.branches.length > 1 && (
-          <FilterSelect
-            label="Branch"
-            value={branch}
-            onChange={setBranch}
-            options={[{ value: "all", label: "All branches" }, ...report.branches.map((b) => ({ value: b.id, label: b.name }))]}
-          />
-        )}
-        {departments.length > 0 && (
-          <FilterSelect
-            label="Department"
-            value={department}
-            onChange={setDepartment}
-            options={[
-              { value: "all", label: "All departments" },
-              { value: "general", label: "General (no department)" },
-              ...departments.map((d) => ({ value: d.id, label: d.name })),
-            ]}
-          />
-        )}
-        <ExportButtons base="/api/retail/exports/sales-report" query={`from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}`} />
-        <span className="text-xs text-muted">Reconciles with day close, day for day. Exports follow the branch and department filters above.</span>
-      </PremiumFilterBar>
+        exportBase="/api/retail/exports/sales-report"
+        exportQuery={exportQuery}
+      />
+      <p className="mt-2 text-xs text-muted">
+        {reportType === "day"
+          ? "Reconciles with day close, day for day."
+          : reportType === "item"
+            ? "Gross sales per item — returns are not netted per item here; see Product Profit (G) or the Return Items report."
+            : "Exports follow the filters above."}
+      </p>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {report === null && !error && <p className="text-sm text-muted">Loading sales report…</p>}
+      {report === null && itemReport === null && !error && <p className="text-sm text-muted">Loading sales report…</p>}
+      {itemReport && (
+        itemReport.rows.length === 0 ? (
+          <EmptyNote>No sales in this range.</EmptyNote>
+        ) : (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>Item</th>
+                  <th className={thCls}>Code</th>
+                  <th className={thNumCls}>Bills</th>
+                  <th className={thNumCls}>Qty</th>
+                  <th className={thNumCls}>Gross</th>
+                  <th className={thNumCls}>Discount</th>
+                  <th className={thNumCls}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {itemReport.rows.map((r) => (
+                  <tr key={r.key} className={`border-t border-line ${trCls}`}>
+                    <td className={`${tdCls} font-medium text-ink`}>{r.product_name}</td>
+                    <td className={tdCls}>{r.sku}</td>
+                    <td className={tdNumCls}>{r.bills}</td>
+                    <td className={tdNumCls}>{r.qty}</td>
+                    <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(r.discount_paisa)}</td>
+                    <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(r.total_paisa)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-line font-bold text-ink">
+                  <td className={tdCls}>Total</td>
+                  <td className={tdCls} />
+                  <td className={tdNumCls}>{itemReport.totals.bills}</td>
+                  <td className={tdNumCls}>{itemReport.totals.qty}</td>
+                  <td className={tdNumCls}>{formatPaisa(itemReport.totals.gross_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(itemReport.totals.discount_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(itemReport.totals.total_paisa)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )
+      )}
       {report && (
         report.rows.length === 0 ? (
           <EmptyNote>No sales in this range.</EmptyNote>
@@ -2847,7 +2961,12 @@ function ProductProfitSection() {
   // allocation, so the numbers still tie to the income statement.
   const [item, setItem] = useState<PickerOption | null>(null);
   const [department, setDepartment] = useState<string>(() => searchParams.get("department") ?? "all");
-  const products = useRetailProducts();
+  // Nimbus filter (owner Dec 7, 2026): one supplier, Apply
+  // checkboxes, GENERATE REPORT.
+  const [supplier, setSupplier] = useState<string>("all");
+  const [applyDepartment, setApplyDepartment] = useState(true);
+  const [applyItem, setApplyItem] = useState(true);
+  const [generation, setGeneration] = useState(0);
   const departments = useRetailDepartments();
   const [report, setReport] = useState<{
     business_name: string | null;
@@ -2865,8 +2984,9 @@ function ProductProfitSection() {
     (async () => {
       try {
         const query = new URLSearchParams({ from: range.from, to: range.to });
-        if (item) query.set("product_id", item.id);
-        if (department !== "all") query.set("department", department);
+        if (applyItem && item) query.set("product_id", item.id);
+        if (applyDepartment && department !== "all") query.set("department", department);
+        if (supplier !== "all") query.set("supplier_id", supplier);
         const res = await apiGet<{
           business_name: string | null;
           lines: ProductProfitRow[];
@@ -2887,7 +3007,7 @@ function ProductProfitSection() {
     return () => {
       live = false;
     };
-  }, [range, item, department]);
+  }, [range, item, department, supplier, applyDepartment, applyItem, generation]);
 
   return (
     <Card title="Product Profit / Margin (G)">
@@ -2897,45 +3017,35 @@ function ProductProfitSection() {
         The totals tie to the income statement (A-01) when sales tax and receipt adjustments are
         0 — both are bill-level, never product-level.
       </p>
-      <PremiumFilterBar
+      <NimbusReportFilter
         title="Filter product profit"
-        hasActiveFilters={item !== null || department !== "all"}
+        range={range}
+        onRangeChange={setRange}
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        supplier={{ value: supplier, onChange: setSupplier }}
+        department={{ value: department, onChange: setDepartment }}
+        applyDepartment={{ checked: applyDepartment, onChange: setApplyDepartment }}
+        applyItem={{ checked: applyItem, onChange: setApplyItem }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={item !== null || department !== "all" || supplier !== "all"}
         onClear={() => {
           setItem(null);
           setDepartment("all");
+          setSupplier("all");
+          setApplyDepartment(true);
+          setApplyItem(true);
         }}
         resultText={report ? `${report.lines.length} ${report.lines.length === 1 ? "product" : "products"}` : undefined}
         activeChips={[
-          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
-          ...(department !== "all"
+          ...(applyItem && item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(applyDepartment && department !== "all"
             ? [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
             : []),
+          ...(supplier !== "all" ? [{ key: "supplier", label: "Supplier", onRemove: () => setSupplier("all") }] : []),
         ]}
-      >
-        <FilterDateRange range={range} onChange={setRange} />
-        <FilterPicker
-          label="Item"
-          placeholder="Type code, name or SKU — or press F1"
-          options={products}
-          value={item}
-          onPick={setItem}
-          onClear={() => setItem(null)}
-          f1Opens
-        />
-        {departments !== null && departments.length > 0 && (
-          <FilterSelect
-            label="Department"
-            value={department}
-            onChange={setDepartment}
-            options={[
-              { value: "all", label: "All departments" },
-              { value: "general", label: "General (no department)" },
-              ...departments.map((d) => ({ value: d.id, label: d.label })),
-            ]}
-          />
-        )}
-        <ExportButtons base="/api/retail/exports/product-profit" query={`from=${range.from}&to=${range.to}${item ? `&product_id=${item.id}` : ""}${department !== "all" ? `&department=${department}` : ""}`} />
-      </PremiumFilterBar>
+        exportBase="/api/retail/exports/product-profit"
+        exportQuery={`from=${range.from}&to=${range.to}${applyItem && item ? `&product_id=${item.id}` : ""}${applyDepartment && department !== "all" ? `&department=${department}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}`}
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading product profit…</p>}
       {report && (
@@ -3017,7 +3127,10 @@ function CustomerSalesSection() {
   // Premium filter (owner Dec 7): a specific customer — the server
   // returns just that customer's visits and spend.
   const [customer, setCustomer] = useState<PickerOption | null>(null);
-  const customers = useRetailCustomers();
+  // Nimbus filter (owner Dec 7, 2026): one department.
+  const [department, setDepartment] = useState<string>("all");
+  const departments = useRetailDepartments();
+  const [generation, setGeneration] = useState(0);
   const [report, setReport] = useState<{
     business_name: string | null;
     customers: CustomerSalesRow[];
@@ -3033,6 +3146,7 @@ function CustomerSalesSection() {
       try {
         const query = new URLSearchParams({ from: range.from, to: range.to });
         if (customer) query.set("customer_id", customer.id);
+        if (department !== "all") query.set("department", department);
         const res = await apiGet<{
           business_name: string | null;
           customers: CustomerSalesRow[];
@@ -3051,7 +3165,7 @@ function CustomerSalesSection() {
     return () => {
       live = false;
     };
-  }, [range, customer]);
+  }, [range, customer, department, generation]);
 
   return (
     <Card title="Customer Sales / Visit Analysis (H)">
@@ -3061,28 +3175,30 @@ function CustomerSalesSection() {
         range. Bills with no customer attached are one &ldquo;Walking Customer&rdquo; row, so the
         totals tie to the completed sales in the range.
       </p>
-      <PremiumFilterBar
+      <NimbusReportFilter
         title="Filter customer sales"
-        hasActiveFilters={customer !== null}
-        onClear={() => setCustomer(null)}
+        range={range}
+        onRangeChange={setRange}
+        customer={{ value: customer, onPick: setCustomer, onClear: () => setCustomer(null) }}
+        department={{ value: department, onChange: setDepartment }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={customer !== null || department !== "all"}
+        onClear={() => {
+          setCustomer(null);
+          setDepartment("all");
+        }}
         resultText={report ? `${report.customers.length} ${report.customers.length === 1 ? "customer" : "customers"}` : undefined}
-        activeChips={
-          customer
+        activeChips={[
+          ...(customer
             ? [{ key: "customer", label: `Customer: ${customer.label}`, onRemove: () => setCustomer(null) }]
-            : []
-        }
-      >
-        <FilterDateRange range={range} onChange={setRange} />
-        <FilterPicker
-          label="Customer"
-          placeholder="Type name or phone"
-          options={customers}
-          value={customer}
-          onPick={setCustomer}
-          onClear={() => setCustomer(null)}
-        />
-        <ExportButtons base="/api/retail/exports/customer-sales" query={`from=${range.from}&to=${range.to}${customer ? `&customer_id=${customer.id}` : ""}`} />
-      </PremiumFilterBar>
+            : []),
+          ...(department === "all"
+            ? []
+            : [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]),
+        ]}
+        exportBase="/api/retail/exports/customer-sales"
+        exportQuery={`from=${range.from}&to=${range.to}${customer ? `&customer_id=${customer.id}` : ""}${department !== "all" ? `&department=${department}` : ""}`}
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading customer sales…</p>}
       {report && (
@@ -3158,6 +3274,10 @@ interface SalespersonSalesRow {
 // salesperson, else to "No salesperson".
 function SalespersonSalesSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  // Nimbus filter (owner Dec 7, 2026): one department.
+  const [department, setDepartment] = useState<string>("all");
+  const departments = useRetailDepartments();
+  const [generation, setGeneration] = useState(0);
   const [report, setReport] = useState<{
     business_name: string | null;
     salespersons: SalespersonSalesRow[];
@@ -3172,6 +3292,8 @@ function SalespersonSalesSection() {
     let live = true;
     (async () => {
       try {
+        const query = new URLSearchParams({ from: range.from, to: range.to });
+        if (department !== "all") query.set("department", department);
         const res = await apiGet<{
           business_name: string | null;
           salespersons: SalespersonSalesRow[];
@@ -3179,7 +3301,7 @@ function SalespersonSalesSection() {
             salespersons: number; bills: number; lines: number; qty: number;
             gross_paisa: number; discount_paisa: number; net_paisa: number;
           };
-        }>(`/api/retail/reports/salesperson-sales?from=${range.from}&to=${range.to}`);
+        }>(`/api/retail/reports/salesperson-sales?${query.toString()}`);
         if (live) {
           setReport(res);
           setError(null);
@@ -3191,7 +3313,7 @@ function SalespersonSalesSection() {
     return () => {
       live = false;
     };
-  }, [range]);
+  }, [range, department, generation]);
 
   return (
     <Card title="Sales by Salesperson (C-11)">
@@ -3203,10 +3325,23 @@ function SalespersonSalesSection() {
         line discount — bill-level discount and tax are not spread across salespersons. A
         bill split between two salespersons counts once in each row.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
-        <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/salesperson-sales" query={`from=${range.from}&to=${range.to}`} />
-      </PremiumFilterBar>
+      <NimbusReportFilter
+        title="Filter"
+        range={range}
+        onRangeChange={setRange}
+        department={{ value: department, onChange: setDepartment }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={department !== "all"}
+        onClear={() => setDepartment("all")}
+        resultText={report ? `${report.salespersons.length} ${report.salespersons.length === 1 ? "salesperson" : "salespersons"}` : undefined}
+        activeChips={
+          department === "all"
+            ? []
+            : [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
+        }
+        exportBase="/api/retail/exports/salesperson-sales"
+        exportQuery={`from=${range.from}&to=${range.to}${department !== "all" ? `&department=${department}` : ""}`}
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading sales by salesperson…</p>}
       {report && (
@@ -3979,6 +4114,14 @@ function StoreSalesSummarySection() {
     () => searchParams.get("department") ?? "all",
   );
   const departments = useRetailDepartments();
+  // Nimbus filter (owner Dec 7, 2026): one customer, one item
+  // (F1), one supplier, Apply checkboxes, GENERATE REPORT.
+  const [customer, setCustomer] = useState<PickerOption | null>(null);
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [supplier, setSupplier] = useState<string>("all");
+  const [applyDepartment, setApplyDepartment] = useState(true);
+  const [applyItem, setApplyItem] = useState(true);
+  const [generation, setGeneration] = useState(0);
   const [report, setReport] = useState<{
     rows: SalesDayRow[];
     totals: SalesDayRow;
@@ -3992,7 +4135,10 @@ function StoreSalesSummarySection() {
     (async () => {
       try {
         const q = new URLSearchParams({ from: range.from, to: range.to, groupBy: "branch" });
-        if (department !== "all") q.set("department", department);
+        if (applyDepartment && department !== "all") q.set("department", department);
+        if (customer) q.set("customer_id", customer.id);
+        if (applyItem && item) q.set("product_id", item.id);
+        if (supplier !== "all") q.set("supplier_id", supplier);
         const res = await apiGet<{
           rows: SalesDayRow[];
           totals: SalesDayRow;
@@ -4010,7 +4156,7 @@ function StoreSalesSummarySection() {
     return () => {
       live = false;
     };
-  }, [range, department]);
+  }, [range, department, customer, item, supplier, applyDepartment, applyItem, generation]);
 
   const branchName = (id: string) =>
     report?.branches.find((b) => b.id === id)?.name ?? id;
@@ -4025,28 +4171,38 @@ function StoreSalesSummarySection() {
         Sales totals for each store (branch) — bills, gross, discount, total and payment split.
         Reconciles with day close, store for store.
       </p>
-      <PremiumFilterBar
+      <NimbusReportFilter
         title="Filter"
-        hasActiveFilters={department !== "all"}
-        onClear={() => setDepartment("all")}
+        range={range}
+        onRangeChange={setRange}
+        customer={{ value: customer, onPick: setCustomer, onClear: () => setCustomer(null) }}
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        supplier={{ value: supplier, onChange: setSupplier }}
+        department={{ value: department, onChange: setDepartment }}
+        applyDepartment={{ checked: applyDepartment, onChange: setApplyDepartment }}
+        applyItem={{ checked: applyItem, onChange: setApplyItem }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={department !== "all" || customer !== null || item !== null || supplier !== "all"}
+        onClear={() => {
+          setDepartment("all");
+          setCustomer(null);
+          setItem(null);
+          setSupplier("all");
+          setApplyDepartment(true);
+          setApplyItem(true);
+        }}
         resultText={report ? `${report.rows.length} stores` : undefined}
-        activeChips={
-          department === "all"
-            ? []
-            : [{ key: "department", label: deptOptions.find((o) => o.value === department)?.label ?? department, onRemove: () => setDepartment("all") }]
-        }
-        actions={
-          <ExportButtons
-            base="/api/retail/exports/sales-report"
-            query={`from=${range.from}&to=${range.to}&groupBy=branch${department !== "all" ? `&department=${department}` : ""}`}
-          />
-        }
-      >
-        <FilterDateRange range={range} onChange={setRange} />
-        {departments !== null && departments.length > 0 && (
-          <FilterSelect label="Department" value={department} onChange={setDepartment} options={deptOptions} />
-        )}
-      </PremiumFilterBar>
+        activeChips={[
+          ...(applyDepartment && department !== "all"
+            ? [{ key: "department", label: deptOptions.find((o) => o.value === department)?.label ?? department, onRemove: () => setDepartment("all") }]
+            : []),
+          ...(customer ? [{ key: "customer", label: `Customer: ${customer.label}`, onRemove: () => setCustomer(null) }] : []),
+          ...(applyItem && item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(supplier !== "all" ? [{ key: "supplier", label: "Supplier", onRemove: () => setSupplier("all") }] : []),
+        ]}
+        exportBase="/api/retail/exports/sales-report"
+        exportQuery={`from=${range.from}&to=${range.to}&groupBy=branch${applyDepartment && department !== "all" ? `&department=${department}` : ""}${customer ? `&customer_id=${customer.id}` : ""}${applyItem && item ? `&product_id=${item.id}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}`}
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="mt-4 text-sm text-muted">Loading store summary…</p>}
       {report && (
@@ -4118,6 +4274,10 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
   const [stock, setStock] = useState<StockRow[] | null>(null);
   const [department, setDepartment] = useState<string>(initialDepartment ?? "all");
   const [query, setQuery] = useState("");
+  // Nimbus filter (owner Dec 7, 2026): one item (F1) + GENERATE
+  // REPORT (re-reads the stock list).
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [generation, setGeneration] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -4135,7 +4295,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
     return () => {
       live = false;
     };
-  }, []);
+  }, [generation]);
 
   const departments = useMemo(() => {
     const map = new Map<string, string>();
@@ -4152,9 +4312,10 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
       (r) =>
         (department === "all" ||
           (department === "general" ? r.department_id === null : r.department_id === department)) &&
+        (item === null || r.product_id === item.id) &&
         (!q || r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)),
     );
-  }, [stock, department, query]);
+  }, [stock, department, query, item]);
 
   const avgCost = (r: StockRow) =>
     r.total_qty > 0 ? Math.round(r.stock_value_paisa / r.total_qty) : null;
@@ -4188,42 +4349,40 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
         Weighted average cost of every stocked product — batch cost value over the quantity on
         hand. A product with no stock has no average cost.
       </p>
-      <PremiumFilterBar
+      <NimbusReportFilter
         title="Filter"
-        hasActiveFilters={department !== "all" || query.trim() !== ""}
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        department={{ value: department, onChange: setDepartment }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={department !== "all" || query.trim() !== "" || item !== null}
         onClear={() => {
           setDepartment("all");
           setQuery("");
+          setItem(null);
         }}
         resultText={stock ? `${visible.length} of ${stock.filter((r) => r.total_qty > 0).length} stocked products` : undefined}
-        actions={
-          <button type="button" className={btnGhostCls} onClick={download} disabled={visible.length === 0}>
-            Download CSV
-          </button>
+        activeChips={[
+          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(department === "all"
+            ? []
+            : [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments.find((d) => d.value === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]),
+        ]}
+        onDownloadCsv={download}
+        downloadDisabled={visible.length === 0}
+        extra={
+          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+            Search product
+            <input
+              type="text"
+              className={inputCls}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or SKU"
+              aria-label="Search products"
+            />
+          </label>
         }
-      >
-        <FilterSelect
-          label="Department"
-          value={department}
-          onChange={setDepartment}
-          options={[
-            { value: "all", label: "All departments" },
-            { value: "general", label: "General (no department)" },
-            ...departments,
-          ]}
-        />
-        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
-          Search product
-          <input
-            type="text"
-            className={inputCls}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name or SKU"
-            aria-label="Search products"
-          />
-        </label>
-      </PremiumFilterBar>
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {stock === null && !error && <p className="mt-4 text-sm text-muted">Loading stock…</p>}
       {stock !== null && visible.length === 0 && (
@@ -4292,6 +4451,10 @@ interface MatrixResponse {
 function InventorySnapshotSection() {
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null);
   const [query, setQuery] = useState("");
+  // Nimbus filter (owner Dec 7, 2026): one item (F1) + GENERATE
+  // REPORT (re-reads the snapshot).
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [generation, setGeneration] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -4309,14 +4472,17 @@ function InventorySnapshotSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [generation]);
 
   const visible = useMemo(() => {
     const list = matrix?.rows ?? [];
     const q = query.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((r) => r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q));
-  }, [matrix, query]);
+    return list.filter(
+      (r) =>
+        (item === null || r.product_id === item.id) &&
+        (!q || r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)),
+    );
+  }, [matrix, query, item]);
 
   const download = () => {
     if (!matrix) return;
@@ -4339,29 +4505,35 @@ function InventorySnapshotSection() {
         Stock on hand right now, product by product and location by location. A snapshot is the
         stock as it stands — past snapshots are not recorded, so this report is always as of now.
       </p>
-      <PremiumFilterBar
+      <NimbusReportFilter
         title="Filter"
-        hasActiveFilters={query.trim() !== ""}
-        onClear={() => setQuery("")}
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={query.trim() !== "" || item !== null}
+        onClear={() => {
+          setQuery("");
+          setItem(null);
+        }}
         resultText={matrix ? `${visible.length} of ${matrix.rows.length} products` : undefined}
-        actions={
-          <button type="button" className={btnGhostCls} onClick={download} disabled={visible.length === 0}>
-            Download CSV
-          </button>
+        activeChips={
+          item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []
         }
-      >
-        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
-          Search product
-          <input
-            type="text"
-            className={inputCls}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name or SKU"
-            aria-label="Search products"
-          />
-        </label>
-      </PremiumFilterBar>
+        onDownloadCsv={download}
+        downloadDisabled={visible.length === 0}
+        extra={
+          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+            Search product
+            <input
+              type="text"
+              className={inputCls}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or SKU"
+              aria-label="Search products"
+            />
+          </label>
+        }
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {matrix === null && !error && <p className="mt-4 text-sm text-muted">Loading snapshot…</p>}
       {matrix !== null && visible.length === 0 && (
@@ -4429,6 +4601,11 @@ function CutSizeSection() {
   const [products, setProducts] = useState<CutSizeProduct[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
   const [query, setQuery] = useState("");
+  // Nimbus filter (owner Dec 7, 2026): one item (F1), one
+  // department, GENERATE REPORT (re-reads products + stock).
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [department, setDepartment] = useState<string>("all");
+  const [generation, setGeneration] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -4451,7 +4628,7 @@ function CutSizeSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [generation]);
 
   const qtyByProduct = useMemo(() => {
     const map = new Map<string, number>();
@@ -4462,9 +4639,38 @@ function CutSizeSection() {
   const visible = useMemo(() => {
     const list = products ?? [];
     const q = query.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
-  }, [products, query]);
+    return list.filter(
+      (p) =>
+        (item === null || p.id === item.id) &&
+        (department === "all" ||
+          (department === "general"
+            ? (p.department_id ?? null) === null
+            : p.department_id === department)) &&
+        (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)),
+    );
+  }, [products, query, item, department]);
+
+  const download = () => {
+    const csv = buildCsv(
+      ["Product", "SKU", "Pack / Unit", "1 Pack =", "Stock in Packs", "Retail / Pack (Rs)", "Wholesale / Pack (Rs)"],
+      visible.flatMap((p) =>
+        (p.units ?? []).map((u) => {
+          const qty = qtyByProduct.get(p.id) ?? 0;
+          const factor = Number(u.factor_to_base) || 1;
+          return [
+            p.name,
+            p.sku,
+            u.unit_name,
+            `${factor} ${p.base_unit}`,
+            Math.round((qty / factor) * 1000) / 1000,
+            (u.retail_price_paisa / 100).toFixed(2),
+            (u.wholesale_price_paisa / 100).toFixed(2),
+          ];
+        }),
+      ),
+    );
+    downloadCsv("cut-size.csv", csv);
+  };
 
   return (
     <Card title="Cut Size Report">
@@ -4473,24 +4679,40 @@ function CutSizeSection() {
         pack holds, and how much stock that is in packs. (Nimbus calls this Cut Size; here a
         &ldquo;size&rdquo; is a selling pack — carton, dozen, bag — as set up on the product.)
       </p>
-      <PremiumFilterBar
+      <NimbusReportFilter
         title="Filter"
-        hasActiveFilters={query.trim() !== ""}
-        onClear={() => setQuery("")}
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        department={{ value: department, onChange: setDepartment }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={query.trim() !== "" || item !== null || department !== "all"}
+        onClear={() => {
+          setQuery("");
+          setItem(null);
+          setDepartment("all");
+        }}
         resultText={products ? `${visible.length} of ${products.length} products` : undefined}
-      >
-        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
-          Search product
-          <input
-            type="text"
-            className={inputCls}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name or SKU"
-            aria-label="Search products"
-          />
-        </label>
-      </PremiumFilterBar>
+        activeChips={[
+          ...(item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []),
+          ...(department === "all"
+            ? []
+            : [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : department}`, onRemove: () => setDepartment("all") }]),
+        ]}
+        onDownloadCsv={download}
+        downloadDisabled={visible.length === 0}
+        extra={
+          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+            Search product
+            <input
+              type="text"
+              className={inputCls}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or SKU"
+              aria-label="Search products"
+            />
+          </label>
+        }
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {products === null && !error && <p className="mt-4 text-sm text-muted">Loading pack sizes…</p>}
       {products !== null && visible.length === 0 && (
@@ -4619,6 +4841,10 @@ function InventoryAgeingPurchaseSection() {
 function InventoryAgeingSaleSection() {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Nimbus filter (owner Dec 7, 2026): one item (F1) narrows the
+  // dead-stock and slow-mover lists; GENERATE REPORT re-reads.
+  const [item, setItem] = useState<PickerOption | null>(null);
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -4635,7 +4861,16 @@ function InventoryAgeingSaleSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [generation]);
+
+  const deadStock = useMemo(
+    () => (report?.dead_stock ?? []).filter((d) => item === null || d.product_id === item.id),
+    [report, item],
+  );
+  const slowMovers = useMemo(
+    () => (report?.movers.slow ?? []).filter((f) => item === null || f.product_id === item.id),
+    [report, item],
+  );
 
   const download = () => {
     if (!report) return;
@@ -4643,7 +4878,7 @@ function InventoryAgeingSaleSection() {
       "inventory-ageing-sale-based.csv",
       buildCsv(
         ["Product", "SKU", "Stock on Hand", "Stock Value (Rs)", "Last Sale", "Days Since Last Sale"],
-        report.dead_stock.map((d) => [
+        deadStock.map((d) => [
           d.name,
           d.sku,
           d.stock_qty,
@@ -4661,19 +4896,27 @@ function InventoryAgeingSaleSection() {
         How long since each product last sold — dead stock first (no sale in{" "}
         {report?.settings.retail_dead_stock_days ?? "—"} days), then the slowest sellers.
       </p>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <button type="button" className={btnGhostCls} onClick={download} disabled={!report}>
-          Download CSV
-        </button>
-        {report && (
-          <span className="text-xs text-muted">As of {report.generated_for_date}</span>
-        )}
-      </div>
+      <NimbusReportFilter
+        title="Filter"
+        item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={item !== null}
+        onClear={() => setItem(null)}
+        resultText={report ? `${deadStock.length} dead-stock products` : undefined}
+        activeChips={
+          item ? [{ key: "item", label: `Item: ${item.label}`, onRemove: () => setItem(null) }] : []
+        }
+        onDownloadCsv={download}
+        downloadDisabled={!report}
+      />
+      {report && (
+        <p className="mt-2 text-xs text-muted">As of {report.generated_for_date}</p>
+      )}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading ageing…</p>}
       {report && (
         <>
-          {report.dead_stock.length === 0 ? (
+          {deadStock.length === 0 ? (
             <EmptyNote>No dead stock. Every stocked product has sold within the dead-stock window.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
@@ -4688,7 +4931,7 @@ function InventoryAgeingSaleSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.dead_stock.map((d) => (
+                  {deadStock.map((d) => (
                     <tr key={d.product_id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>
                         <span className="font-medium text-ink">{d.name}</span>{" "}
@@ -4705,7 +4948,7 @@ function InventoryAgeingSaleSection() {
             </div>
           )}
           <Card title="Slow movers — last 30 days">
-            {report.movers.slow.length === 0 ? (
+            {slowMovers.length === 0 ? (
               <EmptyNote>No slow movers.</EmptyNote>
             ) : (
               <div className={tableWrapCls}>
@@ -4717,7 +4960,7 @@ function InventoryAgeingSaleSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.movers.slow.slice(0, 20).map((f) => (
+                    {slowMovers.slice(0, 20).map((f) => (
                       <tr key={f.product_id} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{f.name}</td>
                         <td className={tdNumCls}>{fmtQty(f.units_sold_30d, f.base_unit)}</td>

@@ -31,7 +31,7 @@ import {
 // never sees the card. Fixed tenant_settings columns, upserted on
 // tenant_id like the Wave 2 settings route.
 
-export const BAKERY_DEPT_SETTINGS_COLS =
+const BAKERY_DEPT_SETTINGS_COLS =
   "bakery_auto_transfer_on_complete, dept_scheme_scope, dept_loyalty_scope";
 
 async function bakeryDeptDenied(session: { tenantId: string }) {

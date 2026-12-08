@@ -36,9 +36,15 @@ export async function GET(req: Request) {
   if (department !== null && department !== "general" && !isUuid(department)) {
     return badRequest("department must be a valid id or 'general'");
   }
+  // Nimbus filter (owner Dec 7, 2026): ?product_id=<uuid> narrows
+  // to one item — screen, totals and export all follow it.
+  const productId = params.get("product_id");
+  if (productId !== null && !isUuid(productId)) {
+    return badRequest("product_id must be a valid id");
+  }
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchDiscountedItems(client, parsed.from, parsed.to, department ?? null)),
+    ...(await fetchDiscountedItems(client, parsed.from, parsed.to, department ?? null, productId ?? null)),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });
 }

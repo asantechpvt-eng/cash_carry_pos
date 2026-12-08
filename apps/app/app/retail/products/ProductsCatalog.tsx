@@ -482,8 +482,11 @@ export default function ProductsCatalog({
   const [products, setProducts] = useState<RetailProductRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   // (155) Departments — fetched best-effort: a tenant without the
-  // module (plain retail, restaurant) gets a 403 here and simply
-  // has no departments, so the chips and the form select stay hidden.
+  // module (restaurant) gets a 403 here and simply has no
+  // departments, so the chips and the form select stay hidden.
+  // Retail passes the gate (Dec 7, 2026 + Dec 8, 2026 parent
+  // decision A), so a retail tenant with departments rows sees
+  // the chips and the form select.
   const [departments, setDepartments] = useState<DepartmentRow[]>([]);
   const [deptFilter, setDeptFilter] = useState<string>("all");
   // Premium filter (owner Dec 7): supplier — the rows already

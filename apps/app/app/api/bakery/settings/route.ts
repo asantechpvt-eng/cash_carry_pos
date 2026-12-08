@@ -56,7 +56,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // GET uses the looser (feature) gate and returns all read-only
 // payloads; the page itself is signed-in + PIN-verified, and the
 // P1 / demand values are non-sensitive feature toggles/defaults.
-export const BAKERY_P1_SETTINGS_COLS =
+const BAKERY_P1_SETTINGS_COLS =
   "bakery_bake_plan_enabled, bakery_bake_plan_lookback_days, bakery_cake_matrix_enabled, bakery_cake_pricing_basis, bakery_daily_cake_limit, bakery_delivery_enabled, bakery_labour_rate_paisa_per_hour, bakery_overhead_percent, bakery_leftover_enabled";
 
 async function gateFields(session: SessionClaims) {

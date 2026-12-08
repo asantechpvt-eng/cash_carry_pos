@@ -44,6 +44,7 @@ import {
   receivablePayableExportTable,
   salesExportTable,
   discountedItemsExportTable,
+  itemSalesReportExportTable,
   returnItemsExportTable,
   salespersonSalesExportTable,
   salesReportExportTable,
@@ -410,6 +411,8 @@ export async function GET(req: Request, { params }: Ctx) {
   // supplier (Item sales, Purchases, Supplier payments, All items),
   // one receipt kind (Receipts), one balance filter (Customers,
   // Suppliers) and one stock status (All items, Stock).
+  // Nimbus filters (owner Dec 7, 2026): one supplier — the
+  // sales-report export narrows to bills carrying an item from it.
   const premiumSupplierId = url.searchParams.get("supplier_id");
   if (premiumSupplierId !== null && !isUuid(premiumSupplierId)) {
     return badRequest("supplier_id must be a valid id");
@@ -506,10 +509,16 @@ export async function GET(req: Request, { params }: Ctx) {
   // Store Wise (owner Dec 7, 2026): the sales-report export also
   // groups by store or counter — validated here, before any DB
   // work, so the handler below never returns a response object
-  // from inside the table builder.
+  // from inside the table builder. Nimbus Report Type "Items"
+  // (owner Dec 7, 2026) groups by product instead — handled by
+  // its own branch below, never through summarizeRetailSales.
   const groupByRaw = url.searchParams.get("groupBy") ?? "day";
-  if (kind === "sales-report" && !isRetailSalesGroupBy(groupByRaw)) {
-    return badRequest(`groupBy must be day, branch or counter, got "${groupByRaw}"`);
+  if (
+    kind === "sales-report" &&
+    groupByRaw !== "item" &&
+    !isRetailSalesGroupBy(groupByRaw)
+  ) {
+    return badRequest(`groupBy must be day, branch, counter or item, got "${groupByRaw}"`);
   }
 
   // Directory exports (owner Dec 7, 2026): the Customers /
@@ -1171,6 +1180,88 @@ export async function GET(req: Request, { params }: Ctx) {
       // Store Wise Sale Summary download. Branch keys are printed
       // as branch NAMES, not ids. Validated above (groupByRaw).
       const { from, to } = range as { from: string; to: string };
+      // Nimbus Report Type "Items" (owner Dec 7, 2026): group the
+      // range by product, straight from the sale lines — the same
+      // aggregation as the report route, so file and screen agree.
+      if (groupByRaw === "item") {
+        const itemValues: unknown[] = [from, to];
+        let itemWhere = "";
+        if (branchFilter !== null) {
+          itemValues.push(branchFilter);
+          itemWhere += ` AND s.branch_id = $${itemValues.length}`;
+        }
+        if (deptFilter !== null) {
+          if (deptFilter === "general") {
+            itemWhere += ` AND i.department_id IS NULL`;
+          } else {
+            itemValues.push(deptFilter);
+            itemWhere += ` AND i.department_id = $${itemValues.length}`;
+          }
+        }
+        if (premiumCustomerId !== null) {
+          itemValues.push(premiumCustomerId);
+          itemWhere += ` AND s.customer_id = $${itemValues.length}`;
+        }
+        if (premiumProductId !== null) {
+          itemValues.push(premiumProductId);
+          itemWhere += ` AND i.product_id = $${itemValues.length}`;
+        }
+        if (premiumSupplierId !== null) {
+          itemValues.push(premiumSupplierId);
+          itemWhere += ` AND p.supplier_id = $${itemValues.length}`;
+        }
+        const itemRes = await client.query(
+          `SELECT i.product_id, p.name AS product_name, p.sku,
+                  COUNT(DISTINCT s.id) AS bills,
+                  COALESCE(SUM(i.base_qty), 0) AS qty,
+                  COALESCE(SUM(i.line_total_paisa + i.discount_paisa), 0) AS gross_paisa,
+                  COALESCE(SUM(i.discount_paisa + i.scheme_discount_paisa), 0) AS discount_paisa,
+                  COALESCE(SUM(i.line_total_paisa - i.scheme_discount_paisa), 0) AS total_paisa
+             FROM retail_sale_items i
+             JOIN retail_sales s ON s.id = i.sale_id
+             JOIN products p ON p.id = i.product_id
+            WHERE s.status = 'completed'
+              AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+              AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${itemWhere}
+            GROUP BY i.product_id, p.name, p.sku
+            ORDER BY total_paisa DESC, p.name ASC`,
+          itemValues,
+        );
+        const itemRows = itemRes.rows.map((r) => ({
+          product_id: r.product_id as string,
+          product_name: r.product_name as string,
+          sku: r.sku as string,
+          bills: num(r.bills),
+          qty: Number(r.qty),
+          gross_paisa: num(r.gross_paisa),
+          discount_paisa: num(r.discount_paisa),
+          total_paisa: num(r.total_paisa),
+        }));
+        const itemTotals = {
+          bills: itemRows.reduce((s, r) => s + r.bills, 0),
+          qty: itemRows.reduce((s, r) => s + r.qty, 0),
+          gross_paisa: itemRows.reduce((s, r) => s + r.gross_paisa, 0),
+          discount_paisa: itemRows.reduce((s, r) => s + r.discount_paisa, 0),
+          total_paisa: itemRows.reduce((s, r) => s + r.total_paisa, 0),
+        };
+        return itemSalesReportExportTable(itemRows, itemTotals);
+      }
+      // Nimbus filters (owner Dec 7, 2026): one customer, one item,
+      // one supplier — the same rules as the sales report route.
+      const saleValues: unknown[] = [from, to];
+      let saleWhere = "";
+      if (premiumCustomerId !== null) {
+        saleValues.push(premiumCustomerId);
+        saleWhere += ` AND s.customer_id = $${saleValues.length}`;
+      }
+      if (premiumProductId !== null) {
+        saleValues.push(premiumProductId);
+        saleWhere += ` AND EXISTS (SELECT 1 FROM retail_sale_items i WHERE i.sale_id = s.id AND i.product_id = $${saleValues.length})`;
+      }
+      if (premiumSupplierId !== null) {
+        saleValues.push(premiumSupplierId);
+        saleWhere += ` AND EXISTS (SELECT 1 FROM retail_sale_items i JOIN products p ON p.id = i.product_id WHERE i.sale_id = s.id AND p.supplier_id = $${saleValues.length})`;
+      }
       const res = await client.query(
         `SELECT s.branch_id, b.name AS branch_name,
                 s.counter_no, s.cashier_user_id,
@@ -1183,9 +1274,9 @@ export async function GET(req: Request, { params }: Ctx) {
            LEFT JOIN branches b ON b.id = s.branch_id
            LEFT JOIN users u ON u.id = s.cashier_user_id
           WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${saleWhere}
           ORDER BY s.created_at ASC, s.id ASC`,
-        [from, to],
+        saleValues,
       );
       const filterRows: ExportFilterRow[] = res.rows.map((r) => ({
         branch_id: (r.branch_id as string | null) ?? null,
@@ -1406,17 +1497,19 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     if (kind === "customer-sales") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchCustomerSales(client, from, to, premiumCustomerId ?? null);
+      const report = await fetchCustomerSales(client, from, to, premiumCustomerId ?? null, premiumDepartmentId);
       return withShopName(customerSalesExportTable(report.customers, from, to));
     }
     if (kind === "salesperson-sales") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchSalespersonSales(client, from, to);
+      const report = await fetchSalespersonSales(client, from, to, {
+        departmentId: premiumDepartmentId,
+      });
       return withShopName(salespersonSalesExportTable(report.salespersons, from, to));
     }
     if (kind === "discounted-items") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchDiscountedItems(client, from, to, premiumDepartmentId);
+      const report = await fetchDiscountedItems(client, from, to, premiumDepartmentId, premiumProductId ?? null);
       return withShopName(discountedItemsExportTable(report.rows, from, to));
     }
     if (kind === "return-items") {

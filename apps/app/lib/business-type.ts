@@ -170,11 +170,13 @@ export const DEPARTMENT_CHAIN_ONLY_KEYS = [
   "multi_branch",
 ] as const satisfies readonly FeatureKey[];
 
-/** The department keys that stay OFF for a retail tenant: the
- *  whole department family EXCEPT the chain key. (Dec 8, 2026 —
- *  owner order: Cash & Carry runs two branches, so `multi_branch`
- *  passes the gate for `retail` while `departments` stays OFF; the
- *  shop type stays `retail`, never `department_store`.) */
+/** The non-chain subset of the department keys: just
+ *  `departments` (the organisation dimension a single shop
+ *  shares with the chain). Dec 7 + Dec 8, 2026 (parent
+ *  decision A): `departments` passes the retail gate, so it is
+ *  NO LONGER seeded OFF for retail tenants — see
+ *  offRowsForBusinessType. Kept as a named subset for the
+ *  families that still force it off (restaurant, desi). */
 export const DEPARTMENT_NON_CHAIN_KEYS = [
   "departments",
 ] as const satisfies readonly FeatureKey[];
@@ -219,10 +221,14 @@ export function isDesiFeatureKey(key: FeatureKey): boolean {
 /**
  * Apply the business-type gate to an effective feature set:
  *   * retail          → restaurant-only keys OFF + desi keys OFF
- *                       + bakery keys OFF + `departments` OFF;
- *                       `multi_branch` passes through (Dec 8, 2026
- *                       — owner order: Cash & Carry runs two
- *                       branches; the shop type stays `retail`)
+ *                       + bakery keys OFF; `departments` AND
+ *                       `multi_branch` both pass through
+ *                       (departments Dec 7, 2026 — owner order:
+ *                       department-wise reports, Nimbus parity;
+ *                       multi_branch Dec 8, 2026 — owner order:
+ *                       Cash & Carry runs two branches; the shop
+ *                       type stays `retail`; the stored
+ *                       tenant_features rows decide)
  *   * bakery          → restaurant-only keys OFF + desi keys OFF
  *                       + multi_branch OFF; retail family, the
  *                       bakery keys AND departments pass through
@@ -251,10 +257,12 @@ export function applyBusinessTypeGate(
     for (const key of RESTAURANT_ONLY_FEATURE_KEYS) gated[key] = false;
     for (const key of DESI_FEATURE_KEYS) gated[key] = false;
     for (const key of BAKERY_FEATURE_KEYS) gated[key] = false;
-    // (Dec 8, 2026 — owner order: Cash & Carry runs two branches)
-    // only the NON-chain department keys are forced off for retail:
-    // `multi_branch` passes through, `departments` stays OFF.
-    for (const key of DEPARTMENT_NON_CHAIN_KEYS) gated[key] = false;
+    // Dec 7 + Dec 8, 2026 (owner orders: department-wise reports,
+    // Nimbus parity; Cash & Carry runs two branches): neither
+    // department key is forced off for a retail tenant —
+    // `departments` AND `multi_branch` both pass through (the
+    // stored tenant_features rows decide; absence-means-enabled,
+    // so a tenant with no row has both ON).
   } else if (businessType === "bakery") {
     for (const key of RESTAURANT_ONLY_FEATURE_KEYS) gated[key] = false;
     for (const key of DESI_FEATURE_KEYS) gated[key] = false;
@@ -291,13 +299,11 @@ export function gateFeatureKey(
     if (isRestaurantOnlyFeatureKey(key)) return false;
     if (isDesiFeatureKey(key)) return false;
     if (isBakeryFeatureKey(key)) return false;
-    // (Dec 8, 2026 — owner order) only the NON-chain department
-    // keys are forced off for retail: `multi_branch` passes through
-    // (its stored row decides), `departments` stays OFF.
-    if (
-      (DEPARTMENT_NON_CHAIN_KEYS as readonly string[]).includes(key)
-    )
-      return false;
+    // Dec 7 + Dec 8, 2026 (owner orders: department-wise reports,
+    // Nimbus parity; Cash & Carry runs two branches): neither
+    // department key is forced off for a retail tenant —
+    // `departments` AND `multi_branch` both pass through (the
+    // stored row decides; absence-means-enabled).
     return enabled;
   }
   if (businessType === "bakery") {
@@ -566,6 +572,13 @@ export const RETAIL_NAV_ALLOWLIST = [
   // roles from the retail shell. Bakery / department_store inherit
   // it through the spread allowlists below.
   "/retail/users",
+  // Departments (owner Dec 7, 2026: department-wise reports,
+  // Nimbus parity): the gate now lets departments through for a
+  // single-shop retail tenant, so the CRUD page belongs in the
+  // retail sidebar too — the owner creates departments here, then
+  // assigns them on products. Bakery / department_store inherit
+  // it through the spread allowlists below (they already listed it).
+  "/retail/departments",
   "/retail/stock",
   "/retail/purchases",
   // Phase 1 stock truth (167, Nov 2026): purchase orders +
@@ -620,7 +633,6 @@ export function isRetailNavAllowed(href: string): boolean {
  */
 export const BAKERY_NAV_ALLOWLIST = [
   ...RETAIL_NAV_ALLOWLIST,
-  "/retail/departments",
   "/bakery/karkhana",
   "/bakery/raw-materials",
   "/bakery/recipes",
@@ -653,14 +665,14 @@ export function isBakeryNavAllowed(href: string): boolean {
 
 /**
  * The department-store sidebar ALLOWLIST (144, Phase B/D1) — the
- * retail allowlist plus Departments (CRUD at /retail/departments,
- * D1) and Branches (branch management at /retail/branches, D1).
+ * retail allowlist (which now includes Departments, Dec 7 2026)
+ * plus Branches (branch management at /retail/branches, D1).
  */
 export const DEPARTMENT_NAV_ALLOWLIST = [
   ...RETAIL_NAV_ALLOWLIST,
-  "/retail/departments",
-  // "/retail/branches" arrives via the retail spread above
-  // (Dec 8, 2026 — retail runs two branches too).
+  // "/retail/departments" AND "/retail/branches" both arrive via
+  // the retail spread above (departments Dec 7, 2026; branches
+  // Dec 8, 2026 — retail runs two branches too).
   // (166, Phase 3 People/Shop) — the roster, shared with the bakery.
   // "/staff" is the staff surface the roster links from.
   "/staff",
@@ -782,7 +794,11 @@ export function offRowsForBusinessType(
       ...RESTAURANT_ONLY_FEATURE_KEYS,
       ...DESI_FEATURE_KEYS,
       ...BAKERY_FEATURE_KEYS,
-      ...DEPARTMENT_NON_CHAIN_KEYS,
+      // Dec 7 + Dec 8, 2026 (parent decision A): `departments`
+      // is NOT seeded OFF for retail any more — the gate passes
+      // it through, and the seed rows must tell the same truth
+      // (absence-means-enabled). Only the other families' keys
+      // stay off here.
     ];
   } else if (businessType === "bakery") {
     keys = [

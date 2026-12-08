@@ -23,6 +23,8 @@ import {
 // Premium filters (owner Dec 7, 2026): ?product_id=<uuid> narrows
 // to one product, ?department=<uuid>|general narrows to one
 // department — screen, totals and export all follow the same filter.
+// Nimbus filters (owner Dec 7, 2026): ?supplier_id=<uuid> narrows
+// to products from one supplier.
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();

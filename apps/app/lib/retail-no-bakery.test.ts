@@ -61,7 +61,10 @@ test("retail modules: no bakery keys, no departments, no branches", () => {
 // Dec 8 2026 branch order supersedes the pin above for a
 // multi-branch retail tenant: Branches IS a retail module when
 // multi_branch is effectively on (Cash & Carry runs Branch 1 /
-// Branch 2). Departments stay hidden for retail, bakery keys too.
+// Branch 2). Dec 8 2026 parent decision A does the same for
+// Departments: it IS a retail module when the departments
+// feature is effectively on (departments are a retail concept,
+// not bakery). Bakery keys stay out for retail either way.
 test("retail modules with multi_branch: branches in, departments still out", () => {
   const got = keys(
     retailModulesForBusinessType("retail", { multiBranch: true }),
@@ -77,6 +80,33 @@ test("retail modules with multi_branch: branches in, departments still out", () 
   assert.ok(
     !keys(retailModulesForBusinessType("retail")).includes("branches"),
   );
+});
+
+test("retail modules with departments: departments in, branches still out", () => {
+  const got = keys(
+    retailModulesForBusinessType("retail", { departments: true }),
+  );
+  assert.ok(got.includes("departments"));
+  assert.ok(!got.includes("branches"));
+  for (const k of BAKERY_MODULE_KEYS) assert.ok(!got.includes(k), k);
+  assert.equal(got.length, RETAIL_MODULES.length - 10);
+  // Without the flag the same call fails closed (no departments).
+  assert.ok(
+    !keys(retailModulesForBusinessType("retail", { departments: false })).includes("departments"),
+  );
+  assert.ok(
+    !keys(retailModulesForBusinessType("retail")).includes("departments"),
+  );
+  // Both flags together: both modules in (live Cash & Carry).
+  const both = keys(
+    retailModulesForBusinessType("retail", {
+      multiBranch: true,
+      departments: true,
+    }),
+  );
+  assert.ok(both.includes("departments"));
+  assert.ok(both.includes("branches"));
+  assert.equal(both.length, RETAIL_MODULES.length - 9);
 });
 
 test("bakery modules: everything except branches (single-shop)", () => {
@@ -158,10 +188,14 @@ test("nav: every /bakery/* href is hidden for retail, visible for bakery", () =>
 // Dec 8 2026 branch order supersedes the branches half of this
 // pin: /retail/branches joined the RETAIL_NAV_ALLOWLIST (the shell
 // gates it behind the multi_branch feature key), so a retail tenant
-// is no longer nav-hidden from Branches by business type. Departments
-// stay hidden for retail; bakery still has no branches (single-shop).
-test("nav: departments hidden for retail; branches split bakery/dept, retail in allowlist", () => {
-  assert.equal(navHiddenByBusinessType("/retail/departments", "retail"), true);
+// is no longer nav-hidden from Branches by business type.
+// Dec 8 2026 parent decision A supersedes the departments half:
+// /retail/departments is in the RETAIL_NAV_ALLOWLIST too
+// (departments are a retail concept, not bakery), so a retail
+// tenant is no longer nav-hidden from Departments either. Bakery
+// still has no branches (single-shop).
+test("nav: departments + branches visible for retail; branches split bakery/dept", () => {
+  assert.equal(navHiddenByBusinessType("/retail/departments", "retail"), false);
   assert.equal(navHiddenByBusinessType("/retail/branches", "retail"), false);
   assert.equal(navHiddenByBusinessType("/retail/departments", "bakery"), false);
   assert.equal(navHiddenByBusinessType("/retail/departments", "department_store"), false);

@@ -122,18 +122,20 @@ test("a retail tenant never sees the restaurant-only modules", () => {
   assert.equal(gateFeatureKey("inventory", true, "desi_restaurant"), true);
 });
 
-// (Dec 8, 2026 — owner order: Cash & Carry runs two branches)
-// A retail tenant passes `multi_branch` through the gate while
-// `departments` stays OFF; the shop type stays `retail`, never
-// `department_store`. A bakery is still single-shop: the chain key
-// stays OFF there.
-test("retail passes multi_branch but departments stays OFF", () => {
+// (Dec 8, 2026 — owner order: Cash & Carry runs two branches;
+// Dec 7, 2026 + Dec 8, 2026 parent decision A: departments are a
+// retail concept, not bakery) A retail tenant passes BOTH
+// `multi_branch` and `departments` through the gate; the shop type
+// stays `retail`, never `department_store`. A bakery is still
+// single-shop: the chain key stays OFF there.
+test("retail passes multi_branch AND departments", () => {
   const gated = applyBusinessTypeGate(allFeaturesEnabled(), "retail");
   assert.equal(gated.multi_branch, true);
-  assert.equal(gated.departments, false);
+  assert.equal(gated.departments, true);
   assert.equal(gateFeatureKey("multi_branch", true, "retail"), true);
   assert.equal(gateFeatureKey("multi_branch", false, "retail"), false);
-  assert.equal(gateFeatureKey("departments", true, "retail"), false);
+  assert.equal(gateFeatureKey("departments", true, "retail"), true);
+  assert.equal(gateFeatureKey("departments", false, "retail"), false);
   // A stored OFF row still wins inside the allowed family.
   const storedOff = allFeaturesEnabled();
   storedOff.multi_branch = false;
@@ -141,14 +143,23 @@ test("retail passes multi_branch but departments stays OFF", () => {
     applyBusinessTypeGate(storedOff, "retail").multi_branch,
     false,
   );
+  const storedDeptOff = allFeaturesEnabled();
+  storedDeptOff.departments = false;
+  assert.equal(
+    applyBusinessTypeGate(storedDeptOff, "retail").departments,
+    false,
+  );
   // Bakery: chain key still forced OFF, departments passes.
   const bakery = applyBusinessTypeGate(allFeaturesEnabled(), "bakery");
   assert.equal(bakery.multi_branch, false);
   assert.equal(bakery.departments, true);
   assert.equal(gateFeatureKey("multi_branch", true, "bakery"), false);
-  // Branches page is in the retail nav allowlist.
+  // Branches page is in the retail nav allowlist, and so is
+  // Departments (Dec 8, 2026 parent decision A).
   assert.equal(isRetailNavAllowed("/retail/branches"), true);
   assert.equal(navHiddenByBusinessType("/retail/branches", "retail"), false);
+  assert.equal(isRetailNavAllowed("/retail/departments"), true);
+  assert.equal(navHiddenByBusinessType("/retail/departments", "retail"), false);
 });
 
 test("a desi tenant gets restaurant-core plus desi pack, never retail", () => {
@@ -467,6 +478,12 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/roles",
     // Owner user management (Dec 3 2026).
     "/retail/users",
+    // Departments (owner Dec 7, 2026: department-wise reports,
+    // Nimbus parity): the gate now lets departments through for a
+    // single-shop retail tenant, so the CRUD page belongs in the
+    // retail sidebar too — the owner creates departments here, then
+    // assigns them on products.
+    "/retail/departments",
     "/retail/stock",
     "/retail/purchases",
     // Phase 1 stock truth (167, Nov 2026): purchase orders +
@@ -575,6 +592,9 @@ test("desi nav hides nothing here — it uses the restaurant sidebar", () => {
 });
 
 test("seeded OFF rows cover exactly the other families", () => {
+  // Dec 8, 2026 parent decision A: `departments` is NO LONGER
+  // seeded OFF for retail — the gate passes it through, and the
+  // seed rows must tell the same truth.
   assert.deepEqual(
     offRowsForBusinessType("retail").map((r) => r.feature_key),
     [
@@ -592,7 +612,6 @@ test("seeded OFF rows cover exactly the other families", () => {
       "desi_section_inventory",
       "bakery_karkhana",
       "bakery_advance_orders",
-      "departments",
     ],
   );
   assert.deepEqual(
@@ -763,13 +782,15 @@ test("bakery and department_store pass the retail family through and force resta
     assert.equal(isRestaurantSuiteApiPath("/api/till/orders"), true);
     assert.equal(gateFeatureKey("retail_counter", true, type), true, type);
   }
-  // Retail itself: bakery keys + departments forced OFF; multi_branch
-  // passes through (Dec 8, 2026 — owner order: Cash & Carry runs
-  // two branches).
+  // Retail itself: bakery keys forced OFF; departments AND
+  // multi_branch both pass through (departments Dec 7, 2026 —
+  // owner order: department-wise reports, Nimbus parity;
+  // multi_branch Dec 8, 2026 — owner order: Cash & Carry runs
+  // two branches; parent decision A, Dec 8, 2026).
   const retail = applyBusinessTypeGate(allFeaturesEnabled(), "retail");
   assert.equal(retail.bakery_karkhana, false);
   assert.equal(retail.bakery_advance_orders, false);
-  assert.equal(retail.departments, false);
+  assert.equal(retail.departments, true);
   assert.equal(retail.multi_branch, true);
   // Restaurant: retail + bakery + department + desi all forced OFF.
   const restaurant = applyBusinessTypeGate(allFeaturesEnabled(), "restaurant");
@@ -780,18 +801,24 @@ test("bakery and department_store pass the retail family through and force resta
   assert.equal(restaurant.desi_till_layout, false);
 });
 
-test("departments is ON for department_store AND bakery — retail, restaurant and desi force it OFF (D2 correction, spec §7 Q8)", () => {
+test("departments is ON for department_store, bakery AND retail — restaurant and desi force it OFF (D2 correction, spec §7 Q8; retail added Dec 7, 2026, owner: department-wise reports)", () => {
   // D2 corrects the D1 gate row: the owner's locked decision is
   // that a bakery ALSO uses departments (Bread / Cakes / Rusk /
   // Biscuits), so the gate passes departments through for bakery
   // exactly as for a department store. Only the chain key
   // (multi_branch) stays OFF for a bakery — it is single-shop.
-  // A bakery tenant's counter therefore renders department chips
-  // and the products form shows the department select, once its
-  // departments table has rows; plain retail still has none.
+  // Dec 7, 2026 extends the same reasoning to plain retail: a
+  // single-shop cash & carry also uses departments (its reports
+  // group by department, Nimbus parity), so the gate passes
+  // departments through for retail too. (Dec 8, 2026 supersedes
+  // the old "only multi_branch stays OFF" line for retail: the
+  // branch order lets multi_branch through for retail as well.)
+  // A retail tenant's counter therefore renders department
+  // chips and the products form shows the department select, once
+  // its departments table has rows.
   assert.equal(gateFeatureKey("departments", true, "department_store"), true);
   assert.equal(gateFeatureKey("departments", true, "bakery"), true);
-  assert.equal(gateFeatureKey("departments", true, "retail"), false);
+  assert.equal(gateFeatureKey("departments", true, "retail"), true);
   assert.equal(gateFeatureKey("departments", true, "restaurant"), false);
   assert.equal(gateFeatureKey("departments", true, "desi_restaurant"), false);
   // A stored OFF row still wins inside the allowed family.
@@ -800,6 +827,7 @@ test("departments is ON for department_store AND bakery — retail, restaurant a
   // The whole-family gate agrees.
   assert.equal(applyBusinessTypeGate(allFeaturesEnabled(), "department_store").departments, true);
   assert.equal(applyBusinessTypeGate(allFeaturesEnabled(), "bakery").departments, true);
+  assert.equal(applyBusinessTypeGate(allFeaturesEnabled(), "retail").departments, true);
   // …while the chain key stays OFF for the single-shop bakery.
   assert.equal(applyBusinessTypeGate(allFeaturesEnabled(), "bakery").multi_branch, false);
 });
@@ -830,7 +858,6 @@ test("bakery nav allowlist is the retail allowlist plus Departments, the thirtee
     [...BAKERY_NAV_ALLOWLIST],
     [
       ...RETAIL_NAV_ALLOWLIST,
-      "/retail/departments",
       "/bakery/karkhana",
       "/bakery/raw-materials",
       "/bakery/recipes",
@@ -868,13 +895,14 @@ test("bakery nav allowlist is the retail allowlist plus Departments, the thirtee
   assert.equal(isBakeryNavAllowed("/till"), false);
 });
 
-test("department-store nav allowlist is the retail allowlist plus Departments, Branches, and the Phase 3 roster entries (Staff, Roster)", () => {
+test("department-store nav allowlist is the retail allowlist (now including Departments) plus Branches, and the Phase 3 roster entries (Staff, Roster)", () => {
   assert.deepEqual(
     [...DEPARTMENT_NAV_ALLOWLIST],
     [
       ...RETAIL_NAV_ALLOWLIST,
-      "/retail/departments",
-      // "/retail/branches" arrives via the retail spread (Dec 8, 2026).
+      // "/retail/departments" AND "/retail/branches" both arrive
+      // via the retail spread (departments Dec 7, 2026;
+      // branches Dec 8, 2026).
       "/staff",
       "/staff/roster",
     ],

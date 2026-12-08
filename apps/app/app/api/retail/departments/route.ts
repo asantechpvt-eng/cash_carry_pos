@@ -18,13 +18,15 @@ import {
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // Retail departments (145, Phase B/D1) — the reporting + counter
-// organisation dimension for bakery and department_store tenants.
-// Gated on requireFeature("departments"), whose check runs the
-// business-type gate FIRST (154): a restaurant or plain-retail
-// tenant gets a 403 here even if a tenant_features row claims the
-// module is on. Departments are NOT separate tills — a
-// department's sales happen at any counter and are reported by
-// department (the sale-time snapshot lives on retail_sale_items).
+// organisation dimension for retail, bakery and department_store
+// tenants. Gated on requireFeature("departments"), whose check runs
+// the business-type gate FIRST (154): a restaurant tenant gets a
+// 403 here even if a tenant_features row claims the module is on.
+// Retail passes the gate (Dec 7, 2026 + Dec 8, 2026 parent
+// decision A: departments are a retail concept, not bakery).
+// Departments are NOT separate tills — a department's sales happen
+// at any counter and are reported by department (the sale-time
+// snapshot lives on retail_sale_items).
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 

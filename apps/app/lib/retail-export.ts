@@ -929,6 +929,60 @@ export function salesReportExportTable(
   };
 }
 
+export interface ItemSalesReportRow {
+  product_id: string;
+  product_name: string;
+  sku: string;
+  bills: number;
+  qty: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  total_paisa: number;
+}
+
+// Store Sales Report — by Item (Nimbus C-01 Report Type "Items",
+// owner Dec 7, 2026): one row per product sold in the range.
+// Gross = line total + line discount, total = line total net of
+// scheme discount, so gross − discount = total on every row.
+// Returns are not netted per item here (see the sales route).
+export function itemSalesReportExportTable(
+  rows: readonly ItemSalesReportRow[],
+  totals: { bills: number; qty: number; gross_paisa: number; discount_paisa: number; total_paisa: number },
+): ExportTable {
+  return {
+    title: "Store Sales Report — by Item",
+    subtitle:
+      "Gross sales per item in the range — bills, qty, gross, discount and total. Returns are not netted per item here; see Product Profit (G) or the Return Items report.",
+    columns: [
+      { key: "product_name", header: "Item" },
+      { key: "sku", header: "Code" },
+      { key: "bills", header: "Bills", format: "int" },
+      { key: "qty", header: "Qty", format: "qty" },
+      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
+      { key: "total_paisa", header: "Total (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.product_name,
+      r.sku,
+      r.bills,
+      r.qty,
+      r.gross_paisa,
+      r.discount_paisa,
+      r.total_paisa,
+    ]),
+    totals: [
+      "Total",
+      "",
+      totals.bills,
+      totals.qty,
+      totals.gross_paisa,
+      totals.discount_paisa,
+      totals.total_paisa,
+    ],
+  };
+}
+
 export function monthlyExportTable(months: readonly MonthlyRow[], year: number): ExportTable {
   const totals = months.reduce(
     (t, m) => ({

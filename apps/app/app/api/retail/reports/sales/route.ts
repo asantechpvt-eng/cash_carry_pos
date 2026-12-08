@@ -3,6 +3,7 @@ import { splitLegsFromStored } from "@/lib/retail-split";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireFeature,
   requireRole,
   requireSession,
@@ -22,9 +23,19 @@ import {
 } from "@/lib/retail-split-legs";
 
 // GET /api/retail/reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&
-//     groupBy=day|branch|counter&branch=<id|all>&department=<id|general|all>
+//     groupBy=day|branch|counter|item&branch=<id|all>&department=<id|general|all>&
+//     customer_id=<uuid>&product_id=<uuid>&supplier_id=<uuid>
 // — the retail sales report (Retail POS C3). Owner/supervisor only,
 // gated on retail_counter (035 business-type gate first).
+//
+// Nimbus-style filters (owner Dec 7, 2026): ?customer_id narrows
+// to one customer's bills; ?product_id narrows to bills carrying
+// that item; ?supplier_id narrows to bills carrying an item from
+// that supplier. Report Type "Items" (groupBy=item) groups the
+// range by product instead of by day — bills, qty, gross, discount
+// and total per item. Item rows are gross SALES figures: returns
+// are not netted per item here (use Product Profit (G) for
+// return-netted item profit, or the Return Items report).
 //
 // Branch picker (Phase B/D2, spec §3.6): ?branch=<id> narrows the
 // report to one branch; ?branch=all (the default) is the chain-
@@ -100,10 +111,14 @@ export async function GET(req: Request) {
     return badRequest(`Date range must be ${MAX_RANGE_DAYS} days or less`);
   }
   const groupByRaw = params.get("groupBy") ?? "day";
-  if (!isRetailSalesGroupBy(groupByRaw)) {
-    return badRequest("groupBy must be day, branch or counter");
+  // "item" is the Nimbus Report Type: Items — grouped by product,
+  // aggregated straight from the sale lines (see below), never
+  // through summarizeRetailSales (which groups whole bills).
+  const isItemGroupBy = groupByRaw === "item";
+  if (!isItemGroupBy && !isRetailSalesGroupBy(groupByRaw)) {
+    return badRequest("groupBy must be day, branch, counter or item");
   }
-  const groupBy: RetailSalesGroupBy = groupByRaw;
+  const groupBy: RetailSalesGroupBy = isItemGroupBy ? "day" : groupByRaw;
   const branchParam = params.get("branch");
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
@@ -111,6 +126,21 @@ export async function GET(req: Request) {
   const deptParam = params.get("department");
   const requestedDeptId =
     deptParam === null || deptParam === "all" ? null : deptParam;
+  // Nimbus filters (owner Dec 7, 2026): one customer, one item,
+  // one supplier. Format-validated like product-profit does; an
+  // unknown id simply matches nothing.
+  const customerId = params.get("customer_id");
+  if (customerId !== null && !isUuid(customerId)) {
+    return badRequest("customer_id must be a valid id");
+  }
+  const productId = params.get("product_id");
+  if (productId !== null && !isUuid(productId)) {
+    return badRequest("product_id must be a valid id");
+  }
+  const supplierId = params.get("supplier_id");
+  if (supplierId !== null && !isUuid(supplierId)) {
+    return badRequest("supplier_id must be a valid id");
+  }
 
   // The branch list first (validation + picker), so the report
   // query below never has to carry an error branch — a callback
@@ -159,6 +189,97 @@ export async function GET(req: Request) {
         deptSql = ` AND EXISTS (SELECT 1 FROM retail_sale_items i WHERE i.sale_id = s.id AND i.department_id = $${values.length})`;
       }
     }
+    // Nimbus filters (owner Dec 7, 2026): one customer (the bill's
+    // customer), one item (a bill counts when any line carries it),
+    // one supplier (a bill counts when any line's product came
+    // from that supplier).
+    let nimbusSql = "";
+    if (customerId !== null) {
+      values.push(customerId);
+      nimbusSql += ` AND s.customer_id = $${values.length}`;
+    }
+    if (productId !== null) {
+      values.push(productId);
+      nimbusSql += ` AND EXISTS (SELECT 1 FROM retail_sale_items i WHERE i.sale_id = s.id AND i.product_id = $${values.length})`;
+    }
+    if (supplierId !== null) {
+      values.push(supplierId);
+      nimbusSql += ` AND EXISTS (SELECT 1 FROM retail_sale_items i JOIN products p ON p.id = i.product_id WHERE i.sale_id = s.id AND p.supplier_id = $${values.length})`;
+    }
+
+    // Report Type "Items": group the range by product, straight
+    // from the sale lines. Gross = line total + line discount and
+    // total = line total net of scheme discount — the same
+    // convention the salesperson report uses, so gross − discount
+    // = total on every row. Only completed sales; returns are not
+    // netted per item here (see the header note).
+    if (isItemGroupBy) {
+      const itemValues: unknown[] = [from, to];
+      let itemBranchSql = "";
+      if (requestedBranchId !== null) {
+        itemValues.push(requestedBranchId);
+        itemBranchSql = ` AND s.branch_id = $${itemValues.length}`;
+      }
+      let itemDeptSql = "";
+      if (requestedDeptId !== null) {
+        if (requestedDeptId === "general") {
+          itemDeptSql = ` AND i.department_id IS NULL`;
+        } else {
+          itemValues.push(requestedDeptId);
+          itemDeptSql = ` AND i.department_id = $${itemValues.length}`;
+        }
+      }
+      let itemNimbusSql = "";
+      if (customerId !== null) {
+        itemValues.push(customerId);
+        itemNimbusSql += ` AND s.customer_id = $${itemValues.length}`;
+      }
+      if (productId !== null) {
+        itemValues.push(productId);
+        itemNimbusSql += ` AND i.product_id = $${itemValues.length}`;
+      }
+      if (supplierId !== null) {
+        itemValues.push(supplierId);
+        itemNimbusSql += ` AND p.supplier_id = $${itemValues.length}`;
+      }
+      const itemRes = await client.query(
+        `SELECT i.product_id, p.name AS product_name, p.sku,
+                COUNT(DISTINCT s.id) AS bills,
+                COALESCE(SUM(i.base_qty), 0) AS qty,
+                COALESCE(SUM(i.line_total_paisa + i.discount_paisa), 0) AS gross_paisa,
+                COALESCE(SUM(i.discount_paisa + i.scheme_discount_paisa), 0) AS discount_paisa,
+                COALESCE(SUM(i.line_total_paisa - i.scheme_discount_paisa), 0) AS total_paisa
+           FROM retail_sale_items i
+           JOIN retail_sales s ON s.id = i.sale_id
+           JOIN products p ON p.id = i.product_id
+          WHERE s.status = 'completed'
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${itemBranchSql}${itemDeptSql}${itemNimbusSql}
+          GROUP BY i.product_id, p.name, p.sku
+          ORDER BY total_paisa DESC, p.name ASC`,
+        itemValues,
+      );
+      const itemRows = itemRes.rows.map((r) => ({
+        key: r.product_id as string,
+        product_id: r.product_id as string,
+        product_name: r.product_name as string,
+        sku: r.sku as string,
+        bills: num(r.bills),
+        qty: Number(r.qty),
+        gross_paisa: num(r.gross_paisa),
+        discount_paisa: num(r.discount_paisa),
+        total_paisa: num(r.total_paisa),
+      }));
+      const itemTotals = {
+        bills: itemRows.reduce((s, r) => s + r.bills, 0),
+        qty: itemRows.reduce((s, r) => s + r.qty, 0),
+        gross_paisa: itemRows.reduce((s, r) => s + r.gross_paisa, 0),
+        discount_paisa: itemRows.reduce((s, r) => s + r.discount_paisa, 0),
+        total_paisa: itemRows.reduce((s, r) => s + r.total_paisa, 0),
+      };
+      return { itemRows, itemTotals };
+    }
+
     const res = await client.query(
       `SELECT s.branch_id, b.name AS branch_name,
               s.counter_no, s.cashier_user_id,
@@ -171,7 +292,7 @@ export async function GET(req: Request) {
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
         WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchSql}${deptSql}
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchSql}${deptSql}${nimbusSql}
         ORDER BY s.created_at ASC, s.id ASC`,
       values,
     );
@@ -205,10 +326,13 @@ export async function GET(req: Request) {
   return NextResponse.json({
     from,
     to,
-    groupBy,
+    groupBy: groupByRaw,
     branches: branches.branches,
     branch_filter: requestedBranchId ?? "all",
     department_filter: requestedDeptId ?? "all",
+    customer_filter: customerId ?? "all",
+    product_filter: productId ?? "all",
+    supplier_filter: supplierId ?? "all",
     ...report,
   });
 }
