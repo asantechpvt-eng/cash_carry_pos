@@ -82,6 +82,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/prices": "inventory",
   "/retail/stock": "inventory",
   "/retail/purchases": "inventory",
+  "/retail/purchase-returns": "inventory",
   "/retail/suppliers": "inventory",
   "/retail/transfers": "inventory",
   "/self-orders": "staff",

@@ -164,7 +164,16 @@ function fmtQty(qty: number | string, unit: string): string {
   return `${s} ${unit}`;
 }
 
-export default function StockApp() {
+export default function StockApp({
+  initialTab,
+}: {
+  /** Owner Dec 10, 2026: Purchase Return has its own sidebar
+   *  entry (/retail/purchase-returns) — it was hidden inside
+   *  Stock ("chupa k rkha h"). That route renders this same
+   *  screen opened on the returns tab; the Stock tab bar keeps
+   *  working, so nothing is a second copy. */
+  initialTab?: "returns";
+} = {}) {
   const [data, setData] = useState<StockResponse | null>(null);
   const [alerts, setAlerts] = useState<AlertsResponse["alerts"] | null>(null);
   const [grns, setGrns] = useState<GrnRow[]>([]);
@@ -258,7 +267,7 @@ export default function StockApp() {
   // the rest (GRNs, adjustments, returns, counts, vendor schemes)
   // live behind their own tabs. KPI boxes sit collapsed behind one
   // summary line (KKR-style) so they stop eating the page.
-  const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section | "transfers">("stock");
+  const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section | "transfers">(initialTab ?? "stock");
   // Sidebar Find deep link (owner order, 7 Dec 2026: inner tabs
   // in search): ?tab=<key> opens that Stock tab directly —
   // Audit Stock, Transfers, GRNs and the rest. Unknown values
@@ -442,8 +451,12 @@ export default function StockApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Stock"
-        subtitle="Stock by product and batch — first-expiry-first-out at the counter. Add stock with Add Purchase or a Goods Receipt Note."
+        title={tab === "returns" ? "Purchase Return" : "Stock"}
+        subtitle={
+          tab === "returns"
+            ? "Return stock to the supplier — stock and supplier payable adjust together."
+            : "Stock by product and batch — first-expiry-first-out at the counter. Add stock with Add Purchase or a Goods Receipt Note."
+        }
         back="sidebar"
         tone="light"
         actions={

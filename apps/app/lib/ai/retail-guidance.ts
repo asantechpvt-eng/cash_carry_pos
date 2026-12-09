@@ -908,7 +908,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "stock.purchase_return",
-    menu: { label: "Stock", href: "/retail/stock" },
+    menu: { label: "Purchase Return", href: "/retail/purchase-returns" },
     what: {
       en: "Purchase Returns send bought stock back to the supplier — stock goes down and the supplier payable drops.",
       roman: "Purchase Returns se khareeda hua stock supplier ko wapas jata hai — stock kam hota hai aur supplier ka payable bhi kam hota hai.",
@@ -916,19 +916,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Stock, then the Purchase Returns tab.",
+        "Open Purchase Return from the sidebar, beside Goods Received Note.",
         "Pick the GRN (purchase) to return from, then the item and quantity — never more than received.",
         "Give the reason and save — the stock drops and the supplier ledger updates.",
         "A batch row also has its own Return button for a quick return.",
       ],
       roman: [
-        "Stock kholein, phir Purchase Returns tab.",
+        "Sidebar se Purchase Return kholein, Goods Received Note ke saath hai.",
         "Woh GRN (purchase) chunein jis se return karna hai, phir item aur quantity — received se zyada kabhi nahi.",
         "Wajah likhein aur save karein — stock kam ho jayega aur supplier ledger update ho jayega.",
         "Batch row par apna Return button bhi hai, foran return ke liye.",
       ],
       ur: [
-        "Stock کھولیں، پھر Purchase Returns ٹیب۔",
+        "سائیڈبار سے Purchase Return کھولیں، Goods Received Note کے ساتھ ہے۔",
         "وہ GRN (خریداری) چنیں جس سے واپسی کرنی ہے، پھر آئٹم اور مقدار — موصول سے زیادہ کبھی نہیں۔",
         "وجہ لکھیں اور محفوظ کریں — اسٹاک کم ہو جائے گا اور سپلائر لیجر اپڈیٹ ہو جائے گا۔",
         "بیچ والی قطار پر اپنا Return بٹن بھی ہے، فوری واپسی کے لیے۔",

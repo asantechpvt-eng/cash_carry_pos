@@ -291,6 +291,11 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // (Dec 1, owner order) Candela name for the GRN screen — the
   // sidebar read "Purchases"; the owner wants the Candela term.
   { href: "/retail/purchases", label: "Goods Received Note", icon: IconInventory },
+  // Purchase Return (owner Dec 10, 2026: "Yrr wo apny chupa k
+  // rkha h" — it was only a tab inside Stock). One click in the
+  // sidebar beside Goods Received Note; same screen, opened on
+  // the returns tab. The Stock tab keeps working.
+  { href: "/retail/purchase-returns", label: "Purchase Return", icon: IconInventory },
   { href: "/retail/transfers", label: "Transfers", icon: IconInventory },
   { href: "/retail/settings", label: "System Configuration", icon: IconSettings },
   // Phase 4 (168): Roles & Access — owner only, like Retail Settings.
@@ -535,6 +540,8 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // Retail Purchases (Xona full-parity, Nov 2026):
   // owner/supervisor only, matching the reports purchases API.
   "/retail/purchases": ["owner", "supervisor"],
+  // Purchase Return: same audience as Goods Received Note.
+  "/retail/purchase-returns": ["owner", "supervisor"],
   // Ledgers (Xona parity Phase 4): the same roles as the screens
   // they view over — the customer ledger over the credit ledger
   // (039), the supplier ledger over GRNs (038) + supplier
@@ -587,6 +594,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/bakery/my-section",
   "/bakery/advance-orders",  "/retail/categories",  "/retail/stock",
   "/retail/purchases",
+  "/retail/purchase-returns",
   "/retail/transfers",
   "/retail/counter",
   "/retail/day-close",
@@ -683,6 +691,8 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/accounts/transactions": "retail_counter",
   "/retail/accounts/heads": "retail_counter",
   "/retail/purchases": "retail_counter",
+  // Purchase Return API is behind retail_catalog, like Stock.
+  "/retail/purchase-returns": "retail_catalog",
   "/retail/prices": "retail_catalog",
   "/retail/categories": "retail_catalog",
   "/retail/suppliers": "retail_catalog",
@@ -721,6 +731,8 @@ const NAV_MODULES: Record<string, string> = Object.fromEntries(
   RETAIL_MODULES.map((m) => [m.href, m.key]),
 );
 NAV_MODULES["/retail/ledgers/suppliers"] = "ledgers";
+// Purchase Return rides the Purchases module in the role matrix.
+NAV_MODULES["/retail/purchase-returns"] = "purchases";
 
 // Per-user permission ticks (Dec 9, 2026): nav href → ticks that
 // open it (any one). The sidebar hides entries the caller has no
@@ -753,6 +765,7 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/branch-prices": ["price_change"],
   "/retail/stock": ["stock_view"],
   "/retail/purchases": ["purchase", "stock_view"],
+  "/retail/purchase-returns": ["purchase", "stock_view"],
   "/retail/transfers": ["stock_view", "stock_adjust"],
   "/retail/settings": ["settings_manage"],
   "/retail/users": ["users_manage"],

@@ -490,6 +490,8 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/departments",
     "/retail/stock",
     "/retail/purchases",
+    // Purchase Return (owner Dec 10, 2026): own sidebar entry.
+    "/retail/purchase-returns",
     // Phase 1 stock truth (167, Nov 2026): purchase orders +
     // suggestions, and the stock-truth views (matrix, markdown,
     // per-product movement, lot recall).

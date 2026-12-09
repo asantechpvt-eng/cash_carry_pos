@@ -584,6 +584,9 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/departments",
   "/retail/stock",
   "/retail/purchases",
+  // Purchase Return (owner Dec 10, 2026): own sidebar entry
+  // beside Goods Received Note, not hidden inside Stock.
+  "/retail/purchase-returns",
   // Phase 1 stock truth (167, Nov 2026): purchase orders +
   // suggestions, and the stock-truth views (matrix, markdown,
   // per-product movement, lot recall).
