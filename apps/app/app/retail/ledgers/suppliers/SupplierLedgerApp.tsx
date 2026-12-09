@@ -14,7 +14,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiGet, apiPost } from "@/lib/client";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
-import { PaymentMethodBadge } from "../../components/PaymentMethodBadge";
+import { PaymentMethodBadge, paymentMethodWord } from "../../components/PaymentMethodBadge";
+import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -170,6 +171,9 @@ export default function SupplierLedgerApp({
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // (223, owner Dec 10) Last payment slip — Print Slip right after
+  // Record Payment succeeds, and reprint from the payment row.
+  const [lastPaymentSlip, setLastPaymentSlip] = useState<PaymentSlipInput | null>(null);
   const [loading, setLoading] = useState(true);
   const deepLinkApplied = useRef(false);
 
@@ -578,6 +582,16 @@ export default function SupplierLedgerApp({
     );
   };
 
+  const printPaymentSlip = async (slip: PaymentSlipInput) => {
+    const html = retailPaymentSlipHtml(slip);
+    if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
+      setNotice(`Payment slip sent to ${invoicePrinter}.`);
+      return;
+    }
+    printReceiptHtmlViaBrowser(html);
+    setNotice("Printer not connected — the browser print dialog opened instead.");
+  };
+
   const recordPayment = async () => {
     if (!selected) return;
     const paisa = rupeesToPaisa(payAmount);
@@ -619,10 +633,25 @@ export default function SupplierLedgerApp({
       setPayAmount("");
       setPayNote("");
       setPayDate(todayPkt());
+      setLastPaymentSlip({
+        kind: "supplier_payment",
+        shopName: receiptSettings?.shopName ?? tenantName,
+        partyName: selected.name,
+        partyPhone: detail?.phone ?? null,
+        date: payDate,
+        amountPaisa: paisa,
+        methodLabel: payMethod,
+        bankName: result.bank_name ?? null,
+        balanceAfterPaisa: Math.max(
+          (detail?.summary.remainingBalancePaisa ?? paisa) - paisa,
+          0,
+        ),
+        note: payNote.trim() || null,
+      });
       setNotice(
         bankLine
-          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}.`
-          : `Payment recorded for ${selected.name}.`,
+          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the payment slip.`
+          : `Payment recorded for ${selected.name}. Press Print Slip for the payment slip.`,
       );
       await refresh();
     } catch (e) {
@@ -689,6 +718,15 @@ export default function SupplierLedgerApp({
       {notice && (
         <p className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2 text-sm text-emerald-200 flex items-start justify-between gap-2">
           <span className="min-w-0 flex-1">{notice}</span>
+          {lastPaymentSlip && (
+            <button
+              type="button"
+              onClick={() => void printPaymentSlip(lastPaymentSlip)}
+              className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:brightness-110"
+            >
+              Print Slip
+            </button>
+          )}
           <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
         </p>
       )}
@@ -986,6 +1024,26 @@ export default function SupplierLedgerApp({
                                 {printingGrnId === e.grn_id ? "…" : "Print"}
                               </button>
                             ) : e.kind === "payment" && e.tx_id ? (
+                              <span className="flex gap-1.5">
+                              <button
+                                type="button"
+                                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised"
+                                onClick={() => void printPaymentSlip({
+                                  kind: "supplier_payment",
+                                  shopName: receiptSettings?.shopName ?? tenantName,
+                                  partyName: detail.name,
+                                  partyPhone: detail.phone,
+                                  date: e.created_at,
+                                  amountPaisa: Math.abs(e.amount_paisa),
+                                  methodLabel: paymentMethodWord(e.payment_method),
+                                  bankName: e.bank_name ?? null,
+                                  balanceAfterPaisa: e.balance_after_paisa,
+                                  note: e.note,
+                                })}
+                                aria-label="Print payment slip"
+                              >
+                                Print Slip
+                              </button>
                               <button
                                 type="button"
                                 className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-red-500 transition hover:bg-raised disabled:opacity-50"
@@ -1018,6 +1076,7 @@ export default function SupplierLedgerApp({
                               >
                                 Delete
                               </button>
+                              </span>
                             ) : (
                               <span className="text-faint">—</span>
                             )}
