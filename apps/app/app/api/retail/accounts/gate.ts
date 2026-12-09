@@ -12,6 +12,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -33,6 +34,8 @@ export async function accountsGate(): Promise<
   if (moduleDenied) return { response: moduleDenied };
   const denied = await requireRole(session, [...ACCOUNTS_ROLES]);
   if (denied) return { response: denied };
+  const permDenied = await requirePermission(session, "accounts_view");
+  if (permDenied) return { response: permDenied };
   const role = await sessionRole(session);
   const lock = await withTenant(session.tenantId, (client) =>
     fetchActorBranchLock(client, session.tenantId, session.userId, role),
