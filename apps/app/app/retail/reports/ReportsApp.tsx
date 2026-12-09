@@ -1374,6 +1374,16 @@ function TaxInvoicesSection({ authority }: { authority: "FBR" | "PRA" }) {
 // excluded from the totals.
 // ---------------------------------------------------------------------------
 
+interface ReceivingRow {
+  id: string;
+  business_date: string;
+  counter_no: number;
+  amount_paisa: number;
+  note: string | null;
+  branch_name: string | null;
+  created_by_name: string | null;
+}
+
 interface ExpenseRow {
   id: string;
   expense_date: string;
@@ -1393,6 +1403,8 @@ function ExpensesSection() {
     expenses: ExpenseRow[];
     by_category: { category: string; total_paisa: number; count: number }[];
     total_paisa: number;
+    receiving?: ReceivingRow[];
+    receiving_total_paisa?: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -1409,6 +1421,8 @@ function ExpensesSection() {
           expenses: ExpenseRow[];
           by_category: { category: string; total_paisa: number; count: number }[];
           total_paisa: number;
+          receiving?: ReceivingRow[];
+          receiving_total_paisa?: number;
         }>(`/api/retail/reports/expenses?from=${range.from}&to=${range.to}`);
         if (live) {
           setReport(res);
@@ -1512,6 +1526,52 @@ function ExpensesSection() {
               </table>
             </div>
             </>
+          )}
+          <h3 className="mb-2 mt-6 text-sm font-bold text-ink">
+            Till Receiving (cash in at counter)
+          </h3>
+          <p className="mb-3 text-xs text-muted">
+            Money received at the counter without a bill or khata — the same
+            entries that raise Day Close expected cash. Total{" "}
+            {formatPaisa(report.receiving_total_paisa ?? 0)} · Expenses{" "}
+            {formatPaisa(report.total_paisa)} · Net{" "}
+            <span className={(report.receiving_total_paisa ?? 0) - report.total_paisa < 0 ? "font-semibold text-red-500" : "font-semibold text-emerald-600"}>
+              {formatPaisa((report.receiving_total_paisa ?? 0) - report.total_paisa)}
+            </span>
+          </p>
+          {(report.receiving ?? []).length === 0 ? (
+            <EmptyNote>No till receiving in this range.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Date</th>
+                    <th className={thCls}>Received for</th>
+                    <th className={thCls}>Branch</th>
+                    <th className={thCls}>Counter</th>
+                    <th className={thCls}>Recorded by</th>
+                    <th className={thNumCls}>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(report.receiving ?? []).map((r) => (
+                    <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>{r.business_date}</td>
+                      <td className={tdCls}>{r.note ?? "Cash received at counter"}</td>
+                      <td className={tdCls}>{r.branch_name ?? "—"}</td>
+                      <td className={tdCls}>{r.counter_no}</td>
+                      <td className={tdCls}>{r.created_by_name ?? "—"}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
+                    </tr>
+                  ))}
+                  <tr className={`border-t border-line ${trCls} font-semibold`}>
+                    <td className={tdCls} colSpan={5}>Total receiving</td>
+                    <td className={tdNumCls}>{formatPaisa(report.receiving_total_paisa ?? 0)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           )}
         </>
       )}

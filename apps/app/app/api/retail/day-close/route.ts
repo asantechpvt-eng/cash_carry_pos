@@ -383,10 +383,21 @@ export async function GET(req: Request) {
     );
     let safeDropsPaisa = 0;
     let bankDepositsPaisa = 0;
+    // (223, owner Dec 10) Till receiving — cash in at the counter
+    // without a bill/khata. Same movement chain + scope as drops.
+    let receivingPaisa = 0;
     for (const r of movRes.rows) {
       if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
       if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
+      if (r.kind === "receiving") receivingPaisa = num(r.total);
     }
+    const receivingCountRes = await client.query(
+      `SELECT count(*)::int AS n FROM retail_cash_movements
+        WHERE business_date = $1::date AND kind = 'receiving'
+          AND source_cash_count_id IS NULL
+          ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}`,
+      movQ.vals,
+    );
     const floatQ = easyConditions(true, false);
     const floatRes = await client.query(
       `SELECT COALESCE(SUM(float_paisa), 0) AS total
@@ -448,6 +459,8 @@ export async function GET(req: Request) {
       expenses_count: num(expRes.rows[0]?.n),
       money_received_paisa: moneyReceivedPaisa,
       money_received_count: num(recRes.rows[0]?.n),
+      receiving_paisa: receivingPaisa,
+      receiving_count: num(receivingCountRes.rows[0]?.n),
       supplier_payments_paisa: num(supRes.rows[0]?.total),
       supplier_payments_count: num(supRes.rows[0]?.n),
       float_paisa: floatPaisa,
@@ -457,6 +470,7 @@ export async function GET(req: Request) {
         floatPaisa,
         cashSalePaisa: summary.consolidated.cash_paisa,
         moneyReceivedPaisa,
+        receivingPaisa,
         expensesPaisa,
         safeDropsPaisa,
         supplierPaymentsPaisa: num(supRes.rows[0]?.total),
@@ -465,6 +479,12 @@ export async function GET(req: Request) {
       blind_close_enabled: wave2.retail_blind_close_enabled === true,
       counts: latestCounts,
     };
+    // (223) The headline expected cash is the drawer's cash truth:
+    // cash sale − cash expenses + till receiving. Before this it
+    // was cash sale alone, so an expense added at the counter
+    // visibly did nothing to expected cash (owner Dec 10 report).
+    summary.consolidated.expected_cash_paisa =
+      summary.consolidated.cash_paisa - expensesPaisa + receivingPaisa;
     return { summary, sales, salesTruncated: searchedRows.length > SALES_LIST_LIMIT, thresholds, easy };
   });
 

@@ -1,0 +1,280 @@
+"use client";
+
+// Till Expense / Receiving (owner Dec 10, 2026 ~01:22-01:24):
+// "Expense m try kia tha add kr k but to effect ni krta" +
+// "Counter sy jo mn pasy nikalu ya lu to uska record to hr jga
+// hit hona chahye na report b bny my today acc today is trha".
+//
+// Both entries live ON the counter so the cashier never leaves
+// the till:
+//   Expense   — the same premium Add Expense popup as the
+//               Expenses page (head + Cash/Card/Bank Transfer),
+//               branch fixed to this counter's branch. A Cash
+//               expense reduces the drawer's expected cash the
+//               same day; Card/Bank deducts that bank instead.
+//   Receiving — cash in without a bill or khata (owner cash in,
+//               misc receiving). Raises expected cash, journals
+//               Dr Cash / Cr Other Income, and shows in My
+//               Today, ACC Day Close, the A-06 report, Account
+//               Transactions and Account Heads — same value.
+import { useEffect, useState } from "react";
+import { apiGet, apiPost } from "@/lib/client";
+import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { handleEnterToNextField } from "@/lib/enter-next-field";
+import {
+  DialogCloseButton,
+  ErrorBox,
+  Field,
+  btnCls,
+  btnGhostCls,
+  inputCls,
+  useEscapeClose,
+} from "../../components/ui";
+import AddExpenseModal, {
+  type ExpenseBankOption,
+  type ExpenseHeadOption,
+} from "../expenses/AddExpenseModal";
+
+function todayKarachi(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export type TillMoneyMode = "expense" | "receiving";
+
+export default function TillMoneyPopup({
+  mode,
+  branchId,
+  branchName,
+  counterNo,
+  onClose,
+  onSaved,
+}: {
+  mode: TillMoneyMode;
+  branchId: string;
+  branchName: string;
+  counterNo: number;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  if (mode === "expense") {
+    return (
+      <TillExpensePopup
+        branchId={branchId}
+        branchName={branchName}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+  }
+  return (
+    <ReceivingPopup
+      branchId={branchId}
+      branchName={branchName}
+      counterNo={counterNo}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function TillExpensePopup({
+  branchId,
+  branchName,
+  onClose,
+  onSaved,
+}: {
+  branchId: string;
+  branchName: string;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [options, setOptions] = useState<{
+    expense_heads: ExpenseHeadOption[];
+    banks: ExpenseBankOption[];
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEscapeClose(true, onClose);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<{ expense_heads: ExpenseHeadOption[]; banks: ExpenseBankOption[] }>(
+      "/api/retail/expenses?options=1",
+    )
+      .then((d) => {
+        if (live) setOptions(d);
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (!options) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add Expense"
+        onClick={onClose}
+      >
+        <div
+          className="w-full max-w-[560px] rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="text-xl font-bold text-ink">Add Expense</h2>
+            <DialogCloseButton onClose={onClose} />
+          </div>
+          <ErrorBox error={error} onDismiss={() => setError(null)} />
+          {!error && <p className="text-sm text-muted">Loading expense heads…</p>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AddExpenseModal
+      heads={options.expense_heads ?? []}
+      banks={options.banks ?? []}
+      branches={[{ id: branchId, name: branchName }]}
+      onClose={onClose}
+      onSaved={() =>
+        onSaved(
+          "Expense saved — a Cash expense reduces today's expected cash in My Today and Day Close.",
+        )
+      }
+    />
+  );
+}
+
+function ReceivingPopup({
+  branchId,
+  branchName,
+  counterNo,
+  onClose,
+  onSaved,
+}: {
+  branchId: string;
+  branchName: string;
+  counterNo: number;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEscapeClose(true, onClose);
+
+  const amountPaisa = rupeesToPaisa(amount);
+  const complete = amountPaisa !== null && amountPaisa > 0 && note.trim() !== "";
+
+  const save = async () => {
+    if (!complete || busy || amountPaisa === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiPost<{ expectedDrawerPaisa: number }>(
+        "/api/retail/cash/movements",
+        {
+          kind: "receiving",
+          businessDate: todayKarachi(),
+          counterNo,
+          branchId,
+          amountPaisa,
+          note: note.trim(),
+        },
+      );
+      onSaved(
+        `Receiving saved — ${formatPaisa(amountPaisa)} added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`,
+      );
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add Receiving"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[92vh] w-full max-w-[520px] overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="text-xl font-bold text-ink">Add Receiving</h2>
+          <DialogCloseButton onClose={onClose} />
+        </div>
+        <p className="mb-5 text-sm text-muted">
+          Cash received at this counter without a bill or khata — for
+          example owner cash in or a misc receiving. It increases
+          today&apos;s expected cash in My Today, Day Close and ACC Day
+          Close, and is recorded in Account Transactions and the
+          Expense / Receiving report (A-06). Branch: {branchName} ·
+          Counter {counterNo}.
+        </p>
+        <ErrorBox error={error} onDismiss={() => setError(null)} />
+        <form
+          onKeyDown={handleEnterToNextField}
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <Field label="Received for *">
+            <input
+              className={inputCls}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. Owner cash in"
+              maxLength={300}
+              autoFocus
+              aria-label="Received for"
+            />
+          </Field>
+          <Field label="Amount (Rs) *">
+            <input
+              className={inputCls}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0"
+              inputMode="decimal"
+              aria-label="Receiving amount in rupees"
+            />
+          </Field>
+          <div className="flex gap-2 pt-1">
+            <button
+              type="submit"
+              className={`${btnCls} min-h-[44px] flex-1`}
+              disabled={!complete || busy}
+            >
+              {busy ? "Saving…" : "Save Receiving"}
+            </button>
+            <button
+              type="button"
+              className={`${btnGhostCls} min-h-[44px]`}
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -88,6 +88,8 @@ export interface EasyBlock {
   expenses_count: number;
   money_received_paisa: number;
   money_received_count: number;
+  receiving_paisa?: number;
+  receiving_count?: number;
   supplier_payments_paisa?: number;
   supplier_payments_count?: number;
   float_paisa: number;
@@ -205,6 +207,16 @@ export function EasySummary({
         </>
       )}
 
+      {(easy.receiving_paisa ?? 0) > 0 && (
+        <>
+          <SectionTitle>Receiving</SectionTitle>
+          <Row
+            label={`Cash received at counter${easy.receiving_count ? ` (${easy.receiving_count})` : ""}`}
+            value={formatPaisa(easy.receiving_paisa ?? 0)}
+          />
+        </>
+      )}
+
       {easy.expenses_paisa > 0 && (
         <>
           <SectionTitle>Expenses</SectionTitle>
@@ -234,6 +246,12 @@ export function EasySummary({
             <Row
               label="Money received from customers (cash)"
               value={formatPaisa(easy.money_received_paisa)}
+            />
+          )}
+          {(easy.receiving_paisa ?? 0) > 0 && (
+            <Row
+              label="Add: Receiving (cash in at counter)"
+              value={formatPaisa(easy.receiving_paisa ?? 0)}
             />
           )}
           {easy.expenses_paisa > 0 && (
@@ -706,6 +724,7 @@ export interface DrawerNoteExpected {
   float_paisa: number;
   cash_sale_paisa: number;
   money_received_paisa: number;
+  receiving_paisa?: number;
   expenses_paisa: number;
   safe_drops_paisa: number;
   expected_cash_paisa: number;
@@ -863,6 +882,7 @@ export function CashDrawerNote({
       floatPaisa,
       cashSalePaisa: expected.cash_sale_paisa,
       moneyReceivedPaisa: expected.money_received_paisa,
+      receivingPaisa: expected.receiving_paisa ?? 0,
       expensesPaisa: expected.expenses_paisa,
       safeDropsPaisa: expected.safe_drops_paisa,
     });
@@ -981,6 +1001,9 @@ export function CashDrawerNote({
           <Row label="Cash sale" value={formatPaisa(expected.cash_sale_paisa)} />
           {expected.money_received_paisa > 0 && (
             <Row label="Money received from customers (cash)" value={formatPaisa(expected.money_received_paisa)} />
+          )}
+          {(expected.receiving_paisa ?? 0) > 0 && (
+            <Row label="Add: Receiving (cash in at counter)" value={formatPaisa(expected.receiving_paisa ?? 0)} />
           )}
           {expected.expenses_paisa > 0 && (
             <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />

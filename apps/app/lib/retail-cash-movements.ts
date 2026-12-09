@@ -8,7 +8,7 @@
 // module owns the arithmetic and the body parsing. Client-safe
 // (no server imports).
 
-export type CashMovementKind = "safe_drop" | "bank_deposit";
+export type CashMovementKind = "safe_drop" | "bank_deposit" | "receiving";
 
 export interface CashMovementInput {
   kind: CashMovementKind;
@@ -31,15 +31,20 @@ function isPaisa(v: unknown): v is number {
 
 /**
  * Parse a cash-movement submit body:
- *   { kind: "safe_drop" | "bank_deposit", businessDate, counterNo?,
- *     branchId?, amountPaisa, note? }
+ *   { kind: "safe_drop" | "bank_deposit" | "receiving", businessDate,
+ *     counterNo?, branchId?, amountPaisa, note? }
+ * (223, owner Dec 10) "receiving" is cash IN at the till without a
+ * bill or khata (owner cash in, misc receiving): it raises the
+ * drawer's expected cash and journals Dr Cash / Cr Other Income.
+ * It has no bank and no drawer cap — money arriving is never
+ * refused for exceeding the drawer.
  */
 export function parseCashMovementBody(
   body: Record<string, unknown>,
 ): { input: CashMovementInput } | { error: string } {
   const kind = body.kind;
-  if (kind !== "safe_drop" && kind !== "bank_deposit") {
-    return { error: "kind must be safe_drop or bank_deposit" };
+  if (kind !== "safe_drop" && kind !== "bank_deposit" && kind !== "receiving") {
+    return { error: "kind must be safe_drop, bank_deposit or receiving" };
   }
   const date = body.businessDate ?? body.business_date;
   if (typeof date !== "string" || !DATE_RE.test(date)) {
@@ -84,6 +89,9 @@ export function parseCashMovementBody(
     }
     if (kind === "safe_drop") {
       return { error: "A safe drop has no bank — only a bank deposit names one" };
+    }
+    if (kind === "receiving") {
+      return { error: "Receiving is cash in the drawer — it has no bank" };
     }
     bankId = rawBank;
   }

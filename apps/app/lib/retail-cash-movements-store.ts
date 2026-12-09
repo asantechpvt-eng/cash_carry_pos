@@ -21,6 +21,7 @@ import type { SessionClaims } from "@/lib/api";
 import {
   MoneyJournalError,
   journalBankDeposit,
+  journalReceiving,
 } from "@/lib/retail-money-movement-store";
 import { isFailure } from "@/lib/accounting";
 
@@ -137,7 +138,7 @@ async function fetchLatestCashCount(
 
 export type RecordCashMovementOutcome =
   | { movement: Record<string, unknown>; expectedDrawerPaisa: number }
-  | { error: string; capPaisa: number; kind: "safe_drop" | "bank_deposit" };
+  | { error: string; capPaisa: number; kind: "safe_drop" | "bank_deposit" | "receiving" };
 
 /**
  * Record a safe drop or bank deposit, enforcing the drawer cap in
@@ -198,7 +199,8 @@ export async function recordCashMovement(
     );
     cap = Math.max(count.counted_cash_paisa - already, 0);
   }
-  if (!movementWithinDrawerPaisa(input.amount_paisa, cap)) {
+  // (223) Receiving is cash IN — never capped by the drawer.
+  if (input.kind !== "receiving" && !movementWithinDrawerPaisa(input.amount_paisa, cap)) {
     // Plain-words message is the route's job (it formats Rs); the
     // store returns the cap so the route can say the exact figure.
     return {
@@ -228,6 +230,21 @@ export async function recordCashMovement(
       opts?.sourceCashCountId ?? null,
     ],
   );
+  if (input.kind === "receiving" && opts?.session) {
+    const journal = await journalReceiving(client, opts.session, {
+      movementId: res.rows[0].id as string,
+      note: input.note,
+      amountPaisa: input.amount_paisa,
+      entryDate: input.business_date,
+      branchId: input.branch_id,
+    });
+    if (isFailure(journal)) throw new MoneyJournalError(journal);
+    await client.query(
+      "UPDATE retail_cash_movements SET journal_entry_id = $2 WHERE id = $1",
+      [res.rows[0].id, journal.journalEntryId],
+    );
+    res.rows[0].journal_entry_id = journal.journalEntryId;
+  }
   if (input.kind === "bank_deposit" && opts?.session) {
     const journal = await journalBankDeposit(client, opts.session, {
       movementId: res.rows[0].id as string,
@@ -242,6 +259,9 @@ export async function recordCashMovement(
     );
     res.rows[0].journal_entry_id = journal.journalEntryId;
   }
-  const after = expected - input.amount_paisa;
+  const after =
+    input.kind === "receiving"
+      ? expected + input.amount_paisa
+      : expected - input.amount_paisa;
   return { movement: shape(res.rows[0]), expectedDrawerPaisa: after };
 }

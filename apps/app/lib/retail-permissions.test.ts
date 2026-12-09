@@ -19,13 +19,15 @@ test("existing users keep today's access: no rows = legacy role set", () => {
       ),
     );
   }
-  // Cashier today: counter + stock view + day close + receipts,
-  // but no reports / profit / delete / users / settings.
+  // Cashier today: counter + stock view + day close + receipts +
+  // till expense/receiving (223, owner Dec 10: counter money
+  // in/out recorded at the till), but no reports / profit /
+  // delete / users / settings.
   const cashier = effectivePermissions("cashier", []);
-  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "stock_view", "day_close", "customer_receipt"]) {
+  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "stock_view", "day_close", "customer_receipt", "expenses"]) {
     assert.ok(cashier.includes(k), `cashier legacy has ${k}`);
   }
-  for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage", "expenses"]) {
+  for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage"]) {
     assert.ok(!cashier.includes(k), `cashier legacy lacks ${k}`);
   }
   // Supervisor today: everything except owner-only settings.

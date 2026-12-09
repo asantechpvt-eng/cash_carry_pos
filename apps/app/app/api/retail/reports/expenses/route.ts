@@ -62,10 +62,39 @@ export async function GET(req: Request) {
   }
   if (from > to) return badRequest("from must be on or before to");
 
-  const { expenses, by_category, total_paisa } = await withTenant(
-    session.tenantId,
-    (client) => fetchRetailExpenses(client, { from, to }),
-  );
+  const result = await withTenant(session.tenantId, async (client) => {
+    const list = await fetchRetailExpenses(client, { from, to });
+    // (223, owner Dec 10) Till Receiving in the same report: cash
+    // in at the counter without a bill/khata, same rows the drawer
+    // and My Today read — one value everywhere.
+    const recRes = await client.query(
+      `SELECT m.id, m.business_date::text AS business_date,
+              m.counter_no, m.amount_paisa, m.note,
+              b.name AS branch_name, u.full_name AS created_by_name,
+              m.created_at
+         FROM retail_cash_movements m
+         LEFT JOIN branches b ON b.id = m.branch_id
+         LEFT JOIN users u ON u.id = m.created_by
+        WHERE m.kind = 'receiving'
+          AND m.business_date >= $1::date AND m.business_date <= $2::date
+        ORDER BY m.business_date DESC, m.created_at DESC`,
+      [from, to],
+    );
+    const receiving = recRes.rows.map((r) => ({
+      id: r.id as string,
+      business_date: r.business_date as string,
+      counter_no: Number(r.counter_no),
+      amount_paisa: Number(r.amount_paisa),
+      note: (r.note as string | null) ?? null,
+      branch_name: (r.branch_name as string | null) ?? null,
+      created_by_name: (r.created_by_name as string | null) ?? null,
+    }));
+    return {
+      ...list,
+      receiving,
+      receiving_total_paisa: receiving.reduce((sum, r) => sum + r.amount_paisa, 0),
+    };
+  });
 
-  return NextResponse.json({ from, to, expenses, by_category, total_paisa });
+  return NextResponse.json({ from, to, ...result });
 }

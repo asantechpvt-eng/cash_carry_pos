@@ -21,7 +21,11 @@ import {
   recordCashMovement,
 } from "@/lib/retail-cash-movements-store";
 import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
-import { MoneyJournalError } from "@/lib/retail-money-movement-store";
+import {
+  MoneyJournalError,
+  journalReceivingReversal,
+} from "@/lib/retail-money-movement-store";
+import { isFailure } from "@/lib/accounting";
 import {
   effectiveListBranchId,
   fetchReportScopeMeta,
@@ -137,13 +141,18 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
-  const permDenied = await requirePermission(session, "day_close");
-  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseCashMovementBody(body);
   if ("error" in parsed) return badRequest(parsed.error);
   const input = parsed.input;
+  // (223) Receiving is counter money-in: the Expenses & Receiving
+  // tick governs it; safe drops / deposits stay on Day Close.
+  const permDenied = await requirePermission(
+    session,
+    input.kind === "receiving" ? "expenses" : "day_close",
+  );
+  if (permDenied) return permDenied;
 
   const meta = await withTenant(session.tenantId, (client) =>
     fetchReportScopeMeta(client, session.tenantId, session.userId),
@@ -164,13 +173,20 @@ export async function POST(req: Request) {
   let outcome;
   try {
     outcome = await withTenant(session.tenantId, async (client) => {
+    // (223) A receiving must always carry its branch (branch-scoped
+    // drawer hisaab) — fall back like an expense: the user's own
+    // branch, else the first active branch.
+    let branchId = scope.branchId ?? input.branch_id;
+    if (!branchId && input.kind === "receiving") {
+      branchId = meta.userBranchId ?? meta.mainBranchId ?? null;
+    }
     const result = await recordCashMovement(
       client,
       session.tenantId,
       session.userId,
       {
         ...input,
-        branch_id: scope.branchId ?? input.branch_id,
+        branch_id: branchId,
         counter_no: scope.counterNo ?? input.counter_no,
       },
       { session },
@@ -206,4 +222,56 @@ export async function POST(req: Request) {
     movement: outcome.movement,
     expectedDrawerPaisa: outcome.expectedDrawerPaisa,
   });
+}
+
+// DELETE /api/retail/cash/movements?id=<uuid> — cancel ONE till
+// receiving (223). Owner/supervisor only: a cashier records
+// receiving, only a senior cancels it. The reversal journal posts
+// (Dr Other Income / Cr Cash) so Account Transactions keeps both
+// lines netting to zero; the movement row is removed so the
+// drawer, My Today and reports drop it everywhere at once.
+export async function DELETE(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const denied = await requireRole(session, ["owner", "supervisor"]);
+  if (denied) return denied;
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return badRequest("id must be a valid receiving id");
+  }
+  const result = await withTenant(session.tenantId, async (client) => {
+    const found = await client.query(
+      `SELECT id, branch_id, business_date::text AS business_date,
+              amount_paisa, note
+         FROM retail_cash_movements
+        WHERE id = $1 AND kind = 'receiving'`,
+      [id],
+    );
+    if (!found.rowCount) return null;
+    const row = found.rows[0];
+    const reversal = await journalReceivingReversal(client, session, {
+      movementId: row.id as string,
+      note: (row.note as string | null) ?? null,
+      amountPaisa: Number(row.amount_paisa),
+      entryDate: row.business_date as string,
+      branchId: (row.branch_id as string | null) ?? null,
+    });
+    if (isFailure(reversal)) throw new MoneyJournalError(reversal);
+    await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [id]);
+    await audit(client, session, "retail.cash.receiving.cancel", "retail_cash_movement", id, {
+      amount_paisa: Number(row.amount_paisa),
+      business_date: row.business_date,
+    });
+    return { cancelled: true, amount_paisa: Number(row.amount_paisa) };
+  }).catch((err) => {
+    if (err instanceof MoneyJournalError) return { journalError: err };
+    throw err;
+  });
+  if (!result) return error(404, "That receiving was not found");
+  if ("journalError" in result) {
+    return error(result.journalError.status, result.journalError.message);
+  }
+  return NextResponse.json(result);
 }

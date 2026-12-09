@@ -191,6 +191,7 @@ import { BANKED_TENDERS, CheckoutModal } from "./CheckoutModal";
 import { SplitRailSection } from "./SplitRailSection";
 import ClassicCounterView from "./ClassicCounterView";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
+import TillMoneyPopup, { type TillMoneyMode } from "./TillMoneyPopup";
 import {
   sessionPromptDismissedKey,
   shouldAutoOpenSessionPrompt,
@@ -2000,6 +2001,10 @@ export default function CounterApp() {
   // untouched. Classic opens them from its function bar, Cards
   // from its toolbar; both render here.
   const [dayClosePopup, setDayClosePopup] = useState<null | "close" | "today">(null);
+  // (223, owner Dec 10) Till Expense / Receiving popups on the
+  // counter — counter money in/out recorded without leaving the
+  // till; the open bill is untouched.
+  const [tillMoneyPopup, setTillMoneyPopup] = useState<TillMoneyMode | null>(null);
   // (213, owner Dec 9) Session open/close: opening float first,
   // then session ON for the day. The counter shows the session
   // state in the header and prompts to open when today has no
@@ -2092,6 +2097,8 @@ export default function CounterApp() {
   // the bill underneath).
   const dayClosePopupRef = useRef<null | "close" | "today">(null);
   dayClosePopupRef.current = dayClosePopup;
+  const tillMoneyPopupRef = useRef<TillMoneyMode | null>(null);
+  tillMoneyPopupRef.current = tillMoneyPopup;
   // (Dec 2, owner: "product add kr raha hu product list m ni
   // aaraha") Same refresh as Classic: the popup renders the
   // catalog loaded at counter open, so a product added while this
@@ -2157,6 +2164,7 @@ export default function CounterApp() {
       // Day Close / My Today popup open (Dec 3 ~18:42): same
       // rule — no shortcut acts behind the popup.
       if (dayClosePopupRef.current) return;
+      if (tillMoneyPopupRef.current) return;
       // (Dec 6, arrow-key selection) An open dropdown owns the
       // arrows first: the Classic entry name-match list, the
       // customer search list and the Product List popup move
@@ -2473,7 +2481,8 @@ export default function CounterApp() {
     cardsRetrieveOpen ||
     cardsRecentBillsOpen ||
     cardsVoidTarget !== null ||
-    dayClosePopup !== null;
+    dayClosePopup !== null ||
+    tillMoneyPopup !== null;
   // F4 customer cycle (Cards): 1st press focuses the rail's
   // customer search field (typing opens the results list under
   // it, as in Classic); 2nd press — focus already there — opens
@@ -7508,6 +7517,24 @@ export default function CounterApp() {
           <>
             <button
               type="button"
+              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              onClick={() => setTillMoneyPopup("expense")}
+              aria-pressed={tillMoneyPopup === "expense"}
+              title="Add an expense at this counter — a Cash expense reduces today's expected cash"
+            >
+              Expense
+            </button>
+            <button
+              type="button"
+              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              onClick={() => setTillMoneyPopup("receiving")}
+              aria-pressed={tillMoneyPopup === "receiving"}
+              title="Cash received at this counter without a bill or khata — increases today's expected cash"
+            >
+              Receiving
+            </button>
+            <button
+              type="button"
               className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
               onClick={() => setDayClosePopup("today")}
               aria-pressed={dayClosePopup === "today"}
@@ -7808,6 +7835,8 @@ export default function CounterApp() {
         <ClassicCounterView
           onOpenDayClose={() => setDayClosePopup("close")}
           onOpenMyToday={() => setDayClosePopup("today")}
+          onOpenTillExpense={() => setTillMoneyPopup("expense")}
+          onOpenTillReceiving={() => setTillMoneyPopup("receiving")}
           entryRef={classicEntryRef}
           billGridRef={classicGridRef}
           search={search}
@@ -9619,6 +9648,16 @@ export default function CounterApp() {
           counterNo={counterNo}
           branchId={branchId}
           onClose={() => setDayClosePopup(null)}
+        />
+      )}
+      {tillMoneyPopup && (
+        <TillMoneyPopup
+          mode={tillMoneyPopup}
+          branchId={branchId}
+          branchName={branches.find((b) => b.id === branchId)?.name ?? "Branch"}
+          counterNo={counterNo}
+          onClose={() => setTillMoneyPopup(null)}
+          onSaved={(message) => setNotice(message)}
         />
       )}
 

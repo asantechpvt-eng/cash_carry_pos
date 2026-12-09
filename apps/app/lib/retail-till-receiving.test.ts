@@ -1,0 +1,76 @@
+// Tests for till Expense/Receiving (223, owner Dec 10, 2026):
+// counter money in/out must hit the drawer hisaab everywhere.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseCashMovementBody } from "./retail-cash-movements.ts";
+import { cashYouShouldHavePaisa } from "./retail-day-close-easy.ts";
+import {
+  effectivePermissions,
+  legacyPermissionsForRole,
+  presetPermissionsForRole,
+} from "./retail-permissions-core.ts";
+
+test("parse accepts receiving, rejects a bank on receiving", () => {
+  const ok = parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-10",
+    counterNo: 1,
+    amountPaisa: 50000,
+    note: "Owner cash in",
+  });
+  assert.ok("input" in ok);
+  if ("input" in ok) {
+    assert.equal(ok.input.kind, "receiving");
+    assert.equal(ok.input.amount_paisa, 50000);
+    assert.equal(ok.input.bank_id, null);
+  }
+  const withBank = parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-10",
+    amountPaisa: 50000,
+    bankId: "123e4567-e89b-12d3-a456-426614174000",
+  });
+  assert.ok("error" in withBank);
+});
+
+test("drawer: cash expense lowers, receiving raises, exact paisa", () => {
+  const base = {
+    floatPaisa: 100000,
+    cashSalePaisa: 500000,
+    moneyReceivedPaisa: 0,
+    expensesPaisa: 0,
+    safeDropsPaisa: 0,
+  };
+  assert.equal(cashYouShouldHavePaisa(base), 600000);
+  // Rs 250 cash expense at the till: expected drops by exactly Rs 250.
+  assert.equal(
+    cashYouShouldHavePaisa({ ...base, expensesPaisa: 25000 }),
+    575000,
+  );
+  // Rs 500 receiving: expected rises by exactly Rs 500.
+  assert.equal(
+    cashYouShouldHavePaisa({ ...base, receivingPaisa: 50000 }),
+    650000,
+  );
+  // Both together net exactly.
+  assert.equal(
+    cashYouShouldHavePaisa({
+      ...base,
+      expensesPaisa: 25000,
+      receivingPaisa: 50000,
+    }),
+    625000,
+  );
+});
+
+test("cashier can record till expense/receiving by default", () => {
+  assert.ok(legacyPermissionsForRole("cashier").includes("expenses"));
+  assert.ok(presetPermissionsForRole("cashier").includes("expenses"));
+  assert.ok(effectivePermissions("cashier", []).includes("expenses"));
+  // Owner can still untick it for a cashier.
+  assert.ok(
+    !effectivePermissions("cashier", [
+      { permission: "expenses", allowed: false },
+    ]).includes("expenses"),
+  );
+});

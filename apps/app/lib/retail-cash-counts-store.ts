@@ -257,6 +257,8 @@ export interface CounterDrawerExpected {
   float_paisa: number;
   cash_sale_paisa: number;
   money_received_paisa: number;
+  /** (223) Till receiving today (cash in, no bill/khata). */
+  receiving_paisa: number;
   expenses_paisa: number;
   /** (213) Supplier payments made in cash today. */
   supplier_payments_paisa: number;
@@ -264,8 +266,9 @@ export interface CounterDrawerExpected {
   /** (213) Drawer cash already deposited to the bank today
    *  (excluding the deposit recorded as part of this close). */
   bank_deposits_paisa: number;
-  /** float + cash sale + cash received − cash expenses
-   *  − cash supplier payments − safe drops − bank deposits. */
+  /** float + cash sale + cash received + till receiving
+   *  − cash expenses − cash supplier payments − safe drops
+   *  − bank deposits. */
   expected_paisa: number;
 }
 
@@ -391,6 +394,19 @@ export async function fetchCounterDrawerExpected(
   );
   const expensesPaisa = num(expRes.rows[0]?.total);
 
+  // (223, owner Dec 10) Till receiving: cash that arrived at this
+  // counter without a bill/khata raises the drawer exactly like a
+  // cash sale does. Counter + branch scoped like safe drops.
+  const recMovRes = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS total
+       FROM retail_cash_movements
+      WHERE kind = 'receiving' AND counter_no = $2
+        AND business_date = $1::date
+        ${branchId ? "AND branch_id = $3" : ""}`,
+    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+  );
+  const receivingPaisa = num(recMovRes.rows[0]?.total);
+
   const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null);
 
   // (213) Supplier payments made in CASH today left the drawer;
@@ -435,6 +451,7 @@ export async function fetchCounterDrawerExpected(
     float_paisa: floatPaisa,
     cash_sale_paisa: cashSalePaisa,
     money_received_paisa: moneyReceivedPaisa,
+    receiving_paisa: receivingPaisa,
     expenses_paisa: expensesPaisa,
     supplier_payments_paisa: supplierPaymentsPaisa,
     safe_drops_paisa: safeDropsPaisa,
@@ -443,6 +460,7 @@ export async function fetchCounterDrawerExpected(
       floatPaisa,
       cashSalePaisa,
       moneyReceivedPaisa,
+      receivingPaisa,
       expensesPaisa,
       supplierPaymentsPaisa,
       safeDropsPaisa,

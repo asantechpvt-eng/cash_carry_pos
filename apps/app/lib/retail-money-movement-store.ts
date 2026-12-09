@@ -360,6 +360,58 @@ export async function journalBankDeposit(
   });
 }
 
+/** (223, owner Dec 10) Till receiving: cash in at the counter
+ * without a bill or khata (owner cash in, misc receiving).
+ * Dr Cash / Cr Other Income — Account Transactions and Account
+ * Heads read this same journal, so the receiving shows the same
+ * value everywhere (Dec 9 tie-out rule). */
+export async function journalReceiving(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    movementId: string;
+    note: string | null;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string } | ApiFailure> {
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.movementId,
+    memo: `Receiving — ${args.note?.trim() ? args.note.trim() : "Cash received at counter"} (Cash)`,
+    debitCode: ACCOUNT_CODES.cash,
+    creditCode: ACCOUNT_CODES.otherIncome,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
+/** (223) Cancelling a receiving (owner/supervisor only) posts the
+ * exact reversal — the books keep both lines, net zero, instead
+ * of silently rewriting history. */
+export async function journalReceivingReversal(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    movementId: string;
+    note: string | null;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string } | ApiFailure> {
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.movementId,
+    memo: `Receiving cancelled — ${args.note?.trim() ? args.note.trim() : "Cash received at counter"} (Cash)`,
+    debitCode: ACCOUNT_CODES.otherIncome,
+    creditCode: ACCOUNT_CODES.cash,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
 export { fail, isFailure };
 export type { ApiFailure };
 

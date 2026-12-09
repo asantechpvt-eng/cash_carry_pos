@@ -206,6 +206,8 @@ interface ClassicCounterViewProps {
    *  bill is untouched. CounterApp owns the popups. */
   onOpenDayClose?: () => void;
   onOpenMyToday?: () => void;
+  onOpenTillExpense?: () => void;
+  onOpenTillReceiving?: () => void;
   entryRef: RefObject<HTMLInputElement | null>;
   /** (Dec 6, owner: a re-scanned item comes to the end updated)
    *  The bill grid's scroll container — CounterApp scrolls it to
@@ -960,6 +962,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   const {
     onOpenDayClose,
     onOpenMyToday,
+    onOpenTillExpense,
+    onOpenTillReceiving,
     entryRef,
     billGridRef,
     search,
@@ -5269,6 +5273,16 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           >
             Search
           </button>
+          {onOpenTillExpense && (
+            <button type="button" className={barBtn} onClick={onOpenTillExpense} title="Add an expense at this counter — a Cash expense reduces today's expected cash">
+              Expense
+            </button>
+          )}
+          {onOpenTillReceiving && (
+            <button type="button" className={barBtn} onClick={onOpenTillReceiving} title="Cash received at this counter without a bill or khata — increases today's expected cash">
+              Receiving
+            </button>
+          )}
           {onOpenMyToday && (
             <button type="button" className={barBtn} onClick={onOpenMyToday} title="Today's sale summary — cash, card, credit, returns, expenses">
               My Today

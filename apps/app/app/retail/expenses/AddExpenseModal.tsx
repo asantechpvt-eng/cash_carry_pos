@@ -187,7 +187,9 @@ export default function AddExpenseModal({
           <Link href="/retail/accounts/heads" className="font-bold underline">
             Account Heads
           </Link>{" "}
-          — or create one right here.
+          — or create one right here. A <strong>Cash</strong> expense
+          reduces today&apos;s expected cash in My Today and Day Close;
+          Card / Bank Transfer deducts that bank instead.
         </p>
 
         <form

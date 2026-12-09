@@ -78,7 +78,7 @@ export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
   { key: "export_data", group: "reports", label: "Export / download", meaning: "Download lists and reports as Excel / PDF / CSV.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   // Money
   { key: "day_close", group: "money", label: "Day close & cash session", meaning: "Open / close the cash session, count cash and close the day.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
-  { key: "expenses", group: "money", label: "Expenses", meaning: "See and add shop expenses.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: SENIOR },
+  { key: "expenses", group: "money", label: "Expenses & Receiving", meaning: "See and add shop expenses, and add till Expense / Receiving at the counter (owner Dec 10: counter money in/out hits the drawer).", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier", "accountant"] },
   { key: "supplier_payment", group: "money", label: "Pay supplier", meaning: "Record a payment to a supplier.", roles: ["owner", "supervisor", "cashier", "accountant", "purchaser"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customer_receipt", group: "money", label: "Receive customer payment", meaning: "Record money received from a credit customer.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "banks_manage", group: "money", label: "Bank accounts", meaning: "Add / edit the shop bank accounts used for card and transfer payments.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
@@ -149,7 +149,7 @@ export function presetPermissionsForRole(
       return [
         "sell", "discount", "price_change", "hold_bills", "returns",
         "credit_sale", "customers_manage", "stock_view", "labels",
-        "day_close", "customer_receipt",
+        "day_close", "expenses", "customer_receipt",
       ];
     case "salesman":
       return [

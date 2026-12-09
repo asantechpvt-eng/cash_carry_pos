@@ -15,6 +15,9 @@
 //     + cash money received      (customer khata payments taken in
 //                                 CASH today — a bank receipt never
 //                                 enters the drawer, 213)
+//     + till receiving           (cash in at the counter without a
+//                                 bill/khata — owner cash in, misc
+//                                 receiving, 223)
 //     − cash expenses            (paid_from cash only — a bank-paid
 //                                 expense never left the drawer)
 //     − cash supplier payments   (paid in cash today, 213)
@@ -41,6 +44,9 @@ export interface EasyCashInputs {
   cashSalePaisa: number;
   /** Customer payments received today IN CASH (khata payments). */
   moneyReceivedPaisa: number;
+  /** (223) Till receiving today: cash in without a bill/khata
+   * (owner cash in, misc receiving) — raises expected cash. */
+  receivingPaisa?: number;
   /** Expenses recorded today paid from the drawer (cash). */
   expensesPaisa: number;
   /** Supplier payments made today in cash. */
@@ -57,7 +63,8 @@ export function cashYouShouldHavePaisa(inputs: EasyCashInputs): number {
   return (
     inputs.floatPaisa +
     inputs.cashSalePaisa +
-    inputs.moneyReceivedPaisa -
+    inputs.moneyReceivedPaisa +
+    (inputs.receivingPaisa ?? 0) -
     inputs.expensesPaisa -
     (inputs.supplierPaymentsPaisa ?? 0) -
     inputs.safeDropsPaisa -

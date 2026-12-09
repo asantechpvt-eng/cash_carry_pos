@@ -66,6 +66,16 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
+  // (223) Till Expense popup needs only the form options (heads /
+  // banks / branches) — not the whole expense list.
+  if (params.get("options") === "1") {
+    const options = await withTenant(session.tenantId, async (client) => {
+      const expense_heads = await fetchExpenseHeads(client, session.tenantId);
+      const form = await fetchExpenseFormOptions(client);
+      return { expense_heads, ...form };
+    });
+    return NextResponse.json(options);
+  }
   const rawFilter = params.get("filter") ?? "all";
   if (!isExpenseFilter(rawFilter)) {
     return badRequest(

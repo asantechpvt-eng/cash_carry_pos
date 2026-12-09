@@ -106,6 +106,7 @@ interface OwnerDayCloseData {
     float_paisa: number;
     cash_sale_paisa: number;
     money_received_paisa: number;
+    receiving_paisa?: number;
     cash_expenses_paisa: number;
     cash_supplier_payments_paisa: number;
     safe_drops_paisa: number;
@@ -828,6 +829,10 @@ export default function OwnerDayCloseApp() {
               <Line
                 label="Cash received (khata)"
                 paisa={data.drawer.money_received_paisa}
+              />
+              <Line
+                label="Receiving (cash in at counter)"
+                paisa={data.drawer.receiving_paisa ?? 0}
               />
               <Line
                 label="Cash expenses"

@@ -444,6 +444,29 @@ export async function GET(req: Request) {
       allTimeExpenseRes.rows[0]?.total_paisa ?? 0,
     );
 
+    // (223, owner Dec 10) Counter money in/out TODAY on the
+    // dashboard too: cash expenses out, till receiving in, and the
+    // drawer's expected cash — same branch scope + same figures as
+    // Day Close / My Today.
+    const tillVals: unknown[] = [date];
+    const tillBranch = scope.branchId !== null
+      ? ` AND branch_id = $${tillVals.push(scope.branchId)}`
+      : "";
+    const tillExpRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa), 0) AS total FROM expenses
+        WHERE expense_date = $1::date AND status = 'active'
+          AND paid_from = 'cash' AND source_cash_count_id IS NULL${tillBranch}`,
+      tillVals,
+    );
+    const tillRecRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa), 0) AS total
+         FROM retail_cash_movements
+        WHERE business_date = $1::date AND kind = 'receiving'${tillBranch}`,
+      tillVals,
+    );
+    const todayCashExpensesPaisa = num(tillExpRes.rows[0]?.total);
+    const todayReceivingPaisa = num(tillRecRes.rows[0]?.total);
+
     // Stock values: same per-product rounding as
     // summarizeStockValues, aggregated in SQL (fetchStockSummary).
     const stockValues = {
@@ -532,6 +555,10 @@ export async function GET(req: Request) {
         discount_paisa: totals.discount_paisa,
         total_paisa: totals.total_paisa,
         cash_paisa: totals.cash_paisa,
+        cash_expenses_paisa: todayCashExpensesPaisa,
+        receiving_paisa: todayReceivingPaisa,
+        expected_cash_paisa:
+          totals.cash_paisa - todayCashExpensesPaisa + todayReceivingPaisa,
         card_paisa: totals.card_paisa,
         credit_paisa: totals.credit_paisa,
         split_paisa: totals.split_paisa,

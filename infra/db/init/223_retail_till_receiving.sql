@@ -1,0 +1,26 @@
+-- ============================================================================
+-- AsanTech POS — 223: Till Receiving (owner Dec 10, 2026 ~01:22)
+-- ============================================================================
+-- Owner: "Expense m try kia tha add kr k but to effect ni krta wo to apny
+-- khud kaha tha k till counter sy alg hai owner k liye" — expense must hit
+-- the till, and money that arrives at the counter without a bill or khata
+-- (owner cash in, misc receiving) must be recordable at the till and raise
+-- the drawer's expected cash.
+--
+-- Receiving rides the existing retail_cash_movements chain as a new kind
+-- 'receiving' (branch + counter + business_date already on the table, and
+-- journal_entry_id already links its journal: Dr Cash 1000 / Cr Other
+-- Income 4040). No new table, no double feature: Day Close / My Today /
+-- drawer expected add it, Account Transactions + Account Heads read the
+-- same journal, so every surface shows the same value.
+-- ============================================================================
+
+ALTER TABLE retail_cash_movements
+    DROP CONSTRAINT IF EXISTS retail_cash_movements_kind_check;
+ALTER TABLE retail_cash_movements
+    ADD CONSTRAINT retail_cash_movements_kind_check
+    CHECK (kind IN ('safe_drop', 'bank_deposit', 'receiving'));
+
+INSERT INTO _meta.schema_version (version, description)
+VALUES (223, 'Till Receiving (owner Dec 10): retail_cash_movements kind receiving — counter cash-in without bill/khata raises drawer expected cash, journals Dr Cash / Cr Other Income')
+ON CONFLICT (version) DO NOTHING;
