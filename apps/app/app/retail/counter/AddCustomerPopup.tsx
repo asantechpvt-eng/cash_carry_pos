@@ -280,19 +280,6 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Email (optional)
-            <input
-              type="email"
-              className={`${fieldCls} mt-1`}
-              style={fieldStyle}
-              value={form.email}
-              maxLength={160}
-              onChange={(e) => set({ email: e.target.value })}
-              placeholder="Optional"
-              aria-label="Customer email"
-            />
-          </label>
-          <label className="text-xs text-muted">
             Address (optional)
             <input
               type="text"

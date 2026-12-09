@@ -1081,10 +1081,6 @@ export default function SupplierLedgerApp({
                   WhatsApp (optional)
                   <input className={inputCls} type="text" inputMode="tel" placeholder="Optional" value={addWhatsapp} onChange={(e) => setAddWhatsapp(e.target.value)} />
                 </label>
-                <label className="block text-sm text-muted">
-                  Email (optional)
-                  <input className={inputCls} type="text" inputMode="email" placeholder="Optional" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} />
-                </label>
                 <label className="block text-sm text-muted sm:col-span-2">
                   Address (optional)
                   <input className={inputCls} type="text" placeholder="Optional" value={addAddress} onChange={(e) => setAddAddress(e.target.value)} />

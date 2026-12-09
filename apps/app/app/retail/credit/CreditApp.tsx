@@ -1305,10 +1305,6 @@ export default function CreditApp({
                   <input className={inputCls} type="text" inputMode="tel" placeholder="Optional" value={addWhatsapp} onChange={(e) => setAddWhatsapp(e.target.value)} />
                 </label>
                 <label className="block text-sm text-muted">
-                  Email (optional)
-                  <input className={inputCls} type="text" inputMode="email" placeholder="Optional" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} />
-                </label>
-                <label className="block text-sm text-muted">
                   City (optional)
                   <input className={inputCls} type="text" placeholder="Optional" value={addCity} onChange={(e) => setAddCity(e.target.value)} />
                 </label>

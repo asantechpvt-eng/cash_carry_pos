@@ -390,10 +390,6 @@ export default function SuppliersApp() {
                 <input type="text" inputMode="tel" className={inputCls} value={whatsapp} maxLength={40} onChange={(e) => setWhatsapp(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Email (optional)
-                <input type="text" className={inputCls} value={email} maxLength={160} onChange={(e) => setEmail(e.target.value)} placeholder="Optional" />
-              </label>
-              <label className="text-sm text-muted">
                 Address (optional)
                 <input type="text" className={inputCls} value={address} maxLength={500} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" />
               </label>
