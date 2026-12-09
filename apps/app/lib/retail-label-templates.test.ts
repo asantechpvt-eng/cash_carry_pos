@@ -111,3 +111,33 @@ test("own design parse: valid, clamped, rejected", async () => {
   assert.equal(parseStickerDesign({ widthMm: 50, heightMm: 30, layout: "nope" }), null);
   assert.equal(parseStickerDesign(null), null);
 });
+
+test("candela sense: 2.2x1.1 inch template, inches + sheet line, color/attribute defaults", async () => {
+  const { sizeLine, sheetLine, mmToInches } = await import("./retail-label-templates.ts");
+  const t = templateById("roll-56x28")!;
+  assert.ok(t);
+  assert.equal(mmToInches(56), "2.2");
+  assert.equal(mmToInches(28), "1.1");
+  assert.equal(sizeLine(t), '56 × 28 mm · 2.2" × 1.1"');
+  assert.equal(sheetLine(t), "Sheet 1 × 1 · 1 label at a time (roll)");
+  assert.equal(sheetLine(templateById("a4-63x34")!), "Sheet 3 × 7 · 21 labels per sheet");
+  assert.equal(defaultFields(t).color, true);
+  assert.equal(defaultFields(t).attribute, true);
+  assert.equal(defaultFields(templateById("shelf-70x40")!).color, false);
+});
+
+test("label range: row from/to blanks + labels, invalid rejected, fill repeats", async () => {
+  const { labelRange, fillRange } = await import("./retail-label-templates.ts");
+  const a4 = templateById("a4-63x34")!; // 3 cols x 7 rows
+  const r = labelRange(a4, 3, 4)!;
+  assert.equal(r.totalRows, 2);
+  assert.equal(r.blanks, 6);
+  assert.equal(r.labels, 6);
+  assert.equal(labelRange(a4, 0, 2), null);
+  assert.equal(labelRange(a4, 4, 3), null);
+  assert.equal(labelRange(a4, 1, 8), null);
+  assert.equal(labelRange(templateById("roll-56x28")!, 1, 1), null);
+  assert.deepEqual(fillRange(["a", "b"], 5), ["a", "b", "a", "b", "a"]);
+  assert.deepEqual(fillRange([], 5), []);
+  assert.deepEqual(fillRange(["a"], 0), []);
+});

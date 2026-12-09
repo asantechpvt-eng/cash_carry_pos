@@ -36,7 +36,11 @@ import {
   printPlan,
   templateById,
   designToTemplate,
+  fillRange,
+  labelRange,
   parseStickerDesign,
+  sheetLine,
+  sizeLine,
   type LabelFields,
   type LabelLayout,
   type LabelTemplate,
@@ -72,12 +76,14 @@ interface ProductRow {
     | null;
   units?: { barcode: string | null }[];
   alt_barcodes?: { barcode: string }[];
+  additional_attribute?: string | null;
 }
 
 interface StickerData {
   name: string;
   sku: string;
   code: string;
+  attribute: string;
   pricePaisa: number;
   oldPricePaisa: number | null;
   mrpPaisa: number;
@@ -98,6 +104,7 @@ function stickerData(p: ProductRow, code: string): StickerData {
     name: p.name,
     sku: p.sku,
     code,
+    attribute: (p.additional_attribute ?? "").trim(),
     pricePaisa: net,
     oldPricePaisa: net < p.retail_price_paisa ? p.retail_price_paisa : null,
     mrpPaisa: p.retail_price_paisa,
@@ -120,6 +127,7 @@ const SAMPLE: StickerData = {
   name: "Tapal Danedar 950g",
   sku: "8961103602015",
   code: "8961103602015",
+  attribute: "Halal certified",
   pricePaisa: 145000,
   oldPricePaisa: 160000,
   mrpPaisa: 160000,
@@ -129,6 +137,11 @@ interface PrintExtras {
   expiry: string;
   weight: string;
   customText: string;
+  /** Candela Color field — typed once per print run (the product
+   *  record has no color column; never fake one). */
+  color: string;
+  /** Fallback Product Attribute for products with none saved. */
+  attribute: string;
 }
 
 interface OwnTemplate {
@@ -267,6 +280,19 @@ function Sticker({
           SKU {data.sku}
         </p>
       )}
+      {(fields.color && extras?.color?.trim()) || (fields.attribute && (data.attribute || extras?.attribute?.trim())) ? (
+        <p
+          className="flex w-full items-baseline justify-between gap-1 leading-tight"
+          style={{ order: ord("color"), fontSize: `${smallMm}mm` }}
+        >
+          <span className="min-w-0 truncate text-left">
+            {fields.attribute ? data.attribute || extras?.attribute?.trim() || "" : ""}
+          </span>
+          {fields.color && extras?.color?.trim() ? (
+            <span className="shrink-0 font-bold">{extras.color.trim()}</span>
+          ) : null}
+        </p>
+      ) : null}
       {fields.barcode && (
         <div aria-hidden="true" className="flex w-full items-stretch" style={{ order: ord("barcode"), height: `${barsMm}mm` }}>
           {encodable ? (
@@ -340,6 +366,8 @@ export default function StickerTemplatesApp() {
     expiry: "",
     weight: "1 kg",
     customText: "Thank you for shopping",
+    color: "",
+    attribute: "",
   });
   const [ownTemplates, setOwnTemplates] = useState<OwnTemplate[]>([]);
   const [activeDesign, setActiveDesign] = useState<StickerDesign | null>(null);
@@ -350,12 +378,20 @@ export default function StickerTemplatesApp() {
     heightMm: 30,
     layout: "barcode",
     fields: defaultFields(templateById("roll-50x30")!),
-    order: ["shopName", "name", "mrp", "price", "oldPrice", "weight", "expiry", "customText", "sku", "barcode", "codeNumber"],
+    order: ["shopName", "name", "mrp", "price", "oldPrice", "weight", "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber"],
     fontScale: 1,
     bold: false,
     customText: "",
   }));
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Candela printing options (owner Dec 9 screenshot): Label's
+  // Range vs No. of Labels, No. of Copies, Print Preview tick.
+  const [printMode, setPrintMode] = useState<"labels" | "range">("labels");
+  const [rowFrom, setRowFrom] = useState("1");
+  const [rowTo, setRowTo] = useState("1");
+  const [copiesEach, setCopiesEach] = useState("1");
+  const [showPreview, setShowPreview] = useState(true);
+  const [focusProduct, setFocusProduct] = useState<ProductRow | null>(null);
   const [savingDesign, setSavingDesign] = useState(false);
 
   async function loadOwnTemplates() {
@@ -400,6 +436,27 @@ export default function StickerTemplatesApp() {
       // A broken saved choice never blocks the page.
     }
     void loadOwnTemplates();
+    // Product-first entry (Candela: Product Definition -> Barcode
+    // Labels): ?product=<id> pre-loads that product, header shows
+    // Product Code / Product Name like Candela.
+    try {
+      const pid = new URLSearchParams(window.location.search).get("product");
+      if (pid) {
+        apiGet<{ products: ProductRow[] }>(
+          `/api/retail/products?light=1&ids=${encodeURIComponent(pid)}`,
+        )
+          .then((res) => {
+            const prod = res.products?.[0];
+            if (prod) {
+              setFocusProduct(prod);
+              setSelected(new Map([[prod.id, { product: prod, copies: 1 }]]));
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // A bad product link never blocks the page.
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -522,7 +579,7 @@ export default function StickerTemplatesApp() {
     }
   }
 
-  const printItems = useMemo(() => {
+  const baseItems = useMemo(() => {
     const out: { key: string; data: StickerData }[] = [];
     const chosen = [...selected.values()].sort((a, b) =>
       a.product.name.localeCompare(b.product.name),
@@ -538,7 +595,20 @@ export default function StickerTemplatesApp() {
     return out;
   }, [selected, codeByProduct]);
 
-  const plan = printPlan(template, printItems.length);
+  const range =
+    printMode === "range" ? labelRange(template, Number(rowFrom), Number(rowTo)) : null;
+  const printItems = useMemo(() => {
+    const ranged = range ? fillRange(baseItems, range.labels) : baseItems;
+    const each = Math.min(20, Math.max(1, Math.floor(Number(copiesEach)) || 1));
+    if (each === 1) return ranged.map((it, i) => ({ ...it, key: `${it.key}-${i}` }));
+    const out: { key: string; data: StickerData }[] = [];
+    ranged.forEach((it, i) => {
+      for (let c = 0; c < each; c++) out.push({ key: `${it.key}-${i}-${c}`, data: it.data });
+    });
+    return out;
+  }, [baseItems, range, copiesEach]);
+
+  const plan = printPlan(template, printItems.length + (range?.blanks ?? 0));
   const margins = template.media === "a4" ? a4Margins(template) : null;
   const previewData = printItems[0]?.data ?? SAMPLE;
   const custom = customTemplate(Number(customW), Number(customH), customLayout);
@@ -566,10 +636,12 @@ export default function StickerTemplatesApp() {
 @media screen { .retail-sticker-print { display: none; } }
 `;
 
-  const sheets: { key: string; data: StickerData }[][] = [];
+  const sheets: ({ key: string; data: StickerData } | null)[][] = [];
   if (template.media === "a4") {
-    for (let i = 0; i < printItems.length; i += plan.perPage) {
-      sheets.push(printItems.slice(i, i + plan.perPage));
+    const blanks: null[] = Array.from({ length: range?.blanks ?? 0 }, () => null);
+    const cells: ({ key: string; data: StickerData } | null)[] = [...blanks, ...printItems];
+    for (let i = 0; i < cells.length; i += plan.perPage) {
+      sheets.push(cells.slice(i, i + plan.perPage));
     }
   }
 
@@ -600,6 +672,18 @@ export default function StickerTemplatesApp() {
           </p>
         )}
 
+        {focusProduct && (
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-1 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+            <p className="text-sm text-ink">
+              Product Code = <span className="font-bold">[{focusProduct.sku}]</span>
+            </p>
+            <p className="text-sm text-ink">
+              Product Name = <span className="font-bold">[{focusProduct.name}]</span>
+            </p>
+            <p className="text-xs text-muted">Loaded from the product screen — pick a template and print.</p>
+          </div>
+        )}
+
         {LABEL_GROUPS.map((group) => (
           <Card key={group} title={group}>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
@@ -621,10 +705,11 @@ export default function StickerTemplatesApp() {
                     <span className="mt-2 flex items-center justify-between gap-2">
                       <span className="font-semibold text-ink">{t.name}</span>
                       <span className="shrink-0 rounded-full bg-inset px-2 py-0.5 text-[11px] font-bold text-muted">
-                        {t.widthMm} × {t.heightMm} mm
+                        {sizeLine(t)}
                       </span>
                     </span>
                     <span className="mt-0.5 block text-xs text-muted">{t.use}</span>
+                    <span className="mt-0.5 block text-[11px] font-medium text-muted">{sheetLine(t)}</span>
                     {active && (
                       <span className="mt-1.5 inline-block rounded-full bg-emerald-500 px-2 py-0.5 text-[11px] font-bold text-white">
                         Selected
@@ -689,7 +774,7 @@ export default function StickerTemplatesApp() {
                       <span className="mt-2 flex items-center justify-between gap-2">
                         <span className="font-semibold text-ink">{own.name}</span>
                         <span className="shrink-0 rounded-full bg-inset px-2 py-0.5 text-[11px] font-bold text-muted">
-                          {own.design.widthMm} × {own.design.heightMm} mm
+                          {sizeLine(t)}
                         </span>
                       </span>
                     </button>
@@ -919,6 +1004,18 @@ export default function StickerTemplatesApp() {
                     <input value={extras.weight} onChange={(e) => setExtras((x) => ({ ...x, weight: e.target.value }))} placeholder="e.g. 1 kg, 500 g" className={`${inputCls} mt-1`} aria-label="Weight to print" />
                   </label>
                 )}
+                {fields.color && (
+                  <label className="block text-sm text-muted">
+                    Color (prints on every sticker)
+                    <input value={extras.color} onChange={(e) => setExtras((x) => ({ ...x, color: e.target.value }))} placeholder="e.g. Red, Blue, White" className={`${inputCls} mt-1`} aria-label="Color to print" />
+                  </label>
+                )}
+                {fields.attribute && (
+                  <label className="block text-sm text-muted">
+                    Product Attribute (only for items with none saved)
+                    <input value={extras.attribute} onChange={(e) => setExtras((x) => ({ ...x, attribute: e.target.value }))} placeholder="e.g. Halal certified" className={`${inputCls} mt-1`} aria-label="Product attribute to print" />
+                  </label>
+                )}
                 {fields.customText && (
                   <label className="block text-sm text-muted">
                     Custom text
@@ -932,7 +1029,73 @@ export default function StickerTemplatesApp() {
               </p>
             </Card>
 
+            <Card title="Printing Options">
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 text-sm text-ink">
+                  <input
+                    type="radio"
+                    name="sticker-print-mode"
+                    checked={printMode === "labels"}
+                    onChange={() => setPrintMode("labels")}
+                    className="h-4 w-4"
+                  />
+                  No. of Labels
+                  <span className="text-xs text-muted">(copies per product, left side)</span>
+                </label>
+                <label className="flex items-center gap-2 text-sm text-ink">
+                  <input
+                    type="radio"
+                    name="sticker-print-mode"
+                    checked={printMode === "range"}
+                    disabled={template.media !== "a4"}
+                    onChange={() => setPrintMode("range")}
+                    className="h-4 w-4"
+                  />
+                  Label&apos;s Range
+                  <span className="text-xs text-muted">
+                    {template.media === "a4"
+                      ? "(partly-used A4 sheet — start from a row)"
+                      : "(A4 sheets only — a roll is Sheet 1 × 1)"}
+                  </span>
+                </label>
+                {printMode === "range" && template.media === "a4" && (
+                  <div className="grid grid-cols-3 gap-2 pl-6">
+                    <label className="text-sm text-muted">
+                      Row From
+                      <input type="number" min="1" max={template.rows ?? 1} value={rowFrom} onChange={(e) => setRowFrom(e.target.value)} className={`${inputCls} mt-1`} aria-label="Row from" />
+                    </label>
+                    <label className="text-sm text-muted">
+                      Row To
+                      <input type="number" min="1" max={template.rows ?? 1} value={rowTo} onChange={(e) => setRowTo(e.target.value)} className={`${inputCls} mt-1`} aria-label="Row to" />
+                    </label>
+                    <div className="text-sm text-muted">
+                      Total Rows
+                      <p className="mt-1 rounded-lg border border-line bg-inset/40 px-2 py-2 text-center font-bold text-ink" aria-label="Total rows">
+                        {range ? range.totalRows : "—"}
+                      </p>
+                    </div>
+                    <p className="col-span-3 text-xs text-muted">
+                      {range
+                        ? `${range.labels} labels in rows ${range.rowFrom}–${range.rowTo}; the first ${range.blanks} used positions stay blank. Selected stickers fill the rows in order.`
+                        : `Rows run 1–${template.rows ?? 1} on this sheet — Row To must be Row From or later.`}
+                    </p>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-end gap-4 pt-1">
+                  <label className="text-sm text-muted">
+                    No. of Copies
+                    <input type="number" min="1" max="20" value={copiesEach} onChange={(e) => setCopiesEach(e.target.value)} className={`${inputCls} mt-1 w-24`} aria-label="Number of copies" />
+                  </label>
+                  <label className="flex items-center gap-2 pb-2 text-sm text-ink">
+                    <input type="checkbox" checked={showPreview} onChange={(e) => setShowPreview(e.target.checked)} className="h-4 w-4" />
+                    Print Preview
+                  </label>
+                </div>
+              </div>
+            </Card>
+
             <Card title="Preview">
+              {showPreview ? (
               <div className="flex items-center justify-center rounded-lg bg-inset/50 py-5">
                 <div
                   style={{
@@ -946,9 +1109,16 @@ export default function StickerTemplatesApp() {
                   </div>
                 </div>
               </div>
+              ) : (
+                <p className="rounded-lg bg-inset/50 px-3 py-4 text-center text-sm text-muted">
+                  Print Preview is off — tick it in Printing Options to see the sticker.
+                </p>
+              )}
               <dl className="mt-4 space-y-1.5 text-sm">
                 <div className="flex justify-between"><dt className="text-muted">Template</dt><dd className="font-medium text-ink">{template.name}</dd></div>
-                <div className="flex justify-between"><dt className="text-muted">Size</dt><dd className="font-medium text-ink">{template.widthMm} × {template.heightMm} mm</dd></div>
+                <div className="flex justify-between"><dt className="text-muted">Size</dt><dd className="font-medium text-ink">{sizeLine(template)}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted">Sheet</dt><dd className="font-medium text-ink">{sheetLine(template)}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted">No of Barcode</dt><dd className="font-medium text-ink">{printItems.length}</dd></div>
                 <div className="flex justify-between"><dt className="text-muted">Stickers</dt><dd className="font-medium text-ink">{printItems.length}</dd></div>
                 <div className="flex justify-between">
                   <dt className="text-muted">{template.media === "a4" ? "A4 sheets" : "Roll stickers"}</dt>
@@ -978,14 +1148,18 @@ export default function StickerTemplatesApp() {
         {template.media === "a4"
           ? sheets.map((sheet, si) => (
               <div key={si} className="retail-sticker-sheet">
-                {sheet.map((item) => (
-                  <Sticker key={item.key} t={template} data={item.data} fields={fields} shopName={shopName} extras={extras} design={activeDesign} />
-                ))}
+                {sheet.map((item, ci) =>
+                  item ? (
+                    <Sticker key={item.key} t={template} data={item.data} fields={fields} shopName={shopName} extras={extras} design={activeDesign} />
+                  ) : (
+                    <div key={`blank-${si}-${ci}`} style={{ width: `${template.widthMm}mm`, height: `${template.heightMm}mm` }} />
+                  ),
+                )}
               </div>
             ))
           : printItems.map((item) => (
               <div key={item.key} className="retail-sticker-page">
-                <Sticker t={template} data={item.data} fields={fields} shopName={shopName} />
+                <Sticker t={template} data={item.data} fields={fields} shopName={shopName} extras={extras} design={activeDesign} />
               </div>
             ))}
       </div>

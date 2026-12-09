@@ -66,6 +66,7 @@ export const LABEL_TEMPLATES: readonly LabelTemplate[] = [
   { id: "roll-40x30", name: "Barcode 40 × 30", group: "Barcode Labels", layout: "barcode", widthMm: 40, heightMm: 30, media: "roll", use: "Roomier label — long names fit" },
   { id: "roll-50x25", name: "Barcode 50 × 25", group: "Barcode Labels", layout: "barcode", widthMm: 50, heightMm: 25, media: "roll", use: "Wide label for bottles and jars" },
   { id: "roll-50x30", name: "Barcode 50 × 30", group: "Barcode Labels", layout: "barcode", widthMm: 50, heightMm: 30, media: "roll", use: "Standard big label with shop name" },
+  { id: "roll-56x28", name: "Barcode 56 × 28", group: "Barcode Labels", layout: "barcode", widthMm: 56, heightMm: 28, media: "roll", use: "Classic 2.2\" × 1.1\" label — code, price, name, color" },
   { id: "roll-58x40", name: "Barcode 58 × 40", group: "Barcode Labels", layout: "barcode", widthMm: 58, heightMm: 40, media: "roll", use: "58mm printer roll — packs and cartons" },
   { id: "roll-75x50", name: "Barcode 75 × 50", group: "Barcode Labels", layout: "barcode", widthMm: 75, heightMm: 50, media: "roll", use: "Carton / wholesale pack label" },
   { id: "roll-100x50", name: "Barcode 100 × 50", group: "Barcode Labels", layout: "barcode", widthMm: 100, heightMm: 50, media: "roll", use: "Big carton label, readable from far" },
@@ -142,6 +143,11 @@ export interface LabelFields {
   barcode: boolean;
   codeNumber: boolean;
   sku: boolean;
+  /** Candela label fields (owner Dec 9 screenshot): Color is typed
+   *  once per print run; Attribute prints the product's own
+   *  additional_attribute. Both render only when they have text. */
+  color: boolean;
+  attribute: boolean;
 }
 
 export const LABEL_FIELD_LABELS: readonly { key: keyof LabelFields; label: string }[] = [
@@ -156,6 +162,8 @@ export const LABEL_FIELD_LABELS: readonly { key: keyof LabelFields; label: strin
   { key: "barcode", label: "Barcode bars" },
   { key: "codeNumber", label: "Code number" },
   { key: "sku", label: "SKU" },
+  { key: "color", label: "Color" },
+  { key: "attribute", label: "Product Attribute" },
 ];
 
 /** Sensible defaults per layout — a shelf sticker leads with the
@@ -165,21 +173,24 @@ export function defaultFields(t: LabelTemplate): LabelFields {
   const tiny = t.widthMm * t.heightMm < 1200;
   switch (t.layout) {
     case "shelf":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "tag":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "offer":
-      return { shopName: !tiny, name: true, price: true, oldPrice: true, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: true, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "expiry":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: true, customText: false, barcode: true, codeNumber: true, sku: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: true, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "weight":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: true, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: true, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "mrp":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: true, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: true, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "shop":
-      return { shopName: true, name: false, price: false, oldPrice: false, mrp: false, weight: false, expiry: false, customText: true, barcode: false, codeNumber: false, sku: false };
+      return { shopName: true, name: false, price: false, oldPrice: false, mrp: false, weight: false, expiry: false, customText: true, barcode: false, codeNumber: false, sku: false, color: false, attribute: false };
     default:
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false };
+      // Candela barcode-label sense: code + price on top, name,
+      // color and attribute under the bars — on by default, they
+      // print only when the product / print run has the text.
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: true, attribute: true };
   }
 }
 
@@ -234,6 +245,69 @@ export function previewScale(t: LabelTemplate, maxWPx: number, maxHPx: number): 
   return Math.min(fit, 2);
 }
 
+
+// --- Candela size sense (owner Dec 9 screenshot) ------------------
+// Candela shows Width 2.2" Height 1.1" Sheet 1 x 1 No of Barcode: 1.
+// Shops buy rolls in both units, so every size shows mm + inches
+// and the sheet layout, exactly like that line.
+
+export function mmToInches(mm: number): string {
+  return (mm / 25.4).toFixed(1);
+}
+
+export function sizeLine(t: LabelTemplate): string {
+  return `${t.widthMm} × ${t.heightMm} mm · ${mmToInches(t.widthMm)}" × ${mmToInches(t.heightMm)}"`;
+}
+
+export function sheetLine(t: LabelTemplate): string {
+  if (t.media === "a4") {
+    const cols = t.cols ?? 1;
+    const rows = t.rows ?? 1;
+    return `Sheet ${cols} × ${rows} · ${cols * rows} labels per sheet`;
+  }
+  return "Sheet 1 × 1 · 1 label at a time (roll)";
+}
+
+/** Candela "Label's Range": print only Row From..Row To of a sheet
+ *  (a partly-used sheet keeps its remaining labels). Returns the
+ *  blank positions to skip on the first sheet and how many labels
+ *  the range holds, or null when the range is not printable. */
+export interface LabelRange {
+  rowFrom: number;
+  rowTo: number;
+  totalRows: number;
+  blanks: number;
+  labels: number;
+}
+
+export function labelRange(t: LabelTemplate, rowFrom: number, rowTo: number): LabelRange | null {
+  if (t.media !== "a4") return null;
+  const cols = t.cols ?? 1;
+  const rows = t.rows ?? 1;
+  const from = Math.floor(rowFrom);
+  const to = Math.floor(rowTo);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  if (from < 1 || to < from || to > rows) return null;
+  return {
+    rowFrom: from,
+    rowTo: to,
+    totalRows: to - from + 1,
+    blanks: (from - 1) * cols,
+    labels: (to - from + 1) * cols,
+  };
+}
+
+/** Fill a range with the selected stickers in order, repeating the
+ *  set when the range is bigger (Candela prints the same product
+ *  across the rows) and stopping at the range end when it is
+ *  smaller. Empty selection stays empty. */
+export function fillRange<T>(items: readonly T[], labels: number): T[] {
+  if (items.length === 0 || labels <= 0) return [];
+  const out: T[] = [];
+  for (let i = 0; i < labels; i++) out.push(items[i % items.length]);
+  return out;
+}
+
 // --- Own templates (designer) -------------------------------------
 // Owner Dec 9: "Or khud sticker bnany ka option b ho" — design
 // your own sticker and save it as a named, reusable template.
@@ -255,7 +329,7 @@ export interface StickerDesign {
 
 export const ALL_FIELD_KEYS: readonly (keyof LabelFields)[] = [
   "shopName", "name", "mrp", "price", "oldPrice", "weight",
-  "expiry", "customText", "sku", "barcode", "codeNumber",
+  "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber",
 ];
 
 export function parseStickerDesign(raw: unknown): StickerDesign | null {

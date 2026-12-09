@@ -1903,6 +1903,14 @@ export default function ProductsCatalog({
                           ? "One barcode, printed on every label — best for shelf stickers."
                           : "A different barcode on every label, in series — best when every piece needs its own number."}
                       </p>
+                      <p className="mt-2 text-sm">
+                        <Link
+                          href={`/retail/stock/label-templates?product=${editing.id}`}
+                          className="font-medium text-emerald-300 transition hover:text-emerald-200"
+                        >
+                          Barcode Labels — all sticker templates for this product →
+                        </Link>
+                      </p>
                     </div>
                   </div>
                 )}

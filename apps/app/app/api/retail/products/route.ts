@@ -237,7 +237,8 @@ export async function GET(req: Request) {
                   supplier_id, base_unit, cost_paisa, retail_price_paisa,
                   wholesale_price_paisa, is_active, is_sellable,
                   low_stock_alert, not_for_discount, no_barcode_print,
-                  product_type, purchase_tax_percent, purchase_tax_basis
+                  product_type, purchase_tax_percent, purchase_tax_basis,
+                  additional_attribute
              FROM products ${where} ORDER BY name` +
             (limit !== undefined
               ? ` LIMIT $${values.length + 1} OFFSET $${values.length + 2}`
