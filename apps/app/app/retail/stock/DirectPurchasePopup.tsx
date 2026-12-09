@@ -21,6 +21,7 @@
 // Note) — this popup is the quick path, like KKR's.
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { grnLineTotalPaisa, parseQty } from "@/lib/retail-stock";
@@ -89,7 +90,7 @@ export default function DirectPurchasePopup({
   const [billNo, setBillNo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ grn_no: string; total_cost_paisa: number; items: number } | null>(null);
+  const [done, setDone] = useState<{ id: string; grn_no: string; total_cost_paisa: number; items: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -238,7 +239,7 @@ export default function DirectPurchasePopup({
     setBusy(true);
     setError(null);
     try {
-      const res = await apiPost<{ grn: { grn_no: string; total_cost_paisa: number } }>(
+      const res = await apiPost<{ grn: { id: string; grn_no: string; total_cost_paisa: number } }>(
         "/api/retail/stock/direct-purchase",
         {
           supplierName: supplier.name,
@@ -254,7 +255,7 @@ export default function DirectPurchasePopup({
           })),
         },
       );
-      setDone({ grn_no: res.grn.grn_no, total_cost_paisa: res.grn.total_cost_paisa, items: lines.length });
+      setDone({ id: res.grn.id, grn_no: res.grn.grn_no, total_cost_paisa: res.grn.total_cost_paisa, items: lines.length });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Purchase failed");
     } finally {
@@ -283,8 +284,11 @@ export default function DirectPurchasePopup({
               {done.items === 1 ? "" : "s"}, {formatPaisa(done.total_cost_paisa)}. The stock is now
               on hand and the supplier payable includes it.
             </p>
-            <div className="flex gap-2">
-              <button type="button" className={btnCls} onClick={() => { onSaved(); onClose(); }}>
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/retail/stock/label-templates?grn=${done.id}`} className={btnCls}>
+                Print Labels
+              </Link>
+              <button type="button" className={btnGhostCls} onClick={() => { onSaved(); onClose(); }}>
                 Back to Stock
               </button>
             </div>

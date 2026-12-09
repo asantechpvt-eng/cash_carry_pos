@@ -37,6 +37,9 @@ import {
   templateById,
   designToTemplate,
   fillRange,
+  formatLabelExpiry,
+  grnLabelPlan,
+  MAX_LABEL_COPIES,
   labelRange,
   parseStickerDesign,
   sheetLine,
@@ -49,6 +52,7 @@ import {
 import BarcodeSvg from "../../../components/BarcodeSvg";
 import {
   ProductPager,
+  fetchProductsByIds,
   usePagedProducts,
 } from "../../components/usePagedProducts";
 import {
@@ -80,6 +84,8 @@ interface ProductRow {
 }
 
 interface StickerData {
+  /** Batch expiry from the GRN line (already formatted). */
+  expiry?: string;
   name: string;
   sku: string;
   code: string;
@@ -98,9 +104,10 @@ function netPricePaisa(p: ProductRow): number {
       );
 }
 
-function stickerData(p: ProductRow, code: string): StickerData {
+function stickerData(p: ProductRow, code: string, expiryDate?: string | null): StickerData {
   const net = netPricePaisa(p);
   return {
+    expiry: expiryDate ? formatLabelExpiry(expiryDate) : undefined,
     name: p.name,
     sku: p.sku,
     code,
@@ -265,9 +272,9 @@ function Sticker({
           {extras.weight}
         </p>
       )}
-      {fields.expiry && extras?.expiry && (
+      {fields.expiry && (data.expiry || extras?.expiry) && (
         <p className="rounded-sm border border-black px-1 font-black uppercase leading-tight" style={{ order: ord("expiry"), fontSize: `${Math.max(2.4, h * 0.12) * fs}mm` }}>
-          EXP {extras.expiry}
+          EXP {data.expiry || formatLabelExpiry(extras?.expiry)}
         </p>
       )}
       {fields.customText && (design?.customText || extras?.customText) && (
@@ -357,9 +364,19 @@ export default function StickerTemplatesApp() {
 
   const paged = usePagedProducts<ProductRow>({}, setError);
   const products = paged.loaded ? paged.rows : null;
-  const [selected, setSelected] = useState<
-    Map<string, { product: ProductRow; copies: number }>
-  >(new Map());
+  interface SelEntry {
+    product: ProductRow;
+    copies: number;
+    /** GRN batch facts when loaded from a GRN (owner Dec 9). */
+    expiryDate?: string | null;
+    batchNo?: string | null;
+    receivedQty?: number;
+  }
+  const [selected, setSelected] = useState<Map<string, SelEntry>>(new Map());
+  const [grnInfo, setGrnInfo] = useState<{
+    id: string; grn_no: string; supplier_name: string; status: string;
+  } | null>(null);
+  const [grnLoading, setGrnLoading] = useState(false);
   const [codeByProduct, setCodeByProduct] = useState<Map<string, string>>(new Map());
   const [minting, setMinting] = useState<string | null>(null);
   const [extras, setExtras] = useState<PrintExtras>({
@@ -457,6 +474,56 @@ export default function StickerTemplatesApp() {
     } catch {
       // A bad product link never blocks the page.
     }
+    // GRN entry (owner Dec 9, Nimbus copy): ?grn=<id> pre-loads
+    // every received line, copies = received qty, batch expiry on
+    // the sticker, GRN line order. Template/fields stay the last
+    // used ones, so it is Print Labels -> Print.
+    try {
+      const gid = new URLSearchParams(window.location.search).get("grn");
+      if (gid) {
+        setGrnLoading(true);
+        apiGet<{
+          grn: {
+            id: string; grn_no: string; supplier_name: string; status: string;
+            items: { product_id: string | null; qty: number; batch_no: string | null; expiry_date: string | null }[];
+          };
+        }>(`/api/retail/grns/${encodeURIComponent(gid)}`)
+          .then(async (res) => {
+            const plan = grnLabelPlan(res.grn.items ?? []);
+            const prods = await fetchProductsByIds<ProductRow>(
+              [...new Set(plan.map((e) => e.productId))],
+            );
+            const byId = new Map(prods.map((pr) => [pr.id, pr]));
+            const next = new Map<string, SelEntry>();
+            let anyExpiry = false;
+            plan.forEach((e, i) => {
+              const product = byId.get(e.productId);
+              if (!product) return;
+              if (e.expiryDate) anyExpiry = true;
+              next.set(`grn-${i}-${e.productId}`, {
+                product,
+                copies: e.copies,
+                expiryDate: e.expiryDate,
+                batchNo: e.batchNo,
+                receivedQty: e.receivedQty,
+              });
+            });
+            setSelected(next);
+            setGrnInfo({
+              id: res.grn.id, grn_no: res.grn.grn_no,
+              supplier_name: res.grn.supplier_name, status: res.grn.status,
+            });
+            if (anyExpiry) setFields((f) => ({ ...f, expiry: true }));
+            if (next.size === 0) {
+              setError("This GRN has no items to print labels for — select products below.");
+            }
+          })
+          .catch(() => setError("That GRN could not be loaded — select products below."))
+          .finally(() => setGrnLoading(false));
+      }
+    } catch {
+      // A bad GRN link never blocks the page.
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -545,7 +612,18 @@ export default function StickerTemplatesApp() {
     setSelected((cur) => {
       const next = new Map(cur);
       if (copies <= 0) next.delete(product.id);
-      else next.set(product.id, { product, copies: Math.min(copies, 500) });
+      else next.set(product.id, { product, copies: Math.min(copies, MAX_LABEL_COPIES) });
+      return next;
+    });
+  }
+
+  function setEntryCopies(key: string, copies: number) {
+    setSelected((cur) => {
+      const entry = cur.get(key);
+      if (!entry) return cur;
+      const next = new Map(cur);
+      if (copies <= 0) next.delete(key);
+      else next.set(key, { ...entry, copies: Math.min(copies, MAX_LABEL_COPIES) });
       return next;
     });
   }
@@ -567,8 +645,14 @@ export default function StickerTemplatesApp() {
       setCodeByProduct((cur) => new Map(cur).set(product.id, code));
       setSelected((cur) => {
         const next = new Map(cur);
-        const entry = next.get(product.id);
-        next.set(product.id, { product: updated, copies: entry?.copies ?? 1 });
+        let found = false;
+        for (const [k, entry] of next) {
+          if (entry.product.id === product.id) {
+            next.set(k, { ...entry, product: updated });
+            found = true;
+          }
+        }
+        if (!found) next.set(product.id, { product: updated, copies: 1 });
         return next;
       });
       setNotice(`Barcode ${code} created for ${product.name} — it will scan at the counter.`);
@@ -581,19 +665,22 @@ export default function StickerTemplatesApp() {
 
   const baseItems = useMemo(() => {
     const out: { key: string; data: StickerData }[] = [];
-    const chosen = [...selected.values()].sort((a, b) =>
-      a.product.name.localeCompare(b.product.name),
-    );
-    for (const { product, copies } of chosen) {
+    // From a GRN the stickers follow GRN line order (insertion
+    // order); a manual pick reads in name order.
+    const entries = [...selected.entries()];
+    if (!grnInfo) {
+      entries.sort((a, b) => a[1].product.name.localeCompare(b[1].product.name));
+    }
+    for (const [entryKey, { product, copies, expiryDate }] of entries) {
       if (product.no_barcode_print === true) continue;
       const codes = printableCodes(product);
       const code = codeByProduct.get(product.id) ?? codes[0] ?? product.sku;
       for (let i = 0; i < copies; i++) {
-        out.push({ key: `${product.id}-${i}`, data: stickerData(product, code) });
+        out.push({ key: `${entryKey}-${i}`, data: stickerData(product, code, expiryDate) });
       }
     }
     return out;
-  }, [selected, codeByProduct]);
+  }, [selected, codeByProduct, grnInfo]);
 
   const range =
     printMode === "range" ? labelRange(template, Number(rowFrom), Number(rowTo)) : null;
@@ -682,6 +769,121 @@ export default function StickerTemplatesApp() {
             </p>
             <p className="text-xs text-muted">Loaded from the product screen — pick a template and print.</p>
           </div>
+        )}
+
+        {grnLoading && (
+          <p className="rounded-2xl border border-line bg-inset/40 px-4 py-3 text-sm text-muted">
+            Loading the GRN items…
+          </p>
+        )}
+
+        {grnInfo && (
+          <Card title={`Print Labels — ${grnInfo.grn_no}`}>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+              <p className="text-ink">
+                Supplier = <span className="font-bold">{grnInfo.supplier_name}</span>
+              </p>
+              <p className="text-ink">
+                Status = <span className="font-bold">{grnInfo.status === "posted" ? "Posted" : grnInfo.status === "received" ? "Received" : "Draft"}</span>
+              </p>
+              <p className="text-muted">
+                Labels are set to the received quantity of each item — change any quantity below,
+                pick a template, then Print. Batch expiry prints on the sticker when the Expiry
+                field is on.
+              </p>
+              <Link
+                href={`/retail/stock/grn-detail?id=${grnInfo.id}`}
+                className="font-medium text-emerald-300 hover:underline"
+              >
+                Back to GRN
+              </Link>
+            </div>
+            <div className="mt-4 space-y-2">
+              {[...selected.entries()]
+                .filter(([k]) => k.startsWith("grn-"))
+                .map(([key, entry]) => {
+                  const p = entry.product;
+                  const codes = printableCodes(p);
+                  const noPrint = p.no_barcode_print === true;
+                  return (
+                    <div
+                      key={key}
+                      className={`flex flex-wrap items-center gap-3 rounded-xl border border-line bg-inset/30 px-4 py-3 ${noPrint ? "opacity-60" : ""}`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-ink">
+                          {p.name}
+                          {noPrint && (
+                            <span className="ml-2 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-bold text-red-300">
+                              No barcode print — will not print
+                            </span>
+                          )}
+                          {codes.length === 0 && !noPrint && (
+                            <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                              No barcode yet
+                            </span>
+                          )}
+                        </span>
+                        <span className="block text-xs text-muted">
+                          Received {entry.receivedQty}
+                          {entry.batchNo ? ` · Batch ${entry.batchNo}` : ""}
+                          {entry.expiryDate ? ` · Expiry ${formatLabelExpiry(entry.expiryDate)}` : ""}
+                          {" · "}
+                          {codes.length > 0 ? `Barcode ${codeByProduct.get(p.id) ?? codes[0]}` : "Generate a barcode so it scans at the counter"}
+                          {" · "}
+                          {formatPaisa(netPricePaisa(p))}
+                        </span>
+                      </span>
+                      {codes.length === 0 && !noPrint && (
+                        <button
+                          type="button"
+                          className={btnGhostCls}
+                          disabled={minting === p.id}
+                          onClick={() => mintBarcode(p)}
+                        >
+                          {minting === p.id ? "Creating…" : "Generate Barcode"}
+                        </button>
+                      )}
+                      <label className="flex items-center gap-2 text-sm text-muted">
+                        Labels
+                        <input
+                          type="number"
+                          min="0"
+                          max={MAX_LABEL_COPIES}
+                          value={entry.copies}
+                          disabled={noPrint}
+                          onChange={(e) => setEntryCopies(key, Number(e.target.value))}
+                          className="w-24 rounded-lg border border-line bg-inset px-2 py-1.5 text-center text-ink disabled:opacity-40"
+                          aria-label={`Labels for ${p.name}`}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-muted transition hover:text-ink"
+                        onClick={() => setEntryCopies(key, 0)}
+                        aria-label={`Remove ${p.name} from labels`}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                className={btnCls}
+                onClick={() => window.print()}
+                disabled={printItems.length === 0}
+              >
+                Print {printItems.length} Labels
+              </button>
+              <p className="text-sm text-muted">
+                Template: <span className="font-medium text-ink">{template.name} · {sizeLine(template)}</span>
+                {" "}— your last template is remembered. Change it below if this roll is different.
+              </p>
+            </div>
+          </Card>
         )}
 
         {LABEL_GROUPS.map((group) => (
@@ -960,7 +1162,7 @@ export default function StickerTemplatesApp() {
                     )}
                     <label className="flex items-center gap-2 text-sm text-muted">
                       Copies
-                      <input type="number" min="0" max="500" value={copies} disabled={noPrint} onChange={(e) => setCopies(p, Number(e.target.value))} className="w-20 rounded-lg border border-line bg-inset px-2 py-1.5 text-center text-ink disabled:opacity-40" aria-label={`Copies for ${p.name}`} />
+                      <input type="number" min="0" max={MAX_LABEL_COPIES} value={copies} disabled={noPrint} onChange={(e) => setCopies(p, Number(e.target.value))} className="w-20 rounded-lg border border-line bg-inset px-2 py-1.5 text-center text-ink disabled:opacity-40" aria-label={`Copies for ${p.name}`} />
                     </label>
                   </div>
                 );

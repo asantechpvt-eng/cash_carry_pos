@@ -372,3 +372,74 @@ export function designToTemplate(id: string, name: string, d: StickerDesign): La
     use: "Your own template",
   };
 }
+
+// --- GRN label printing (owner Dec 9, Nimbus copy) ----------------
+// Print Labels straight from a GRN: every received line becomes a
+// label entry with copies = received qty (editable on the page),
+// in GRN line order, carrying that batch's expiry. Same product +
+// same batch + same expiry lines merge; different batches stay
+// separate so each sticker shows its own expiry.
+
+export const MAX_LABEL_COPIES = 5000;
+
+export interface GrnLabelLine {
+  product_id: string | null;
+  qty: number;
+  batch_no?: string | null;
+  expiry_date?: string | null;
+}
+
+export interface GrnLabelEntry {
+  productId: string;
+  copies: number;
+  receivedQty: number;
+  batchNo: string | null;
+  expiryDate: string | null;
+}
+
+/** Labels for a received qty: whole stickers, at least one for any
+ *  positive receipt (2.5 kg still needs a sticker), capped so a
+ *  huge receipt cannot freeze the print page. */
+export function labelCopiesForReceivedQty(qty: number): number {
+  if (!Number.isFinite(qty) || qty <= 0) return 0;
+  return Math.min(MAX_LABEL_COPIES, Math.max(1, Math.round(qty)));
+}
+
+export function grnLabelPlan(lines: readonly GrnLabelLine[]): GrnLabelEntry[] {
+  const out: GrnLabelEntry[] = [];
+  const byKey = new Map<string, GrnLabelEntry>();
+  for (const line of lines) {
+    if (!line.product_id || !(line.qty > 0)) continue;
+    const batchNo = line.batch_no?.trim() ? line.batch_no.trim() : null;
+    const expiryDate = line.expiry_date?.trim() ? line.expiry_date.trim().slice(0, 10) : null;
+    const key = `${line.product_id}|${batchNo ?? ""}|${expiryDate ?? ""}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.receivedQty += line.qty;
+      existing.copies = labelCopiesForReceivedQty(existing.receivedQty);
+    } else {
+      const entry: GrnLabelEntry = {
+        productId: line.product_id,
+        copies: labelCopiesForReceivedQty(line.qty),
+        receivedQty: line.qty,
+        batchNo,
+        expiryDate,
+      };
+      byKey.set(key, entry);
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
+/** "2027-12-31" -> "31 Dec 2027" for the sticker; anything else
+ *  passes through unchanged (never invent a date). */
+export function formatLabelExpiry(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!m) return iso.trim();
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(m[2]) - 1];
+  if (!month) return iso.trim();
+  return `${Number(m[3])} ${month} ${m[1]}`;
+}

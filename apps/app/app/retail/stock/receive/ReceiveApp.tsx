@@ -225,7 +225,7 @@ export default function ReceiveApp() {
   }
 
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ grn_no: string; total_cost_paisa: number; grand_total_paisa: number; items: number } | null>(null);
+  const [done, setDone] = useState<{ id: string; grn_no: string; total_cost_paisa: number; grand_total_paisa: number; items: number } | null>(null);
   const [held, setHeld] = useState<{ grn_no: string; grand_total_paisa: number; items: number } | null>(null);
   const [draftWarning, setDraftWarning] = useState<string | null>(null);
 
@@ -453,6 +453,7 @@ export default function ReceiveApp() {
           {},
         );
         setDone({
+          id: created.grn.id,
           grn_no: received.grn.grn_no,
           total_cost_paisa: received.grn.total_cost_paisa,
           grand_total_paisa: received.grn.grand_total_paisa,
@@ -579,7 +580,8 @@ export default function ReceiveApp() {
             {benefitNote && <p className="text-muted">{benefitNote}</p>}
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link href="/retail/stock/posting" className={btnCls}>Open Goods Receipts Posting</Link>
+            <Link href={`/retail/stock/label-templates?grn=${done.id}`} className={btnCls}>Print Labels</Link>
+            <Link href="/retail/stock/posting" className={btnGhostCls}>Open Goods Receipts Posting</Link>
             <Link href="/retail/purchases" className={btnGhostCls}>Back to Goods Received Notes</Link>
             <button type="button" className={btnGhostCls} onClick={resetWizard}>
               Receive Another Delivery

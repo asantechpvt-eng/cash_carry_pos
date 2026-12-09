@@ -194,7 +194,7 @@ const RELATED_OPS: { label: string; href: string; note: string }[] = [
   { label: "Purchase Return", href: "/retail/stock/movement", note: "Returns are listed in the movement log" },
   { label: "Goods Receipts", href: "/retail/stock", note: "Stock screen & GRN Hold" },
   { label: "Product Definition", href: "/retail/products", note: "Catalog & product master" },
-  { label: "Item BarCode Printing", href: "/retail/stock/labels", note: "Print labels for these products" },
+  { label: "Item BarCode Printing", href: "/retail/stock/label-templates", note: "Sticker templates — print labels for these products" },
   { label: "System Configuration", href: "/retail/settings", note: "Retail settings" },
   { label: "Security Users", href: "/retail/roles", note: "Roles & permissions" },
 ];
@@ -627,8 +627,8 @@ export default function GrnDetailApp() {
         <button type="button" className={btnGhostCls} onClick={downloadCsv}>Download CSV</button>
         {/* (DOE #28) Labels for this GRN, printed in GRN line
             sequence order — the order the lines appear on the GRN. */}
-        <Link href={`/retail/stock/labels?grn=${grn.id}`} className={btnGhostCls}>
-          Print labels in GRN sequence
+        <Link href={`/retail/stock/label-templates?grn=${grn.id}`} className={btnCls}>
+          Print Labels
         </Link>
         {/* (211) Return stock to the supplier from this GRN — only
             once it is posted (received-only GRNs hold no stock). */}

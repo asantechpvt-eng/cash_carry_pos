@@ -141,3 +141,32 @@ test("label range: row from/to blanks + labels, invalid rejected, fill repeats",
   assert.deepEqual(fillRange([], 5), []);
   assert.deepEqual(fillRange(["a"], 0), []);
 });
+
+test("grn labels: copies = received qty, batch/expiry split, order kept", async () => {
+  const { grnLabelPlan, labelCopiesForReceivedQty, formatLabelExpiry, MAX_LABEL_COPIES } =
+    await import("./retail-label-templates.ts");
+  assert.equal(labelCopiesForReceivedQty(12), 12);
+  assert.equal(labelCopiesForReceivedQty(2.5), 3);
+  assert.equal(labelCopiesForReceivedQty(0.2), 1);
+  assert.equal(labelCopiesForReceivedQty(0), 0);
+  assert.equal(labelCopiesForReceivedQty(99999), MAX_LABEL_COPIES);
+  const plan = grnLabelPlan([
+    { product_id: "a", qty: 12, batch_no: "B1", expiry_date: "2027-12-31" },
+    { product_id: "b", qty: 5 },
+    { product_id: "a", qty: 3, batch_no: "B1", expiry_date: "2027-12-31" },
+    { product_id: "a", qty: 4, batch_no: "B2", expiry_date: "2028-06-30" },
+    { product_id: null, qty: 9 },
+    { product_id: "c", qty: 0 },
+  ]);
+  assert.deepEqual(
+    plan.map((e) => [e.productId, e.copies, e.batchNo, e.expiryDate]),
+    [
+      ["a", 15, "B1", "2027-12-31"],
+      ["b", 5, null, null],
+      ["a", 4, "B2", "2028-06-30"],
+    ],
+  );
+  assert.equal(formatLabelExpiry("2027-12-31"), "31 Dec 2027");
+  assert.equal(formatLabelExpiry(null), "");
+  assert.equal(formatLabelExpiry("soon"), "soon");
+});

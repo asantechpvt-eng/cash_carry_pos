@@ -60,7 +60,7 @@ export default function PostingApp() {
   const [grns, setGrns] = useState<GrnRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [postingId, setPostingId] = useState<string | null>(null);
-  const [posted, setPosted] = useState<{ grn_no: string } | null>(null);
+  const [posted, setPosted] = useState<{ id: string; grn_no: string } | null>(null);
   const [branchScoped, setBranchScoped] = useState(false);
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [locationId, setLocationId] = useState("");
@@ -114,7 +114,7 @@ export default function PostingApp() {
         `/api/retail/grns/${id}/post`,
         branchScoped ? { locationId: locationId || null } : {},
       );
-      setPosted({ grn_no: res.grn.grn_no });
+      setPosted({ id, grn_no: res.grn.grn_no });
       setReloadKey((k) => k + 1);
     } catch (e) {
       setError((e as Error).message);
@@ -139,7 +139,8 @@ export default function PostingApp() {
             and the supplier payable includes it.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href="/retail/stock" className={btnCls}>Back to Stock</Link>
+            <Link href={`/retail/stock/label-templates?grn=${posted.id}`} className={btnCls}>Print Labels</Link>
+            <Link href="/retail/stock" className={btnGhostCls}>Back to Stock</Link>
           </div>
         </Card>
       )}
