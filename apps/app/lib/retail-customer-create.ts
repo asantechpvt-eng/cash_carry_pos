@@ -27,8 +27,10 @@ export interface CustomerCreateForm {
   name: string;
   phone: string;
   phone2: string;
+  whatsapp: string;
   email: string;
   address: string;
+  city: string;
   dateOfBirth: string;
   notes: string;
   /** (185) Discount type id ("" = none picked — the server applies
@@ -54,8 +56,10 @@ export function customerCreatePayload(form: CustomerCreateForm): {
   name: string;
   phone: string;
   phone2?: string;
+  whatsapp?: string;
   email?: string;
   address?: string;
+  city?: string;
   notes?: string;
   dateOfBirth?: string;
   customerTypeId?: string;
@@ -67,8 +71,10 @@ export function customerCreatePayload(form: CustomerCreateForm): {
     name: trim(form.name),
     phone: trim(form.phone),
     ...(trim(form.phone2) ? { phone2: trim(form.phone2) } : {}),
+    ...(trim(form.whatsapp) ? { whatsapp: trim(form.whatsapp) } : {}),
     ...(trim(form.email) ? { email: trim(form.email) } : {}),
     ...(trim(form.address) ? { address: trim(form.address) } : {}),
+    ...(trim(form.city) ? { city: trim(form.city) } : {}),
     ...(trim(form.notes) ? { notes: trim(form.notes) } : {}),
     ...(trim(form.dateOfBirth) ? { dateOfBirth: trim(form.dateOfBirth) } : {}),
     ...(trim(form.customerTypeId) ? { customerTypeId: trim(form.customerTypeId) } : {}),
@@ -120,7 +126,8 @@ export function planCustomerCreditSteps(
 /** Whether the form can submit: name + phone, both non-blank —
  *  the same gate the Customers page submit button uses. */
 export function canCreateCustomer(form: CustomerCreateForm): boolean {
-  return form.name.trim() !== "" && form.phone.trim() !== "";
+  // Owner Dec 9: sirf Name lazmi, baaki sab optional.
+  return form.name.trim() !== "";
 }
 
 export type CustomerCreateOutcome<T> =

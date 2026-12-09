@@ -225,6 +225,11 @@ export default function CreditApp({
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState("");
   const [addPhone, setAddPhone] = useState("");
+  const [addWhatsapp, setAddWhatsapp] = useState("");
+  const [addEmail, setAddEmail] = useState("");
+  const [addAddress, setAddAddress] = useState("");
+  const [addCity, setAddCity] = useState("");
+  const [addNotes, setAddNotes] = useState("");
   const [addType, setAddType] = useState("retail");
   const [addLimit, setAddLimit] = useState("");
   const [addOpening, setAddOpening] = useState("");
@@ -387,18 +392,16 @@ export default function CreditApp({
       setAddError("Enter the customer name.");
       return;
     }
-    if (addPhone.trim() === "") {
-      setAddError("Enter the customer phone number.");
-      return;
-    }
     const form: CustomerCreateForm = {
       name: addName,
       phone: addPhone,
       phone2: "",
-      email: "",
-      address: "",
+      whatsapp: addWhatsapp,
+      email: addEmail,
+      address: addAddress,
+      city: addCity,
       dateOfBirth: "",
-      notes: "",
+      notes: addNotes,
       customerTypeId: "",
       groupName: "",
       cardNo: "",
@@ -434,6 +437,11 @@ export default function CreditApp({
       setAddOpen(false);
       setAddName("");
       setAddPhone("");
+      setAddWhatsapp("");
+      setAddEmail("");
+      setAddAddress("");
+      setAddCity("");
+      setAddNotes("");
       setAddType("retail");
       setAddLimit("");
       setAddOpening("");
@@ -1263,7 +1271,7 @@ export default function CreditApp({
         <Modal>
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Add customer">
             <div
-              className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void addCustomer())}
             >
               <div className="flex items-center justify-between gap-2">
@@ -1283,63 +1291,51 @@ export default function CreditApp({
                   {addError}
                 </p>
               )}
-              <label className="mt-4 block text-sm text-muted">
-                Customer Name *
-                <input
-                  className={inputCls}
-                  type="text"
-                  autoFocus
-                  placeholder="e.g. Bilal Super Store"
-                  value={addName}
-                  onChange={(e) => setAddName(e.target.value)}
-                />
-              </label>
-              <label className="mt-3 block text-sm text-muted">
-                Phone *
-                <input
-                  className={inputCls}
-                  type="text"
-                  inputMode="tel"
-                  placeholder="e.g. 03001234567"
-                  value={addPhone}
-                  onChange={(e) => setAddPhone(e.target.value)}
-                />
-              </label>
-              <label className="mt-3 block text-sm text-muted">
-                Customer Type
-                <select
-                  className={inputCls}
-                  value={addType}
-                  onChange={(e) => setAddType(e.target.value)}
-                >
-                  <option value="retail">Retail</option>
-                  <option value="wholesale">Wholesale</option>
-                  <option value="distributor">Distributor</option>
-                  <option value="none">None</option>
-                </select>
-              </label>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <label className="block text-sm text-muted">
-                  Credit Limit (Rs)
-                  <input
-                    className={inputCls}
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Optional"
-                    value={addLimit}
-                    onChange={(e) => setAddLimit(e.target.value)}
-                  />
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm text-muted sm:col-span-2">
+                  Customer Name *
+                  <input className={inputCls} type="text" autoFocus placeholder="e.g. Bilal Super Store" value={addName} onChange={(e) => setAddName(e.target.value)} />
                 </label>
                 <label className="block text-sm text-muted">
-                  Opening Balance (Rs)
-                  <input
-                    className={inputCls}
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Optional"
-                    value={addOpening}
-                    onChange={(e) => setAddOpening(e.target.value)}
-                  />
+                  Phone (optional)
+                  <input className={inputCls} type="text" inputMode="tel" placeholder="e.g. 03001234567" value={addPhone} onChange={(e) => setAddPhone(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  WhatsApp (optional)
+                  <input className={inputCls} type="text" inputMode="tel" placeholder="Optional" value={addWhatsapp} onChange={(e) => setAddWhatsapp(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Email (optional)
+                  <input className={inputCls} type="text" inputMode="email" placeholder="Optional" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  City (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addCity} onChange={(e) => setAddCity(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted sm:col-span-2">
+                  Address (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addAddress} onChange={(e) => setAddAddress(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Customer Type (optional)
+                  <select className={inputCls} value={addType} onChange={(e) => setAddType(e.target.value)}>
+                    <option value="retail">Retail</option>
+                    <option value="wholesale">Wholesale</option>
+                    <option value="distributor">Distributor</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+                <label className="block text-sm text-muted">
+                  Credit Limit (Rs, optional)
+                  <input className={inputCls} type="text" inputMode="decimal" placeholder="Optional" value={addLimit} onChange={(e) => setAddLimit(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Opening Balance (Rs, optional)
+                  <input className={inputCls} type="text" inputMode="decimal" placeholder="Optional" value={addOpening} onChange={(e) => setAddOpening(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Note (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addNotes} onChange={(e) => setAddNotes(e.target.value)} />
                 </label>
               </div>
               <div className="mt-5 flex gap-2">

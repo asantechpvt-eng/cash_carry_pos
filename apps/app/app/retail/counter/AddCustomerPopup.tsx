@@ -49,8 +49,10 @@ function emptyForm(initialName: string, customerTypes: RetailCustomerType[]): Cu
     name: initialName,
     phone: "",
     phone2: "",
+    whatsapp: "",
     email: "",
     address: "",
+    city: "",
     dateOfBirth: "",
     notes: "",
     // The tenant's default type is pre-picked so the cashier sees
@@ -238,7 +240,7 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Phone *
+            Phone (optional)
             <input
               type="text"
               className={`${fieldCls} mt-1`}
@@ -251,7 +253,7 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Second phone
+            Second phone (optional)
             <input
               type="text"
               className={`${fieldCls} mt-1`}
@@ -264,7 +266,21 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Email
+            WhatsApp (optional)
+            <input
+              type="text"
+              inputMode="tel"
+              className={`${fieldCls} mt-1`}
+              style={fieldStyle}
+              value={form.whatsapp}
+              maxLength={40}
+              onChange={(e) => set({ whatsapp: e.target.value })}
+              placeholder="Optional"
+              aria-label="Customer WhatsApp"
+            />
+          </label>
+          <label className="text-xs text-muted">
+            Email (optional)
             <input
               type="email"
               className={`${fieldCls} mt-1`}
@@ -277,7 +293,7 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Address
+            Address (optional)
             <input
               type="text"
               className={`${fieldCls} mt-1`}
@@ -290,7 +306,20 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Date of birth
+            City (optional)
+            <input
+              type="text"
+              className={`${fieldCls} mt-1`}
+              style={fieldStyle}
+              value={form.city}
+              maxLength={80}
+              onChange={(e) => set({ city: e.target.value })}
+              placeholder="Optional"
+              aria-label="Customer city"
+            />
+          </label>
+          <label className="text-xs text-muted">
+            Date of birth (optional)
             <input
               type="date"
               className={`${fieldCls} mt-1`}
@@ -301,7 +330,7 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Customer Type
+            Customer Type (optional)
             <select
               className={`${fieldCls} mt-1`}
               style={fieldStyle}
@@ -319,7 +348,7 @@ export default function AddCustomerPopup({
             </select>
           </label>
           <label className="text-xs text-muted">
-            Group
+            Group (optional)
             <input
               type="text"
               className={`${fieldCls} mt-1`}
@@ -332,7 +361,7 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Card No.
+            Card No. (optional)
             <input
               type="text"
               className={`${fieldCls} mt-1`}
@@ -345,7 +374,7 @@ export default function AddCustomerPopup({
             />
           </label>
           <label className="text-xs text-muted">
-            Notes
+            Note (optional)
             <input
               type="text"
               className={`${fieldCls} mt-1`}

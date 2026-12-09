@@ -81,7 +81,7 @@ export function parseDateOfBirth(
 }
 
 export const CUSTOMER_COLUMNS = `
-  c.id, c.name, c.phone, c.phone_normalized, c.phone2, c.email, c.address, c.notes,
+  c.id, c.name, COALESCE(c.phone, '') AS phone, COALESCE(c.phone_normalized, '') AS phone_normalized, c.phone2, c.whatsapp, c.email, c.address, c.city, c.notes,
   c.credit_limit_paisa, c.customer_type, c.is_owner_khata,
   -- (185, Candela completion T2) Discount type + per-customer
   -- override percent + group + member card. The type's name and

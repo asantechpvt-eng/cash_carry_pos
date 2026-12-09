@@ -130,8 +130,10 @@ export default function CustomersApp() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [phone2, setPhone2] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
   const [dob, setDob] = useState("");
   const [notes, setNotes] = useState("");
   const [typeId, setTypeId] = useState("");
@@ -227,8 +229,10 @@ export default function CustomersApp() {
       name,
       phone,
       phone2,
+      whatsapp,
       email,
       address,
+      city,
       dateOfBirth: dob,
       notes,
       customerTypeId: typeId,
@@ -269,8 +273,10 @@ export default function CustomersApp() {
       setName("");
       setPhone("");
       setPhone2("");
+      setWhatsapp("");
       setEmail("");
       setAddress("");
+      setCity("");
       setDob("");
       setNotes("");
       setTypeId("");
@@ -334,27 +340,35 @@ export default function CustomersApp() {
                 <input type="text" className={inputCls} value={name} maxLength={120} required onChange={(e) => setName(e.target.value)} placeholder="Customer name" />
               </label>
               <label className="text-sm text-muted">
-                Phone *
-                <input type="text" className={inputCls} value={phone} maxLength={40} required onChange={(e) => setPhone(e.target.value)} placeholder="0300 1234567" />
+                Phone (optional)
+                <input type="text" className={inputCls} value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} placeholder="0300 1234567" />
               </label>
               <label className="text-sm text-muted">
-                Second phone
+                Second phone (optional)
                 <input type="text" className={inputCls} value={phone2} maxLength={40} onChange={(e) => setPhone2(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Email
+                WhatsApp (optional)
+                <input type="text" inputMode="tel" className={inputCls} value={whatsapp} maxLength={40} onChange={(e) => setWhatsapp(e.target.value)} placeholder="Optional" />
+              </label>
+              <label className="text-sm text-muted">
+                Email (optional)
                 <input type="email" className={inputCls} value={email} maxLength={160} onChange={(e) => setEmail(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Address
+                Address (optional)
                 <input type="text" className={inputCls} value={address} maxLength={500} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Date of birth
+                City (optional)
+                <input type="text" className={inputCls} value={city} maxLength={80} onChange={(e) => setCity(e.target.value)} placeholder="Optional" />
+              </label>
+              <label className="text-sm text-muted">
+                Date of birth (optional)
                 <input type="date" className={inputCls} value={dob} onChange={(e) => setDob(e.target.value)} />
               </label>
               <label className="text-sm text-muted">
-                Customer Type
+                Customer Type (optional)
                 <select className={inputCls} value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Customer type">
                   <option value="">None</option>
                   {types.map((t) => (
@@ -365,15 +379,15 @@ export default function CustomersApp() {
                 </select>
               </label>
               <label className="text-sm text-muted">
-                Group
+                Group (optional)
                 <input type="text" className={inputCls} value={groupName} maxLength={80} onChange={(e) => setGroupName(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Card No.
+                Card No. (optional)
                 <input type="text" className={inputCls} value={cardNo} maxLength={40} onChange={(e) => setCardNo(e.target.value)} placeholder="Optional member card number" />
               </label>
               <label className="text-sm text-muted">
-                Notes
+                Note (optional)
                 <input type="text" className={inputCls} value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
               </label>
             </div>
@@ -386,11 +400,11 @@ export default function CustomersApp() {
                 {allowCredit && (
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <label className="text-sm text-muted">
-                      Credit Limit (Rs)
+                      Credit Limit (Rs, optional)
                       <input type="text" inputMode="decimal" className={inputCls} value={creditLimit} onChange={(e) => setCreditLimit(e.target.value)} placeholder="e.g. 50000" aria-label="Credit Limit (Rs)" />
                     </label>
                     <label className="text-sm text-muted">
-                      Opening Balance (Rs)
+                      Opening Balance (Rs, optional)
                       <input type="text" inputMode="decimal" className={inputCls} value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} placeholder="Existing balance, e.g. 12540" aria-label="Opening Balance (Rs)" />
                     </label>
                   </div>
@@ -399,7 +413,7 @@ export default function CustomersApp() {
             )}
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <button type="submit" className={`${btnCls} shrink-0 whitespace-nowrap`} disabled={saving || name.trim() === "" || phone.trim() === ""}>
+                <button type="submit" className={`${btnCls} shrink-0 whitespace-nowrap`} disabled={saving || name.trim() === ""}>
                   {saving ? "Saving…" : "Add customer"}
                 </button>
               </div>

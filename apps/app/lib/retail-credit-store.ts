@@ -139,7 +139,7 @@ function summarize(
   };
 }
 
-const CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.customer_type, c.credit_limit_paisa,
+const CUSTOMER_SELECT = `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, c.customer_type, c.credit_limit_paisa,
                                   c.retail_salesman_id, u.full_name AS salesman_name
                            FROM customers c
                            LEFT JOIN users u ON u.id = c.retail_salesman_id
@@ -172,7 +172,7 @@ export async function fetchCustomerLedger(
   customerId: string,
 ) {
   const res = await client.query(
-    `SELECT c.id, c.name, c.phone, c.customer_type, c.credit_limit_paisa,
+    `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, c.customer_type, c.credit_limit_paisa,
             c.retail_salesman_id, u.full_name AS salesman_name
        FROM customers c
        LEFT JOIN users u ON u.id = c.retail_salesman_id

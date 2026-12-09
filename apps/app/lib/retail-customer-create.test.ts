@@ -17,8 +17,10 @@ const FULL: CustomerCreateForm = {
   name: "  Ahmed Khan ",
   phone: " 0300 1234567 ",
   phone2: " 0311 7654321 ",
+  whatsapp: " 0300 9998887 ",
   email: " ahmed@example.com ",
   address: "  Hasilpur ",
+  city: " Hasilpur ",
   dateOfBirth: "1990-05-01",
   notes: "  Regular ",
   customerTypeId: " type-10 ",
@@ -39,8 +41,10 @@ test("payload: required fields trimmed, blanks omitted, filled optionals kept", 
     name: "Ahmed Khan",
     phone: "0300 1234567",
     phone2: "0311 7654321",
+    whatsapp: "0300 9998887",
     email: "ahmed@example.com",
     address: "Hasilpur",
+    city: "Hasilpur",
     notes: "Regular",
     dateOfBirth: "1990-05-01",
     customerTypeId: "type-10",
@@ -52,8 +56,10 @@ test("payload: required fields trimmed, blanks omitted, filled optionals kept", 
       name: "Ahmed",
       phone: "03001234567",
       phone2: "   ",
+      whatsapp: "",
       email: "",
       address: "",
+      city: "",
       dateOfBirth: "",
       notes: "",
       customerTypeId: "",
@@ -117,7 +123,7 @@ test("credit steps: garbage amounts are refused before anything is created", () 
 test("submit gate: name + phone required, blanks do not count", () => {
   assert.equal(canCreateCustomer(FULL), true);
   assert.equal(canCreateCustomer({ ...FULL, name: "   " }), false);
-  assert.equal(canCreateCustomer({ ...FULL, phone: "" }), false);
+  assert.equal(canCreateCustomer({ ...FULL, phone: "" }), true); // sirf Name lazmi
 });
 
 test("201 attaches the new customer", () => {

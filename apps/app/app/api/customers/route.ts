@@ -83,16 +83,22 @@ export async function POST(req: Request) {
   if (!body) return badRequest("Invalid JSON body");
   const name = reqString(body.name, 120);
   if (!name) return badRequest("Customer name is required");
-  const phoneRaw = reqString(body.phone, 40);
-  if (!phoneRaw) return badRequest("Customer phone is required");
-  const normalized = normalizePhone(phoneRaw);
-  if (!normalized) return badRequest("Phone number looks invalid");
+  // Owner Dec 9: sirf Name lazmi — phone optional. A given phone
+  // must still be valid and unique; no phone = no duplicate check.
+  const phoneRaw = optString(body.phone, 40);
+  if (phoneRaw === undefined) return badRequest("phone must be a string");
+  const normalized = phoneRaw ? normalizePhone(phoneRaw) : null;
+  if (phoneRaw && !normalized) return badRequest("Phone number looks invalid");
   const phone2 = optString(body.phone2, 40);
   if (phone2 === undefined) return badRequest("phone2 must be a string");
+  const whatsapp = optString(body.whatsapp, 40);
+  if (whatsapp === undefined) return badRequest("whatsapp must be a string");
   const email = optString(body.email, 160);
   if (email === undefined) return badRequest("email must be a string");
   const address = optString(body.address, 500);
   if (address === undefined) return badRequest("address must be a string");
+  const city = optString(body.city, 80);
+  if (city === undefined) return badRequest("city must be a string");
   const notes = optString(body.notes, 1000);
   if (notes === undefined) return badRequest("notes must be a string");
   const dob = parseDateOfBirth(body.dateOfBirth);
@@ -119,13 +125,15 @@ export async function POST(req: Request) {
   if (cardNo === undefined) return badRequest("cardNo must be a string");
 
   const result = await withTenant(session.tenantId, async (client) => {
-    const existing = await client.query(
-      `SELECT ${CUSTOMER_COLUMNS} FROM customers c
-        WHERE c.phone_normalized = $1 AND c.merged_into_id IS NULL`,
-      [normalized],
-    );
-    if (existing.rows[0]) {
-      return { conflict: existing.rows[0] } as const;
+    if (normalized) {
+      const existing = await client.query(
+        `SELECT ${CUSTOMER_COLUMNS} FROM customers c
+          WHERE c.phone_normalized = $1 AND c.merged_into_id IS NULL`,
+        [normalized],
+      );
+      if (existing.rows[0]) {
+        return { conflict: existing.rows[0] } as const;
+      }
     }
     let resolvedTypeId: string | null = null;
     if (customerTypeId) {
@@ -151,12 +159,12 @@ export async function POST(req: Request) {
     }
     const res = await client.query(
       `INSERT INTO customers
-         (tenant_id, name, phone, phone_normalized, phone2, email, address, notes, date_of_birth,
+         (tenant_id, name, phone, phone_normalized, phone2, whatsapp, email, address, city, notes, date_of_birth,
           customer_type_id, group_name, card_no)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING id`,
       [
-        session.tenantId, name, phoneRaw, normalized, phone2, email, address, notes, dob.value,
+        session.tenantId, name, phoneRaw, normalized, phone2, whatsapp, email, address, city, notes, dob.value,
         resolvedTypeId, groupName, cardNo,
       ],
     );
