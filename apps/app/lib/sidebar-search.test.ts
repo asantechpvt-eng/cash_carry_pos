@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  dedupeSidebarItems,
   filterSidebarItems,
   firstSidebarMatch,
   normalizeSidebarQuery,
@@ -74,6 +75,27 @@ test("Enter navigates to the first match in NAV order", () => {
   });
   assert.equal(firstSidebarMatch(ITEMS, "zzzz"), null);
   assert.equal(firstSidebarMatch(ITEMS, ""), ITEMS[0]);
+});
+
+test("Find shows one hit per page; keywords entry wins (owner Dec 9, 2026 perfect, no duplicate)", () => {
+  const items = [
+    { href: "/retail/accounts/transactions", label: "Account Transactions" },
+    { href: "/retail/accounts/heads", label: "Account Heads" },
+    {
+      href: "/retail/accounts/transactions",
+      label: "Account Transactions",
+      keywords: "accounts journal voucher",
+    },
+    {
+      href: "/retail/accounts/heads",
+      label: "Account Heads",
+      keywords: "accounts chart of accounts",
+    },
+  ];
+  const deduped = dedupeSidebarItems(items);
+  assert.equal(deduped.length, 2);
+  assert.equal(filterSidebarItems(deduped, "journal").length, 1);
+  assert.equal(filterSidebarItems(deduped, "account").length, 2);
 });
 
 test("AppShell wires the search box (source markers)", () => {

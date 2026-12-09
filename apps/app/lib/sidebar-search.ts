@@ -51,6 +51,35 @@ export function filterSidebarItems<T extends SidebarSearchItem>(
   );
 }
 
+/**
+ * One hit per page (owner Dec 9, 2026: feature perfect, no
+ * duplicate/confusion). A page can ride both lists — Account
+ * Transactions / Account Heads are top-level entries AND inner
+ * entries carrying search keywords — so Find showed the same
+ * page twice. Dedupe by href: the entry WITH keywords wins
+ * (journal/voucher/chart still find it), at the first
+ * occurrence's position.
+ */
+export function dedupeSidebarItems<T extends SidebarSearchItem>(
+  items: readonly T[],
+): T[] {
+  const byHref = new Map<string, T>();
+  for (const item of items) {
+    const prev = byHref.get(item.href);
+    if (!prev || (!prev.keywords && item.keywords)) {
+      byHref.set(item.href, item);
+    }
+  }
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.href)) continue;
+    seen.add(item.href);
+    out.push(byHref.get(item.href) as T);
+  }
+  return out;
+}
+
 /** First match in NAV order, or null when nothing matches. Enter navigates here. */
 export function firstSidebarMatch<T extends SidebarSearchItem>(
   items: readonly T[],

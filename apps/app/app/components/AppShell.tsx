@@ -94,6 +94,7 @@ import {
   isRetailFullWidthRoute,
 } from "@/lib/retail-shell-nav";
 import {
+  dedupeSidebarItems,
   filterSidebarItems,
   firstSidebarMatch,
 } from "@/lib/sidebar-search";
@@ -2081,7 +2082,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const searchableNavItems =
     navQuery.trim() === ""
       ? visibleNavItems
-      : [...visibleNavItems, ...sidebarInnerEntries];
+      : dedupeSidebarItems([...visibleNavItems, ...sidebarInnerEntries]);
   const searchedNavItems = filterSidebarItems(searchableNavItems, navQuery);
 
   // "retail-shell" (Xona clone, Nov 2026; extended to the whole
