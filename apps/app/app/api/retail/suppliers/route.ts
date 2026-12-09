@@ -30,7 +30,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "accountant"] as const;
 
 const COLS =
-  "id, name, contact_name, phone, email, address, notes, is_active, created_at, updated_at";
+  "id, name, contact_name, phone, whatsapp, email, address, city, ntn, notes, is_active, created_at, updated_at";
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -76,15 +76,18 @@ export async function POST(req: Request) {
     const supplier = await withTenant(session.tenantId, async (client) => {
       const res = await client.query(
         `INSERT INTO suppliers
-           (tenant_id, name, contact_name, phone, email, address, notes, is_active)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${COLS}`,
+           (tenant_id, name, contact_name, phone, whatsapp, email, address, city, ntn, notes, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${COLS}`,
         [
           session.tenantId,
           s.name,
           s.contactName,
           s.phone,
+          s.whatsapp,
           s.email,
           s.address,
+          s.city,
+          s.ntn,
           s.notes,
           true,
         ],

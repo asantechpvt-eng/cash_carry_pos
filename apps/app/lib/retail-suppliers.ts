@@ -26,8 +26,11 @@ export interface RetailSupplierRow {
   name: string;
   contact_name: string | null;
   phone: string | null;
+  whatsapp?: string | null;
   email: string | null;
   address: string | null;
+  city?: string | null;
+  ntn?: string | null;
   notes: string | null;
   is_active: boolean;
   created_at: string;
@@ -100,7 +103,7 @@ export function filterSuppliers(
   const byQuery = !q
     ? [...rows]
     : rows.filter((r) =>
-        [r.name, r.contact_name ?? "", r.phone ?? "", r.email ?? ""]
+        [r.name, r.contact_name ?? "", r.phone ?? "", r.whatsapp ?? "", r.email ?? "", r.city ?? "", r.ntn ?? ""]
           .join(" ")
           .toLowerCase()
           .includes(q),
@@ -135,8 +138,11 @@ export function parseSupplierCreate(
     name: string;
     contactName: string | null;
     phone: string | null;
+    whatsapp: string | null;
     email: string | null;
     address: string | null;
+    city: string | null;
+    ntn: string | null;
     notes: string | null;
   };
 } | { error: string } {
@@ -166,8 +172,11 @@ export function parseSupplierCreate(
   const fields: Array<[string, number, string, string]> = [
     ["contactName", 120, "Contact name", "contactName"],
     ["phone", 40, "Phone", "phone"],
+    ["whatsapp", 40, "WhatsApp", "whatsapp"],
     ["email", 160, "Email", "email"],
     ["address", 500, "Address", "address"],
+    ["city", 80, "City", "city"],
+    ["ntn", 40, "NTN", "ntn"],
     ["notes", 1000, "Notes", "notes"],
   ];
   const out: Record<string, string | null> = {};
@@ -181,8 +190,11 @@ export function parseSupplierCreate(
       name,
       contactName: out.contactName,
       phone: out.phone,
+      whatsapp: out.whatsapp,
       email: out.email,
       address: out.address,
+      city: out.city,
+      ntn: out.ntn,
       notes: out.notes,
     },
   };

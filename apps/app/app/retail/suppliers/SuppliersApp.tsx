@@ -79,8 +79,11 @@ export default function SuppliersApp() {
   const [name, setName] = useState("");
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [ntn, setNtn] = useState("");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -224,16 +227,22 @@ export default function SuppliersApp() {
         name: name.trim(),
         contactName: contactName.trim() || undefined,
         phone: phone.trim() || undefined,
+        whatsapp: whatsapp.trim() || undefined,
         email: email.trim() || undefined,
         address: address.trim() || undefined,
+        city: city.trim() || undefined,
+        ntn: ntn.trim() || undefined,
         notes: notes.trim() || undefined,
       });
       setNotice(`“${res.supplier.name}” added.`);
       setName("");
       setContactName("");
       setPhone("");
+      setWhatsapp("");
       setEmail("");
       setAddress("");
+      setCity("");
+      setNtn("");
       setNotes("");
       setShowForm(false);
       await load();
@@ -369,23 +378,35 @@ export default function SuppliersApp() {
                 <input type="text" className={inputCls} value={name} maxLength={120} required onChange={(e) => setName(e.target.value)} placeholder="Supplier name" />
               </label>
               <label className="text-sm text-muted">
-                Contact person
+                Contact person (optional)
                 <input type="text" className={inputCls} value={contactName} maxLength={120} onChange={(e) => setContactName(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Phone
+                Phone (optional)
                 <input type="text" className={inputCls} value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Email
+                WhatsApp (optional)
+                <input type="text" inputMode="tel" className={inputCls} value={whatsapp} maxLength={40} onChange={(e) => setWhatsapp(e.target.value)} placeholder="Optional" />
+              </label>
+              <label className="text-sm text-muted">
+                Email (optional)
                 <input type="text" className={inputCls} value={email} maxLength={160} onChange={(e) => setEmail(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Address
+                Address (optional)
                 <input type="text" className={inputCls} value={address} maxLength={500} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" />
               </label>
               <label className="text-sm text-muted">
-                Notes
+                City (optional)
+                <input type="text" className={inputCls} value={city} maxLength={80} onChange={(e) => setCity(e.target.value)} placeholder="Optional" />
+              </label>
+              <label className="text-sm text-muted">
+                NTN (optional)
+                <input type="text" className={inputCls} value={ntn} maxLength={40} onChange={(e) => setNtn(e.target.value)} placeholder="Optional" />
+              </label>
+              <label className="text-sm text-muted">
+                Note (optional)
                 <input type="text" className={inputCls} value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
               </label>
             </div>

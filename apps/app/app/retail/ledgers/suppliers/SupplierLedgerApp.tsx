@@ -209,7 +209,14 @@ export default function SupplierLedgerApp({
   // POST /api/retail/suppliers as the Supplier screen.
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState("");
+  const [addContact, setAddContact] = useState("");
   const [addPhone, setAddPhone] = useState("");
+  const [addWhatsapp, setAddWhatsapp] = useState("");
+  const [addEmail, setAddEmail] = useState("");
+  const [addAddress, setAddAddress] = useState("");
+  const [addCity, setAddCity] = useState("");
+  const [addNtn, setAddNtn] = useState("");
+  const [addNotes, setAddNotes] = useState("");
   const [addOpening, setAddOpening] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -372,7 +379,14 @@ export default function SupplierLedgerApp({
         "/api/retail/suppliers",
         {
           name: addName.trim(),
+          contactName: addContact.trim() || undefined,
           phone: addPhone.trim() || undefined,
+          whatsapp: addWhatsapp.trim() || undefined,
+          email: addEmail.trim() || undefined,
+          address: addAddress.trim() || undefined,
+          city: addCity.trim() || undefined,
+          ntn: addNtn.trim() || undefined,
+          notes: addNotes.trim() || undefined,
         },
       );
       const created = res.supplier;
@@ -387,7 +401,14 @@ export default function SupplierLedgerApp({
       }
       setAddOpen(false);
       setAddName("");
+      setAddContact("");
       setAddPhone("");
+      setAddWhatsapp("");
+      setAddEmail("");
+      setAddAddress("");
+      setAddCity("");
+      setAddNtn("");
+      setAddNotes("");
       setAddOpening("");
       setQuery("");
       setFocusId(null);
@@ -1023,7 +1044,7 @@ export default function SupplierLedgerApp({
         <Modal>
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Add supplier">
             <div
-              className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              className="w-full max-w-2xl rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void addSupplier())}
             >
               <div className="flex items-center justify-between gap-2">
@@ -1043,39 +1064,48 @@ export default function SupplierLedgerApp({
                   {addError}
                 </p>
               )}
-              <label className="mt-4 block text-sm text-muted">
-                Supplier Name *
-                <input
-                  className={inputCls}
-                  type="text"
-                  autoFocus
-                  placeholder="e.g. Ali Traders"
-                  value={addName}
-                  onChange={(e) => setAddName(e.target.value)}
-                />
-              </label>
-              <label className="mt-3 block text-sm text-muted">
-                Phone
-                <input
-                  className={inputCls}
-                  type="text"
-                  inputMode="tel"
-                  placeholder="Optional"
-                  value={addPhone}
-                  onChange={(e) => setAddPhone(e.target.value)}
-                />
-              </label>
-              <label className="mt-3 block text-sm text-muted">
-                Opening Balance (Rs) — amount you already owe
-                <input
-                  className={inputCls}
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="Optional"
-                  value={addOpening}
-                  onChange={(e) => setAddOpening(e.target.value)}
-                />
-              </label>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm text-muted sm:col-span-2">
+                  Supplier Name *
+                  <input className={inputCls} type="text" autoFocus placeholder="e.g. Ali Traders" value={addName} onChange={(e) => setAddName(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Contact Person (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addContact} onChange={(e) => setAddContact(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Phone (optional)
+                  <input className={inputCls} type="text" inputMode="tel" placeholder="Optional" value={addPhone} onChange={(e) => setAddPhone(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  WhatsApp (optional)
+                  <input className={inputCls} type="text" inputMode="tel" placeholder="Optional" value={addWhatsapp} onChange={(e) => setAddWhatsapp(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Email (optional)
+                  <input className={inputCls} type="text" inputMode="email" placeholder="Optional" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted sm:col-span-2">
+                  Address (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addAddress} onChange={(e) => setAddAddress(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  City (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addCity} onChange={(e) => setAddCity(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  NTN (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addNtn} onChange={(e) => setAddNtn(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Opening Balance (Rs, optional) — amount you already owe
+                  <input className={inputCls} type="text" inputMode="decimal" placeholder="Optional" value={addOpening} onChange={(e) => setAddOpening(e.target.value)} />
+                </label>
+                <label className="block text-sm text-muted">
+                  Note (optional)
+                  <input className={inputCls} type="text" placeholder="Optional" value={addNotes} onChange={(e) => setAddNotes(e.target.value)} />
+                </label>
+              </div>
               <div className="mt-5 flex gap-2">
                 <button type="button" className={`${btnCls} flex-1`} disabled={busy} onClick={() => void addSupplier()}>
                   {busy ? "Adding…" : "Add Supplier"}
