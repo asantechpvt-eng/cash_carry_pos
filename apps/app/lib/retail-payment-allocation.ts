@@ -33,8 +33,9 @@ export function outstandingPurchases(
   purchaseKinds: string[],
   paymentKinds: string[],
 ): OutstandingPurchase[] {
+  const at = (e: AllocatableEntry) => String(e.created_at);
   const sorted = [...entries].sort((a, b) =>
-    a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
+    at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0,
   );
   const purchases: OutstandingPurchase[] = [];
   let creditPool = 0; // payments/returns waiting to allocate
@@ -42,7 +43,7 @@ export function outstandingPurchases(
     if (purchaseKinds.includes(e.kind) && e.amount_paisa > 0) {
       purchases.push({
         ref: e.ref ?? "Opening balance",
-        date: e.created_at.slice(0, 10),
+        date: String(e.created_at).slice(0, 10),
         total_paisa: e.amount_paisa,
         paid_paisa: 0,
         remaining_paisa: e.amount_paisa,
