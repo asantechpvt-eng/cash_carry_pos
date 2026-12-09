@@ -10,7 +10,7 @@ import { accountsGate } from "../../../gate";
 export async function POST(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
-) {
+): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const { id } = await params;

@@ -15,7 +15,7 @@ import { accountsGate, resolveAccountsBranch } from "../gate";
 // POST — manual journal voucher (balanced Dr=Cr enforced).
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function GET(req: Request) {
+export async function GET(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const q = new URL(req.url).searchParams;
@@ -75,7 +75,7 @@ export async function GET(req: Request) {
   return NextResponse.json(data);
 }
 
-export async function POST(req: Request) {
+export async function POST(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const body = await readJson(req);
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
     };
     return postManualVoucher(client, gate.session, voucher);
   });
-  if ("response" in result) return result.response;
+  if ("response" in result) return result.response as Response;
   if ("error" in result) return badRequest(result.error as string);
   if (isFailure(result)) {
     return NextResponse.json(result.payload, { status: result.status });

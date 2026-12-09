@@ -11,7 +11,7 @@ import { accountsGate, resolveAccountsBranch } from "../gate";
 // deduction included).
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function GET(req: Request) {
+export async function GET(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const q = new URL(req.url).searchParams;

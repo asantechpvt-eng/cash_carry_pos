@@ -12,7 +12,7 @@ import { accountsGate, resolveAccountsBranch } from "../gate";
 // GET /api/retail/accounts/heads — chart of accounts with live
 // journal balances. POST — add a head (optional opening balance
 // journals against Owner's Equity). ?format=csv exports.
-export async function GET(req: Request) {
+export async function GET(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const q = new URL(req.url).searchParams;
@@ -46,7 +46,7 @@ export async function GET(req: Request) {
   return NextResponse.json({ heads });
 }
 
-export async function POST(req: Request) {
+export async function POST(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const body = await readJson(req);

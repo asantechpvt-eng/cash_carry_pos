@@ -10,7 +10,7 @@ import { accountsGate } from "../gate";
 // the existing credit payment route (one posting path).
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function GET(req: Request) {
+export async function GET(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
   const q = new URL(req.url).searchParams;
