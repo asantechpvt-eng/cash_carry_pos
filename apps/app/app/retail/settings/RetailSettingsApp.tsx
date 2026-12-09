@@ -24,8 +24,6 @@ import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import HoursEditor from "../../components/HoursEditor";
 import ColorSchemeCard from "./ColorSchemeCard";
-import { ReceiptDesignerModal, useReceiptDesign } from "../components/ReceiptDesigner";
-import type { ReceiptKind } from "@/lib/retail-payment-slip";
 import {
   emptyOpeningHours,
   isOpenNow,
@@ -1246,71 +1244,6 @@ function BusinessProfileCard() {
  *  The QR is an IMAGE ONLY: it is printed on receipts for customers
  *  to scan. It connects to no payment service and no payment
  *  credential is collected here — the card says so plainly. */
-
-/** Receipt Design (owner Dec 10, 2026 ~03:30): both slip
- *  builders in Settings — tick which fields show on the
- *  Supplier Payment Receipt and the Customer Receipt. */
-function ReceiptDesignCard() {
-  const [supplierDesign, setSupplierDesign] = useReceiptDesign("supplier_payment");
-  const [customerDesign, setCustomerDesign] = useReceiptDesign("customer_receipt");
-  const [openKind, setOpenKind] = useState<ReceiptKind | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const tiles: { kind: ReceiptKind; title: string; text: string }[] = [
-    {
-      kind: "supplier_payment",
-      title: "Supplier Payment Receipt",
-      text: "The receipt that prints after Pay Supplier — shop, amount, source, purchase reference, remaining balance.",
-    },
-    {
-      kind: "customer_receipt",
-      title: "Customer Receipt",
-      text: "The receipt that prints after Receive Payment — shop, amount, source, bill reference, balance remaining.",
-    },
-  ];
-  return (
-    <Card title="Receipt Design — Supplier Payment & Customer Receipt">
-      <p className="text-sm text-muted">
-        Design your own receipts: tick the fields you want to show, watch the
-        live preview, and save. Every print uses your design. You can also
-        open the designer from the Design Receipt button on the Supplier
-        Ledger and Customer Ledger.
-      </p>
-      {notice && (
-        <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2 text-sm text-emerald-200">
-          {notice}
-        </p>
-      )}
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        {tiles.map((t) => (
-          <div key={t.kind} className="rounded-2xl border border-line bg-inset/40 p-5">
-            <p className="text-base font-extrabold text-ink">{t.title}</p>
-            <p className="mt-1 text-sm text-muted">{t.text}</p>
-            <button
-              type="button"
-              className={`${btnCls} mt-4`}
-              onClick={() => setOpenKind(t.kind)}
-            >
-              Design Receipt
-            </button>
-          </div>
-        ))}
-      </div>
-      {openKind && (
-        <ReceiptDesignerModal
-          kind={openKind}
-          shopName="Alkareem Cash and Carry"
-          initialDesign={openKind === "supplier_payment" ? supplierDesign : customerDesign}
-          onClose={() => setOpenKind(null)}
-          onSaved={(d) => {
-            if (openKind === "supplier_payment") setSupplierDesign(d);
-            else setCustomerDesign(d);
-            setNotice("Receipt design saved — every print will use it.");
-          }}
-        />
-      )}
-    </Card>
-  );
-}
 
 function ReceiptCard() {
   const [loaded, setLoaded] = useState(false);
@@ -3209,9 +3142,6 @@ export default function RetailSettingsApp() {
       <ReceiptCard />
       </div>
 
-      <div id="settings-receipt-design" className="scroll-mt-24">
-      <ReceiptDesignCard />
-      </div>
 
       <div id="settings-color-scheme" className="scroll-mt-24">
       <ColorSchemeCard />
