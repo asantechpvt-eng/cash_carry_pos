@@ -89,6 +89,8 @@ export interface OwnerDayCloseCsvInput {
   grossProfitPaisa: number;
   netSalePaisa?: number;
   cogsPaisa?: number;
+  cashExtraPaisa?: number;
+  otherIncomePaisa?: number;
   marginPercent: number | null;
   floatPaisa: number;
   cashYouShouldHavePaisa: number;
@@ -180,6 +182,18 @@ export function ownerDayCloseCsvRows(
           : "Difference",
       rs(d.variancePaisa),
     ]);
+  // Owner Dec 9 ~20:19: Cash Extra clearly mentioned + profit hit.
+  if ((d.cashExtraPaisa ?? 0) > 0)
+    rows.push(["Profit", "Cash Extra (profit hit +)", rs(d.cashExtraPaisa ?? 0)]);
+  rows.push(
+    ["Profit", "Other income (incl. Cash Extra)", rs(d.otherIncomePaisa ?? 0)],
+    ["Profit", "Less: expenses", rs(-d.expensesPaisa)],
+    [
+      "Profit",
+      "Net profit (gross + other income - expenses)",
+      rs(d.grossProfitPaisa + (d.otherIncomePaisa ?? 0) - d.expensesPaisa),
+    ],
+  );
   for (const b of d.banks)
     rows.push(["Bank balances", `${b.name} (${b.channel})`, rs(b.balancePaisa)]);
   rows.push(

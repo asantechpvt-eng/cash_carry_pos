@@ -325,6 +325,22 @@ export async function GET(req: Request) {
       closes,
     };
 
+    // Cash Extra + other income in range (owner Dec 9 ~20:19:
+    // "jo extra cash agr ho gya to wo b report mn ana chahey or
+    // profit hit ho ga shyd extra cash sy" — yes: Cash Extra is a
+    // manual-profit income row + journal Dr Cash / Cr Other Income
+    // (4040), the same basis A-01 and Month Close add to profit).
+    const extraVals: unknown[] = [from, to];
+    const extraRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa) FILTER (WHERE source_cash_count_id IS NOT NULL), 0) AS cash_extra,
+              COALESCE(SUM(amount_paisa), 0) AS other_income
+         FROM retail_manual_profits
+        WHERE profit_date >= $1::date AND profit_date <= $2::date${branchCond("branch_id", extraVals)}`,
+      extraVals,
+    );
+    const cashExtraPaisa = num(extraRes.rows[0]?.cash_extra);
+    const otherIncomePaisa = num(extraRes.rows[0]?.other_income);
+
     // Bank balances now (all-time position, channels apart).
     const banks = await listBanks(client);
     const balances = await fetchBankBalances(client);
@@ -370,6 +386,8 @@ export async function GET(req: Request) {
       khata_receivable_paisa: khataReceivablePaisa,
       supplier_payable_paisa: supplierPayablePaisa,
       profit: profit.totals,
+      cash_extra_paisa: cashExtraPaisa,
+      other_income_paisa: otherIncomePaisa,
     };
   });
 
@@ -393,5 +411,7 @@ export async function GET(req: Request) {
     khata_receivable_paisa: result.khata_receivable_paisa,
     supplier_payable_paisa: result.supplier_payable_paisa,
     profit: result.profit,
+    cash_extra_paisa: result.cash_extra_paisa,
+    other_income_paisa: result.other_income_paisa,
   });
 }

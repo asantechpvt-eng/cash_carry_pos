@@ -115,6 +115,8 @@ interface OwnerDayCloseData {
     is_card_bank: boolean;
     balance_paisa: number;
   }[];
+  cash_extra_paisa: number;
+  other_income_paisa: number;
   khata_receivable_paisa: number;
   supplier_payable_paisa: number;
   profit: {
@@ -306,6 +308,8 @@ export default function OwnerDayCloseApp() {
       grossProfitPaisa: data.profit.gross_profit_paisa,
       netSalePaisa: data.profit.net_sale_paisa,
       cogsPaisa: data.profit.net_cogs_paisa,
+      cashExtraPaisa: data.cash_extra_paisa,
+      otherIncomePaisa: data.other_income_paisa,
       marginPercent: data.profit.margin_percent,
       floatPaisa: data.drawer.float_paisa,
       cashYouShouldHavePaisa: data.drawer.cash_you_should_have_paisa,
@@ -504,6 +508,21 @@ export default function OwnerDayCloseApp() {
                     : `${data.profit.margin_percent}% margin`
                 }
               />
+              {data.cash_extra_paisa > 0 ? (
+                <Line label="Cash Extra (profit hit +)" paisa={data.cash_extra_paisa} />
+              ) : null}
+              <Line label="Other income (incl. Cash Extra)" paisa={data.other_income_paisa} />
+              <Line label="Less: expenses" paisa={-data.expenses.total_paisa} />
+              <Line
+                label="Net profit"
+                paisa={
+                  data.profit.gross_profit_paisa +
+                  data.other_income_paisa -
+                  data.expenses.total_paisa
+                }
+                strong
+                sub="gross + other income − expenses"
+              />
             </Card>
 
             <Card title="How the sale was paid">
@@ -624,6 +643,12 @@ export default function OwnerDayCloseApp() {
                   paisa={data.drawer.variance_paisa}
                   strong
                 />
+              ) : null}
+              {data.cash_extra_paisa > 0 ? (
+                <Line label="Cash Extra" paisa={data.cash_extra_paisa} strong />
+              ) : data.drawer.variance_paisa !== null &&
+                data.drawer.variance_paisa > 0 ? (
+                <Line label="Cash Extra" paisa={data.drawer.variance_paisa} strong />
               ) : null}
               {data.drawer.counted_paisa !== null ? (
                 <Line label="Counted cash" paisa={data.drawer.counted_paisa} />
