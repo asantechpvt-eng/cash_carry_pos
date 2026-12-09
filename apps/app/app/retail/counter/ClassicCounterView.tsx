@@ -2819,7 +2819,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // Buttons step down a notch below 1400px (10.5px, tighter
     // padding) and the full 12px size + kbd hints return only
     // at 1700px+, where the row provably fits one line.
-    "rounded-lg border border-line bg-panel px-[3px] py-1 text-[10.5px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1 min-[1400px]:text-[11px] min-[1700px]:px-1.5 min-[1700px]:text-xs";
+    "rounded-lg border border-line bg-panel px-[3px] py-1 text-[10.5px] max-[1300px]:px-[2px] max-[1300px]:text-[10px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1 min-[1400px]:text-[11px] min-[1700px]:px-1.5 min-[1700px]:text-xs";
   // Compact row-button class for the held / sales-return panel lists
   // (layout batch Nov 18 2026 — KKR 79cd17d1: Recent Orders drawer rows
   // went 13px -> 12px, px-1.5 py-1, min-h-9; KKR's min-h-9 was
@@ -5209,7 +5209,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             the old second row merged into this ONE strip —
             every button reachable here, nothing dropped. */}
         <div
-          className="flex flex-wrap items-center gap-[3px] min-[1700px]:gap-2"
+          className="flex w-full flex-wrap items-center justify-between gap-[3px] min-[1700px]:gap-2"
           role="toolbar"
           aria-label="Counter shortcuts"
         >
