@@ -1338,6 +1338,7 @@ function ExportsCard() {
     { kind: "audit", label: "Audit Stock Report" },
     { kind: "audit-trail", label: "Audit Trail (B)" },
     { kind: "price-change-history", label: "Price Change History (B)" },
+    { kind: "bill-audit", label: "Deleted / Edited Bill Audit (B)" },
   ];
   return (
     <Card title="Export CSV / PDF / Excel">
@@ -4176,6 +4177,467 @@ function AuditTrailSection() {
 }
 
 // ---------------------------------------------------------------------------
+// B — Deleted / Edited Bill Audit (owner Dec 9, 2026 "han bna do",
+// Nimbus copy 4/5): every voided, deleted, edited or
+// return-adjusted bill — who changed it, when, before → after
+// amount, difference and reason. Bills are never edited or
+// deleted after completion here; void (PIN + reason) and line
+// return are the only changes, and both land in this report.
+// ---------------------------------------------------------------------------
+
+interface BillAuditUiRow {
+  id: string;
+  type: "voided" | "return_adjusted" | "deleted" | "edited";
+  sale_id: string | null;
+  bill_ref: string;
+  bill_at: string | null;
+  changed_at: string;
+  cashier_name: string | null;
+  actor_name: string | null;
+  approver_name: string | null;
+  branch_name: string | null;
+  customer_name: string | null;
+  items_count: number | null;
+  before_paisa: number | null;
+  after_paisa: number | null;
+  difference_paisa: number | null;
+  reason: string | null;
+  change_summary: string;
+  payment_label: string | null;
+  return_no: string | null;
+}
+
+const BILL_AUDIT_TYPE_UI: Record<BillAuditUiRow["type"], { label: string; cls: string }> = {
+  voided: { label: "Voided", cls: "bg-red-100 text-red-800" },
+  return_adjusted: { label: "Return-adjusted", cls: "bg-amber-100 text-amber-800" },
+  deleted: { label: "Deleted", cls: "bg-red-200 text-red-900" },
+  edited: { label: "Edited", cls: "bg-sky-100 text-sky-800" },
+};
+
+function BillAuditSection() {
+  const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [cashier, setCashier] = useState<string>("all");
+  const [actor, setActor] = useState<string>("all");
+  const [type, setType] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [generation, setGeneration] = useState(0);
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+
+  const [report, setReport] = useState<{
+    business_name: string | null;
+    branches: { id: string; name: string }[];
+    branch_filter: string;
+    rows: BillAuditUiRow[];
+    totals: {
+      rows: number; voided_count: number; voided_paisa: number;
+      return_count: number; return_paisa: number;
+      deleted_count: number; deleted_paisa: number;
+      edited_count: number; edited_difference_paisa: number;
+      removed_paisa: number;
+    };
+    total_rows: number;
+    page: number;
+    page_size: number;
+    cashiers: { id: string; name: string }[];
+    actors: { id: string; name: string }[];
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ row: BillAuditUiRow; sale: BillProfitDetail | null } | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const queryString = useCallback(
+    (withPage: boolean) => {
+      const query = new URLSearchParams({ from: range.from, to: range.to });
+      if (branch !== "all") query.set("branch", branch);
+      if (cashier !== "all") query.set("cashier_id", cashier);
+      if (actor !== "all") query.set("actor_id", actor);
+      if (type !== "all") query.set("type", type);
+      if (search.trim()) query.set("q", search.trim());
+      if (withPage) {
+        query.set("page", String(page));
+        query.set("page_size", "50");
+      }
+      return query.toString();
+    },
+    [range, branch, cashier, actor, type, search, page],
+  );
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<NonNullable<typeof report>>(
+          `/api/retail/reports/bill-audit?${queryString(true)}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [queryString, generation]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [range, branch, cashier, actor, type, search]);
+
+  const openBill = async (row: BillAuditUiRow) => {
+    if (!row.sale_id) {
+      setDetail({ row, sale: null });
+      return;
+    }
+    try {
+      const res = await apiGet<{ sale: BillProfitDetail }>(
+        `/api/retail/sales/${row.sale_id}`,
+      );
+      setDetail({ row, sale: res.sale });
+      setDetailError(null);
+    } catch (e) {
+      setDetailError((e as Error).message);
+    }
+  };
+
+  const money = (paisa: number | null) => (paisa === null ? "—" : formatPaisa(paisa));
+  const diff = (r: BillAuditUiRow) => {
+    if (r.difference_paisa === null) return "—";
+    if (r.difference_paisa === 0) return formatPaisa(0);
+    return `${r.difference_paisa > 0 ? "+" : "−"}${formatPaisa(Math.abs(r.difference_paisa))}`;
+  };
+  const hasActiveFilters =
+    cashier !== "all" || actor !== "all" || type !== "all" ||
+    search.trim() !== "" || branch !== "all";
+  const totalPages = report ? Math.max(1, Math.ceil(report.total_rows / report.page_size)) : 1;
+
+  return (
+    <Card title="Deleted / Edited Bill Audit (B)">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Every bill that was voided, deleted, edited or adjusted by a return — who made
+        the bill, who changed it and when, the amount before and after, and the reason.
+        A completed bill is never edited or deleted here: a wrong bill is voided with a
+        supervisor PIN and reason, or items are returned with a reason — so every change
+        stays on record. Click a row to see the bill.
+      </p>
+      <NimbusReportFilter
+        title="Filter bill changes"
+        range={range}
+        onRangeChange={setRange}
+        branch={
+          report && report.branches.length > 1 && branchLock.canSwitch
+            ? {
+                value: branch,
+                onChange: setBranch,
+                options: [
+                  { value: "all", label: "All branches" },
+                  ...report.branches.map((b) => ({ value: b.id, label: b.name })),
+                ],
+              }
+            : undefined
+        }
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={hasActiveFilters}
+        onClear={() => {
+          setCashier("all");
+          setActor("all");
+          setType("all");
+          setSearch("");
+        }}
+        resultText={
+          report
+            ? `${report.total_rows} ${report.total_rows === 1 ? "change" : "changes"}`
+            : undefined
+        }
+        activeChips={[
+          ...(search.trim() ? [{ key: "q", label: `Search: ${search.trim()}`, onRemove: () => setSearch("") }] : []),
+          ...(type !== "all" ? [{ key: "type", label: `Type: ${BILL_AUDIT_TYPE_UI[type as BillAuditUiRow["type"]]?.label ?? type}`, onRemove: () => setType("all") }] : []),
+        ]}
+        exportBase="/api/retail/exports/bill-audit"
+        exportQuery={queryString(false)}
+        extra={
+          <>
+            <label className="text-sm text-muted">
+              Search Bill / Customer
+              <input
+                className={inputCls}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Bill no., customer or return no."
+              />
+            </label>
+            <label className="text-sm text-muted">
+              Type
+              <select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="all">All types</option>
+                <option value="voided">Voided</option>
+                <option value="return_adjusted">Return-adjusted</option>
+                <option value="deleted">Deleted</option>
+                <option value="edited">Edited</option>
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Cashier (made the bill)
+              <select className={inputCls} value={cashier} onChange={(e) => setCashier(e.target.value)}>
+                <option value="all">All cashiers</option>
+                {(report?.cashiers ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Changed By
+              <select className={inputCls} value={actor} onChange={(e) => setActor(e.target.value)}>
+                <option value="all">Everyone</option>
+                {(report?.actors ?? []).map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </label>
+          </>
+        }
+      />
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      <ErrorBox error={detailError} onDismiss={() => setDetailError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading bill audit…</p>}
+      {report && (
+        <>
+          <p className="mb-3 text-sm font-semibold text-ink">
+            {report.business_name ?? "Deleted / Edited Bill Audit"} — {range.from} to {range.to}
+            {report.branches.length > 1
+              ? ` — ${report.branch_filter === "all" ? "all branches" : (report.branches.find((b) => b.id === report.branch_filter)?.name ?? "")}`
+              : ""}
+          </p>
+          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+            <StatCard label="Bill Changes" value={String(report.totals.rows)} sub="In this range and filters" icon={<span aria-hidden>#</span>} />
+            <StatCard label="Voided" value={formatPaisa(report.totals.voided_paisa)} sub={`${report.totals.voided_count} ${report.totals.voided_count === 1 ? "bill" : "bills"} voided`} icon={<span aria-hidden>✕</span>} />
+            <StatCard label="Return-adjusted" value={formatPaisa(report.totals.return_paisa)} sub={`${report.totals.return_count} ${report.totals.return_count === 1 ? "return" : "returns"}`} icon={<span aria-hidden>↩</span>} />
+            <StatCard label="Deleted / Edited" value={`${report.totals.deleted_count} / ${report.totals.edited_count}`} sub="Bills cannot be edited or deleted" icon={<span aria-hidden>✎</span>} />
+            <StatCard label="Stopped Counting" value={formatPaisa(report.totals.removed_paisa)} sub="Voided + returned + deleted" icon={<span aria-hidden>Rs</span>} />
+          </div>
+          {report.rows.length === 0 ? (
+            <EmptyNote>
+              No bill was voided, deleted, edited or return-adjusted in this range with these filters.
+            </EmptyNote>
+          ) : (
+            <>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Bill / Invoice No.</th>
+                      <th className={thCls}>Type</th>
+                      <th className={thCls}>Changed</th>
+                      <th className={thCls}>Bill Made By</th>
+                      <th className={thCls}>Customer / Branch</th>
+                      <th className={thNumCls}>Before</th>
+                      <th className={thNumCls}>After</th>
+                      <th className={thNumCls}>Difference</th>
+                      <th className={thCls}>Reason / What Changed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.rows.map((r) => (
+                      <tr
+                        key={r.id}
+                        className={`cursor-pointer border-t border-line ${trCls}`}
+                        onClick={() => void openBill(r)}
+                        title="Click to see this bill"
+                      >
+                        <td className={`${tdCls} font-semibold text-ink`}>
+                          {r.bill_ref}
+                          {r.return_no ? (
+                            <span className="block text-xs font-normal text-muted">{r.return_no}</span>
+                          ) : null}
+                        </td>
+                        <td className={tdCls}>
+                          <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${BILL_AUDIT_TYPE_UI[r.type].cls}`}>
+                            {BILL_AUDIT_TYPE_UI[r.type].label}
+                          </span>
+                          {r.payment_label ? (
+                            <span className="block text-xs text-muted">{r.payment_label}</span>
+                          ) : null}
+                        </td>
+                        <td className={tdCls}>
+                          {billProfitDateTime(r.changed_at)}
+                          <span className="block text-xs text-muted">
+                            by {r.actor_name ?? "Not recorded"}
+                            {r.approver_name ? ` · PIN: ${r.approver_name}` : ""}
+                          </span>
+                        </td>
+                        <td className={tdCls}>
+                          {r.cashier_name ?? "—"}
+                          <span className="block text-xs text-muted">
+                            {r.bill_at ? billProfitDateTime(r.bill_at) : "—"}
+                            {r.items_count !== null ? ` · ${r.items_count} items` : ""}
+                          </span>
+                        </td>
+                        <td className={tdCls}>
+                          {r.customer_name ?? "Walking Customer"}
+                          <span className="block text-xs text-muted">{r.branch_name ?? "—"}</span>
+                        </td>
+                        <td className={tdNumCls}>{money(r.before_paisa)}</td>
+                        <td className={`${tdNumCls} font-semibold text-ink`}>{money(r.after_paisa)}</td>
+                        <td className={`${tdNumCls} font-bold ${r.difference_paisa !== null && r.difference_paisa < 0 ? "text-red-600" : "text-emerald-700"}`}>
+                          {diff(r)}
+                        </td>
+                        <td className={tdCls}>
+                          {r.reason ? <span className="font-medium text-ink">{r.reason}</span> : "—"}
+                          <span className="block text-xs text-muted">{r.change_summary}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={5}>
+                        Total — {report.totals.rows} {report.totals.rows === 1 ? "change" : "changes"}
+                        {" "}({report.totals.voided_count} voided, {report.totals.return_count} return-adjusted
+                        {report.totals.deleted_count > 0 ? `, ${report.totals.deleted_count} deleted` : ""}
+                        {report.totals.edited_count > 0 ? `, ${report.totals.edited_count} edited` : ""})
+                      </td>
+                      <td className={tdNumCls} />
+                      <td className={tdNumCls} />
+                      <td className={`${tdNumCls} text-red-600`}>
+                        {report.totals.removed_paisa > 0 ? `−${formatPaisa(report.totals.removed_paisa)}` : formatPaisa(0)}
+                      </td>
+                      <td className={tdCls} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              {totalPages > 1 && (
+                <div className="mt-3 flex items-center gap-3 text-sm">
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-muted">
+                    Page {report.page} of {totalPages} — totals cover all {report.total_rows} changes
+                  </span>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {detail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Bill ${detail.row.bill_ref} audit details`}
+          onClick={() => setDetail(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-surface p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-base font-bold text-ink">
+                  Bill {detail.row.bill_ref} — {BILL_AUDIT_TYPE_UI[detail.row.type].label}
+                </p>
+                <p className="text-sm text-muted">
+                  Changed {billProfitDateTime(detail.row.changed_at)} by{" "}
+                  {detail.row.actor_name ?? "Not recorded"}
+                  {detail.row.approver_name ? ` · approved by ${detail.row.approver_name} (PIN)` : ""}
+                  {" · "}made by {detail.row.cashier_name ?? "—"}
+                  {detail.row.bill_at ? ` on ${billProfitDateTime(detail.row.bill_at)}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={btnGhostCls}
+                onClick={() => setDetail(null)}
+                aria-label="Close bill audit details"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mb-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+              <p className="text-muted">Before<br /><span className="font-semibold text-ink">{money(detail.row.before_paisa)}</span></p>
+              <p className="text-muted">After<br /><span className="font-semibold text-ink">{money(detail.row.after_paisa)}</span></p>
+              <p className="text-muted">Difference<br /><span className="font-semibold text-ink">{diff(detail.row)}</span></p>
+              <p className="text-muted">Customer<br /><span className="font-semibold text-ink">{detail.row.customer_name ?? "Walking Customer"}</span></p>
+            </div>
+            <p className="mb-1 text-sm text-muted">
+              Reason: <span className="font-medium text-ink">{detail.row.reason ?? "—"}</span>
+            </p>
+            <p className="mb-4 text-sm text-muted">{detail.row.change_summary}</p>
+            {detail.sale ? (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Item</th>
+                      <th className={thNumCls}>Qty</th>
+                      <th className={thNumCls}>Price</th>
+                      <th className={thNumCls}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.sale.items.map((i) => (
+                      <tr key={i.id} className={`border-t border-line ${trCls}`}>
+                        <td className={`${tdCls} font-medium text-ink`}>{i.product_name}</td>
+                        <td className={tdNumCls}>{i.qty}{i.unit_name ? ` ${i.unit_name}` : ""}</td>
+                        <td className={tdNumCls}>{formatPaisa(Number(i.unit_price_paisa))}</td>
+                        <td className={tdNumCls}>{formatPaisa(Number(i.line_total_paisa))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyNote>
+                This bill no longer exists in sales — the audit snapshot above is its record.
+              </EmptyNote>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // B — Price Change History (owner Dec 8, 2026): when an item's price
 // changed, who changed it, old vs new side by side. Built on the
 // audit_log — product form edits, bulk price updates, batch cost
@@ -6357,6 +6819,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "z-reports": () => <ZReportsSection />,
   "audit-trail": () => <AuditTrailSection />,
   "price-change-history": () => <PriceChangeHistorySection />,
+  "bill-audit": () => <BillAuditSection />,
   exports: () => <ExportsCard />,
   // Premium filters train (owner Dec 7, 2026): Nimbus A/B/C/D groups
   // + Custom Report builder.

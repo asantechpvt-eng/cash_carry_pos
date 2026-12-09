@@ -16,6 +16,8 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { createSaleReturn } from "@/lib/retail-sale-return-store";
 import { fetchRetailSale } from "@/lib/retail-sale-store";
+import { fetchBillSnapshot } from "@/lib/retail-bill-audit-store";
+import { billChangeSummary, returnLinesSummary } from "@/lib/retail-bill-audit";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // /api/retail/sales/[id]/return (Candela C5, 173) — line returns
@@ -154,9 +156,48 @@ export async function POST(
           createdBy: session.userId,
         });
         if ("error" in result) return result;
+        // Deleted/Edited Bill Audit (Dec 9): snapshot + exact
+        // before/after net amounts + plain-words line summary.
+        // The snapshot is read after the return, so its net is
+        // the AFTER amount; before = after + this return.
+        const snapshot = await fetchBillSnapshot(client, id);
+        const afterPaisa =
+          snapshot && typeof snapshot.net_paisa === "number"
+            ? snapshot.net_paisa
+            : null;
+        const lineRows = await client.query(
+          `SELECT ri.qty, i.product_name
+             FROM retail_sale_return_items ri
+             JOIN retail_sale_returns r ON r.id = ri.return_id
+             JOIN retail_sale_items i ON i.id = ri.sale_item_id
+            WHERE r.return_no = $1 AND r.sale_id = $2
+            ORDER BY ri.created_at ASC`,
+          [result.returnNo, id],
+        );
         await audit(client, session, "retail.sale.return", "retail_sale", id, {
           return_no: result.returnNo,
           total_paisa: result.totalPaisa,
+          before_paisa:
+            afterPaisa === null ? null : afterPaisa + result.totalPaisa,
+          after_paisa: afterPaisa,
+          branch_id: snapshot?.branch_id ?? null,
+          customer_name: snapshot?.customer_name ?? null,
+          items_count: snapshot?.items_count ?? null,
+          payment_method: snapshot?.payment_method ?? null,
+          change_summary: billChangeSummary({
+            type: "return_adjusted",
+            itemsCount: null,
+            creditReversedPaisa: result.creditReversedPaisa,
+            refundPaisa: result.refundPaisa,
+            returnNo: result.returnNo,
+            linesSummary: returnLinesSummary(
+              lineRows.rows.map((l) => ({
+                product_name: l.product_name as string,
+                qty: Number(l.qty),
+              })),
+            ),
+          }),
+          snapshot,
           refund_paisa: result.refundPaisa,
           credit_reversed_paisa: result.creditReversedPaisa,
           restored_batches: result.restoredBatches,

@@ -187,6 +187,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "bill-audit",
+        title: "Deleted / Edited Bill Audit (B)",
+        description: "Every voided, deleted, edited or return-adjusted bill — who changed it, when, before and after amount, and the reason.",
+        keywords: "deleted bill edited bill void bill audit deleted edited voided cancelled bill history who voided b",
+        roles: MANAGERS,
+      },
+      {
         id: "cashier-exceptions",
         title: "Cashier exceptions",
         description: "Cancelled bills, big discounts and supervisor approvals — per cashier, per day.",

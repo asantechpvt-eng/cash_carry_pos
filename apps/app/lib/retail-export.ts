@@ -25,6 +25,11 @@ import { reorderStatusLabel } from "./retail-top-selling.ts";
 import type { ManualProfitRecord } from "./retail-manual-profits.ts";
 import type { RetailSalesReportRow } from "./retail-dashboard.ts";
 import type { DayCloseBucket } from "./retail-day-close.ts";
+import {
+  BILL_AUDIT_TYPE_LABELS,
+  type BillAuditRow,
+  type BillAuditTotals,
+} from "./retail-bill-audit.ts";
 
 export const RETAIL_EXPORT_FORMATS = ["csv", "pdf", "xlsx"] as const;
 export type RetailExportFormat = (typeof RETAIL_EXPORT_FORMATS)[number];
@@ -2057,6 +2062,77 @@ export function priceChangeHistoryExportTable(
     rows: rows.map((r) => [
       r.created_at, r.sku, r.name, r.change, r.old_price, r.new_price, r.change_amount,
       r.actor_name ?? "System", r.source,
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Deleted / Edited Bill Audit (owner Dec 9, 2026): the same rows
+// the report screen shows, so the file can never disagree with it.
+// ---------------------------------------------------------------------------
+
+export function billAuditExportTable(
+  rows: readonly BillAuditRow[],
+  totals: BillAuditTotals,
+  from: string,
+  to: string,
+): ExportTable {
+  const dateTime = (iso: string | null) =>
+    iso === null
+      ? "—"
+      : new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Karachi",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }).format(new Date(iso));
+  const money = (paisa: number | null) =>
+    paisa === null ? "—" : `Rs ${paisaToRupeesText(paisa)}`;
+  return {
+    title: "Deleted / Edited Bill Audit (B)",
+    subtitle: `Every voided, deleted, edited or return-adjusted bill, ${from} to ${to} (by the date it was changed). ${totals.rows} changes: ${totals.voided_count} voided (${money(totals.voided_paisa)}), ${totals.return_count} return-adjusted (${money(totals.return_paisa)}), ${totals.deleted_count} deleted, ${totals.edited_count} edited. Bills are never edited or deleted after completion here — a wrong bill is voided or returned, so every change stays on record.`,
+    columns: [
+      { key: "bill_ref", header: "Bill / Invoice No." },
+      { key: "type", header: "Type" },
+      { key: "bill_at", header: "Bill Date & Time" },
+      { key: "changed_at", header: "Changed Date & Time" },
+      { key: "cashier_name", header: "Cashier (made the bill)" },
+      { key: "actor_name", header: "Changed By" },
+      { key: "approver_name", header: "Approved By (PIN)" },
+      { key: "customer_name", header: "Customer" },
+      { key: "branch_name", header: "Branch" },
+      { key: "items_count", header: "Items" },
+      { key: "before_paisa", header: "Before (Rs)" },
+      { key: "after_paisa", header: "After (Rs)" },
+      { key: "difference_paisa", header: "Difference (Rs)" },
+      { key: "reason", header: "Reason" },
+      { key: "change_summary", header: "What Changed" },
+      { key: "payment_label", header: "Payment" },
+    ],
+    rows: rows.map((r) => [
+      r.bill_ref,
+      BILL_AUDIT_TYPE_LABELS[r.type],
+      dateTime(r.bill_at),
+      dateTime(r.changed_at),
+      r.cashier_name ?? "—",
+      r.actor_name ?? "Not recorded",
+      r.approver_name ?? "—",
+      r.customer_name ?? "Walking Customer",
+      r.branch_name ?? "—",
+      r.items_count ?? "—",
+      money(r.before_paisa),
+      money(r.after_paisa),
+      r.difference_paisa === null
+        ? "—"
+        : r.difference_paisa === 0
+          ? "Rs 0.00"
+          : `${r.difference_paisa > 0 ? "+" : "−"}Rs ${paisaToRupeesText(Math.abs(r.difference_paisa))}`,
+      r.reason ?? "—",
+      r.change_summary,
+      r.payment_label ?? "—",
     ]),
   };
 }

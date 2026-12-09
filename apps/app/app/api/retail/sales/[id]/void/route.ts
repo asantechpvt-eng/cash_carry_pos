@@ -17,6 +17,8 @@ import { requirePermission } from "@/lib/retail-permissions";
 import { verifySupervisorPin } from "@/lib/pin";
 import { voidRetailSale } from "@/lib/retail-sale-void";
 import { fetchRetailSale } from "@/lib/retail-sale-store";
+import { fetchBillSnapshot } from "@/lib/retail-bill-audit-store";
+import { billChangeSummary } from "@/lib/retail-bill-audit";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // POST /api/retail/sales/[id]/void — void one completed retail sale.
@@ -86,8 +88,32 @@ export async function POST(
       }
       const result = await voidRetailSale(client, id, reason);
       if ("error" in result) return result;
+      // Deleted/Edited Bill Audit (Dec 9): the audit row carries a
+      // full before-snapshot (amounts, items, payment, customer,
+      // branch) + before/after, so the report stays exact even if
+      // the bill row is ever removed later.
+      const snapshot = await fetchBillSnapshot(client, id);
+      const beforePaisa =
+        snapshot && typeof snapshot.net_paisa === "number"
+          ? snapshot.net_paisa
+          : result.totalPaisa;
       await audit(client, session, "retail.sale.void", "retail_sale", id, {
         total_paisa: result.totalPaisa,
+        before_paisa: beforePaisa,
+        after_paisa: 0,
+        branch_id: snapshot?.branch_id ?? null,
+        customer_name: snapshot?.customer_name ?? null,
+        items_count: snapshot?.items_count ?? null,
+        payment_method: snapshot?.payment_method ?? null,
+        change_summary: billChangeSummary({
+          type: "voided",
+          itemsCount:
+            snapshot && typeof snapshot.items_count === "number"
+              ? snapshot.items_count
+              : null,
+          creditReversedPaisa: result.creditReversedPaisa,
+        }),
+        snapshot,
         counter_no: result.counterNo,
         cashier_user_id: result.cashierUserId,
         approved_by: approver.userId,

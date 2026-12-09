@@ -20,6 +20,8 @@ import {
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchBillProfitExportRows } from "@/lib/retail-bill-profit-store";
+import { fetchBillAuditExportRows } from "@/lib/retail-bill-audit-store";
+import { isBillAuditType } from "@/lib/retail-bill-audit";
 import {
   BILL_PROFIT_PAYMENT_FILTERS,
   isBillProfitSort,
@@ -52,6 +54,7 @@ import {
   manualProfitsExportTable,
   monthlyExportTable,
   billProfitExportTable,
+  billAuditExportTable,
   productProfitExportTable,
   priceChangeHistoryExportTable,
   productsExportTable,
@@ -314,7 +317,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "price-change-history" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
-    kind === "bill-profit" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
+    kind === "bill-profit" || kind === "bill-audit" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
     kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
@@ -347,7 +350,7 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "price-change-history" ||
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
       kind === "return-items" || kind === "account-ledger" || kind === "audit" ||
-      kind === "bill-profit") {
+      kind === "bill-profit" || kind === "bill-audit") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -657,7 +660,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health" || kind === "bill-profit";
+    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit";
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
@@ -675,7 +678,7 @@ const branchRole = await sessionRole(session);
     mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "bill-profit") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "bill-profit" || kind === "bill-audit") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1629,6 +1632,25 @@ const branchRole = await sessionRole(session);
         sort: isBillProfitSort(sortRaw) ? sortRaw : "date_desc",
       });
       return withShopName(billProfitExportTable(report.rows, report.totals, from, to));
+    }
+    // (Deleted/Edited Bill Audit, owner Dec 9, 2026) Same rows +
+    // filters as the report screen, branch lock included.
+    if (kind === "bill-audit") {
+      const { from, to } = range as { from: string; to: string };
+      const cashierId = url.searchParams.get("cashier_id");
+      const actorId = url.searchParams.get("actor_id");
+      const typeRaw = url.searchParams.get("type");
+      const report = await fetchBillAuditExportRows(client, {
+        tenantId: session.tenantId,
+        from,
+        to,
+        branchId: branchFilter,
+        cashierId: cashierId && isUuid(cashierId) ? cashierId : null,
+        actorId: actorId && isUuid(actorId) ? actorId : null,
+        type: typeRaw && isBillAuditType(typeRaw) ? typeRaw : null,
+        q: url.searchParams.get("q"),
+      });
+      return withShopName(billAuditExportTable(report.rows, report.totals, from, to));
     }
     if (kind === "product-profit") {
       const { from, to } = range as { from: string; to: string };

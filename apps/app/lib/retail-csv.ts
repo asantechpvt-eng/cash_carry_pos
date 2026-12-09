@@ -82,6 +82,9 @@ export const RETAIL_EXPORT_KINDS = [
   // Owner Dec 9, 2026: Bill Wise Gross Profit — same rows as the
   // report screen, so the file can never disagree with it.
   "bill-profit",
+  // Owner Dec 9, 2026: Deleted / Edited Bill Audit — same rows as
+  // the report screen, so the file can never disagree with it.
+  "bill-audit",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 
