@@ -25,6 +25,7 @@ import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { splitBreakdownText } from "@/lib/retail-split";
 import { PaymentMethodBadge, paymentMethodWord } from "../components/PaymentMethodBadge";
 import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
+import { ReceiptDesignerModal, useReceiptDesign } from "../components/ReceiptDesigner";
 import {
   buildKhataReminderMessage,
   khataAgePhrase,
@@ -187,6 +188,8 @@ export default function CreditApp({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastReceiptSlip, setLastReceiptSlip] = useState<PaymentSlipInput | null>(null);
+  const [receiptDesign, setReceiptDesign] = useReceiptDesign("customer_receipt");
+  const [designerOpen, setDesignerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
@@ -471,7 +474,7 @@ export default function CreditApp({
   };
 
   const printReceiptSlip = async (slip: PaymentSlipInput) => {
-    const html = retailPaymentSlipHtml(slip);
+    const html = retailPaymentSlipHtml({ ...slip, design: receiptDesign });
     if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
       setNotice(`Receipt slip sent to ${invoicePrinter}.`);
       return;
@@ -500,6 +503,7 @@ export default function CreditApp({
     try {
       const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
       const result = await apiPost<{
+        tx_id?: string;
         allocations?: PaymentSlipInput["allocations"];
         bank_name?: string | null;
         bank_balances?: { bank_name: string; channel?: string; balance_paisa: number }[];
@@ -524,6 +528,7 @@ export default function CreditApp({
       setPayDate(todayPkt());
       setLastReceiptSlip({
         kind: "customer_receipt",
+        slipNo: result.tx_id ? `CR-${result.tx_id.slice(0, 8).toUpperCase()}` : null,
         shopName: receiptSettings?.shopName ?? tenantName,
         partyName: selected.name,
         date: new Date().toISOString(),
@@ -540,8 +545,8 @@ export default function CreditApp({
       });
       setNotice(
         bankLine
-          ? `Payment received from ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the receipt slip.`
-          : `Payment received from ${selected.name}. Press Print Slip for the receipt slip.`,
+          ? `Payment received from ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Receipt for the customer receipt.`
+          : `Payment received from ${selected.name}. Press Print Receipt for the customer receipt.`,
       );
       await refresh();
     } catch (e) {
@@ -794,6 +799,13 @@ export default function CreditApp({
           <>
             <button
               type="button"
+              className={btnGhostCls}
+              onClick={() => setDesignerOpen(true)}
+            >
+              Design Receipt
+            </button>
+            <button
+              type="button"
               className={btnCls}
               onClick={() => {
                 setAddError(null);
@@ -829,7 +841,16 @@ export default function CreditApp({
               onClick={() => void printReceiptSlip(lastReceiptSlip)}
               className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:brightness-110"
             >
-              Print Slip
+              Print Receipt
+            </button>
+          )}
+          {lastReceiptSlip && (
+            <button
+              type="button"
+              onClick={() => setDesignerOpen(true)}
+              className="shrink-0 rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/10"
+            >
+              Design Receipt
             </button>
           )}
           <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
@@ -1124,9 +1145,9 @@ export default function CreditApp({
                                     balanceAfterPaisa: e.balance_after_paisa,
                                     note: e.note,
                                   })}
-                                  aria-label="Print receipt slip"
+                                  aria-label="Print customer receipt"
                                 >
-                                  Print Slip
+                                  Print Receipt
                                 </button>
                               ) : (
                                 <span className="text-faint">—</span>
@@ -1507,6 +1528,9 @@ export default function CreditApp({
                 <button type="button" className={`${btnCls} flex-1`} disabled={busy} onClick={() => void recordPayment()}>
                   Receive Payment
                 </button>
+                <button type="button" className={btnGhostCls} onClick={() => setDesignerOpen(true)}>
+                  Design Receipt
+                </button>
                 <button type="button" className={btnGhostCls} onClick={() => setPayOpen(false)}>
                   Cancel
                 </button>
@@ -1623,6 +1647,18 @@ export default function CreditApp({
             </div>
           </div>
         </Modal>
+      )}
+      {designerOpen && (
+        <ReceiptDesignerModal
+          kind="customer_receipt"
+          shopName={receiptSettings?.shopName ?? tenantName}
+          initialDesign={receiptDesign}
+          onClose={() => setDesignerOpen(false)}
+          onSaved={(d) => {
+            setReceiptDesign(d);
+            setNotice("Customer Receipt design saved — every print will use it.");
+          }}
+        />
       )}
     </div>
   );

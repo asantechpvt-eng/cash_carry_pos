@@ -96,6 +96,7 @@ export const RETAIL_SETTINGS_SECTIONS: readonly {
   { id: "stock-truth", label: "Purchase Orders, Reorder & Markdown", keywords: "purchase orders reorder markdown" },
   { id: "phase4", label: "Branches, Department Tills & Roles", keywords: "branches tills roles departments" },
   { id: "receipt", label: "Receipt — Logo, Thank You Note & Scan to Pay", keywords: "receipt logo thank you qr scan to pay" },
+  { id: "receipt-design", label: "Receipt Design — Supplier Payment & Customer Receipt", keywords: "receipt design slip fields tick supplier payment customer receipt designer" },
   { id: "color-scheme", label: "Color Scheme — Light & Dark", keywords: "color scheme colour light dark theme appearance" },
   { id: "wave2", label: "Schemes, Blind Close, Loyalty & Recovery", keywords: "schemes blind close loyalty recovery" },
   { id: "counter-behaviour", label: "Counter Behaviour", keywords: "counter behaviour" },

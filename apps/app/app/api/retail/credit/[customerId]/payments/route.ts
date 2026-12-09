@@ -213,6 +213,7 @@ export async function POST(req: Request, { params }: Ctx) {
       });
       const bankBalances = await fetchBankBalances(client);
       return {
+        tx_id: next.id,
         allocations,
         outstanding_paisa: next.outstanding_paisa,
         payment_method: method,

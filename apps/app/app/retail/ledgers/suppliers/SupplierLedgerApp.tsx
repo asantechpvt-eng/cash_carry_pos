@@ -16,6 +16,7 @@ import { apiDelete, apiGet, apiPost } from "@/lib/client";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { PaymentMethodBadge, paymentMethodWord } from "../../components/PaymentMethodBadge";
 import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
+import { ReceiptDesignerModal, useReceiptDesign } from "../../components/ReceiptDesigner";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -178,6 +179,8 @@ export default function SupplierLedgerApp({
   // (223, owner Dec 10) Last payment slip — Print Slip right after
   // Pay Supplier succeeds, and reprint from the payment row.
   const [lastPaymentSlip, setLastPaymentSlip] = useState<PaymentSlipInput | null>(null);
+  const [receiptDesign, setReceiptDesign] = useReceiptDesign("supplier_payment");
+  const [designerOpen, setDesignerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const deepLinkApplied = useRef(false);
 
@@ -589,7 +592,7 @@ export default function SupplierLedgerApp({
   };
 
   const printPaymentSlip = async (slip: PaymentSlipInput) => {
-    const html = retailPaymentSlipHtml(slip);
+    const html = retailPaymentSlipHtml({ ...slip, design: receiptDesign });
     if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
       setNotice(`Payment slip sent to ${invoicePrinter}.`);
       return;
@@ -618,6 +621,7 @@ export default function SupplierLedgerApp({
     try {
       const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
       const result = await apiPost<{
+        tx_id?: string;
         allocations?: PaymentSlipInput["allocations"];
         bank_name?: string | null;
         bank_balances?: { bank_id: string | null; bank_name: string; channel?: string; balance_paisa: number }[];
@@ -642,6 +646,7 @@ export default function SupplierLedgerApp({
       setPayDate(todayPkt());
       setLastPaymentSlip({
         kind: "supplier_payment",
+        slipNo: result.tx_id ? `SPR-${result.tx_id.slice(0, 8).toUpperCase()}` : null,
         shopName: receiptSettings?.shopName ?? tenantName,
         partyName: selected.name,
         partyPhone: detail?.phone ?? null,
@@ -659,8 +664,8 @@ export default function SupplierLedgerApp({
       });
       setNotice(
         bankLine
-          ? `Supplier paid — ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the payment slip.`
-          : `Supplier paid — ${selected.name}. Press Print Slip for the payment slip.`,
+          ? `Supplier paid — ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Receipt for the payment receipt.`
+          : `Supplier paid — ${selected.name}. Press Print Receipt for the payment receipt.`,
       );
       await refresh();
     } catch (e) {
@@ -706,6 +711,13 @@ export default function SupplierLedgerApp({
           <>
             <button
               type="button"
+              className={btnGhostCls}
+              onClick={() => setDesignerOpen(true)}
+            >
+              Design Receipt
+            </button>
+            <button
+              type="button"
               className={btnCls}
               onClick={() => {
                 setAddError(null);
@@ -733,7 +745,16 @@ export default function SupplierLedgerApp({
               onClick={() => void printPaymentSlip(lastPaymentSlip)}
               className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:brightness-110"
             >
-              Print Slip
+              Print Receipt
+            </button>
+          )}
+          {lastPaymentSlip && (
+            <button
+              type="button"
+              onClick={() => setDesignerOpen(true)}
+              className="shrink-0 rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/10"
+            >
+              Design Receipt
             </button>
           )}
           <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
@@ -1039,6 +1060,7 @@ export default function SupplierLedgerApp({
                                 className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised"
                                 onClick={() => void printPaymentSlip({
                                   kind: "supplier_payment",
+                                  slipNo: e.tx_id ? `SPR-${e.tx_id.slice(0, 8).toUpperCase()}` : null,
                                   shopName: receiptSettings?.shopName ?? tenantName,
                                   partyName: detail.name,
                                   partyPhone: detail.phone,
@@ -1049,9 +1071,9 @@ export default function SupplierLedgerApp({
                                   balanceAfterPaisa: e.balance_after_paisa,
                                   note: e.note,
                                 })}
-                                aria-label="Print payment slip"
+                                aria-label="Print payment receipt"
                               >
-                                Print Slip
+                                Print Receipt
                               </button>
                               <button
                                 type="button"
@@ -1292,6 +1314,9 @@ export default function SupplierLedgerApp({
                 >
                   Pay Supplier
                 </button>
+                <button type="button" className={btnGhostCls} onClick={() => setDesignerOpen(true)}>
+                  Design Receipt
+                </button>
                 <button type="button" className={btnGhostCls} onClick={() => setPayOpen(false)}>
                   Cancel
                 </button>
@@ -1351,6 +1376,18 @@ export default function SupplierLedgerApp({
             </div>
           </div>
         </Modal>
+      )}
+      {designerOpen && (
+        <ReceiptDesignerModal
+          kind="supplier_payment"
+          shopName={receiptSettings?.shopName ?? tenantName}
+          initialDesign={receiptDesign}
+          onClose={() => setDesignerOpen(false)}
+          onSaved={(d) => {
+            setReceiptDesign(d);
+            setNotice("Supplier Payment Receipt design saved — every print will use it.");
+          }}
+        />
       )}
     </div>
   );
