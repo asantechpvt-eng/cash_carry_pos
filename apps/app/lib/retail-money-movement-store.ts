@@ -30,9 +30,11 @@ import {
 import { fail } from "@/lib/till";
 import {
   methodNeedsBank,
+  methodUsesCardBank,
   paymentMethodAccountCode,
   type PaymentMethod,
 } from "@/lib/retail-payment-method";
+import { fetchCardBank } from "@/lib/retail-banks";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -41,21 +43,29 @@ function num(value: unknown): number {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Resolve the bank a payment names. Bank Transfer / Cheque must
- * name an ACTIVE bank when the tenant has banks to choose from
- * (one bank = that bank, no needless refusal); with no banks at
- * all the payment still records, unassigned, and reads that way in
- * the bank reports. A named bank that is unknown/inactive is a
- * plain refusal. Non-bank methods never carry a bank.
+ * Resolve the bank a payment names. (218, owner Dec 9) Card money
+ * always goes through the shop's separate Card Bank — never the
+ * bank-transfer bank — so the ledger shows card on its own. Bank
+ * Transfer / Cheque name an ACTIVE bank (the Card Bank is not a
+ * transfer candidate: with MEEZAN + Card Bank the transfer bank is
+ * MEEZAN with no needless pick); with no banks at all the payment
+ * still records, unassigned. A named bank that is unknown/inactive
+ * is a plain refusal. Cash / JazzCash / EasyPaisa carry no bank.
  */
 export async function resolvePaymentBankId(
   client: PoolClient,
   method: PaymentMethod,
   raw: unknown,
 ): Promise<{ bankId: string | null; bankName: string | null } | { error: string }> {
+  if (methodUsesCardBank(method)) {
+    const cardBank = await fetchCardBank(client);
+    return cardBank
+      ? { bankId: cardBank.id, bankName: cardBank.name }
+      : { bankId: null, bankName: null };
+  }
   if (!methodNeedsBank(method)) return { bankId: null, bankName: null };
-  const banks = await client.query<{ id: string; name: string }>(
-    "SELECT id, name FROM retail_banks WHERE is_active = true ORDER BY name",
+  const banks = await client.query<{ id: string; name: string; is_card_bank: boolean }>(
+    "SELECT id, name, is_card_bank FROM retail_banks WHERE is_active = true ORDER BY name",
   );
   if (raw !== undefined && raw !== null && raw !== "") {
     if (typeof raw !== "string" || !UUID_RE.test(raw)) {
@@ -65,10 +75,11 @@ export async function resolvePaymentBankId(
     if (!bank) return { error: "That bank is not available — pick an active bank." };
     return { bankId: bank.id, bankName: bank.name };
   }
-  if (banks.rows.length === 1) {
-    return { bankId: banks.rows[0].id, bankName: banks.rows[0].name };
+  const transferBanks = banks.rows.filter((b) => !b.is_card_bank);
+  if (transferBanks.length === 1) {
+    return { bankId: transferBanks[0].id, bankName: transferBanks[0].name };
   }
-  if (banks.rows.length > 1) {
+  if (transferBanks.length > 1) {
     return { error: "Pick the bank this payment goes through." };
   }
   return { bankId: null, bankName: null };
@@ -77,37 +88,49 @@ export async function resolvePaymentBankId(
 export interface BankBalance {
   bank_id: string | null;
   bank_name: string;
-  /** All-time net: money in − money out for this bank. */
+  /** (218) "card" money and "bank" money are separate balances —
+   *  never merged into one figure, even on the same bank. */
+  channel: "card" | "bank";
+  is_card_bank: boolean;
+  /** All-time net for this channel: money in − money out. */
   balance_paisa: number;
   in_paisa: number;
   out_paisa: number;
 }
 
 /**
- * All-time bank balances from the same rows A-21/A-27 read:
- * in  = bank bills + split bank legs + drawer deposits
- *       + customer bank receipts (bank_transfer/cheque)
- * out = supplier bank payments (bank_transfer/cheque)
- * Card money settles to the bank too but rides Card Clearing in
- * the journal and A-27's card column — it is not counted here, so
- * this balance is the transfer/deposit bank position the owner
- * checks after paying a supplier from the bank.
+ * All-time balances from the same rows A-21/A-27 read, split by
+ * channel so Card and Bank never merge (218, owner Dec 9):
+ *   card channel = card bills + split card legs
+ *                  + customer card receipts − supplier card payments
+ *                  (posts to the separate Card Bank)
+ *   bank channel = bank bills + split bank legs + drawer deposits
+ *                  + customer bank receipts − supplier bank payments
  */
 export async function fetchBankBalances(
   client: PoolClient,
 ): Promise<BankBalance[]> {
   const res = await client.query(
-    `SELECT bank_id, bank_name,
+    `SELECT bank_id, bank_name, channel, is_card_bank,
             COALESCE(SUM(in_paisa), 0) AS in_paisa,
             COALESCE(SUM(out_paisa), 0) AS out_paisa
        FROM (
          SELECT s.payment_bank_id AS bank_id, b.name AS bank_name,
+                'bank' AS channel, COALESCE(b.is_card_bank, false) AS is_card_bank,
                 s.total_paisa AS in_paisa, 0 AS out_paisa
            FROM retail_sales s
            LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
           WHERE s.status = 'completed' AND s.payment_method = 'bank_transfer'
          UNION ALL
+         SELECT s.payment_bank_id, b.name, 'card', COALESCE(b.is_card_bank, false),
+                s.total_paisa, 0
+           FROM retail_sales s
+           LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
+          WHERE s.status = 'completed' AND s.payment_method = 'card'
+         UNION ALL
          SELECT (leg->>'paymentBankId')::uuid, b.name,
+                CASE WHEN leg->>'method' = 'card' THEN 'card' ELSE 'bank' END,
+                COALESCE(b.is_card_bank, false),
                 (leg->>'amountPaisa')::bigint, 0
            FROM retail_sales s
            CROSS JOIN LATERAL jsonb_array_elements(
@@ -115,27 +138,32 @@ export async function fetchBankBalances(
            ) AS leg
            LEFT JOIN retail_banks b ON b.id = (leg->>'paymentBankId')::uuid
           WHERE s.status = 'completed' AND s.payment_method = 'split'
-            AND leg->>'method' = 'bank_transfer'
+            AND leg->>'method' IN ('bank_transfer', 'card')
          UNION ALL
-         SELECT m.bank_id, b.name, m.amount_paisa, 0
+         SELECT m.bank_id, b.name, 'bank', COALESCE(b.is_card_bank, false),
+                m.amount_paisa, 0
            FROM retail_cash_movements m
            LEFT JOIN retail_banks b ON b.id = m.bank_id
           WHERE m.kind = 'bank_deposit'
          UNION ALL
-         SELECT t.bank_id, b.name, -t.amount_paisa, 0
+         SELECT t.bank_id, b.name,
+                CASE WHEN t.payment_method = 'card' THEN 'card' ELSE 'bank' END,
+                COALESCE(b.is_card_bank, false), -t.amount_paisa, 0
            FROM credit_transactions t
            LEFT JOIN retail_banks b ON b.id = t.bank_id
           WHERE t.kind = 'payment'
-            AND t.payment_method IN ('bank_transfer', 'cheque')
+            AND t.payment_method IN ('bank_transfer', 'cheque', 'card')
          UNION ALL
-         SELECT t.bank_id, b.name, 0, -t.amount_paisa
+         SELECT t.bank_id, b.name,
+                CASE WHEN t.payment_method = 'card' THEN 'card' ELSE 'bank' END,
+                COALESCE(b.is_card_bank, false), 0, -t.amount_paisa
            FROM supplier_transactions t
            LEFT JOIN retail_banks b ON b.id = t.bank_id
           WHERE t.kind = 'payment'
-            AND t.payment_method IN ('bank_transfer', 'cheque')
+            AND t.payment_method IN ('bank_transfer', 'cheque', 'card')
        ) rows
-      GROUP BY bank_id, bank_name
-      ORDER BY bank_name NULLS LAST`,
+      GROUP BY bank_id, bank_name, channel, is_card_bank
+      ORDER BY channel, bank_name NULLS LAST`,
   );
   const balances: BankBalance[] = res.rows.map((r) => {
     const inPaisa = num(r.in_paisa);
@@ -143,28 +171,37 @@ export async function fetchBankBalances(
     return {
       bank_id: (r.bank_id as string | null) ?? null,
       bank_name: (r.bank_name as string | null) ?? "Unassigned",
+      channel: r.channel as "card" | "bank",
+      is_card_bank: r.is_card_bank === true,
       in_paisa: inPaisa,
       out_paisa: outPaisa,
       balance_paisa: inPaisa - outPaisa,
     };
   });
-  // Active banks with no movement yet still show (balance Rs 0) so
-  // the picker/balance line is never mysteriously empty.
-  const banks = await client.query<{ id: string; name: string }>(
-    "SELECT id, name FROM retail_banks WHERE is_active = true ORDER BY name",
+  // Active banks with no movement yet still show (balance Rs 0) in
+  // their own channel — the Card Bank as Card, others as Bank — so
+  // both balances are always visible separately.
+  const banks = await client.query<{ id: string; name: string; is_card_bank: boolean }>(
+    "SELECT id, name, is_card_bank FROM retail_banks WHERE is_active = true ORDER BY name",
   );
   for (const b of banks.rows) {
-    if (!balances.some((x) => x.bank_id === b.id)) {
+    const channel = b.is_card_bank ? "card" : "bank";
+    if (!balances.some((x) => x.bank_id === b.id && x.channel === channel)) {
       balances.push({
         bank_id: b.id,
         bank_name: b.name,
+        channel,
+        is_card_bank: b.is_card_bank === true,
         in_paisa: 0,
         out_paisa: 0,
         balance_paisa: 0,
       });
     }
   }
-  return balances.sort((a, b) => a.bank_name.localeCompare(b.bank_name));
+  return balances.sort(
+    (a, b) =>
+      a.channel.localeCompare(b.channel) || a.bank_name.localeCompare(b.bank_name),
+  );
 }
 
 async function postMoneyJournal(
@@ -200,6 +237,20 @@ async function postMoneyJournal(
   return { journalEntryId: entry.id as string };
 }
 
+/** Ledger-visible method suffix: " (Card — Card Bank)" / " (Bank
+ *  Transfer — MEEZAN)" so Account Transactions shows at a glance
+ *  whether the money was card or bank (218, owner Dec 9). */
+function methodMemoSuffix(method: PaymentMethod, bankName?: string | null): string {
+  const label =
+    method === "card" ? "Card"
+    : method === "bank_transfer" ? "Bank Transfer"
+    : method === "cheque" ? "Cheque"
+    : method === "jazzcash" ? "JazzCash"
+    : method === "easypaisa" ? "EasyPaisa"
+    : "Cash";
+  return bankName ? ` (${label} — ${bankName})` : ` (${label})`;
+}
+
 /** Supplier payment: Dr Supplier Payable / Cr Cash-or-Bank. */
 export async function journalSupplierPayment(
   client: PoolClient,
@@ -208,6 +259,7 @@ export async function journalSupplierPayment(
     txId: string;
     supplierName: string;
     method: PaymentMethod;
+    bankName?: string | null;
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
@@ -217,7 +269,7 @@ export async function journalSupplierPayment(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.txId,
-    memo: `Supplier payment — ${args.supplierName}`,
+    memo: `Supplier payment — ${args.supplierName}${methodMemoSuffix(args.method, args.bankName)}`,
     debitCode: ACCOUNT_CODES.supplierPayable,
     creditCode: paymentMethodAccountCode(args.method),
     amountPaisa: args.amountPaisa,
@@ -232,6 +284,7 @@ export async function journalCustomerReceipt(
     txId: string;
     customerName: string;
     method: PaymentMethod;
+    bankName?: string | null;
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
@@ -241,7 +294,7 @@ export async function journalCustomerReceipt(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.txId,
-    memo: `Customer payment received — ${args.customerName}`,
+    memo: `Customer payment received — ${args.customerName}${methodMemoSuffix(args.method, args.bankName)}`,
     debitCode: paymentMethodAccountCode(args.method),
     creditCode: ACCOUNT_CODES.khataReceivable,
     amountPaisa: args.amountPaisa,

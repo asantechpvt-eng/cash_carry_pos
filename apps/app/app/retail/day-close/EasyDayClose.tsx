@@ -325,16 +325,20 @@ export function DayCloseSteps({
   const [depositRs, setDepositRs] = useState("");
   const [depositBankId, setDepositBankId] = useState("");
   const [banks, setBanks] = useState<
-    { id: string; name: string; balance_paisa?: number }[]
+    { id: string; name: string; balance_paisa?: number; is_card_bank?: boolean }[]
   >([]);
   useEffect(() => {
     let live = true;
-    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean }[] }>(
+    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean; is_card_bank?: boolean }[] }>(
       "/api/retail/banks",
     )
       .then((d) => {
         if (!live) return;
-        const active = (d.banks ?? []).filter((b) => b.is_active !== false);
+        // (218) Drawer deposits go to the bank account, never the
+        // separate Card Bank.
+        const active = (d.banks ?? []).filter(
+          (b) => b.is_active !== false && !b.is_card_bank,
+        );
         setBanks(active);
         if (active.length === 1) setDepositBankId(active[0].id);
       })

@@ -93,9 +93,31 @@ export function counterTenderToSaleMethod(tender: CounterTender): PaymentMethod 
  *  checkout modal / split rail still wins; with no active bank
  *  the sale completes unassigned, exactly as before. */
 export function defaultBankId(
-  banks: readonly { id: string; is_active: boolean }[],
+  banks: readonly { id: string; is_active: boolean; is_card_bank?: boolean }[],
 ): string | null {
-  return banks.find((b) => b.is_active)?.id ?? null;
+  // (218, owner Dec 9) The bank-transfer default is never the Card
+  // Bank — card and bank stay separate accounts.
+  return banks.find((b) => b.is_active && !b.is_card_bank)?.id ?? null;
+}
+
+/** (218, owner Dec 9) The shop's separate Card Bank: every card
+ *  payment lands here, so the ledger shows card money on its own —
+ *  never merged into the bank-transfer bank (live: MEEZAN). */
+export function cardBankId(
+  banks: readonly { id: string; is_active: boolean; is_card_bank?: boolean }[],
+): string | null {
+  return banks.find((b) => b.is_active && b.is_card_bank)?.id ?? null;
+}
+
+/** The bank a tender posts to with no explicit pick: card -> the
+ *  Card Bank, bank transfer -> the shop default bank. */
+export function bankIdForTender(
+  tender: CounterTender,
+  banks: readonly { id: string; is_active: boolean; is_card_bank?: boolean }[],
+): string | null {
+  if (tender === "card") return cardBankId(banks) ?? defaultBankId(banks);
+  if (tender === "bank_transfer") return defaultBankId(banks);
+  return null;
 }
 
 /** (Dec 9, 2026, same owner order) Tenders that charge exactly

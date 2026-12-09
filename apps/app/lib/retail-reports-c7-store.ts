@@ -60,7 +60,11 @@ export type BankDepositSource =
   | "split_bank"
   | "deposit"
   | "supplier_bank_payment"
-  | "customer_bank_receipt";
+  | "customer_bank_receipt"
+  | "card_bill"
+  | "split_card"
+  | "supplier_card_payment"
+  | "customer_card_receipt";
 
 export interface BankDepositDetail {
   date: string;
@@ -151,6 +155,84 @@ export async function fetchBankDeposits(
           AND leg->>'method' = 'bank_transfer'
           AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
           ${branchClause("s")}
+       UNION ALL
+       -- (218, owner Dec 9) Card bill: card money into the separate
+       -- Card Bank — its own Card section in A-21, never merged
+       -- into the bank figures.
+       SELECT (${PKT_DATE})::text AS date, s.payment_bank_id AS bank_id,
+              b.name AS bank_name, s.total_paisa AS amount_paisa,
+              'card_bill' AS source, s.id AS sale_id,
+              COALESCE(c.name, s.walk_in_name) AS customer_name,
+              s.branch_id, br.name AS branch_name,
+              s.note, s.counter_no, u.full_name AS created_by_name,
+              s.created_at
+         FROM retail_sales s
+         LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
+         LEFT JOIN branches br ON br.id = s.branch_id
+         LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE s.status = 'completed'
+          AND s.payment_method = 'card'
+          AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+          ${branchClause("s")}
+       UNION ALL
+       -- (218) Split card leg into the Card Bank.
+       SELECT (${PKT_DATE})::text AS date,
+              (leg->>'paymentBankId')::uuid AS bank_id,
+              b.name AS bank_name,
+              (leg->>'amountPaisa')::bigint AS amount_paisa,
+              'split_card' AS source, s.id AS sale_id,
+              COALESCE(c.name, s.walk_in_name) AS customer_name,
+              s.branch_id, br.name AS branch_name,
+              s.note, s.counter_no, u.full_name AS created_by_name,
+              s.created_at
+         FROM retail_sales s
+         CROSS JOIN LATERAL jsonb_array_elements(s.split_legs) AS leg
+         LEFT JOIN retail_banks b ON b.id = (leg->>'paymentBankId')::uuid
+         LEFT JOIN branches br ON br.id = s.branch_id
+         LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE s.status = 'completed'
+          AND s.payment_method = 'split'
+          AND leg->>'method' = 'card'
+          AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+          ${branchClause("s")}
+       UNION ALL
+       -- (218) Supplier paid by card: OUT of the Card Bank.
+       SELECT (${PKT_DATE_T})::text AS date, t.bank_id,
+              b.name AS bank_name, t.amount_paisa,
+              'supplier_card_payment' AS source, NULL::uuid AS sale_id,
+              sup.name AS customer_name,
+              t.branch_id, br.name AS branch_name,
+              t.note, 1 AS counter_no, u.full_name AS created_by_name,
+              t.created_at
+         FROM supplier_transactions t
+         LEFT JOIN retail_banks b ON b.id = t.bank_id
+         LEFT JOIN branches br ON br.id = t.branch_id
+         LEFT JOIN suppliers sup ON sup.id = t.supplier_id
+         LEFT JOIN users u ON u.id = t.created_by
+        WHERE t.kind = 'payment'
+          AND t.payment_method = 'card'
+          AND ${PKT_DATE_T} >= $1::date AND ${PKT_DATE_T} <= $2::date
+          ${branchClause("t")}
+       UNION ALL
+       -- (218) Customer receipt by card: IN to the Card Bank.
+       SELECT (${PKT_DATE_T})::text AS date, t.bank_id,
+              b.name AS bank_name, -t.amount_paisa AS amount_paisa,
+              'customer_card_receipt' AS source, NULL::uuid AS sale_id,
+              c.name AS customer_name,
+              t.branch_id, br.name AS branch_name,
+              t.note, 1 AS counter_no, u.full_name AS created_by_name,
+              t.created_at
+         FROM credit_transactions t
+         LEFT JOIN retail_banks b ON b.id = t.bank_id
+         LEFT JOIN branches br ON br.id = t.branch_id
+         LEFT JOIN customers c ON c.id = t.customer_id
+         LEFT JOIN users u ON u.id = t.created_by
+        WHERE t.kind = 'payment'
+          AND t.payment_method = 'card'
+          AND ${PKT_DATE_T} >= $1::date AND ${PKT_DATE_T} <= $2::date
+          ${branchClause("t")}
        UNION ALL
        -- (213) Supplier paid from bank: bank cash goes OUT
        -- (negative amount) — the leg the owner reported missing.

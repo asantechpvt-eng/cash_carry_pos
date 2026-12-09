@@ -34,11 +34,21 @@ export interface BankDepositRow {
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
+  /** (218) Source kind; card sources form the separate Card
+   *  section — card and bank figures never merge. */
+  source?: string;
+}
+
+export type BankDepositChannel = "card" | "bank";
+
+export function bankDepositChannel(source: string | undefined): BankDepositChannel {
+  return source !== undefined && source.includes("card") ? "card" : "bank";
 }
 
 export interface BankDepositBankTotal {
   bank_id: string;
   bank_name: string;
+  channel: BankDepositChannel;
   amount_paisa: number;
   deposits: number;
 }
@@ -53,6 +63,9 @@ export interface BankDepositDay {
 export interface BankDepositSummary {
   by_day: BankDepositDay[];
   by_bank: BankDepositBankTotal[];
+  /** (218) Separate channel totals, shown before any grand total. */
+  card_total_paisa: number;
+  bank_total_paisa: number;
   grand_total_paisa: number;
   grand_deposits: number;
 }
@@ -72,19 +85,27 @@ export function summarizeBankDeposits(
   const byBankMap = new Map<string, BankDepositBankTotal>();
   let grandTotal = 0;
   let grandDeposits = 0;
+  let cardTotal = 0;
+  let bankTotal = 0;
   for (const row of rows) {
     const amount = Number(row.amount_paisa);
-    const key = row.bank_id ?? "__unassigned__";
+    const channel = bankDepositChannel(row.source);
+    const bankId = row.bank_id ?? "__unassigned__";
+    // (218) Group by bank AND channel — card and bank on the same
+    // bank stay two lines with two totals, never one merged figure.
+    const key = `${bankId}::${channel}`;
     const label = row.bank_id ? (row.bank_name ?? "Unknown bank") : UNASSIGNED_DEPOSIT_LABEL;
     grandTotal += amount;
     grandDeposits += 1;
+    if (channel === "card") cardTotal += amount;
+    else bankTotal += amount;
     const day = byDayMap.get(row.date) ?? new Map<string, BankDepositBankTotal>();
-    const dayBank = day.get(key) ?? { bank_id: key, bank_name: label, amount_paisa: 0, deposits: 0 };
+    const dayBank = day.get(key) ?? { bank_id: bankId, bank_name: label, channel, amount_paisa: 0, deposits: 0 };
     dayBank.amount_paisa += amount;
     dayBank.deposits += 1;
     day.set(key, dayBank);
     byDayMap.set(row.date, day);
-    const bank = byBankMap.get(key) ?? { bank_id: key, bank_name: label, amount_paisa: 0, deposits: 0 };
+    const bank = byBankMap.get(key) ?? { bank_id: bankId, bank_name: label, channel, amount_paisa: 0, deposits: 0 };
     bank.amount_paisa += amount;
     bank.deposits += 1;
     byBankMap.set(key, bank);
@@ -103,7 +124,7 @@ export function summarizeBankDeposits(
   const by_bank: BankDepositBankTotal[] = [...byBankMap.values()].sort(
     (x, y) => y.amount_paisa - x.amount_paisa,
   );
-  return { by_day, by_bank, grand_total_paisa: grandTotal, grand_deposits: grandDeposits };
+  return { by_day, by_bank, card_total_paisa: cardTotal, bank_total_paisa: bankTotal, grand_total_paisa: grandTotal, grand_deposits: grandDeposits };
 }
 
 // ---------------------------------------------------------------------------

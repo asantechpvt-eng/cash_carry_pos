@@ -14,6 +14,8 @@ export interface BankOption {
   name: string;
   account_no: string | null;
   is_active: boolean;
+  /** (218) The separate Card Bank — card money lands here. */
+  is_card_bank?: boolean;
 }
 
 export function BankPicker(props: {

@@ -43,7 +43,7 @@ test("A-21 deposits: day totals, bank totals and grand total all agree", () => {
 
 test("A-21 deposits: empty range is zero everywhere", () => {
   const s = summarizeBankDeposits([]);
-  assert.deepEqual(s, { by_day: [], by_bank: [], grand_total_paisa: 0, grand_deposits: 0 });
+  assert.deepEqual(s, { by_day: [], by_bank: [], card_total_paisa: 0, bank_total_paisa: 0, grand_total_paisa: 0, grand_deposits: 0 });
 });
 
 test("A-21 mixed sources: bank bill + split bank part + drawer deposit tie to one total", () => {
@@ -258,4 +258,23 @@ test("H customer sales: empty range is zero everywhere; a fully-returned bill st
   assert.equal(returned.customers[0].total_spent_paisa, 0);
   assert.equal(returned.customers[0].avg_bill_paisa, 0);
   assert.equal(returned.totals.visits, 1);
+});
+
+// (218, owner Dec 9) Card and Bank are separate figures in A-21 —
+// a card bill into the Card Bank never merges into the bank total.
+test("A-21 card vs bank: separate lines and separate totals", () => {
+  const s = summarizeBankDeposits([
+    { date: "2026-12-09", bank_id: "cardbank", bank_name: "Card Bank", amount_paisa: 50_000, source: "card_bill" },
+    { date: "2026-12-09", bank_id: "meezan", bank_name: "MEEZAN", amount_paisa: 30_000, source: "bank_bill" },
+    { date: "2026-12-09", bank_id: "cardbank", bank_name: "Card Bank", amount_paisa: -20_000, source: "supplier_card_payment" },
+  ]);
+  assert.equal(s.card_total_paisa, 30_000);
+  assert.equal(s.bank_total_paisa, 30_000);
+  assert.equal(s.grand_total_paisa, 60_000);
+  const card = s.by_bank.find((b) => b.channel === "card")!;
+  const bank = s.by_bank.find((b) => b.channel === "bank")!;
+  assert.equal(card.bank_name, "Card Bank");
+  assert.equal(card.amount_paisa, 30_000);
+  assert.equal(bank.bank_name, "MEEZAN");
+  assert.equal(bank.amount_paisa, 30_000);
 });

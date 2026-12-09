@@ -185,20 +185,21 @@ export default function CreditApp({
   const [payMethod, setPayMethod] = useState("Cash");
   // (213) Bank picker for Bank Transfer / Cheque receipts.
   const [banks, setBanks] = useState<
-    { id: string; name: string; balance_paisa?: number }[]
+    { id: string; name: string; balance_paisa?: number; is_card_bank?: boolean }[]
   >([]);
   const [payBankId, setPayBankId] = useState("");
   useEffect(() => {
     if (!payOpen) return;
     let live = true;
-    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean }[] }>(
+    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean; is_card_bank?: boolean }[] }>(
       "/api/retail/banks",
     )
       .then((d) => {
         if (!live) return;
         const active = (d.banks ?? []).filter((b) => b.is_active !== false);
         setBanks(active);
-        if (active.length === 1) setPayBankId(active[0].id);
+        const transferBanks = active.filter((b) => !b.is_card_bank);
+        if (transferBanks.length === 1) setPayBankId(transferBanks[0].id);
       })
       .catch(() => {});
     return () => {
@@ -379,7 +380,7 @@ export default function CreditApp({
       const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
       const result = await apiPost<{
         bank_name?: string | null;
-        bank_balances?: { bank_name: string; balance_paisa: number }[];
+        bank_balances?: { bank_name: string; channel?: string; balance_paisa: number }[];
       }>(`/api/retail/credit/${selected.id}/payments`, {
         amountPaisa: paisa,
         method: payMethod,
@@ -388,17 +389,20 @@ export default function CreditApp({
         note: payNote.trim() || undefined,
         date: payDate,
       });
-      const bankLine =
-        needsBank && result.bank_balances
-          ? result.bank_balances.find((b) => b.bank_name === result.bank_name)
-          : undefined;
+      const bankLine = result.bank_balances
+        ? result.bank_balances.find(
+            (b) =>
+              b.bank_name === result.bank_name &&
+              b.channel === (payMethod === "Card" ? "card" : "bank"),
+          )
+        : undefined;
       setPayOpen(false);
       setPayAmount("");
       setPayNote("");
       setPayDate(todayPkt());
       setNotice(
         bankLine
-          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} balance is now ${formatPaisa(bankLine.balance_paisa)}.`
+          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}.`
           : `Payment recorded for ${selected.name}.`,
       );
       await refresh();
@@ -1204,7 +1208,7 @@ export default function CreditApp({
                     onChange={(e) => setPayBankId(e.target.value)}
                   >
                     <option value="">Select bank</option>
-                    {banks.map((b) => (
+                    {banks.filter((b) => !b.is_card_bank).map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                         {b.balance_paisa !== undefined

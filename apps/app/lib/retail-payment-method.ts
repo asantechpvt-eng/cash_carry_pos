@@ -68,6 +68,13 @@ export function paymentMethodAccountCode(method: PaymentMethod): string {
   }
 }
 
+/** (218, owner Dec 9) Card money moves through the shop's separate
+ *  Card Bank — its own account, ledger-visible as Card, never
+ *  merged into the bank-transfer bank. */
+export function methodUsesCardBank(method: PaymentMethod): boolean {
+  return method === "card";
+}
+
 /** Does this method move money through a named bank? */
 export function methodNeedsBank(method: PaymentMethod): boolean {
   return method === "bank_transfer" || method === "cheque";

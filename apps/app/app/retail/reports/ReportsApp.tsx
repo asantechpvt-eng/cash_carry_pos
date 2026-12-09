@@ -1899,6 +1899,7 @@ function CustomerAgeingSection() {
 interface CardBankTotal {
   bank_id: string;
   bank_name: string;
+  method?: "card" | "bank_transfer";
   amount_paisa: number;
   bills: number;
 }
@@ -1916,6 +1917,8 @@ function CardBanksSection() {
     business_name: string | null;
     by_day: CardBankDay[];
     by_bank: CardBankTotal[];
+    card_total_paisa?: number;
+    bank_transfer_total_paisa?: number;
     grand_total_paisa: number;
     grand_bills: number;
   } | null>(null);
@@ -1929,6 +1932,8 @@ function CardBanksSection() {
           business_name: string | null;
           by_day: CardBankDay[];
           by_bank: CardBankTotal[];
+          card_total_paisa?: number;
+          bank_transfer_total_paisa?: number;
           grand_total_paisa: number;
           grand_bills: number;
         }>(`/api/retail/reports/card-banks?from=${range.from}&to=${range.to}`);
@@ -1948,8 +1953,9 @@ function CardBanksSection() {
   return (
     <Card title="Day wise Credit Card Banks Report (A-22)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-        Card and bank-transfer sales broken down by bank — day-wise (A-22) and per bank (A-26).
-        Split sales contribute only their card / bank-transfer legs. &ldquo;Unassigned (no bank
+        Card sales and bank-transfer sales shown separately — card money lands in the
+        separate Card Bank, bank transfers in the bank account. Day-wise (A-22) and per
+        bank (A-26). Split sales contribute only their card / bank-transfer legs. &ldquo;Unassigned (no bank
         recorded)&rdquo; is money from before banks were recorded, or from sales made while no
         banks were defined — it is never re-attributed.
       </p>
@@ -1973,6 +1979,8 @@ function CardBanksSection() {
                   <thead className={theadCls}>
                     <tr>
                       <th className={thCls}>Day</th>
+                      <th className={thCls}>Method</th>
+                      <th className={thCls}>Method</th>
                       <th className={thCls}>Bank</th>
                       <th className={thNumCls}>Amount</th>
                       <th className={thNumCls}>Bills</th>
@@ -1981,8 +1989,9 @@ function CardBanksSection() {
                   <tbody>
                     {report.by_day.flatMap((d) =>
                       d.banks.map((b) => (
-                        <tr key={`${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
+                        <tr key={`${d.date}::${b.bank_id}::${b.method ?? "card"}`} className={`border-t border-line ${trCls}`}>
                           <td className={tdCls}>{d.date}</td>
+                          <td className={tdCls}>{b.method === "bank_transfer" ? "Bank Transfer" : "Card"}</td>
                           <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
                           <td className={tdNumCls}>{formatPaisa(b.amount_paisa)}</td>
                           <td className={tdNumCls}>{b.bills}</td>
@@ -1991,20 +2000,30 @@ function CardBanksSection() {
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
-                      <td className={tdCls}>Total</td>
+                    <tr className="border-t border-line font-semibold text-ink">
+                      <td className={tdCls} colSpan={3}>Card total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.card_total_paisa ?? 0)}</td>
                       <td className={tdCls} />
+                    </tr>
+                    <tr className="font-semibold text-ink">
+                      <td className={tdCls} colSpan={3}>Bank Transfer total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.bank_transfer_total_paisa ?? 0)}</td>
+                      <td className={tdCls} />
+                    </tr>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={3}>Grand total (Card + Bank Transfer)</td>
                       <td className={tdNumCls}>{formatPaisa(report.grand_total_paisa)}</td>
                       <td className={tdNumCls}>{report.grand_bills}</td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
-              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Shop Credit Card Bank Report (A-26)</p>
+              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Shop Credit Card Bank Report (A-26) — Card and Bank Transfer separate</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
                   <thead className={theadCls}>
                     <tr>
+                      <th className={thCls}>Method</th>
                       <th className={thCls}>Bank</th>
                       <th className={thNumCls}>Amount</th>
                       <th className={thNumCls}>Bills</th>
@@ -2012,7 +2031,8 @@ function CardBanksSection() {
                   </thead>
                   <tbody>
                     {report.by_bank.map((b) => (
-                      <tr key={b.bank_id} className={`border-t border-line ${trCls}`}>
+                      <tr key={`${b.bank_id}::${b.method ?? "card"}`} className={`border-t border-line ${trCls}`}>
+                        <td className={tdCls}>{b.method === "bank_transfer" ? "Bank Transfer" : "Card"}</td>
                         <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
                         <td className={tdNumCls}>{formatPaisa(b.amount_paisa)}</td>
                         <td className={tdNumCls}>{b.bills}</td>
@@ -2020,8 +2040,18 @@ function CardBanksSection() {
                     ))}
                   </tbody>
                   <tfoot>
+                    <tr className="border-t border-line font-semibold text-ink">
+                      <td className={tdCls} colSpan={2}>Card total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.card_total_paisa ?? 0)}</td>
+                      <td className={tdCls} />
+                    </tr>
+                    <tr className="font-semibold text-ink">
+                      <td className={tdCls} colSpan={2}>Bank Transfer total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.bank_transfer_total_paisa ?? 0)}</td>
+                      <td className={tdCls} />
+                    </tr>
                     <tr className="border-t-2 border-line font-bold text-ink">
-                      <td className={tdCls}>Total</td>
+                      <td className={tdCls} colSpan={2}>Grand total (Card + Bank Transfer)</td>
                       <td className={tdNumCls}>{formatPaisa(report.grand_total_paisa)}</td>
                       <td className={tdNumCls}>{report.grand_bills}</td>
                     </tr>
@@ -2045,6 +2075,10 @@ interface BankDaySummary {
   deposit_paisa: number;
   supplier_payment_paisa?: number;
   customer_receipt_paisa?: number;
+  card_supplier_payment_paisa?: number;
+  card_customer_receipt_paisa?: number;
+  card_total_paisa?: number;
+  bank_total_paisa?: number;
   total_paisa: number;
 }
 
@@ -2053,7 +2087,7 @@ function BankSummarySection() {
   const [report, setReport] = useState<{
     business_name: string | null;
     by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; total_paisa: number };
+    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2064,7 +2098,7 @@ function BankSummarySection() {
         const res = await apiGet<{
           business_name: string | null;
           by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; total_paisa: number };
+          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
         }>(`/api/retail/reports/bank-summary?from=${range.from}&to=${range.to}`);
         if (live) {
           setReport(res);
@@ -2082,8 +2116,9 @@ function BankSummarySection() {
   return (
     <Card title="Day Wise Bank Summary Report (A-27)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-        Bank money in and out each day — card sales, bank transfers, deposits, customer
-        receipts into bank, and supplier payments out of bank (negative). A deposit
+        Card money and bank money shown separately each day — card sales land in the
+        separate Card Bank; bank transfers, deposits, customer receipts and supplier
+        payments (negative) belong to the bank account. A deposit
         or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
         recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
@@ -2101,50 +2136,91 @@ function BankSummarySection() {
           {report.by_day.length === 0 ? (
             <EmptyNote>No card, bank-transfer or deposit money in this range.</EmptyNote>
           ) : (
-            <div className={tableWrapCls}>
-              <table className="w-full text-sm">
-                <thead className={theadCls}>
-                  <tr>
-                    <th className={thCls}>Day</th>
-                    <th className={thCls}>Bank</th>
-                    <th className={thNumCls}>Card</th>
-                    <th className={thNumCls}>Bank Transfer</th>
-                    <th className={thNumCls}>Deposits</th>
-                    <th className={thNumCls}>Customer Receipts</th>
-                    <th className={thNumCls}>Supplier Payments</th>
-                    <th className={thNumCls}>Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.by_day.flatMap((d) =>
-                    d.banks.map((b) => (
-                      <tr key={`${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
-                        <td className={tdCls}>{d.date}</td>
-                        <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
-                        <td className={tdNumCls}>{formatPaisa(b.card_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(b.bank_transfer_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(b.deposit_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(b.customer_receipt_paisa ?? 0)}</td>
-                        <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.supplier_payment_paisa ?? 0)}</td>
-                        <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.total_paisa)}</td>
-                      </tr>
-                    )),
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
-                    <td className={tdCls}>Total</td>
-                    <td className={tdCls} />
-                    <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.deposit_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipt_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payment_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.total_paisa)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            <>
+              <p className="mb-2 text-sm font-semibold text-ink">Card — separate Card Bank</p>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Day</th>
+                      <th className={thCls}>Card Bank</th>
+                      <th className={thNumCls}>Card Sales</th>
+                      <th className={thNumCls}>Card Receipts</th>
+                      <th className={thNumCls}>Card Supplier Payments</th>
+                      <th className={thNumCls}>Card Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.by_day.flatMap((d) =>
+                      d.banks
+                        .filter((b) => (b.card_total_paisa ?? b.card_paisa) !== 0 || b.card_paisa !== 0)
+                        .map((b) => (
+                          <tr key={`card::${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
+                            <td className={tdCls}>{d.date}</td>
+                            <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.card_paisa)}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.card_customer_receipt_paisa ?? 0)}</td>
+                            <td className={`${tdNumCls} ${(b.card_supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_supplier_payment_paisa ?? 0)}</td>
+                            <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.card_total_paisa ?? b.card_paisa)}</td>
+                          </tr>
+                        )),
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={2}>Card total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.card_customer_receipt_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.card_supplier_payment_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.card_total_paisa ?? report.totals.card_paisa)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Bank — bank account</p>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Day</th>
+                      <th className={thCls}>Bank</th>
+                      <th className={thNumCls}>Bank Transfer</th>
+                      <th className={thNumCls}>Deposits</th>
+                      <th className={thNumCls}>Customer Receipts</th>
+                      <th className={thNumCls}>Supplier Payments</th>
+                      <th className={thNumCls}>Bank Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.by_day.flatMap((d) =>
+                      d.banks
+                        .filter((b) => (b.bank_total_paisa ?? 0) !== 0)
+                        .map((b) => (
+                          <tr key={`bank::${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
+                            <td className={tdCls}>{d.date}</td>
+                            <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.bank_transfer_paisa)}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.deposit_paisa)}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.customer_receipt_paisa ?? 0)}</td>
+                            <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.supplier_payment_paisa ?? 0)}</td>
+                            <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.bank_total_paisa ?? 0)}</td>
+                          </tr>
+                        )),
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={2}>Bank total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.deposit_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipt_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payment_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.bank_total_paisa ?? 0)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </>
           )}
         </>
       )}
@@ -2739,6 +2815,7 @@ interface BankDepositDayRow {
   date: string;
   bank_id: string;
   bank_name: string;
+  channel?: "card" | "bank";
   amount_paisa: number;
   deposits: number;
 }
@@ -2748,7 +2825,7 @@ interface BankDepositDetailRow {
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
-  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt";
+  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt" | "card_bill" | "split_card" | "supplier_card_payment" | "customer_card_receipt";
   sale_id: string | null;
   customer_name: string | null;
   branch_id: string | null;
@@ -2765,6 +2842,10 @@ const BANK_DEPOSIT_SOURCE_LABEL: Record<BankDepositDetailRow["source"], string> 
   deposit: "Drawer deposit",
   supplier_bank_payment: "Supplier payment (out)",
   customer_bank_receipt: "Customer receipt (in)",
+  card_bill: "Card bill",
+  split_card: "Card — split bill (card part)",
+  supplier_card_payment: "Card — supplier payment (out)",
+  customer_card_receipt: "Card — customer receipt (in)",
 };
 
 function BankDepositsSection() {
@@ -2802,10 +2883,12 @@ function BankDepositsSection() {
     summary: {
       by_day: { date: string; banks: BankDepositDayRow[]; day_total_paisa: number; day_deposits: number }[];
       by_bank: BankDepositDayRow[];
+      card_total_paisa?: number;
+      bank_total_paisa?: number;
       grand_total_paisa: number;
       grand_deposits: number;
     };
-    bank_balances?: { bank_id: string | null; bank_name: string; balance_paisa: number }[];
+    bank_balances?: { bank_id: string | null; bank_name: string; channel?: "card" | "bank"; balance_paisa: number }[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2835,10 +2918,10 @@ function BankDepositsSection() {
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-        Every bank movement in the range — bank-paid bills, split bank parts, drawer deposits,
-        customer receipts into bank, and supplier payments out of bank (negative) — grouped by
-        day and by bank. Default range is this month; widen the dates or pick All branches if
-        a row is missing.
+        Card money and bank money shown separately — card bills land in the separate
+        Card Bank; bank-paid bills, split bank parts, drawer deposits, customer receipts
+        and supplier payments (negative) belong to the bank account. Default range is
+        this month; widen the dates or pick All branches if a row is missing.
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
@@ -2869,10 +2952,10 @@ function BankDepositsSection() {
             <div className="mb-4 flex flex-wrap gap-2">
               {(report.bank_balances ?? []).map((b) => (
                 <span
-                  key={b.bank_id ?? "unassigned"}
+                  key={`${b.bank_id ?? "unassigned"}::${b.channel ?? "bank"}`}
                   className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-bold text-emerald-600"
                 >
-                  {b.bank_name} balance: {formatPaisa(b.balance_paisa)}
+                  {b.bank_name} ({b.channel === "card" ? "Card" : "Bank"}) balance: {formatPaisa(b.balance_paisa)}
                 </span>
               ))}
             </div>
@@ -2891,6 +2974,7 @@ function BankDepositsSection() {
                   <thead className={theadCls}>
                     <tr>
                       <th className={thCls}>Day</th>
+                      <th className={thCls}>Method</th>
                       <th className={thCls}>Bank</th>
                       <th className={thNumCls}>Amount</th>
                       <th className={thNumCls}>Entries</th>
@@ -2899,8 +2983,9 @@ function BankDepositsSection() {
                   <tbody>
                     {report.summary.by_day.flatMap((d) =>
                       d.banks.map((b) => (
-                        <tr key={`${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
+                        <tr key={`${d.date}::${b.bank_id}::${b.channel ?? "bank"}`} className={`border-t border-line ${trCls}`}>
                           <td className={tdCls}>{d.date}</td>
+                          <td className={tdCls}>{b.channel === "card" ? "Card" : "Bank"}</td>
                           <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
                           <td className={tdNumCls}>{formatPaisa(b.amount_paisa)}</td>
                           <td className={tdNumCls}>{b.deposits}</td>
@@ -2909,16 +2994,25 @@ function BankDepositsSection() {
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
-                      <td className={tdCls}>Total</td>
+                    <tr className="border-t border-line font-semibold text-ink">
+                      <td className={tdCls} colSpan={3}>Card total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.summary.card_total_paisa ?? 0)}</td>
                       <td className={tdCls} />
+                    </tr>
+                    <tr className="font-semibold text-ink">
+                      <td className={tdCls} colSpan={3}>Bank total</td>
+                      <td className={tdNumCls}>{formatPaisa(report.summary.bank_total_paisa ?? 0)}</td>
+                      <td className={tdCls} />
+                    </tr>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={3}>Grand total (Card + Bank)</td>
                       <td className={tdNumCls}>{formatPaisa(report.summary.grand_total_paisa)}</td>
                       <td className={tdNumCls}>{report.summary.grand_deposits}</td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
-              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Bank entries in this range</p>
+              <p className="mb-2 mt-5 text-sm font-semibold text-ink">Card and bank entries in this range</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
                   <thead className={theadCls}>

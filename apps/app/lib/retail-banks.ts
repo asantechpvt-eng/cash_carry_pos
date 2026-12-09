@@ -12,17 +12,20 @@ export interface BankRow {
   name: string;
   account_no: string | null;
   is_active: boolean;
+  /** (218, owner Dec 9) The shop's separate Card Bank — card money
+   *  lands here, never merged into the bank-transfer bank. */
+  is_card_bank: boolean;
 }
 
 export function bankListSql(): string {
-  return `SELECT id, name, account_no, is_active
+  return `SELECT id, name, account_no, is_active, is_card_bank
             FROM retail_banks
            ORDER BY is_active DESC, name ASC`;
 }
 
 export function parseBankCreate(
   body: Record<string, unknown>,
-): { name: string; account_no: string | null } | { error: string } {
+): { name: string; account_no: string | null; is_card_bank: boolean } | { error: string } {
   if (typeof body.name !== "string" || body.name.trim().length === 0) {
     return { error: "Bank name is required" };
   }
@@ -41,13 +44,16 @@ export function parseBankCreate(
     }
     accountNo = trimmed === "" ? null : trimmed;
   }
-  return { name, account_no: accountNo };
+  if (body.is_card_bank !== undefined && typeof body.is_card_bank !== "boolean") {
+    return { error: "is_card_bank must be true or false" };
+  }
+  return { name, account_no: accountNo, is_card_bank: body.is_card_bank === true };
 }
 
 export function parseBankUpdate(
   body: Record<string, unknown>,
 ):
-  | { id: string; name?: string; account_no?: string | null; is_active?: boolean }
+  | { id: string; name?: string; account_no?: string | null; is_active?: boolean; is_card_bank?: boolean }
   | { error: string } {
   if (typeof body.id !== "string" || body.id.length === 0) {
     return { error: "Bank id is required" };
@@ -57,6 +63,7 @@ export function parseBankUpdate(
     name?: string;
     account_no?: string | null;
     is_active?: boolean;
+    is_card_bank?: boolean;
   } = { id: body.id };
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || body.name.trim().length === 0) {
@@ -83,10 +90,17 @@ export function parseBankUpdate(
     }
     out.is_active = body.is_active;
   }
+  if (body.is_card_bank !== undefined) {
+    if (typeof body.is_card_bank !== "boolean") {
+      return { error: "is_card_bank must be true or false" };
+    }
+    out.is_card_bank = body.is_card_bank;
+  }
   if (
     out.name === undefined &&
     out.account_no === undefined &&
-    out.is_active === undefined
+    out.is_active === undefined &&
+    out.is_card_bank === undefined
   ) {
     return { error: "Nothing to update" };
   }
@@ -100,6 +114,7 @@ export async function listBanks(client: PoolClient): Promise<BankRow[]> {
     name: r.name as string,
     account_no: (r.account_no as string | null) ?? null,
     is_active: r.is_active as boolean,
+    is_card_bank: r.is_card_bank === true,
   }));
 }
 
@@ -111,4 +126,15 @@ export async function fetchActiveBankIds(
     `SELECT id FROM retail_banks WHERE is_active = true`,
   );
   return new Set(res.rows.map((r) => r.id as string));
+}
+
+/** (218) The tenant's separate Card Bank, when one is set and active. */
+export async function fetchCardBank(
+  client: PoolClient,
+): Promise<{ id: string; name: string } | null> {
+  const res = await client.query<{ id: string; name: string }>(
+    `SELECT id, name FROM retail_banks
+      WHERE is_card_bank = true AND is_active = true LIMIT 1`,
+  );
+  return res.rows[0] ?? null;
 }

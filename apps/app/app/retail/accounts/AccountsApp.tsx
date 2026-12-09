@@ -81,7 +81,7 @@ interface SupplierPayment {
   created_by_name: string | null; is_reversed: boolean;
   payment_method?: string | null; bank_name?: string | null;
 }
-interface Bank { id: string; name: string; is_active?: boolean }
+interface Bank { id: string; name: string; is_active?: boolean; is_card_bank?: boolean; balance_paisa?: number; card_balance_paisa?: number; bank_balance_paisa?: number }
 
 const fmtDate = (iso: string) => String(iso).slice(0, 10);
 
@@ -184,6 +184,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   const paymentTotal = payments.filter((r) => !r.is_reversed).reduce((a, r) => a + r.amount_paisa, 0);
   const cashHead = heads.find((h) => h.code === "1000");
   const bankHead = heads.find((h) => h.code === "1040");
+  const cardHead = heads.find((h) => h.code === "1010");
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-6">
@@ -241,9 +242,10 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
         </div>
       )}
 
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label="Cash (Journal)" value={formatPaisa(cashHead?.balance_paisa ?? 0)} sub="Account 1000 balance" icon={<span>Rs</span>} />
-        <StatCard label="Bank (Journal)" value={formatPaisa(bankHead?.balance_paisa ?? 0)} sub="Account 1040 balance" icon={<span>Rs</span>} />
+        <StatCard label="Card Clearing (Journal)" value={formatPaisa(cardHead?.balance_paisa ?? 0)} sub="Account 1010 — card money, separate" icon={<span>Rs</span>} />
+        <StatCard label="Bank (Journal)" value={formatPaisa(bankHead?.balance_paisa ?? 0)} sub="Account 1040 — bank money, separate" icon={<span>Rs</span>} />
         <StatCard
           label={tab === "supplier-payment" ? "Paid (Shown)" : tab === "customer-receipt" ? "Received (Shown)" : "Entries (Shown)"}
           value={tab === "supplier-payment" ? formatPaisa(paymentTotal) : tab === "customer-receipt" ? formatPaisa(receiptTotal) : String(txTotals.entries)}
@@ -252,6 +254,19 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
         />
         <StatCard label="Account Heads" value={String(heads.filter((h) => h.is_active).length)} sub="Active heads in chart" icon={<span>#</span>} />
       </div>
+
+      {banks.length > 0 && (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {banks.map((b) => (
+            <span
+              key={b.id}
+              className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-bold text-emerald-600"
+            >
+              {b.name} ({b.is_card_bank ? "Card" : "Bank"}) balance: {formatPaisa(b.balance_paisa ?? 0)}
+            </span>
+          ))}
+        </div>
+      )}
 
       <Card title="Filters">
         <div className="flex flex-wrap items-end gap-3">

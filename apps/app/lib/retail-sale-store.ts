@@ -80,7 +80,7 @@ import {
   type BranchPriceMap,
 } from "@/lib/retail-branch-prices";
 import { fetchRetailPhase4SettingsSafe } from "@/lib/retail-phase4-settings-store";
-import { fetchActiveBankIds } from "@/lib/retail-banks";
+import { fetchActiveBankIds, fetchCardBank } from "@/lib/retail-banks";
 import { isCounterTenderEnabled } from "@/lib/retail-counter-payments";
 import {
   branchBatchWhereClause,
@@ -445,6 +445,16 @@ export async function createRetailSale(
   // bank in this tenant. A missing bank is fine (the sale completes
   // unassigned); a bank that does not exist, or was deactivated,
   // is a 400 before any stock moves.
+  // (218, owner Dec 9) Card money posts to the shop's separate
+  // Card Bank — server-side, whatever the counter sent — so card
+  // never merges into the bank-transfer bank in any ledger/report.
+  const cardBank = await fetchCardBank(client);
+  if (cardBank) {
+    if (input.paymentMethod === "card") input.paymentBankId = cardBank.id;
+    for (const leg of input.splitLegs ?? []) {
+      if (leg.method === "card") leg.paymentBankId = cardBank.id;
+    }
+  }
   const bankIdsToCheck = [
     input.paymentBankId,
     ...(input.splitLegs ?? []).map((l) => l.paymentBankId),

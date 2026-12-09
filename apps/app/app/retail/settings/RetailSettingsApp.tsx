@@ -106,6 +106,8 @@ interface BankRow {
   name: string;
   account_no: string | null;
   is_active: boolean;
+  is_card_bank?: boolean;
+  balance_paisa?: number;
 }
 
 function BanksCard() {
@@ -185,6 +187,25 @@ function BanksCard() {
     }
   }
 
+  async function onSetCardBank(bank: BankRow) {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiPatch<{ bank: BankRow }>("/api/retail/banks", {
+        id: bank.id,
+        is_card_bank: true,
+      });
+      setBanks((prev) =>
+        prev.map((b) => ({ ...b, is_card_bank: b.id === res.bank.id })),
+      );
+      setNotice(
+        `"${res.bank.name}" is now the Card Bank — every card payment will land in this account, separate from the bank account.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The Card Bank could not be set.");
+    }
+  }
+
   async function onToggleActive(bank: BankRow) {
     setError(null);
     setNotice(null);
@@ -207,10 +228,11 @@ function BanksCard() {
   return (
     <Card title="Banks — Card & Bank-Transfer Accounts">
       <p className="text-sm leading-relaxed text-muted">
-        The banks card and bank-transfer payments land in. The counter asks which bank a card or
-        bank-transfer payment goes to (and which bank a deposit was taken to), and the card-by-bank
-        and bank summary reports break sales down by bank. With no banks here, sales complete
-        without a bank and show under &ldquo;Unassigned&rdquo;.
+        Card money and bank money are separate accounts. The bank marked
+        <strong> Card Bank</strong> receives every card payment; bank transfers and deposits
+        land in the other bank account. Reports always show Card and Bank separately —
+        never merged. With no banks here, sales complete without a bank and show under
+        &ldquo;Unassigned&rdquo;.
       </p>
       {!loaded ? (
         <p className="mt-3 text-sm text-muted">Loading banks…</p>
@@ -293,6 +315,15 @@ function BanksCard() {
                       <span className="block truncate text-sm font-semibold text-ink">
                         {b.name}
                         {b.account_no ? ` (${b.account_no})` : ""}
+                        {b.is_card_bank && (
+                          <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-600">
+                            Card Bank
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {b.is_card_bank ? "Card" : "Bank"} balance:{" "}
+                        {typeof b.balance_paisa === "number" ? `Rs ${(b.balance_paisa / 100).toLocaleString("en-PK")}` : "—"}
                       </span>
                       {!b.is_active && (
                         <span className="text-xs text-muted">Deactivated — hidden from pickers</span>
@@ -312,6 +343,15 @@ function BanksCard() {
                       >
                         Rename
                       </button>
+                      {!b.is_card_bank && b.is_active && (
+                        <button
+                          type="button"
+                          className={btnGhostCls}
+                          onClick={() => void onSetCardBank(b)}
+                        >
+                          Set as Card Bank
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={btnGhostCls}

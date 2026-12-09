@@ -11,6 +11,8 @@ import {
   canPutOnCredit,
   canUseTender,
   counterTenderTakesGiven,
+  bankIdForTender,
+  cardBankId,
   defaultBankId,
   tenderCompletesDirectlyOnEnd,
   counterTenderToSaleMethod,
@@ -339,4 +341,19 @@ test("tenderCompletesDirectlyOnEnd: exact-charge tenders only", () => {
   // Cash keeps its short-tender modal path; Credit its own path.
   assert.equal(tenderCompletesDirectlyOnEnd("cash"), false);
   assert.equal(tenderCompletesDirectlyOnEnd("udhaar"), false);
+});
+
+// (218, owner Dec 9) Card posts to the separate Card Bank; bank
+// transfer to the shop bank — the Card Bank is never the transfer
+// default even though "Card Bank" sorts before "MEEZAN".
+test("card bank: card tender -> Card Bank, transfer -> shop bank", () => {
+  const banks = [
+    { id: "cardbank", is_active: true, is_card_bank: true },
+    { id: "meezan", is_active: true },
+  ];
+  assert.equal(cardBankId(banks), "cardbank");
+  assert.equal(defaultBankId(banks), "meezan");
+  assert.equal(bankIdForTender("card", banks), "cardbank");
+  assert.equal(bankIdForTender("bank_transfer", banks), "meezan");
+  assert.equal(bankIdForTender("cash", banks), null);
 });

@@ -173,6 +173,7 @@ export async function POST(req: Request, { params }: Ctx) {
         txId: next.id,
         customerName: sup.rows[0].name,
         method,
+        bankName: bank.bankName,
         amountPaisa,
         entryDate,
         branchId: branch.branchId,

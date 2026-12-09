@@ -126,6 +126,8 @@ import {
   canPutOnCredit,
   canUseTender,
   counterTenderToSaleMethod,
+  bankIdForTender,
+  cardBankId,
   defaultBankId,
   enabledCounterTenders,
   tenderCompletesDirectlyOnEnd,
@@ -4145,11 +4147,18 @@ export default function CounterApp() {
   // pickers below render these effective values, so what the
   // cashier sees selected is exactly what posts.
   const shopDefaultBankId = defaultBankId(banks);
-  const effectivePaymentBankId = paymentBankId ?? shopDefaultBankId;
+  // (218, owner Dec 9) Card posts to the separate Card Bank, bank
+  // transfer to the shop default bank — never merged. The server
+  // forces the same rule, so what the picker shows is what posts.
+  const shopCardBankId = cardBankId(banks);
+  const effectivePaymentBankId =
+    checkoutMethod === "card"
+      ? (shopCardBankId ?? paymentBankId ?? shopDefaultBankId)
+      : (paymentBankId ?? bankIdForTender(checkoutMethod, banks));
   const effectiveSplitBanks: Partial<Record<CounterTender, string | null>> =
     {
       ...splitBanks,
-      card: splitBanks.card ?? shopDefaultBankId,
+      card: shopCardBankId ?? splitBanks.card ?? shopDefaultBankId,
       bank_transfer: splitBanks.bank_transfer ?? shopDefaultBankId,
     };
   const railSplit = validateRailSplit({

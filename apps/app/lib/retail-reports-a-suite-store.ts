@@ -167,6 +167,7 @@ export async function fetchCardBankLegs(
     `SELECT (${PKT_DATE})::text AS date,
             s.payment_bank_id AS bank_id,
             b.name AS bank_name,
+            s.payment_method AS method,
             s.total_paisa AS amount_paisa,
             1 AS bills
        FROM retail_sales s
@@ -184,6 +185,7 @@ export async function fetchCardBankLegs(
      SELECT (${PKT_DATE})::text AS date,
             (leg->>'paymentBankId')::uuid AS bank_id,
             b.name AS bank_name,
+            leg->>'method' AS method,
             (leg->>'amountPaisa')::bigint AS amount_paisa,
             1 AS bills
        FROM retail_sales s,
@@ -199,6 +201,7 @@ export async function fetchCardBankLegs(
     date: r.date as string,
     bank_id: (r.bank_id as string | null) ?? null,
     bank_name: (r.bank_name as string | null) ?? null,
+    method: r.method as "card" | "bank_transfer",
     amount_paisa: num(r.amount_paisa),
     bills: num(r.bills),
   }));
@@ -270,6 +273,29 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = t.bank_id
       WHERE t.kind = 'payment'
         AND t.payment_method IN ('bank_transfer','cheque')
+        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      UNION ALL
+     -- (218) Supplier paid by card: OUT of the Card Bank, shown in
+     -- the Card section — never merged into the bank figures.
+     SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
+            t.bank_id, b.name AS bank_name,
+            'card_supplier_payment' AS kind, t.amount_paisa
+       FROM supplier_transactions t
+       LEFT JOIN retail_banks b ON b.id = t.bank_id
+      WHERE t.kind = 'payment'
+        AND t.payment_method = 'card'
+        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      UNION ALL
+     -- (218) Customer khata receipt by card: IN to the Card Bank.
+     SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
+            t.bank_id, b.name AS bank_name,
+            'card_customer_receipt' AS kind, -t.amount_paisa AS amount_paisa
+       FROM credit_transactions t
+       LEFT JOIN retail_banks b ON b.id = t.bank_id
+      WHERE t.kind = 'payment'
+        AND t.payment_method = 'card'
         AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
         AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
       UNION ALL

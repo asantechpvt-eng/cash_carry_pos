@@ -1470,9 +1470,9 @@ const branchRole = await sessionRole(session);
       return withShopName(cardBanksExportTable(
         grouped.by_day.map((d) => ({
           date: d.date,
-          banks: d.banks.map((b) => ({ date: d.date, bank_name: b.bank_name, amount_paisa: b.amount_paisa, bills: b.bills })),
+          banks: d.banks.map((b) => ({ date: d.date, bank_name: b.bank_name, method: b.method === "card" ? "Card" : "Bank Transfer", amount_paisa: b.amount_paisa, bills: b.bills })),
         })),
-        grouped.by_bank.map((b) => ({ date: "", bank_name: b.bank_name, amount_paisa: b.amount_paisa, bills: b.bills })),
+        grouped.by_bank.map((b) => ({ date: "", bank_name: b.bank_name, method: b.method === "card" ? "Card" : "Bank Transfer", amount_paisa: b.amount_paisa, bills: b.bills })),
         from,
         to,
       ));
@@ -1487,6 +1487,12 @@ const branchRole = await sessionRole(session);
           card_paisa: b.card_paisa,
           bank_transfer_paisa: b.bank_transfer_paisa,
           deposit_paisa: b.deposit_paisa,
+          customer_receipt_paisa: b.customer_receipt_paisa,
+          supplier_payment_paisa: b.supplier_payment_paisa,
+          card_customer_receipt_paisa: b.card_customer_receipt_paisa,
+          card_supplier_payment_paisa: b.card_supplier_payment_paisa,
+          card_total_paisa: b.card_total_paisa,
+          bank_total_paisa: b.bank_total_paisa,
           total_paisa: b.total_paisa,
         })),
       );
@@ -1515,15 +1521,23 @@ const branchRole = await sessionRole(session);
           bank_name: e.bank_name ?? "Unassigned (no bank recorded)",
           amount_paisa: e.amount_paisa,
           source_label:
-            e.source === "bank_bill"
-              ? "Bank bill"
-              : e.source === "split_bank"
-                ? "Split bill (bank part)"
-                : e.source === "supplier_bank_payment"
-                  ? "Supplier payment (out)"
-                  : e.source === "customer_bank_receipt"
-                    ? "Customer receipt (in)"
-                    : "Drawer deposit",
+            e.source === "card_bill"
+              ? "Card bill"
+              : e.source === "split_card"
+                ? "Card — split bill (card part)"
+                : e.source === "supplier_card_payment"
+                  ? "Card — supplier payment (out)"
+                  : e.source === "customer_card_receipt"
+                    ? "Card — customer receipt (in)"
+                    : e.source === "bank_bill"
+                      ? "Bank bill"
+                      : e.source === "split_bank"
+                        ? "Split bill (bank part)"
+                        : e.source === "supplier_bank_payment"
+                          ? "Supplier payment (out)"
+                          : e.source === "customer_bank_receipt"
+                            ? "Customer receipt (in)"
+                            : "Drawer deposit",
           customer_name: e.customer_name,
           branch_name: e.branch_name,
           note: e.note,

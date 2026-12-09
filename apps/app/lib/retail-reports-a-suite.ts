@@ -81,6 +81,10 @@ export function ageCustomerReceivable(
 // ---------------------------------------------------------------------------
 
 export interface CardBankRow {
+  /** (218) "card" and "bank_transfer" are separate figures — never
+   *  merged into one amount (owner Dec 9). Legacy rows without a
+   *  method read as card (the report's original subject). */
+  method?: "card" | "bank_transfer";
   /** Business date (PKT) of the sale leg, YYYY-MM-DD. */
   date: string;
   /** Bank id, or null for a card / bank-transfer leg with no bank recorded. */
@@ -96,6 +100,8 @@ export const UNASSIGNED_BANK_LABEL = "Unassigned (no bank recorded)";
 export interface CardBankTotal {
   bank_id: string;
   bank_name: string;
+  /** (218) Card rows and Bank Transfer rows are separate lines. */
+  method: "card" | "bank_transfer";
   amount_paisa: number;
   bills: number;
 }
@@ -110,6 +116,9 @@ export interface CardBankDay {
 export interface CardBankGrouped {
   by_day: CardBankDay[];
   by_bank: CardBankTotal[];
+  /** Separate channel totals — shown before any grand total. */
+  card_total_paisa: number;
+  bank_transfer_total_paisa: number;
   grand_total_paisa: number;
   grand_bills: number;
 }
@@ -136,20 +145,27 @@ export function groupCardSalesByBank(
   const byBankMap = new Map<string, CardBankTotal>();
   let grandTotal = 0;
   let grandBills = 0;
+  let cardTotal = 0;
+  let bankTransferTotal = 0;
   for (const row of rows) {
     const amount = Number(row.amount_paisa);
     const bills = Number(row.bills);
+    const method = row.method ?? "card";
     grandTotal += amount;
     grandBills += bills;
-    const key = bankKey(row);
+    if (method === "card") cardTotal += amount;
+    else bankTransferTotal += amount;
+    // (218) Group by bank AND method: a card leg and a bank-transfer
+    // leg on the same bank are two lines, never one merged amount.
+    const key = `${bankKey(row)}::${method}`;
     const label = bankLabel(row);
     const day = byDayMap.get(row.date) ?? new Map<string, CardBankTotal>();
-    const dayBank = day.get(key) ?? { bank_id: key, bank_name: label, amount_paisa: 0, bills: 0 };
+    const dayBank = day.get(key) ?? { bank_id: bankKey(row), bank_name: label, method, amount_paisa: 0, bills: 0 };
     dayBank.amount_paisa += amount;
     dayBank.bills += bills;
     day.set(key, dayBank);
     byDayMap.set(row.date, day);
-    const bank = byBankMap.get(key) ?? { bank_id: key, bank_name: label, amount_paisa: 0, bills: 0 };
+    const bank = byBankMap.get(key) ?? { bank_id: bankKey(row), bank_name: label, method, amount_paisa: 0, bills: 0 };
     bank.amount_paisa += amount;
     bank.bills += bills;
     byBankMap.set(key, bank);
@@ -168,7 +184,7 @@ export function groupCardSalesByBank(
   const by_bank: CardBankTotal[] = [...byBankMap.values()].sort(
     (x, y) => y.amount_paisa - x.amount_paisa,
   );
-  return { by_day, by_bank, grand_total_paisa: grandTotal, grand_bills: grandBills };
+  return { by_day, by_bank, card_total_paisa: cardTotal, bank_transfer_total_paisa: bankTransferTotal, grand_total_paisa: grandTotal, grand_bills: grandBills };
 }
 
 // ---------------------------------------------------------------------------
@@ -181,7 +197,7 @@ export interface BankMovementRow {
   bank_id: string | null;
   bank_name: string | null;
   /** What reached the bank: "card" (card sale leg), "bank_transfer" or "deposit". */
-  kind: "card" | "bank_transfer" | "deposit" | "supplier_payment" | "customer_receipt";
+  kind: "card" | "bank_transfer" | "deposit" | "supplier_payment" | "customer_receipt" | "card_supplier_payment" | "card_customer_receipt";
   amount_paisa: number;
 }
 
@@ -196,12 +212,21 @@ export interface BankDaySummary {
   supplier_payment_paisa: number;
   /** (213) Customer khata receipt into bank — money IN. */
   customer_receipt_paisa: number;
+  /** (218) Card-channel supplier payment OUT of the Card Bank. */
+  card_supplier_payment_paisa: number;
+  /** (218) Card-channel customer receipt INTO the Card Bank. */
+  card_customer_receipt_paisa: number;
+  /** Card channel net (card sales + card receipts + card supplier
+   *  payments) — separate from the bank channel, never merged. */
+  card_total_paisa: number;
+  /** Bank channel net (transfer + deposits + receipts + supplier). */
+  bank_total_paisa: number;
   total_paisa: number;
 }
 
 export interface BankSummaryGrouped {
   by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa: number; customer_receipt_paisa: number; total_paisa: number };
+  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa: number; customer_receipt_paisa: number; card_supplier_payment_paisa: number; card_customer_receipt_paisa: number; card_total_paisa: number; bank_total_paisa: number; total_paisa: number };
 }
 
 /**
@@ -215,7 +240,7 @@ export function summarizeBankDays(
   rows: readonly BankMovementRow[],
 ): BankSummaryGrouped {
   const map = new Map<string, BankDaySummary>();
-  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, supplier_payment_paisa: 0, customer_receipt_paisa: 0, total_paisa: 0 };
+  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, supplier_payment_paisa: 0, customer_receipt_paisa: 0, card_supplier_payment_paisa: 0, card_customer_receipt_paisa: 0, card_total_paisa: 0, bank_total_paisa: 0, total_paisa: 0 };
   for (const row of rows) {
     const amount = Number(row.amount_paisa);
     const key = `${row.date}::${row.bank_id ?? UNASSIGNED_BANK_ID}`;
@@ -228,20 +253,33 @@ export function summarizeBankDays(
       deposit_paisa: 0,
       supplier_payment_paisa: 0,
       customer_receipt_paisa: 0,
+      card_supplier_payment_paisa: 0,
+      card_customer_receipt_paisa: 0,
+      card_total_paisa: 0,
+      bank_total_paisa: 0,
       total_paisa: 0,
     };
     if (row.kind === "card") entry.card_paisa += amount;
     else if (row.kind === "bank_transfer") entry.bank_transfer_paisa += amount;
     else if (row.kind === "supplier_payment") entry.supplier_payment_paisa += amount;
     else if (row.kind === "customer_receipt") entry.customer_receipt_paisa += amount;
+    else if (row.kind === "card_supplier_payment") entry.card_supplier_payment_paisa += amount;
+    else if (row.kind === "card_customer_receipt") entry.card_customer_receipt_paisa += amount;
     else entry.deposit_paisa += amount;
+    // (218) Card net and Bank net are kept apart on every row.
+    if (row.kind.startsWith("card")) entry.card_total_paisa += amount;
+    else entry.bank_total_paisa += amount;
     entry.total_paisa += amount;
     map.set(key, entry);
     if (row.kind === "card") totals.card_paisa += amount;
     else if (row.kind === "bank_transfer") totals.bank_transfer_paisa += amount;
     else if (row.kind === "supplier_payment") totals.supplier_payment_paisa += amount;
     else if (row.kind === "customer_receipt") totals.customer_receipt_paisa += amount;
+    else if (row.kind === "card_supplier_payment") totals.card_supplier_payment_paisa += amount;
+    else if (row.kind === "card_customer_receipt") totals.card_customer_receipt_paisa += amount;
     else totals.deposit_paisa += amount;
+    if (row.kind.startsWith("card")) totals.card_total_paisa += amount;
+    else totals.bank_total_paisa += amount;
     totals.total_paisa += amount;
   }
   const byDayMap = new Map<string, BankDaySummary[]>();

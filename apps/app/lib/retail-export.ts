@@ -1285,6 +1285,8 @@ export function customerAgeingExportTable(
 export interface CardBankExportRow {
   date: string;
   bank_name: string;
+  /** (218) "Card" / "Bank Transfer" — separate lines, never merged. */
+  method?: string;
   amount_paisa: number;
   bills: number;
 }
@@ -1298,22 +1300,27 @@ export function cardBanksExportTable(
   const rows: unknown[][] = [];
   for (const day of byDay) {
     for (const b of day.banks) {
-      rows.push([day.date, b.bank_name, b.amount_paisa, b.bills]);
+      rows.push([day.date, b.method ?? "Card", b.bank_name, b.amount_paisa, b.bills]);
     }
   }
+  const cardTotal = byBank.filter((b) => (b.method ?? "Card") === "Card").reduce((s, b) => s + b.amount_paisa, 0);
+  const bankTotal = byBank.filter((b) => b.method === "Bank Transfer").reduce((s, b) => s + b.amount_paisa, 0);
   const grandTotal = byBank.reduce((s, b) => s + b.amount_paisa, 0);
   const grandBills = byBank.reduce((s, b) => s + b.bills, 0);
+  rows.push(["", "Card total", "", cardTotal, ""]);
+  rows.push(["", "Bank Transfer total", "", bankTotal, ""]);
   return {
     title: "Credit Card Banks Report (A-22 / A-26)",
-    subtitle: `Day-wise card and bank-transfer sales by bank, ${from} to ${to}. "Unassigned (no bank recorded)" is money from before the bank field existed, or from sales made while no banks were defined.`,
+    subtitle: `Card sales and bank-transfer sales shown separately, ${from} to ${to}. Card money lands in the separate Card Bank. "Unassigned (no bank recorded)" is money from before the bank field existed, or from sales made while no banks were defined.`,
     columns: [
       { key: "date", header: "Day" },
+      { key: "method", header: "Method" },
       { key: "bank_name", header: "Bank" },
       { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
       { key: "bills", header: "Bills", format: "int" },
     ],
     rows,
-    totals: ["Total", "", grandTotal, grandBills],
+    totals: ["Grand total (Card + Bank Transfer)", "", "", grandTotal, grandBills],
   };
 }
 
@@ -1323,6 +1330,12 @@ export interface BankSummaryExportRow {
   card_paisa: number;
   bank_transfer_paisa: number;
   deposit_paisa: number;
+  customer_receipt_paisa?: number;
+  supplier_payment_paisa?: number;
+  card_customer_receipt_paisa?: number;
+  card_supplier_payment_paisa?: number;
+  card_total_paisa?: number;
+  bank_total_paisa?: number;
   total_paisa: number;
 }
 
@@ -1331,30 +1344,36 @@ export function bankSummaryExportTable(
   from: string,
   to: string,
 ): ExportTable {
-  const totals = rows.reduce(
-    (s, r) => ({
-      card: s.card + r.card_paisa,
-      transfer: s.transfer + r.bank_transfer_paisa,
-      deposit: s.deposit + r.deposit_paisa,
-      total: s.total + r.total_paisa,
-    }),
-    { card: 0, transfer: 0, deposit: 0, total: 0 },
-  );
+  const sum = (f: (r: BankSummaryExportRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const cardTotal = sum((r) => r.card_total_paisa ?? r.card_paisa);
+  const bankTotal = sum((r) => r.bank_total_paisa ?? (r.bank_transfer_paisa + r.deposit_paisa));
   return {
     title: "Day Wise Bank Summary Report (A-27)",
-    subtitle: `What reached each bank each day — card sales, bank transfers and bank deposits, ${from} to ${to}.`,
+    subtitle: `Card money and bank money shown separately, ${from} to ${to}. Card sales land in the separate Card Bank; bank transfers and deposits land in the bank account.`,
     columns: [
       { key: "date", header: "Day" },
       { key: "bank_name", header: "Bank" },
-      { key: "card_paisa", header: "Card (Rs)", format: "money" },
+      { key: "card_paisa", header: "Card Sales (Rs)", format: "money" },
+      { key: "card_customer_receipt_paisa", header: "Card Receipts (Rs)", format: "money" },
+      { key: "card_supplier_payment_paisa", header: "Card Supplier Payments (Rs)", format: "money" },
+      { key: "card_total_paisa", header: "Card Total (Rs)", format: "money" },
       { key: "bank_transfer_paisa", header: "Bank Transfer (Rs)", format: "money" },
       { key: "deposit_paisa", header: "Deposits (Rs)", format: "money" },
-      { key: "total_paisa", header: "Total (Rs)", format: "money" },
+      { key: "customer_receipt_paisa", header: "Bank Receipts (Rs)", format: "money" },
+      { key: "supplier_payment_paisa", header: "Bank Supplier Payments (Rs)", format: "money" },
+      { key: "bank_total_paisa", header: "Bank Total (Rs)", format: "money" },
     ],
     rows: rows.map((r) => [
-      r.date, r.bank_name, r.card_paisa, r.bank_transfer_paisa, r.deposit_paisa, r.total_paisa,
+      r.date, r.bank_name, r.card_paisa, r.card_customer_receipt_paisa ?? 0,
+      r.card_supplier_payment_paisa ?? 0, r.card_total_paisa ?? r.card_paisa,
+      r.bank_transfer_paisa, r.deposit_paisa, r.customer_receipt_paisa ?? 0,
+      r.supplier_payment_paisa ?? 0,
+      r.bank_total_paisa ?? (r.bank_transfer_paisa + r.deposit_paisa),
     ]),
-    totals: ["Total", "", totals.card, totals.transfer, totals.deposit, totals.total],
+    totals: ["Total", "", sum((r) => r.card_paisa), sum((r) => r.card_customer_receipt_paisa ?? 0),
+      sum((r) => r.card_supplier_payment_paisa ?? 0), cardTotal,
+      sum((r) => r.bank_transfer_paisa), sum((r) => r.deposit_paisa),
+      sum((r) => r.customer_receipt_paisa ?? 0), sum((r) => r.supplier_payment_paisa ?? 0), bankTotal],
   };
 }
 
@@ -1488,9 +1507,11 @@ export function bankDepositsExportTable(
   to: string,
 ): ExportTable {
   const total = rows.reduce((s, r) => s + r.amount_paisa, 0);
+  const cardTotal = rows.filter((r) => r.source_label.startsWith("Card")).reduce((s, r) => s + r.amount_paisa, 0);
+  const bankTotal = total - cardTotal;
   return {
     title: "Bank Deposit Summary Report (A-21)",
-    subtitle: `Bank-paid bills, the bank part of split bills and drawer deposits, ${from} to ${to}. A row with no bank recorded reads "Unassigned (no bank recorded)".`,
+    subtitle: `Card money (separate Card Bank) and bank money shown separately, ${from} to ${to}. A row with no bank recorded reads "Unassigned (no bank recorded)".`,
     columns: [
       { key: "date", header: "Day" },
       { key: "bank_name", header: "Bank" },
@@ -1502,11 +1523,15 @@ export function bankDepositsExportTable(
       { key: "created_by_name", header: "Recorded By" },
       { key: "note", header: "Note" },
     ],
-    rows: rows.map((r) => [
-      r.date, r.bank_name, r.source_label, r.customer_name ?? "", r.branch_name ?? "",
-      r.amount_paisa, r.counter_no, r.created_by_name ?? "", r.note ?? "",
-    ]),
-    totals: ["Total", "", "", "", "", total, null, "", ""],
+    rows: [
+      ...rows.map((r) => [
+        r.date, r.bank_name, r.source_label, r.customer_name ?? "", r.branch_name ?? "",
+        r.amount_paisa, r.counter_no, r.created_by_name ?? "", r.note ?? "",
+      ]),
+      ["", "", "Card total", "", "", cardTotal, null, "", ""],
+      ["", "", "Bank total", "", "", bankTotal, null, "", ""],
+    ],
+    totals: ["Grand total (Card + Bank)", "", "", "", "", total, null, "", ""],
   };
 }
 
