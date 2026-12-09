@@ -1495,7 +1495,11 @@ const branchRole = await sessionRole(session);
               ? "Bank bill"
               : e.source === "split_bank"
                 ? "Split bill (bank part)"
-                : "Drawer deposit",
+                : e.source === "supplier_bank_payment"
+                  ? "Supplier payment (out)"
+                  : e.source === "customer_bank_receipt"
+                    ? "Customer receipt (in)"
+                    : "Drawer deposit",
           customer_name: e.customer_name,
           branch_name: e.branch_name,
           note: e.note,

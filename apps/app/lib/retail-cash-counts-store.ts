@@ -6,7 +6,6 @@
 import type { PoolClient } from "pg";
 import {
   computeCashVariancePaisa,
-  computeExpectedCashPaisa,
   type CashCountInput,
 } from "@/lib/retail-cash-counts";
 import {
@@ -24,7 +23,7 @@ function num(value: unknown): number {
 
 function shape(row: Record<string, unknown>): Record<string, unknown> {
   const out = { ...row };
-  for (const key of ["float_paisa", "counted_cash_paisa", "expected_cash_paisa", "variance_paisa"]) {
+  for (const key of ["float_paisa", "counted_cash_paisa", "expected_cash_paisa", "variance_paisa", "deposit_paisa", "next_float_paisa"]) {
     if (out[key] !== null && out[key] !== undefined) out[key] = num(out[key]);
   }
   out.business_date =
@@ -152,6 +151,13 @@ export async function submitCashCount(
   // it replaces the blind-count expected below; the blind submit
   // never passes it, so blind behaviour is unchanged.
   expectedOverridePaisa?: number | null,
+  // (213, session close) The close disposition: counted cash split
+  // into bank deposit + cash kept as tomorrow's float.
+  disposition?: {
+    depositPaisa: number;
+    depositBankId: string | null;
+    nextFloatPaisa: number;
+  } | null,
 ): Promise<Record<string, unknown>> {
   const existing = await client.query(
     `SELECT * FROM retail_cash_counts
@@ -169,17 +175,22 @@ export async function submitCashCount(
   let expected: number | null = null;
   let variance: number | null = null;
   if (input.counted_cash_paisa !== null) {
-    const cashSales = await fetchCounterCashSalesPaisa(client, input.business_date, input.counter_no, input.branch_id);
-    // Phase 2 (165): cash already taken to the safe is no longer in
-    // the drawer — expected = float + cash sales − safe drops. Bank
-    // deposits do NOT reduce it (a deposit is the disposition of the
-    // counted cash at close, shown on the Z report as counted −
-    // deposit = cash retained).
-    const drops = await fetchSafeDropsPaisa(client, input.business_date, input.counter_no, input.branch_id);
-    expected =
-      expectedOverridePaisa !== undefined && expectedOverridePaisa !== null
-        ? expectedOverridePaisa
-        : computeExpectedCashPaisa(floatPaisa, cashSales) - Math.max(drops, 0);
+    if (expectedOverridePaisa !== undefined && expectedOverridePaisa !== null) {
+      expected = expectedOverridePaisa;
+    } else {
+      // (213) Blind close uses the SAME drawer figures as the easy
+      // close / drawer note (float + cash sale + cash received
+      // − cash expenses − cash supplier payments − safe drops
+      // − bank deposits) — the cashier still counts blind, but the
+      // variance is against the true drawer, not float+sales only.
+      const drawer = await fetchCounterDrawerExpected(
+        client,
+        input.business_date,
+        input.counter_no,
+        input.branch_id,
+      );
+      expected = drawer.expected_paisa + (floatPaisa - drawer.float_paisa);
+    }
     variance = computeCashVariancePaisa(input.counted_cash_paisa, expected);
   }
   let row: Record<string, unknown>;
@@ -190,9 +201,14 @@ export async function submitCashCount(
               expected_cash_paisa = $4, variance_paisa = $5,
               counted_by = $6, note = COALESCE($7, note),
               branch_id = COALESCE($8, branch_id),
-              denominations_paisa = $9, updated_at = now()
+              denominations_paisa = $9, updated_at = now(),
+              closed_at = CASE WHEN $3 IS NULL THEN closed_at ELSE now() END,
+              deposit_paisa = $10, deposit_bank_id = $11,
+              next_float_paisa = $12
         WHERE id = $1 RETURNING *`,
-      [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, input.branch_id, input.denominations_paisa],
+      [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, input.branch_id, input.denominations_paisa,
+       disposition?.depositPaisa ?? 0, disposition?.depositBankId ?? null,
+       disposition?.nextFloatPaisa ?? null],
     );
     row = shape(res.rows[0]);
   } else {
@@ -200,11 +216,15 @@ export async function submitCashCount(
       `INSERT INTO retail_cash_counts
          (tenant_id, branch_id, counter_no, business_date, float_paisa,
           counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by, note,
-          denominations_paisa)
-       VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+          denominations_paisa, closed_at, deposit_paisa, deposit_bank_id,
+          next_float_paisa)
+       VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,
+               CASE WHEN $6 IS NULL THEN NULL ELSE now() END,$12,$13,$14)
+       RETURNING *`,
       [tenantId, input.branch_id, input.counter_no, input.business_date, floatPaisa,
        input.counted_cash_paisa, expected, variance, userId, input.note,
-       input.denominations_paisa],
+       input.denominations_paisa, disposition?.depositPaisa ?? 0,
+       disposition?.depositBankId ?? null, disposition?.nextFloatPaisa ?? null],
     );
     row = shape(res.rows[0]);
   }
@@ -236,8 +256,14 @@ export interface CounterDrawerExpected {
   cash_sale_paisa: number;
   money_received_paisa: number;
   expenses_paisa: number;
+  /** (213) Supplier payments made in cash today. */
+  supplier_payments_paisa: number;
   safe_drops_paisa: number;
-  /** float + cash sale + money received − expenses − safe drops. */
+  /** (213) Drawer cash already deposited to the bank today
+   *  (excluding the deposit recorded as part of this close). */
+  bank_deposits_paisa: number;
+  /** float + cash sale + cash received − cash expenses
+   *  − cash supplier payments − safe drops − bank deposits. */
   expected_paisa: number;
 }
 
@@ -325,12 +351,19 @@ export async function fetchCounterDrawerExpected(
   }
   const cashSalePaisa = summarizeDayClose(rows, manualReturns).consolidated.cash_paisa;
 
+  // (213) Only CASH receipts enter the drawer — a bank receipt
+  // counted here made the drawer read short by that amount.
+  // Legacy NULL-method rows read as cash (pre-213 assumption);
+  // branch scope applies to stamped rows, legacy NULL-branch rows
+  // count only in the consolidated view (never in two branches).
   const receivedRes = await client.query(
     `SELECT COALESCE(-SUM(amount_paisa), 0) AS received
        FROM credit_transactions
       WHERE kind = 'payment'
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
-    [businessDate],
+        AND (payment_method IS NULL OR payment_method = 'cash')
+        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+        ${branchId ? "AND branch_id = $2" : ""}`,
+    branchId ? [businessDate, branchId] : [businessDate],
   );
   const moneyReceivedPaisa = num(receivedRes.rows[0]?.received);
 
@@ -341,6 +374,8 @@ export async function fetchCounterDrawerExpected(
     "expense_date = $1::date",
     "status = 'active'",
     "source_cash_count_id IS NULL",
+    // (213) A bank-paid expense never left the drawer.
+    "paid_from = 'cash'",
   ];
   const expValues: unknown[] = [businessDate];
   if (branchId) {
@@ -356,6 +391,35 @@ export async function fetchCounterDrawerExpected(
 
   const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null);
 
+  // (213) Supplier payments made in CASH today left the drawer;
+  // bank payments never touched it (owner Dec 9). Branch scope
+  // like expenses; legacy NULL-branch rows consolidated-only.
+  const supRes = await client.query(
+    `SELECT COALESCE(-SUM(amount_paisa), 0) AS paid
+       FROM supplier_transactions
+      WHERE kind = 'payment'
+        AND (payment_method IS NULL OR payment_method = 'cash')
+        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+        ${branchId ? "AND branch_id = $2" : ""}`,
+    branchId ? [businessDate, branchId] : [businessDate],
+  );
+  const supplierPaymentsPaisa = num(supRes.rows[0]?.paid);
+
+  // (213) Drawer cash already deposited to the bank today is no
+  // longer in the drawer. The deposit recorded AS PART of this
+  // close (source_cash_count_id set) is the disposition of the
+  // counted cash, so it is excluded here — counted still holds it.
+  const depRes = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS deposits
+       FROM retail_cash_movements
+      WHERE kind = 'bank_deposit' AND counter_no = $2
+        AND business_date = $1::date
+        AND source_cash_count_id IS NULL
+        ${branchId ? "AND branch_id = $3" : ""}`,
+    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+  );
+  const bankDepositsPaisa = num(depRes.rows[0]?.deposits);
+
   const floatRes = await client.query(
     `SELECT float_paisa FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
@@ -370,13 +434,219 @@ export async function fetchCounterDrawerExpected(
     cash_sale_paisa: cashSalePaisa,
     money_received_paisa: moneyReceivedPaisa,
     expenses_paisa: expensesPaisa,
+    supplier_payments_paisa: supplierPaymentsPaisa,
     safe_drops_paisa: safeDropsPaisa,
+    bank_deposits_paisa: bankDepositsPaisa,
     expected_paisa: cashYouShouldHavePaisa({
       floatPaisa,
       cashSalePaisa,
       moneyReceivedPaisa,
       expensesPaisa,
+      supplierPaymentsPaisa,
       safeDropsPaisa,
+      bankDepositsPaisa,
     }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Session open/close (213, owner Dec 9: "session open close wala b
+// scene bnao float mn opening kr k phr session on ho hr day ka").
+//
+// The cash-count row IS the counter's session for the day:
+//   no row        -> session not opened
+//   float-only    -> session ON (opened with the opening float)
+//   counted row   -> session closed (Day Close done)
+// One session per counter/branch/day. Opening records who/when and
+// the denomination breakdown; tomorrow's float carried from the
+// last close prefills the opening float. Re-opening a closed
+// session (owner/supervisor) clears the count so punching can
+// continue and the day can be closed again — the variance hit
+// syncs on the re-close, never double-hits.
+// ---------------------------------------------------------------------------
+
+export interface CashSession {
+  state: "not_open" | "open" | "closed";
+  count_id: string | null;
+  counter_no: number;
+  branch_id: string | null;
+  business_date: string;
+  float_paisa: number;
+  counted_cash_paisa: number | null;
+  expected_cash_paisa: number | null;
+  variance_paisa: number | null;
+  deposit_paisa: number;
+  next_float_paisa: number | null;
+  opened_by_name: string | null;
+  opened_at: string | null;
+  closed_at: string | null;
+  /** Float carried from the previous close (prefill), else the
+   *  shop's configured default is the caller's fallback. */
+  suggested_float_paisa: number | null;
+}
+
+export async function fetchCashSession(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  branchId: string | null,
+): Promise<CashSession> {
+  const res = await client.query(
+    `SELECT c.*, u.full_name AS opened_by_name
+       FROM retail_cash_counts c
+       LEFT JOIN users u ON u.id = c.opened_by
+      WHERE c.business_date = $1::date AND c.counter_no = $2
+        AND c.branch_id IS NOT DISTINCT FROM $3
+      ORDER BY c.created_at DESC LIMIT 1`,
+    [businessDate, counterNo, branchId],
+  );
+  const prev = await client.query<{ next_float_paisa: string | null; counted_cash_paisa: string | null; deposit_paisa: string }>(
+    `SELECT next_float_paisa, counted_cash_paisa, deposit_paisa
+       FROM retail_cash_counts
+      WHERE business_date < $1::date AND counter_no = $2
+        AND branch_id IS NOT DISTINCT FROM $3
+        AND counted_cash_paisa IS NOT NULL
+      ORDER BY business_date DESC, created_at DESC LIMIT 1`,
+    [businessDate, counterNo, branchId],
+  );
+  const prevRow = prev.rows[0];
+  const suggested = prevRow
+    ? prevRow.next_float_paisa !== null
+      ? num(prevRow.next_float_paisa)
+      : Math.max(num(prevRow.counted_cash_paisa) - num(prevRow.deposit_paisa), 0)
+    : null;
+  const row = res.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
+    return {
+      state: "not_open",
+      count_id: null,
+      counter_no: counterNo,
+      branch_id: branchId,
+      business_date: businessDate,
+      float_paisa: 0,
+      counted_cash_paisa: null,
+      expected_cash_paisa: null,
+      variance_paisa: null,
+      deposit_paisa: 0,
+      next_float_paisa: null,
+      opened_by_name: null,
+      opened_at: null,
+      closed_at: null,
+      suggested_float_paisa: suggested,
+    };
+  }
+  const counted =
+    row.counted_cash_paisa === null ? null : num(row.counted_cash_paisa);
+  return {
+    state: counted === null ? "open" : "closed",
+    count_id: row.id as string,
+    counter_no: counterNo,
+    branch_id: (row.branch_id as string | null) ?? null,
+    business_date: businessDate,
+    float_paisa: num(row.float_paisa),
+    counted_cash_paisa: counted,
+    expected_cash_paisa:
+      row.expected_cash_paisa === null ? null : num(row.expected_cash_paisa),
+    variance_paisa: row.variance_paisa === null ? null : num(row.variance_paisa),
+    deposit_paisa: num(row.deposit_paisa ?? 0),
+    next_float_paisa:
+      row.next_float_paisa === null || row.next_float_paisa === undefined
+        ? null
+        : num(row.next_float_paisa),
+    opened_by_name: (row.opened_by_name as string | null) ?? null,
+    opened_at: row.opened_at ? String(row.opened_at) : null,
+    closed_at: row.closed_at ? String(row.closed_at) : null,
+    suggested_float_paisa: suggested,
+  };
+}
+
+/** Open the day's session with the opening float. One open session
+ *  per counter/branch/day: opening again while open updates the
+ *  float only before any sale is punched is NOT allowed — the
+ *  float is the session's opening fact; a correction goes through
+ *  re-open by owner/supervisor after close, or the Day Close float
+ *  field. Returns an error string when already open/closed. */
+export async function openCashSession(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  args: {
+    businessDate: string;
+    counterNo: number;
+    branchId: string | null;
+    floatPaisa: number;
+    denominations: Record<string, number> | null;
+  },
+): Promise<{ session: CashSession } | { error: string; status: number }> {
+  const existing = await fetchCashSession(
+    client,
+    args.businessDate,
+    args.counterNo,
+    args.branchId,
+  );
+  if (existing.state === "open") {
+    return {
+      error: `Session is already ON for Counter ${args.counterNo} with opening float Rs ${(existing.float_paisa / 100).toLocaleString("en-PK")}.`,
+      status: 409,
+    };
+  }
+  if (existing.state === "closed") {
+    return {
+      error: `Counter ${args.counterNo} session is already closed for today. Owner or supervisor can re-open it from Day Close.`,
+      status: 409,
+    };
+  }
+  await client.query(
+    `INSERT INTO retail_cash_counts
+       (tenant_id, branch_id, counter_no, business_date, float_paisa,
+        counted_cash_paisa, counted_by, opened_by, opened_at,
+        opening_denominations_paisa)
+     VALUES ($1,$2,$3,$4::date,$5,NULL,$6,$6,now(),$7)`,
+    [
+      tenantId,
+      args.branchId,
+      args.counterNo,
+      args.businessDate,
+      args.floatPaisa,
+      userId,
+      args.denominations,
+    ],
+  );
+  return {
+    session: await fetchCashSession(
+      client,
+      args.businessDate,
+      args.counterNo,
+      args.branchId,
+    ),
+  };
+}
+
+/** Re-open a closed session (owner/supervisor): the count is
+ *  cleared, session ON again, figures recompute at the next close.
+ *  The close-time deposit movement is removed + journal reversed
+ *  by the caller route (it owns the journal machinery). */
+export async function reopenCashSession(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  branchId: string | null,
+): Promise<{ session: CashSession; countId: string } | { error: string; status: number }> {
+  const existing = await fetchCashSession(client, businessDate, counterNo, branchId);
+  if (existing.state !== "closed" || !existing.count_id) {
+    return { error: "This session is not closed.", status: 409 };
+  }
+  await client.query(
+    `UPDATE retail_cash_counts
+        SET counted_cash_paisa = NULL, expected_cash_paisa = NULL,
+            variance_paisa = NULL, denominations_paisa = NULL,
+            closed_at = NULL, deposit_paisa = 0, deposit_bank_id = NULL,
+            next_float_paisa = NULL, updated_at = now()
+      WHERE id = $1`,
+    [existing.count_id],
+  );
+  return {
+    countId: existing.count_id,
+    session: await fetchCashSession(client, businessDate, counterNo, branchId),
   };
 }

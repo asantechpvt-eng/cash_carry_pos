@@ -77,9 +77,9 @@ export async function POST(req: Request, { params }: Ctx) {
       });
       await audit(client, session, "retail.supplier.opening", "supplier", supplierId, {
         amount_paisa: amountPaisa,
-        payable_paisa: next,
+        payable_paisa: next.payable_paisa,
       });
-      return { payable_paisa: next } as const;
+      return { payable_paisa: next.payable_paisa } as const;
     });
     if ("error" in outcome) {
       const message = outcome.error ?? "The opening balance could not be recorded.";

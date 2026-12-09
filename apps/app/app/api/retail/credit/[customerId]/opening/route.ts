@@ -63,9 +63,9 @@ export async function POST(req: Request, { params }: Ctx) {
       });
       await audit(client, session, "retail.credit.opening", "customer", customerId, {
         amount_paisa: amountPaisa,
-        outstanding_paisa: next,
+        outstanding_paisa: next.outstanding_paisa,
       });
-      return { outstanding_paisa: next } as const;
+      return { outstanding_paisa: next.outstanding_paisa } as const;
     });
     if ("error" in outcome) return notFound(outcome.error);
     return NextResponse.json(

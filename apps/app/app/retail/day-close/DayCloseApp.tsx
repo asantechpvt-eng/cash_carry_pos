@@ -19,7 +19,7 @@ import {
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { discountPercent } from "@/lib/retail-day-close";
 import { CashMovementsCard, ZReportButton } from "./CashTruthSections";
-import { CashDrawerNote, DayCloseSteps, EasySummary, type EasyBlock } from "./EasyDayClose";
+import { CashDrawerNote, DayCloseSteps, EasySummary, SessionCard, type EasyBlock } from "./EasyDayClose";
 import DailySummaryButton from "../components/DailySummaryButton";
 import {
   Card,
@@ -418,6 +418,12 @@ export default function DayCloseApp() {
           summary ending in ONE line, "Cash you should have". */}
       {data && c && (
         <div className="mb-4 flex flex-col gap-4">
+          <SessionCard
+            date={date}
+            counterNo={counter.trim() === "" ? 1 : Number(counter) || 1}
+            branchId={branch}
+            onChanged={() => void load()}
+          />
           <DayCloseSteps
             date={date}
             branchId={branch}

@@ -55,7 +55,12 @@ const PKT_DATE_A = `(a.created_at AT TIME ZONE 'Asia/Karachi')::date`;
 // not a bank deposit in the owner's sense. Void bills never count
 // (status='completed' only, same as A-27).
 
-export type BankDepositSource = "bank_bill" | "split_bank" | "deposit";
+export type BankDepositSource =
+  | "bank_bill"
+  | "split_bank"
+  | "deposit"
+  | "supplier_bank_payment"
+  | "customer_bank_receipt";
 
 export interface BankDepositDetail {
   date: string;
@@ -146,6 +151,43 @@ export async function fetchBankDeposits(
           AND leg->>'method' = 'bank_transfer'
           AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
           ${branchClause("s")}
+       UNION ALL
+       -- (213) Supplier paid from bank: bank cash goes OUT
+       -- (negative amount) — the leg the owner reported missing.
+       SELECT (${PKT_DATE_T})::text AS date, t.bank_id,
+              b.name AS bank_name, t.amount_paisa,
+              'supplier_bank_payment' AS source, NULL::uuid AS sale_id,
+              sup.name AS customer_name,
+              t.branch_id, br.name AS branch_name,
+              t.note, 1 AS counter_no, u.full_name AS created_by_name,
+              t.created_at
+         FROM supplier_transactions t
+         LEFT JOIN retail_banks b ON b.id = t.bank_id
+         LEFT JOIN branches br ON br.id = t.branch_id
+         LEFT JOIN suppliers sup ON sup.id = t.supplier_id
+         LEFT JOIN users u ON u.id = t.created_by
+        WHERE t.kind = 'payment'
+          AND t.payment_method IN ('bank_transfer','cheque')
+          AND ${PKT_DATE_T} >= $1::date AND ${PKT_DATE_T} <= $2::date
+          ${branchClause("t")}
+       UNION ALL
+       -- (213) Customer khata receipt into bank: bank cash IN.
+       SELECT (${PKT_DATE_T})::text AS date, t.bank_id,
+              b.name AS bank_name, -t.amount_paisa AS amount_paisa,
+              'customer_bank_receipt' AS source, NULL::uuid AS sale_id,
+              c.name AS customer_name,
+              t.branch_id, br.name AS branch_name,
+              t.note, 1 AS counter_no, u.full_name AS created_by_name,
+              t.created_at
+         FROM credit_transactions t
+         LEFT JOIN retail_banks b ON b.id = t.bank_id
+         LEFT JOIN branches br ON br.id = t.branch_id
+         LEFT JOIN customers c ON c.id = t.customer_id
+         LEFT JOIN users u ON u.id = t.created_by
+        WHERE t.kind = 'payment'
+          AND t.payment_method IN ('bank_transfer','cheque')
+          AND ${PKT_DATE_T} >= $1::date AND ${PKT_DATE_T} <= $2::date
+          ${branchClause("t")}
      ) rows
      ORDER BY date, created_at`,
     params,
@@ -361,6 +403,7 @@ export async function fetchCashPosition(
             COALESCE(SUM(-t.amount_paisa), 0) AS receipts_paisa
        FROM credit_transactions t
       WHERE t.kind = 'payment'
+        AND COALESCE(t.payment_method, 'cash') = 'cash'
         AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
       GROUP BY (${PKT_DATE_T})`,
     [from, to],
@@ -370,6 +413,7 @@ export async function fetchCashPosition(
             COALESCE(SUM(-t.amount_paisa), 0) AS paid_paisa
        FROM supplier_transactions t
       WHERE t.kind = 'payment'
+        AND COALESCE(t.payment_method, 'cash') = 'cash'
         AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
       GROUP BY (${PKT_DATE_T})`,
     [from, to],
@@ -383,7 +427,7 @@ export async function fetchCashPosition(
     `SELECT expense_date::text AS date,
             COALESCE(SUM(amount_paisa), 0) AS expenses_paisa
        FROM expenses
-      WHERE status = 'active' AND source_cash_count_id IS NULL
+      WHERE status = 'active' AND source_cash_count_id IS NULL AND paid_from = 'cash'
         AND expense_date >= $1::date AND expense_date <= $2::date
       GROUP BY expense_date`,
     [from, to],

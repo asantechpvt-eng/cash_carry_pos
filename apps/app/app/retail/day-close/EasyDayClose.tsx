@@ -76,6 +76,11 @@ export interface EasyCount {
   denominations_paisa?: Record<string, number> | null;
   note?: string | null;
   created_at?: string | null;
+  deposit_paisa?: number;
+  next_float_paisa?: number | null;
+  opened_by_name?: string | null;
+  opened_at?: string | null;
+  closed_at?: string | null;
 }
 
 export interface EasyBlock {
@@ -83,6 +88,8 @@ export interface EasyBlock {
   expenses_count: number;
   money_received_paisa: number;
   money_received_count: number;
+  supplier_payments_paisa?: number;
+  supplier_payments_count?: number;
   float_paisa: number;
   safe_drops_paisa: number;
   bank_deposits_paisa: number;
@@ -225,21 +232,27 @@ export function EasySummary({
           <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} />
           {easy.money_received_paisa > 0 && (
             <Row
-              label="Money received from customers"
+              label="Money received from customers (cash)"
               value={formatPaisa(easy.money_received_paisa)}
             />
           )}
           {easy.expenses_paisa > 0 && (
-            <Row label="Less: Expenses" value={`− ${formatPaisa(easy.expenses_paisa)}`} />
+            <Row label="Less: Expenses (cash)" value={`− ${formatPaisa(easy.expenses_paisa)}`} />
+          )}
+          {(easy.supplier_payments_paisa ?? 0) > 0 && (
+            <Row
+              label="Less: Supplier payments (cash)"
+              value={`− ${formatPaisa(easy.supplier_payments_paisa ?? 0)}`}
+            />
           )}
           {easy.safe_drops_paisa > 0 && (
             <Row label="Less: Safe drops" value={`− ${formatPaisa(easy.safe_drops_paisa)}`} />
           )}
           {easy.bank_deposits_paisa > 0 && (
             <Row
-              label="Bank deposit today"
-              value={formatPaisa(easy.bank_deposits_paisa)}
-              sub="Already taken to the bank — not counted in the drawer"
+              label="Less: Bank deposit today"
+              value={`− ${formatPaisa(easy.bank_deposits_paisa)}`}
+              sub="Already taken to the bank — out of the drawer"
             />
           )}
           <div className="mt-2 flex items-baseline justify-between gap-4 rounded-xl bg-emerald-500/10 px-4 py-3">
@@ -307,6 +320,29 @@ export function DayCloseSteps({
   const [err, setErr] = useState<string | null>(null);
   const [closedNow, setClosedNow] = useState<EasyCount | null>(null);
   const [again, setAgain] = useState(false);
+  // (213) Close disposition: counted cash splits into bank deposit
+  // + cash kept as tomorrow's opening float.
+  const [depositRs, setDepositRs] = useState("");
+  const [depositBankId, setDepositBankId] = useState("");
+  const [banks, setBanks] = useState<
+    { id: string; name: string; balance_paisa?: number }[]
+  >([]);
+  useEffect(() => {
+    let live = true;
+    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean }[] }>(
+      "/api/retail/banks",
+    )
+      .then((d) => {
+        if (!live) return;
+        const active = (d.banks ?? []).filter((b) => b.is_active !== false);
+        setBanks(active);
+        if (active.length === 1) setDepositBankId(active[0].id);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (counters.length > 0 && !counters.includes(counterNo)) {
@@ -329,11 +365,25 @@ export function DayCloseSteps({
     }
     setBusy(true);
     try {
+      const depositPaisa =
+        depositRs.trim() === "" ? 0 : (rupeesToPaisa(depositRs) ?? -1);
+      if (depositPaisa < 0) {
+        setErr("Write a valid bank deposit amount, or leave it empty.");
+        setBusy(false);
+        return;
+      }
+      if (depositPaisa > countedPaisa) {
+        setErr("Bank deposit cannot be more than the counted cash.");
+        setBusy(false);
+        return;
+      }
       const body = {
         businessDate: date,
         counterNo,
         ...(branchId !== "all" ? { branchId } : {}),
         countedCashPaisa: countedPaisa,
+        depositPaisa,
+        ...(depositPaisa > 0 && depositBankId ? { depositBankId } : {}),
       };
       const res = blind
         ? await apiPost<{ count: EasyCount }>("/api/retail/day-close/cash-counts", body)
@@ -371,6 +421,12 @@ export function DayCloseSteps({
             <Row label="Cash counted" value={formatPaisa(closed.counted_cash_paisa)} strong />
             {closed.expected_cash_paisa !== null && (
               <Row label="Cash you should have" value={formatPaisa(closed.expected_cash_paisa)} />
+            )}
+            {(closed.deposit_paisa ?? 0) > 0 && (
+              <Row label="Bank deposit" value={formatPaisa(closed.deposit_paisa ?? 0)} />
+            )}
+            {closed.next_float_paisa !== null && closed.next_float_paisa !== undefined && (
+              <Row label="Tomorrow opening float" value={formatPaisa(closed.next_float_paisa)} />
             )}
           </div>
           {closed.expected_cash_paisa !== null && (
@@ -437,6 +493,54 @@ export function DayCloseSteps({
             </li>
             <li className="flex gap-3">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">3</span>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="text-sm text-muted">
+                  <strong className="text-ink">Deposit to bank</strong> (Rs, optional)
+                  <input
+                    className={inputCls}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={depositRs}
+                    onChange={(e) => setDepositRs(e.target.value)}
+                    aria-label="Bank deposit in rupees"
+                  />
+                </label>
+                {(rupeesToPaisa(depositRs) ?? 0) > 0 && banks.length > 0 && (
+                  <label className="text-sm text-muted">
+                    Bank
+                    <select
+                      className={inputCls}
+                      value={depositBankId}
+                      onChange={(e) => setDepositBankId(e.target.value)}
+                      aria-label="Deposit bank"
+                    >
+                      <option value="">Select bank</option>
+                      {banks.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                          {b.balance_paisa !== undefined
+                            ? ` — ${formatPaisa(b.balance_paisa)}`
+                            : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {countedPaisa !== null && countedPaisa >= 0 && (
+                  <p className="pb-2 text-sm text-muted">
+                    Keep in drawer for tomorrow:{" "}
+                    <strong className="text-ink">
+                      {formatPaisa(
+                        Math.max(countedPaisa - (rupeesToPaisa(depositRs) ?? 0), 0),
+                      )}
+                    </strong>
+                  </p>
+                )}
+              </div>
+            </li>
+            <li className="flex gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">4</span>
               <div>
                 <button
                   type="button"
@@ -446,7 +550,7 @@ export function DayCloseSteps({
                 >
                   {busy ? "Closing…" : "Day Close"}
                 </button>
-                <p className="mt-1 text-sm text-muted">Press this button — the day will close.</p>
+                <p className="mt-1 text-sm text-muted">Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow&apos;s float.</p>
               </div>
             </li>
           </ol>
@@ -867,7 +971,7 @@ export function CashDrawerNote({
           )}
           <Row label="Cash sale" value={formatPaisa(expected.cash_sale_paisa)} />
           {expected.money_received_paisa > 0 && (
-            <Row label="Money received from customers" value={formatPaisa(expected.money_received_paisa)} />
+            <Row label="Money received from customers (cash)" value={formatPaisa(expected.money_received_paisa)} />
           )}
           {expected.expenses_paisa > 0 && (
             <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />
@@ -1086,6 +1190,210 @@ export function CashDrawerNote({
               </p>
             ))}
         </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Session open/close (213, owner Dec 9: "session open close wala b
+// scene bnao float mn opening kr k phr session on ho hr day ka").
+// Opening float first, then the session is ON for the day; Day
+// Close closes it. One session per counter per day.
+// ---------------------------------------------------------------------------
+
+export interface CashSessionState {
+  state: "not_open" | "open" | "closed";
+  float_paisa: number;
+  counted_cash_paisa: number | null;
+  deposit_paisa: number;
+  next_float_paisa: number | null;
+  opened_by_name: string | null;
+  opened_at: string | null;
+  closed_at: string | null;
+  suggested_float_paisa: number | null;
+}
+
+export function SessionCard({
+  date,
+  counterNo,
+  branchId,
+  onChanged,
+}: {
+  date: string;
+  counterNo: number;
+  branchId: string;
+  onChanged?: () => void;
+}) {
+  const [session, setSession] = useState<CashSessionState | null>(null);
+  const [suggested, setSuggested] = useState(0);
+  const [floatRs, setFloatRs] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({ date, counter: String(counterNo) });
+      if (branchId !== "all") query.set("branch", branchId);
+      const res = await apiGet<{
+        session: CashSessionState;
+        suggested_float_paisa: number;
+      }>(`/api/retail/day-close/session?${query.toString()}`);
+      setSession(res.session);
+      setSuggested(res.suggested_float_paisa ?? 0);
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Session could not be loaded.");
+    }
+  }, [date, counterNo, branchId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function openSession(floatPaisa: number) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await apiPost("/api/retail/day-close/session", {
+        action: "open",
+        businessDate: date,
+        counterNo,
+        ...(branchId !== "all" ? { branchId } : {}),
+        floatPaisa,
+      });
+      setFloatRs("");
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Session could not be opened.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reopenSession() {
+    if (!window.confirm("Re-open this session? The close count will clear and the day can continue.")) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await apiPost("/api/retail/day-close/session", {
+        action: "reopen",
+        businessDate: date,
+        counterNo,
+        ...(branchId !== "all" ? { branchId } : {}),
+      });
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Session could not be re-opened.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!session) {
+    return (
+      <Card title="Session">
+        <p className="text-sm text-muted">{err ?? "Loading session…"}</p>
+      </Card>
+    );
+  }
+  return (
+    <Card title={`Session — Counter ${counterNo}`}>
+      {session.state === "open" && (
+        <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
+          Session ON ✓ · Opening float {formatPaisa(session.float_paisa)}
+          {session.opened_by_name ? ` · opened by ${session.opened_by_name}` : ""}
+        </p>
+      )}
+      {session.state === "closed" && (
+        <div>
+          <p className="rounded-xl border border-line bg-raised px-4 py-3 text-base font-bold text-ink">
+            Session closed · Counted{" "}
+            {session.counted_cash_paisa !== null
+              ? formatPaisa(session.counted_cash_paisa)
+              : "—"}
+            {session.deposit_paisa > 0
+              ? ` · Bank deposit ${formatPaisa(session.deposit_paisa)}`
+              : ""}
+            {session.next_float_paisa !== null
+              ? ` · Tomorrow float ${formatPaisa(session.next_float_paisa)}`
+              : ""}
+          </p>
+          <button
+            type="button"
+            className={`${btnGhostCls} mt-3`}
+            disabled={busy}
+            onClick={() => void reopenSession()}
+          >
+            Re-open session (owner / supervisor)
+          </button>
+        </div>
+      )}
+      {session.state === "not_open" && (
+        <div>
+          <p className="text-base text-ink">
+            <strong>Open today&apos;s session</strong> — write the opening float
+            (cash already in the drawer), then punching starts.
+          </p>
+          <div
+            className="mt-3 flex flex-wrap items-end gap-3"
+            onKeyDown={(e) =>
+              handleEnterToNextField(e, () => {
+                const paisa = rupeesToPaisa(floatRs);
+                if (paisa !== null && paisa >= 0) void openSession(paisa);
+              })
+            }
+          >
+            <label className="text-sm text-muted">
+              Opening float (Rs)
+              <input
+                className={inputCls}
+                type="text"
+                inputMode="decimal"
+                placeholder={suggested > 0 ? String(suggested / 100) : "0"}
+                value={floatRs}
+                onChange={(e) => setFloatRs(e.target.value)}
+                aria-label="Opening float in rupees"
+              />
+            </label>
+            <button
+              type="button"
+              className={btnCls}
+              disabled={busy}
+              onClick={() => {
+                const paisa =
+                  floatRs.trim() === "" ? suggested : rupeesToPaisa(floatRs);
+                if (paisa === null || paisa < 0) {
+                  setErr("Write the opening float amount first.");
+                  return;
+                }
+                void openSession(paisa);
+              }}
+            >
+              {busy ? "Opening…" : "Open Session"}
+            </button>
+            <button
+              type="button"
+              className={btnGhostCls}
+              disabled={busy}
+              onClick={() => void openSession(0)}
+            >
+              Open with Rs 0
+            </button>
+          </div>
+          {suggested > 0 && (
+            <p className="mt-2 text-sm text-muted">
+              Float carried from last close: {formatPaisa(suggested)} — press
+              Open Session to use it, or write a different amount.
+            </p>
+          )}
+        </div>
+      )}
+      {err && (
+        <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-500">
+          {err}
+        </p>
       )}
     </Card>
   );

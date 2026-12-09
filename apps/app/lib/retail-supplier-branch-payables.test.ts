@@ -92,7 +92,7 @@ class FakeDb {
         branch_id: p[6],
         created_at: "2026-11-10T09:00:00",
       });
-      return this.q([]);
+      return this.q([{ id: this.supplierTx[this.supplierTx.length - 1].id }]);
     }
     if (s.includes("FROM retail_purchase_return_lines")) {
       return this.q(this.returnLines.map((r) => ({ ...r })));
@@ -235,7 +235,7 @@ test("insertSupplierEntry stores the branch, and the payable follows it", async 
     branchId: BR2,
   });
   // Consolidated Bilal: 35000 + 40000 = 75000.
-  assert.equal(next, 75000);
+  assert.equal(next.payable_paisa, 75000);
   const br2 = await fetchSupplierLedger(db.asClient(), null, { branchId: BR2 });
   assert.equal(payable(br2, BILAL), 40000);
   const main = await fetchSupplierLedger(db.asClient(), null, { branchId: MAIN });

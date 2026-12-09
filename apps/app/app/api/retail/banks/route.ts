@@ -18,6 +18,7 @@ import {
   parseBankUpdate,
 } from "@/lib/retail-banks";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { fetchBankBalances } from "@/lib/retail-money-movement-store";
 
 // /api/retail/banks (Candela C6, 175) — the bank master the counter
 // picks from when a card / bank-transfer payment (or a split leg, or
@@ -49,10 +50,21 @@ export async function GET() {
   if (!session) return unauthorized();
   const denied = await gates(session, READ_ROLES);
   if (denied) return denied;
-  const banks = await withTenant(session.tenantId, (client) =>
-    listBanks(client),
-  );
-  return NextResponse.json({ banks });
+  // (213) Each bank carries its all-time balance (money in − out,
+  // same rows A-21/A-27 read) so a supplier payment from the bank
+  // visibly deducts it.
+  const { banks, balances } = await withTenant(session.tenantId, async (client) => ({
+    banks: await listBanks(client),
+    balances: await fetchBankBalances(client),
+  }));
+  const byId = new Map(balances.map((b) => [b.bank_id, b]));
+  return NextResponse.json({
+    banks: banks.map((b) => ({
+      ...b,
+      balance_paisa: byId.get(b.id)?.balance_paisa ?? 0,
+    })),
+    bank_balances: balances,
+  });
 }
 
 export async function POST(req: Request) {

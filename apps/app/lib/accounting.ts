@@ -35,28 +35,9 @@ const int = (v: unknown): number => (typeof v === "number" ? v : Number(v ?? 0))
 // Codes are stable and referenced by the posting logic; names are the
 // tenant's labels from then on (a rename never breaks a posting).
 // ---------------------------------------------------------------------------
-export const ACCOUNT_CODES = {
-  cash: "1000",
-  cardClearing: "1010",
-  otherClearing: "1020",
-  recipeConsumables: "1030",
-  bank: "1040",
-  khataReceivable: "1100",
-  inventory: "1200",
-  taxPayable: "2000",
-  riderFeesPayable: "2030",
-  salaryPayable: "2040",
-  salesRevenue: "4000",
-  deliveryIncome: "4010",
-  serviceIncome: "4020",
-  discountsGiven: "4030",
-  otherIncome: "4040",
-  operatingExpenses: "5000",
-  cashShortage: "5060",
-  cogs: "5100",
-  riderFees: "5200",
-  salaryExpense: "5300",
-} as const;
+import { ACCOUNT_CODES } from "@/lib/accounting-codes";
+
+export { ACCOUNT_CODES };
 
 const DEFAULT_ACCOUNTS: {
   code: string; name: string;
@@ -74,6 +55,9 @@ const DEFAULT_ACCOUNTS: {
   { code: "1100", name: "Khata Receivable", type: "asset" },
   { code: "1200", name: "Inventory", type: "asset" },
   { code: "2000", name: "Tax Payable", type: "liability" },
+  // Supplier Payable (213): ensureChartOfAccounts inserts it for
+  // existing tenants on their next accounting use.
+  { code: "2010", name: "Supplier Payable", type: "liability" },
   { code: "2030", name: "Rider Fees Payable", type: "liability" },
   { code: "2040", name: "Salary Payable", type: "liability" },
   { code: "3000", name: "Owner's Equity", type: "equity" },

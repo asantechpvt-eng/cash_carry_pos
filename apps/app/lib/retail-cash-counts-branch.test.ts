@@ -118,6 +118,41 @@ class FakeDb {
       }
       return this.q([{ split_cash_paisa: sum }]);
     }
+    // (213) Drawer-expected queries inside submitCashCount.
+    if (s.includes("FROM retail_sale_returns")) return this.q([]);
+    if (s.includes("FROM credit_transactions")) return this.q([{ received: 0 }]);
+    if (s.includes("FROM supplier_transactions")) return this.q([{ paid: 0 }]);
+    if (s.includes("FROM expenses WHERE")) return this.q([{ total: 0 }]);
+    if (s.includes("kind = 'bank_deposit'")) return this.q([{ deposits: 0 }]);
+    if (s.includes("SELECT float_paisa FROM retail_cash_counts")) {
+      const [date, counterNo, branchId] = p as [string, number, string | null];
+      const rows = this.counts.filter(
+        (c) => c.business_date === date && c.counter_no === counterNo &&
+          (c.branch_id ?? null) === (branchId ?? null),
+      );
+      return this.q(rows.length ? [{ float_paisa: rows[rows.length - 1].float_paisa }] : []);
+    }
+    if (s.includes("s.split_legs")) {
+      const [date, counterNo, branchId] = p as [string, number, string | undefined];
+      const rows = this.sales
+        .filter((sale) =>
+          sale.counter_no === counterNo &&
+          (branchId === undefined || sale.branch_id === branchId) &&
+          karachiDate(sale.created_at as string) === date)
+        .map((sale) => ({
+          branch_id: sale.branch_id, counter_no: sale.counter_no,
+          cashier_user_id: "user-1", status: sale.status,
+          payment_method: sale.payment_method,
+          subtotal_paisa: sale.total_paisa, discount_paisa: 0,
+          total_paisa: sale.total_paisa,
+          amount_received_paisa: sale.amount_received_paisa ?? sale.total_paisa,
+          returned_paisa: 0, returned_refund_paisa: 0,
+          returned_credit_paisa: 0, returned_gross_paisa: 0,
+          returned_discount_paisa: 0, return_offset_paisa: 0,
+          split_legs: sale.split_legs ?? null,
+        }));
+      return this.q(rows);
+    }
     if (s.includes("FROM retail_sales")) {
       const [date, counterNo, branchId] = p as [string, number, string | undefined];
       let sum = 0;

@@ -12,7 +12,9 @@
 // shrunk: the detail card shows the supplier's phone, contact
 // person, email and address alongside the figures.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiPost } from "@/lib/client";
+import { apiDelete, apiGet, apiPost } from "@/lib/client";
+import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
+import { PAYMENT_METHOD_LABELS, type PaymentMethod } from "@/lib/retail-payment-method";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -104,6 +106,9 @@ interface SupplierEntry {
   note: string | null;
   created_at: string;
   balance_after_paisa: number;
+  payment_method?: string | null;
+  bank_name?: string | null;
+  tx_id?: string | null;
 }
 
 interface SupplierDetail {
@@ -171,6 +176,29 @@ export default function SupplierLedgerApp({
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("Cash");
+  // (213) Bank picker: a Bank Transfer / Cheque payment names the
+  // bank it leaves, with the live balance — bank cash deducts.
+  const [banks, setBanks] = useState<
+    { id: string; name: string; balance_paisa?: number }[]
+  >([]);
+  const [payBankId, setPayBankId] = useState("");
+  useEffect(() => {
+    if (!payOpen) return;
+    let live = true;
+    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean }[] }>(
+      "/api/retail/banks",
+    )
+      .then((d) => {
+        if (!live) return;
+        const active = (d.banks ?? []).filter((b) => b.is_active !== false);
+        setBanks(active);
+        if (active.length === 1) setPayBankId(active[0].id);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [payOpen]);
   const [payNote, setPayNote] = useState("");
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
@@ -481,17 +509,31 @@ export default function SupplierLedgerApp({
     setBusy(true);
     setError(null);
     try {
-      await apiPost(`/api/retail/ledgers/suppliers/${selected.id}/payments`, {
+      const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
+      const result = await apiPost<{
+        bank_name?: string | null;
+        bank_balances?: { bank_id: string | null; bank_name: string; balance_paisa: number }[];
+      }>(`/api/retail/ledgers/suppliers/${selected.id}/payments`, {
         amountPaisa: paisa,
         method: payMethod,
+        bankId: needsBank && payBankId ? payBankId : undefined,
+        branchId: readStoredRetailBranch() ?? undefined,
         note: payNote.trim() || undefined,
         date: payDate,
       });
+      const bankLine =
+        needsBank && result.bank_balances
+          ? result.bank_balances.find((b) => b.bank_name === result.bank_name)
+          : undefined;
       setPayOpen(false);
       setPayAmount("");
       setPayNote("");
       setPayDate(todayPkt());
-      setNotice(`Payment recorded for ${selected.name}.`);
+      setNotice(
+        bankLine
+          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} balance is now ${formatPaisa(bankLine.balance_paisa)}.`
+          : `Payment recorded for ${selected.name}.`,
+      );
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "The payment could not be recorded.");
@@ -809,6 +851,13 @@ export default function SupplierLedgerApp({
                           <td className={tdCls}>{fmtDateTime(e.created_at)}</td>
                           <td className={tdCls}>
                             <span className="block font-semibold text-ink">{e.label}</span>
+                            {e.kind === "payment" && (
+                              <span className="block text-xs font-semibold text-muted">
+                                {PAYMENT_METHOD_LABELS[(e.payment_method ?? "cash") as PaymentMethod] ??
+                                  e.payment_method}
+                                {e.bank_name ? ` · ${e.bank_name}` : ""}
+                              </span>
+                            )}
                             {e.note && (
                               <span className="block text-xs text-muted">{e.note}</span>
                             )}
@@ -835,6 +884,39 @@ export default function SupplierLedgerApp({
                                 aria-label="Print this bill"
                               >
                                 {printingGrnId === e.grn_id ? "…" : "Print"}
+                              </button>
+                            ) : e.kind === "payment" && e.tx_id ? (
+                              <button
+                                type="button"
+                                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-red-500 transition hover:bg-raised disabled:opacity-50"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (
+                                    !window.confirm(
+                                      "Delete this payment? The supplier balance and bank/cash will go back exactly.",
+                                    )
+                                  )
+                                    return;
+                                  setBusy(true);
+                                  apiDelete(
+                                    `/api/retail/ledgers/suppliers/${detail.id}/payments?txId=${e.tx_id}`,
+                                  )
+                                    .then(async () => {
+                                      setNotice("Payment deleted — balances restored.");
+                                      await refresh();
+                                    })
+                                    .catch((err) =>
+                                      setError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : "The payment could not be deleted.",
+                                      ),
+                                    )
+                                    .finally(() => setBusy(false));
+                                }}
+                                aria-label="Delete this payment"
+                              >
+                                Delete
                               </button>
                             ) : (
                               <span className="text-faint">—</span>
@@ -910,6 +992,32 @@ export default function SupplierLedgerApp({
                   <option>Cheque</option>
                 </select>
               </label>
+              {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
+                <label className="mt-3 block text-sm text-muted">
+                  Bank (money leaves this bank)
+                  <select
+                    className={inputCls}
+                    value={payBankId}
+                    onChange={(e) => setPayBankId(e.target.value)}
+                  >
+                    <option value="">Select bank</option>
+                    {banks.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                        {b.balance_paisa !== undefined
+                          ? ` — balance ${formatPaisa(b.balance_paisa)}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {banks.length === 0 && (
+                    <span className="mt-1 block text-xs text-muted">
+                      No bank account yet — add one in Settings, or the payment
+                      stays unassigned.
+                    </span>
+                  )}
+                </label>
+              )}
               <label className="mt-3 block text-sm text-muted">
                 Note (optional)
                 <input

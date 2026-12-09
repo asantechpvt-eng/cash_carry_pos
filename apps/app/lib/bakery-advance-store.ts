@@ -545,7 +545,7 @@ export async function collectAdvance(
     method: input.method,
   });
   const detail = (await fetchOrderDetail(client, orderId))!;
-  return { value: { ...detail, customerOutstandingPaisa: outstanding } };
+  return { value: { ...detail, customerOutstandingPaisa: outstanding.outstanding_paisa } };
 }
 
 /**

@@ -17,11 +17,10 @@ import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { parseCashMovementBody } from "@/lib/retail-cash-movements";
 import {
   fetchCashMovements,
-  fetchCounterSafeDropsPaisa,
   recordCashMovement,
 } from "@/lib/retail-cash-movements-store";
-import { fetchCounterCashSalesPaisa, fetchCashCounts } from "@/lib/retail-cash-counts-store";
-import { computeExpectedDrawerPaisa } from "@/lib/retail-cash-movements";
+import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 import {
   effectiveListBranchId,
   fetchReportScopeMeta,
@@ -108,24 +107,19 @@ export async function GET(req: Request) {
       branchId: listBranchId,
       counterNo: scope.counterNo,
     });
-    // The drawer's live figure for the form: float + cash sales −
-    // safe drops, for the counter being viewed.
-    const counts = await fetchCashCounts(client, date);
-    const countRow = counts.find(
-      (c) =>
-        Number(c.counter_no) === counterNo &&
-        (listBranchId === null || (c.branch_id as string | null) === listBranchId),
-    );
-    const floatPaisa = countRow ? Number(countRow.float_paisa) : 0;
-    const cashSales = await fetchCounterCashSalesPaisa(client, date, counterNo, listBranchId);
-    const drops = await fetchCounterSafeDropsPaisa(client, date, counterNo, listBranchId);
+    // (213) The drawer's live figure for the form is the true
+    // drawer (float + cash sale + cash received − cash expenses
+    // − cash supplier payments − safe drops − bank deposits) —
+    // the same figure Day Close shows.
+    const drawer = await fetchCounterDrawerExpected(client, date, counterNo, listBranchId);
     return {
       movements,
       counterNo,
-      floatPaisa,
-      cashSalesPaisa: cashSales,
-      safeDropsPaisa: drops,
-      expectedDrawerPaisa: computeExpectedDrawerPaisa(floatPaisa, cashSales, drops),
+      floatPaisa: drawer.float_paisa,
+      cashSalesPaisa: drawer.cash_sale_paisa,
+      safeDropsPaisa: drawer.safe_drops_paisa,
+      expectedDrawerPaisa: drawer.expected_paisa,
+      drawer,
     };
   });
   return NextResponse.json({ date, ...result });
@@ -162,12 +156,20 @@ export async function POST(req: Request) {
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
 
-  const outcome = await withTenant(session.tenantId, async (client) => {
-    const result = await recordCashMovement(client, session.tenantId, session.userId, {
-      ...input,
-      branch_id: scope.branchId ?? input.branch_id,
-      counter_no: scope.counterNo ?? input.counter_no,
-    });
+  let outcome;
+  try {
+    outcome = await withTenant(session.tenantId, async (client) => {
+    const result = await recordCashMovement(
+      client,
+      session.tenantId,
+      session.userId,
+      {
+        ...input,
+        branch_id: scope.branchId ?? input.branch_id,
+        counter_no: scope.counterNo ?? input.counter_no,
+      },
+      { session },
+    );
     if ("error" in result) return result;
     await audit(client, session, "retail.cash.movement", "retail_cash_movement", result.movement.id as string, {
       kind: input.kind,
@@ -176,7 +178,13 @@ export async function POST(req: Request) {
       counter_no: scope.counterNo ?? input.counter_no,
     });
     return result;
-  });
+    });
+  } catch (err) {
+    if (err instanceof MoneyJournalError) {
+      return error(err.status, err.message);
+    }
+    throw err;
+  }
   if ("error" in outcome) {
     if (outcome.error === "bank_not_available") {
       return error(400, "The selected bank is not available for this shop");

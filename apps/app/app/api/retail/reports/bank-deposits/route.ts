@@ -14,6 +14,7 @@ import {
 } from "@/lib/branch-stock";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchBankDeposits } from "@/lib/retail-reports-c7-store";
+import { fetchBankBalances } from "@/lib/retail-money-movement-store";
 import {
   fetchTenantName,
   parseReportRange,
@@ -63,6 +64,7 @@ export async function GET(req: Request) {
       branches: branchesRes.rows,
       branch_filter: requestedBranchId ?? "all",
       ...(await fetchBankDeposits(client, parsed.from, parsed.to, requestedBranchId)),
+      bank_balances: await fetchBankBalances(client),
     };
   });
   if (result === null) return badRequest("Unknown branch");

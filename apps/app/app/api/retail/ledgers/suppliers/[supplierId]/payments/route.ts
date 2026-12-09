@@ -3,6 +3,7 @@ import { withTenant } from "@asantech/db";
 import {
   audit,
   badRequest,
+  forbidden,
   isUuid,
   notFound,
   optString,
@@ -10,9 +11,15 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import {
   fetchSupplierPayable,
   insertSupplierEntry,
@@ -20,20 +27,44 @@ import {
   supplierExists,
 } from "@/lib/retail-supplier-ledger-store";
 import { parseCreditAmountPaisa, parsePaymentDate } from "@/lib/retail-credit";
+import {
+  PAYMENT_METHOD_LABELS,
+  parsePaymentMethod,
+} from "@/lib/retail-payment-method";
+import {
+  MoneyJournalError,
+  fetchBankBalances,
+  journalSupplierPayment,
+  resolvePaymentBankId,
+} from "@/lib/retail-money-movement-store";
+import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 type Ctx = { params: Promise<{ supplierId: string }> };
 
+function todayPkt(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 // POST /api/retail/ledgers/suppliers/[supplierId]/payments —
 // record money paid to the supplier against the payable.
-// Body: { amountPaisa | amount (rupees), method?, note?, date? }.
-// `date` (YYYY-MM-DD, Dec 7) is the payment's business date: past
-// dates allowed, future dates refused; absent = today. The
-// entry is stored as kind 'payment' with a NEGATIVE amount_paisa
-// (a payment lowers what is owed — the 090 signed-delta rule,
-// mirroring the customer payment route). A payment may not exceed
-// the payable, and a supplier with no payable has nothing to pay
-// against.
+// Body: { amountPaisa | amount (rupees), method?, bankId?, note?,
+// date?, branchId? }.
+//
+// (213, owner Dec 9: "Bank sy cash _ nhi horha supplier payment
+// krny sy") The method and bank are now REAL money facts, not a
+// note: the row stores payment_method + bank_id and a journal is
+// posted (Dr Supplier Payable / Cr Cash-or-Bank), so a bank
+// payment deducts the bank balance everywhere it is read (A-21,
+// A-27, bank balances) and a cash payment deducts the drawer in
+// Day Close. `date` is the payment's business date (past allowed,
+// future refused; absent = today). A payment may not exceed the
+// payable. Staff are bound to their own branch (branch lock).
 export async function POST(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -51,19 +82,25 @@ export async function POST(req: Request, { params }: Ctx) {
   if (amountPaisa === null) {
     return badRequest("A payment amount is required (amountPaisa or amount in rupees)");
   }
-  const method = optString(body.method, 40);
-  if (method === undefined) return badRequest("method must be a string");
+  const method = parsePaymentMethod(body.method);
+  if (method === null) return badRequest("Unknown payment method");
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");
   const parsedDate = parsePaymentDate(body);
   if ("error" in parsedDate) return badRequest(parsedDate.error);
-  const entryNote =
-    [method ? `Payment by ${method}` : null, note].filter(Boolean).join(" — ") ||
-    null;
+  const entryDate = parsedDate.date ?? todayPkt();
+  const rawBranch =
+    (body as Record<string, unknown>).branchId ??
+    (body as Record<string, unknown>).branch_id;
 
   try {
+    const role = await sessionRole(session);
     const outcome = await withTenant(session.tenantId, async (client) => {
-      if (!(await supplierExists(client, supplierId))) {
+      const sup = await client.query<{ name: string }>(
+        "SELECT name FROM suppliers WHERE id = $1 AND is_active = true",
+        [supplierId],
+      );
+      if (!sup.rowCount) {
         return { error: "Supplier not found", status: 404 } as const;
       }
       const payable = await fetchSupplierPayable(client, supplierId);
@@ -79,17 +116,41 @@ export async function POST(req: Request, { params }: Ctx) {
           status: 400,
         } as const;
       }
-      // (177, DoE Train B) A payment recorded for a branch lowers
-      // that branch's exact payable; without a branch it stays
-      // consolidated-only.
+      const lock = await fetchActorBranchLock(
+        client,
+        session.tenantId,
+        session.userId,
+        role,
+      );
+      const refused = branchLockRefused(
+        lock,
+        typeof rawBranch === "string" ? rawBranch : null,
+      );
+      if (refused) return { error: refused, status: 403 } as const;
       const branch = await resolveSupplierEntryBranchId(
         client,
-        (body as Record<string, unknown>).branchId ??
-          (body as Record<string, unknown>).branch_id,
+        lockedBranchId(lock, typeof rawBranch === "string" ? rawBranch : null) ??
+          undefined,
       );
       if ("error" in branch) {
         return { error: branch.error, status: 400 } as const;
       }
+      const bank = await resolvePaymentBankId(
+        client,
+        method,
+        (body as Record<string, unknown>).bankId ??
+          (body as Record<string, unknown>).bank_id,
+      );
+      if ("error" in bank) {
+        return { error: bank.error, status: 400 } as const;
+      }
+      const entryNote =
+        [
+          `Payment by ${PAYMENT_METHOD_LABELS[method]}${bank.bankName ? ` — ${bank.bankName}` : ""}`,
+          note,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
       const next = await insertSupplierEntry(client, {
         tenantId: session.tenantId,
         supplierId,
@@ -99,20 +160,123 @@ export async function POST(req: Request, { params }: Ctx) {
         createdBy: session.userId,
         branchId: branch.branchId,
         createdAt: parsedDate.createdAt,
+        paymentMethod: method,
+        bankId: bank.bankId,
       });
+      const journal = await journalSupplierPayment(client, session, {
+        txId: next.id,
+        supplierName: sup.rows[0].name,
+        method,
+        amountPaisa,
+        entryDate,
+        branchId: branch.branchId,
+      });
+      if (isFailure(journal)) throw new MoneyJournalError(journal);
+      await client.query(
+        "UPDATE supplier_transactions SET journal_entry_id = $2 WHERE id = $1",
+        [next.id, journal.journalEntryId],
+      );
       await audit(client, session, "retail.supplier.payment", "supplier", supplierId, {
         amount_paisa: amountPaisa,
-        payable_paisa: next,
+        payable_paisa: next.payable_paisa,
+        payment_method: method,
+        bank_id: bank.bankId,
+        bank_name: bank.bankName,
+        branch_id: branch.branchId,
         ...(parsedDate.date ? { payment_date: parsedDate.date } : {}),
       });
-      return { payable_paisa: next } as const;
+      const bankBalances = await fetchBankBalances(client);
+      return {
+        payable_paisa: next.payable_paisa,
+        payment_method: method,
+        bank_id: bank.bankId,
+        bank_name: bank.bankName,
+        bank_balances: bankBalances,
+      } as const;
     });
     if ("error" in outcome) {
       const message = outcome.error ?? "The payment could not be recorded.";
+      if (outcome.status === 404) return notFound(message);
+      if (outcome.status === 403) return forbidden(message);
+      return badRequest(message);
+    }
+    return NextResponse.json(outcome, { status: 201 });
+  } catch (err) {
+    if (err instanceof MoneyJournalError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}
+
+// DELETE /api/retail/ledgers/suppliers/[supplierId]/payments?txId=
+// — undo one recorded payment exactly: the journal is reversed
+// (bank/cash balance restored) and the ledger row removed, so the
+// payable returns to what it was. Owner/supervisor only.
+export async function DELETE(req: Request, { params }: Ctx) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_catalog");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "ledgers");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, ["owner", "supervisor"]);
+  if (denied) return denied;
+  const { supplierId } = await params;
+  if (!isUuid(supplierId)) return notFound("Supplier not found");
+  const txId = new URL(req.url).searchParams.get("txId");
+  if (!txId || !isUuid(txId)) return badRequest("txId is required");
+  try {
+    const outcome = await withTenant(session.tenantId, async (client) => {
+      if (!(await supplierExists(client, supplierId))) {
+        return { error: "Supplier not found", status: 404 } as const;
+      }
+      const tx = await client.query<{
+        amount_paisa: string;
+        payment_method: string | null;
+        bank_id: string | null;
+        journal_entry_id: string | null;
+      }>(
+        `SELECT amount_paisa, payment_method, bank_id, journal_entry_id
+           FROM supplier_transactions
+          WHERE id = $1 AND supplier_id = $2 AND kind = 'payment'`,
+        [txId, supplierId],
+      );
+      if (!tx.rowCount) {
+        return { error: "Payment not found", status: 404 } as const;
+      }
+      const row = tx.rows[0];
+      if (row.journal_entry_id) {
+        const reversal = await reverseJournalEntry(
+          client,
+          session,
+          row.journal_entry_id,
+          { requirePin: false, memo: "Supplier payment deleted — reversal" },
+        );
+        if (isFailure(reversal)) throw new MoneyJournalError(reversal);
+      }
+      await client.query("DELETE FROM supplier_transactions WHERE id = $1", [txId]);
+      const payable = await fetchSupplierPayable(client, supplierId);
+      await audit(client, session, "retail.supplier.payment.delete", "supplier", supplierId, {
+        tx_id: txId,
+        amount_paisa: Math.abs(Number(row.amount_paisa)),
+        payment_method: row.payment_method,
+        bank_id: row.bank_id,
+        payable_paisa: payable,
+      });
+      return { payable_paisa: payable } as const;
+    });
+    if ("error" in outcome) {
+      const message = outcome.error ?? "The payment could not be deleted.";
       return outcome.status === 404 ? notFound(message) : badRequest(message);
     }
-    return NextResponse.json({ payable_paisa: outcome.payable_paisa }, { status: 201 });
+    return NextResponse.json(outcome);
   } catch (err) {
+    if (err instanceof MoneyJournalError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

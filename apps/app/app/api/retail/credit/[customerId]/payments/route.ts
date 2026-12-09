@@ -3,6 +3,7 @@ import { withTenant } from "@asantech/db";
 import {
   audit,
   badRequest,
+  forbidden,
   isUuid,
   notFound,
   optString,
@@ -10,29 +11,59 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+} from "@/lib/branch-stock";
 import {
   customerExists,
   fetchOutstanding,
   insertCreditEntry,
 } from "@/lib/retail-credit-store";
 import { parseCreditAmountPaisa, parsePaymentDate } from "@/lib/retail-credit";
+import {
+  PAYMENT_METHOD_LABELS,
+  parsePaymentMethod,
+} from "@/lib/retail-payment-method";
+import {
+  MoneyJournalError,
+  fetchBankBalances,
+  journalCustomerReceipt,
+  resolvePaymentBankId,
+} from "@/lib/retail-money-movement-store";
+import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 type Ctx = { params: Promise<{ customerId: string }> };
 
+function todayPkt(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 // POST /api/retail/credit/[customerId]/payments — record money
 // received from the customer against their outstanding balance.
-// Body: { amountPaisa | amount (rupees), method?, note?, date? }.
-// `date` (YYYY-MM-DD, Dec 7) is the payment's business date: past
-// dates allowed, future dates refused; absent = today. The entry
-// is stored as kind 'payment' with a NEGATIVE amount_paisa (a payment
-// lowers outstanding — 039's signed-delta rule). The payment method,
-// when given, rides in the note so the ledger stays readable without
-// a column of its own. A payment may not exceed the outstanding
-// balance, and a customer with no balance has nothing to pay against.
+// Body: { amountPaisa | amount (rupees), method?, bankId?, note?,
+// date?, branchId? }.
+//
+// (213, owner Dec 9: "Bank sy cash _ nhi horha supplier payment
+// krny sy") The method and bank are now REAL money facts, not a
+// note: the row stores payment_method + bank_id and a journal is
+// posted (Dr Cash-or-Bank / Cr Khata Receivable), so a bank
+// receipt increases the bank balance everywhere it is read (A-21,
+// A-27, bank balances) and only a cash receipt enters the drawer
+// in Day Close. `date` is the payment's business date (past allowed,
+// future refused; absent = today). A payment may not exceed the
+// payable. Staff are bound to their own branch (branch lock).
 export async function POST(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -50,34 +81,79 @@ export async function POST(req: Request, { params }: Ctx) {
   if (amountPaisa === null) {
     return badRequest("A payment amount is required (amountPaisa or amount in rupees)");
   }
-  const method = optString(body.method, 40);
-  if (method === undefined) return badRequest("method must be a string");
+  const method = parsePaymentMethod(body.method);
+  if (method === null) return badRequest("Unknown payment method");
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");
   const parsedDate = parsePaymentDate(body);
   if ("error" in parsedDate) return badRequest(parsedDate.error);
-  const entryNote =
-    [method ? `Payment by ${method}` : null, note].filter(Boolean).join(" — ") ||
-    null;
+  const entryDate = parsedDate.date ?? todayPkt();
+  const rawBranch =
+    (body as Record<string, unknown>).branchId ??
+    (body as Record<string, unknown>).branch_id;
 
   try {
+    const role = await sessionRole(session);
     const outcome = await withTenant(session.tenantId, async (client) => {
-      if (!(await customerExists(client, customerId))) {
+      const sup = await client.query<{ name: string }>(
+        "SELECT name FROM customers WHERE id = $1 AND is_active = true AND merged_into_id IS NULL",
+        [customerId],
+      );
+      if (!sup.rowCount) {
         return { error: "Customer not found", status: 404 } as const;
       }
-      const outstanding = await fetchOutstanding(client, customerId);
-      if (outstanding <= 0) {
+      const payable = await fetchOutstanding(client, customerId);
+      if (payable <= 0) {
         return {
           error: "This customer has no outstanding balance to pay against.",
           status: 400,
         } as const;
       }
-      if (amountPaisa > outstanding) {
+      if (amountPaisa > payable) {
         return {
-          error: `Payment of Rs ${(amountPaisa / 100).toLocaleString("en-PK")} is more than the outstanding balance of Rs ${(outstanding / 100).toLocaleString("en-PK")}.`,
+          error: `Payment of Rs ${(amountPaisa / 100).toLocaleString("en-PK")} is more than the outstanding balance of Rs ${(payable / 100).toLocaleString("en-PK")}.`,
           status: 400,
         } as const;
       }
+      const lock = await fetchActorBranchLock(
+        client,
+        session.tenantId,
+        session.userId,
+        role,
+      );
+      const refused = branchLockRefused(
+        lock,
+        typeof rawBranch === "string" ? rawBranch : null,
+      );
+      if (refused) return { error: refused, status: 403 } as const;
+      const lockedId = lockedBranchId(
+        lock,
+        typeof rawBranch === "string" ? rawBranch : null,
+      );
+      if (lockedId !== null) {
+        const br = await client.query(
+          "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+          [lockedId],
+        );
+        if (!br.rowCount) return { error: "Unknown branch", status: 400 } as const;
+      }
+      const branch = { branchId: lockedId };
+      const bank = await resolvePaymentBankId(
+        client,
+        method,
+        (body as Record<string, unknown>).bankId ??
+          (body as Record<string, unknown>).bank_id,
+      );
+      if ("error" in bank) {
+        return { error: bank.error, status: 400 } as const;
+      }
+      const entryNote =
+        [
+          `Payment by ${PAYMENT_METHOD_LABELS[method]}${bank.bankName ? ` — ${bank.bankName}` : ""}`,
+          note,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
       const next = await insertCreditEntry(client, {
         tenantId: session.tenantId,
         customerId,
@@ -85,24 +161,125 @@ export async function POST(req: Request, { params }: Ctx) {
         amountPaisa: -amountPaisa,
         note: entryNote,
         createdBy: session.userId,
+        branchId: branch.branchId,
         createdAt: parsedDate.createdAt,
+        paymentMethod: method,
+        bankId: bank.bankId,
       });
+      const journal = await journalCustomerReceipt(client, session, {
+        txId: next.id,
+        customerName: sup.rows[0].name,
+        method,
+        amountPaisa,
+        entryDate,
+        branchId: branch.branchId,
+      });
+      if (isFailure(journal)) throw new MoneyJournalError(journal);
+      await client.query(
+        "UPDATE credit_transactions SET journal_entry_id = $2 WHERE id = $1",
+        [next.id, journal.journalEntryId],
+      );
       await audit(client, session, "retail.credit.payment", "customer", customerId, {
         amount_paisa: amountPaisa,
-        outstanding_paisa: next,
+        outstanding_paisa: next.outstanding_paisa,
+        payment_method: method,
+        bank_id: bank.bankId,
+        bank_name: bank.bankName,
+        branch_id: branch.branchId,
         ...(parsedDate.date ? { payment_date: parsedDate.date } : {}),
       });
-      return { outstanding_paisa: next } as const;
+      const bankBalances = await fetchBankBalances(client);
+      return {
+        outstanding_paisa: next.outstanding_paisa,
+        payment_method: method,
+        bank_id: bank.bankId,
+        bank_name: bank.bankName,
+        bank_balances: bankBalances,
+      } as const;
     });
     if ("error" in outcome) {
       const message = outcome.error ?? "The payment could not be recorded.";
+      if (outcome.status === 404) return notFound(message);
+      if (outcome.status === 403) return forbidden(message);
+      return badRequest(message);
+    }
+    return NextResponse.json(outcome, { status: 201 });
+  } catch (err) {
+    if (err instanceof MoneyJournalError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}
+
+// DELETE /api/retail/credit/[customerId]/payments?txId=
+// — undo one recorded payment exactly: the journal is reversed
+// (bank/cash balance restored) and the ledger row removed, so the
+// payable returns to what it was. Owner/supervisor only.
+export async function DELETE(req: Request, { params }: Ctx) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "udhaar");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "credit");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, ["owner", "supervisor"]);
+  if (denied) return denied;
+  const { customerId } = await params;
+  if (!isUuid(customerId)) return notFound("Customer not found");
+  const txId = new URL(req.url).searchParams.get("txId");
+  if (!txId || !isUuid(txId)) return badRequest("txId is required");
+  try {
+    const outcome = await withTenant(session.tenantId, async (client) => {
+      if (!(await customerExists(client, customerId))) {
+        return { error: "Customer not found", status: 404 } as const;
+      }
+      const tx = await client.query<{
+        amount_paisa: string;
+        payment_method: string | null;
+        bank_id: string | null;
+        journal_entry_id: string | null;
+      }>(
+        `SELECT amount_paisa, payment_method, bank_id, journal_entry_id
+           FROM credit_transactions
+          WHERE id = $1 AND customer_id = $2 AND kind = 'payment'`,
+        [txId, customerId],
+      );
+      if (!tx.rowCount) {
+        return { error: "Payment not found", status: 404 } as const;
+      }
+      const row = tx.rows[0];
+      if (row.journal_entry_id) {
+        const reversal = await reverseJournalEntry(
+          client,
+          session,
+          row.journal_entry_id,
+          { requirePin: false, memo: "Customer payment deleted — reversal" },
+        );
+        if (isFailure(reversal)) throw new MoneyJournalError(reversal);
+      }
+      await client.query("DELETE FROM credit_transactions WHERE id = $1", [txId]);
+      const payable = await fetchOutstanding(client, customerId);
+      await audit(client, session, "retail.credit.payment.delete", "customer", customerId, {
+        tx_id: txId,
+        amount_paisa: Math.abs(Number(row.amount_paisa)),
+        payment_method: row.payment_method,
+        bank_id: row.bank_id,
+        outstanding_paisa: payable,
+      });
+      return { outstanding_paisa: payable } as const;
+    });
+    if ("error" in outcome) {
+      const message = outcome.error ?? "The payment could not be deleted.";
       return outcome.status === 404 ? notFound(message) : badRequest(message);
     }
-    return NextResponse.json(
-      { outstanding_paisa: outcome.outstanding_paisa },
-      { status: 201 },
-    );
+    return NextResponse.json(outcome);
   } catch (err) {
+    if (err instanceof MoneyJournalError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

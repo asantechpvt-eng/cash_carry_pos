@@ -17,40 +17,37 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import { parseCashCountBody } from "@/lib/retail-cash-counts";
-import { submitCashCount } from "@/lib/retail-cash-counts-store";
-import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import {
-  summarizeDayClose,
-  type DayCloseManualReturnRow,
-  type DayCloseSaleRow,
-} from "@/lib/retail-day-close";
-import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
-import { splitLegsFromStored } from "@/lib/retail-split";
+  fetchCounterDrawerExpected,
+  submitCashCount,
+} from "@/lib/retail-cash-counts-store";
+import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
+import { closeDisposition } from "@/lib/retail-day-close-easy";
+import {
+  MoneyJournalError,
+  fetchBankBalances,
+  resolvePaymentBankId,
+} from "@/lib/retail-money-movement-store";
+import { recordCashMovement } from "@/lib/retail-cash-movements-store";
+import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
-// POST /api/retail/day-close/close — the easy Day Close button
-// (owner Dec 3 ~18:40-18:42: "day close kasy krna" must be
-// obvious: count the cash → write it → press Day Close).
+// POST /api/retail/day-close/close — close the counter's session
+// (owner Dec 3 easy close; Dec 9 proper manage + session scene).
 //
-// It records the close in the SAME table the blind count uses
-// (retail_cash_counts, 062) with the counted cash and a snapshot
-// of "Cash you should have" (lib/retail-day-close-easy.ts):
-//   float + cash sale + money received − expenses − safe drops
-// computed here from the same figures the day-close screen shows,
-// so the stored variance (counted − expected) always matches the
-// difference the cashier saw on screen. The blind-count submit
-// (cash-counts POST) is untouched and keeps its own expected
-// definition; shops with blind close on keep closing there.
+// Figures come from fetchCounterDrawerExpected — the ONE drawer
+// definition every surface shares:
+//   opening float + cash sale + cash received − cash expenses
+//   − cash supplier payments − safe drops − bank deposits taken
+// Bank money never enters the drawer figure (213).
 //
-// Scope: the close is per counter. Cash sale / float / safe drops
-// are that counter's (branch-scoped when a branch is named);
-// money received and expenses carry no counter in the data, so
-// they are the day's totals — exact for the single-counter shops
-// this screen serves.
-function num(value: unknown): number {
-  return typeof value === "string" ? Number(value) : (value as number);
-}
-
+// Body adds the close disposition: { depositPaisa?, depositBankId? }
+// — counted cash splits into bank deposit + cash kept as
+// tomorrow's opening float. The deposit is recorded as a linked
+// bank_deposit movement (journal Dr Bank / Cr Cash, so bank cash
+// moves) and tomorrow's session row is pre-opened float-only with
+// the kept amount. A re-close updates that one linked deposit
+// (reverse + repost) — never a second deposit, never double-hit.
 export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -67,6 +64,14 @@ export async function POST(req: Request) {
   if (parsed.input.counted_cash_paisa === null) {
     return badRequest("Write the counted cash amount first, then press Day Close.");
   }
+  const counted = parsed.input.counted_cash_paisa;
+  const rawDeposit = body.depositPaisa ?? body.deposit_paisa ?? 0;
+  if (typeof rawDeposit !== "number" || !Number.isInteger(rawDeposit)) {
+    return badRequest("depositPaisa must be a whole amount in paisa");
+  }
+  const disposition = closeDisposition(counted, rawDeposit);
+  if ("error" in disposition) return badRequest(disposition.error);
+
   try {
     const meta = await withTenant(session.tenantId, (client) =>
       fetchReportScopeMeta(client, session.tenantId, session.userId),
@@ -93,151 +98,30 @@ export async function POST(req: Request) {
     const counterNo = parsed.input.counter_no;
 
     const outcome = await withTenant(session.tenantId, async (client) => {
-      // The day's sales for this counter (branch-scoped when a
-      // branch is in scope) — aggregated by the same tested core
-      // the day-close screen uses, so the cash-sale figure here
-      // is the screen's figure, net of cash refunds.
-      const conditions: string[] = [
-        "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
-        "s.counter_no = $2",
-      ];
-      const values: unknown[] = [date, counterNo];
-      if (effectiveBranchId !== null) {
-        values.push(effectiveBranchId);
-        conditions.push(`s.branch_id = $${values.length}`);
-      }
-      const salesRes = await client.query(
-        `SELECT s.branch_id, s.counter_no, s.cashier_user_id,
-                s.status, s.payment_method,
-                s.subtotal_paisa, s.discount_paisa, s.total_paisa,
-                s.amount_received_paisa,
-                s.returned_paisa, s.returned_refund_paisa,
-                s.returned_credit_paisa, s.returned_gross_paisa,
-                s.returned_discount_paisa, s.return_offset_paisa,
-                s.split_legs
-           FROM retail_sales s
-          WHERE ${conditions.join(" AND ")}`,
-        values,
+      const drawer = await fetchCounterDrawerExpected(
+        client,
+        date,
+        counterNo,
+        effectiveBranchId,
       );
-      const rows: DayCloseSaleRow[] = salesRes.rows.map((r) => ({
-        branch_id: (r.branch_id as string | null) ?? null,
-        branch_name: null,
-        counter_no: num(r.counter_no),
-        cashier_user_id: r.cashier_user_id as string,
-        cashier_name: null,
-        status: r.status as string,
-        payment_method: r.payment_method as string,
-        subtotal_paisa: num(r.subtotal_paisa),
-        discount_paisa: num(r.discount_paisa),
-        total_paisa: num(r.total_paisa),
-        amount_received_paisa: num(r.amount_received_paisa),
-        returned_paisa: num(r.returned_paisa),
-        returned_refund_paisa: num(r.returned_refund_paisa),
-        returned_credit_paisa: num(r.returned_credit_paisa),
-        returned_gross_paisa: num(r.returned_gross_paisa),
-        returned_discount_paisa: num(r.returned_discount_paisa),
-        return_offset_paisa: num(r.return_offset_paisa),
-        // Split legs attribute to their own tenders (175) — the
-        // screen's summary does this too, so a split bill's cash
-        // leg counts in expected cash here exactly as on screen.
-        split_legs: splitLegsFromStored(r.split_legs),
-      }));
-      // Manual (bill-less) returns net out of expected cash the
-      // same way the screen's summary does (day-close GET passes
-      // them to summarizeDayClose in the un-narrowed view) — so
-      // the stored expected always equals the "Cash you should
-      // have" the cashier saw. They carry no branch/counter, so
-      // they are included only when no branch is in scope.
-      let manualReturns: DayCloseManualReturnRow[] = [];
-      if (effectiveBranchId === null) {
-        const mrRes = await client.query(
-          `SELECT r.created_by AS cashier_user_id,
-                  u.full_name AS cashier_name,
-                  r.total_paisa, r.refund_paisa
-             FROM retail_sale_returns r
-             LEFT JOIN users u ON u.id = r.created_by
-            WHERE r.sale_id IS NULL
-              AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
-          [date],
+      const floatPaisa =
+        parsed.input.float_paisa > 0 ? parsed.input.float_paisa : drawer.float_paisa;
+      const expected = drawer.expected_paisa + (floatPaisa - drawer.float_paisa);
+
+      let depositBankId: string | null = null;
+      let depositBankName: string | null = null;
+      if (disposition.deposit_paisa > 0) {
+        const bank = await resolvePaymentBankId(
+          client,
+          "bank_transfer",
+          body.depositBankId ?? body.deposit_bank_id,
         );
-        manualReturns = mrRes.rows.map((r) => ({
-          cashier_user_id: r.cashier_user_id as string,
-          cashier_name: (r.cashier_name as string | null) ?? null,
-          total_paisa: num(r.total_paisa),
-          refund_paisa: num(r.refund_paisa),
-        }));
+        if ("error" in bank) {
+          return { error: bank.error, status: 400 } as const;
+        }
+        depositBankId = bank.bankId;
+        depositBankName = bank.bankName;
       }
-      const cashSalePaisa = summarizeDayClose(rows, manualReturns).consolidated.cash_paisa;
-
-      // Money received today: customer khata payments (stored
-      // negative in credit_transactions — 039).
-      const receivedRes = await client.query(
-        `SELECT COALESCE(-SUM(amount_paisa), 0) AS received
-           FROM credit_transactions
-          WHERE kind = 'payment'
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
-        [date],
-      );
-      const moneyReceivedPaisa = num(receivedRes.rows[0]?.received);
-
-      // Expenses today (active only), branch-scoped when in scope.
-      // (207) Cash Shortage hits excluded — the shortage expense
-      // is the variance itself; including it would lower expected
-      // cash by the short amount on every re-save.
-      const expConditions: string[] = [
-        "expense_date = $1::date",
-        "status = 'active'",
-        "source_cash_count_id IS NULL",
-      ];
-      const expValues: unknown[] = [date];
-      if (effectiveBranchId !== null) {
-        expValues.push(effectiveBranchId);
-        expConditions.push(`branch_id = $${expValues.length}`);
-      }
-      const expRes = await client.query(
-        `SELECT COALESCE(SUM(amount_paisa), 0) AS total
-           FROM expenses WHERE ${expConditions.join(" AND ")}`,
-        expValues,
-      );
-      const expensesPaisa = num(expRes.rows[0]?.total);
-
-      // Safe drops for this counter/day (branch-scoped as above).
-      const dropConditions: string[] = [
-        "kind = 'safe_drop'",
-        "counter_no = $2",
-        "business_date = $1::date",
-      ];
-      const dropValues: unknown[] = [date, counterNo];
-      if (effectiveBranchId !== null) {
-        dropValues.push(effectiveBranchId);
-        dropConditions.push(`branch_id = $${dropValues.length}`);
-      }
-      const dropRes = await client.query(
-        `SELECT COALESCE(SUM(amount_paisa), 0) AS drops
-           FROM retail_cash_movements WHERE ${dropConditions.join(" AND ")}`,
-        dropValues,
-      );
-      const safeDropsPaisa = num(dropRes.rows[0]?.drops);
-
-      // Float: the recorded opening float for this counter/day
-      // (a float-only count row), else what the body carries.
-      const floatRes = await client.query(
-        `SELECT float_paisa FROM retail_cash_counts
-          WHERE business_date = $1::date AND counter_no = $2
-            AND branch_id IS NOT DISTINCT FROM $3
-          ORDER BY created_at DESC LIMIT 1`,
-        [date, counterNo, effectiveBranchId],
-      );
-      const recordedFloat = floatRes.rowCount ? num(floatRes.rows[0].float_paisa) : 0;
-      const floatPaisa = parsed.input.float_paisa > 0 ? parsed.input.float_paisa : recordedFloat;
-
-      const expected = cashYouShouldHavePaisa({
-        floatPaisa,
-        cashSalePaisa,
-        moneyReceivedPaisa,
-        expensesPaisa,
-        safeDropsPaisa,
-      });
 
       const count = await submitCashCount(
         client,
@@ -245,32 +129,128 @@ export async function POST(req: Request) {
         session.userId,
         { ...parsed.input, branch_id: effectiveBranchId, float_paisa: floatPaisa },
         expected,
+        {
+          depositPaisa: disposition.deposit_paisa,
+          depositBankId,
+          nextFloatPaisa: disposition.next_float_paisa,
+        },
       );
-      await audit(client, session, "retail.day_close.close", "retail_cash_count", count.id as string, {
+      const countId = count.id as string;
+
+      // Linked close deposit: remove any previous one (re-close)
+      // with its journal reversed, then record the new one.
+      const prior = await client.query<{
+        id: string;
+        journal_entry_id: string | null;
+      }>(
+        `SELECT id, journal_entry_id FROM retail_cash_movements
+          WHERE source_cash_count_id = $1 AND kind = 'bank_deposit'`,
+        [countId],
+      );
+      for (const d of prior.rows) {
+        if (d.journal_entry_id) {
+          const reversal = await reverseJournalEntry(
+            client,
+            session,
+            d.journal_entry_id,
+            { requirePin: false, memo: "Day Close deposit corrected — reversal" },
+          );
+          if (isFailure(reversal)) throw new MoneyJournalError(reversal);
+        }
+        await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [d.id]);
+      }
+      if (disposition.deposit_paisa > 0) {
+        const movement = await recordCashMovement(
+          client,
+          session.tenantId,
+          session.userId,
+          {
+            kind: "bank_deposit",
+            business_date: date,
+            counter_no: counterNo,
+            branch_id: effectiveBranchId,
+            amount_paisa: disposition.deposit_paisa,
+            note: "Day Close deposit",
+            bank_id: depositBankId,
+          },
+          { session, sourceCashCountId: countId },
+        );
+        if ("error" in movement) {
+          return {
+            error: "The bank deposit is more than the cash in the drawer.",
+            status: 400,
+          } as const;
+        }
+      }
+
+      // Tomorrow's session pre-opened with the kept float (only
+      // when tomorrow has no row yet — never overwrite a session
+      // someone already opened).
+      const tomorrow = new Date(`${date}T12:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      const tomorrowDate = tomorrow.toISOString().slice(0, 10);
+      await client.query(
+        `INSERT INTO retail_cash_counts
+           (tenant_id, branch_id, counter_no, business_date, float_paisa,
+            counted_cash_paisa, counted_by, note)
+         SELECT $1,$2,$3,$4::date,$5,NULL,$6,'Opening float carried from Day Close'
+          WHERE NOT EXISTS (
+            SELECT 1 FROM retail_cash_counts
+             WHERE business_date = $4::date AND counter_no = $3
+               AND branch_id IS NOT DISTINCT FROM $2
+          )`,
+        [
+          session.tenantId,
+          effectiveBranchId,
+          counterNo,
+          tomorrowDate,
+          disposition.next_float_paisa,
+          session.userId,
+        ],
+      );
+
+      await audit(client, session, "retail.day_close.close", "retail_cash_count", countId, {
         counter_no: counterNo,
         business_date: date,
         branch_id: effectiveBranchId,
-        counted_cash_paisa: parsed.input.counted_cash_paisa,
+        counted_cash_paisa: counted,
         expected_cash_paisa: expected,
+        deposit_paisa: disposition.deposit_paisa,
+        deposit_bank_id: depositBankId,
+        next_float_paisa: disposition.next_float_paisa,
       });
       return {
         count,
         figures: {
           float_paisa: floatPaisa,
-          cash_sale_paisa: cashSalePaisa,
-          money_received_paisa: moneyReceivedPaisa,
-          expenses_paisa: expensesPaisa,
-          safe_drops_paisa: safeDropsPaisa,
+          cash_sale_paisa: drawer.cash_sale_paisa,
+          money_received_paisa: drawer.money_received_paisa,
+          expenses_paisa: drawer.expenses_paisa,
+          supplier_payments_paisa: drawer.supplier_payments_paisa,
+          safe_drops_paisa: drawer.safe_drops_paisa,
+          bank_deposits_paisa: drawer.bank_deposits_paisa,
           cash_you_should_have_paisa: expected,
+          deposit_paisa: disposition.deposit_paisa,
+          deposit_bank_id: depositBankId,
+          deposit_bank_name: depositBankName,
+          next_float_paisa: disposition.next_float_paisa,
         },
-      };
+        bank_balances: await fetchBankBalances(client),
+      } as const;
     });
+    if ("error" in outcome) {
+      return NextResponse.json(
+        { error: outcome.error },
+        { status: outcome.status },
+      );
+    }
     return NextResponse.json(outcome, { status: 201 });
   } catch (err) {
-    // (207) A closed month/period refuses the cash short/extra
-    // hit — surface its plain message, never a bare 500.
     if (err instanceof CashVarianceHitError) {
       return NextResponse.json(err.payload, { status: err.status });
+    }
+    if (err instanceof MoneyJournalError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
     }
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;

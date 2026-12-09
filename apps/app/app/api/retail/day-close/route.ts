@@ -333,25 +333,47 @@ export async function GET(req: Request) {
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total, count(*)::int AS n
          FROM expenses
         WHERE expense_date = $1::date AND status = 'active'
-          AND source_cash_count_id IS NULL
+          AND source_cash_count_id IS NULL AND paid_from = 'cash'
           ${expQ.conds.length ? `AND ${expQ.conds.join(" AND ")}` : ""}`,
       expQ.vals,
     );
-    // credit_transactions carries no branch — only the cashier
-    // scope applies to money received.
+    // (213) Money received = CASH receipts only (a bank receipt
+    // never enters the drawer), branch-scoped like the close.
+    const recConds: string[] = [];
+    const recVals: unknown[] = [date];
+    if (scope.branchId !== null) {
+      recVals.push(scope.branchId);
+      recConds.push(`branch_id = $${recVals.length}`);
+    }
+    if (scope.cashierUserId !== null) {
+      recVals.push(scope.cashierUserId);
+      recConds.push(`created_by = $${recVals.length}`);
+    }
     const recRes = await client.query(
       `SELECT COALESCE(-SUM(amount_paisa), 0) AS total, count(*)::int AS n
          FROM credit_transactions
         WHERE kind = 'payment'
+          AND COALESCE(payment_method, 'cash') = 'cash'
           AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
-          ${scope.cashierUserId !== null ? "AND created_by = $2" : ""}`,
-      scope.cashierUserId !== null ? [date, scope.cashierUserId] : [date],
+          ${recConds.length ? `AND ${recConds.join(" AND ")}` : ""}`,
+      recVals,
+    );
+    // (213) Cash supplier payments leave the drawer too.
+    const supRes = await client.query(
+      `SELECT COALESCE(-SUM(amount_paisa), 0) AS total, count(*)::int AS n
+         FROM supplier_transactions
+        WHERE kind = 'payment'
+          AND COALESCE(payment_method, 'cash') = 'cash'
+          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+          ${recConds.length ? `AND ${recConds.join(" AND ")}` : ""}`,
+      recVals,
     );
     const movQ = easyConditions(true, false);
     const movRes = await client.query(
       `SELECT kind, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
         WHERE business_date = $1::date
+          AND source_cash_count_id IS NULL
           ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
         GROUP BY kind`,
       movQ.vals,
@@ -378,9 +400,12 @@ export async function GET(req: Request) {
     const countsRes = await client.query(
       `SELECT c.counter_no, c.counted_cash_paisa, c.expected_cash_paisa,
               c.variance_paisa, c.float_paisa, u.full_name AS counted_by_name,
-              c.denominations_paisa, c.note, c.created_at
+              c.denominations_paisa, c.note, c.created_at,
+              c.deposit_paisa, c.next_float_paisa, c.opened_at, c.closed_at,
+              ou.full_name AS opened_by_name
          FROM retail_cash_counts c
          LEFT JOIN users u ON u.id = c.counted_by
+         LEFT JOIN users ou ON ou.id = c.opened_by
         WHERE c.business_date = $1::date AND c.counted_cash_paisa IS NOT NULL
           ${scope.branchId !== null ? "AND (c.branch_id = $2 OR c.branch_id IS NULL)" : ""}
         ORDER BY c.created_at DESC`,
@@ -401,6 +426,11 @@ export async function GET(req: Request) {
         counted_by_name: (r.counted_by_name as string | null) ?? null,
         // (200, Cash Drawer Note) The denomination breakdown + note
         // + time, so the saved drawer note is visible on reopen.
+        deposit_paisa: num(r.deposit_paisa ?? 0),
+        next_float_paisa: r.next_float_paisa === null ? null : num(r.next_float_paisa),
+        opened_by_name: (r.opened_by_name as string | null) ?? null,
+        opened_at: r.opened_at ? String(r.opened_at) : null,
+        closed_at: r.closed_at ? String(r.closed_at) : null,
         denominations_paisa: (r.denominations_paisa as Record<string, number> | null) ?? null,
         note: (r.note as string | null) ?? null,
         created_at:
@@ -415,6 +445,8 @@ export async function GET(req: Request) {
       expenses_count: num(expRes.rows[0]?.n),
       money_received_paisa: moneyReceivedPaisa,
       money_received_count: num(recRes.rows[0]?.n),
+      supplier_payments_paisa: num(supRes.rows[0]?.total),
+      supplier_payments_count: num(supRes.rows[0]?.n),
       float_paisa: floatPaisa,
       safe_drops_paisa: safeDropsPaisa,
       bank_deposits_paisa: bankDepositsPaisa,
@@ -424,6 +456,8 @@ export async function GET(req: Request) {
         moneyReceivedPaisa,
         expensesPaisa,
         safeDropsPaisa,
+        supplierPaymentsPaisa: num(supRes.rows[0]?.total),
+        bankDepositsPaisa,
       }),
       blind_close_enabled: wave2.retail_blind_close_enabled === true,
       counts: latestCounts,

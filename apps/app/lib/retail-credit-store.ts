@@ -212,9 +212,11 @@ export async function customerExists(
   return res.rowCount !== 0;
 }
 
-/** Insert one ledger row and return the new outstanding. The caller
- *  has already validated the amount's sign convention for the kind:
- *  payments are passed NEGATIVE, openings positive. */
+/** Insert one ledger row and return its id + the new outstanding.
+ *  The caller has already validated the amount's sign convention
+ *  for the kind: payments are passed NEGATIVE, openings positive.
+ *  (213) paymentMethod/bankId/branchId record how the money moved —
+ *  a bank receipt without them was counted as drawer cash. */
 export async function insertCreditEntry(
   client: PoolClient,
   args: {
@@ -229,37 +231,32 @@ export async function insertCreditEntry(
      *  PKT-date reads (ledger, Day Close money-received) land on
      *  that day. Absent = the row keeps created_at DEFAULT now(). */
     createdAt?: string | null;
+    paymentMethod?: string | null;
+    bankId?: string | null;
+    branchId?: string | null;
   },
-): Promise<number> {
-  if (args.createdAt) {
-    await client.query(
-      `INSERT INTO credit_transactions
-       (tenant_id, customer_id, kind, amount_paisa, note, created_by, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)`,
-      [
-        args.tenantId,
-        args.customerId,
-        args.kind,
-        args.amountPaisa,
-        args.note,
-        args.createdBy,
-        args.createdAt,
-      ],
-    );
-  } else {
-    await client.query(
-      `INSERT INTO credit_transactions
-       (tenant_id, customer_id, kind, amount_paisa, note, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-      [
-        args.tenantId,
-        args.customerId,
-        args.kind,
-        args.amountPaisa,
-        args.note,
-        args.createdBy,
-      ],
-    );
-  }
-  return fetchOutstanding(client, args.customerId);
+): Promise<{ id: string; outstanding_paisa: number }> {
+  const res = await client.query<{ id: string }>(
+    `INSERT INTO credit_transactions
+       (tenant_id, customer_id, kind, amount_paisa, note, created_by,
+        payment_method, bank_id, branch_id${args.createdAt ? ", created_at" : ""})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${args.createdAt ? ", $10::timestamptz" : ""})
+     RETURNING id`,
+    [
+      args.tenantId,
+      args.customerId,
+      args.kind,
+      args.amountPaisa,
+      args.note,
+      args.createdBy,
+      args.paymentMethod ?? null,
+      args.bankId ?? null,
+      args.branchId ?? null,
+      ...(args.createdAt ? [args.createdAt] : []),
+    ],
+  );
+  return {
+    id: res.rows[0]?.id ?? null,
+    outstanding_paisa: await fetchOutstanding(client, args.customerId),
+  };
 }

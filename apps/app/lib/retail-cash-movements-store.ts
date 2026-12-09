@@ -12,12 +12,17 @@
 // the Z report always agree with each other.
 import type { PoolClient } from "pg";
 import {
-  computeExpectedDrawerPaisa,
   movementWithinDrawerPaisa,
   type CashMovementInput,
 } from "@/lib/retail-cash-movements";
-import { fetchCounterCashSalesPaisa } from "@/lib/retail-cash-counts-store";
+import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
 import { fetchActiveBankIds } from "@/lib/retail-banks";
+import type { SessionClaims } from "@/lib/api";
+import {
+  MoneyJournalError,
+  journalBankDeposit,
+} from "@/lib/retail-money-movement-store";
+import { isFailure } from "@/lib/accounting";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -146,6 +151,10 @@ export async function recordCashMovement(
   tenantId: string,
   userId: string,
   input: CashMovementInput,
+  // (213) Session claims for the deposit journal + the Day Close
+  // count this deposit belongs to (close disposition). A deposit
+  // journals Dr Bank / Cr Cash so bank cash actually moves.
+  opts?: { session?: SessionClaims; sourceCashCountId?: string | null },
 ): Promise<RecordCashMovementOutcome> {
   const count = await fetchLatestCashCount(client, input.business_date, input.counter_no, input.branch_id);
   // Bank capture (175, Candela C6): a deposit's bank must name an
@@ -162,14 +171,33 @@ export async function recordCashMovement(
       };
     }
   }
-  const floatPaisa = count?.float_paisa ?? 0;
-  const cashSales = await fetchCounterCashSalesPaisa(client, input.business_date, input.counter_no, input.branch_id);
-  const drops = await fetchCounterSafeDropsPaisa(client, input.business_date, input.counter_no, input.branch_id);
-  const expected = computeExpectedDrawerPaisa(floatPaisa, cashSales, drops);
-  const cap =
-    input.kind === "bank_deposit" && count?.counted_cash_paisa !== null && count?.counted_cash_paisa !== undefined
-      ? count.counted_cash_paisa
-      : expected;
+  // (213) The cap is the TRUE drawer (float + cash sale + cash
+  // received − cash expenses − cash supplier payments − safe
+  // drops − deposits already taken), the same figure Day Close
+  // shows. A deposit after the count is capped by counted cash
+  // minus deposits already recorded against it.
+  const drawer = await fetchCounterDrawerExpected(
+    client,
+    input.business_date,
+    input.counter_no,
+    input.branch_id,
+  );
+  const expected = drawer.expected_paisa;
+  let cap = expected;
+  if (
+    input.kind === "bank_deposit" &&
+    count?.counted_cash_paisa !== null &&
+    count?.counted_cash_paisa !== undefined &&
+    !opts?.sourceCashCountId
+  ) {
+    const already = await fetchCounterBankDepositsPaisa(
+      client,
+      input.business_date,
+      input.counter_no,
+      input.branch_id,
+    );
+    cap = Math.max(count.counted_cash_paisa - already, 0);
+  }
   if (!movementWithinDrawerPaisa(input.amount_paisa, cap)) {
     // Plain-words message is the route's job (it formats Rs); the
     // store returns the cap so the route can say the exact figure.
@@ -184,8 +212,9 @@ export async function recordCashMovement(
   }
   const res = await client.query(
     `INSERT INTO retail_cash_movements
-       (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9) RETURNING *`,
+       (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id,
+        source_cash_count_id)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10) RETURNING *`,
     [
       tenantId,
       input.branch_id,
@@ -196,11 +225,23 @@ export async function recordCashMovement(
       userId,
       input.note,
       input.bank_id,
+      opts?.sourceCashCountId ?? null,
     ],
   );
-  const after =
-    input.kind === "safe_drop"
-      ? computeExpectedDrawerPaisa(floatPaisa, cashSales, drops + input.amount_paisa)
-      : expected;
+  if (input.kind === "bank_deposit" && opts?.session) {
+    const journal = await journalBankDeposit(client, opts.session, {
+      movementId: res.rows[0].id as string,
+      amountPaisa: input.amount_paisa,
+      entryDate: input.business_date,
+      branchId: input.branch_id,
+    });
+    if (isFailure(journal)) throw new MoneyJournalError(journal);
+    await client.query(
+      "UPDATE retail_cash_movements SET journal_entry_id = $2 WHERE id = $1",
+      [res.rows[0].id, journal.journalEntryId],
+    );
+    res.rows[0].journal_entry_id = journal.journalEntryId;
+  }
+  const after = expected - input.amount_paisa;
   return { movement: shape(res.rows[0]), expectedDrawerPaisa: after };
 }

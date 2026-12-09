@@ -1692,6 +1692,8 @@ interface BankDaySummary {
   card_paisa: number;
   bank_transfer_paisa: number;
   deposit_paisa: number;
+  supplier_payment_paisa?: number;
+  customer_receipt_paisa?: number;
   total_paisa: number;
 }
 
@@ -1700,7 +1702,7 @@ function BankSummarySection() {
   const [report, setReport] = useState<{
     business_name: string | null;
     by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; total_paisa: number };
+    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; total_paisa: number };
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1711,7 +1713,7 @@ function BankSummarySection() {
         const res = await apiGet<{
           business_name: string | null;
           by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; total_paisa: number };
+          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; total_paisa: number };
         }>(`/api/retail/reports/bank-summary?from=${range.from}&to=${range.to}`);
         if (live) {
           setReport(res);
@@ -1729,7 +1731,8 @@ function BankSummarySection() {
   return (
     <Card title="Day Wise Bank Summary Report (A-27)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-        What reached each bank each day — card sales, bank transfers and bank deposits. A deposit
+        Bank money in and out each day — card sales, bank transfers, deposits, customer
+        receipts into bank, and supplier payments out of bank (negative). A deposit
         or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
         recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
@@ -1756,6 +1759,8 @@ function BankSummarySection() {
                     <th className={thNumCls}>Card</th>
                     <th className={thNumCls}>Bank Transfer</th>
                     <th className={thNumCls}>Deposits</th>
+                    <th className={thNumCls}>Customer Receipts</th>
+                    <th className={thNumCls}>Supplier Payments</th>
                     <th className={thNumCls}>Total</th>
                   </tr>
                 </thead>
@@ -1768,6 +1773,8 @@ function BankSummarySection() {
                         <td className={tdNumCls}>{formatPaisa(b.card_paisa)}</td>
                         <td className={tdNumCls}>{formatPaisa(b.bank_transfer_paisa)}</td>
                         <td className={tdNumCls}>{formatPaisa(b.deposit_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(b.customer_receipt_paisa ?? 0)}</td>
+                        <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.supplier_payment_paisa ?? 0)}</td>
                         <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.total_paisa)}</td>
                       </tr>
                     )),
@@ -1780,6 +1787,8 @@ function BankSummarySection() {
                     <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(report.totals.deposit_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipt_paisa ?? 0)}</td>
+                    <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payment_paisa ?? 0)}</td>
                     <td className={tdNumCls}>{formatPaisa(report.totals.total_paisa)}</td>
                   </tr>
                 </tfoot>
@@ -2388,7 +2397,7 @@ interface BankDepositDetailRow {
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
-  source: "bank_bill" | "split_bank" | "deposit";
+  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt";
   sale_id: string | null;
   customer_name: string | null;
   branch_id: string | null;
@@ -2403,6 +2412,8 @@ const BANK_DEPOSIT_SOURCE_LABEL: Record<BankDepositDetailRow["source"], string> 
   bank_bill: "Bank bill",
   split_bank: "Split bill (bank part)",
   deposit: "Drawer deposit",
+  supplier_bank_payment: "Supplier payment (out)",
+  customer_bank_receipt: "Customer receipt (in)",
 };
 
 function BankDepositsSection() {
@@ -2443,6 +2454,7 @@ function BankDepositsSection() {
       grand_total_paisa: number;
       grand_deposits: number;
     };
+    bank_balances?: { bank_id: string | null; bank_name: string; balance_paisa: number }[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2472,9 +2484,10 @@ function BankDepositsSection() {
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-        Bank-paid bills, the bank part of split bills and drawer deposits in the range, grouped
-        by day and by bank. A row with no bank recorded lands under &ldquo;Unassigned (no bank
-        recorded)&rdquo; so the summary still ties to the day&apos;s money.
+        Every bank movement in the range — bank-paid bills, split bank parts, drawer deposits,
+        customer receipts into bank, and supplier payments out of bank (negative) — grouped by
+        day and by bank. Default range is this month; widen the dates or pick All branches if
+        a row is missing.
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
@@ -2501,8 +2514,25 @@ function BankDepositsSection() {
               ? ` — ${report.branch_filter === "all" ? "all branches" : (report.branches.find((b) => b.id === report.branch_filter)?.name ?? "")}`
               : ""}
           </p>
+          {(report.bank_balances ?? []).length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {(report.bank_balances ?? []).map((b) => (
+                <span
+                  key={b.bank_id ?? "unassigned"}
+                  className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-bold text-emerald-600"
+                >
+                  {b.bank_name} balance: {formatPaisa(b.balance_paisa)}
+                </span>
+              ))}
+            </div>
+          )}
           {report.summary.by_day.length === 0 ? (
-            <EmptyNote>No bank bills or deposits in this range.</EmptyNote>
+            <EmptyNote>
+              No bank movement between {range.from} and {range.to}
+              {branch !== "all" ? " for the selected branch" : ""}. Widen the date
+              range above, or pick All branches — bank bills, deposits, customer
+              receipts and supplier bank payments all show here.
+            </EmptyNote>
           ) : (
             <>
               <div className={tableWrapCls}>

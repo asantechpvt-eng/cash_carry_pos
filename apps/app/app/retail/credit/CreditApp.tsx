@@ -13,6 +13,7 @@
 // integer paisa end to end; forms speak rupees via lib/money.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
+import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -182,6 +183,28 @@ export default function CreditApp({
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("Cash");
+  // (213) Bank picker for Bank Transfer / Cheque receipts.
+  const [banks, setBanks] = useState<
+    { id: string; name: string; balance_paisa?: number }[]
+  >([]);
+  const [payBankId, setPayBankId] = useState("");
+  useEffect(() => {
+    if (!payOpen) return;
+    let live = true;
+    apiGet<{ banks: { id: string; name: string; balance_paisa?: number; is_active?: boolean }[] }>(
+      "/api/retail/banks",
+    )
+      .then((d) => {
+        if (!live) return;
+        const active = (d.banks ?? []).filter((b) => b.is_active !== false);
+        setBanks(active);
+        if (active.length === 1) setPayBankId(active[0].id);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [payOpen]);
   const [payNote, setPayNote] = useState("");
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
@@ -353,17 +376,31 @@ export default function CreditApp({
     setBusy(true);
     setError(null);
     try {
-      await apiPost(`/api/retail/credit/${selected.id}/payments`, {
+      const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
+      const result = await apiPost<{
+        bank_name?: string | null;
+        bank_balances?: { bank_name: string; balance_paisa: number }[];
+      }>(`/api/retail/credit/${selected.id}/payments`, {
         amountPaisa: paisa,
         method: payMethod,
+        bankId: needsBank && payBankId ? payBankId : undefined,
+        branchId: readStoredRetailBranch() ?? undefined,
         note: payNote.trim() || undefined,
         date: payDate,
       });
+      const bankLine =
+        needsBank && result.bank_balances
+          ? result.bank_balances.find((b) => b.bank_name === result.bank_name)
+          : undefined;
       setPayOpen(false);
       setPayAmount("");
       setPayNote("");
       setPayDate(todayPkt());
-      setNotice(`Payment recorded for ${selected.name}.`);
+      setNotice(
+        bankLine
+          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} balance is now ${formatPaisa(bankLine.balance_paisa)}.`
+          : `Payment recorded for ${selected.name}.`,
+      );
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "The payment could not be recorded.");
@@ -1158,6 +1195,26 @@ export default function CreditApp({
                   <option>Cheque</option>
                 </select>
               </label>
+              {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
+                <label className="mt-3 block text-sm text-muted">
+                  Bank (money goes into this bank)
+                  <select
+                    className={inputCls}
+                    value={payBankId}
+                    onChange={(e) => setPayBankId(e.target.value)}
+                  >
+                    <option value="">Select bank</option>
+                    {banks.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                        {b.balance_paisa !== undefined
+                          ? ` — balance ${formatPaisa(b.balance_paisa)}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="mt-3 block text-sm text-muted">
                 Note (optional)
                 <input

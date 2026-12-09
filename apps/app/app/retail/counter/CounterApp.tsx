@@ -186,7 +186,7 @@ import { RetailProductCard } from "../components/RetailProductCard";
 import { BANKED_TENDERS, CheckoutModal } from "./CheckoutModal";
 import { SplitRailSection } from "./SplitRailSection";
 import ClassicCounterView from "./ClassicCounterView";
-import { DayClosePopup } from "../day-close/EasyDayClose";
+import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import AddCustomerPopup from "./AddCustomerPopup";
 import BatchDetailsPopup from "./BatchDetailsPopup";
 import CreditInfoPopup from "./CreditInfoPopup";
@@ -234,7 +234,7 @@ import { shouldKickDrawer } from "@/lib/retail-drawer";
 import { idleLockDue } from "@/lib/retail-idle-lock";
 import { kickCashDrawer, sendRetailBillQz } from "@/lib/qz-client";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
-import type { ReceiptData } from "@/lib/client";
+import { apiGet, type ReceiptData } from "@/lib/client";
 import {
   printReceiptHtmlViaBrowser,
   resolveClassicKey,
@@ -1983,6 +1983,37 @@ export default function CounterApp() {
   // untouched. Classic opens them from its function bar, Cards
   // from its toolbar; both render here.
   const [dayClosePopup, setDayClosePopup] = useState<null | "close" | "today">(null);
+  // (213, owner Dec 9) Session open/close: opening float first,
+  // then session ON for the day. The counter shows the session
+  // state in the header and prompts to open when today has no
+  // session yet — punching is never hard-blocked (offline tills,
+  // late bills), the prompt never traps the cashier.
+  const [sessionState, setSessionState] = useState<
+    "not_open" | "open" | "closed" | null
+  >(null);
+  const [sessionFloatPaisa, setSessionFloatPaisa] = useState(0);
+  const [sessionPopupOpen, setSessionPopupOpen] = useState(false);
+  const sessionPromptedRef = useRef(false);
+  const loadSession = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({ counter: String(counterNo) });
+      if (branchId) query.set("branch", branchId);
+      const res = await apiGet<{
+        session: { state: "not_open" | "open" | "closed"; float_paisa: number };
+      }>(`/api/retail/day-close/session?${query.toString()}`);
+      setSessionState(res.session.state);
+      setSessionFloatPaisa(res.session.float_paisa);
+      if (res.session.state === "not_open" && !sessionPromptedRef.current) {
+        sessionPromptedRef.current = true;
+        setSessionPopupOpen(true);
+      }
+    } catch {
+      /* session state is best-effort on the counter */
+    }
+  }, [counterNo, branchId]);
+  useEffect(() => {
+    void loadSession();
+  }, [loadSession]);
   // Mirror for the global key handler: while either popup is
   // open, no counter shortcut fires behind it (End must not pay
   // the bill underneath).
@@ -7311,6 +7342,24 @@ export default function CounterApp() {
             in-place popups over the counter — the open bill is
             untouched. Same popups Classic opens from its
             function bar. */}
+        <button
+          type="button"
+          className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-bold shadow-sm transition active:scale-[0.97] ${
+            sessionState === "open"
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600"
+              : sessionState === "closed"
+                ? "border-line bg-panel text-muted"
+                : "border-amber-500/50 bg-amber-500/10 text-amber-600"
+          }`}
+          onClick={() => setSessionPopupOpen(true)}
+          title="Session — opening float, session on/off for today"
+        >
+          {sessionState === "open"
+            ? `Session ON · Float ${formatPaisa(sessionFloatPaisa)}`
+            : sessionState === "closed"
+              ? "Session Closed"
+              : "Open Session"}
+        </button>
         {!isClassic && (
           <>
             <button
@@ -9366,6 +9415,42 @@ export default function CounterApp() {
 
       {/* Day Close / My Today popups (Dec 3 ~18:42): in place
           over the counter — the open bill is untouched. */}
+      {sessionPopupOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Session"
+            onClick={() => setSessionPopupOpen(false)}
+          >
+            <div
+              className="w-full max-w-xl rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <SessionCard
+                date={new Intl.DateTimeFormat("en-CA", {
+                  timeZone: "Asia/Karachi",
+                  year: "numeric",
+                  month: "2-digit",
+                  day: "2-digit",
+                }).format(new Date())}
+                counterNo={counterNo}
+                branchId={branchId || "all"}
+                onChanged={() => {
+                  void loadSession();
+                  setSessionPopupOpen(false);
+                }}
+              />
+              <button
+                type="button"
+                className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-sm font-semibold text-muted transition hover:text-ink"
+                onClick={() => setSessionPopupOpen(false)}
+              >
+                Later — continue punching
+              </button>
+            </div>
+          </div>
+        )}
       {dayClosePopup && (
         <DayClosePopup
           mode={dayClosePopup}

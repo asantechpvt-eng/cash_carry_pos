@@ -68,3 +68,39 @@ test("difference: counted more than expected is EXTRA by the gap", () => {
     diffPaisa: 2000,
   });
 });
+
+import { cashSessionState, closeDisposition } from "./retail-day-close-easy.ts";
+
+test("(213) cash you should have subtracts supplier cash payments + bank deposits", () => {
+  assert.equal(
+    cashYouShouldHavePaisa({
+      floatPaisa: 500000,
+      cashSalePaisa: 223000,
+      moneyReceivedPaisa: 40000,
+      expensesPaisa: 15000,
+      safeDropsPaisa: 100000,
+      supplierPaymentsPaisa: 500000,
+      bankDepositsPaisa: 48000,
+    }),
+    100000,
+  );
+});
+
+test("(213) session state from the cash-count row", () => {
+  assert.equal(cashSessionState(null), "not_open");
+  assert.equal(cashSessionState({ counted_cash_paisa: null }), "open");
+  assert.equal(cashSessionState({ counted_cash_paisa: 41000 }), "closed");
+});
+
+test("(213) close disposition splits counted into deposit + tomorrow float", () => {
+  assert.deepEqual(closeDisposition(700000, 650000), {
+    deposit_paisa: 650000,
+    next_float_paisa: 50000,
+  });
+  assert.deepEqual(closeDisposition(700000, 0), {
+    deposit_paisa: 0,
+    next_float_paisa: 700000,
+  });
+  assert.ok("error" in closeDisposition(700000, 700001));
+  assert.ok("error" in closeDisposition(700000, -1));
+});

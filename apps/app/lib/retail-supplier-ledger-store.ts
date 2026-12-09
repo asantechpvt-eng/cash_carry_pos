@@ -70,6 +70,12 @@ export interface SupplierLedgerEntry {
   note: string | null;
   created_at: string;
   balance_after_paisa: number;
+  /** (213) How a payment moved + which bank; null on other kinds
+   *  and legacy rows. tx_id is the supplier_transactions id a
+   *  payment delete acts on. */
+  payment_method: string | null;
+  bank_name: string | null;
+  tx_id: string | null;
 }
 
 export interface SupplierDetail {
@@ -90,6 +96,9 @@ interface RawActivity extends SupplierLedgerActivityLike {
   /** The GRN id behind a purchase row (Dec 3 ledger prints). */
   grn_id: string | null;
   note: string | null;
+  payment_method: string | null;
+  bank_name: string | null;
+  tx_id: string | null;
 }
 
 /**
@@ -132,11 +141,13 @@ async function fetchActivity(
     // into a branch. The consolidated view reads every row, as
     // before.
     client.query(
-      `SELECT supplier_id, kind, amount_paisa, note, created_at, branch_id,
-              ('TX-' || substr(id::text, 1, 8)) AS ref, id
-         FROM supplier_transactions
-        ${branchId !== null ? `WHERE branch_id = $1` : ""}
-        ORDER BY created_at, id`,
+      `SELECT t.supplier_id, t.kind, t.amount_paisa, t.note, t.created_at, t.branch_id,
+              t.payment_method, b.name AS bank_name,
+              ('TX-' || substr(t.id::text, 1, 8)) AS ref, t.id
+         FROM supplier_transactions t
+         LEFT JOIN retail_banks b ON b.id = t.bank_id
+        ${branchId !== null ? `WHERE t.branch_id = $1` : ""}
+        ORDER BY t.created_at, t.id`,
       branchId !== null ? [branchId] : [],
     ),
     client.query(
@@ -200,6 +211,9 @@ async function fetchActivity(
       ref: r.ref as string,
       grn_id: null,
       note: (r.note as string) ?? null,
+      payment_method: (r.payment_method as string | null) ?? null,
+      bank_name: (r.bank_name as string | null) ?? null,
+      tx_id: r.id as string,
     });
   }
   for (const r of grns.rows) {
@@ -219,6 +233,9 @@ async function fetchActivity(
       ref: r.grn_no as string,
       grn_id: r.id as string,
       note: null,
+      payment_method: null,
+      bank_name: null,
+      tx_id: null,
     });
   }
   // Per-return branch attribution (only fetched for a branch view):
@@ -253,6 +270,9 @@ async function fetchActivity(
       ref: r.return_no as string,
       grn_id: null,
       note: null,
+      payment_method: null,
+      bank_name: null,
+      tx_id: null,
     });
   }
   out.sort(
@@ -370,6 +390,9 @@ export async function fetchSupplierDetail(
       note: a.note,
       created_at: a.created_at as string,
       balance_after_paisa: running,
+      payment_method: a.payment_method,
+      bank_name: a.bank_name,
+      tx_id: a.tx_id,
     });
   }
   entries.reverse();
@@ -563,39 +586,33 @@ export async function insertSupplierEntry(
      *  PKT-date reads (ledger, reports) land on that day. Absent =
      *  the row keeps created_at DEFAULT now(). */
     createdAt?: string | null;
+    /** (213) How the money moved + which bank — a payment without
+     *  these never moved bank cash (owner Dec 9). */
+    paymentMethod?: string | null;
+    bankId?: string | null;
   },
-): Promise<number> {
-  if (args.createdAt) {
-    await client.query(
-      `INSERT INTO supplier_transactions
-       (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz)`,
-      [
-        args.tenantId,
-        args.supplierId,
-        args.kind,
-        args.amountPaisa,
-        args.note,
-        args.createdBy,
-        args.branchId ?? null,
-        args.createdAt,
-      ],
-    );
-  } else {
-    await client.query(
-      `INSERT INTO supplier_transactions
-       (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [
-        args.tenantId,
-        args.supplierId,
-        args.kind,
-        args.amountPaisa,
-        args.note,
-        args.createdBy,
-        args.branchId ?? null,
-      ],
-    );
-  }
-  return fetchSupplierPayable(client, args.supplierId);
+): Promise<{ id: string; payable_paisa: number }> {
+  const res = await client.query<{ id: string }>(
+    `INSERT INTO supplier_transactions
+       (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id,
+        payment_method, bank_id${args.createdAt ? ", created_at" : ""})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${args.createdAt ? ", $10::timestamptz" : ""})
+     RETURNING id`,
+    [
+      args.tenantId,
+      args.supplierId,
+      args.kind,
+      args.amountPaisa,
+      args.note,
+      args.createdBy,
+      args.branchId ?? null,
+      args.paymentMethod ?? null,
+      args.bankId ?? null,
+      ...(args.createdAt ? [args.createdAt] : []),
+    ],
+  );
+  return {
+    id: res.rows[0]?.id ?? null,
+    payable_paisa: await fetchSupplierPayable(client, args.supplierId),
+  };
 }

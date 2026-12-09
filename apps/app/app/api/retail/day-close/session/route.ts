@@ -1,0 +1,270 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  audit,
+  badRequest,
+  forbidden,
+  readJson,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
+import {
+  fetchCashSession,
+  fetchCounterDrawerExpected,
+  openCashSession,
+  reopenCashSession,
+} from "@/lib/retail-cash-counts-store";
+import {
+  denominationsTotalPaisa,
+  parseDenominations,
+} from "@/lib/retail-cash-counts";
+import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
+import { isFailure, reverseJournalEntry } from "@/lib/accounting";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
+import { pgErrorResponse } from "@/lib/pg-errors";
+
+// Session open/close (213, owner Dec 9: "session open close wala b
+// scene bnao float mn opening kr k phr session on ho hr day ka").
+//
+// One session per counter/branch/day. The cashier opens the day
+// with the opening float (amount or denomination count) — session
+// ON — punches through the day, and Day Close closes the session
+// (count vs expected, short/extra hit, bank deposit, tomorrow's
+// float). Punching is never hard-blocked by the server (offline
+// tills, late bills); the counter shows the session state and
+// prompts to open first, which is the practical owner sense:
+// float opening, phr session on, phr punching.
+//
+// GET  ?counter=<n>&branch=<id>  — session state + live drawer
+//      figures + suggested float (last close carry / shop default)
+// POST { action:"open", counterNo, branchId?, floatPaisa?,
+//        denominations? } — open with opening float
+// POST { action:"reopen", counterNo, branchId? } — owner/
+//      supervisor re-opens a closed session (count cleared,
+//      close deposit reversed) so the day can continue.
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+async function gates() {
+  const session = await requireSession();
+  if (!session) return { denied: unauthorized() } as const;
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return { denied: featureDenied } as const;
+  const moduleDenied = await requireRetailModule(session, "day_close");
+  if (moduleDenied) return { denied: moduleDenied } as const;
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  if (denied) return { denied } as const;
+  return { session } as const;
+}
+
+async function resolveScope(
+  session: { tenantId: string; userId: string },
+  branchRaw: string | null,
+  counterNo: number | null,
+) {
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  if (
+    branchRaw !== null &&
+    branchRaw !== "all" &&
+    !meta.branches.some((b) => b.id === branchRaw)
+  ) {
+    return { error: "Unknown branch" } as const;
+  }
+  const role = await sessionRole(session as never);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
+    userId: session.userId,
+    requestedBranchId: branchRaw && branchRaw !== "all" ? branchRaw : null,
+    requestedAll: branchRaw === "all",
+    requestedCounterNo: counterNo,
+  });
+  if ("error" in scoped) return { error: scoped.error, status: 403 } as const;
+  return { scope: scoped.scope } as const;
+}
+
+export async function GET(req: Request) {
+  const g = await gates();
+  if ("denied" in g) return g.denied;
+  const session = g.session;
+  const params = new URL(req.url).searchParams;
+  const dateParam = params.get("date");
+  if (dateParam !== null && !DATE_RE.test(dateParam)) {
+    return badRequest("date must be in YYYY-MM-DD format");
+  }
+  const date = dateParam ?? todayInTenantTz();
+  const counterParam = params.get("counter");
+  const counterNo =
+    counterParam !== null && /^\d+$/.test(counterParam)
+      ? Number(counterParam)
+      : 1;
+  const resolved = await resolveScope(session, params.get("branch"), counterNo);
+  if ("error" in resolved) {
+    return resolved.status === 403
+      ? forbidden(resolved.error ?? "Not allowed")
+      : badRequest(resolved.error ?? "Bad request");
+  }
+  const branchId = resolved.scope.branchId;
+  const counter = resolved.scope.counterNo ?? counterNo;
+  const data = await withTenant(session.tenantId, async (client) => {
+    const cashSession = await fetchCashSession(client, date, counter, branchId);
+    const drawer = await fetchCounterDrawerExpected(client, date, counter, branchId);
+    const settings = await fetchRetailCashSettings(client);
+    return {
+      session: cashSession,
+      drawer,
+      default_float_paisa: settings.retail_default_float_paisa,
+      suggested_float_paisa:
+        cashSession.suggested_float_paisa ?? settings.retail_default_float_paisa,
+    };
+  });
+  return NextResponse.json({ date, counter_no: counter, branch_id: branchId, ...data });
+}
+
+export async function POST(req: Request) {
+  const g = await gates();
+  if ("denied" in g) return g.denied;
+  const session = g.session;
+  const body = await readJson(req);
+  if (!body) return badRequest("Invalid JSON body");
+  const action = body.action;
+  if (action !== "open" && action !== "reopen") {
+    return badRequest('action must be "open" or "reopen"');
+  }
+  const date =
+    typeof body.businessDate === "string" && DATE_RE.test(body.businessDate)
+      ? body.businessDate
+      : todayInTenantTz();
+  const counterNo =
+    typeof body.counterNo === "number" && Number.isInteger(body.counterNo)
+      ? body.counterNo
+      : 1;
+  if (counterNo < 1 || counterNo > 999) {
+    return badRequest("counterNo must be a whole number between 1 and 999");
+  }
+  const branchRaw =
+    typeof body.branchId === "string" && body.branchId !== ""
+      ? body.branchId
+      : null;
+  const resolved = await resolveScope(session, branchRaw, counterNo);
+  if ("error" in resolved) {
+    return resolved.status === 403
+      ? forbidden(resolved.error ?? "Not allowed")
+      : badRequest(resolved.error ?? "Bad request");
+  }
+  const branchId = resolved.scope.branchId;
+  const counter = resolved.scope.counterNo ?? counterNo;
+
+  if (action === "reopen") {
+    const denied = await requireRole(session, ["owner", "supervisor"]);
+    if (denied) return denied;
+  }
+
+  let floatPaisa = 0;
+  let denominations: Record<string, number> | null = null;
+  if (action === "open") {
+    if (body.denominations !== undefined && body.denominations !== null) {
+      const parsed = parseDenominations(body.denominations);
+      if ("error" in parsed) return badRequest(parsed.error);
+      denominations = parsed.denominations;
+      floatPaisa = denominationsTotalPaisa(denominations);
+    } else if (
+      typeof body.floatPaisa === "number" &&
+      Number.isInteger(body.floatPaisa) &&
+      body.floatPaisa >= 0
+    ) {
+      floatPaisa = body.floatPaisa;
+    } else if (body.floatPaisa !== undefined && body.floatPaisa !== null) {
+      return badRequest("floatPaisa must be a non-negative whole amount in paisa");
+    }
+  }
+
+  try {
+    const outcome = await withTenant(session.tenantId, async (client) => {
+      if (action === "open") {
+        const opened = await openCashSession(client, session.tenantId, session.userId, {
+          businessDate: date,
+          counterNo: counter,
+          branchId,
+          floatPaisa,
+          denominations,
+        });
+        if ("error" in opened) return opened;
+        await audit(client, session, "retail.session.open", "retail_cash_count", opened.session.count_id ?? "", {
+          counter_no: counter,
+          branch_id: branchId,
+          business_date: date,
+          float_paisa: floatPaisa,
+        });
+        return { session: opened.session } as const;
+      }
+      // Reopen: reverse + remove the close-time deposit first so
+      // bank cash returns to the drawer figures exactly.
+      const before = await fetchCashSession(client, date, counter, branchId);
+      if (before.state === "closed" && before.count_id) {
+        const deposits = await client.query<{
+          id: string;
+          journal_entry_id: string | null;
+        }>(
+          `SELECT id, journal_entry_id FROM retail_cash_movements
+            WHERE source_cash_count_id = $1 AND kind = 'bank_deposit'`,
+          [before.count_id],
+        );
+        for (const d of deposits.rows) {
+          if (d.journal_entry_id) {
+            const reversal = await reverseJournalEntry(
+              client,
+              session,
+              d.journal_entry_id,
+              { requirePin: false, memo: "Session re-opened — deposit reversal" },
+            );
+            if (isFailure(reversal)) throw new MoneyJournalError(reversal);
+          }
+          await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [d.id]);
+        }
+      }
+      const reopened = await reopenCashSession(client, date, counter, branchId);
+      if ("error" in reopened) return reopened;
+      await audit(client, session, "retail.session.reopen", "retail_cash_count", reopened.countId, {
+        counter_no: counter,
+        branch_id: branchId,
+        business_date: date,
+      });
+      return { session: reopened.session } as const;
+    });
+    if ("error" in outcome) {
+      return NextResponse.json(
+        { error: outcome.error },
+        { status: outcome.status },
+      );
+    }
+    return NextResponse.json(outcome, { status: action === "open" ? 201 : 200 });
+  } catch (err) {
+    if (err instanceof MoneyJournalError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}

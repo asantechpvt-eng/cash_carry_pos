@@ -14,7 +14,7 @@ import {
   type DayCloseSaleRow,
   type DayCloseSummary,
 } from "@/lib/retail-day-close";
-import { fetchCashCounts } from "@/lib/retail-cash-counts-store";
+import { fetchCashCounts, fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
 import {
   fetchCashMovements,
   fetchCounterBankDepositsPaisa,
@@ -149,7 +149,19 @@ export async function fetchZReport(
     const cashSales = await fetchCounterCashSalesPaisa(client, businessDate, k.counter_no, k.branch_id);
     const drops = await fetchCounterSafeDropsPaisa(client, businessDate, k.counter_no, k.branch_id);
     const deposits = await fetchCounterBankDepositsPaisa(client, businessDate, k.counter_no, k.branch_id);
-    const expected = computeExpectedDrawerPaisa(floatPaisa, cashSales, drops);
+    // (213) Expected ties to Day Close: the stored close figure
+    // when counted, else the live drawer definition.
+    const drawer = await fetchCounterDrawerExpected(client, businessDate, k.counter_no, k.branch_id);
+    const storedExpected =
+      countRow && countRow.expected_cash_paisa !== null && countRow.expected_cash_paisa !== undefined
+        ? num(countRow.expected_cash_paisa)
+        : null;
+    const expected = counted !== null && storedExpected !== null ? storedExpected : drawer.expected_paisa;
+    const closeDeposit = countRow ? num(countRow.deposit_paisa ?? 0) : 0;
+    const nextFloat =
+      countRow && countRow.next_float_paisa !== null && countRow.next_float_paisa !== undefined
+        ? num(countRow.next_float_paisa)
+        : null;
     counters.push({
       counter_no: k.counter_no,
       branch_id: k.branch_id,
@@ -161,7 +173,7 @@ export async function fetchZReport(
       counted_paisa: counted,
       variance_paisa: counted === null ? null : counted - expected,
       bank_deposits_paisa: deposits,
-      cash_retained_paisa: counted === null ? null : computeCashRetainedPaisa(counted, deposits),
+      cash_retained_paisa: counted === null ? null : (nextFloat ?? computeCashRetainedPaisa(counted, closeDeposit)),
       counted_by_name: countRow ? ((countRow.counted_by_name as string | null) ?? null) : null,
     });
   }

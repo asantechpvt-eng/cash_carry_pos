@@ -1,5 +1,7 @@
 // Easy day-close figures (owner Dec 3 ~18:40: "day close ko thora
-// or easy bnao ... day close wala itna smj ni lg raha").
+// or easy bnao ... day close wala itna smj ni lg raha"; owner
+// Dec 9 ~12:19: "Day close proper mange nhi hai" + session
+// open/close with opening float).
 //
 // The day-close screen's top summary reads top→bottom with NO
 // mental arithmetic: today's sale, how it was paid, returns,
@@ -7,16 +9,26 @@
 // have": the cash that must be in the drawer.
 //
 //   Cash you should have =
-//       opening float
-//     + cash sale            (already net of cash refunds — the
-//                             day-close cash bucket)
-//     + money received       (customer khata payments taken today)
-//     − expenses today       (cash paid out of the drawer)
-//     − safe drops           (cash moved to the safe)
+//       opening float            (session opened with this)
+//     + cash sale                (already net of cash refunds — the
+//                                 day-close cash bucket)
+//     + cash money received      (customer khata payments taken in
+//                                 CASH today — a bank receipt never
+//                                 enters the drawer, 213)
+//     − cash expenses            (paid_from cash only — a bank-paid
+//                                 expense never left the drawer)
+//     − cash supplier payments   (paid in cash today, 213)
+//     − safe drops               (cash moved to the safe)
+//     − bank deposits            (drawer cash already taken to the
+//                                 bank today; the deposit recorded
+//                                 AS PART of this close is the
+//                                 disposition of the counted cash
+//                                 and is not subtracted here)
 //
-// Bank deposits do NOT reduce it — same rule as the stored cash
-// count (lib/retail-cash-counts-store.ts): a deposit is what you
-// do with the counted cash at close, shown separately.
+// Before 213 every line was method-blind: bank receipts counted as
+// drawer cash, bank expenses were subtracted from the drawer, and
+// supplier cash payments were not subtracted at all, so the drawer
+// never tied on a day money moved through the bank.
 //
 // Every part is also shown as its own line above the final line,
 // so the cashier only reads — never calculates.
@@ -27,12 +39,17 @@ export interface EasyCashInputs {
   /** Cash sale for the day, net of cash refunds (the day-close
    * cash bucket). */
   cashSalePaisa: number;
-  /** Customer payments received today (khata payments). */
+  /** Customer payments received today IN CASH (khata payments). */
   moneyReceivedPaisa: number;
-  /** Expenses recorded today. */
+  /** Expenses recorded today paid from the drawer (cash). */
   expensesPaisa: number;
+  /** Supplier payments made today in cash. */
+  supplierPaymentsPaisa?: number;
   /** Safe drops recorded today. */
   safeDropsPaisa: number;
+  /** Drawer cash already deposited to the bank today (excluding
+   *  the deposit recorded as part of this close). */
+  bankDepositsPaisa?: number;
 }
 
 /** The cash that must be in the drawer right now. */
@@ -42,7 +59,9 @@ export function cashYouShouldHavePaisa(inputs: EasyCashInputs): number {
     inputs.cashSalePaisa +
     inputs.moneyReceivedPaisa -
     inputs.expensesPaisa -
-    inputs.safeDropsPaisa
+    (inputs.supplierPaymentsPaisa ?? 0) -
+    inputs.safeDropsPaisa -
+    (inputs.bankDepositsPaisa ?? 0)
   );
 }
 
@@ -64,4 +83,37 @@ export function cashDifference(
   if (diff === 0) return { kind: "match", diffPaisa: 0 };
   if (diff < 0) return { kind: "short", diffPaisa: -diff };
   return { kind: "extra", diffPaisa: diff };
+}
+
+/** Session state for one counter/day (213): the cash-count row is
+ *  the session — no row = not opened, float-only row = session ON,
+ *  counted row = closed. */
+export type CashSessionState = "not_open" | "open" | "closed";
+
+export function cashSessionState(
+  row: { counted_cash_paisa: number | null } | null | undefined,
+): CashSessionState {
+  if (!row) return "not_open";
+  return row.counted_cash_paisa === null ? "open" : "closed";
+}
+
+/** Close disposition: counted cash splits into the bank deposit
+ *  and the cash kept in the drawer as tomorrow's opening float.
+ *  The deposit can never exceed the counted cash. */
+export function closeDisposition(
+  countedPaisa: number,
+  depositPaisa: number,
+): { deposit_paisa: number; next_float_paisa: number } | { error: string } {
+  if (!Number.isInteger(depositPaisa) || depositPaisa < 0) {
+    return { error: "Bank deposit must be a whole amount of Rs 0 or more." };
+  }
+  if (depositPaisa > countedPaisa) {
+    return {
+      error: "Bank deposit cannot be more than the counted cash in the drawer.",
+    };
+  }
+  return {
+    deposit_paisa: depositPaisa,
+    next_float_paisa: countedPaisa - depositPaisa,
+  };
 }
