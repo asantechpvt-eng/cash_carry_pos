@@ -182,6 +182,22 @@ export async function fetchBankBalances(
            LEFT JOIN retail_banks b ON b.id = t.bank_id
           WHERE t.kind = 'payment'
             AND t.payment_method IN ('bank_transfer', 'cheque', 'card')
+         UNION ALL
+         -- (219) Expense paid by Card / Bank Transfer: OUT of the
+         -- Card Bank / chosen bank, same leg A-21 mentions.
+         SELECT CASE WHEN e.paid_from = 'card'
+                     THEN COALESCE(${CARD_BANK_ID_SQL}, e.bank_id) ELSE e.bank_id END,
+                CASE WHEN e.paid_from = 'card'
+                     THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name) ELSE b.name END,
+                CASE WHEN e.paid_from = 'card' THEN 'card' ELSE 'bank' END,
+                CASE WHEN e.paid_from = 'card'
+                     THEN COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false)
+                     ELSE COALESCE(b.is_card_bank, false) END,
+                0, e.amount_paisa
+           FROM expenses e
+           LEFT JOIN retail_banks b ON b.id = e.bank_id
+          WHERE e.status = 'active'
+            AND e.paid_from IN ('bank', 'card')
        ) rows
       GROUP BY bank_id, bank_name, channel, is_card_bank
       ORDER BY channel, bank_name NULLS LAST`,

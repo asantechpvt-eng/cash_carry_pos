@@ -1334,6 +1334,8 @@ export interface BankSummaryExportRow {
   supplier_payment_paisa?: number;
   card_customer_receipt_paisa?: number;
   card_supplier_payment_paisa?: number;
+  expense_payment_paisa?: number;
+  card_expense_payment_paisa?: number;
   card_total_paisa?: number;
   bank_total_paisa?: number;
   total_paisa: number;
@@ -1356,24 +1358,26 @@ export function bankSummaryExportTable(
       { key: "card_paisa", header: "Card Sales (Rs)", format: "money" },
       { key: "card_customer_receipt_paisa", header: "Card Receipts (Rs)", format: "money" },
       { key: "card_supplier_payment_paisa", header: "Card Supplier Payments (Rs)", format: "money" },
+      { key: "card_expense_payment_paisa", header: "Card Expenses (Rs)", format: "money" },
       { key: "card_total_paisa", header: "Card Total (Rs)", format: "money" },
       { key: "bank_transfer_paisa", header: "Bank Transfer (Rs)", format: "money" },
       { key: "deposit_paisa", header: "Deposits (Rs)", format: "money" },
       { key: "customer_receipt_paisa", header: "Bank Receipts (Rs)", format: "money" },
       { key: "supplier_payment_paisa", header: "Bank Supplier Payments (Rs)", format: "money" },
+      { key: "expense_payment_paisa", header: "Bank Expenses (Rs)", format: "money" },
       { key: "bank_total_paisa", header: "Bank Total (Rs)", format: "money" },
     ],
     rows: rows.map((r) => [
       r.date, r.bank_name, r.card_paisa, r.card_customer_receipt_paisa ?? 0,
-      r.card_supplier_payment_paisa ?? 0, r.card_total_paisa ?? r.card_paisa,
+      r.card_supplier_payment_paisa ?? 0, r.card_expense_payment_paisa ?? 0, r.card_total_paisa ?? r.card_paisa,
       r.bank_transfer_paisa, r.deposit_paisa, r.customer_receipt_paisa ?? 0,
-      r.supplier_payment_paisa ?? 0,
+      r.supplier_payment_paisa ?? 0, r.expense_payment_paisa ?? 0,
       r.bank_total_paisa ?? (r.bank_transfer_paisa + r.deposit_paisa),
     ]),
     totals: ["Total", "", sum((r) => r.card_paisa), sum((r) => r.card_customer_receipt_paisa ?? 0),
-      sum((r) => r.card_supplier_payment_paisa ?? 0), cardTotal,
+      sum((r) => r.card_supplier_payment_paisa ?? 0), sum((r) => r.card_expense_payment_paisa ?? 0), cardTotal,
       sum((r) => r.bank_transfer_paisa), sum((r) => r.deposit_paisa),
-      sum((r) => r.customer_receipt_paisa ?? 0), sum((r) => r.supplier_payment_paisa ?? 0), bankTotal],
+      sum((r) => r.customer_receipt_paisa ?? 0), sum((r) => r.supplier_payment_paisa ?? 0), sum((r) => r.expense_payment_paisa ?? 0), bankTotal],
   };
 }
 

@@ -2077,6 +2077,8 @@ interface BankDaySummary {
   customer_receipt_paisa?: number;
   card_supplier_payment_paisa?: number;
   card_customer_receipt_paisa?: number;
+  expense_payment_paisa?: number;
+  card_expense_payment_paisa?: number;
   card_total_paisa?: number;
   bank_total_paisa?: number;
   total_paisa: number;
@@ -2087,7 +2089,7 @@ function BankSummarySection() {
   const [report, setReport] = useState<{
     business_name: string | null;
     by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
+    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; expense_payment_paisa?: number; card_expense_payment_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2098,7 +2100,7 @@ function BankSummarySection() {
         const res = await apiGet<{
           business_name: string | null;
           by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
+          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; expense_payment_paisa?: number; card_expense_payment_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
         }>(`/api/retail/reports/bank-summary?from=${range.from}&to=${range.to}`);
         if (live) {
           setReport(res);
@@ -2147,6 +2149,7 @@ function BankSummarySection() {
                       <th className={thNumCls}>Card Sales</th>
                       <th className={thNumCls}>Card Receipts</th>
                       <th className={thNumCls}>Card Supplier Payments</th>
+                      <th className={thNumCls}>Card Expenses</th>
                       <th className={thNumCls}>Card Total</th>
                     </tr>
                   </thead>
@@ -2161,6 +2164,7 @@ function BankSummarySection() {
                             <td className={tdNumCls}>{formatPaisa(b.card_paisa)}</td>
                             <td className={tdNumCls}>{formatPaisa(b.card_customer_receipt_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} ${(b.card_supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_supplier_payment_paisa ?? 0)}</td>
+                            <td className={`${tdNumCls} ${(b.card_expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_expense_payment_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.card_total_paisa ?? b.card_paisa)}</td>
                           </tr>
                         )),
@@ -2172,6 +2176,7 @@ function BankSummarySection() {
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_customer_receipt_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_supplier_payment_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.card_expense_payment_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_total_paisa ?? report.totals.card_paisa)}</td>
                     </tr>
                   </tfoot>
@@ -2188,6 +2193,7 @@ function BankSummarySection() {
                       <th className={thNumCls}>Deposits</th>
                       <th className={thNumCls}>Customer Receipts</th>
                       <th className={thNumCls}>Supplier Payments</th>
+                      <th className={thNumCls}>Expenses</th>
                       <th className={thNumCls}>Bank Total</th>
                     </tr>
                   </thead>
@@ -2203,6 +2209,7 @@ function BankSummarySection() {
                             <td className={tdNumCls}>{formatPaisa(b.deposit_paisa)}</td>
                             <td className={tdNumCls}>{formatPaisa(b.customer_receipt_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.supplier_payment_paisa ?? 0)}</td>
+                            <td className={`${tdNumCls} ${(b.expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.expense_payment_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.bank_total_paisa ?? 0)}</td>
                           </tr>
                         )),
@@ -2215,6 +2222,7 @@ function BankSummarySection() {
                       <td className={tdNumCls}>{formatPaisa(report.totals.deposit_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipt_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payment_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.expense_payment_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.bank_total_paisa ?? 0)}</td>
                     </tr>
                   </tfoot>
@@ -2825,7 +2833,7 @@ interface BankDepositDetailRow {
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
-  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt" | "card_bill" | "split_card" | "supplier_card_payment" | "customer_card_receipt";
+  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt" | "card_bill" | "split_card" | "supplier_card_payment" | "customer_card_receipt" | "expense_bank_payment" | "expense_card_payment";
   sale_id: string | null;
   customer_name: string | null;
   branch_id: string | null;
@@ -2846,6 +2854,8 @@ const BANK_DEPOSIT_SOURCE_LABEL: Record<BankDepositDetailRow["source"], string> 
   split_card: "Card — split bill (card part)",
   supplier_card_payment: "Card — supplier payment (out)",
   customer_card_receipt: "Card — customer receipt (in)",
+  expense_bank_payment: "Expense (out)",
+  expense_card_payment: "Card — expense (out)",
 };
 
 function BankDepositsSection() {

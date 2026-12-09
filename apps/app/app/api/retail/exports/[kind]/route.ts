@@ -1491,6 +1491,8 @@ const branchRole = await sessionRole(session);
           supplier_payment_paisa: b.supplier_payment_paisa,
           card_customer_receipt_paisa: b.card_customer_receipt_paisa,
           card_supplier_payment_paisa: b.card_supplier_payment_paisa,
+          expense_payment_paisa: b.expense_payment_paisa,
+          card_expense_payment_paisa: b.card_expense_payment_paisa,
           card_total_paisa: b.card_total_paisa,
           bank_total_paisa: b.bank_total_paisa,
           total_paisa: b.total_paisa,
@@ -1537,7 +1539,11 @@ const branchRole = await sessionRole(session);
                           ? "Supplier payment (out)"
                           : e.source === "customer_bank_receipt"
                             ? "Customer receipt (in)"
-                            : "Drawer deposit",
+                            : e.source === "expense_bank_payment"
+                              ? "Expense (out)"
+                              : e.source === "expense_card_payment"
+                                ? "Card — expense (out)"
+                                : "Drawer deposit",
           customer_name: e.customer_name,
           branch_name: e.branch_name,
           note: e.note,

@@ -197,7 +197,7 @@ export interface BankMovementRow {
   bank_id: string | null;
   bank_name: string | null;
   /** What reached the bank: "card" (card sale leg), "bank_transfer" or "deposit". */
-  kind: "card" | "bank_transfer" | "deposit" | "supplier_payment" | "customer_receipt" | "card_supplier_payment" | "card_customer_receipt";
+  kind: "card" | "bank_transfer" | "deposit" | "supplier_payment" | "customer_receipt" | "card_supplier_payment" | "card_customer_receipt" | "expense_payment" | "card_expense_payment";
   amount_paisa: number;
 }
 
@@ -216,6 +216,10 @@ export interface BankDaySummary {
   card_supplier_payment_paisa: number;
   /** (218) Card-channel customer receipt INTO the Card Bank. */
   card_customer_receipt_paisa: number;
+  /** (219) Expense paid from bank — negative, money OUT. */
+  expense_payment_paisa: number;
+  /** (219) Expense paid by card — OUT of the Card Bank. */
+  card_expense_payment_paisa: number;
   /** Card channel net (card sales + card receipts + card supplier
    *  payments) — separate from the bank channel, never merged. */
   card_total_paisa: number;
@@ -226,7 +230,7 @@ export interface BankDaySummary {
 
 export interface BankSummaryGrouped {
   by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa: number; customer_receipt_paisa: number; card_supplier_payment_paisa: number; card_customer_receipt_paisa: number; card_total_paisa: number; bank_total_paisa: number; total_paisa: number };
+  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa: number; customer_receipt_paisa: number; card_supplier_payment_paisa: number; card_customer_receipt_paisa: number; expense_payment_paisa: number; card_expense_payment_paisa: number; card_total_paisa: number; bank_total_paisa: number; total_paisa: number };
 }
 
 /**
@@ -240,7 +244,7 @@ export function summarizeBankDays(
   rows: readonly BankMovementRow[],
 ): BankSummaryGrouped {
   const map = new Map<string, BankDaySummary>();
-  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, supplier_payment_paisa: 0, customer_receipt_paisa: 0, card_supplier_payment_paisa: 0, card_customer_receipt_paisa: 0, card_total_paisa: 0, bank_total_paisa: 0, total_paisa: 0 };
+  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, supplier_payment_paisa: 0, customer_receipt_paisa: 0, card_supplier_payment_paisa: 0, card_customer_receipt_paisa: 0, expense_payment_paisa: 0, card_expense_payment_paisa: 0, card_total_paisa: 0, bank_total_paisa: 0, total_paisa: 0 };
   for (const row of rows) {
     const amount = Number(row.amount_paisa);
     const key = `${row.date}::${row.bank_id ?? UNASSIGNED_BANK_ID}`;
@@ -255,6 +259,8 @@ export function summarizeBankDays(
       customer_receipt_paisa: 0,
       card_supplier_payment_paisa: 0,
       card_customer_receipt_paisa: 0,
+      expense_payment_paisa: 0,
+      card_expense_payment_paisa: 0,
       card_total_paisa: 0,
       bank_total_paisa: 0,
       total_paisa: 0,
@@ -265,6 +271,8 @@ export function summarizeBankDays(
     else if (row.kind === "customer_receipt") entry.customer_receipt_paisa += amount;
     else if (row.kind === "card_supplier_payment") entry.card_supplier_payment_paisa += amount;
     else if (row.kind === "card_customer_receipt") entry.card_customer_receipt_paisa += amount;
+    else if (row.kind === "expense_payment") entry.expense_payment_paisa += amount;
+    else if (row.kind === "card_expense_payment") entry.card_expense_payment_paisa += amount;
     else entry.deposit_paisa += amount;
     // (218) Card net and Bank net are kept apart on every row.
     if (row.kind.startsWith("card")) entry.card_total_paisa += amount;
@@ -277,6 +285,8 @@ export function summarizeBankDays(
     else if (row.kind === "customer_receipt") totals.customer_receipt_paisa += amount;
     else if (row.kind === "card_supplier_payment") totals.card_supplier_payment_paisa += amount;
     else if (row.kind === "card_customer_receipt") totals.card_customer_receipt_paisa += amount;
+    else if (row.kind === "expense_payment") totals.expense_payment_paisa += amount;
+    else if (row.kind === "card_expense_payment") totals.card_expense_payment_paisa += amount;
     else totals.deposit_paisa += amount;
     if (row.kind.startsWith("card")) totals.card_total_paisa += amount;
     else totals.bank_total_paisa += amount;

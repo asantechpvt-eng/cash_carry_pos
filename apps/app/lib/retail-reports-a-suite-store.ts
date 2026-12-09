@@ -323,7 +323,26 @@ export async function fetchBankSummary(
       WHERE t.kind = 'payment'
         AND t.payment_method IN ('bank_transfer','cheque')
         AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      UNION ALL
+     -- (219) Expense paid from bank: OUT, clearly mentioned.
+     SELECT e.expense_date::text AS date,
+            e.bank_id, b.name AS bank_name,
+            'expense_payment' AS kind, -e.amount_paisa AS amount_paisa
+       FROM expenses e
+       LEFT JOIN retail_banks b ON b.id = e.bank_id
+      WHERE e.status = 'active' AND e.paid_from = 'bank'
+        AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+      UNION ALL
+     -- (219) Expense paid by card: OUT of the Card Bank.
+     SELECT e.expense_date::text AS date,
+            COALESCE(${CARD_BANK_ID_SQL}, e.bank_id) AS bank_id,
+            COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+            'card_expense_payment' AS kind, -e.amount_paisa AS amount_paisa
+       FROM expenses e
+       LEFT JOIN retail_banks b ON b.id = e.bank_id
+      WHERE e.status = 'active' AND e.paid_from = 'card'
+        AND e.expense_date >= $1::date AND e.expense_date <= $2::date`,
     [from, to],
   );
   const rows: BankMovementRow[] = legs.rows.map((r) => ({

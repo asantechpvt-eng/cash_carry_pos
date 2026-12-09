@@ -172,6 +172,7 @@ export function buildRetailExpensesListQuery(args: {
        JOIN expense_categories c ON c.id = e.category_id
        JOIN accounts a ON a.id = e.account_id
        JOIN users u ON u.id = e.created_by
+       LEFT JOIN retail_banks rb ON rb.id = e.bank_id
       WHERE e.expense_date >= $1::date AND e.expense_date <= $2::date${manualClause}
       ORDER BY e.expense_date DESC, e.created_at DESC
       LIMIT 500`,

@@ -65,7 +65,9 @@ export type BankDepositSource =
   | "card_bill"
   | "split_card"
   | "supplier_card_payment"
-  | "customer_card_receipt";
+  | "customer_card_receipt"
+  | "expense_bank_payment"
+  | "expense_card_payment";
 
 export interface BankDepositDetail {
   date: string;
@@ -277,6 +279,43 @@ export async function fetchBankDeposits(
           AND t.payment_method IN ('bank_transfer','cheque')
           AND ${PKT_DATE_T} >= $1::date AND ${PKT_DATE_T} <= $2::date
           ${branchClause("t")}
+       UNION ALL
+       -- (219) Expense paid by Bank Transfer: OUT of the chosen
+       -- bank, clearly mentioned with its expense head.
+       SELECT e.expense_date::text AS date, e.bank_id,
+              b.name AS bank_name, -e.amount_paisa AS amount_paisa,
+              'expense_bank_payment' AS source, NULL::uuid AS sale_id,
+              a.name AS customer_name,
+              e.branch_id, br.name AS branch_name,
+              e.note, 1 AS counter_no, u.full_name AS created_by_name,
+              e.created_at
+         FROM expenses e
+         LEFT JOIN retail_banks b ON b.id = e.bank_id
+         LEFT JOIN branches br ON br.id = e.branch_id
+         JOIN accounts a ON a.id = e.account_id
+         LEFT JOIN users u ON u.id = e.created_by
+        WHERE e.status = 'active' AND e.paid_from = 'bank'
+          AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+          ${branchClause("e")}
+       UNION ALL
+       -- (219) Expense paid by Card: OUT of the Card Bank.
+       SELECT e.expense_date::text AS date,
+              COALESCE(${CARD_BANK_ID_SQL}, e.bank_id) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+              -e.amount_paisa AS amount_paisa,
+              'expense_card_payment' AS source, NULL::uuid AS sale_id,
+              a.name AS customer_name,
+              e.branch_id, br.name AS branch_name,
+              e.note, 1 AS counter_no, u.full_name AS created_by_name,
+              e.created_at
+         FROM expenses e
+         LEFT JOIN retail_banks b ON b.id = e.bank_id
+         LEFT JOIN branches br ON br.id = e.branch_id
+         JOIN accounts a ON a.id = e.account_id
+         LEFT JOIN users u ON u.id = e.created_by
+        WHERE e.status = 'active' AND e.paid_from = 'card'
+          AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+          ${branchClause("e")}
      ) rows
      ORDER BY date, created_at`,
     params,

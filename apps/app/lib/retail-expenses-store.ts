@@ -55,6 +55,7 @@ export interface RetailExpenseRow {
   branch_name: string;
   amount_paisa: number;
   paid_from: string;
+  bank_name: string | null;
   note: string | null;
   status: string;
   created_by_name: string | null;
@@ -62,9 +63,16 @@ export interface RetailExpenseRow {
 
 const LIST_COLS = `e.id, e.tenant_id, e.branch_id, e.category_id, e.account_id,
   e.amount_paisa, e.expense_date::text AS expense_date, e.note, e.status,
-  e.paid_from, e.journal_entry_id, e.created_by, e.created_at, e.updated_at,
+  e.paid_from, e.bank_id, e.journal_entry_id, e.created_by, e.created_at, e.updated_at,
   b.name AS branch_name, c.name AS category_name,
-  a.code AS account_code, a.name AS account_name, u.full_name AS created_by_name`;
+  a.code AS account_code, a.name AS account_name, u.full_name AS created_by_name,
+  rb.name AS bank_name`;
+const LIST_JOINS = `
+  JOIN branches b ON b.id = e.branch_id
+  JOIN expense_categories c ON c.id = e.category_id
+  JOIN accounts a ON a.id = e.account_id
+  JOIN users u ON u.id = e.created_by
+  LEFT JOIN retail_banks rb ON rb.id = e.bank_id`;
 
 export async function fetchRetailExpenses(
   client: PoolClient,
@@ -97,6 +105,7 @@ export async function fetchRetailExpenses(
     branch_name: r.branch_name as string,
     amount_paisa: num(r.amount_paisa),
     paid_from: r.paid_from as string,
+    bank_name: (r.bank_name as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     status: r.status as string,
     created_by_name: (r.created_by_name as string | null) ?? null,
@@ -141,6 +150,12 @@ export interface CreateRetailExpenseInput {
    * old default "Other" category, so older callers keep working.
    */
   accountHeadId?: string | null;
+  /** Cash drawer, Card (Card Bank) or Bank Transfer (219). */
+  paidFrom?: "cash" | "card" | "bank";
+  /** Chosen bank for Bank Transfer; Card resolves Card Bank. */
+  bankId?: string | null;
+  /** Owner may pick a branch; staff stay on their own branch. */
+  branchId?: string | null;
 }
 
 export interface ExpenseHeadOption {
@@ -168,6 +183,22 @@ export async function fetchExpenseHeads(
       ORDER BY name`,
   );
   return res.rows;
+}
+
+/** Banks + branches for the Add Expense popup (219). */
+export async function fetchExpenseFormOptions(client: PoolClient): Promise<{
+  banks: { id: string; name: string; is_card_bank: boolean }[];
+  branches: { id: string; name: string }[];
+}> {
+  const banks = await client.query(
+    `SELECT id, name, is_card_bank FROM retail_banks
+      WHERE is_active = true ORDER BY is_card_bank, name`,
+  );
+  const branches = await client.query(
+    `SELECT id, name FROM branches
+      WHERE is_active = true ORDER BY created_at`,
+  );
+  return { banks: banks.rows, branches: branches.rows };
 }
 
 /**
@@ -219,6 +250,19 @@ export async function createRetailExpense(
     branchId = (first.rows[0]?.id as string) ?? null;
   }
   if (!branchId) return fail(400, { error: "No active branch found" });
+  if (input.branchId && input.branchId !== branchId) {
+    // Branch lock: only the owner records an expense for another
+    // branch; staff stay bound to their own.
+    if (session.role !== "owner") {
+      return fail(403, { error: "You can only record expenses for your own branch" });
+    }
+    const picked = await client.query(
+      "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+      [input.branchId],
+    );
+    if (!picked.rows[0]) return fail(400, { error: "Select a valid branch" });
+    branchId = input.branchId;
+  }
 
   const closed = await assertPeriodOpen(client, branchId, input.expenseDate);
   if (closed) return closed;
@@ -238,6 +282,7 @@ export async function createRetailExpense(
   await ensureChartOfAccounts(client, session.tenantId);
   await ensureExpenseCategories(client, session.tenantId);
   let cat: { rows: { id: string; account_id: string; is_active: boolean }[] };
+  let headName = "Other";
   if (input.accountHeadId) {
     const head = await client.query<{ id: string; name: string }>(
       `SELECT id, name FROM accounts
@@ -247,6 +292,7 @@ export async function createRetailExpense(
     if (!head.rows[0]) {
       return fail(400, { error: "Select a valid expense head" });
     }
+    headName = head.rows[0].name;
     await client.query(
       `INSERT INTO expense_categories (tenant_id, name, account_id, is_system)
        VALUES ($1, $2, $3, false)
@@ -269,6 +315,40 @@ export async function createRetailExpense(
     return fail(400, { error: "The default expense category is inactive" });
   }
 
+  // Payment method (219): Cash leaves the drawer (Day Close
+  // counts it), Card leaves the separate Card Bank, Bank Transfer
+  // leaves the chosen bank — journal, A-21 and bank balances all
+  // mention the same leg.
+  const paidFrom = input.paidFrom ?? "cash";
+  let bankId: string | null = null;
+  let bankName: string | null = null;
+  if (paidFrom === "card") {
+    const cardBank = await client.query<{ id: string; name: string }>(
+      `SELECT id, name FROM retail_banks
+        WHERE is_card_bank = true AND is_active = true LIMIT 1`,
+    );
+    bankId = cardBank.rows[0]?.id ?? null;
+    bankName = cardBank.rows[0]?.name ?? "Card Bank";
+  } else if (paidFrom === "bank") {
+    if (!input.bankId) {
+      return fail(400, { error: "Select the bank this expense is paid from" });
+    }
+    const bank = await client.query<{ id: string; name: string }>(
+      `SELECT id, name FROM retail_banks
+        WHERE id = $1 AND is_active = true AND is_card_bank = false`,
+      [input.bankId],
+    );
+    if (!bank.rows[0]) return fail(400, { error: "Select a valid bank" });
+    bankId = bank.rows[0].id;
+    bankName = bank.rows[0].name;
+  }
+  const methodLabel =
+    paidFrom === "card"
+      ? `Card — ${bankName}`
+      : paidFrom === "bank"
+        ? `Bank Transfer — ${bankName}`
+        : "Cash";
+
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {
     id,
@@ -276,14 +356,17 @@ export async function createRetailExpense(
     account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,
     expense_date: input.expenseDate,
-    paid_from: "cash",
+    paid_from: paidFrom === "bank" ? "bank" : "cash",
+    credit_code:
+      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : "1000",
+    memo: `Expense — ${headName}${name ? ` (${name})` : ""} (${methodLabel})`,
   });
   if (isFailure(entry)) return entry;
   await client.query(
     `INSERT INTO expenses
        (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
-        expense_date, note, paid_from, journal_entry_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        expense_date, note, paid_from, bank_id, journal_entry_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [
       id,
       session.tenantId,
@@ -293,7 +376,8 @@ export async function createRetailExpense(
       input.amountPaisa,
       input.expenseDate,
       name,
-      "cash",
+      paidFrom,
+      bankId,
       entry.id,
       session.userId,
     ],
@@ -304,15 +388,12 @@ export async function createRetailExpense(
     account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,
     expense_date: input.expenseDate,
-    paid_from: "cash",
+    paid_from: paidFrom,
+    bank_id: bankId,
   });
   const full = await client.query(
     `SELECT ${LIST_COLS}
-       FROM expenses e
-       JOIN branches b ON b.id = e.branch_id
-       JOIN expense_categories c ON c.id = e.category_id
-       JOIN accounts a ON a.id = e.account_id
-       JOIN users u ON u.id = e.created_by
+       FROM expenses e ${LIST_JOINS}
       WHERE e.id = $1`,
     [id],
   );
@@ -326,6 +407,7 @@ export async function createRetailExpense(
       branch_name: r.branch_name as string,
       amount_paisa: num(r.amount_paisa),
       paid_from: r.paid_from as string,
+      bank_name: (r.bank_name as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       status: r.status as string,
       created_by_name: (r.created_by_name as string | null) ?? null,

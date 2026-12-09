@@ -56,6 +56,10 @@ export async function journalExpense(
     id: string; branch_id: string; account_id: string;
     amount_paisa: number; expense_date: string;
     paid_from?: PaidFrom;
+    /** Retail (219): card-paid expense credits Card Clearing 1010
+     *  and carries a clear narration naming head + method. */
+    credit_code?: string;
+    memo?: string;
   },
 ): Promise<Record<string, unknown> | ApiFailure> {
   const entry = await insertJournalEntry(client, session, {
@@ -63,11 +67,13 @@ export async function journalExpense(
     entryDate: expense.expense_date,
     source: "expense",
     sourceRef: expense.id,
-    memo: "Expense",
+    memo: expense.memo ?? "Expense",
     lines: [
       { accountId: expense.account_id, debit: expense.amount_paisa, credit: 0 },
       {
-        code: paidFromAccountCode(expense.paid_from ?? "cash"),
+        code:
+          expense.credit_code ??
+          paidFromAccountCode(expense.paid_from ?? "cash"),
         debit: 0,
         credit: expense.amount_paisa,
       },

@@ -25,7 +25,6 @@ import {
   EXPENSE_FILTERS,
   EXPENSE_FILTER_FOOTER_LABELS,
   EXPENSE_FILTER_LABELS,
-  formatPKR,
   type ExpenseFilter,
 } from "@/lib/retail-expenses";
 import type { RetailExpenseRow } from "@/lib/retail-expenses-store";
@@ -39,6 +38,7 @@ import {
   btnGhostCls,
   inputCls,
 } from "../../components/ui";
+import AddExpenseModal from "./AddExpenseModal";
 import {
   FilterDateRange,
   FilterSelect,
@@ -52,11 +52,13 @@ interface ExpensesResponse {
   to: string;
   expenses: RetailExpenseRow[];
   expense_heads?: { id: string; code: string; name: string }[];
+  banks?: { id: string; name: string; is_card_bank: boolean }[];
+  branches?: { id: string; name: string }[];
   total_paisa: number;
   count: number;
 }
 
-export default function ExpensesApp() {
+export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boolean } = {}) {
   const [filter, setFilter] = useState<ExpenseFilter>("all");
   const [data, setData] = useState<ExpensesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,7 @@ export default function ExpensesApp() {
   // the screen.
   const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
   const [category, setCategory] = useState("all");
+  const [addOpen, setAddOpen] = useState(autoOpenAdd);
 
   const load = useCallback(async (f: ExpenseFilter) => {
     setLoading(true);
@@ -181,7 +184,7 @@ export default function ExpensesApp() {
       <div className="grid gap-[15px] sm:grid-cols-3">
         <StatCard
           label="Total Expenses"
-          value={formatPKR(totalPaisa)}
+          value={formatPaisa(totalPaisa)}
           sub={`Manual expenses · ${EXPENSE_FILTER_LABELS[filter]}`}
           tone="text-blue-300 bg-blue-500/15"
           icon={<span className="text-base font-extrabold">$</span>}
@@ -203,9 +206,10 @@ export default function ExpensesApp() {
       </div>
 
       {/* Add row: full-width white row ~80px to the add form. */}
-      <Link
-        href="/retail/expenses/add"
-        className="flex min-h-[80px] items-center gap-4 rounded-2xl border border-line bg-panel px-6 shadow-lg transition hover:border-line2"
+      <button
+        type="button"
+        onClick={() => setAddOpen(true)}
+        className="flex min-h-[80px] w-full items-center gap-4 rounded-2xl border border-line bg-panel px-6 text-left shadow-lg transition hover:border-line2"
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-xl font-extrabold text-violet-300 ring-1 ring-inset ring-white/10">
           +
@@ -221,7 +225,7 @@ export default function ExpensesApp() {
         <span aria-hidden="true" className="shrink-0 text-lg text-faint">
           →
         </span>
-      </Link>
+      </button>
 
       {/* Expense Overview: the 8 date-filter chips, plus a custom
           From/To range and a category filter on the same premium
@@ -243,7 +247,7 @@ export default function ExpensesApp() {
         ]}
       >
         <div
-          className="flex flex-wrap gap-2"
+          className="flex flex-nowrap gap-2 overflow-x-auto pb-1"
           role="group"
           aria-label="Date filter"
         >
@@ -258,7 +262,7 @@ export default function ExpensesApp() {
                   setFilter(f);
                 }}
                 aria-pressed={active}
-                className={`min-h-[38px] rounded-full px-4 text-sm font-semibold transition active:scale-[0.97] ${
+                className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm font-semibold transition active:scale-[0.97] ${
                   active
                     ? "bg-grad-primary text-white shadow ring-1 ring-inset ring-white/15"
                     : "border border-line bg-inset text-muted hover:text-ink"
@@ -355,12 +359,13 @@ export default function ExpensesApp() {
             <span className="block">
               No manual expenses in this filter yet.
             </span>
-            <Link
-              href="/retail/expenses/add"
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
               className={`${btnCls} mt-2 inline-flex items-center gap-1.5`}
             >
               Add New Expense
-            </Link>
+            </button>
           </EmptyNote>
         ) : visible.length === 0 ? (
           <EmptyNote>No expenses match this search.</EmptyNote>
@@ -378,6 +383,21 @@ export default function ExpensesApp() {
                     </span>
                     <span className="truncate text-[15px] font-semibold text-ink">
                       {e.note?.trim() ? e.note : e.account_name}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        e.paid_from === "card"
+                          ? "bg-blue-500/12 text-blue-600"
+                          : e.paid_from === "bank"
+                            ? "bg-violet-500/12 text-violet-600"
+                            : "bg-amber-500/12 text-amber-600"
+                      }`}
+                    >
+                      {e.paid_from === "card"
+                        ? `Card${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                        : e.paid_from === "bank"
+                          ? `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                          : "Cash"}
                     </span>
                   </span>
                   <span className="block text-xs text-faint">
@@ -403,7 +423,7 @@ export default function ExpensesApp() {
             {customRange ? "Custom range" : EXPENSE_FILTER_FOOTER_LABELS[filter]}
           </span>{" "}
           <span className="ml-2 text-[15px] font-bold text-ink">
-            {formatPKR(totalPaisa)}
+            {formatPaisa(totalPaisa)}
           </span>
         </p>
         {exportHref && (
@@ -416,6 +436,15 @@ export default function ExpensesApp() {
         )}
       </div>
       </div>
+      {addOpen && (
+        <AddExpenseModal
+          heads={data?.expense_heads ?? []}
+          banks={data?.banks ?? []}
+          branches={data?.branches ?? []}
+          onClose={() => setAddOpen(false)}
+          onSaved={() => void load(customRange ? "all" : filter)}
+        />
+      )}
     </div>
   );
 }

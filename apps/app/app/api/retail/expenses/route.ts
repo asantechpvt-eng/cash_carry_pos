@@ -14,6 +14,7 @@ import { isFailure } from "@/lib/accounting";
 import { priceToPaisa } from "@/lib/money";
 import {
   createRetailExpense,
+  fetchExpenseFormOptions,
   fetchExpenseHeads,
   fetchRetailExpenses,
 } from "@/lib/retail-expenses-store";
@@ -78,7 +79,7 @@ export async function GET(req: Request) {
   const from = range.from ?? "2000-01-01";
   const to = range.to ?? today;
 
-  const { expenses, by_category, total_paisa, expense_heads } =
+  const { expenses, by_category, total_paisa, expense_heads, banks, branches } =
     await withTenant(session.tenantId, async (client) => {
       const list = await fetchRetailExpenses(client, {
         from,
@@ -89,7 +90,8 @@ export async function GET(req: Request) {
         client,
         session.tenantId,
       );
-      return { ...list, expense_heads };
+      const options = await fetchExpenseFormOptions(client);
+      return { ...list, expense_heads, ...options };
     });
 
   return NextResponse.json({
@@ -100,6 +102,8 @@ export async function GET(req: Request) {
     expenses,
     by_category,
     expense_heads,
+    banks,
+    branches,
     total_paisa,
     count: expenses.length,
   });
@@ -156,6 +160,16 @@ export async function POST(req: Request) {
       amountPaisa,
       expenseDate: body.expenseDate as string,
       accountHeadId,
+      paidFrom:
+        body.paidFrom === "card" || body.paidFrom === "bank"
+          ? body.paidFrom
+          : "cash",
+      bankId:
+        typeof body.bankId === "string" && body.bankId ? body.bankId : null,
+      branchId:
+        typeof body.branchId === "string" && body.branchId
+          ? body.branchId
+          : null,
     }),
   );
   if (isFailure(result)) {
