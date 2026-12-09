@@ -43,7 +43,7 @@ export function outstandingPurchases(
     if (purchaseKinds.includes(e.kind) && e.amount_paisa > 0) {
       purchases.push({
         ref: e.ref ?? "Opening balance",
-        date: String(e.created_at).slice(0, 10),
+        date: new Date(e.created_at as string).toISOString().slice(0, 10),
         total_paisa: e.amount_paisa,
         paid_paisa: 0,
         remaining_paisa: e.amount_paisa,
