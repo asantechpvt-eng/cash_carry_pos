@@ -106,6 +106,7 @@ export async function fetchRetailExpenses(
     branch_name: r.branch_name as string,
     amount_paisa: num(r.amount_paisa),
     paid_from: r.paid_from as string,
+    paid_to: (r.paid_to as string | null) ?? null,
     bank_name: (r.bank_name as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     status: r.status as string,
