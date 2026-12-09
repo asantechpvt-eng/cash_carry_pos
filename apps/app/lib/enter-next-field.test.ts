@@ -58,7 +58,7 @@ const WIRED: Array<[string, number]> = [
   ["../app/retail/products/ProductsCatalog.tsx", 3], // product form + grouping popup + alt-barcode popup
   ["../app/retail/customers/CustomersApp.tsx", 1],
   ["../app/retail/suppliers/SuppliersApp.tsx", 1],
-  ["../app/retail/expenses/add/AddExpenseApp.tsx", 1],
+  ["../app/retail/expenses/AddExpenseModal.tsx", 1],
   ["../app/retail/settings/RetailSettingsApp.tsx", 18],
   ["../app/retail/branches/BranchesApp.tsx", 1],
   ["../app/retail/departments/DepartmentsApp.tsx", 1],

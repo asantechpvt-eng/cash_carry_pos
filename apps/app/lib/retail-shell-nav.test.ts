@@ -168,7 +168,7 @@ test("top-level backs use sidebar mode, inner backs return to parent icon-only; 
   // a labelled parent link is still forbidden everywhere.
   const innerBacks = source.match(/back=\{\{ href: "[^"]+", label: "[^"]+", iconOnly: true \}\}/g) ?? [];
   assert.ok(
-    innerBacks.length >= 23,
+    innerBacks.length >= 22,
     `every inner page must carry the icon-only parent back, found ${innerBacks.length}`,
   );
   assert.ok(
@@ -180,7 +180,6 @@ test("top-level backs use sidebar mode, inner backs return to parent icon-only; 
     "../app/retail/stock/movement/MovementApp.tsx",
     "../app/retail/stock/label-templates/StickerTemplatesApp.tsx",
     "../app/retail/products/import/ImportProducts.tsx",
-    "../app/retail/expenses/add/AddExpenseApp.tsx",
   ]) {
     assert.ok(
       readFileSync(join(root, inner), "utf8").includes("iconOnly: true"),
