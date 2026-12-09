@@ -193,11 +193,11 @@ export async function POST(req: Request) {
         `INSERT INTO retail_cash_counts
            (tenant_id, branch_id, counter_no, business_date, float_paisa,
             counted_cash_paisa, counted_by, note)
-         SELECT $1,$2,$3,$4::date,$5,NULL,$6,'Opening float carried from Day Close'
+         SELECT $1,$2::uuid,$3::int,$4::date,$5::bigint,NULL,$6,'Opening float carried from Day Close'
           WHERE NOT EXISTS (
             SELECT 1 FROM retail_cash_counts
-             WHERE business_date = $4::date AND counter_no = $3
-               AND branch_id IS NOT DISTINCT FROM $2
+             WHERE business_date = $4::date AND counter_no = $3::int
+               AND branch_id IS NOT DISTINCT FROM $2::uuid
           )`,
         [
           session.tenantId,
