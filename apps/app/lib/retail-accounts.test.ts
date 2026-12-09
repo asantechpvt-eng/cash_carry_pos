@@ -6,6 +6,8 @@ import {
   openingLineSides,
   parseHeadBody,
   parseVoucherBody,
+  accountsRangeBounds,
+  entryDisplay,
   toCsv,
 } from "./retail-accounts.ts";
 
@@ -110,4 +112,37 @@ test("head parse + opening sides", () => {
 test("csv escapes commas and quotes", () => {
   const csv = toCsv(["Name", "Amount"], [['A, "B"', 100]]);
   assert.equal(csv, 'Name,Amount\n"A, ""B""",100');
+});
+
+// (owner Dec 9, 2026 ~19:37 PKT) date chips + clear entry source/method
+test("accounts range bounds: today default chips exact", () => {
+  assert.deepEqual(accountsRangeBounds("today", TODAY), { from: TODAY, to: TODAY });
+  assert.deepEqual(accountsRangeBounds("yesterday", TODAY), { from: "2026-12-08", to: "2026-12-08" });
+  assert.deepEqual(accountsRangeBounds("last-7-days", TODAY), { from: "2026-12-03", to: TODAY });
+  assert.deepEqual(accountsRangeBounds("this-month", TODAY), { from: "2026-12-01", to: TODAY });
+  assert.deepEqual(accountsRangeBounds("this-year", TODAY), { from: "2026-01-01", to: TODAY });
+  assert.deepEqual(accountsRangeBounds("last-year", TODAY), { from: "2025-01-01", to: "2025-12-31" });
+  assert.deepEqual(accountsRangeBounds("all-time", TODAY), { from: null, to: null });
+  assert.deepEqual(
+    accountsRangeBounds("custom", TODAY, { from: "2026-11-01", to: "2026-11-30" }),
+    { from: "2026-11-01", to: "2026-11-30" },
+  );
+});
+
+test("entry display: ledger source + method word, never bare Manual Voucher", () => {
+  assert.deepEqual(
+    entryDisplay("manual", "Supplier payment — al kareem cash carry (Bank Transfer — MEEZAN)", [{ account_code: "2010" }, { account_code: "1040" }]),
+    { sourceLabel: "Supplier Ledger", methodLabel: "Bank Transfer — MEEZAN" },
+  );
+  // Older entry, memo has no suffix: method from the money head.
+  assert.deepEqual(
+    entryDisplay("manual", "Supplier payment — al kareem cash carry", [{ account_code: "2010" }, { account_code: "1010" }]),
+    { sourceLabel: "Supplier Ledger", methodLabel: "Card" },
+  );
+  assert.deepEqual(
+    entryDisplay("manual", "Customer payment received — Bilal (Cash)", [{ account_code: "1000" }, { account_code: "1100" }]),
+    { sourceLabel: "Customer Ledger", methodLabel: "Cash" },
+  );
+  assert.equal(entryDisplay("manual", "Cash Extra", []).sourceLabel, "Day Close");
+  assert.equal(entryDisplay("manual", "Rent paid", []).sourceLabel, "Manual Voucher");
 });

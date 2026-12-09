@@ -567,7 +567,7 @@ export function StatCard({
           {icon}
         </span>
       </div>
-      <p className={`stat-value font-display tnum mt-3 font-bold leading-none tracking-tight text-ink ${longFigure ? "text-[20px] sm:text-[27px]" : "text-[24px] sm:text-[27px]"}`}>
+      <p className={`stat-value font-display tnum mt-3 font-bold leading-none tracking-tight ${value.trim().startsWith("-") ? "text-red-500" : "text-ink"} ${longFigure ? "text-[20px] sm:text-[27px]" : "text-[24px] sm:text-[27px]"}`}>
         {value}
       </p>
       <p className="mt-1.5 text-[13px] text-muted">{sub}</p>

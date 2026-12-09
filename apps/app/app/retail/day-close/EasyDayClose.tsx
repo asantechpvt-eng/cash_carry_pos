@@ -118,7 +118,7 @@ function Row({
         {sub ? <span className="block text-xs font-normal text-muted">{sub}</span> : null}
       </span>
       <span
-        className={`text-base tabular-nums ${strong ? "font-bold text-ink" : "font-semibold text-ink"} ${red ? "text-red-500" : ""}`}
+        className={`text-base tabular-nums ${strong ? "font-bold" : "font-semibold"} ${red || value.trim().startsWith("-") ? "text-red-500" : "text-ink"}`}
       >
         {value}
       </span>
@@ -255,12 +255,17 @@ export function EasySummary({
               sub="Already taken to the bank — out of the drawer"
             />
           )}
-          <div className="mt-2 flex items-baseline justify-between gap-4 rounded-xl bg-emerald-500/10 px-4 py-3">
+          <div className={`mt-2 flex items-baseline justify-between gap-4 rounded-xl px-4 py-3 ${easy.cash_you_should_have_paisa < 0 ? "bg-red-500/10" : "bg-emerald-500/10"}`}>
             <span className="text-base font-bold text-ink">Cash you should have</span>
-            <span className="text-2xl font-bold tabular-nums text-emerald-600">
+            <span className={`text-2xl font-bold tabular-nums ${easy.cash_you_should_have_paisa < 0 ? "text-red-500" : "text-emerald-600"}`}>
               {formatPaisa(easy.cash_you_should_have_paisa)}
             </span>
           </div>
+          {easy.cash_you_should_have_paisa < 0 && (
+            <p className="mt-2 text-sm font-semibold text-red-500">
+              Negative because cash refunds/returns today are more than cash sales — money went out of the drawer.
+            </p>
+          )}
         </>
       )}
     </div>
@@ -983,9 +988,9 @@ export function CashDrawerNote({
           {expected.safe_drops_paisa > 0 && (
             <Row label="Less: Safe drops" value={`− ${formatPaisa(expected.safe_drops_paisa)}`} />
           )}
-          <div className="mt-2 flex items-baseline justify-between gap-4 rounded-xl bg-emerald-500/10 px-4 py-3">
+          <div className={`mt-2 flex items-baseline justify-between gap-4 rounded-xl px-4 py-3 ${(liveExpectedPaisa ?? expected.expected_cash_paisa) < 0 ? "bg-red-500/10" : "bg-emerald-500/10"}`}>
             <span className="text-base font-bold text-ink">Cash you should have</span>
-            <span className="text-2xl font-bold tabular-nums text-emerald-600">
+            <span className={`text-2xl font-bold tabular-nums ${(liveExpectedPaisa ?? expected.expected_cash_paisa) < 0 ? "text-red-500" : "text-emerald-600"}`}>
               {formatPaisa(liveExpectedPaisa ?? expected.expected_cash_paisa)}
             </span>
           </div>

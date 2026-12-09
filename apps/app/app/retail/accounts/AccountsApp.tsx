@@ -14,7 +14,12 @@ import {
   ACCOUNT_HEAD_TYPE_LABELS,
   ACCOUNT_HEAD_TYPES,
   SOURCE_LABELS,
+  accountsRangeBounds,
+  entryDisplay,
+  type AccountsRange,
 } from "@/lib/retail-accounts";
+import { LedgerRangeFilter } from "../ledgers/shared";
+import { LEDGER_RANGE_LABELS, type LedgerRange } from "@/lib/retail-ledgers";
 import {
   Card,
   DialogCloseButton,
@@ -68,9 +73,18 @@ interface Bank { id: string; name: string; is_active?: boolean; is_card_bank?: b
 const fmtDate = (iso: string) => String(iso).slice(0, 10);
 
 export default function AccountsApp({ tab }: { tab: AccountsTab }) {
+  // (owner Dec 9, 2026 ~19:37 PKT) Ledger-style date chips,
+  // default Today so today's entries show at once.
   const month = useMemo(() => karachiMonthRange(), []);
-  const [from, setFrom] = useState(month.from);
-  const [to, setTo] = useState(month.to);
+  const [range, setRange] = useState<AccountsRange>("today");
+  const [customFrom, setCustomFrom] = useState(month.from);
+  const [customTo, setCustomTo] = useState(month.to);
+  const bounds = accountsRangeBounds(range, karachiToday(), {
+    from: customFrom,
+    to: customTo,
+  });
+  const from = bounds.from ?? "";
+  const to = bounds.to ?? "";
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -92,7 +106,9 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
 
   const qs = useCallback(
     (extra: Record<string, string> = {}) => {
-      const p = new URLSearchParams({ from, to, ...extra });
+      const p = new URLSearchParams({ ...extra });
+      if (from) p.set("from", from);
+      if (to) p.set("to", to);
       if (search.trim()) p.set("search", search.trim());
       return p.toString();
     },
@@ -203,9 +219,9 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
         <StatCard label="Card Clearing (Journal)" value={formatPaisa(cardHead?.balance_paisa ?? 0)} sub="Account 1010 — card money, separate" icon={<span>Rs</span>} />
         <StatCard label="Bank (Journal)" value={formatPaisa(bankHead?.balance_paisa ?? 0)} sub="Account 1040 — bank money, separate" icon={<span>Rs</span>} />
         <StatCard
-          label="Entries (Shown)"
+          label={`Entries (${LEDGER_RANGE_LABELS[range as LedgerRange]})`}
           value={String(txTotals.entries)}
-          sub={`${from} to ${to}`}
+          sub={from && to ? `${from} to ${to}` : "All dates"}
           icon={<span>Rs</span>}
         />
         <StatCard label="Account Heads" value={String(heads.filter((h) => h.is_active).length)} sub="Active heads in chart" icon={<span>#</span>} />
@@ -225,13 +241,16 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
       )}
 
       <Card title="Filters">
+        <div className="mb-3">
+          <LedgerRangeFilter
+            range={range as LedgerRange}
+            onChange={(r) => { setRange(r as AccountsRange); setPage(1); }}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomChange={(f, t) => { setCustomFrom(f); setCustomTo(t); setPage(1); }}
+          />
+        </div>
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="From">
-            <input type="date" className={inputCls} value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
-          </Field>
-          <Field label="To">
-            <input type="date" className={inputCls} value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
-          </Field>
           <div className="min-w-[220px] flex-1">
             <Field label="Search">
               <input
@@ -417,7 +436,7 @@ function TransactionsTable({
   onDetail: (e: TxEntry) => void;
   onReverse: (e: TxEntry) => void;
 }) {
-  if (!entries.length) return <EmptyNote>No transactions in this range.</EmptyNote>;
+  if (!entries.length) return <EmptyNote>No transactions in this range. Pick another date chip above — Today, This Month or All Time.</EmptyNote>;
   return (
     <section className="panel-sheen overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
       <div className={tableWrapCls}>
@@ -440,10 +459,15 @@ function TransactionsTable({
                 <td className={tdCls}>{fmtDate(e.entry_date)}</td>
                 <td className={tdCls}>
                   <div className="font-medium text-ink">{e.memo ?? SOURCE_LABELS[e.source] ?? e.source}</div>
-                  <div className="text-xs text-muted">
-                    {SOURCE_LABELS[e.source] ?? e.source}
-                    {e.is_reversed ? " · Reversed" : ""}
-                    {e.reverses_entry_id ? " · Reversal entry" : ""}
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                    <span>{entryDisplay(e.source, e.memo, e.lines).sourceLabel}</span>
+                    {entryDisplay(e.source, e.memo, e.lines).methodLabel && (
+                      <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-bold text-sky-600">
+                        {entryDisplay(e.source, e.memo, e.lines).methodLabel}
+                      </span>
+                    )}
+                    {e.is_reversed ? <span>· Reversed</span> : null}
+                    {e.reverses_entry_id ? <span>· Reversal entry</span> : null}
                   </div>
                 </td>
                 <td className={tdCls}>

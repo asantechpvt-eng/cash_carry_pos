@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import { badRequest, isUuid, readJson } from "@/lib/api";
 import { isFailure, todayPkt } from "@/lib/accounting";
-import { parseVoucherBody, toCsv } from "@/lib/retail-accounts";
+import { entryDisplay, parseVoucherBody, toCsv } from "@/lib/retail-accounts";
 import {
   fetchAccountTransactions,
   postManualVoucher,
@@ -48,7 +48,10 @@ export async function GET(req: Request): Promise<Response> {
       for (const l of e.lines) {
         rows.push([
           e.entry_date,
-          e.source,
+          entryDisplay(e.source, e.memo, e.lines).sourceLabel +
+            (entryDisplay(e.source, e.memo, e.lines).methodLabel
+              ? ` (${entryDisplay(e.source, e.memo, e.lines).methodLabel})`
+              : ""),
           e.memo ?? "",
           e.branch_name ?? "",
           l.account_code,

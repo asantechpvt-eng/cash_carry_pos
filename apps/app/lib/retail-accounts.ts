@@ -214,3 +214,82 @@ export const SOURCE_LABELS: Record<string, string> = {
   supplier_payment: "Supplier Payment",
   cash_variance: "Cash Short/Extra",
 };
+
+// (owner Dec 9, 2026 ~19:37 PKT: "idr mjy to nzr ni arahi account
+// transaction or na e idr filter lga hua today, yesterday, weekly,
+// monthly, yearly etc") — Account Transactions gets the same date
+// chips as the ledgers, default Today, and every entry shows its
+// real source + payment method word instead of a bare "Manual
+// Voucher" (ledger postings all carry source "manual" in the
+// journal; the memo + money head say where they really came from).
+
+export type AccountsRange =
+  | "today" | "yesterday" | "last-7-days" | "this-month"
+  | "this-year" | "last-year" | "all-time" | "custom";
+
+function shiftIsoDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Inclusive from/to (YYYY-MM-DD) for a chip against Karachi today.
+ *  All Time = no bounds (null). Custom passes the picked dates. */
+export function accountsRangeBounds(
+  range: AccountsRange,
+  today: string,
+  custom?: { from: string; to: string },
+): { from: string | null; to: string | null } {
+  switch (range) {
+    case "today": return { from: today, to: today };
+    case "yesterday": { const y = shiftIsoDays(today, -1); return { from: y, to: y }; }
+    case "last-7-days": return { from: shiftIsoDays(today, -6), to: today };
+    case "this-month": return { from: `${today.slice(0, 8)}01`, to: today };
+    case "this-year": return { from: `${today.slice(0, 5)}01-01`, to: today };
+    case "last-year": {
+      const y = Number(today.slice(0, 4)) - 1;
+      return { from: `${y}-01-01`, to: `${y}-12-31` };
+    }
+    case "all-time": return { from: null, to: null };
+    case "custom": return { from: custom?.from || null, to: custom?.to || null };
+  }
+}
+
+export interface EntryDisplayLine { account_code: string }
+export interface EntryDisplay {
+  /** Plain source the owner recognises: Supplier Ledger, etc. */
+  sourceLabel: string;
+  /** Payment method word when the entry moves money, else null. */
+  methodLabel: string | null;
+}
+
+/** Real source + method for one journal entry. Memo prefixes carry
+ *  the origin (ledger postings), the money head carries the method
+ *  for older entries whose memo has no method suffix. */
+export function entryDisplay(
+  source: string,
+  memo: string | null,
+  lines: EntryDisplayLine[],
+): EntryDisplay {
+  const m = (memo ?? "").trim();
+  let sourceLabel = SOURCE_LABELS[source] ?? source;
+  if (/^supplier payment\b/i.test(m)) sourceLabel = "Supplier Ledger";
+  else if (/^customer (payment received|receipt)\b/i.test(m)) sourceLabel = "Customer Ledger";
+  else if (/^cash (extra|shortage|short)\b/i.test(m)) sourceLabel = "Day Close";
+  else if (/^bank deposit\b/i.test(m)) sourceLabel = "Bank Deposit";
+  else if (source === "expense") sourceLabel = "Expense";
+  else if (source === "payroll") sourceLabel = "Payroll";
+  else if (source === "khata") sourceLabel = "Customer Ledger";
+
+  let methodLabel: string | null = null;
+  const suffix = m.match(/\((Card|Bank Transfer|Cheque|JazzCash|EasyPaisa|Cash)(?:\s*—\s*([^)]+))?\)\s*$/);
+  if (suffix) {
+    methodLabel = suffix[2] ? `${suffix[1]} — ${suffix[2]}` : suffix[1];
+  } else if (sourceLabel === "Supplier Ledger" || sourceLabel === "Customer Ledger") {
+    const codes = lines.map((l) => l.account_code);
+    if (codes.includes("1010")) methodLabel = "Card";
+    else if (codes.includes("1040")) methodLabel = "Bank Transfer";
+    else if (codes.includes("1000")) methodLabel = "Cash";
+  }
+  return { sourceLabel, methodLabel };
+}
