@@ -21,7 +21,7 @@ import {
 } from "@/lib/retail-owner-day-close";
 import {
   ErrorBox,
-  PageHeader,
+  MenuBackButtons,
   btnCls,
   btnGhostCls,
   tableWrapCls,
@@ -478,32 +478,46 @@ export default function OwnerDayCloseApp() {
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-4 pb-10 sm:px-6">
-      <PageHeader
-        title="ACC Day Close"
-        subtitle="The whole shop's day on one screen — sale, money in and out, drawer, banks and profit. Owner / supervisor only."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="rounded-xl bg-emerald-600 px-6 py-3 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
-              onClick={() => setShowClose(true)}
-            >
-              Day Close
-            </button>
-            <button type="button" className={btnGhostCls} onClick={downloadCsv} disabled={!data}>
-              Download CSV
-            </button>
-            <button
-              type="button"
-              className={btnCls}
-              onClick={() => window.print()}
-              disabled={!data}
-            >
-              Print
-            </button>
-          </div>
-        }
-      />
+      {/* Header band (owner Dec 9 ~23:48: heading + description
+          design mein fit nahi lag rahi) — one tidy card: Menu/Back,
+          title + one-line description, actions aligned on the same
+          row. Figures/logic unchanged. */}
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-3xl border border-line bg-panel px-4 py-3.5 shadow-sm sm:px-5">
+        <MenuBackButtons />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[24px] font-bold leading-none tracking-tight text-ink">
+            ACC Day Close
+          </h1>
+          <p className="mt-1.5 text-sm leading-snug text-muted lg:whitespace-nowrap">
+            Sale, money in and out, drawer, banks and profit · Owner / supervisor only
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex h-11 items-center rounded-xl bg-emerald-600 px-6 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
+            onClick={() => setShowClose(true)}
+          >
+            Day Close
+          </button>
+          <button
+            type="button"
+            className={`${btnGhostCls} inline-flex h-11 items-center px-4`}
+            onClick={downloadCsv}
+            disabled={!data}
+          >
+            Download CSV
+          </button>
+          <button
+            type="button"
+            className={`${btnCls} inline-flex h-11 items-center px-5`}
+            onClick={() => window.print()}
+            disabled={!data}
+          >
+            Print
+          </button>
+        </div>
+      </div>
 
       {/* Date chips + branch */}
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-panel p-3 shadow-sm">
