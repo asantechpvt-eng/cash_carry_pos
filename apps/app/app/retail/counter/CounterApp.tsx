@@ -190,6 +190,11 @@ import { BANKED_TENDERS, CheckoutModal } from "./CheckoutModal";
 import { SplitRailSection } from "./SplitRailSection";
 import ClassicCounterView from "./ClassicCounterView";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
+import {
+  sessionPromptDismissedKey,
+  shouldAutoOpenSessionPrompt,
+  shouldOpenSessionPopupFromPill,
+} from "@/lib/retail-session-prompt";
 import AddCustomerPopup from "./AddCustomerPopup";
 import BatchDetailsPopup from "./BatchDetailsPopup";
 import CreditInfoPopup from "./CreditInfoPopup";
@@ -2004,7 +2009,38 @@ export default function CounterApp() {
   >(null);
   const [sessionFloatPaisa, setSessionFloatPaisa] = useState(0);
   const [sessionPopupOpen, setSessionPopupOpen] = useState(false);
-  const sessionPromptedRef = useRef(false);
+  // Prompted guard is per counter: the device counter number
+  // restores async after mount, so a plain boolean could be
+  // consumed by the default counter before the real one loads.
+  const sessionPromptedForRef = useRef<number | null>(null);
+  // (Dec 9, owner: "ye br br ku araha h") The float popup asks
+  // ONCE per counter/day: session ON never pops up, and
+  // "Later" is remembered in localStorage so refresh /
+  // reconnect / tab switch never re-prompt. Next day = new key.
+  const sessionBusinessDate = useCallback(
+    () =>
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Karachi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date()),
+    [],
+  );
+  const sessionDismissedKey = useCallback(
+    () =>
+      sessionPromptDismissedKey(sessionBusinessDate(), counterNo, branchId),
+    [sessionBusinessDate, counterNo, branchId],
+  );
+  const dismissSessionPopup = useCallback(() => {
+    try {
+      window.localStorage.setItem(sessionDismissedKey(), "1");
+    } catch {
+      /* private mode — the mount guard still prevents repeats */
+    }
+    sessionPromptedForRef.current = counterNo;
+    setSessionPopupOpen(false);
+  }, [sessionDismissedKey, counterNo]);
   const loadSession = useCallback(async () => {
     try {
       const query = new URLSearchParams({ counter: String(counterNo) });
@@ -2014,14 +2050,39 @@ export default function CounterApp() {
       }>(`/api/retail/day-close/session?${query.toString()}`);
       setSessionState(res.session.state);
       setSessionFloatPaisa(res.session.float_paisa);
-      if (res.session.state === "not_open" && !sessionPromptedRef.current) {
-        sessionPromptedRef.current = true;
+      if (res.session.state === "open") {
+        // Session ON: header pill is enough, popup never shows.
+        setSessionPopupOpen(false);
+        return;
+      }
+      let dismissed = false;
+      try {
+        dismissed =
+          window.localStorage.getItem(sessionDismissedKey()) === "1";
+      } catch {
+        /* ignore */
+      }
+      if (dismissed) {
+        // "Later" was pressed for this counter/day — never
+        // show again, even if an earlier async load (counter /
+        // branch still resolving) already opened it.
+        setSessionPopupOpen(false);
+        return;
+      }
+      if (
+        shouldAutoOpenSessionPrompt({
+          state: res.session.state,
+          dismissed,
+          promptedThisMount: sessionPromptedForRef.current === counterNo,
+        })
+      ) {
+        sessionPromptedForRef.current = counterNo;
         setSessionPopupOpen(true);
       }
     } catch {
       /* session state is best-effort on the counter */
     }
-  }, [counterNo, branchId]);
+  }, [counterNo, branchId, sessionDismissedKey]);
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
@@ -7424,8 +7485,17 @@ export default function CounterApp() {
                 ? "border-line bg-panel text-muted"
                 : "border-amber-500/50 bg-amber-500/10 text-amber-600"
           }`}
-          onClick={() => setSessionPopupOpen(true)}
-          title="Session — opening float, session on/off for today"
+          onClick={() => {
+            // Session ON: pill is information only, no popup.
+            if (shouldOpenSessionPopupFromPill(sessionState)) {
+              setSessionPopupOpen(true);
+            }
+          }}
+          title={
+            sessionState === "open"
+              ? "Session is ON for today"
+              : "Session — opening float, session on/off for today"
+          }
         >
           {sessionState === "open"
             ? `Session ON · Float ${formatPaisa(sessionFloatPaisa)}`
@@ -9513,30 +9583,27 @@ export default function CounterApp() {
             role="dialog"
             aria-modal="true"
             aria-label="Session"
-            onClick={() => setSessionPopupOpen(false)}
+            onClick={dismissSessionPopup}
           >
             <div
               className="w-full max-w-xl rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <SessionCard
-                date={new Intl.DateTimeFormat("en-CA", {
-                  timeZone: "Asia/Karachi",
-                  year: "numeric",
-                  month: "2-digit",
-                  day: "2-digit",
-                }).format(new Date())}
+                date={sessionBusinessDate()}
                 counterNo={counterNo}
                 branchId={branchId || "all"}
                 onChanged={() => {
+                  // Float written, session ON — never prompt
+                  // again today; header pill shows the float.
+                  dismissSessionPopup();
                   void loadSession();
-                  setSessionPopupOpen(false);
                 }}
               />
               <button
                 type="button"
                 className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-sm font-semibold text-muted transition hover:text-ink"
-                onClick={() => setSessionPopupOpen(false)}
+                onClick={dismissSessionPopup}
               >
                 Later — continue punching
               </button>
