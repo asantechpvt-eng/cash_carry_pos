@@ -202,7 +202,7 @@ export async function submitCashCount(
               counted_by = $6, note = COALESCE($7, note),
               branch_id = COALESCE($8, branch_id),
               denominations_paisa = $9, updated_at = now(),
-              closed_at = CASE WHEN $3 IS NULL THEN closed_at ELSE now() END,
+              closed_at = CASE WHEN $3::bigint IS NULL THEN closed_at ELSE now() END,
               deposit_paisa = $10, deposit_bank_id = $11,
               next_float_paisa = $12
         WHERE id = $1 RETURNING *`,
@@ -219,7 +219,7 @@ export async function submitCashCount(
           denominations_paisa, closed_at, deposit_paisa, deposit_bank_id,
           next_float_paisa)
        VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,
-               CASE WHEN $6 IS NULL THEN NULL ELSE now() END,$12,$13,$14)
+               CASE WHEN $6::bigint IS NULL THEN NULL ELSE now() END,$12,$13,$14)
        RETURNING *`,
       [tenantId, input.branch_id, input.counter_no, input.business_date, floatPaisa,
        input.counted_cash_paisa, expected, variance, userId, input.note,
