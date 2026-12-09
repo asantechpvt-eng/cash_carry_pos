@@ -189,7 +189,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
     <div className="mx-auto max-w-[1400px] px-4 py-6">
       <PageHeader
         title="Accounts"
-        subtitle={`${title} — one hisaab, every posting in one place`}
+        subtitle={`${title} — every posting in one place`}
         back="sidebar"
         tone="light"
         actions={
@@ -403,7 +403,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
             act(async () => {
               await apiPost(`/api/retail/credit/${customerId}/payments`, body);
               setReceiptOpen(false);
-            }, "Receipt recorded — khata and hisaab updated.")
+            }, "Receipt recorded — customer balance and accounts updated.")
           }
         />
       )}
@@ -416,7 +416,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
             act(async () => {
               await apiPost(`/api/retail/ledgers/suppliers/${supplierId}/payments`, body);
               setPaymentOpen(false);
-            }, "Supplier payment recorded — payable and hisaab updated.")
+            }, "Supplier payment recorded — supplier balance and accounts updated.")
           }
         />
       )}
