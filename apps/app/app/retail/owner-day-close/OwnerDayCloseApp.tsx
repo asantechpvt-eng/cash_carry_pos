@@ -107,6 +107,7 @@ interface OwnerDayCloseData {
     cash_sale_paisa: number;
     money_received_paisa: number;
     receiving_paisa?: number;
+    owner_cash_out_paisa?: number;
     cash_expenses_paisa: number;
     cash_supplier_payments_paisa: number;
     safe_drops_paisa: number;
@@ -833,6 +834,10 @@ export default function OwnerDayCloseApp() {
               <Line
                 label="Receiving (cash in at counter)"
                 paisa={data.drawer.receiving_paisa ?? 0}
+              />
+              <Line
+                label="Owner Drawings"
+                paisa={-(data.drawer.owner_cash_out_paisa ?? 0)}
               />
               <Line
                 label="Cash expenses"

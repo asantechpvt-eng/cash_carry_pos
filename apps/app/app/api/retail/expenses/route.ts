@@ -171,7 +171,9 @@ export async function POST(req: Request) {
       expenseDate: body.expenseDate as string,
       accountHeadId,
       paidFrom:
-        body.paidFrom === "card" || body.paidFrom === "bank"
+        body.paidFrom === "card" ||
+        body.paidFrom === "bank" ||
+        body.paidFrom === "owner_pocket"
           ? body.paidFrom
           : "cash",
       bankId:

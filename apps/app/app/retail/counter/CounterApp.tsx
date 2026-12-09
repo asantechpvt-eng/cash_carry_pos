@@ -7535,6 +7535,15 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
+              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              onClick={() => setTillMoneyPopup("owner_out")}
+              aria-pressed={tillMoneyPopup === "owner_out"}
+              title="Owner takes cash from this counter into his pocket — reduces today's expected cash"
+            >
+              Owner Drawings
+            </button>
+            <button
+              type="button"
               className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
               onClick={() => setDayClosePopup("today")}
               aria-pressed={dayClosePopup === "today"}
@@ -7837,6 +7846,7 @@ export default function CounterApp() {
           onOpenMyToday={() => setDayClosePopup("today")}
           onOpenTillExpense={() => setTillMoneyPopup("expense")}
           onOpenTillReceiving={() => setTillMoneyPopup("receiving")}
+          onOpenTillOwnerOut={() => setTillMoneyPopup("owner_out")}
           entryRef={classicEntryRef}
           billGridRef={classicGridRef}
           search={search}

@@ -390,14 +390,18 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                           ? "bg-blue-500/12 text-blue-600"
                           : e.paid_from === "bank"
                             ? "bg-violet-500/12 text-violet-600"
-                            : "bg-amber-500/12 text-amber-600"
+                            : e.paid_from === "owner_pocket"
+                              ? "bg-rose-500/12 text-rose-600"
+                              : "bg-amber-500/12 text-amber-600"
                       }`}
                     >
                       {e.paid_from === "card"
                         ? `Card${e.bank_name ? ` · ${e.bank_name}` : ""}`
                         : e.paid_from === "bank"
                           ? `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`
-                          : "Cash"}
+                          : e.paid_from === "owner_pocket"
+                            ? "Owner Capital"
+                            : "Cash"}
                     </span>
                   </span>
                   <span className="block text-xs text-faint">

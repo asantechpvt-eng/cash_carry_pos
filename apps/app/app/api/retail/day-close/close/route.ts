@@ -229,6 +229,7 @@ export async function POST(req: Request) {
           cash_sale_paisa: drawer.cash_sale_paisa,
           money_received_paisa: drawer.money_received_paisa,
           receiving_paisa: drawer.receiving_paisa,
+          owner_cash_out_paisa: drawer.owner_cash_out_paisa,
           expenses_paisa: drawer.expenses_paisa,
           supplier_payments_paisa: drawer.supplier_payments_paisa,
           safe_drops_paisa: drawer.safe_drops_paisa,

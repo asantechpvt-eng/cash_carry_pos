@@ -44,7 +44,7 @@ function todayKarachi(): string {
   }).format(new Date());
 }
 
-export type TillMoneyMode = "expense" | "receiving";
+export type TillMoneyMode = "expense" | "receiving" | "owner_out";
 
 export default function TillMoneyPopup({
   mode,
@@ -73,6 +73,7 @@ export default function TillMoneyPopup({
   }
   return (
     <ReceivingPopup
+      direction={mode}
       branchId={branchId}
       branchName={branchName}
       counterNo={counterNo}
@@ -156,18 +157,21 @@ function TillExpensePopup({
 }
 
 function ReceivingPopup({
+  direction,
   branchId,
   branchName,
   counterNo,
   onClose,
   onSaved,
 }: {
+  direction: "receiving" | "owner_out";
   branchId: string;
   branchName: string;
   counterNo: number;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const isOut = direction === "owner_out";
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -185,7 +189,7 @@ function ReceivingPopup({
       const res = await apiPost<{ expectedDrawerPaisa: number }>(
         "/api/retail/cash/movements",
         {
-          kind: "receiving",
+          kind: isOut ? "owner_cash_out" : "receiving",
           businessDate: todayKarachi(),
           counterNo,
           branchId,
@@ -194,7 +198,9 @@ function ReceivingPopup({
         },
       );
       onSaved(
-        `Receiving saved — ${formatPaisa(amountPaisa)} added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`,
+        isOut
+          ? `Owner Drawings saved — ${formatPaisa(amountPaisa)} taken from the drawer as Owner Drawings. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
+          : `Receiving saved — ${formatPaisa(amountPaisa)} added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`,
       );
       onClose();
     } catch (e) {
@@ -208,7 +214,7 @@ function ReceivingPopup({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Add Receiving"
+      aria-label={isOut ? "Owner Drawings" : "Add Receiving"}
       onClick={onClose}
     >
       <div
@@ -216,16 +222,14 @@ function ReceivingPopup({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-ink">Add Receiving</h2>
+          <h2 className="text-xl font-bold text-ink">{isOut ? "Owner Drawings" : "Add Receiving"}</h2>
           <DialogCloseButton onClose={onClose} />
         </div>
         <p className="mb-5 text-sm text-muted">
-          Cash received at this counter without a bill or khata — for
-          example owner cash in or a misc receiving. It increases
-          today&apos;s expected cash in My Today, Day Close and ACC Day
-          Close, and is recorded in Account Transactions and the
-          Expense / Receiving report (A-06). Branch: {branchName} ·
-          Counter {counterNo}.
+          {isOut
+            ? "Owner Drawings — owner takes cash from this counter into his own pocket. It reduces today's expected cash in My Today, Day Close and ACC Day Close, and the owner account (Owner's Equity) shows the taking in Account Transactions."
+            : "Cash received at this counter without a bill or khata — for example owner cash in or a misc receiving. It increases today's expected cash in My Today, Day Close and ACC Day Close, and is recorded in Account Transactions and the Expense / Receiving report (A-06)."}{" "}
+          Branch: {branchName} · Counter {counterNo}.
         </p>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         <form
@@ -236,15 +240,15 @@ function ReceivingPopup({
             void save();
           }}
         >
-          <Field label="Received for *">
+          <Field label={isOut ? "Taken for *" : "Received for *"}>
             <input
               className={inputCls}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. Owner cash in"
+              placeholder={isOut ? "e.g. Owner took cash" : "e.g. Owner cash in"}
               maxLength={300}
               autoFocus
-              aria-label="Received for"
+              aria-label={isOut ? "Taken for" : "Received for"}
             />
           </Field>
           <Field label="Amount (Rs) *">
@@ -263,7 +267,7 @@ function ReceivingPopup({
               className={`${btnCls} min-h-[44px] flex-1`}
               disabled={!complete || busy}
             >
-              {busy ? "Saving…" : "Save Receiving"}
+              {busy ? "Saving…" : isOut ? "Save Owner Drawings" : "Save Receiving"}
             </button>
             <button
               type="button"

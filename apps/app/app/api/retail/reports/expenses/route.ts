@@ -68,20 +68,21 @@ export async function GET(req: Request) {
     // in at the counter without a bill/khata, same rows the drawer
     // and My Today read — one value everywhere.
     const recRes = await client.query(
-      `SELECT m.id, m.business_date::text AS business_date,
+      `SELECT m.id, m.kind, m.business_date::text AS business_date,
               m.counter_no, m.amount_paisa, m.note,
               b.name AS branch_name, u.full_name AS created_by_name,
               m.created_at
          FROM retail_cash_movements m
          LEFT JOIN branches b ON b.id = m.branch_id
          LEFT JOIN users u ON u.id = m.created_by
-        WHERE m.kind = 'receiving'
+        WHERE m.kind IN ('receiving', 'owner_cash_out')
           AND m.business_date >= $1::date AND m.business_date <= $2::date
         ORDER BY m.business_date DESC, m.created_at DESC`,
       [from, to],
     );
     const receiving = recRes.rows.map((r) => ({
       id: r.id as string,
+      kind: r.kind as string,
       business_date: r.business_date as string,
       counter_no: Number(r.counter_no),
       amount_paisa: Number(r.amount_paisa),
@@ -92,7 +93,12 @@ export async function GET(req: Request) {
     return {
       ...list,
       receiving,
-      receiving_total_paisa: receiving.reduce((sum, r) => sum + r.amount_paisa, 0),
+      receiving_total_paisa: receiving
+        .filter((r) => r.kind === "receiving")
+        .reduce((sum, r) => sum + r.amount_paisa, 0),
+      owner_cash_out_total_paisa: receiving
+        .filter((r) => r.kind === "owner_cash_out")
+        .reduce((sum, r) => sum + r.amount_paisa, 0),
     };
   });
 

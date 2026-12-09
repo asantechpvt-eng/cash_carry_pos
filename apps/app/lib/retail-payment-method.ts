@@ -26,6 +26,10 @@ export const PAYMENT_METHODS = [
   "cheque",
   "jazzcash",
   "easypaisa",
+  // (223, owner Dec 10) Owner Pocket: the owner pays from his own
+  // pocket / receives into his own pocket. Drawer + bank untouched;
+  // the journal moves Owner's Equity (3000) instead.
+  "owner_pocket",
 ] as const;
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -37,6 +41,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cheque: "Cheque",
   jazzcash: "JazzCash",
   easypaisa: "EasyPaisa",
+  owner_pocket: "Owner Capital",
 };
 
 /** Normalise a method from a request body / legacy label
@@ -47,6 +52,9 @@ export function parsePaymentMethod(raw: unknown): PaymentMethod | null {
   if (typeof raw !== "string") return null;
   const v = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (v === "bank" || v === "banktransfer") return "bank_transfer";
+  // Professional label (owner Dec 10 ~01:36): "Owner Capital" is
+  // the stored owner_pocket source; drawings is the way out.
+  if (v === "owner_capital") return "owner_pocket";
   return (PAYMENT_METHODS as readonly string[]).includes(v)
     ? (v as PaymentMethod)
     : null;
@@ -65,6 +73,8 @@ export function paymentMethodAccountCode(method: PaymentMethod): string {
     case "jazzcash":
     case "easypaisa":
       return ACCOUNT_CODES.otherClearing;
+    case "owner_pocket":
+      return ACCOUNT_CODES.ownerEquity;
   }
 }
 

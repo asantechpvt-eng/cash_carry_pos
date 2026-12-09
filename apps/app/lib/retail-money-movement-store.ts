@@ -284,6 +284,7 @@ function methodMemoSuffix(method: PaymentMethod, bankName?: string | null): stri
     : method === "cheque" ? "Cheque"
     : method === "jazzcash" ? "JazzCash"
     : method === "easypaisa" ? "EasyPaisa"
+    : method === "owner_pocket" ? "Owner Capital"
     : "Cash";
   return bankName ? ` (${label} — ${bankName})` : ` (${label})`;
 }
@@ -408,6 +409,54 @@ export async function journalReceivingReversal(
     memo: `Receiving cancelled — ${args.note?.trim() ? args.note.trim() : "Cash received at counter"} (Cash)`,
     debitCode: ACCOUNT_CODES.otherIncome,
     creditCode: ACCOUNT_CODES.cash,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
+/** (223, owner Dec 10) Owner cash out: the owner took drawer
+ * cash into his own pocket. Dr Owner's Equity / Cr Cash — the
+ * drawer drops, the owner account shows the taking. */
+export async function journalOwnerCashOut(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    movementId: string;
+    note: string | null;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string } | ApiFailure> {
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.movementId,
+    memo: `Owner Drawings — ${args.note?.trim() ? args.note.trim() : "Owner took cash from counter"}`,
+    debitCode: ACCOUNT_CODES.ownerEquity,
+    creditCode: ACCOUNT_CODES.cash,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
+/** (223) Cancelling an owner cash out posts the exact reversal. */
+export async function journalOwnerCashOutReversal(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    movementId: string;
+    note: string | null;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string } | ApiFailure> {
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.movementId,
+    memo: `Owner Drawings cancelled — ${args.note?.trim() ? args.note.trim() : "Owner took cash from counter"}`,
+    debitCode: ACCOUNT_CODES.cash,
+    creditCode: ACCOUNT_CODES.ownerEquity,
     amountPaisa: args.amountPaisa,
   });
 }

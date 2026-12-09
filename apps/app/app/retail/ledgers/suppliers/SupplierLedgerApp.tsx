@@ -1166,6 +1166,7 @@ export default function SupplierLedgerApp({
                   <option>Card</option>
                   <option>Bank Transfer</option>
                   <option>Cheque</option>
+                  <option>Owner Capital</option>
                 </select>
               </label>
               {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (

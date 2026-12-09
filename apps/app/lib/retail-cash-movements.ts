@@ -8,7 +8,7 @@
 // module owns the arithmetic and the body parsing. Client-safe
 // (no server imports).
 
-export type CashMovementKind = "safe_drop" | "bank_deposit" | "receiving";
+export type CashMovementKind = "safe_drop" | "bank_deposit" | "receiving" | "owner_cash_out";
 
 export interface CashMovementInput {
   kind: CashMovementKind;
@@ -43,8 +43,8 @@ export function parseCashMovementBody(
   body: Record<string, unknown>,
 ): { input: CashMovementInput } | { error: string } {
   const kind = body.kind;
-  if (kind !== "safe_drop" && kind !== "bank_deposit" && kind !== "receiving") {
-    return { error: "kind must be safe_drop, bank_deposit or receiving" };
+  if (kind !== "safe_drop" && kind !== "bank_deposit" && kind !== "receiving" && kind !== "owner_cash_out") {
+    return { error: "kind must be safe_drop, bank_deposit, receiving or owner_cash_out" };
   }
   const date = body.businessDate ?? body.business_date;
   if (typeof date !== "string" || !DATE_RE.test(date)) {
@@ -92,6 +92,9 @@ export function parseCashMovementBody(
     }
     if (kind === "receiving") {
       return { error: "Receiving is cash in the drawer — it has no bank" };
+    }
+    if (kind === "owner_cash_out") {
+      return { error: "Owner cash out is drawer cash — it has no bank" };
     }
     bankId = rawBank;
   }

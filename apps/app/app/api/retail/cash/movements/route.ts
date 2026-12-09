@@ -23,6 +23,7 @@ import {
 import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
 import {
   MoneyJournalError,
+  journalOwnerCashOutReversal,
   journalReceivingReversal,
 } from "@/lib/retail-money-movement-store";
 import { isFailure } from "@/lib/accounting";
@@ -150,7 +151,7 @@ export async function POST(req: Request) {
   // tick governs it; safe drops / deposits stay on Day Close.
   const permDenied = await requirePermission(
     session,
-    input.kind === "receiving" ? "expenses" : "day_close",
+    input.kind === "receiving" || input.kind === "owner_cash_out" ? "expenses" : "day_close",
   );
   if (permDenied) return permDenied;
 
@@ -177,7 +178,7 @@ export async function POST(req: Request) {
     // drawer hisaab) — fall back like an expense: the user's own
     // branch, else the first active branch.
     let branchId = scope.branchId ?? input.branch_id;
-    if (!branchId && input.kind === "receiving") {
+    if (!branchId && (input.kind === "receiving" || input.kind === "owner_cash_out")) {
       branchId = meta.userBranchId ?? meta.mainBranchId ?? null;
     }
     const result = await recordCashMovement(
@@ -243,15 +244,17 @@ export async function DELETE(req: Request) {
   }
   const result = await withTenant(session.tenantId, async (client) => {
     const found = await client.query(
-      `SELECT id, branch_id, business_date::text AS business_date,
+      `SELECT id, kind, branch_id, business_date::text AS business_date,
               amount_paisa, note
          FROM retail_cash_movements
-        WHERE id = $1 AND kind = 'receiving'`,
+        WHERE id = $1 AND kind IN ('receiving', 'owner_cash_out')`,
       [id],
     );
     if (!found.rowCount) return null;
     const row = found.rows[0];
-    const reversal = await journalReceivingReversal(client, session, {
+    const reversal = await (row.kind === "owner_cash_out"
+      ? journalOwnerCashOutReversal
+      : journalReceivingReversal)(client, session, {
       movementId: row.id as string,
       note: (row.note as string | null) ?? null,
       amountPaisa: Number(row.amount_paisa),

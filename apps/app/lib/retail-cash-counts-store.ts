@@ -259,6 +259,8 @@ export interface CounterDrawerExpected {
   money_received_paisa: number;
   /** (223) Till receiving today (cash in, no bill/khata). */
   receiving_paisa: number;
+  /** (223) Owner cash out today (owner took drawer cash). */
+  owner_cash_out_paisa: number;
   expenses_paisa: number;
   /** (213) Supplier payments made in cash today. */
   supplier_payments_paisa: number;
@@ -406,6 +408,15 @@ export async function fetchCounterDrawerExpected(
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
   const receivingPaisa = num(recMovRes.rows[0]?.total);
+  const ownerOutRes = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS total
+       FROM retail_cash_movements
+      WHERE kind = 'owner_cash_out' AND counter_no = $2
+        AND business_date = $1::date
+        ${branchId ? "AND branch_id = $3" : ""}`,
+    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+  );
+  const ownerCashOutPaisa = num(ownerOutRes.rows[0]?.total);
 
   const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null);
 
@@ -452,6 +463,7 @@ export async function fetchCounterDrawerExpected(
     cash_sale_paisa: cashSalePaisa,
     money_received_paisa: moneyReceivedPaisa,
     receiving_paisa: receivingPaisa,
+    owner_cash_out_paisa: ownerCashOutPaisa,
     expenses_paisa: expensesPaisa,
     supplier_payments_paisa: supplierPaymentsPaisa,
     safe_drops_paisa: safeDropsPaisa,
@@ -461,6 +473,7 @@ export async function fetchCounterDrawerExpected(
       cashSalePaisa,
       moneyReceivedPaisa,
       receivingPaisa,
+      ownerCashOutPaisa,
       expensesPaisa,
       supplierPaymentsPaisa,
       safeDropsPaisa,

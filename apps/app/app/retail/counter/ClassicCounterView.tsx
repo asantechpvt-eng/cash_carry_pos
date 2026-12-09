@@ -208,6 +208,7 @@ interface ClassicCounterViewProps {
   onOpenMyToday?: () => void;
   onOpenTillExpense?: () => void;
   onOpenTillReceiving?: () => void;
+  onOpenTillOwnerOut?: () => void;
   entryRef: RefObject<HTMLInputElement | null>;
   /** (Dec 6, owner: a re-scanned item comes to the end updated)
    *  The bill grid's scroll container — CounterApp scrolls it to
@@ -964,6 +965,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onOpenMyToday,
     onOpenTillExpense,
     onOpenTillReceiving,
+    onOpenTillOwnerOut,
     entryRef,
     billGridRef,
     search,
@@ -5281,6 +5283,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           {onOpenTillReceiving && (
             <button type="button" className={barBtn} onClick={onOpenTillReceiving} title="Cash received at this counter without a bill or khata — increases today's expected cash">
               Receiving
+            </button>
+          )}
+          {onOpenTillOwnerOut && (
+            <button type="button" className={barBtn} onClick={onOpenTillOwnerOut} title="Owner takes cash from this counter into his pocket — reduces today's expected cash">
+              Owner Drawings
             </button>
           )}
           {onOpenMyToday && (

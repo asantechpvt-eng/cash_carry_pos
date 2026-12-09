@@ -22,7 +22,7 @@ import {
 } from "@/lib/accounting";
 import { fail } from "@/lib/till";
 
-export type PaidFrom = "cash" | "bank";
+export type PaidFrom = "cash" | "bank" | "owner_pocket";
 
 export const PAID_FROM_VALUES: readonly PaidFrom[] = ["cash", "bank"];
 

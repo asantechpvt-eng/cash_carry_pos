@@ -151,7 +151,7 @@ export interface CreateRetailExpenseInput {
    */
   accountHeadId?: string | null;
   /** Cash drawer, Card (Card Bank) or Bank Transfer (219). */
-  paidFrom?: "cash" | "card" | "bank";
+  paidFrom?: "cash" | "card" | "bank" | "owner_pocket";
   /** Chosen bank for Bank Transfer; Card resolves Card Bank. */
   bankId?: string | null;
   /** Owner may pick a branch; staff stay on their own branch. */
@@ -347,7 +347,9 @@ export async function createRetailExpense(
       ? `Card — ${bankName}`
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
-        : "Cash";
+        : paidFrom === "owner_pocket"
+          ? "Owner Capital"
+          : "Cash";
 
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {
@@ -356,9 +358,11 @@ export async function createRetailExpense(
     account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,
     expense_date: input.expenseDate,
-    paid_from: paidFrom === "bank" ? "bank" : "cash",
+    paid_from: paidFrom === "bank" ? "bank" : paidFrom === "owner_pocket" ? "owner_pocket" : "cash",
     credit_code:
-      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : "1000",
+      // (223) Owner Pocket credits Owner's Equity (3000): the
+      // owner put his own money in — drawer and bank untouched.
+      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : paidFrom === "owner_pocket" ? "3000" : "1000",
     memo: `Expense — ${headName}${name ? ` (${name})` : ""} (${methodLabel})`,
   });
   if (isFailure(entry)) return entry;

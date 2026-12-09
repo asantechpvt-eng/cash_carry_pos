@@ -70,7 +70,7 @@ export default function AddExpenseModal({
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
-  const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank">("cash");
+  const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank" | "owner_pocket">("cash");
   const [bankId, setBankId] = useState("");
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -150,7 +150,7 @@ export default function AddExpenseModal({
     }
   };
 
-  const methodBtn = (value: "cash" | "card" | "bank", label: string) => (
+  const methodBtn = (value: "cash" | "card" | "bank" | "owner_pocket", label: string) => (
     <button
       type="button"
       onClick={() => setPaidFrom(value)}
@@ -265,6 +265,7 @@ export default function AddExpenseModal({
               {methodBtn("cash", "Cash")}
               {methodBtn("card", "Card")}
               {methodBtn("bank", "Bank Transfer")}
+              {methodBtn("owner_pocket", "Owner Capital")}
             </div>
             {paidFrom === "card" && (
               <span className="mt-1 block text-xs text-muted">
@@ -274,6 +275,13 @@ export default function AddExpenseModal({
             {paidFrom === "cash" && (
               <span className="mt-1 block text-xs text-muted">
                 Cash leaves the drawer — Day Close counts it.
+              </span>
+            )}
+            {paidFrom === "owner_pocket" && (
+              <span className="mt-1 block text-xs text-muted">
+                Owner Capital — owner paid from his own pocket; drawer and bank stay
+                untouched; the owner account (Owner&apos;s Equity) is
+                credited.
               </span>
             )}
           </Field>

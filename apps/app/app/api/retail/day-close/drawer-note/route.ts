@@ -128,6 +128,7 @@ const requestedBranchId = lockedBranchId(branchLock, params.get("branch"));
           cash_sale_paisa: data.expected.cash_sale_paisa,
           money_received_paisa: data.expected.money_received_paisa,
           receiving_paisa: data.expected.receiving_paisa,
+          owner_cash_out_paisa: data.expected.owner_cash_out_paisa,
           expenses_paisa: data.expected.expenses_paisa,
           safe_drops_paisa: data.expected.safe_drops_paisa,
           expected_cash_paisa: data.expected.expected_paisa,

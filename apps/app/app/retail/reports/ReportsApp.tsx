@@ -1376,6 +1376,7 @@ function TaxInvoicesSection({ authority }: { authority: "FBR" | "PRA" }) {
 
 interface ReceivingRow {
   id: string;
+  kind?: string;
   business_date: string;
   counter_no: number;
   amount_paisa: number;
@@ -1405,6 +1406,7 @@ function ExpensesSection() {
     total_paisa: number;
     receiving?: ReceivingRow[];
     receiving_total_paisa?: number;
+    owner_cash_out_total_paisa?: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -1423,6 +1425,7 @@ function ExpensesSection() {
           total_paisa: number;
           receiving?: ReceivingRow[];
           receiving_total_paisa?: number;
+          owner_cash_out_total_paisa?: number;
         }>(`/api/retail/reports/expenses?from=${range.from}&to=${range.to}`);
         if (live) {
           setReport(res);
@@ -1517,7 +1520,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
-                      <td className={tdCls}>{e.paid_from}</td>
+                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Owner Capital" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.note ?? "—"}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>
@@ -1558,16 +1561,16 @@ function ExpensesSection() {
                   {(report.receiving ?? []).map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{r.business_date}</td>
-                      <td className={tdCls}>{r.note ?? "Cash received at counter"}</td>
+                      <td className={tdCls}>{r.kind === "owner_cash_out" ? `Owner Drawings${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "Cash received at counter")}</td>
                       <td className={tdCls}>{r.branch_name ?? "—"}</td>
                       <td className={tdCls}>{r.counter_no}</td>
                       <td className={tdCls}>{r.created_by_name ?? "—"}</td>
-                      <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
+                      <td className={r.kind === "owner_cash_out" ? `${tdNumCls} text-red-500` : tdNumCls}>{r.kind === "owner_cash_out" ? `− ${formatPaisa(r.amount_paisa)}` : formatPaisa(r.amount_paisa)}</td>
                     </tr>
                   ))}
                   <tr className={`border-t border-line ${trCls} font-semibold`}>
-                    <td className={tdCls} colSpan={5}>Total receiving</td>
-                    <td className={tdNumCls}>{formatPaisa(report.receiving_total_paisa ?? 0)}</td>
+                    <td className={tdCls} colSpan={5}>Total receiving − owner cash out {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
+                    <td className={tdNumCls}>{formatPaisa((report.receiving_total_paisa ?? 0) - (report.owner_cash_out_total_paisa ?? 0))}</td>
                   </tr>
                 </tbody>
               </table>

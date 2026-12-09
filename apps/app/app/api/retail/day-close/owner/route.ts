@@ -258,10 +258,12 @@ export async function GET(req: Request) {
     // (223, owner Dec 10) Till receiving in range — ACC Day Close
     // shows it and the drawer adds it, same value as My Today.
     let receivingPaisa = 0;
+    let ownerCashOutPaisa = 0;
     for (const r of movRes.rows) {
       if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
       if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
       if (r.kind === "receiving") receivingPaisa = num(r.total);
+      if (r.kind === "owner_cash_out") ownerCashOutPaisa = num(r.total);
     }
     const countVals: unknown[] = [from, to];
     const countsRes = await client.query(
@@ -311,6 +313,7 @@ export async function GET(req: Request) {
       cash_sale_paisa: cashSalePaisa,
       money_received_paisa: customerReceipts.byMethod.cash ?? 0,
       receiving_paisa: receivingPaisa,
+      owner_cash_out_paisa: ownerCashOutPaisa,
       cash_expenses_paisa: cashExpensesDrawer,
       cash_supplier_payments_paisa: supplierPayments.byMethod.cash ?? 0,
       safe_drops_paisa: safeDropsPaisa,
@@ -320,6 +323,7 @@ export async function GET(req: Request) {
         cashSalePaisa,
         moneyReceivedPaisa: customerReceipts.byMethod.cash ?? 0,
         receivingPaisa,
+        ownerCashOutPaisa,
         expensesPaisa: cashExpensesDrawer,
         safeDropsPaisa,
         supplierPaymentsPaisa: supplierPayments.byMethod.cash ?? 0,
@@ -381,10 +385,10 @@ export async function GET(req: Request) {
     // (223) Headline expected cash moves with counter money:
     // cash sale − cash expenses + till receiving.
     summary.consolidated.expected_cash_paisa =
-      cashSalePaisa - cashExpensesDrawer + receivingPaisa;
+      cashSalePaisa - cashExpensesDrawer + receivingPaisa - ownerCashOutPaisa;
     return {
       summary,
-      receiving: { total_paisa: receivingPaisa },
+      receiving: { total_paisa: receivingPaisa, owner_cash_out_paisa: ownerCashOutPaisa },
       expenses: {
         total_paisa: expensesTotal,
         count: expensesCount,

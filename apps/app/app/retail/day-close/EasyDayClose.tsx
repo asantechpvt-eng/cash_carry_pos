@@ -90,6 +90,7 @@ export interface EasyBlock {
   money_received_count: number;
   receiving_paisa?: number;
   receiving_count?: number;
+  owner_cash_out_paisa?: number;
   supplier_payments_paisa?: number;
   supplier_payments_count?: number;
   float_paisa: number;
@@ -252,6 +253,12 @@ export function EasySummary({
             <Row
               label="Add: Receiving (cash in at counter)"
               value={formatPaisa(easy.receiving_paisa ?? 0)}
+            />
+          )}
+          {(easy.owner_cash_out_paisa ?? 0) > 0 && (
+            <Row
+              label="Less: Owner Drawings"
+              value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
             />
           )}
           {easy.expenses_paisa > 0 && (
@@ -725,6 +732,7 @@ export interface DrawerNoteExpected {
   cash_sale_paisa: number;
   money_received_paisa: number;
   receiving_paisa?: number;
+  owner_cash_out_paisa?: number;
   expenses_paisa: number;
   safe_drops_paisa: number;
   expected_cash_paisa: number;
@@ -883,6 +891,7 @@ export function CashDrawerNote({
       cashSalePaisa: expected.cash_sale_paisa,
       moneyReceivedPaisa: expected.money_received_paisa,
       receivingPaisa: expected.receiving_paisa ?? 0,
+      ownerCashOutPaisa: expected.owner_cash_out_paisa ?? 0,
       expensesPaisa: expected.expenses_paisa,
       safeDropsPaisa: expected.safe_drops_paisa,
     });
@@ -1004,6 +1013,9 @@ export function CashDrawerNote({
           )}
           {(expected.receiving_paisa ?? 0) > 0 && (
             <Row label="Add: Receiving (cash in at counter)" value={formatPaisa(expected.receiving_paisa ?? 0)} />
+          )}
+          {(expected.owner_cash_out_paisa ?? 0) > 0 && (
+            <Row label="Less: Owner Drawings" value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
           )}
           {expected.expenses_paisa > 0 && (
             <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />

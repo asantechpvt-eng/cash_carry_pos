@@ -466,6 +466,13 @@ export async function GET(req: Request) {
     );
     const todayCashExpensesPaisa = num(tillExpRes.rows[0]?.total);
     const todayReceivingPaisa = num(tillRecRes.rows[0]?.total);
+    const tillOwnerOutRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa), 0) AS total
+         FROM retail_cash_movements
+        WHERE business_date = $1::date AND kind = 'owner_cash_out'${tillBranch}`,
+      tillVals,
+    );
+    const todayOwnerCashOutPaisa = num(tillOwnerOutRes.rows[0]?.total);
 
     // Stock values: same per-product rounding as
     // summarizeStockValues, aggregated in SQL (fetchStockSummary).
@@ -557,8 +564,9 @@ export async function GET(req: Request) {
         cash_paisa: totals.cash_paisa,
         cash_expenses_paisa: todayCashExpensesPaisa,
         receiving_paisa: todayReceivingPaisa,
+        owner_cash_out_paisa: todayOwnerCashOutPaisa,
         expected_cash_paisa:
-          totals.cash_paisa - todayCashExpensesPaisa + todayReceivingPaisa,
+          totals.cash_paisa - todayCashExpensesPaisa + todayReceivingPaisa - todayOwnerCashOutPaisa,
         card_paisa: totals.card_paisa,
         credit_paisa: totals.credit_paisa,
         split_paisa: totals.split_paisa,

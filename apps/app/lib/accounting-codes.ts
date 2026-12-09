@@ -17,6 +17,10 @@ export const ACCOUNT_CODES = {
   // payment debits it and credits Cash/Bank — before 213 a supplier
   // payment posted no journal at all, so bank cash never moved.
   supplierPayable: "2010",
+  // Owner Pocket (223, owner Dec 10): owner pays from own pocket
+  // (Cr equity — owner put money in) or takes shop money into
+  // pocket (Dr equity). Drawer and bank stay untouched.
+  ownerEquity: "3000",
   riderFeesPayable: "2030",
   salaryPayable: "2040",
   salesRevenue: "4000",

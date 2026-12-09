@@ -5,6 +5,11 @@ import assert from "node:assert/strict";
 import { parseCashMovementBody } from "./retail-cash-movements.ts";
 import { cashYouShouldHavePaisa } from "./retail-day-close-easy.ts";
 import {
+  parsePaymentMethod,
+  paymentMethodAccountCode,
+  isDrawerMethod,
+} from "./retail-payment-method.ts";
+import {
   effectivePermissions,
   legacyPermissionsForRole,
   presetPermissionsForRole,
@@ -73,4 +78,32 @@ test("cashier can record till expense/receiving by default", () => {
       { permission: "expenses", allowed: false },
     ]).includes("expenses"),
   );
+});
+
+test("owner pocket: method parses, journals to Owner's Equity, never drawer", () => {
+  assert.equal(parsePaymentMethod("Owner Pocket"), "owner_pocket");
+  assert.equal(parsePaymentMethod("owner_pocket"), "owner_pocket");
+  assert.equal(paymentMethodAccountCode("owner_pocket"), "3000");
+  assert.equal(isDrawerMethod("owner_pocket"), false);
+});
+
+test("owner cash out lowers expected cash exact; receiving parse for owner_cash_out", () => {
+  const base = {
+    floatPaisa: 0,
+    cashSalePaisa: 500000,
+    moneyReceivedPaisa: 0,
+    expensesPaisa: 0,
+    safeDropsPaisa: 0,
+  };
+  assert.equal(
+    cashYouShouldHavePaisa({ ...base, ownerCashOutPaisa: 100000 }),
+    400000,
+  );
+  const ok = parseCashMovementBody({
+    kind: "owner_cash_out",
+    businessDate: "2026-12-10",
+    amountPaisa: 100000,
+    note: "Owner took cash",
+  });
+  assert.ok("input" in ok);
 });

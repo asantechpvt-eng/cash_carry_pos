@@ -386,10 +386,12 @@ export async function GET(req: Request) {
     // (223, owner Dec 10) Till receiving — cash in at the counter
     // without a bill/khata. Same movement chain + scope as drops.
     let receivingPaisa = 0;
+    let ownerCashOutPaisa = 0;
     for (const r of movRes.rows) {
       if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
       if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
       if (r.kind === "receiving") receivingPaisa = num(r.total);
+      if (r.kind === "owner_cash_out") ownerCashOutPaisa = num(r.total);
     }
     const receivingCountRes = await client.query(
       `SELECT count(*)::int AS n FROM retail_cash_movements
@@ -461,6 +463,7 @@ export async function GET(req: Request) {
       money_received_count: num(recRes.rows[0]?.n),
       receiving_paisa: receivingPaisa,
       receiving_count: num(receivingCountRes.rows[0]?.n),
+      owner_cash_out_paisa: ownerCashOutPaisa,
       supplier_payments_paisa: num(supRes.rows[0]?.total),
       supplier_payments_count: num(supRes.rows[0]?.n),
       float_paisa: floatPaisa,
@@ -471,6 +474,7 @@ export async function GET(req: Request) {
         cashSalePaisa: summary.consolidated.cash_paisa,
         moneyReceivedPaisa,
         receivingPaisa,
+        ownerCashOutPaisa,
         expensesPaisa,
         safeDropsPaisa,
         supplierPaymentsPaisa: num(supRes.rows[0]?.total),
@@ -484,7 +488,7 @@ export async function GET(req: Request) {
     // was cash sale alone, so an expense added at the counter
     // visibly did nothing to expected cash (owner Dec 10 report).
     summary.consolidated.expected_cash_paisa =
-      summary.consolidated.cash_paisa - expensesPaisa + receivingPaisa;
+      summary.consolidated.cash_paisa - expensesPaisa + receivingPaisa - ownerCashOutPaisa;
     return { summary, sales, salesTruncated: searchedRows.length > SALES_LIST_LIMIT, thresholds, easy };
   });
 

@@ -47,6 +47,9 @@ export interface EasyCashInputs {
   /** (223) Till receiving today: cash in without a bill/khata
    * (owner cash in, misc receiving) — raises expected cash. */
   receivingPaisa?: number;
+  /** (223) Owner cash out today: owner took drawer cash into his
+   * pocket — lowers expected cash, Dr Owner's Equity. */
+  ownerCashOutPaisa?: number;
   /** Expenses recorded today paid from the drawer (cash). */
   expensesPaisa: number;
   /** Supplier payments made today in cash. */
@@ -65,6 +68,7 @@ export function cashYouShouldHavePaisa(inputs: EasyCashInputs): number {
     inputs.cashSalePaisa +
     inputs.moneyReceivedPaisa +
     (inputs.receivingPaisa ?? 0) -
+    (inputs.ownerCashOutPaisa ?? 0) -
     inputs.expensesPaisa -
     (inputs.supplierPaymentsPaisa ?? 0) -
     inputs.safeDropsPaisa -

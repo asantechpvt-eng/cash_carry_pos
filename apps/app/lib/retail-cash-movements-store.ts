@@ -21,6 +21,7 @@ import type { SessionClaims } from "@/lib/api";
 import {
   MoneyJournalError,
   journalBankDeposit,
+  journalOwnerCashOut,
   journalReceiving,
 } from "@/lib/retail-money-movement-store";
 import { isFailure } from "@/lib/accounting";
@@ -138,7 +139,7 @@ async function fetchLatestCashCount(
 
 export type RecordCashMovementOutcome =
   | { movement: Record<string, unknown>; expectedDrawerPaisa: number }
-  | { error: string; capPaisa: number; kind: "safe_drop" | "bank_deposit" | "receiving" };
+  | { error: string; capPaisa: number; kind: "safe_drop" | "bank_deposit" | "receiving" | "owner_cash_out" };
 
 /**
  * Record a safe drop or bank deposit, enforcing the drawer cap in
@@ -232,6 +233,21 @@ export async function recordCashMovement(
   );
   if (input.kind === "receiving" && opts?.session) {
     const journal = await journalReceiving(client, opts.session, {
+      movementId: res.rows[0].id as string,
+      note: input.note,
+      amountPaisa: input.amount_paisa,
+      entryDate: input.business_date,
+      branchId: input.branch_id,
+    });
+    if (isFailure(journal)) throw new MoneyJournalError(journal);
+    await client.query(
+      "UPDATE retail_cash_movements SET journal_entry_id = $2 WHERE id = $1",
+      [res.rows[0].id, journal.journalEntryId],
+    );
+    res.rows[0].journal_entry_id = journal.journalEntryId;
+  }
+  if (input.kind === "owner_cash_out" && opts?.session) {
+    const journal = await journalOwnerCashOut(client, opts.session, {
       movementId: res.rows[0].id as string,
       note: input.note,
       amountPaisa: input.amount_paisa,

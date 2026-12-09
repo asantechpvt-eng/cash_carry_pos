@@ -13,11 +13,13 @@ const METHOD_BADGE_CLS: Record<string, string> = {
   cash: "border-emerald-500/50 bg-emerald-500/15 text-emerald-200",
   cheque: "border-violet-500/50 bg-violet-500/15 text-violet-200",
   credit: "border-amber-500/50 bg-amber-500/15 text-amber-200",
+  owner_pocket: "border-rose-500/50 bg-rose-500/15 text-rose-200",
 };
 
 export function paymentMethodWord(method: string | null | undefined): string {
   if (!method) return "Cash";
   if (method === "cheque") return "Cheque";
+  if (method === "owner_pocket") return "Owner Capital";
   return saleMethodDisplayLabel(method);
 }
 
