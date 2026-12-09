@@ -103,6 +103,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   // routes under /retail/stock — inventory group, like Stock.
   "/retail/stock/movement": "inventory",
   "/retail/stock/labels": "inventory",
+  "/retail/stock/label-templates": "inventory",
   "/retail/stock/opening": "inventory",
   "/retail/stock/receive": "inventory",
   "/retail/stock/markdown": "inventory",

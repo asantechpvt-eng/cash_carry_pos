@@ -492,6 +492,9 @@ export default function StockApp() {
           <Link href="/retail/stock/labels" className={btnGhostCls}>
             Print Labels
           </Link>
+          <Link href="/retail/stock/label-templates" className={btnGhostCls}>
+            Sticker Templates
+          </Link>
           <Link href="/retail/stock/assembly" className={btnGhostCls}>
             Product Assembly
           </Link>

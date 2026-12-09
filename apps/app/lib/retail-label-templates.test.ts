@@ -1,0 +1,113 @@
+// Sticker templates catalog tests (owner Dec 9, 2026).
+// node --test lib/retail-label-templates.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  LABEL_GROUPS,
+  LABEL_TEMPLATES,
+  a4Margins,
+  customTemplate,
+  defaultFields,
+  previewScale,
+  printPlan,
+  templateById,
+} from "./retail-label-templates.ts";
+
+test("catalog covers every group, incl. the owner's 25x32 and shelf stickers", () => {
+  for (const g of LABEL_GROUPS) {
+    assert.ok(LABEL_TEMPLATES.some((t) => t.group === g), g);
+  }
+  const t = templateById("roll-25x32");
+  assert.ok(t);
+  assert.equal(t.widthMm, 25);
+  assert.equal(t.heightMm, 32);
+  assert.ok(LABEL_TEMPLATES.filter((x) => x.group === "Shelf Stickers").length >= 4);
+  assert.ok(LABEL_TEMPLATES.length >= 20);
+});
+
+test("template ids are unique and sizes are physical", () => {
+  const ids = new Set(LABEL_TEMPLATES.map((t) => t.id));
+  assert.equal(ids.size, LABEL_TEMPLATES.length);
+  for (const t of LABEL_TEMPLATES) {
+    assert.ok(t.widthMm >= 15 && t.widthMm <= 110, t.id);
+    assert.ok(t.heightMm >= 10 && t.heightMm <= 150, t.id);
+    if (t.media === "a4") {
+      assert.ok((t.cols ?? 0) * t.widthMm <= 210, t.id);
+      assert.ok((t.rows ?? 0) * t.heightMm <= 297, t.id);
+    }
+  }
+});
+
+test("roll print plan: one sticker per page at exact mm size", () => {
+  const t = templateById("roll-25x32")!;
+  const plan = printPlan(t, 5);
+  assert.equal(plan.perPage, 1);
+  assert.equal(plan.pages, 5);
+  assert.equal(plan.pageWidthMm, 25);
+  assert.equal(plan.pageHeightMm, 32);
+  assert.equal(printPlan(t, 0).pages, 0);
+});
+
+test("a4 print plan: grid per sheet, pages round up", () => {
+  const t = templateById("a4-63x34")!;
+  assert.equal(printPlan(t, 21).perPage, 21);
+  assert.equal(printPlan(t, 21).pages, 1);
+  assert.equal(printPlan(t, 22).pages, 2);
+  assert.equal(printPlan(t, 40).pageWidthMm, 210);
+  const m = a4Margins(t);
+  assert.ok(Math.abs(m.xMm - (210 - 3 * 63.5) / 2) < 0.001);
+  assert.ok(m.yMm > 0);
+});
+
+test("custom size bounds", () => {
+  assert.ok(customTemplate(45, 35, "barcode"));
+  assert.equal(customTemplate(10, 30, "barcode"), null);
+  assert.equal(customTemplate(200, 30, "barcode"), null);
+  assert.equal(customTemplate(50, 5, "barcode"), null);
+  assert.equal(customTemplate(Number.NaN, 30, "barcode"), null);
+});
+
+test("default fields: offer shows old price, tiny drops shop name", () => {
+  assert.equal(defaultFields(templateById("offer-50x30")!).oldPrice, true);
+  assert.equal(defaultFields(templateById("roll-25x32")!).shopName, false);
+  assert.equal(defaultFields(templateById("roll-100x75")!).shopName, true);
+  assert.equal(defaultFields(templateById("shelf-70x40")!).price, true);
+});
+
+test("preview scale keeps proportions and caps upscale", () => {
+  const big = templateById("roll-100x75")!;
+  const s = previewScale(big, 200, 150);
+  assert.ok(s < 1);
+  assert.ok(big.widthMm * (96 / 25.4) * s <= 200.01);
+  const tiny = templateById("roll-25x32")!;
+  assert.ok(previewScale(tiny, 800, 800) <= 2);
+});
+
+test("all owner types present: expiry, weight, MRP, shop name", async () => {
+  const { LABEL_TEMPLATES: all, defaultFields: df, templateById: byId } =
+    await import("./retail-label-templates.ts");
+  for (const layout of ["expiry", "weight", "mrp", "shop"] as const) {
+    assert.ok(all.filter((t) => t.layout === layout).length >= 3, layout);
+  }
+  assert.equal(df(byId("expiry-50x30")!).expiry, true);
+  assert.equal(df(byId("weight-50x30")!).weight, true);
+  assert.equal(df(byId("mrp-50x30")!).mrp, true);
+  assert.equal(df(byId("shop-70x40")!).shopName, true);
+  assert.equal(df(byId("shop-70x40")!).barcode, false);
+});
+
+test("own design parse: valid, clamped, rejected", async () => {
+  const { parseStickerDesign } = await import("./retail-label-templates.ts");
+  const ok = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "shelf",
+    fields: { name: true, price: true },
+    order: ["price", "name"], fontScale: 9, bold: true, customText: "Fresh",
+  });
+  assert.ok(ok);
+  assert.equal(ok.fontScale, 1.6);
+  assert.equal(ok.order[0], "price");
+  assert.equal(ok.fields.barcode, false);
+  assert.equal(parseStickerDesign({ widthMm: 5, heightMm: 30, layout: "shelf" }), null);
+  assert.equal(parseStickerDesign({ widthMm: 50, heightMm: 30, layout: "nope" }), null);
+  assert.equal(parseStickerDesign(null), null);
+});

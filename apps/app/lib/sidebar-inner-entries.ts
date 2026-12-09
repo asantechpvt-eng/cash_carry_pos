@@ -120,6 +120,7 @@ export const STOCK_VIEWS: readonly {
 }[] = [
   { href: "/retail/stock/movement", label: "Movement History", keywords: "movement history stock in out" },
   { href: "/retail/stock/labels", label: "Barcode Labels", keywords: "print labels barcode" },
+  { href: "/retail/stock/label-templates", label: "Sticker Templates", keywords: "sticker templates barcode label sizes shelf sticker price tag offer" },
   { href: "/retail/stock/opening", label: "Opening Stock", keywords: "opening stock initial" },
   { href: "/retail/stock/receive", label: "Receive Stock", keywords: "receive stock grn goods received" },
   { href: "/retail/stock/markdown", label: "Markdown", keywords: "near expiry markdown" },
