@@ -1317,6 +1317,59 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
 }
 
 
+/** (bulk select, owner Dec 9, 2026) Every product id matching the
+ *  Stock screen's current filter/sort set — the "Select all N
+ *  matching" tick. Same aggregate + same conditions as
+ *  fetchStockPage's list, ids only, name order (the screen's
+ *  sort), so the selected set is exactly the filtered list. */
+export async function fetchStockMatchingIds(
+  client: PoolClient,
+  args: Omit<StockPageArgs, "limit" | "offset">,
+): Promise<string[]> {
+  const today = args.today ?? todayIso();
+  const params: unknown[] = [];
+  const agg = stockAggSql(params, today, args.scope);
+  const conds: string[] = [];
+  if (args.productId) {
+    params.push(args.productId);
+    conds.push(`product_id = $${params.length}`);
+  }
+  if (args.supplierProductIds) {
+    params.push([...args.supplierProductIds]);
+    conds.push(`product_id = ANY($${params.length})`);
+  }
+  if (args.category !== null && args.category !== undefined) {
+    params.push(args.category.trim());
+    conds.push(`TRIM(COALESCE(category, '')) = $${params.length}`);
+  }
+  params.push(args.threshold);
+  const tParam = `$${params.length}`;
+  conds.push(`(${tParam}::numeric IS NOT NULL)`);
+  if (args.filter === "in_stock") conds.push(`total_qty > ${tParam}`);
+  else if (args.filter === "low") conds.push(`total_qty > 0 AND total_qty <= ${tParam}`);
+  else if (args.filter === "out") conds.push(`total_qty <= 0`);
+  else if (args.filter === "expired") conds.push(`has_expired`);
+  if (args.department && args.department !== "all") {
+    if (args.department === "general") conds.push(`department_id IS NULL`);
+    else {
+      params.push(args.department);
+      conds.push(`department_id = $${params.length}`);
+    }
+  }
+  const q = (args.q ?? "").trim();
+  if (q) {
+    params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const p = `$${params.length}`;
+    conds.push(`(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p})`);
+  }
+  const res = await client.query(
+    `SELECT product_id FROM (${agg}) s WHERE ${conds.join(" AND ")}
+      ORDER BY s.name`,
+    params,
+  );
+  return res.rows.map((r) => r.product_id as string);
+}
+
 /** (speed round 2) Quantities only — for screens that need on-hand
  *  per product across the catalog (Reports cut-size) without the
  *  full stock row shape. */

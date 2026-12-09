@@ -52,7 +52,7 @@ export interface ProductDeletePreview {
 
 // Bakery tables whose FKs stay RESTRICT (migration 208). A product
 // used by bakery production cannot be permanently deleted.
-const BAKERY_BLOCKERS: { table: string; column: string }[] = [
+export const BAKERY_BLOCKERS: { table: string; column: string }[] = [
   { table: "bakery_recipes", column: "finished_product_id" },
   { table: "bakery_recipe_lines", column: "ingredient_product_id" },
   { table: "bakery_production_order_items", column: "ingredient_product_id" },

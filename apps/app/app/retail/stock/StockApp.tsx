@@ -18,6 +18,8 @@ import AuditStockSection from "./AuditStockSection";
 import StockTransfersSection from "./StockTransfersSection";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import { DeleteProductButton } from "../components/DeleteProductButton";
+import { useBranchLock } from "../components/useBranchLock";
+import StockBulkActions from "./StockBulkActions";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
 import {
@@ -227,6 +229,21 @@ export default function StockApp() {
     }
   }, [data, page]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Bulk select (owner Dec 9, 2026): tick boxes on product rows,
+  // selection kept across pages/filters (id -> name; "" when the
+  // product was picked by select-all-matching off-page). Owner/
+  // supervisor only, same gate as the single Delete button.
+  const lock = useBranchLock();
+  const canBulk = lock.role === "owner" || lock.role === "supervisor";
+  const [selected, setSelected] = useState<Map<string, string>>(new Map());
+  function toggleSelected(row: StockRow) {
+    setSelected((cur) => {
+      const next = new Map(cur);
+      if (next.has(row.product_id)) next.delete(row.product_id);
+      else next.set(row.product_id, row.name);
+      return next;
+    });
+  }
   const [receivingId, setReceivingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   // Stock direct purchase (owner Dec 7, 2026) — the Add Purchase
@@ -733,6 +750,16 @@ export default function StockApp() {
             aria-label="Search stock"
           />
         </PremiumFilterBar>
+        {canBulk && data !== null && (
+          <StockBulkActions
+            selected={selected}
+            setSelected={setSelected}
+            total={total}
+            stockUrl={stockUrl}
+            categoryNames={(categories ?? []).map((o) => o.id).filter(Boolean)}
+            onChanged={() => setReloadKey((k) => k + 1)}
+          />
+        )}
         {data === null && !error && <p className="text-sm text-muted">Loading stock…</p>}
         {data !== null && rows.length === 0 && (
           <EmptyNote>
@@ -748,6 +775,39 @@ export default function StockApp() {
             <table className="w-full text-sm">
               <thead className={theadCls}>
                 <tr>
+                  {canBulk && (
+                    <th className={`${thCls} w-10`}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all products on this page"
+                        checked={
+                          shownRows.length > 0 &&
+                          shownRows.every((r) => selected.has(r.product_id))
+                        }
+                        ref={(el) => {
+                          if (el) {
+                            const some = shownRows.some((r) =>
+                              selected.has(r.product_id),
+                            );
+                            const all =
+                              shownRows.length > 0 &&
+                              shownRows.every((r) => selected.has(r.product_id));
+                            el.indeterminate = some && !all;
+                          }
+                        }}
+                        onChange={(e) => {
+                          const next = new Map(selected);
+                          if (e.target.checked) {
+                            for (const r of shownRows) next.set(r.product_id, r.name);
+                          } else {
+                            for (const r of shownRows) next.delete(r.product_id);
+                          }
+                          setSelected(next);
+                        }}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                    </th>
+                  )}
                   <th className={thCls}>Product</th>
                   <th className={thCls}>SKU / Barcode</th>
                   <th className={thNumCls}>Total Qty</th>
@@ -761,7 +821,22 @@ export default function StockApp() {
               <tbody>
                 {shownRows.map((r) => (
                   <Fragment key={r.product_id}>
-                    <tr className={`border-t border-line ${trCls}`}>
+                    <tr
+                      className={`border-t border-line ${trCls} ${
+                        selected.has(r.product_id) ? "bg-emerald-500/[0.06]" : ""
+                      }`}
+                    >
+                      {canBulk && (
+                        <td className={tdCls}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${r.name}`}
+                            checked={selected.has(r.product_id)}
+                            onChange={() => toggleSelected(r)}
+                            className="h-4 w-4 accent-emerald-600"
+                          />
+                        </td>
+                      )}
                       <td className={tdCls}>
                         <span className="font-medium text-ink">{r.name}</span>
                         {!r.is_active && <span className="ml-2 text-xs text-faint">(inactive)</span>}
@@ -799,7 +874,7 @@ export default function StockApp() {
                     {expanded.has(r.product_id) &&
                       r.batches.map((b) => (
                         <tr key={b.id} className="border-t border-line/60 bg-inset/30 text-[13px]">
-                          <td className={`${tdCls} pl-8`} colSpan={2}>
+                          <td className={`${tdCls} pl-8`} colSpan={canBulk ? 3 : 2}>
                             Batch {b.batch_no}
                             {b.bin_code && <span className="ml-2 rounded-full bg-inset px-2 py-0.5 text-[11px] font-semibold text-ink2">Bin {b.bin_code}</span>}
                           </td>

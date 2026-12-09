@@ -15,6 +15,7 @@ import { matchesCategory } from "@/lib/retail-categories";
 import {
   fetchLowStockThreshold,
   fetchStock,
+  fetchStockMatchingIds,
   fetchStockPage,
   fetchStockQuantities,
   fetchStockSalesProfit,
@@ -173,7 +174,7 @@ export async function GET(req: Request) {
       return badRequest("offset must be a whole number >= 0");
     }
   }
-  const { stock, summary, total, filterCounts } = await withTenant(session.tenantId, async (client) => {
+  const { stock, summary, total, filterCounts, ids } = await withTenant(session.tenantId, async (client) => {
     const threshold = await fetchLowStockThreshold(client, session.tenantId);
     const stockScope = await resolveBranchStockScope(
       client,
@@ -188,6 +189,27 @@ export async function GET(req: Request) {
         total: quantities.length,
         filterCounts: null,
       };
+    }
+    // (bulk select, owner Dec 9, 2026) ?ids=1 — every product id
+    // matching the current filter set, for "Select all N
+    // matching" on the Stock screen. Same branch scope + filters
+    // as the paged list, ids only.
+    if (url.searchParams.get("ids") === "1") {
+      const supplierIds =
+        supplierId !== null
+          ? await fetchSupplierProductIds(client, supplierId)
+          : null;
+      const ids = await fetchStockMatchingIds(client, {
+        threshold,
+        scope: stockScope,
+        productId,
+        supplierProductIds: supplierIds,
+        category,
+        filter: filterParam,
+        department: departmentParam,
+        q: qParam,
+      });
+      return { stock: [], summary: null, total: ids.length, filterCounts: null, ids };
     }
     // (speed round 2, owner Dec 8 "Hr ak ak tab foran khulni chaye")
     // Paged mode in SQL: KPIs + tab counts + page computed in the
@@ -280,6 +302,7 @@ export async function GET(req: Request) {
     summary,
     total,
     filterCounts,
+    ...(ids ? { ids } : {}),
     branch_filter: branchId ?? "all",
     all_branches: meta.branches
       .filter((b) => b.is_active)
