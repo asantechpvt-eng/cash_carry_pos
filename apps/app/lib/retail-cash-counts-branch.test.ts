@@ -89,15 +89,14 @@ class FakeDb {
       this.counts.push(row);
       return this.q([{ ...row, counted_by_name: null }]);
     }
-    if (s.includes("FROM retail_cash_counts") && s.includes("counted_cash_paisa IS NULL")) {
+    if (s.includes("FROM retail_cash_counts") && s.includes("IS NOT DISTINCT FROM")) {
       const [date, counterNo, branchId] = p as [string, number, string | null];
       const found = this.counts
         .filter(
           (c) =>
             c.business_date === date &&
             c.counter_no === counterNo &&
-            (c.branch_id ?? null) === (branchId ?? null) &&
-            c.counted_cash_paisa === null,
+            (c.branch_id ?? null) === (branchId ?? null),
         )
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       return this.q(found.slice(0, 1).map((r) => ({ ...r })));
