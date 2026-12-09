@@ -15,12 +15,12 @@ import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-session";
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
-// — Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name). Date-wise Owner Capital in / Cash Withdrawal out, against
+// — Owner Investment Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name). Date-wise Owner Investment in / Cash Withdrawal out, against
 // what, with a running total:
-//   Capital in   — expense paid by Owner Capital, supplier payment
-//                  by Owner Capital, counter Receiving
-//   Cash Withdrawal — customer receipt into Owner Capital (owner took
+//   Capital in   — expense paid by Owner Investment, supplier payment
+//                  by Owner Investment, counter Receiving
+//   Cash Withdrawal — customer receipt into Owner Investment (owner took
 //                  the shop's money), Cash Withdrawal from counter
 // Every row is the same entry Account Transactions / Account Heads
 // read (journal-backed), so figures tie everywhere. Owner /
@@ -118,7 +118,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
-                'Cash receiving', COALESCE(m.party_name, 'Owner Capital'),
+                'Cash receiving', COALESCE(m.party_name, 'Owner Investment'),
                 m.note, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            JOIN accounts a ON a.id = m.account_head_id AND a.code = '3000'
@@ -186,7 +186,7 @@ export async function GET(req: Request) {
       ...result.rows.map((r) =>
         [
           r.date,
-          r.direction === "capital_in" ? "Owner Capital" : "Cash Withdrawal",
+          r.direction === "capital_in" ? "Owner Investment" : "Cash Withdrawal",
           r.against_type,
           r.against_name ?? "",
           r.note ?? "",

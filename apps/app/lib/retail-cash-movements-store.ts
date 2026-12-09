@@ -73,7 +73,7 @@ export interface ReceivingHeadOption {
   id: string;
   code: string;
   name: string;
-  /** Display label — Owner's Equity reads "Owner Capital". */
+  /** Display label — Owner's Equity reads "Owner Investment". */
   label: string;
 }
 
@@ -81,7 +81,7 @@ export interface ReceivingHeadOption {
  * (225, owner Dec 10 ~03:45) The receiving types for the popup
  * dropdown: every active income head the owner can mean (Sales
  * Revenue and the Discounts Given contra stay out — a counter
- * receiving is neither) plus Owner Capital (Owner's Equity),
+ * receiving is neither) plus Owner Investment (Owner's Equity),
  * first, because owner cash in is the common case. A new type
  * made in the popup lands here on its own next time.
  */
@@ -99,7 +99,7 @@ export async function fetchReceivingHeads(
   );
   return res.rows.map((r) => ({
     ...r,
-    label: r.code === "3000" ? "Owner Capital" : r.name,
+    label: r.code === "3000" ? "Owner Investment" : r.name,
   }));
 }
 
@@ -269,7 +269,7 @@ export async function recordCashMovement(
       if (existing.rows[0]) {
         headId = existing.rows[0].id;
         headCode = existing.rows[0].code;
-        headLabel = headCode === "3000" ? "Owner Capital" : existing.rows[0].name;
+        headLabel = headCode === "3000" ? "Owner Investment" : existing.rows[0].name;
       } else {
         const maxRes = await client.query<{ max_code: string | null }>(
           `SELECT MAX(code::int)::text AS max_code FROM accounts
@@ -297,7 +297,7 @@ export async function recordCashMovement(
       }
       headId = head.rows[0].id;
       headCode = head.rows[0].code;
-      headLabel = headCode === "3000" ? "Owner Capital" : head.rows[0].name;
+      headLabel = headCode === "3000" ? "Owner Investment" : head.rows[0].name;
     }
   }
   const res = await client.query(

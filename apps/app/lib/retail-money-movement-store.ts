@@ -284,7 +284,7 @@ function methodMemoSuffix(method: PaymentMethod, bankName?: string | null): stri
     : method === "cheque" ? "Cheque"
     : method === "jazzcash" ? "JazzCash"
     : method === "easypaisa" ? "EasyPaisa"
-    : method === "owner_pocket" ? "Owner Capital"
+    : method === "owner_pocket" ? "Owner Investment"
     : "Cash";
   return bankName ? ` (${label} — ${bankName})` : ` (${label})`;
 }
@@ -368,7 +368,7 @@ export async function journalBankDeposit(
  * value everywhere (Dec 9 tie-out rule).
  * (225, owner Dec 10 ~03:45) The receiving now carries its TYPE:
  * the journal credits the selected head (an income head, or
- * Owner's Equity for Owner Capital) and the memo names it, so it
+ * Owner's Equity for Owner Investment) and the memo names it, so it
  * is always clear kis cheez ki receiving hai. */
 export async function journalReceiving(
   client: PoolClient,

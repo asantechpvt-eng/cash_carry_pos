@@ -179,7 +179,7 @@ function ReceivingPopup({
   const [error, setError] = useState<string | null>(null);
   // (225, owner Dec 10 ~03:45) Receiving type — kis cheez ki
   // receiving hai, select karna lazmi hai (Expense head jaisi
-  // sense). Owner Capital pehle, phir income heads; naya type
+  // sense). Owner Investment pehle, phir income heads; naya type
   // yahin se banta hai aur agli dafa dropdown mein khud aata hai.
   const [heads, setHeads] = useState<
     { id: string; code: string; name: string; label: string }[]

@@ -351,7 +351,7 @@ export async function createRetailExpense(
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
         : paidFrom === "owner_pocket"
-          ? "Owner Capital"
+          ? "Owner Investment"
           : "Cash";
 
   const id = crypto.randomUUID();

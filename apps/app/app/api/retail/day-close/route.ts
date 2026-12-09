@@ -403,7 +403,7 @@ export async function GET(req: Request) {
     // (225, owner Dec 10) Receiving by TYPE for My Today — kis
     // cheez ki receiving hai, har type apni line, total wahi.
     const receivingByTypeRes = await client.query(
-      `SELECT CASE WHEN a.code = '3000' THEN 'Owner Capital'
+      `SELECT CASE WHEN a.code = '3000' THEN 'Owner Investment'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
          FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
@@ -443,7 +443,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT m.created_at, m.kind,
                 CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
-                     WHEN a.code = '3000' THEN 'Owner Capital'
+                     WHEN a.code = '3000' THEN 'Owner Investment'
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, m.note, 'cash',
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa

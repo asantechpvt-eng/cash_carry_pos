@@ -21,7 +21,7 @@ export interface CashMovementInput {
    *  (retail_banks id) — null for safe drops, which have no bank. */
   bank_id: string | null;
   /** (225, owner Dec 10) Receiving type/head (accounts id): an
-   *  income head, or Owner's Equity for Owner Capital. Null on
+   *  income head, or Owner's Equity for Owner Investment. Null on
    *  other kinds and on receiving recorded before types existed
    *  (those journalled to Other Income). */
   account_head_id: string | null;

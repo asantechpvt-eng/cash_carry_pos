@@ -105,8 +105,8 @@ export const REPORT_GROUPS: ReportGroup[] = [
       },
       {
         id: "owner-capital",
-        title: "Owner Capital Report",
-        description: "Owner Capital in and Cash Withdrawal out, date-wise with running total — supplier payments, expenses, cash receiving and customer receipts paid from the owner's own pocket.",
+        title: "Owner Investment Report",
+        description: "Owner Investment in and Cash Withdrawal out, date-wise with running total — supplier payments, expenses, cash receiving and customer receipts paid from the owner's own pocket.",
         keywords: "owner capital drawings pocket owner account equity paisa dala nikala",
         roles: MANAGERS,
       },

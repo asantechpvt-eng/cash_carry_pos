@@ -281,7 +281,7 @@ export async function DELETE(req: Request) {
       debitCode: (row.head_code as string | null) ?? undefined,
       typeName:
         row.head_code === "3000"
-          ? "Owner Capital"
+          ? "Owner Investment"
           : ((row.head_name as string | null) ?? null),
     });
     if (isFailure(reversal)) throw new MoneyJournalError(reversal);

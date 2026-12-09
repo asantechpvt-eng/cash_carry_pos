@@ -1403,8 +1403,8 @@ interface ExpenseRow {
 
 
 // ---------------------------------------------------------------------------
-// Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name) — Owner Capital in / Cash Withdrawal out, date-wise with a
+// Owner Investment Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name) — Owner Investment in / Cash Withdrawal out, date-wise with a
 // running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
@@ -1458,7 +1458,7 @@ function OwnerCapitalSection() {
   }, [range, branch]);
 
   return (
-    <Card title="Owner Capital Report">
+    <Card title="Owner Investment Report">
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
@@ -1489,10 +1489,10 @@ function OwnerCapitalSection() {
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && (
-        <p className="text-sm text-muted">Loading Owner Capital Report…</p>
+        <p className="text-sm text-muted">Loading Owner Investment Report…</p>
       )}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No Owner Capital or Cash Withdrawal entries in this range.</EmptyNote>
+        <EmptyNote>No Owner Investment or Cash Withdrawal entries in this range.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1515,7 +1515,7 @@ function OwnerCapitalSection() {
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
-                      {r.direction === "capital_in" ? "Owner Capital" : "Cash Withdrawal"}
+                      {r.direction === "capital_in" ? "Owner Investment" : "Cash Withdrawal"}
                     </span>
                   </td>
                   <td className={tdCls}>{r.against_type}</td>
@@ -1671,7 +1671,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
-                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Owner Capital" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
+                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Owner Investment" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>

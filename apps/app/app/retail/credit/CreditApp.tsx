@@ -1492,7 +1492,7 @@ export default function CreditApp({
                   <option>Card</option>
                   <option>Bank Transfer</option>
                   <option>Cheque</option>
-                  <option>Owner Capital</option>
+                  <option>Owner Investment</option>
                 </select>
               </label>
               {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
