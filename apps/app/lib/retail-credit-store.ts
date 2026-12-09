@@ -47,6 +47,10 @@ interface LedgerRow {
    *  came from a split bill — the ledger shows the breakdown
    *  ("Split: Cash Rs X · Card Rs Y · Credit Rs Z") under the
    *  row. Null for plain entries. */
+  /** (Owner Dec 9) How a payment was made — "Card" / "Bank
+   *  Transfer" / "Cash" badge on the ledger row. */
+  payment_method: string | null;
+  bank_name: string | null;
   split_legs: SplitLeg[] | null;
   /** The split sale's full total (the entry amount is only the
    *  credit portion). Null when not a split sale. */
@@ -62,10 +66,12 @@ async function fetchEntriesFor(
   const res = await client.query(
     `SELECT ct.id, ct.customer_id, ct.kind, ct.amount_paisa, ct.sale_id,
             ct.note, ct.created_by, ct.approved_by, ct.created_at,
+            ct.payment_method, b.name AS bank_name,
             s.split_legs AS sale_split_legs,
             s.total_paisa AS sale_total_paisa
        FROM credit_transactions ct
        LEFT JOIN retail_sales s ON s.id = ct.sale_id
+       LEFT JOIN retail_banks b ON b.id = ct.bank_id
       WHERE ct.customer_id = ANY($1)
       ORDER BY ct.created_at, ct.id`,
     [customerIds],
@@ -80,6 +86,8 @@ async function fetchEntriesFor(
       created_by: (row.created_by as string) ?? null,
       approved_by: (row.approved_by as string) ?? null,
       created_at: row.created_at as string,
+      payment_method: (row.payment_method as string | null) ?? null,
+      bank_name: (row.bank_name as string | null) ?? null,
       split_legs: (() => {
         const legs = splitLegsFromStored(row.sale_split_legs);
         return legs.length > 0 ? legs : null;

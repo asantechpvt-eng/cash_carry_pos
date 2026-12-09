@@ -27,7 +27,7 @@ import {
   retailReceiptBodyHtml,
   retailSlipDate,
 } from "./retail-slip-html.ts";
-import { splitBreakdownText } from "./retail-split.ts";
+import { saleMethodDisplayLabel, splitBreakdownText } from "./retail-split.ts";
 import type { SplitLeg } from "./retail-sale.ts";
 
 /** One signed credit-ledger row, as GET /api/retail/credit/[id]
@@ -42,6 +42,9 @@ export interface LedgerSlipEntry {
    *  entry came from a split bill. */
   split_legs?: { method: string; amountPaisa: number }[] | null;
   sale_total_paisa?: number | null;
+  /** (Owner Dec 9) Payment method word on the slip — "Card". */
+  payment_method?: string | null;
+  bank_name?: string | null;
 }
 
 export interface LedgerBill {
@@ -228,7 +231,7 @@ export function retailLedgerSlipHtml(input: LedgerSlipInput): string {
           .map(
             (p) =>
               `<tr>` +
-              `<td style="text-align:left;">${esc(retailSlipDate(p.created_at))}</td>` +
+              `<td style="text-align:left;">${esc(retailSlipDate(p.created_at))} · ${esc(saleMethodDisplayLabel(p.payment_method ?? "cash"))}${p.bank_name ? ` · ${esc(p.bank_name)}` : ""}</td>` +
               `<td style="text-align:right;">${money(Math.abs(p.amount_paisa))}</td></tr>`,
           )
           .join("") +
@@ -268,6 +271,8 @@ export interface SupplierSlipEntry {
   grn_id: string | null;
   created_at: string;
   balance_after_paisa: number;
+  payment_method?: string | null;
+  bank_name?: string | null;
 }
 
 export interface SupplierBill {
@@ -370,7 +375,7 @@ export function retailSupplierLedgerSlipHtml(
           .map(
             (p) =>
               `<tr>` +
-              `<td style="text-align:left;">${esc(retailSlipDate(p.created_at))}</td>` +
+              `<td style="text-align:left;">${esc(retailSlipDate(p.created_at))} · ${esc(saleMethodDisplayLabel(p.payment_method ?? "cash"))}${p.bank_name ? ` · ${esc(p.bank_name)}` : ""}</td>` +
               `<td style="text-align:right;">${money(Math.abs(p.amount_paisa))}</td></tr>`,
           )
           .join("") +

@@ -125,6 +125,7 @@
 // its minHeight.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
 import { retailUnitLabel } from "@/lib/retail-card";
 import {
@@ -5448,7 +5449,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             className="flex items-center justify-between gap-2 text-xs"
                           >
                             <span className="text-ink2">
-                              Counter {s.counter_no} · {s.payment_method} ·{" "}
+                              Counter {s.counter_no} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
                               {formatPaisa(s.total_paisa)}
                             </span>
                             <button
@@ -5480,7 +5481,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       className="flex items-center justify-between gap-2"
                     >
                       <span className="text-ink2">
-                        Counter {s.counter_no} · {s.payment_method} ·{" "}
+                        Counter {s.counter_no} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
                         {new Date(s.created_at).toLocaleTimeString("en-PK", {
                           timeZone: "Asia/Karachi",
                           hour: "numeric",
@@ -5723,7 +5724,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             {s.item_count} item(s)
                           </span>
                           <span className="tnum block text-xs text-muted">
-                            {s.payment_method} · {formatPaisa(s.total_paisa)}
+                            {saleMethodDisplayLabel(s.payment_method)} · {formatPaisa(s.total_paisa)}
                           </span>
                         </span>
                         <span className="flex shrink-0 gap-1.5">

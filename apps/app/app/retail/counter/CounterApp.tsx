@@ -177,6 +177,7 @@ import {
 } from "@/lib/retail-checkout";
 import {
   railSplitTypedTotalPaisa,
+  saleMethodDisplayLabel,
   splitBreakdownText,
   validateRailSplit,
 } from "@/lib/retail-split";
@@ -9505,7 +9506,7 @@ export default function CounterApp() {
                   >
                     <span className="text-ink2">
                       {q.op.preview.lines.length} item(s) ·{" "}
-                      {formatPaisa(q.op.preview.totalPaisa)} · {q.op.preview.paymentMethod}
+                      {formatPaisa(q.op.preview.totalPaisa)} · {saleMethodDisplayLabel(q.op.preview.paymentMethod)}
                       {q.op.preview.customerName ? ` · ${q.op.preview.customerName}` : ""} ·{" "}
                       {new Date(q.op.soldAt).toLocaleString("en-PK")}
                     </span>

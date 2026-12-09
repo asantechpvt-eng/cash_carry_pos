@@ -61,6 +61,7 @@ test("splitBreakdownText: one clear line per tender, joined", () => {
 
 test("saleMethodDisplayLabel: plain labels for every stored method", () => {
   assert.equal(saleMethodDisplayLabel("cash"), "Cash");
+  assert.equal(saleMethodDisplayLabel("card"), "Card");
   assert.equal(saleMethodDisplayLabel("bank_transfer"), "Bank Transfer");
   assert.equal(saleMethodDisplayLabel("cash_on_delivery"), "COD");
   assert.equal(saleMethodDisplayLabel("credit"), "Credit");

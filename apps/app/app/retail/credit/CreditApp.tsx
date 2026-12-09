@@ -18,6 +18,7 @@ import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { splitBreakdownText } from "@/lib/retail-split";
+import { PaymentMethodBadge, paymentMethodWord } from "../components/PaymentMethodBadge";
 import {
   buildKhataReminderMessage,
   khataAgePhrase,
@@ -114,6 +115,8 @@ interface LedgerEntry {
   /** (Dec 3, split clarity) The sale's split legs when this
    *  entry came from a split bill — shown as a sub-line under
    *  the row ("Split: Cash Rs X · Card Rs Y · Credit Rs Z"). */
+  payment_method?: string | null;
+  bank_name?: string | null;
   split_legs?: { method: string; amountPaisa: number }[] | null;
   sale_total_paisa?: number | null;
 }
@@ -914,6 +917,11 @@ export default function CreditApp({
                             <td className={tdCls}>{fmtDateTime(e.created_at)}</td>
                             <td className={tdCls}>{KIND_LABELS[e.kind] ?? e.kind}</td>
                             <td className={tdCls}>
+                              {e.kind === "payment" && (
+                                <span className="mb-0.5 block">
+                                  <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
+                                </span>
+                              )}
                               {e.note ?? "—"}
                               {/* (Dec 3, split clarity) A split bill's
                                   tender breakdown right under its
@@ -1327,7 +1335,7 @@ export default function CreditApp({
                     <tr key={e.id} className="border-b border-neutral-200">
                       <td className="py-1 pr-2">{fmtDate(e.created_at)}</td>
                       <td className="py-1 pr-2">{KIND_LABELS[e.kind] ?? e.kind}</td>
-                      <td className="py-1 pr-2">{e.note ?? "—"}</td>
+                      <td className="py-1 pr-2">{e.kind === "payment" ? `${paymentMethodWord(e.payment_method)}${e.bank_name ? ` · ${e.bank_name}` : ""}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className="py-1 text-right">
                         {e.amount_paisa < 0 ? "−" : "+"}
                         {formatPaisa(Math.abs(e.amount_paisa))}

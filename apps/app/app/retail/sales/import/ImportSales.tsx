@@ -13,6 +13,7 @@
 // are skipped.
 
 import { useRef, useState } from "react";
+import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { formatPaisa } from "@/lib/money";
 import {
   parseSalesImportCsv,
@@ -202,7 +203,7 @@ export default function ImportSales() {
                       <td className={tdCls}>{b.billRef}</td>
                       <td className={tdCls}>{b.date}</td>
                       <td className={tdCls}>{b.customerName ?? "Walking Customer"}</td>
-                      <td className={tdCls}>{b.paymentMethod}</td>
+                      <td className={tdCls}>{saleMethodDisplayLabel(b.paymentMethod)}</td>
                       <td className={tdNumCls}>{b.lines.length}</td>
                       <td className={tdNumCls}>{formatPaisa(b.totalPaisa)}</td>
                     </tr>

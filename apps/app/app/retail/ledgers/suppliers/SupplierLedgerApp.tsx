@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiDelete, apiGet, apiPost } from "@/lib/client";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
-import { PAYMENT_METHOD_LABELS, type PaymentMethod } from "@/lib/retail-payment-method";
+import { PaymentMethodBadge } from "../../components/PaymentMethodBadge";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -856,10 +856,8 @@ export default function SupplierLedgerApp({
                           <td className={tdCls}>
                             <span className="block font-semibold text-ink">{e.label}</span>
                             {e.kind === "payment" && (
-                              <span className="block text-xs font-semibold text-muted">
-                                {PAYMENT_METHOD_LABELS[(e.payment_method ?? "cash") as PaymentMethod] ??
-                                  e.payment_method}
-                                {e.bank_name ? ` · ${e.bank_name}` : ""}
+                              <span className="mt-0.5 block">
+                                <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
                               </span>
                             )}
                             {e.note && (

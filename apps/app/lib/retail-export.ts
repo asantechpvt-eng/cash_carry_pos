@@ -2329,7 +2329,7 @@ export function dashboardExportTable(input: DashboardExportInput): ExportTable {
   for (const s of input.recent_sales) {
     rows.push([
       "Recent sales",
-      `#${s.id.slice(0, 8)} · ${s.branch_name ?? "Unknown branch"} · Counter ${s.counter_no} · ${s.cashier_name ?? "—"} · ${s.payment_method === "split" && s.split_legs && s.split_legs.length > 0 ? saleMethodDisplay(s.payment_method, s.split_legs, formatPaisa) : s.payment_method} · ${s.created_at}`,
+      `#${s.id.slice(0, 8)} · ${s.branch_name ?? "Unknown branch"} · Counter ${s.counter_no} · ${s.cashier_name ?? "—"} · ${saleMethodDisplay(s.payment_method, s.split_legs, formatPaisa)} · ${s.created_at}`,
       1,
       s.total_paisa,
     ]);
