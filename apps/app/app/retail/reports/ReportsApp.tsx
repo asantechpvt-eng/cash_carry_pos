@@ -1402,7 +1402,7 @@ interface ExpenseRow {
 // ---------------------------------------------------------------------------
 // Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
 // name) — Owner Capital in / Owner Drawings out, date-wise with a
-// running total: supplier payments, expenses, counter receiving,
+// running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
 

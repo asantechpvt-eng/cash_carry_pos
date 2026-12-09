@@ -528,7 +528,7 @@ export default function CreditApp({
         partyName: selected.name,
         date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod === "Cash" ? "Counter (Cash)" : payMethod,
+        methodLabel: payMethod,
         paidByName: receivedByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(

@@ -118,7 +118,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
-                'Counter receiving', COALESCE(m.note, 'Cash received at counter'),
+                'Cash receiving', COALESCE(m.note, 'Cash received'),
                 m.note, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            LEFT JOIN branches b ON b.id = m.branch_id

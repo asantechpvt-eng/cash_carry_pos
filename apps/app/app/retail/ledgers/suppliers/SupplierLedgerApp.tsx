@@ -647,7 +647,7 @@ export default function SupplierLedgerApp({
         partyPhone: detail?.phone ?? null,
         date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod === "Cash" ? "Counter (Cash)" : payMethod,
+        methodLabel: payMethod,
         paidByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(

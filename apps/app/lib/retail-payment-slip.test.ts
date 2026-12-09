@@ -50,11 +50,11 @@ test("amount in words + all details on slip", () => {
   const html = retailPaymentSlipHtml({
     kind: "supplier_payment", shopName: "Shop", branchName: "Branch 1",
     partyName: "Sup", partyPhone: "0300", date: "2026-12-10T10:00:00Z",
-    amountPaisa: 4000, methodLabel: "Counter (Cash)", balanceAfterPaisa: 6000,
+    amountPaisa: 4000, methodLabel: "Cash", balanceAfterPaisa: 6000,
     paidByName: "Owner",
     allocations: [{ ref: "GRN-1", date: "2026-12-01", total_paisa: 10000, paid_before_paisa: 0, allocated_paisa: 4000, remaining_after_paisa: 6000 }],
   });
-  for (const s of ["Branch 1","0300","Counter (Cash)","Forty Rupees Only","GRN-1","Total maal","Paid before","This payment","Remaining","Paid by","Owner"]) {
+  for (const s of ["Branch 1","0300","Cash","Forty Rupees Only","GRN-1","Total maal","Paid before","This payment","Remaining","Paid by","Owner"]) {
     assert.ok(html.includes(s), `slip has ${s}`);
   }
 });
