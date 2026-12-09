@@ -54,7 +54,14 @@ export function parsePaymentMethod(raw: unknown): PaymentMethod | null {
   if (v === "bank" || v === "banktransfer") return "bank_transfer";
   // Professional label (owner Dec 10 ~01:36): "ACC Account" is
   // the stored owner_pocket source; drawings is the way out.
-  if (v === "owner_capital") return "owner_pocket";
+  if (
+    v === "acc_account" ||
+    v === "capital_account" ||
+    v === "owner_investment" ||
+    v === "owner_capital"
+  ) {
+    return "owner_pocket";
+  }
   return (PAYMENT_METHODS as readonly string[]).includes(v)
     ? (v as PaymentMethod)
     : null;
