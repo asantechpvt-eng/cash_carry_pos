@@ -125,7 +125,9 @@ import {
   canPutOnCredit,
   canUseTender,
   counterTenderToSaleMethod,
+  defaultBankId,
   enabledCounterTenders,
+  tenderCompletesDirectlyOnEnd,
   putOnCreditDisabledReason,
   refusedCreditPickBlocksPay,
   resolveCheckoutPreselect,
@@ -4078,11 +4080,27 @@ export default function CounterApp() {
   for (const [tender, text] of Object.entries(splitAmounts)) {
     splitAmountsPaisa[tender as CounterTender] = rupeesToPaisa(text ?? "");
   }
+  // (Dec 9, 2026 — owner: "Bank select pr popup araha wo ni ana
+  // chahye end sy end ho jay jasy bakio py hota") The default
+  // bank applies silently: a banked tender (single or split leg)
+  // with no explicit pick posts to the shop's first active bank
+  // (live: MEEZAN), so End completes with no bank-picker popup.
+  // An explicit pick in the modal / split rail still wins; the
+  // pickers below render these effective values, so what the
+  // cashier sees selected is exactly what posts.
+  const shopDefaultBankId = defaultBankId(banks);
+  const effectivePaymentBankId = paymentBankId ?? shopDefaultBankId;
+  const effectiveSplitBanks: Partial<Record<CounterTender, string | null>> =
+    {
+      ...splitBanks,
+      card: splitBanks.card ?? shopDefaultBankId,
+      bank_transfer: splitBanks.bank_transfer ?? shopDefaultBankId,
+    };
   const railSplit = validateRailSplit({
     hasLines: lines.length > 0,
     totalPaisa: netPayable,
     amounts: splitAmountsPaisa,
-    banks: splitBanks,
+    banks: effectiveSplitBanks,
     enabledMethods: enabledCounterTenders(paymentSettings),
     hasCustomer: selectedCustomer !== null,
     creditAllowed,
@@ -4093,17 +4111,20 @@ export default function CounterApp() {
   // (or split leg) must name its bank WHEN the tenant has at
   // least one bank. With no banks defined the sale completes
   // unassigned. An UNPAID sale posts as credit, so no bank is
-  // asked for it even when the tender button is card.
+  // asked for it even when the tender button is card. (Dec 9,
+  // 2026) The gate reads the EFFECTIVE bank (explicit pick or
+  // the shop default), so it only bites when every bank is
+  // inactive — never as a popup on the punch path.
   const bankRequiredMissing =
     banks.length > 0 &&
     (splitOpen
       ? BANKED_TENDERS.some(
           (t) =>
-            (splitAmountsPaisa[t] ?? 0) > 0 && !splitBanks[t],
+            (splitAmountsPaisa[t] ?? 0) > 0 && !effectiveSplitBanks[t],
         )
       : effectiveCheckoutStatus !== "unpaid" &&
         BANKED_TENDERS.includes(checkoutMethod) &&
-        !paymentBankId);
+        !effectivePaymentBankId);
   const canCompleteCheckout =
     (splitOpen ? railSplit.ok : checkoutValidation.ok) &&
     isValidCheckoutSaleDate(saleDate, todayInKarachi()) &&
@@ -4882,7 +4903,7 @@ export default function CounterApp() {
       // (173, Candela C5) The new bill fields ride the hold.
       salespersonId,
       salesperson,
-      paymentBankId,
+      paymentBankId: effectivePaymentBankId,
       additionalNote,
       receiptAdjustmentInput,
       receiptAdjustmentNote,
@@ -5380,8 +5401,12 @@ export default function CounterApp() {
     // tap never sends a bank even when the rail tender is a
     // banked one; the split legs are likewise never sent with an
     // override (an override is never a split).
-    ...(bodyStatus !== "unpaid" && paymentBankId
-      ? { paymentBankId }
+    // (Dec 9, 2026) Only a banked tender carries a bank — the
+    // silent default must never stamp a bank onto a cash bill.
+    ...(bodyStatus !== "unpaid" &&
+    BANKED_TENDERS.includes(bodyMethod) &&
+    effectivePaymentBankId
+      ? { paymentBankId: effectivePaymentBankId }
       : {}),
     // (Dec 3, rail split) The rail's legs, exactly as validated
     // — they sum to the NET payable on a mixed bill (189). Sent
@@ -6368,11 +6393,10 @@ export default function CounterApp() {
   // afterSale exactly as the modal path (Print checkbox → QZ
   // silent, browser dialog only when the silent send fails). A
   // SHORT tender opens the modal (the partial/credit + PIN path),
-  // keeping the typed amount; every non-cash tender opens the
-  // modal exactly as before. Cards/List keep the modal for every
-  // tender: they carry no tender chips and no Cash Paid field
-  // (payment is chosen in the modal, 145), so a direct complete
-  // there would remove the card path. A resumed Udhaar bill with
+  // keeping the typed amount. (Dec 9, 2026) Exact-charge tenders
+  // complete direct too (see the Bank branch in payNow); Cards
+  // keeps the modal for its other tenders: payment is chosen in
+  // the modal there (145). A resumed Udhaar bill with
   // the Cash chip explicitly picked completes as paid cash;
   // afterSale clears resumedCreditRef as any completed sale does.
   const payNow = () => {
@@ -6399,6 +6423,38 @@ export default function CounterApp() {
     // credit" button's flow, now on Pay itself.
     if (classicModeRef.current && checkoutMethod === "udhaar") {
       void putOnCredit();
+      return;
+    }
+    // (Dec 9, 2026 — owner: "Bank select pr popup araha wo ni ana
+    // chahye end sy end ho jay jasy bakio py hota") Bank Transfer
+    // selected (chip click or F1 cycle) → End/Pay completes the
+    // sale straight away, NO checkout popup — exactly like Cash
+    // and Credit. The bank posts silently to the shop's default
+    // bank (first active; live MEEZAN) unless another was picked
+    // in the modal/split rail. Classic: every exact-charge tender
+    // (Bank, Card, JazzCash, EasyPaisa, COD) completes this way —
+    // they charge exactly the total, nothing for a popup to ask.
+    // Cards: Bank Transfer completes this way too (parity); the
+    // other Cards tenders keep the modal, where payment is chosen.
+    if (
+      checkoutMethod === "bank_transfer" ||
+      (classicModeRef.current &&
+        tenderCompletesDirectlyOnEnd(checkoutMethod))
+    ) {
+      void (async () => {
+        const result = await completeCheckoutSale(undefined, {
+          method: checkoutMethod,
+          paymentStatus: "paid",
+          saleDate: todayInKarachi(),
+        });
+        if (result === "needs-credit-approval") {
+          // A paid bank sale should never need credit approval;
+          // if the server still asks, open the modal for the PIN
+          // instead of leaving a dead tap (the Cash rule).
+          setCreditApprovalNeeded(true);
+          setCheckoutOpen(true);
+        }
+      })();
       return;
     }
     if (classicModeRef.current && checkoutMethod === "cash") {
@@ -7666,7 +7722,7 @@ export default function CounterApp() {
             setSplitAmounts((prev) => ({ ...prev, [tender]: value }));
           }}
           splitBanks={banks}
-          splitBankIds={splitBanks}
+          splitBankIds={effectiveSplitBanks}
           onSplitBankChange={(tender, id) =>
             setSplitBanks((prev) => ({ ...prev, [tender]: id }))
           }
@@ -8989,7 +9045,7 @@ export default function CounterApp() {
                   setSplitAmounts((prev) => ({ ...prev, [tender]: value }));
                 }}
                 banks={banks}
-                bankIds={splitBanks}
+                bankIds={effectiveSplitBanks}
                 onBankChange={(tender, id) =>
                   setSplitBanks((prev) => ({ ...prev, [tender]: id }))
                 }
@@ -9016,12 +9072,24 @@ export default function CounterApp() {
               type="button"
               className="w-full rounded-xl bg-[#1b2f4a] px-4 py-[14px] text-base font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={lines.length === 0 || busy}
-              onClick={splitOpen ? payNow : openCheckout}
-              title={splitOpen ? "Complete the split payment (End)" : "Open checkout (End)"}
+              onClick={
+                splitOpen || checkoutMethod === "bank_transfer"
+                  ? payNow
+                  : openCheckout
+              }
+              title={
+                splitOpen
+                  ? "Complete the split payment (End)"
+                  : checkoutMethod === "bank_transfer"
+                    ? "Complete the bank transfer sale (End) — no popup"
+                    : "Open checkout (End)"
+              }
             >
               {splitOpen
                 ? `Split - End — ${formatPaisa(netPayable)}`
-                : `Checkout - End — ${formatPaisa(netPayable)}`}
+                : checkoutMethod === "bank_transfer"
+                  ? `Bank Transfer - End — ${formatPaisa(netPayable)}`
+                  : `Checkout - End — ${formatPaisa(netPayable)}`}
             </button>
             <button
               type="button"
@@ -9121,10 +9189,25 @@ export default function CounterApp() {
               type="button"
               className="w-full rounded-xl bg-[#1b2f4a] px-4 py-3 text-base font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={busy}
-              onClick={splitOpen ? payNow : openCheckout}
-              title={splitOpen ? "Complete the split payment (End)" : "Open checkout (End)"}
+              onClick={
+                splitOpen || checkoutMethod === "bank_transfer"
+                  ? payNow
+                  : openCheckout
+              }
+              title={
+                splitOpen
+                  ? "Complete the split payment (End)"
+                  : checkoutMethod === "bank_transfer"
+                    ? "Complete the bank transfer sale (End) — no popup"
+                    : "Open checkout (End)"
+              }
             >
-              {splitOpen ? "Split" : "Checkout"} — {formatPaisa(netPayable)}
+              {splitOpen
+                ? "Split"
+                : checkoutMethod === "bank_transfer"
+                  ? "Bank Transfer"
+                  : "Checkout"}{" "}
+              — {formatPaisa(netPayable)}
             </button>
           </div>
         </div>
@@ -9936,7 +10019,7 @@ export default function CounterApp() {
         // tender's bank and each split leg's bank.
         banks={banks}
         onCreateBank={createBank}
-        paymentBankId={paymentBankId}
+        paymentBankId={effectivePaymentBankId}
         onPaymentBankIdChange={setPaymentBankId}
         adjustmentPaisa={receiptAdjustmentPaisa}
         adjustmentInput={receiptAdjustmentInput}

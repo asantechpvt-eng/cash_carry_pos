@@ -11,6 +11,8 @@ import {
   canPutOnCredit,
   canUseTender,
   counterTenderTakesGiven,
+  defaultBankId,
+  tenderCompletesDirectlyOnEnd,
   counterTenderToSaleMethod,
   disabledCounterTenders,
   enabledCounterTenders,
@@ -302,4 +304,39 @@ test("refused Credit pick blocks the next non-credit pay (audit fix Dec 6)", () 
     }),
     false,
   );
+});
+
+// (Dec 9, 2026 — owner: "Bank select pr popup araha wo ni ana
+// chahye end sy end ho jay jasy bakio py hota") Bank Transfer
+// completes on End with no popup, posting silently to the shop's
+// default bank.
+test("defaultBankId: first active bank wins, none active = unassigned", () => {
+  assert.equal(defaultBankId([]), null);
+  assert.equal(
+    defaultBankId([{ id: "b1", is_active: false }]),
+    null,
+  );
+  assert.equal(
+    defaultBankId([
+      { id: "old", is_active: false },
+      { id: "meezan", is_active: true },
+      { id: "hbl", is_active: true },
+    ]),
+    "meezan",
+  );
+});
+
+test("tenderCompletesDirectlyOnEnd: exact-charge tenders only", () => {
+  for (const t of [
+    "bank_transfer",
+    "card",
+    "jazzcash",
+    "easypaisa",
+    "cash_on_delivery",
+  ] as const) {
+    assert.equal(tenderCompletesDirectlyOnEnd(t), true, t);
+  }
+  // Cash keeps its short-tender modal path; Credit its own path.
+  assert.equal(tenderCompletesDirectlyOnEnd("cash"), false);
+  assert.equal(tenderCompletesDirectlyOnEnd("udhaar"), false);
 });

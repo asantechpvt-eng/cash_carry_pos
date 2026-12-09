@@ -82,6 +82,39 @@ export function counterTenderToSaleMethod(tender: CounterTender): PaymentMethod 
   return tender === "udhaar" ? "credit" : tender;
 }
 
+/** (Dec 9, 2026 — owner: "Bank select pr popup araha wo ni ana
+ *  chahye end sy end ho jay jasy bakio py hota") The shop's
+ *  default bank: the first ACTIVE bank in the bank master list
+ *  (the API orders active first, then name — live that is the
+ *  shop's one bank, MEEZAN). A banked tender (Bank Transfer /
+ *  Card, single or split leg) silently posts to this bank when
+ *  the cashier has not picked another one, so End completes the
+ *  sale with no bank-picker popup. An explicit pick in the
+ *  checkout modal / split rail still wins; with no active bank
+ *  the sale completes unassigned, exactly as before. */
+export function defaultBankId(
+  banks: readonly { id: string; is_active: boolean }[],
+): string | null {
+  return banks.find((b) => b.is_active)?.id ?? null;
+}
+
+/** (Dec 9, 2026, same owner order) Tenders that charge exactly
+ *  the bill total — no amount given, no change — so End/Pay
+ *  completes them straight from the rail with no checkout popup,
+ *  exactly like Cash (full tender) and Credit already do in
+ *  Classic. Cash is NOT one: a short cash tender still opens the
+ *  modal (partial/credit + PIN path). Udhaar is not one either:
+ *  it has its own direct credit path. */
+export function tenderCompletesDirectlyOnEnd(tender: CounterTender): boolean {
+  return (
+    tender === "bank_transfer" ||
+    tender === "card" ||
+    tender === "jazzcash" ||
+    tender === "easypaisa" ||
+    tender === "cash_on_delivery"
+  );
+}
+
 /** Whether a tender is switched on for this shop. Cash, bank
  *  transfer, cash on delivery and udhaar (credit) are never gated;
  *  card / JazzCash / EasyPaisa follow their Retail Settings
