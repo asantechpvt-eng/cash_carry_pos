@@ -156,7 +156,7 @@ test("item 5 (bar fonts): switcher + Branch/Counter at 12px", () => {
 test("item 6 (drawer/popup buttons): bar + panel row buttons at 12px", () => {
   assert.ok(
     classic.includes(
-      '"rounded-lg border border-line bg-panel px-1 py-1 text-[11px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1.5 min-[1400px]:text-xs"',
+      '"rounded-lg border border-line bg-panel px-[3px] py-1 text-[10.5px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1 min-[1400px]:text-[11px] min-[1700px]:px-1.5 min-[1700px]:text-xs"',
     ),
     // Dec 5 responsive fix (owner laptop screenshots): the pin's
     // INTENT was "the strip stays one line at 1280", but at 12px

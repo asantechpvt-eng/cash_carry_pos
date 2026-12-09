@@ -99,7 +99,7 @@ test("header-fields: height funded from within — strip/function-bar/rail trims
     "comment inputs removed from the Classic strip Nov 30 ~19:03 (owner order)",
   );
   assert.ok(
-    classic.includes("gap-x-3 gap-y-1 border-t border-line py-0 pl-28 pr-3 text-xs min-[1400px]:gap-x-5"),
+    classic.includes("justify-between gap-x-2 gap-y-1 border-t border-line py-0 pl-24 pr-2 text-xs min-[1700px]:gap-x-5"),
     "the bottom strip runs gap-y-0 (Nov 30 header-fields funding; Nov 30 ~23:12: desktop panel chrome back; Dec 1 T3: gaps tighten below 1400px so the strip stays one line at 1280; Dec 1 design train: one-card chrome — hairline divider/tint inside the root card, geometry unchanged)",
   );
   // Function bar: 26px buttons.
@@ -374,7 +374,7 @@ test("header-fit: tightened row, search minimum, labels gone, arrow design (Dec 
     "the back arrow is the redesigned 24px navy button with an SVG chevron (Dec 3 owner order)",
   );
   assert.ok(
-    counterApp.includes('className="relative min-w-[260px] flex-1"'),
+    counterApp.includes('className="relative min-w-[170px] flex-1 min-[1400px]:min-w-[260px]"'),
     "the Cards search field keeps a 260px minimum",
   );
   assert.ok(

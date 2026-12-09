@@ -7439,7 +7439,7 @@ export default function CounterApp() {
             40px height as Classic's entry field — the shell's
             48px field-inset min-height used to govern it.) */}
         {!isClassic && (
-        <div className="relative min-w-[260px] flex-1">
+        <div className="relative min-w-[170px] flex-1 min-[1400px]:min-w-[260px]">
           <input
             ref={searchRef}
             className={inputCls}
@@ -7474,7 +7474,7 @@ export default function CounterApp() {
         {!isClassic && (
           <button
             type="button"
-            className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
+            className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
             onClick={() => setCardsProductListOpen(true)}
             aria-pressed={cardsProductListOpen}
             title="Open the product list — search, check stock, add items"
@@ -7488,7 +7488,7 @@ export default function CounterApp() {
             function bar. */}
         <button
           type="button"
-          className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-bold shadow-sm transition active:scale-[0.97] ${
+          className={`shrink-0 rounded-xl border px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold shadow-sm transition active:scale-[0.97] ${
             sessionState === "open"
               ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600"
               : sessionState === "closed"
@@ -7517,7 +7517,7 @@ export default function CounterApp() {
           <>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("expense")}
               aria-pressed={tillMoneyPopup === "expense"}
               title="Add an expense at this counter — a Cash expense reduces today's expected cash"
@@ -7526,7 +7526,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-600 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("receiving")}
               aria-pressed={tillMoneyPopup === "receiving"}
               title="Cash received at this counter without a bill or khata — increases today's expected cash"
@@ -7535,7 +7535,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("owner_out")}
               aria-pressed={tillMoneyPopup === "owner_out"}
               title="Owner takes cash from this counter into his pocket — reduces today's expected cash"
@@ -7544,7 +7544,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
               onClick={() => setDayClosePopup("today")}
               aria-pressed={dayClosePopup === "today"}
               title="Today's sale summary — cash, card, credit, returns, expenses"
@@ -7553,7 +7553,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
               onClick={() => setDayClosePopup("close")}
               aria-pressed={dayClosePopup === "close"}
               title="Close the day — count the cash, write it, press Day Close"
@@ -7828,7 +7828,7 @@ export default function CounterApp() {
           )}
           <button
             type="button"
-            className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
+            className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
             onClick={cancelCardsWholesalePick}
             title="Cancel this item without adding it"
           >

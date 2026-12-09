@@ -2812,7 +2812,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // function bar wrapped to two rows at 1280/1366 ("Day Close /
     // Exit" dropped). Below 1400px the buttons step down to 11px
     // so the whole strip holds one line; 1400px+ is unchanged.
-    "rounded-lg border border-line bg-panel px-1 py-1 text-[11px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1.5 min-[1400px]:text-xs";
+    // Bottom-bar fit (Dec 10 ~04:38, owner: "button 2nd line m
+    // chly gy hn… bottom bar k sides m space h"): Expense /
+    // Receiving / Cash Withdrawal joined the strip and Day
+    // Close + Exit wrapped again while side space sat empty.
+    // Buttons step down a notch below 1400px (10.5px, tighter
+    // padding) and the full 12px size + kbd hints return only
+    // at 1700px+, where the row provably fits one line.
+    "rounded-lg border border-line bg-panel px-[3px] py-1 text-[10.5px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1 min-[1400px]:text-[11px] min-[1700px]:px-1.5 min-[1700px]:text-xs";
   // Compact row-button class for the held / sales-return panel lists
   // (layout batch Nov 18 2026 — KKR 79cd17d1: Recent Orders drawer rows
   // went 13px -> 12px, px-1.5 py-1, min-h-9; KKR's min-h-9 was
@@ -5041,9 +5048,13 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           Payment Mode, print copies/type/stickers AND
           all the function-bar buttons live in this single strip
           under the grid. Comments fields removed (filhal);
-          pl-28 clears the Asan companion docked bottom-left. */}
+          pl-24 clears the Asan companion docked bottom-left
+          (Dec 10: pl-28 left side space empty while buttons
+          wrapped — 96px still clears the ~88px dock, and
+          justify-between spends the side space across the
+          strip so every button holds one line). */}
       <section
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-0 pl-28 pr-3 text-xs min-[1400px]:gap-x-5"
+        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line py-0 pl-24 pr-2 text-xs min-[1700px]:gap-x-5"
         aria-label="Payment, print and counter shortcuts"
       >
         <p className="flex shrink-0 items-center gap-1.5">
@@ -5198,7 +5209,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             the old second row merged into this ONE strip —
             every button reachable here, nothing dropped. */}
         <div
-          className="flex flex-wrap items-center gap-1 min-[1400px]:gap-2"
+          className="flex flex-wrap items-center gap-[3px] min-[1700px]:gap-2"
           role="toolbar"
           aria-label="Counter shortcuts"
         >
@@ -5213,10 +5224,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           </button>
           <button type="button" className={barBtn} disabled={!canPrintLast} onClick={onPrintLast} title="Print the current bill, or reprint the last receipt (Alt+P / F10)">
             Print Last{" "}
-            {/* Alt+P hint hides below 1400px (Dec 5 responsive
+            {/* Alt+P hint hides below 1700px (Dec 5 responsive
                 fix — same rule as Alt+L below): the strip must
                 stay one line at laptop widths. Title keeps it. */}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
               Alt+P
             </kbd>
           </button>
@@ -5225,10 +5236,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           </button>
           <button type="button" className={barBtn} onClick={() => setProductListOpen(true)} aria-pressed={productListOpen} title="Open the product list — search, check stock, add items (F3 / Alt+L)">
             Product List{" "}
-            {/* The Alt+L hint hides below 1400px (Dec 1 drive):
+            {/* The Alt+L hint hides below 1700px (Dec 1 drive):
                 the strip must stay one line at 1280 or the rail
                 overflows at 720 height. The title keeps the key. */}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
               Alt+L
             </kbd>
           </button>
@@ -5244,19 +5255,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           </button>
           <button type="button" className={barBtn} onClick={() => setRecentBillsOpen(true)} aria-pressed={recentBillsOpen} title="Today's bills, newest first — view, reprint, return, void (F9)">
             Recent Bills{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
               F9
             </kbd>
           </button>
           <button type="button" className={barBtn} disabled={lines.length === 0 || !canHold} onClick={onHold} title="Hold this bill — shared with this shop's counters (Alt+G)">
             Hold{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
               Alt+G
             </kbd>
           </button>
           <button type="button" className={barBtn} onClick={() => togglePanel("held")} aria-pressed={openPanel === "held"} title="Retrieve a held bill (Alt+T)">
             Retrieve{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
               Alt+T
             </kbd>
           </button>

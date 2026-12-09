@@ -88,7 +88,7 @@ test("desktop panels: ONE card root, divider strips, fields keep their borders",
     '<section className="relative border-b border-line px-3 py-0.5">',
     'className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[5px] bg-inset/40"',
     'className="flex shrink-0 flex-col gap-0 overflow-hidden rounded-[5px] bg-inset/40 px-4 pt-1 pb-1"',
-    'className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-0 pl-28 pr-3 text-xs min-[1400px]:gap-x-5"',
+    'className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line py-0 pl-24 pr-2 text-xs min-[1700px]:gap-x-5"',
     'className="flex flex-wrap items-center gap-1.5 min-[1400px]:gap-2"',
   ]) {
     assert.ok(classic.includes(panel), `section must sit in the one card: ${panel}`);
