@@ -72,12 +72,14 @@ interface Receipt {
   id: string; customer_id: string; customer_name: string;
   customer_phone: string | null; amount_paisa: number; note: string | null;
   created_at: string; created_by_name: string | null; is_reversed: boolean;
+  payment_method?: string | null; bank_name?: string | null;
 }
 interface SupplierPayment {
   id: string; supplier_id: string; supplier_name: string;
   supplier_phone: string | null; amount_paisa: number; note: string | null;
   branch_name: string | null; created_at: string;
   created_by_name: string | null; is_reversed: boolean;
+  payment_method?: string | null; bank_name?: string | null;
 }
 interface Bank { id: string; name: string; is_active?: boolean }
 
@@ -687,7 +689,7 @@ function ReceiptsTable({
                   <div className="text-xs text-muted">{r.customer_phone ?? ""}{r.is_reversed ? " · Reversed" : ""}</div>
                 </td>
                 <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
-                <td className={tdCls}>{r.note ?? "—"}</td>
+                <td className={tdCls}>{[r.payment_method, r.bank_name, r.note].filter(Boolean).join(" · ") || "—"}</td>
                 <td className={tdCls}>{r.created_by_name ?? "—"}</td>
                 <td className={tdCls}>
                   <div className="flex gap-1">
@@ -738,7 +740,7 @@ function PaymentsTable({
                 </td>
                 <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
                 <td className={tdCls}>{r.branch_name ?? "All"}</td>
-                <td className={tdCls}>{r.note ?? "—"}</td>
+                <td className={tdCls}>{[r.payment_method, r.bank_name, r.note].filter(Boolean).join(" · ") || "—"}</td>
                 <td className={tdCls}>{r.created_by_name ?? "—"}</td>
                 <td className={tdCls}>
                   <div className="flex gap-1">

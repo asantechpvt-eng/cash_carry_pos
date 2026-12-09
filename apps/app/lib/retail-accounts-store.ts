@@ -395,6 +395,7 @@ export async function fetchCustomerReceipts(
   const res = await client.query(
     `SELECT t.id, t.customer_id, c.name AS customer_name, c.phone AS customer_phone,
             (-t.amount_paisa)::bigint AS amount_paisa, t.note,
+            t.payment_method, bk.name AS bank_name,
             t.created_at, u.full_name AS created_by_name,
             EXISTS (SELECT 1 FROM credit_transactions r
                      WHERE r.customer_id = t.customer_id
@@ -402,6 +403,7 @@ export async function fetchCustomerReceipts(
                        AND r.note LIKE 'Reversal of receipt ' || t.id::text || '%') AS is_reversed
        FROM credit_transactions t
        JOIN customers c ON c.id = t.customer_id
+       LEFT JOIN retail_banks bk ON bk.id = t.bank_id
        LEFT JOIN users u ON u.id = t.created_by
       WHERE ${where.join(" AND ")}
       ORDER BY t.created_at DESC
@@ -409,6 +411,30 @@ export async function fetchCustomerReceipts(
     values,
   );
   return res.rows.map((r) => ({ ...r, amount_paisa: Number(r.amount_paisa) }));
+}
+
+/** Reverse the journal entry a receipt/payment posted (213:
+ *  source_ref = the ledger tx id), if one exists and is not yet
+ *  reversed. Keeps bank/cash journal balances exact after reversal. */
+async function reverseLinkedJournal(
+  client: PoolClient,
+  session: SessionClaims,
+  txId: string,
+): Promise<ApiFailure | null> {
+  const r = await client.query(
+    `SELECT e.id FROM journal_entries e
+      WHERE e.tenant_id = $1 AND e.source_ref = $2 AND e.source <> 'reversal'
+        AND NOT EXISTS (SELECT 1 FROM journal_entries x
+                         WHERE x.reverses_entry_id = e.id)
+      ORDER BY e.created_at DESC LIMIT 1`,
+    [session.tenantId, txId],
+  );
+  if (!r.rowCount) return null;
+  const mirror = await reverseJournalEntry(client, session, r.rows[0].id, {
+    requirePin: false,
+    memo: "Reversal of receipt/payment journal",
+  });
+  return isFailure(mirror) ? mirror : null;
 }
 
 export async function reverseCustomerReceipt(
@@ -434,6 +460,8 @@ export async function reverseCustomerReceipt(
     return fail(409, { error: "This receipt has already been reversed" });
   }
   const amount = -Number(cur.rows[0].amount_paisa);
+  const journalFailure = await reverseLinkedJournal(client, session, receiptId);
+  if (journalFailure) return journalFailure;
   await client.query(
     `INSERT INTO credit_transactions
        (tenant_id, customer_id, kind, amount_paisa, note, created_by)
@@ -504,6 +532,7 @@ export async function fetchSupplierPayments(
   const res = await client.query(
     `SELECT t.id, t.supplier_id, s.name AS supplier_name, s.phone AS supplier_phone,
             (-t.amount_paisa)::bigint AS amount_paisa, t.note, t.branch_id,
+            t.payment_method, bk.name AS bank_name,
             b.name AS branch_name, t.created_at,
             u.full_name AS created_by_name,
             EXISTS (SELECT 1 FROM supplier_transactions r
@@ -512,6 +541,7 @@ export async function fetchSupplierPayments(
                        AND r.note LIKE 'Reversal of supplier payment ' || t.id::text || '%') AS is_reversed
        FROM supplier_transactions t
        JOIN suppliers s ON s.id = t.supplier_id
+       LEFT JOIN retail_banks bk ON bk.id = t.bank_id
        LEFT JOIN branches b ON b.id = t.branch_id
        LEFT JOIN users u ON u.id = t.created_by
       WHERE ${where.join(" AND ")}
@@ -545,6 +575,8 @@ export async function reverseSupplierPayment(
     return fail(409, { error: "This payment has already been reversed" });
   }
   const amount = -Number(cur.rows[0].amount_paisa);
+  const journalFailure = await reverseLinkedJournal(client, session, paymentId);
+  if (journalFailure) return journalFailure;
   await client.query(
     `INSERT INTO supplier_transactions
        (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id)
