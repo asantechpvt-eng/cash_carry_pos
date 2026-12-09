@@ -429,6 +429,9 @@ export interface ReceiptData {
   }[];
   subtotal_paisa: number;
   discount: { name: string | null; reason: string | null; amount_paisa: number } | null;
+  /** (Dec 9, retail slip) YOU HAVE SAVED: money discount + free
+   *  unit value. Absent = the discount figure alone. */
+  saved_paisa?: number;
   service_charges: {
     name: string; amount_paisa: number;
     /** Schema 044: present only when the order was rung with a

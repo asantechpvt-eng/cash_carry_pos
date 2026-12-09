@@ -663,7 +663,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "products.promotion",
     menu: { label: "Promotion", href: "/retail/schemes" },
     what: {
-      en: "Promotion (Default Discount) is a product's own standing discount — flat Rs or percent off, applied on every sale automatically.",
+      en: "Promotion holds every automatic offer: a product's Default Discount (flat Rs or percent), Buy X Get Y free (one item or a whole category, cheapest free), Happy Hours (percent or Rs off inside set days and hours), bundles and percent/flat offers — on one item, a category or the whole bill, for all branches or one branch. The biggest saving wins on each item; schemes never stack.",
       roman: "Promotion (Default Discount) product ki apni mustaqil discount hai — flat Rs ya percent off, har sale par khud-ba-khud lagti hai.",
       ur: "Promotion (Default Discount) پروڈکٹ کی اپنی مستقل ڈسکاؤنٹ ہے — فلیٹ روپے یا فیصد، ہر سیل پر خود بخود لگتی ہے۔",
     },
@@ -673,6 +673,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
         "To set one, open the product form and fill Default Discount (Rs or %) — or set it from the Dead Stock list for slow items.",
         "Clear it (or set 0) to switch the discount off.",
         "The counter, Check Price, product list and slips all show the net price after this discount.",
+        "For Buy X Get Y or Happy Hours, open Promotion, pick the type, choose item/category/whole bill, set the quantities or days and hours, and create — the counter applies it automatically and shows a Happy Hours sign while it is live.",
       ],
       roman: [
         "Sidebar se Promotion khol kar saari discount schemes dekhein.",
@@ -689,6 +690,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     keywords: [
       "promotion", "scheme", "default discount", "discount scheme", "offer",
+      "buy one get one", "buy 2 get 1", "happy hours", "free item",
       "پروموشن", "اسکیم", "آفر",
     ],
   },

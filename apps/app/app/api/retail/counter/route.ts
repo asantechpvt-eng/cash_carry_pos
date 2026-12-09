@@ -272,8 +272,14 @@ export async function GET(req: Request) {
                   .filter((c): c is string => !!c),
               ),
             ],
+            // (Dec 9) Happy Hours schemes ship before their window
+            // opens so the counter indicator + preview switch on
+            // at the right minute without a reload.
+            { includeHappyOutsideHours: true },
           )
-        : await fetchActiveSchemes(client, new Date());
+        : await fetchActiveSchemes(client, new Date(), {
+            includeHappyOutsideHours: true,
+          });
     const defaultDiscountByProduct =
       resolveDefaultDiscountByProduct(activeSchemes);
     const productsWithMarkdown = products.map((p) => {

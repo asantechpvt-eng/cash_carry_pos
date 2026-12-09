@@ -567,6 +567,8 @@ interface DirectReceiptFields {
   lines: DirectReceiptLine[];
   subtotalPaisa: number;
   discountPaisa: number;
+  /** (Dec 9) YOU HAVE SAVED (discount + free-unit value). */
+  savedPaisa?: number;
   /** (Dec 2) The discount row's name when named scheme savings
    *  make up the WHOLE discount (e.g. "Default discount — Pepsi
    *  500ml") — prints as "Discount (<name>)". Null = the plain
@@ -648,6 +650,7 @@ function buildReceiptData(f: DirectReceiptFields): ReceiptData {
       f.discountPaisa > 0
         ? { name: f.discountName ?? null, reason: null, amount_paisa: f.discountPaisa }
         : null,
+    saved_paisa: f.savedPaisa ?? f.discountPaisa,
     service_charges: [],
     tax_breakdown:
       f.taxPaisa > 0
@@ -792,6 +795,7 @@ export function retailReceiptToReceiptData(
     })),
     subtotalPaisa: receipt.subtotalPaisa,
     discountPaisa: receipt.discountPaisa,
+    savedPaisa: receipt.savedPaisa,
     // (194, owner Dec 3 ~21:51: "default discount ka word ni
     // add krna") The slip NEVER names a scheme/Default
     // Discount — the saving shows only in the DISC. column +
@@ -862,6 +866,8 @@ export function retailBillToReceiptData(input: {
   lines: DirectReceiptLine[];
   subtotalPaisa: number;
   discountPaisa: number;
+  /** (Dec 9) YOU HAVE SAVED (discount + free-unit value). */
+  savedPaisa?: number;
   /** (Dec 2) Same rule as the completed receipt: named only when
    *  scheme savings are the whole discount. */
   discountName?: string | null;

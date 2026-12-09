@@ -279,7 +279,7 @@ test("defaultDiscountValueFromPayload reads the products-payload shape defensive
   assert.equal(defaultDiscountValueFromPayload(undefined), null);
   assert.equal(defaultDiscountValueFromPayload({ type: "flat_off", amount_paisa: 0 }), null);
   assert.equal(defaultDiscountValueFromPayload({ type: "percent_off", percent: 0 }), null);
-  assert.equal(defaultDiscountValueFromPayload({ type: "buy_x_get_y" }), null);
+  assert.equal(defaultDiscountValueFromPayload({ type: "buy_x_get_y" } as never), null);
 });
 
 test("resolveProductDefaultDiscountScheme: inactive tiers and oldest-first tiebreak", () => {
@@ -374,6 +374,7 @@ test("alignLineSchemeDiscounts clamps to what actually applied (bundle first)", 
   const lines = [{ notForDiscount: false }, { notForDiscount: false }];
   const ev = {
     lineDiscountsPaisa: [800, 800],
+    lineSchemeNames: [null, null],
     bundleDiscountPaisa: 400,
     totalDiscountPaisa: 2000,
     freeLines: [],
@@ -425,4 +426,213 @@ test("resolveDefaultDiscountByProduct: tier + oldest tiebreak at scale shape (sp
   const unmarked = dd({ id: "u", created_at: "2025-01-01T00:00:00Z", config: { productId: P1, amountPaisa: 300 } });
   const byProduct = resolveDefaultDiscountByProduct([newer, unmarked, older]);
   assert.deepEqual(byProduct.get(P1), { type: "flat_off", amountPaisa: 100 });
+});
+
+// ---------------------------------------------------------------------------
+// Discount engine (Dec 9, owner "han bna do" — Nimbus copy 2/5):
+// category Buy X Get Y (pooled, cheapest free), Happy Hours
+// (Asia/Karachi days + window), branch scope, interaction rules.
+// ---------------------------------------------------------------------------
+
+const P3 = "33333333-3333-4333-8333-333333333333";
+const BR1 = "44444444-4444-4444-8444-444444444444";
+const BR2 = "55555555-5555-4555-8555-555555555555";
+
+test("buy 2 get 1 same item: pay 2 take 3; qty drop below 2 removes the free unit", () => {
+  const bxgy = scheme({ type: "buy_x_get_y", config: { productId: P1, buyQty: 2, getQty: 1 } });
+  const two = evaluateSchemes([line({ qty: 2, lineTotalPaisa: 20000 })], [bxgy], NOW);
+  assert.equal(two.freeLines.length, 1);
+  assert.equal(two.freeLines[0].qty, 1);
+  assert.equal(two.freeLines[0].valuePaisa, 10000);
+  assert.equal(two.totalDiscountPaisa, 0); // free units, not paisa off
+  const three = evaluateSchemes([line({ qty: 3, lineTotalPaisa: 30000 })], [bxgy], NOW);
+  assert.equal(three.freeLines[0].qty, 1); // next free at 4 paid
+  const one = evaluateSchemes([line({ qty: 1 })], [bxgy], NOW);
+  assert.equal(one.freeLines.length, 0);
+  assert.equal(one.applications.length, 0);
+});
+
+test("category Buy X Get Y pools quantities and frees the cheapest item", () => {
+  const cat = scheme({
+    id: "catbx",
+    name: "Cold Drinks B2G1",
+    type: "buy_x_get_y",
+    config: { category: "Cold Drinks", buyQty: 2, getQty: 1 },
+  });
+  // 1 x Rs 150 + 1 x Rs 80 in the category = buy 2, cheapest (Rs 80) free extra.
+  const ev = evaluateSchemes(
+    [
+      line({ productId: P1, category: "Cold Drinks", qty: 1, unitPricePaisa: 15000, lineTotalPaisa: 15000 }),
+      line({ productId: P2, category: "Cold Drinks", qty: 1, unitPricePaisa: 8000, lineTotalPaisa: 8000 }),
+      line({ productId: P3, category: "Grocery", qty: 5, unitPricePaisa: 5000, lineTotalPaisa: 25000 }),
+    ],
+    [cat],
+    NOW,
+  );
+  assert.equal(ev.freeLines.length, 1);
+  assert.equal(ev.freeLines[0].productId, P2);
+  assert.equal(ev.freeLines[0].qty, 1);
+  assert.equal(ev.freeLines[0].valuePaisa, 8000);
+  assert.equal(ev.freeLines[0].schemeName, "Cold Drinks B2G1");
+  assert.equal(ev.applications[0].freeValuePaisa, 8000);
+  // Below threshold: only 1 in the category -> nothing.
+  const under = evaluateSchemes(
+    [line({ productId: P1, category: "Cold Drinks", qty: 1, unitPricePaisa: 15000, lineTotalPaisa: 15000 })],
+    [cat],
+    NOW,
+  );
+  assert.equal(under.freeLines.length, 0);
+});
+
+test("category Buy X Get Y is skipped when per-line discounts are worth more (best for customer)", () => {
+  const cat = scheme({
+    id: "catbx",
+    type: "buy_x_get_y",
+    config: { category: "Cold Drinks", buyQty: 2, getQty: 1 },
+  });
+  // Both items carry a 50% Default Discount: 2 x Rs 100 saves
+  // Rs 100 as discount, more than the Rs 100 free unit is worth
+  // (tie keeps the cash discount); at 60% it clearly wins.
+  const dd50 = scheme({ id: "dd", type: "percent_off", config: { category: "Cold Drinks", percent: 50 } });
+  const ev = evaluateSchemes(
+    [line({ category: "Cold Drinks", qty: 2, lineTotalPaisa: 20000 })],
+    [cat, dd50],
+    NOW,
+  );
+  assert.equal(ev.freeLines.length, 0);
+  assert.equal(ev.lineDiscountsPaisa[0], 10000);
+  // A small 5% default loses to the free unit: free applies and
+  // the bought quantity earns no second scheme (no stacking).
+  const dd5 = scheme({ id: "dd", type: "percent_off", config: { category: "Cold Drinks", percent: 5 } });
+  const ev2 = evaluateSchemes(
+    [line({ category: "Cold Drinks", qty: 2, lineTotalPaisa: 20000 })],
+    [cat, dd5],
+    NOW,
+  );
+  assert.equal(ev2.freeLines.length, 1);
+  assert.equal(ev2.lineDiscountsPaisa[0], 0);
+  // Leftover quantity above the bought set still earns its discount:
+  // qty 3, buy 2 get 1 -> 1 free + 5% on the leftover 1 x Rs 100.
+  const ev3 = evaluateSchemes(
+    [line({ category: "Cold Drinks", qty: 3, lineTotalPaisa: 30000 })],
+    [cat, dd5],
+    NOW,
+  );
+  assert.equal(ev3.freeLines[0].qty, 1);
+  assert.equal(ev3.lineDiscountsPaisa[0], 500);
+});
+
+test("product Buy X Get Y vs Default Discount: biggest saving wins, never both", () => {
+  const bxgy = scheme({ id: "bx", type: "buy_x_get_y", config: { productId: P1, buyQty: 2, getQty: 1 } });
+  // Rs 100 item x2: free unit worth Rs 100 beats 10% (Rs 20).
+  const pct10 = scheme({ id: "dd", type: "percent_off", config: { productId: P1, percent: 10 } });
+  const ev = evaluateSchemes([line({ qty: 2, lineTotalPaisa: 20000 })], [bxgy, pct10], NOW);
+  assert.equal(ev.freeLines.length, 1);
+  assert.equal(ev.lineDiscountsPaisa[0], 0);
+  assert.equal(ev.lineSchemeNames[0], "Scheme");
+  // 60% default (Rs 120) beats the free unit (Rs 100).
+  const pct60 = scheme({ id: "dd", type: "percent_off", config: { productId: P1, percent: 60 } });
+  const ev2 = evaluateSchemes([line({ qty: 2, lineTotalPaisa: 20000 })], [bxgy, pct60], NOW);
+  assert.equal(ev2.freeLines.length, 0);
+  assert.equal(ev2.lineDiscountsPaisa[0], 12000);
+});
+
+// Fri 2026-12-11 17:00 PKT = 12:00Z; 15:00 PKT = 10:00Z.
+const FRI_5PM_PKT = new Date("2026-12-11T12:00:00Z");
+const FRI_3PM_PKT = new Date("2026-12-11T10:00:00Z");
+const SAT_5PM_PKT = new Date("2026-12-12T12:00:00Z");
+
+test("Happy Hours applies only inside its Karachi days + window", () => {
+  const hh = scheme({
+    id: "hh",
+    name: "Friday Happy Hours",
+    type: "happy_hours",
+    config: { category: "Cold Drinks", percent: 20, happyDays: [5], happyFrom: "16:00", happyTo: "19:00" },
+  });
+  const bill = [line({ category: "Cold Drinks", qty: 2, lineTotalPaisa: 20000 })];
+  assert.equal(evaluateSchemes(bill, [hh], FRI_5PM_PKT).lineDiscountsPaisa[0], 4000);
+  assert.equal(evaluateSchemes(bill, [hh], FRI_3PM_PKT).lineDiscountsPaisa[0], 0);
+  assert.equal(evaluateSchemes(bill, [hh], SAT_5PM_PKT).lineDiscountsPaisa[0], 0);
+  // Window end is exclusive: 19:00 PKT sharp = no discount.
+  assert.equal(
+    evaluateSchemes(bill, [hh], new Date("2026-12-11T14:00:00Z")).lineDiscountsPaisa[0],
+    0,
+  );
+  // Flat Happy Hours on the whole bill: Rs 50 off each item line.
+  const hhFlat = scheme({
+    id: "hh2",
+    type: "happy_hours",
+    config: { amountPaisa: 5000, happyDays: [5], happyFrom: "16:00", happyTo: "19:00" },
+  });
+  const ev = evaluateSchemes(
+    [line({ lineTotalPaisa: 20000 }), line({ productId: P2, lineTotalPaisa: 3000, unitPricePaisa: 3000 })],
+    [hhFlat],
+    FRI_5PM_PKT,
+  );
+  assert.deepEqual(ev.lineDiscountsPaisa, [5000, 3000]); // capped at line total
+});
+
+test("Happy Hours overnight window runs past midnight", () => {
+  const hh = scheme({
+    type: "happy_hours",
+    config: { percent: 10, happyDays: [5], happyFrom: "22:00", happyTo: "02:00" },
+  });
+  // Fri 23:00 PKT and Sat 01:00 PKT are inside; Sat 23:00 is not.
+  assert.equal(isSchemeActiveAt(hh, new Date("2026-12-11T18:00:00Z")), true);
+  assert.equal(isSchemeActiveAt(hh, new Date("2026-12-11T20:00:00Z")), true);
+  assert.equal(isSchemeActiveAt(hh, new Date("2026-12-12T18:00:00Z")), false);
+});
+
+test("Happy Hours vs Default Discount: best single wins per line", () => {
+  const hh = scheme({
+    id: "hh",
+    type: "happy_hours",
+    config: { productId: P1, percent: 20, happyDays: [5], happyFrom: "16:00", happyTo: "19:00" },
+  });
+  const pct10 = scheme({ id: "dd", type: "percent_off", config: { productId: P1, percent: 10 } });
+  const ev = evaluateSchemes([line({ qty: 1 })], [hh, pct10], FRI_5PM_PKT);
+  assert.equal(ev.lineDiscountsPaisa[0], 2000); // 20% happy beats 10% default
+  const evOut = evaluateSchemes([line({ qty: 1 })], [hh, pct10], FRI_3PM_PKT);
+  assert.equal(evOut.lineDiscountsPaisa[0], 1000); // outside: default only
+});
+
+test("branch-scoped scheme applies only on its branch (fail closed)", () => {
+  const scoped = scheme({
+    type: "percent_off",
+    config: { productId: P1, percent: 10, branchId: BR1 },
+  });
+  assert.equal(evaluateSchemes([line({})], [scoped], NOW, { branchId: BR1 }).totalDiscountPaisa, 1000);
+  assert.equal(evaluateSchemes([line({})], [scoped], NOW, { branchId: BR2 }).totalDiscountPaisa, 0);
+  assert.equal(evaluateSchemes([line({})], [scoped], NOW).totalDiscountPaisa, 0);
+  assert.equal(evaluateSchemes([line({})], [scoped], NOW, { branchId: null }).totalDiscountPaisa, 0);
+});
+
+test("parseSchemeBody validates Happy Hours, category Buy X Get Y and branch scope", () => {
+  assert.ok("scheme" in parseSchemeBody({
+    name: "HH", type: "happy_hours",
+    config: { percent: 20, happyDays: [5, 6], happyFrom: "16:00", happyTo: "19:00", branchId: BR1 },
+  }));
+  assert.ok("error" in parseSchemeBody({
+    name: "HH", type: "happy_hours",
+    config: { percent: 20, amountPaisa: 500, happyDays: [5], happyFrom: "16:00", happyTo: "19:00" },
+  }));
+  assert.ok("error" in parseSchemeBody({
+    name: "HH", type: "happy_hours",
+    config: { percent: 20, happyDays: [], happyFrom: "16:00", happyTo: "19:00" },
+  }));
+  assert.ok("error" in parseSchemeBody({
+    name: "HH", type: "happy_hours",
+    config: { percent: 20, happyDays: [5], happyFrom: "16:00", happyTo: "16:00" },
+  }));
+  assert.ok("scheme" in parseSchemeBody({
+    name: "B2G1", type: "buy_x_get_y",
+    config: { category: "Cold Drinks", buyQty: 2, getQty: 1 },
+  }));
+  assert.ok("error" in parseSchemeBody({
+    name: "B2G1", type: "buy_x_get_y",
+    config: { productId: P1, category: "Cold Drinks", buyQty: 2, getQty: 1 },
+  }));
+  assert.ok("error" in parseSchemeBody({
+    name: "X", type: "percent_off", config: { percent: 10, branchId: "not-a-uuid" },
+  }));
 });

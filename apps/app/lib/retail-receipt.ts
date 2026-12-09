@@ -121,6 +121,10 @@ export interface RawRetailSale {
     scheme_id?: string | null;
     scheme_name?: string | null;
     discount_paisa?: number | string | null;
+    /** (Dec 9, migration 214) The free-unit value inside
+     *  discount_paisa — added to the money discount for the
+     *  slip's YOU HAVE SAVED (free units are saving too). */
+    free_value_paisa?: number | string | null;
   }[];
   items: RawRetailSaleItem[];
 }
@@ -254,6 +258,10 @@ export interface RetailReceipt {
   lines: RetailReceiptLine[];
   subtotalPaisa: number;
   discountPaisa: number;
+  /** (Dec 9) YOU HAVE SAVED figure: the money discount plus the
+   *  value of Buy X Get Y free units. Equals discountPaisa when
+   *  no free units rode the bill. */
+  savedPaisa: number;
   /** (194, owner Dec 3) The item-level slice of discountPaisa —
    *  Σ lines.discountPaisa. The ACC-style totals block prints
    *  ITEM GROSS AMOUNT (subtotalPaisa) + ITEM LEVEL DISCOUNT
@@ -450,6 +458,12 @@ export function shapeRetailReceipt(
     }),
     subtotalPaisa: num(sale.subtotal_paisa),
     discountPaisa: num(sale.discount_paisa),
+    savedPaisa:
+      num(sale.discount_paisa) +
+      (sale.schemes_applied ?? []).reduce(
+        (a, s) => a + num(s.free_value_paisa),
+        0,
+      ),
     // (194) Σ line discounts — the ITEM LEVEL DISCOUNT figure.
     itemLevelDiscountPaisa: (sale.items ?? []).reduce(
       (a, item) => a + num(item.discount_paisa) + num(item.scheme_discount_paisa),
@@ -699,6 +713,7 @@ export function shapeReturnReceipt(
     lines,
     subtotalPaisa: num(ret.gross_paisa),
     discountPaisa: num(ret.discount_paisa),
+    savedPaisa: 0,
     itemLevelDiscountPaisa: 0,
     // A return slip documents the return, not the original bill's
     // schemes — no scheme rows here.
@@ -817,6 +832,7 @@ export function shapeManualReturnReceipt(
     lines,
     subtotalPaisa: input.totalPaisa,
     discountPaisa: 0,
+    savedPaisa: 0,
     itemLevelDiscountPaisa: 0,
     totalPaisa: input.totalPaisa,
     taxPaisa: 0,

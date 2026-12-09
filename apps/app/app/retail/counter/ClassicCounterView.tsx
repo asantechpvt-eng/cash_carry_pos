@@ -561,7 +561,9 @@ interface ClassicCounterViewProps {
   lineSchemeDiscountsPaisa?: number[];
   schemeFreeValuePaisa?: number;
   schemeNames?: string[];
-  schemeFreeLines?: { productId: string; qty: number }[];
+  schemeFreeLines?: { productId: string; qty: number; schemeName?: string }[];
+  /** (Dec 9) Happy Hours schemes live right now (indicator). */
+  happyHoursNames?: string[];
   /** (185, Candela completion T2) The customer-% discount on this
    *  bill — CounterApp computes it with the same pure function the
    *  sale transaction runs; the rail's Customer Discount row shows
@@ -1082,6 +1084,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     schemeFreeValuePaisa = 0,
     schemeNames = [],
     schemeFreeLines = [],
+    happyHoursNames = [],
     customerDiscountPaisa = 0,
     couponsAvailable = false,
     couponInput = "",
@@ -4464,10 +4467,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 </dd>
               </div>
             )}
+            {happyHoursNames.length > 0 && (
+              <div className="flex min-h-[30px] items-center justify-between gap-2">
+                <dt className="min-w-0 flex-1 truncate font-semibold text-amber-300" title={happyHoursNames.join(", ")}>
+                  Happy Hours live: {happyHoursNames.join(", ")}
+                </dt>
+                <dd className="shrink-0 whitespace-nowrap font-semibold text-amber-300">ON</dd>
+              </div>
+            )}
             {schemeFreeLines.map((f, i) => (
               <div key={`${f.productId}-${i}`} className="flex min-h-[30px] items-center justify-between gap-2">
-                <dt className="min-w-0 flex-1 truncate text-faint">
+                <dt className="min-w-0 flex-1 truncate text-faint" title={f.schemeName ?? undefined}>
                   Free: {lines.find((l) => l.productId === f.productId)?.name ?? "Item"} × {f.qty}
+                  {f.schemeName ? ` (${f.schemeName})` : ""}
                 </dt>
                 <dd className="shrink-0 whitespace-nowrap font-semibold text-emerald-300">FREE</dd>
               </div>

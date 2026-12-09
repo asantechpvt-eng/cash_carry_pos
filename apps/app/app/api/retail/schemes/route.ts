@@ -53,15 +53,23 @@ export async function GET(req: Request) {
   }
   const data = await withTenant(session.tenantId, async (client) => {
     const settings = await fetchRetailWave2Settings(client);
+    // (Dec 9) Branches ride along for the branch-scope picker.
+    const branchesRes = await client.query(
+      "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
+    );
+    const branches = branchesRes.rows.map((r) => ({
+      id: r.id as string,
+      name: r.name as string,
+    }));
     if (limit === undefined) {
-      return { schemes: await fetchAllSchemes(client), settings };
+      return { schemes: await fetchAllSchemes(client), settings, branches };
     }
     const page = await fetchSchemesPage(client, {
       q: sp.get("q") ?? "",
       limit,
       offset,
     });
-    return { schemes: page.schemes, total: page.total, settings };
+    return { schemes: page.schemes, total: page.total, settings, branches };
   });
   return NextResponse.json(data);
 }

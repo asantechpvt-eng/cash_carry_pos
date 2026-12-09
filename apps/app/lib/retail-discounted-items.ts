@@ -17,6 +17,9 @@ export interface DiscountedItemLineInput {
   unit_price_paisa: number;
   discount_paisa: number;
   line_total_paisa: number;
+  /** (Dec 9) The scheme behind this line's saving, when one
+   *  applied (stored per line since migration 214). */
+  scheme_name?: string | null;
 }
 
 export interface DiscountedItemRow {
@@ -30,6 +33,7 @@ export interface DiscountedItemRow {
   gross_paisa: number;
   discount_paisa: number;
   line_total_paisa: number;
+  scheme_name: string | null;
 }
 
 export interface DiscountedItemsReport {
@@ -58,6 +62,7 @@ export function summarizeDiscountedItems(
     gross_paisa: l.line_total_paisa + l.discount_paisa,
     discount_paisa: l.discount_paisa,
     line_total_paisa: l.line_total_paisa,
+    scheme_name: l.scheme_name ?? null,
   }));
   const bills = new Set(rows.map((r) => r.sale_id));
   return {

@@ -17,11 +17,35 @@
 //   * percent_off rounds each line's discount DOWN to whole paisa.
 //   * flat_off is per matching line, capped at that line's total.
 //   * buy_x_get_y free quantity = floor(qty / buyQty) × getQty, and
-//     never more than the line qty itself.
+//     never more than the line qty itself. Free units are EXTRA
+//     units added at Rs 0 (buy 2 get 1: pay for 2, take 3).
+//   * (Dec 9, owner "han bna do" — Nimbus copy 2/5) buy_x_get_y on
+//     a CATEGORY pools the quantities of every line in that
+//     category: buy X from the category, the CHEAPEST item(s) are
+//     free (extra units at Rs 0). It only applies when the free
+//     value beats the per-line discounts the bought quantity would
+//     otherwise earn — best for the customer, never a surprise.
+//   * (Dec 9) happy_hours: percent or flat off an item, a category
+//     or the whole bill, only inside its days + time window
+//     (Asia/Karachi). Outside the window it applies nothing.
+//   * (Dec 9) config.branchId scopes any scheme to one branch;
+//     absent = every branch. A branch-scoped scheme never applies
+//     when the bill's branch is unknown or different (fail closed).
+// Interaction order (one rule set, counter preview = server):
+//   manual line Dis% first → bundle sets → category Buy X Get Y →
+//   best single scheme per leftover line (Default Discount /
+//   percent / flat / Happy Hours / product Buy X Get Y — biggest
+//   saving wins, never stacked on the same quantity) → receipt %
+//   on the net after schemes → customer % / coupon / loyalty.
+// Wholesale bills run the same engine on the typed wholesale
+// price: percent/Happy Hours come off the typed price and free
+// units are valued at it. Returns: a free unit refunds Rs 0; a
+// paid unit refunds what was paid for it (the scheme is not
+// clawed back).
 //
 // Money is integer paisa; quantities numeric with at most 3dp.
 
-export const SCHEME_TYPES = ["buy_x_get_y", "bundle", "percent_off", "flat_off"] as const;
+export const SCHEME_TYPES = ["buy_x_get_y", "bundle", "percent_off", "flat_off", "happy_hours"] as const;
 export type SchemeType = (typeof SCHEME_TYPES)[number];
 
 export function isSchemeType(value: unknown): value is SchemeType {
@@ -39,6 +63,19 @@ export interface SchemeConfig {
   discountPaisa?: number;
   discountPercent?: number;
   lines?: { productId: string; qty: number }[];
+  /** (Dec 9) Branch scope: only this branch runs the scheme.
+   *  Absent/null = every branch. */
+  branchId?: string | null;
+  /** (Dec 9) Happy Hours days of week, 0 = Sunday … 6 = Saturday
+   *  (Asia/Karachi). */
+  happyDays?: number[];
+  /** (Dec 9) Happy Hours window start "HH:MM" (Asia/Karachi,
+   *  inclusive). A window whose end is before its start runs
+   *  past midnight into the next day. */
+  happyFrom?: string;
+  /** (Dec 9) Happy Hours window end "HH:MM" (Asia/Karachi,
+   *  exclusive). */
+  happyTo?: string;
   /** (Dec 2, owner order) True when this scheme is the product's
    *  standing Default Discount — the one set from Product
    *  Definition. The marker lives in config JSON (no migration);
@@ -70,11 +107,148 @@ export interface SchemeBillLine {
   lineTotalPaisa: number;
 }
 
-export function isSchemeActiveAt(scheme: RetailScheme, now: Date): boolean {
+/** Switch + date window only (no Happy Hours time check). The
+ *  counter payload ships Happy Hours schemes on this rule so the
+ *  indicator can light up when the window opens mid-shift; the
+ *  evaluation itself always runs isSchemeActiveAt. */
+export function isSchemeDateActiveAt(scheme: RetailScheme, now: Date): boolean {
   if (!scheme.is_active) return false;
   if (scheme.starts_at && now.getTime() < Date.parse(scheme.starts_at)) return false;
   if (scheme.ends_at && now.getTime() >= Date.parse(scheme.ends_at)) return false;
   return true;
+}
+
+const KARACHI_WEEKDAY: Record<string, number> = {
+  Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+};
+const karachiClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Karachi",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** The Asia/Karachi day (0 = Sunday) and minutes since midnight
+ *  for an instant — the Happy Hours clock, identical on the
+ *  counter (any device timezone) and the server. */
+export function karachiDayMinutes(now: Date): { day: number; minutes: number } {
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  for (const part of karachiClock.formatToParts(now)) {
+    if (part.type === "weekday") day = KARACHI_WEEKDAY[part.value] ?? 0;
+    else if (part.type === "hour") hour = Number(part.value) % 24;
+    else if (part.type === "minute") minute = Number(part.value);
+  }
+  return { day, minutes: hour * 60 + minute };
+}
+
+function happyMinutes(value: string | undefined): number | null {
+  if (typeof value !== "string") return null;
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** True when `now` (Asia/Karachi) is inside the scheme's Happy
+ *  Hours days + window. Non-Happy-Hours schemes: always true.
+ *  A malformed window never applies (fail closed). */
+export function isHappyHoursActiveAt(scheme: RetailScheme, now: Date): boolean {
+  if (scheme.type !== "happy_hours") return true;
+  const days = scheme.config.happyDays ?? [];
+  const from = happyMinutes(scheme.config.happyFrom);
+  const to = happyMinutes(scheme.config.happyTo);
+  if (days.length === 0 || from === null || to === null || from === to) return false;
+  const { day, minutes } = karachiDayMinutes(now);
+  if (from < to) return days.includes(day) && minutes >= from && minutes < to;
+  // Overnight window (e.g. Fri 22:00 → 02:00): the evening part
+  // belongs to the listed day, the after-midnight part to the
+  // day before.
+  if (minutes >= from) return days.includes(day);
+  if (minutes < to) return days.includes((day + 6) % 7);
+  return false;
+}
+
+export function isSchemeActiveAt(scheme: RetailScheme, now: Date): boolean {
+  return isSchemeDateActiveAt(scheme, now) && isHappyHoursActiveAt(scheme, now);
+}
+
+/** (Dec 9) The Happy Hours schemes live right now for a branch —
+ *  the counter indicator's list. */
+export function activeHappyHours(
+  schemes: readonly RetailScheme[],
+  now: Date,
+  branchId?: string | null,
+): RetailScheme[] {
+  return schemes.filter(
+    (s) =>
+      s.type === "happy_hours" &&
+      isSchemeActiveAt(s, now) &&
+      (!s.config.branchId || s.config.branchId === branchId),
+  );
+}
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function rsText(paisa: number): string {
+  const rs = paisa / 100;
+  return `Rs ${Number.isInteger(rs) ? rs : rs.toFixed(2)}`;
+}
+function timeText(value: string | undefined): string {
+  const mins = happyMinutes(value);
+  if (mins === null) return value ?? "?";
+  const h24 = Math.floor(mins / 60);
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(mins % 60).padStart(2, "0")} ${suffix}`;
+}
+
+/** (Dec 9) One plain-English line saying exactly what a scheme
+ *  does — the Promotion list, the create-form preview and the
+ *  counter all read the same words. */
+export function describeScheme(
+  scheme: Pick<RetailScheme, "type" | "config">,
+  opts?: { productName?: string | null; branchName?: string | null },
+): string {
+  const c = scheme.config;
+  const target = c.productId
+    ? (opts?.productName ?? "selected item")
+    : c.category
+      ? `category ${c.category}`
+      : "whole bill";
+  let text: string;
+  switch (scheme.type) {
+    case "buy_x_get_y":
+      text = c.productId
+        ? `Buy ${c.buyQty ?? "?"} get ${c.getQty ?? "?"} free on ${target} — free units are extra, at Rs 0`
+        : `Buy ${c.buyQty ?? "?"} from ${c.category ? `category ${c.category}` : "the bill"} get ${c.getQty ?? "?"} free — cheapest item free, extra at Rs 0`;
+      break;
+    case "happy_hours": {
+      const off =
+        typeof c.percent === "number"
+          ? `${c.percent}% off`
+          : `${rsText(c.amountPaisa ?? 0)} off each item line`;
+      const days = (c.happyDays ?? []).map((d) => DAY_NAMES[d] ?? "?").join(", ");
+      text = `Happy Hours: ${off} on ${target}, ${days} ${timeText(c.happyFrom)}–${timeText(c.happyTo)}`;
+      break;
+    }
+    case "percent_off":
+      text = `${c.percent ?? 0}% off ${target}`;
+      break;
+    case "flat_off":
+      text = `${rsText(c.amountPaisa ?? 0)} off each item line (${target})`;
+      break;
+    case "bundle": {
+      const parts = (c.lines ?? []).map((l) => `${l.qty} item(s)`).join(" + ");
+      const disc =
+        c.discountPaisa !== undefined
+          ? rsText(c.discountPaisa)
+          : `${c.discountPercent ?? 0}%`;
+      text = `${parts} together → ${disc} off per set`;
+      break;
+    }
+  }
+  if (c.branchId) text += ` · ${opts?.branchName ?? "one branch only"}`;
+  return text;
 }
 
 function targetMatches(scheme: RetailScheme, line: SchemeBillLine): boolean {
@@ -91,6 +265,9 @@ export interface SchemeFreeLine {
   /** Value of the free units at the bill line's price (reporting). */
   valuePaisa: number;
   schemeId: string;
+  /** (Dec 9) The scheme's name — the counter free line and the
+   *  stored sale line carry it, so the saving is never anonymous. */
+  schemeName: string;
 }
 
 export interface SchemeApplication {
@@ -105,6 +282,10 @@ export interface SchemeApplication {
 export interface SchemeEvaluation {
   /** Discount paisa per bill-line index (per-line schemes only). */
   lineDiscountsPaisa: number[];
+  /** (Dec 9) Winning scheme name per bill-line index (the scheme
+   *  behind lineDiscountsPaisa, or the category Buy X Get Y that
+   *  consumed the line); null when no scheme touched the line. */
+  lineSchemeNames: (string | null)[];
   /** Bill-level discount from bundle schemes. */
   bundleDiscountPaisa: number;
   /** Total discount paisa (lines + bundles), capped at the subtotal. */
@@ -124,8 +305,13 @@ export function evaluateSchemes(
   lines: readonly SchemeBillLine[],
   schemes: readonly RetailScheme[],
   now: Date,
+  opts?: { branchId?: string | null },
 ): SchemeEvaluation {
-  const active = schemes.filter((s) => isSchemeActiveAt(s, now));
+  const active = schemes.filter(
+    (s) =>
+      isSchemeActiveAt(s, now) &&
+      (!s.config.branchId || s.config.branchId === (opts?.branchId ?? null)),
+  );
   const lineDiscounts = lines.map(() => 0);
   const freeLines: SchemeFreeLine[] = [];
   const apps = new Map<string, SchemeApplication>();
@@ -140,6 +326,7 @@ export function evaluateSchemes(
   // Quantities still available for per-line schemes (bundles consume
   // complete sets first).
   const remainingQty = lines.map((l) => l.qty);
+  const lineSchemeNames: (string | null)[] = lines.map(() => null);
 
   // --- Bundles (bill-level) -------------------------------------------
   let bundleDiscount = 0;
@@ -182,6 +369,117 @@ export function evaluateSchemes(
     appFor(scheme).discountPaisa += total;
   }
 
+  // --- Category Buy X Get Y (Dec 9): pooled quantities, cheapest
+  // free. Runs after bundles, before per-line schemes; the bought
+  // quantity is consumed so it cannot also earn a per-line scheme.
+  // Best-for-customer guard: if the free value does not beat the
+  // per-line discounts the bought quantity would have earned, the
+  // scheme is skipped and the lines keep their own discounts.
+  const bestPerLineValue = (i: number, qty: number): number => {
+    if (qty <= 0) return 0;
+    const line = lines[i];
+    const effectiveTotal = Math.round(line.unitPricePaisa * qty);
+    let best = 0;
+    for (const scheme of active) {
+      if (scheme.type === "bundle") continue;
+      if (scheme.type === "buy_x_get_y" && !scheme.config.productId) continue;
+      if (!targetMatches(scheme, line)) continue;
+      if (scheme.type === "buy_x_get_y") {
+        if (scheme.config.unitId && scheme.config.unitId !== line.unitId) continue;
+        const free = freeQtyFor(scheme.config.buyQty ?? 0, scheme.config.getQty ?? 0, qty);
+        best = Math.max(best, Math.round(free * line.unitPricePaisa));
+      } else if (scheme.type === "percent_off" || scheme.type === "happy_hours") {
+        if (typeof scheme.config.percent === "number" && scheme.config.percent > 0) {
+          best = Math.max(best, Math.floor((effectiveTotal * scheme.config.percent) / 100));
+        } else if (scheme.type === "happy_hours" && (scheme.config.amountPaisa ?? 0) > 0) {
+          // Flat per line: only forgone when the whole remaining
+          // line is consumed (a leftover still earns it).
+          if (qty >= remainingQty[i]) {
+            best = Math.max(best, Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal));
+          }
+        }
+      } else if (scheme.type === "flat_off") {
+        if (qty >= remainingQty[i]) {
+          best = Math.max(best, Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal));
+        }
+      }
+    }
+    return best;
+  };
+  for (const scheme of active) {
+    if (scheme.type !== "buy_x_get_y" || scheme.config.productId) continue;
+    const buyQty = scheme.config.buyQty ?? 0;
+    const getQty = scheme.config.getQty ?? 0;
+    if (buyQty <= 0 || getQty <= 0) continue;
+    const pool = lines
+      .map((l, i) => ({ l, i }))
+      .filter(
+        ({ l, i }) =>
+          remainingQty[i] > 0 &&
+          (!scheme.config.category || l.category === scheme.config.category),
+      );
+    const totalQty = pool.reduce((a, { i }) => a + remainingQty[i], 0);
+    const groups = Math.floor(totalQty / buyQty);
+    if (groups <= 0) continue;
+    const freeTotal = Math.min(groups * getQty, totalQty);
+    if (freeTotal <= 0) continue;
+    // Cheapest units are the free ones (extra units at Rs 0).
+    const cheapestFirst = [...pool].sort(
+      (a, b) => a.l.unitPricePaisa - b.l.unitPricePaisa || a.i - b.i,
+    );
+    const freeAlloc: { i: number; qty: number; value: number }[] = [];
+    let freeLeft = freeTotal;
+    for (const { l, i } of cheapestFirst) {
+      if (freeLeft <= 0) break;
+      const qty = Math.min(remainingQty[i], freeLeft);
+      if (qty <= 0) continue;
+      freeAlloc.push({ i, qty, value: Math.round(qty * l.unitPricePaisa) });
+      freeLeft -= qty;
+    }
+    const freeValue = freeAlloc.reduce((a, f) => a + f.value, 0);
+    if (freeValue <= 0) continue;
+    // The bought quantity is consumed from the most expensive
+    // lines first (those are the ones being paid for).
+    const dearestFirst = [...pool].sort(
+      (a, b) => b.l.unitPricePaisa - a.l.unitPricePaisa || a.i - b.i,
+    );
+    const consumeAlloc: { i: number; qty: number }[] = [];
+    let buyLeft = groups * buyQty;
+    for (const { i } of dearestFirst) {
+      if (buyLeft <= 0) break;
+      const qty = Math.min(remainingQty[i], buyLeft);
+      if (qty <= 0) continue;
+      consumeAlloc.push({ i, qty });
+      buyLeft -= qty;
+    }
+    const forgone = consumeAlloc.reduce(
+      (a, c) =>
+        a +
+        Math.max(
+          bestPerLineValue(c.i, remainingQty[c.i]) -
+            bestPerLineValue(c.i, remainingQty[c.i] - c.qty),
+          0,
+        ),
+      0,
+    );
+    if (freeValue <= forgone) continue;
+    for (const c of consumeAlloc) {
+      remainingQty[c.i] -= c.qty;
+      if (!lineSchemeNames[c.i]) lineSchemeNames[c.i] = scheme.name;
+    }
+    for (const f of freeAlloc) {
+      freeLines.push({
+        productId: lines[f.i].productId,
+        unitId: lines[f.i].unitId,
+        qty: f.qty,
+        valuePaisa: f.value,
+        schemeId: scheme.id,
+        schemeName: scheme.name,
+      });
+    }
+    appFor(scheme).freeValuePaisa += freeValue;
+  }
+
   // --- Per-line schemes: best single scheme per line ------------------
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -193,6 +491,8 @@ export function evaluateSchemes(
     let bestScheme: RetailScheme | null = null;
     for (const scheme of active) {
       if (scheme.type === "bundle") continue;
+      // Category / whole-bill Buy X Get Y ran pooled above.
+      if (scheme.type === "buy_x_get_y" && !scheme.config.productId) continue;
       if (!targetMatches(scheme, line)) continue;
       if (scheme.type === "buy_x_get_y") {
         if (scheme.config.unitId && scheme.config.unitId !== line.unitId) continue;
@@ -221,9 +521,25 @@ export function evaluateSchemes(
           bestScheme = scheme;
           bestFree = null;
         }
+      } else if (scheme.type === "happy_hours") {
+        // Inside its window only (isSchemeActiveAt already ran):
+        // percent of the line, or flat off the line — competing
+        // as the best single scheme like every other type.
+        let d = 0;
+        if (typeof scheme.config.percent === "number" && scheme.config.percent > 0) {
+          d = Math.floor((effectiveTotal * scheme.config.percent) / 100);
+        } else if ((scheme.config.amountPaisa ?? 0) > 0) {
+          d = Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal);
+        }
+        if (d > bestDiscount) {
+          bestDiscount = d;
+          bestScheme = scheme;
+          bestFree = null;
+        }
       }
     }
     if (!bestScheme) continue;
+    lineSchemeNames[i] = bestScheme.name;
     if (bestFree) {
       freeLines.push({
         productId: line.productId,
@@ -231,6 +547,7 @@ export function evaluateSchemes(
         qty: bestFree.qty,
         valuePaisa: bestFree.value,
         schemeId: bestScheme.id,
+        schemeName: bestScheme.name,
       });
       appFor(bestScheme).freeValuePaisa += bestFree.value;
     } else {
@@ -243,6 +560,7 @@ export function evaluateSchemes(
   const raw = lineDiscounts.reduce((a, b) => a + b, 0) + bundleDiscount;
   return {
     lineDiscountsPaisa: lineDiscounts,
+    lineSchemeNames,
     bundleDiscountPaisa: bundleDiscount,
     totalDiscountPaisa: Math.min(raw, subtotal),
     freeLines,
@@ -288,7 +606,7 @@ export function parseSchemeBody(
   }
   if (body.type !== undefined || !partial) {
     if (!isSchemeType(body.type)) {
-      return { error: "type must be buy_x_get_y, bundle, percent_off or flat_off" };
+      return { error: "type must be buy_x_get_y, bundle, percent_off, flat_off or happy_hours" };
     }
     out.type = body.type;
   }
@@ -322,12 +640,54 @@ export function parseSchemeBody(
       }
       if (raw.defaultDiscount) cfg.defaultDiscount = true;
     }
+    if (raw.branchId !== undefined && raw.branchId !== null && raw.branchId !== "") {
+      if (!isUuid(raw.branchId)) return { error: "config.branchId must be a valid id" };
+      cfg.branchId = raw.branchId;
+    }
     const t = type ?? (isSchemeType(body.type) ? body.type : null);
     if (t === "buy_x_get_y") {
       if (!isQty(raw.buyQty) || !isQty(raw.getQty)) {
         return { error: "Buy X Get Y needs buyQty and getQty above 0" };
       }
+      if (cfg.productId && cfg.category) {
+        return { error: "Buy X Get Y is on one item or one category, not both" };
+      }
       cfg.buyQty = raw.buyQty; cfg.getQty = raw.getQty;
+    } else if (t === "happy_hours") {
+      const days = raw.happyDays;
+      if (
+        !Array.isArray(days) || days.length === 0 || days.length > 7 ||
+        !days.every((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)
+      ) {
+        return { error: "Happy Hours needs at least one day of the week" };
+      }
+      cfg.happyDays = [...new Set(days as number[])].sort((a, b) => a - b);
+      const from = happyMinutes(raw.happyFrom as string);
+      const to = happyMinutes(raw.happyTo as string);
+      if (from === null || to === null || from === to) {
+        return { error: "Happy Hours needs a start and end time (HH:MM), different from each other" };
+      }
+      cfg.happyFrom = raw.happyFrom as string;
+      cfg.happyTo = raw.happyTo as string;
+      const hasPct = raw.percent !== undefined && raw.percent !== null;
+      const hasAmt = raw.amountPaisa !== undefined && raw.amountPaisa !== null;
+      if (hasPct === hasAmt) {
+        return { error: "Happy Hours needs exactly one of percent or amountPaisa" };
+      }
+      if (hasPct) {
+        if (typeof raw.percent !== "number" || raw.percent <= 0 || raw.percent > 100) {
+          return { error: "Happy Hours percent must be above 0 and at most 100" };
+        }
+        cfg.percent = raw.percent;
+      } else {
+        if (!isPaisa(raw.amountPaisa) || raw.amountPaisa === 0) {
+          return { error: "Happy Hours amountPaisa must be above 0" };
+        }
+        cfg.amountPaisa = raw.amountPaisa;
+      }
+      if (cfg.productId && cfg.category) {
+        return { error: "Happy Hours is on one item, one category, or the whole bill" };
+      }
     } else if (t === "percent_off") {
       if (typeof raw.percent !== "number" || raw.percent <= 0 || raw.percent > 100) {
         return { error: "Percent off needs a percent above 0 and at most 100" };

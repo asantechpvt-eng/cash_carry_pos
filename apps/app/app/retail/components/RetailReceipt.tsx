@@ -492,9 +492,9 @@ export function RetailReceipt({
         {/* (194, owner Dec 3) The ACC slip's boxed saving line:
             item-level + bill-level discount together. Never on
             a return slip. */}
-        {!receipt.isReturn && receipt.discountPaisa > 0 && (
+        {!receipt.isReturn && receipt.savedPaisa > 0 && (
           <p className="mt-3 border border-neutral-900 py-1 text-center text-[13px] font-bold">
-            YOU HAVE SAVED Rs. {formatPaisa(receipt.discountPaisa, "").trim()}
+            YOU HAVE SAVED Rs. {formatPaisa(receipt.savedPaisa, "").trim()}
           </p>
         )}
         <div className="my-3 border-t border-dashed" />

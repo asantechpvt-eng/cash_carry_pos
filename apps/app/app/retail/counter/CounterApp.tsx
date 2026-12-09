@@ -52,6 +52,7 @@ import {
   type PriceTier,
 } from "@/lib/retail-tiers";
 import {
+  activeHappyHours,
   alignLineSchemeDiscounts,
   billReturnLineSavingPaisa,
   defaultDiscountUnitSavingPaisa,
@@ -3697,6 +3698,19 @@ export default function CounterApp() {
   // line-level discounts (manual Dis% + scheme / Default
   // Discount), so the scheme saving must be known first — the
   // server resolves in the same order.
+  // (Dec 9, discount engine) A 30-second clock so Happy Hours
+  // switches on/off at the right minute mid-shift — the preview,
+  // the indicator and the server all read the same Karachi window.
+  const [schemeClock, setSchemeClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setSchemeClock(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const happyHoursLive = activeHappyHours(
+    schemes,
+    new Date(schemeClock),
+    branchId || null,
+  );
   const schemeEval = useMemo(
     () =>
       schemes.length === 0
@@ -3724,9 +3738,12 @@ export default function CounterApp() {
               .filter((l) => !l.notForDiscount)
               .map(({ notForDiscount: _nfd, ...l }) => l),
             schemes,
-            new Date(),
+            new Date(schemeClock),
+            // (Dec 9) Branch-scoped schemes preview only on their
+            // branch — the server re-checks on the sale branch.
+            { branchId: branchId || null },
           ),
-    [lines, schemes, productById, lineMoney],
+    [lines, schemes, productById, lineMoney, schemeClock, branchId],
   );
   const schemeDiscountPaisa = Math.min(
     schemeEval?.totalDiscountPaisa ?? 0,
@@ -4175,8 +4192,8 @@ export default function CounterApp() {
         // value comes off the total and their cost comes back
         // through the negative quantities below.
         total - returnTotalEstimate,
-        checkoutProfitItems(
-          lines.map((l) => {
+        checkoutProfitItems([
+          ...lines.map((l) => {
             const product = productById.get(l.productId);
             const unit = product?.units.find((u) => u.id === l.unitId) ?? null;
             return {
@@ -4185,7 +4202,18 @@ export default function CounterApp() {
               costPaisa: product?.cost_paisa ?? 0,
             };
           }),
-        ),
+          // (Dec 9) Buy X Get Y free units cost the shop too —
+          // the F8 profit figure carries their cost.
+          ...(schemeEval?.freeLines ?? []).map((f) => {
+            const product = productById.get(f.productId);
+            const unit = product?.units.find((u) => u.id === f.unitId) ?? null;
+            return {
+              qty: f.qty,
+              factorToBase: unit?.factor_to_base ?? 1,
+              costPaisa: product?.cost_paisa ?? 0,
+            };
+          }),
+        ]),
       )
     : null;
   const checkoutProfitPaisa = showProfit ? billProfitPaisa : null;
@@ -5852,6 +5880,7 @@ export default function CounterApp() {
           scheme_id: a.schemeId,
           scheme_name: a.schemeName,
           discount_paisa: a.discountPaisa + a.freeValuePaisa,
+          free_value_paisa: a.freeValuePaisa,
         })),
         // (Dec 3, rail split) The offline slip shows the split
         // breakdown too — the same legs the queued body carries.
@@ -5871,7 +5900,20 @@ export default function CounterApp() {
           scheme_discount_paisa: lineSchemeDiscountsPaisa[i] ?? 0,
           // (188) The line's own SP Code on the offline slip.
           salesperson_code: l.salespersonCode ?? null,
-        })),
+        })).concat(
+          // (Dec 9) Free units print on the offline slip too,
+          // exactly as the server appends them at sync.
+          (schemeEval?.freeLines ?? []).map((f) => ({
+            product_name: `${lines.find((l) => l.productId === f.productId)?.name ?? "Item"} (Free — ${f.schemeName})`,
+            unit_name: null,
+            qty: f.qty,
+            unit_price_paisa: 0,
+            line_total_paisa: 0,
+            discount_paisa: 0,
+            scheme_discount_paisa: 0,
+            salesperson_code: null,
+          })),
+        ),
       },
       {
         tenantName: shopName,
@@ -7060,6 +7102,17 @@ export default function CounterApp() {
               null)
             : null,
         })),
+        // (Dec 9) Free units ride the in-progress bill at Rs 0
+        // with their scheme named, like the completed slip.
+        ...(schemeEval?.freeLines ?? []).map((f) => ({
+          name: `${lines.find((l) => l.productId === f.productId)?.name ?? "Item"} (Free — ${f.schemeName})`,
+          unitName: null,
+          qty: f.qty,
+          unitPricePaisa: 0,
+          discountPaisa: 0,
+          lineTotalPaisa: 0,
+          salespersonCode: null,
+        })),
         // (189) Return lines ride the in-progress bill as
         // negative lines, like the completed receipt.
         ...returnLines.map((l) => ({
@@ -7076,6 +7129,8 @@ export default function CounterApp() {
       ],
       subtotalPaisa: subtotal,
       discountPaisa: totalDiscountPaisa + schemeDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + redeemPaisa,
+      // (Dec 9) YOU HAVE SAVED includes free-unit value.
+      savedPaisa: totalDiscountPaisa + schemeDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + redeemPaisa + schemeFreeValuePaisa,
       // (194, owner Dec 3 ~21:51) The slip never names a
       // scheme/Default Discount — the saving shows only in
       // the DISC. column + ITEM LEVEL DISCOUNT total.
@@ -7829,7 +7884,9 @@ export default function CounterApp() {
           schemeFreeLines={(schemeEval?.freeLines ?? []).map((f) => ({
             productId: f.productId,
             qty: f.qty,
+            schemeName: f.schemeName,
           }))}
+          happyHoursNames={happyHoursLive.map((h) => h.name)}
           loyaltyEnabled={loyaltySettings.enabled}
           loyaltyBalance={loyaltyBalance}
           redeemPoints={redeemPoints}
@@ -8893,10 +8950,22 @@ export default function CounterApp() {
                 </dd>
               </div>
             )}
+            {happyHoursLive.length > 0 && (
+              <div className="flex min-h-[32px] items-center justify-between gap-2">
+                <dt className="font-semibold text-amber-300">
+                  Happy Hours live
+                  <span className="block text-xs font-normal text-faint">
+                    {happyHoursLive.map((h) => h.name).join(", ")}
+                  </span>
+                </dt>
+                <dd className="tnum font-semibold text-amber-300">ON</dd>
+              </div>
+            )}
             {(schemeEval?.freeLines ?? []).map((f, i) => (
               <div key={i} className="flex min-h-[32px] items-center justify-between gap-2 text-xs">
                 <dt className="text-muted">
                   Free: {lines.find((l) => l.productId === f.productId)?.name ?? "Item"} × {f.qty}
+                  <span className="block text-faint">{f.schemeName}</span>
                 </dt>
                 <dd className="font-semibold text-emerald-300">FREE</dd>
               </div>

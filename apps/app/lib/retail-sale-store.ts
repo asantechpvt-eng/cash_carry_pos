@@ -663,6 +663,9 @@ export async function createRetailSale(
     /** (188, Candela D3/I3) Per-line salesperson (SP Code):
      *  null = the line follows the bill-level salesperson. */
     salespersonId: string | null;
+    /** (Dec 9) Set on an appended Buy X Get Y free line: the
+     *  scheme that granted it (stored as scheme_name). */
+    freeSchemeName?: string | null;
   }
   const lines: Line[] = [];
   for (const item of input.items) {
@@ -895,6 +898,8 @@ export async function createRetailSale(
   // (194) Per-line scheme discount (full-line indices; appended
   // free lines have no entry and store 0).
   let lineSchemeDiscountsPaisa: number[] = [];
+  // (Dec 9) Winning scheme name per full-bill line index.
+  let lineSchemeNames: (string | null)[] = [];
   if (wave2.retail_schemes_enabled) {
     const now = new Date();
     // (speed round 2) Only schemes that can affect THIS bill —
@@ -927,6 +932,10 @@ export async function createRetailSale(
           })),
         schemes,
         now,
+        // (Dec 9) Branch-scoped schemes run only on their branch —
+        // the resolved sale branch, never the client's word alone
+        // (branch lock above already refused a foreign branch).
+        { branchId },
       );
       const subtotalNow = lines.reduce((a, l) => a + l.lineTotalPaisa, 0);
       // (Audit fix, Dec 6, 2026) The scheme saving is capped by
@@ -949,6 +958,14 @@ export async function createRetailSale(
         schemeEval,
         schemeDiscountPaisa,
       );
+      {
+        let filteredIndex = 0;
+        lineSchemeNames = lines.map((l) =>
+          l.notForDiscount
+            ? null
+            : (schemeEval?.lineSchemeNames[filteredIndex++] ?? null),
+        );
+      }
       for (const free of schemeEval.freeLines) {
         const src = lines.find(
           (l) => l.productId === free.productId && l.unitId === free.unitId,
@@ -956,6 +973,7 @@ export async function createRetailSale(
         if (!src) continue;
         lines.push({
           ...src,
+          freeSchemeName: free.schemeName,
           qty: free.qty,
           baseQty: lineBaseQty(free.qty, src.factorToBase),
           unitPricePaisa: 0,
@@ -1644,9 +1662,16 @@ export async function createRetailSale(
     for (const app of schemeEval.applications) {
       await client.query(
         `INSERT INTO retail_sale_schemes
-           (tenant_id, sale_id, scheme_id, scheme_name, discount_paisa)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [tenantId, sale.id, app.schemeId, app.schemeName, app.discountPaisa + app.freeValuePaisa],
+           (tenant_id, sale_id, scheme_id, scheme_name, discount_paisa, free_value_paisa)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [
+          tenantId, sale.id, app.schemeId, app.schemeName,
+          app.discountPaisa + app.freeValuePaisa,
+          // (Dec 9, migration 214) The free-unit slice on its own,
+          // so the slip's YOU HAVE SAVED can add it to the money
+          // discount without double-counting.
+          app.freeValuePaisa,
+        ],
       );
     }
   }
@@ -1737,8 +1762,8 @@ export async function createRetailSale(
          (tenant_id, sale_id, product_id, unit_id, product_name, unit_name,
           qty, factor_to_base, base_qty, unit_price_paisa, line_total_paisa,
           tax_paisa, department_id, discount_paisa, price_override_paisa,
-          not_for_discount, salesperson_id, scheme_discount_paisa)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+          not_for_discount, salesperson_id, scheme_discount_paisa, scheme_name)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [
         tenantId,
         sale.id,
@@ -1770,6 +1795,9 @@ export async function createRetailSale(
         // saving (aligned before free lines were appended; free
         // lines store 0).
         lineSchemeDiscountsPaisa[lineIndex] ?? 0,
+        // (Dec 9, migration 214) The scheme behind this line's
+        // saving — or, on a free line, the scheme that granted it.
+        line.freeSchemeName ?? lineSchemeNames[lineIndex] ?? null,
       ],
     );
     const itemRow = priceRow(itemRes.rows[0]);
@@ -1871,6 +1899,9 @@ export async function createRetailSale(
             scheme_id: a.schemeId,
             scheme_name: a.schemeName,
             discount_paisa: a.discountPaisa + a.freeValuePaisa,
+            // (Dec 9) Free-unit slice — the immediate slip's
+            // YOU HAVE SAVED adds it (reprint reads the column).
+            free_value_paisa: a.freeValuePaisa,
           }))
         : [],
       loyalty: {
@@ -2034,7 +2065,7 @@ export async function fetchSaleSchemesApplied(
   saleId: string,
 ): Promise<{ scheme_id: string | null; scheme_name: string; discount_paisa: number }[]> {
   const res = await client.query(
-    `SELECT scheme_id, scheme_name, discount_paisa
+    `SELECT scheme_id, scheme_name, discount_paisa, free_value_paisa
        FROM retail_sale_schemes WHERE sale_id = $1
       ORDER BY created_at, scheme_name`,
     [saleId],
@@ -2043,6 +2074,7 @@ export async function fetchSaleSchemesApplied(
     scheme_id: (r.scheme_id as string | null) ?? null,
     scheme_name: r.scheme_name as string,
     discount_paisa: num(r.discount_paisa),
+    free_value_paisa: num(r.free_value_paisa ?? 0),
   }));
 }
 
@@ -2162,14 +2194,14 @@ export async function fetchRetailSales(
     }
   }
   const schemesRes = await client.query(
-    `SELECT sale_id, scheme_id, scheme_name, discount_paisa
+    `SELECT sale_id, scheme_id, scheme_name, discount_paisa, free_value_paisa
        FROM retail_sale_schemes WHERE sale_id = ANY($1)
       ORDER BY created_at, scheme_name`,
     [saleIds],
   );
   const schemesBySale = new Map<
     string,
-    { scheme_id: string | null; scheme_name: string; discount_paisa: number }[]
+    { scheme_id: string | null; scheme_name: string; discount_paisa: number; free_value_paisa: number }[]
   >();
   for (const r of schemesRes.rows) {
     const list = schemesBySale.get(r.sale_id as string) ?? [];
@@ -2177,6 +2209,7 @@ export async function fetchRetailSales(
       scheme_id: (r.scheme_id as string | null) ?? null,
       scheme_name: r.scheme_name as string,
       discount_paisa: num(r.discount_paisa),
+      free_value_paisa: num(r.free_value_paisa ?? 0),
     });
     schemesBySale.set(r.sale_id as string, list);
   }

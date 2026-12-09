@@ -1506,6 +1506,7 @@ interface DiscountedItemRow {
   gross_paisa: number;
   discount_paisa: number;
   line_total_paisa: number;
+  scheme_name?: string | null;
 }
 
 interface DiscountedItemsTotals {
@@ -1619,6 +1620,7 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
                 <th className={thNumCls}>Gross</th>
                 <th className={thNumCls}>Discount</th>
                 <th className={thNumCls}>Net</th>
+                <th className={thCls}>Scheme</th>
                 <th className={thCls}>Cashier</th>
               </tr>
             </thead>
@@ -1635,6 +1637,7 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
                   <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.discount_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.line_total_paisa)}</td>
+                  <td className={tdCls}>{r.scheme_name ?? "—"}</td>
                   <td className={tdCls}>{r.cashier_name}</td>
                 </tr>
               ))}
@@ -1646,6 +1649,7 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
                 <td className={tdNumCls}>{formatPaisa(visibleTotals.gross_paisa)}</td>
                 <td className={tdNumCls}>{formatPaisa(visibleTotals.discount_paisa)}</td>
                 <td className={tdNumCls}>{formatPaisa(visibleTotals.net_paisa)}</td>
+                <td className={tdCls} />
                 <td className={tdCls} />
               </tr>
             </tbody>

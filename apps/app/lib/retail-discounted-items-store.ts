@@ -55,13 +55,23 @@ export async function fetchDiscountedItems(
             -- so a Default-Discount line lists here with the
             -- same figure the slip's DISC. column prints.
             (i.discount_paisa + i.scheme_discount_paisa) AS discount_paisa,
-            (i.line_total_paisa - i.scheme_discount_paisa) AS line_total_paisa
+            (i.line_total_paisa - i.scheme_discount_paisa) AS line_total_paisa,
+            -- (Dec 9, migration 214) The scheme behind the saving;
+            -- older bills fall back to the bill's recorded scheme
+            -- names so the report never shows a blank scheme.
+            COALESCE(i.scheme_name, (
+              SELECT string_agg(DISTINCT ss.scheme_name, ', ')
+                FROM retail_sale_schemes ss WHERE ss.sale_id = s.id
+            )) AS scheme_name
        FROM retail_sales s
        JOIN retail_sale_items i ON i.sale_id = s.id
        LEFT JOIN products p ON p.id = i.product_id
        LEFT JOIN users u ON u.id = s.cashier_user_id
       WHERE s.status = 'completed'
-        AND (i.discount_paisa + i.scheme_discount_paisa) > 0
+        AND ((i.discount_paisa + i.scheme_discount_paisa) > 0
+             -- (Dec 9) A Buy X Get Y free line (Rs 0, scheme named)
+             -- lists too, so free units are visible in the report.
+             OR (i.unit_price_paisa = 0 AND i.scheme_name IS NOT NULL))
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptClause}${productClause}
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
     values,
@@ -76,6 +86,7 @@ export async function fetchDiscountedItems(
     unit_price_paisa: num(row.unit_price_paisa),
     discount_paisa: num(row.discount_paisa),
     line_total_paisa: num(row.line_total_paisa),
+    scheme_name: (row.scheme_name as string | null) ?? null,
   }));
   return summarizeDiscountedItems(inputs);
 }

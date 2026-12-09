@@ -2221,6 +2221,7 @@ export interface DiscountedItemExportRow {
   discount_paisa: number;
   line_total_paisa: number;
   cashier_name: string;
+  scheme_name?: string | null;
 }
 
 // Return Items Report (owner Dec 3, 2026) — same rows as the
@@ -2372,6 +2373,7 @@ export function discountedItemsExportTable(
       { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
       { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
       { key: "line_total_paisa", header: "Net (Rs)", format: "money" },
+      { key: "scheme_name", header: "Scheme" },
       { key: "cashier_name", header: "Cashier" },
     ],
     rows: rows.map((r) => [
@@ -2383,6 +2385,7 @@ export function discountedItemsExportTable(
       r.gross_paisa,
       r.discount_paisa,
       r.line_total_paisa,
+      r.scheme_name ?? "",
       r.cashier_name,
     ]),
     totals: [
@@ -2394,6 +2397,7 @@ export function discountedItemsExportTable(
       sum((r) => r.gross_paisa),
       sum((r) => r.discount_paisa),
       sum((r) => r.line_total_paisa),
+      "",
       "",
     ],
   };

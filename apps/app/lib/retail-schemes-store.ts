@@ -6,6 +6,7 @@ import {
   buildDefaultDiscountSchemeInput,
   defaultDiscountValueOf,
   isSchemeActiveAt,
+  isSchemeDateActiveAt,
   resolveProductDefaultDiscountScheme,
   type DefaultDiscountValue,
   type RetailScheme,
@@ -68,10 +69,23 @@ export async function fetchSchemesPage(
   };
 }
 
-/** Schemes active at `now` (switch + window) — the sale path's set. */
-export async function fetchActiveSchemes(client: PoolClient, now: Date): Promise<RetailScheme[]> {
+/** Schemes active at `now` (switch + window) — the sale path's set.
+ *  (Dec 9) opts.includeHappyOutsideHours: the counter payload also
+ *  ships Happy Hours schemes whose time window has not opened yet
+ *  (date window still enforced), so the counter indicator lights
+ *  up mid-shift without a reload. Evaluation still gates on the
+ *  window — shipping a scheme never applies it early. */
+export async function fetchActiveSchemes(
+  client: PoolClient,
+  now: Date,
+  opts?: { includeHappyOutsideHours?: boolean },
+): Promise<RetailScheme[]> {
   const all = await fetchAllSchemes(client);
-  return all.filter((s) => isSchemeActiveAt(s, now));
+  return all.filter((s) =>
+    opts?.includeHappyOutsideHours && s.type === "happy_hours"
+      ? isSchemeDateActiveAt(s, now)
+      : isSchemeActiveAt(s, now),
+  );
 }
 
 /** (speed-46810, owner Dec 8 "Software slow bht ho gya h") Active
@@ -86,6 +100,7 @@ export async function fetchActiveSchemesForSlice(
   now: Date,
   productIds: readonly string[],
   categories: readonly string[],
+  opts?: { includeHappyOutsideHours?: boolean },
 ): Promise<RetailScheme[]> {
   const res = await client.query(
     `SELECT ${SCHEME_COLS} FROM retail_schemes
@@ -109,7 +124,13 @@ export async function fetchActiveSchemesForSlice(
       ORDER BY name`,
     [productIds, categories],
   );
-  return res.rows.map((r) => toScheme(r)).filter((s) => isSchemeActiveAt(s, now));
+  return res.rows
+    .map((r) => toScheme(r))
+    .filter((s) =>
+      opts?.includeHappyOutsideHours && s.type === "happy_hours"
+        ? isSchemeDateActiveAt(s, now)
+        : isSchemeActiveAt(s, now),
+    );
 }
 
 export async function insertScheme(

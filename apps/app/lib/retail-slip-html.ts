@@ -478,10 +478,12 @@ export function retailReceiptBodyHtml(
 
   // --- YOU HAVE SAVED (194, owner Dec 3) -----------------------
   // The ACC slip's boxed saving line: item-level + bill-level
-  // discount together. Never on a return slip.
-  if (!receipt.is_return && totalDiscount > 0) {
+  // discount together. (Dec 9) Buy X Get Y free-unit value rides
+  // saved_paisa and counts too. Never on a return slip.
+  const savedPaisa = Math.max(totalDiscount, receipt.saved_paisa ?? 0);
+  if (!receipt.is_return && savedPaisa > 0) {
     parts.push(
-      `<div style="border:1px solid #111;margin-top:10px;padding:5px 0;text-align:center;font-size:13px;font-weight:800;">YOU HAVE SAVED Rs. ${money(totalDiscount)}</div>`,
+      `<div style="border:1px solid #111;margin-top:10px;padding:5px 0;text-align:center;font-size:13px;font-weight:800;">YOU HAVE SAVED Rs. ${money(savedPaisa)}</div>`,
     );
   }
 
