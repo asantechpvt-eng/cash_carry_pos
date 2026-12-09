@@ -1,7 +1,7 @@
 // Payment slip builder tests (owner Dec 10, 2026 ~01:41).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { retailPaymentSlipHtml } from "./retail-payment-slip.ts";
+import { amountInWords, retailPaymentSlipHtml } from "./retail-payment-slip.ts";
 
 test("supplier payment slip: shop, supplier, amount, Owner Capital, balance, paid by", () => {
   const html = retailPaymentSlipHtml({
@@ -43,4 +43,18 @@ test("customer receipt slip: received + balance remaining, bank named", () => {
   assert.ok(html.includes("PAYMENT RECEIVED"));
   assert.ok(html.includes("Bank Transfer — MEEZAN"));
   assert.ok(html.includes("Balance remaining"));
+});
+
+test("amount in words + all details on slip", () => {
+  assert.equal(amountInWords(1254000), "Twelve Thousand Five Hundred Forty Rupees Only");
+  const html = retailPaymentSlipHtml({
+    kind: "supplier_payment", shopName: "Shop", branchName: "Branch 1",
+    partyName: "Sup", partyPhone: "0300", date: "2026-12-10T10:00:00Z",
+    amountPaisa: 4000, methodLabel: "Counter (Cash)", balanceAfterPaisa: 6000,
+    paidByName: "Owner",
+    allocations: [{ ref: "GRN-1", date: "2026-12-01", total_paisa: 10000, paid_before_paisa: 0, allocated_paisa: 4000, remaining_after_paisa: 6000 }],
+  });
+  for (const s of ["Branch 1","0300","Counter (Cash)","Forty Rupees Only","GRN-1","Total maal","Paid before","This payment","Remaining","Paid by","Owner"]) {
+    assert.ok(html.includes(s), `slip has ${s}`);
+  }
 });

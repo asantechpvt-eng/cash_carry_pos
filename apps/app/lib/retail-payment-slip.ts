@@ -10,6 +10,7 @@ import { formatPaisa } from "./money.ts";
 export interface PaymentSlipInput {
   kind: "supplier_payment" | "customer_receipt";
   shopName: string;
+  branchName?: string | null;
   partyName: string;
   partyPhone?: string | null;
   /** YYYY-MM-DD or ISO timestamp. */
@@ -31,6 +32,28 @@ export interface PaymentSlipInput {
     allocated_paisa: number;
     remaining_after_paisa: number;
   }[];
+}
+
+const ONES = ["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"];
+const TENS = ["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+function twoDigits(n: number): string {
+  return n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? " " + ONES[n % 10] : "");
+}
+/** Rupees in words (lakh/crore) for the slip. */
+export function amountInWords(paisa: number): string {
+  let n = Math.round(Math.abs(paisa) / 100);
+  if (n === 0) return "Zero Rupees Only";
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000); n %= 10000000;
+  const lakh = Math.floor(n / 100000); n %= 100000;
+  const thousand = Math.floor(n / 1000); n %= 1000;
+  const hundred = Math.floor(n / 100); n %= 100;
+  if (crore) parts.push(twoDigits(crore) + " Crore");
+  if (lakh) parts.push(twoDigits(lakh) + " Lakh");
+  if (thousand) parts.push(twoDigits(thousand) + " Thousand");
+  if (hundred) parts.push(ONES[hundred] + " Hundred");
+  if (n) parts.push(twoDigits(n));
+  return parts.join(" ") + " Rupees Only";
 }
 
 function esc(value: string): string {
@@ -58,7 +81,9 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   const method = input.bankName
     ? `${input.methodLabel} — ${input.bankName}`
     : input.methodLabel;
-  const dateText = input.date.slice(0, 10);
+  const dateText = input.date.length > 10
+    ? new Date(input.date).toLocaleString("en-PK", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" })
+    : input.date;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>
 <style>
   @page { size: 80mm auto; margin: 4mm; }
@@ -67,14 +92,16 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   @media print and (min-width: 120mm) { .slip { width: 90mm; } }
 </style></head><body><div class="slip">
   <div style="text-align:center;font-size:18px;font-weight:800;">${esc(input.shopName)}</div>
+  ${input.branchName ? `<div style="text-align:center;font-size:12px;color:#333;">${esc(input.branchName)}</div>` : ""}
   <div style="text-align:center;font-size:14px;font-weight:700;letter-spacing:1px;margin-top:2px;">${title}</div>
   <div style="border-top:1px dashed #111;margin:8px 0;"></div>
   ${row("Date", esc(dateText))}
   ${row(partyLabel, `<strong>${esc(input.partyName)}</strong>`)}
   ${input.partyPhone ? row("Phone", esc(input.partyPhone)) : ""}
-  ${row("Paid by", esc(input.paidByName?.trim() ? input.paidByName : "—"))}
+  ${row(isSupplier ? "Paid by" : "Received by", esc(input.paidByName?.trim() ? input.paidByName : "—"))}
   <div style="border-top:1px dashed #111;margin:8px 0;"></div>
   ${row(isSupplier ? "Amount paid" : "Amount received", formatPaisa(input.amountPaisa), true)}
+  <div style="font-size:11px;color:#333;">In words: ${esc(amountInWords(input.amountPaisa))}</div>
   ${row("Method / Source", esc(method))}
   ${input.note?.trim() ? row("Note", esc(input.note.trim())) : ""}
   <div style="border-top:1px dashed #111;margin:8px 0;"></div>

@@ -183,6 +183,7 @@ export default function CreditApp({
 }) {
   const [customers, setCustomers] = useState<CreditCustomer[]>([]);
   const [tenantName, setTenantName] = useState("AsanTech Retail POS");
+  const [receivedByName, setReceivedByName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastReceiptSlip, setLastReceiptSlip] = useState<PaymentSlipInput | null>(null);
@@ -317,6 +318,7 @@ export default function CreditApp({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.tenant?.name) setTenantName(d.tenant.name);
+        if (d?.user?.full_name) setReceivedByName(d.user.full_name);
       })
       .catch(() => {});
     // (Dec 3, owner order) Printer + receipt settings for the
@@ -524,9 +526,10 @@ export default function CreditApp({
         kind: "customer_receipt",
         shopName: receiptSettings?.shopName ?? tenantName,
         partyName: selected.name,
-        date: payDate,
+        date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod,
+        methodLabel: payMethod === "Cash" ? "Counter (Cash)" : payMethod,
+        paidByName: receivedByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(
           (selected.outstanding_paisa ?? paisa) - paisa,

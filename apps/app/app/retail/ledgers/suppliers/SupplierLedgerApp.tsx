@@ -244,6 +244,7 @@ export default function SupplierLedgerApp({
   // fallback) + shop name for the slip header.
   const [invoicePrinter, setInvoicePrinter] = useState<string | null>(null);
   const [tenantName, setTenantName] = useState("AsanTech Retail POS");
+  const [paidByName, setPaidByName] = useState<string | null>(null);
   // (193) Receipt settings ride the same counter bootstrap — the
   // slip's own shop-name setting for the printed slips.
   const [receiptSettings, setReceiptSettings] =
@@ -315,6 +316,7 @@ export default function SupplierLedgerApp({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.tenant?.name) setTenantName(d.tenant.name);
+        if (d?.user?.full_name) setPaidByName(d.user.full_name);
       })
       .catch(() => {});
     fetch("/api/retail/counter")
@@ -643,9 +645,10 @@ export default function SupplierLedgerApp({
         shopName: receiptSettings?.shopName ?? tenantName,
         partyName: selected.name,
         partyPhone: detail?.phone ?? null,
-        date: payDate,
+        date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod,
+        methodLabel: payMethod === "Cash" ? "Counter (Cash)" : payMethod,
+        paidByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(
           (detail?.summary.remainingBalancePaisa ?? paisa) - paisa,
