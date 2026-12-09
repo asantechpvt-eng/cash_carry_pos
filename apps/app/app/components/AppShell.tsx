@@ -164,6 +164,11 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/counter", label: "Sale And Return", icon: IconTill },
   { href: "/retail/dashboard", label: "Retail Dashboard", icon: IconOwner },
   { href: "/retail/day-close", label: "Day Close", icon: IconReports },
+  // Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham
+  // ny owner k liye b bnana hai") — the whole shop's day on one
+  // screen, beside the cashier Day Close. Owner/supervisor only
+  // (NAV_ROLES below; the API 403s a cashier).
+  { href: "/retail/owner-day-close", label: "Owner Day Close", icon: IconOwner },
   // (DoE Train B, Nov 2026) Reports + Schemes were built with
   // their APIs, pages and retail-nav allowlist entries but no
   // sidebar entry, so no one could reach them from the shell.
@@ -468,6 +473,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // bakery / department-store cashier, who sees their OWN day-close
   // (D2: navCashierDayViewAllowed + the scoped API).
   "/retail/day-close": ["owner", "supervisor"],
+  "/retail/owner-day-close": ["owner", "supervisor"],
   // Retail Reports (DoE Train B): the C6/C7 report hub —
   // owner/supervisor only, matching the report APIs
   // (lib/retail-report-route.ts requireReportAccess).
@@ -584,6 +590,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/transfers",
   "/retail/counter",
   "/retail/day-close",
+  "/retail/owner-day-close",
   "/retail/reports",
   "/retail/schemes",
   "/retail/credit",
@@ -666,6 +673,7 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/transfers": "retail_catalog",
   "/retail/counter": "retail_counter",
   "/retail/day-close": "retail_counter",
+  "/retail/owner-day-close": "retail_counter",
   "/retail/dashboard": "retail_counter",
   "/retail/reports": "retail_counter",
   "/retail/schemes": "retail_catalog",
@@ -723,6 +731,7 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/counter": ["sell"],
   "/retail/dashboard": ["reports_view", "sell"],
   "/retail/day-close": ["day_close"],
+  "/retail/owner-day-close": ["day_close"],
   "/retail/reports": ["reports_view"],
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],

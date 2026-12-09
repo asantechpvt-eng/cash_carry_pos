@@ -50,6 +50,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/promotions": "sales",
   "/retail/counter": "sales",
   "/retail/day-close": "sales",
+  "/retail/owner-day-close": "sales",
   // (DoE Train B) Reports hub + Schemes sit with the other sales
   // views, next to the restaurant Reports tab.
   "/retail/reports": "sales",

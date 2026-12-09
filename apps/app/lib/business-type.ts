@@ -542,6 +542,7 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/counter",
   "/retail/dashboard",
   "/retail/day-close",
+  "/retail/owner-day-close",
   "/retail/credit",
   // Udhaar Reminders (owner Dec 8, 2026): khata due-date reminders.
   "/retail/credit/reminders",
