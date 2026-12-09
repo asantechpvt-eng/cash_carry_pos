@@ -182,13 +182,11 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/sales", label: "Sales", icon: IconReports },
   { href: "/retail/top-selling", label: "Top Selling", icon: IconProducts },
   { href: "/retail/manual-profits", label: "Manual Profits", icon: IconAccounting },
-  // Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu):
-  // Account Transactions / Account Heads / Customer Receipt /
-  // Supplier Payment, owner/supervisor only like Expenses.
+  // Accounts: Account Transactions / Account Heads only
+  // (owner Dec 9, 2026 — receipt/payment tabs removed, they
+  // doubled the Customer/Supplier Ledgers). Owner/supervisor.
   { href: "/retail/accounts/transactions", label: "Account Transactions", icon: IconAccounting },
   { href: "/retail/accounts/heads", label: "Account Heads", icon: IconAccounting },
-  { href: "/retail/accounts/customer-receipt", label: "Customer Receipt", icon: IconAccounting },
-  { href: "/retail/accounts/supplier-payment", label: "Supplier Payment", icon: IconAccounting },
   { href: "/retail/ledgers/customers", label: "Customer Ledger", icon: IconAccounting },
   { href: "/retail/customers", label: "Customers", icon: IconCustomers },
   { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
@@ -503,8 +501,6 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   "/retail/manual-profits": ["owner", "supervisor"],
   "/retail/accounts/transactions": ["owner", "supervisor"],
   "/retail/accounts/heads": ["owner", "supervisor"],
-  "/retail/accounts/customer-receipt": ["owner", "supervisor"],
-  "/retail/accounts/supplier-payment": ["owner", "supervisor"],
   // Retail Customers directory (Xona full-parity, Nov 2026):
   // owner/supervisor/cashier — the same roles the shared
   // customers API allows; the directory shows profiles and the
@@ -587,8 +583,6 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/manual-profits",
   "/retail/accounts/transactions",
   "/retail/accounts/heads",
-  "/retail/accounts/customer-receipt",
-  "/retail/accounts/supplier-payment",
   "/retail/customers",
   "/retail/suppliers",
   "/retail/expenses",
@@ -670,8 +664,6 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/manual-profits": "retail_counter",
   "/retail/accounts/transactions": "retail_counter",
   "/retail/accounts/heads": "retail_counter",
-  "/retail/accounts/customer-receipt": "retail_counter",
-  "/retail/accounts/supplier-payment": "retail_counter",
   "/retail/purchases": "retail_counter",
   "/retail/prices": "retail_catalog",
   "/retail/categories": "retail_catalog",
@@ -749,8 +741,6 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
 };
 NAV_MODULES["/retail/expenses/add"] = "expenses";
 NAV_MODULES["/retail/accounts/heads"] = "accounts";
-NAV_MODULES["/retail/accounts/customer-receipt"] = "accounts";
-NAV_MODULES["/retail/accounts/supplier-payment"] = "accounts";
 
 function navVisible(
   href: string,

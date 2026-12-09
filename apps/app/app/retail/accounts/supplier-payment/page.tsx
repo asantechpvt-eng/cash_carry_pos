@@ -1,10 +1,8 @@
-import { requireAdminSession } from "@/lib/guard";
-import AccountsApp from "../AccountsApp";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-// Retail Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu).
-export default async function AccountsPage() {
-  await requireAdminSession();
-  return <AccountsApp tab="supplier-payment" />;
+// Owner Dec 9, 2026: this Accounts tab doubled the Supplier
+// Ledger, so it was removed. Old links land on the ledger,
+// where supplier payments are recorded.
+export default function AccountsSupplierPaymentPage() {
+  redirect("/retail/ledgers/suppliers");
 }

@@ -1,10 +1,11 @@
 "use client";
 
-// Retail Accounts (owner Dec 9, 2026 — Nimbus screenshot: Accounts →
-// Account Transactions / Account Heads / Customer Receipt /
-// Supplier Payment, "ham asa krna hai yrrr or funtionality b").
-// Premium, complete sense: one hisaab over the shared journal,
-// branch lock respected server-side, owner/supervisor only.
+// Retail Accounts — Account Transactions / Account Heads only.
+// Owner Dec 9, 2026: Customer Receipt / Supplier Payment tabs were
+// a double feature (the Customer/Supplier Ledgers already record
+// payments and are exactly right), so they were removed here.
+// Ledger payments still show in Account Transactions (journal).
+// Branch lock respected server-side, owner/supervisor only.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPatch, apiPost, errorText } from "@/lib/client";
@@ -39,17 +40,11 @@ import {
 } from "../../components/ui";
 import { karachiMonthRange, karachiToday } from "../components/PremiumFilterBar";
 
-export type AccountsTab =
-  | "transactions"
-  | "heads"
-  | "customer-receipt"
-  | "supplier-payment";
+export type AccountsTab = "transactions" | "heads";
 
 const TABS: { key: AccountsTab; label: string; href: string }[] = [
   { key: "transactions", label: "Account Transactions", href: "/retail/accounts/transactions" },
   { key: "heads", label: "Account Heads", href: "/retail/accounts/heads" },
-  { key: "customer-receipt", label: "Customer Receipt", href: "/retail/accounts/customer-receipt" },
-  { key: "supplier-payment", label: "Supplier Payment", href: "/retail/accounts/supplier-payment" },
 ];
 
 interface Head {
@@ -68,19 +63,6 @@ interface TxEntry {
   posted_by_name: string | null; is_reversed: boolean;
   reverses_entry_id: string | null; total_paisa: number; lines: TxLine[];
 }
-interface Receipt {
-  id: string; customer_id: string; customer_name: string;
-  customer_phone: string | null; amount_paisa: number; note: string | null;
-  created_at: string; created_by_name: string | null; is_reversed: boolean;
-  payment_method?: string | null; bank_name?: string | null;
-}
-interface SupplierPayment {
-  id: string; supplier_id: string; supplier_name: string;
-  supplier_phone: string | null; amount_paisa: number; note: string | null;
-  branch_name: string | null; created_at: string;
-  created_by_name: string | null; is_reversed: boolean;
-  payment_method?: string | null; bank_name?: string | null;
-}
 interface Bank { id: string; name: string; is_active?: boolean; is_card_bank?: boolean; balance_paisa?: number; card_balance_paisa?: number; bank_balance_paisa?: number }
 
 const fmtDate = (iso: string) => String(iso).slice(0, 10);
@@ -95,17 +77,13 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   const [loading, setLoading] = useState(true);
 
   const [heads, setHeads] = useState<Head[]>([]);
+  const [banks, setBanks] = useState<Bank[]>([]);
   const [entries, setEntries] = useState<TxEntry[]>([]);
   const [txTotals, setTxTotals] = useState({ entries: 0, debit: 0, credit: 0 });
   const [page, setPage] = useState(1);
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
-  const [payments, setPayments] = useState<SupplierPayment[]>([]);
-  const [banks, setBanks] = useState<Bank[]>([]);
 
   const [voucherOpen, setVoucherOpen] = useState(false);
   const [headOpen, setHeadOpen] = useState(false);
-  const [receiptOpen, setReceiptOpen] = useState(false);
-  const [paymentOpen, setPaymentOpen] = useState(false);
   const [detail, setDetail] = useState<TxEntry | null>(null);
   const [confirm, setConfirm] = useState<{
     title: string; body: string; action: () => Promise<void>;
@@ -141,16 +119,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
           debit: d.total_debit_paisa,
           credit: d.total_credit_paisa,
         });
-      } else if (tab === "customer-receipt") {
-        const d = await apiGet<{ receipts: Receipt[] }>(
-          `/api/retail/accounts/receipts?${qs()}`,
-        );
-        setReceipts(d.receipts ?? []);
-      } else if (tab === "supplier-payment") {
-        const d = await apiGet<{ payments: SupplierPayment[] }>(
-          `/api/retail/accounts/supplier-payments?${qs()}`,
-        );
-        setPayments(d.payments ?? []);
       }
       setError(null);
     } catch (e) {
@@ -180,8 +148,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   };
 
   const title = TABS.find((t) => t.key === tab)?.label ?? "Accounts";
-  const receiptTotal = receipts.filter((r) => !r.is_reversed).reduce((a, r) => a + r.amount_paisa, 0);
-  const paymentTotal = payments.filter((r) => !r.is_reversed).reduce((a, r) => a + r.amount_paisa, 0);
   const cashHead = heads.find((h) => h.code === "1000");
   const bankHead = heads.find((h) => h.code === "1040");
   const cardHead = heads.find((h) => h.code === "1010");
@@ -203,16 +169,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
             {tab === "heads" && (
               <button className={btnCls} onClick={() => setHeadOpen(true)}>
                 + Add Account Head
-              </button>
-            )}
-            {tab === "customer-receipt" && (
-              <button className={btnCls} onClick={() => setReceiptOpen(true)}>
-                + Receive Money
-              </button>
-            )}
-            {tab === "supplier-payment" && (
-              <button className={btnCls} onClick={() => setPaymentOpen(true)}>
-                + Pay Supplier
               </button>
             )}
           </div>
@@ -247,8 +203,8 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
         <StatCard label="Card Clearing (Journal)" value={formatPaisa(cardHead?.balance_paisa ?? 0)} sub="Account 1010 — card money, separate" icon={<span>Rs</span>} />
         <StatCard label="Bank (Journal)" value={formatPaisa(bankHead?.balance_paisa ?? 0)} sub="Account 1040 — bank money, separate" icon={<span>Rs</span>} />
         <StatCard
-          label={tab === "supplier-payment" ? "Paid (Shown)" : tab === "customer-receipt" ? "Received (Shown)" : "Entries (Shown)"}
-          value={tab === "supplier-payment" ? formatPaisa(paymentTotal) : tab === "customer-receipt" ? formatPaisa(receiptTotal) : String(txTotals.entries)}
+          label="Entries (Shown)"
+          value={String(txTotals.entries)}
           sub={`${from} to ${to}`}
           icon={<span>Rs</span>}
         />
@@ -291,11 +247,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
             href={
               tab === "transactions"
                 ? `/api/retail/accounts/transactions?${qs({ format: "csv" })}`
-                : tab === "heads"
-                  ? "/api/retail/accounts/heads?format=csv"
-                  : tab === "customer-receipt"
-                    ? `/api/retail/accounts/receipts?${qs({ format: "csv" })}`
-                    : `/api/retail/accounts/supplier-payments?${qs({ format: "csv" })}`
+                : "/api/retail/accounts/heads?format=csv"
             }
           >
             Download CSV
@@ -324,7 +276,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
             })
           }
         />
-      ) : tab === "heads" ? (
+      ) : (
         <HeadsTable
           heads={heads}
           search={search}
@@ -344,36 +296,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
               async () => { await apiPatch(`/api/retail/accounts/heads/${h.id}`, { name }); },
               "Head renamed.",
             )
-          }
-        />
-      ) : tab === "customer-receipt" ? (
-        <ReceiptsTable
-          receipts={receipts}
-          onReverse={(r) =>
-            setConfirm({
-              title: "Reverse this receipt?",
-              body: `${r.customer_name} — ${formatPaisa(r.amount_paisa)}. The customer's outstanding will go back up by this amount.`,
-              action: () =>
-                act(
-                  async () => { await apiPost(`/api/retail/accounts/receipts/${r.id}/reverse`, {}); },
-                  "Receipt reversed.",
-                ),
-            })
-          }
-        />
-      ) : (
-        <PaymentsTable
-          payments={payments}
-          onReverse={(r) =>
-            setConfirm({
-              title: "Reverse this supplier payment?",
-              body: `${r.supplier_name} — ${formatPaisa(r.amount_paisa)}. The supplier payable will go back up by this amount.`,
-              action: () =>
-                act(
-                  async () => { await apiPost(`/api/retail/accounts/supplier-payments/${r.id}/reverse`, {}); },
-                  "Supplier payment reversed.",
-                ),
-            })
           }
         />
       )}
@@ -406,32 +328,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
               await apiPost("/api/retail/accounts/heads", body);
               setHeadOpen(false);
             }, "Account head added.")
-          }
-        />
-      )}
-      {receiptOpen && (
-        <ReceiptModal
-          banks={banks}
-          busy={busy}
-          onClose={() => setReceiptOpen(false)}
-          onSave={(customerId, body) =>
-            act(async () => {
-              await apiPost(`/api/retail/credit/${customerId}/payments`, body);
-              setReceiptOpen(false);
-            }, "Receipt recorded — customer balance and accounts updated.")
-          }
-        />
-      )}
-      {paymentOpen && (
-        <PaymentModal
-          banks={banks}
-          busy={busy}
-          onClose={() => setPaymentOpen(false)}
-          onSave={(supplierId, body) =>
-            act(async () => {
-              await apiPost(`/api/retail/ledgers/suppliers/${supplierId}/payments`, body);
-              setPaymentOpen(false);
-            }, "Supplier payment recorded — supplier balance and accounts updated.")
           }
         />
       )}
@@ -674,118 +570,6 @@ function HeadsTable({
   );
 }
 
-function ReceiptsTable({
-  receipts, onReverse,
-}: {
-  receipts: Receipt[];
-  onReverse: (r: Receipt) => void;
-}) {
-  if (!receipts.length) return <EmptyNote>No customer receipts in this range.</EmptyNote>;
-  return (
-    <section className="panel-sheen overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
-      <div className={tableWrapCls}>
-        <table className="w-full">
-          <thead className={theadCls}>
-            <tr>
-              <th className={thCls}>Date</th>
-              <th className={thCls}>Customer</th>
-              <th className={thNumCls}>Amount Received</th>
-              <th className={thCls}>Note</th>
-              <th className={thCls}>Received By</th>
-              <th className={thCls}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {receipts.map((r) => (
-              <tr key={r.id} className={trCls}>
-                <td className={tdCls}>{fmtDate(r.created_at)}</td>
-                <td className={tdCls}>
-                  <div className="font-medium text-ink">{r.customer_name}</div>
-                  <div className="text-xs text-muted">{r.customer_phone ?? ""}{r.is_reversed ? " · Reversed" : ""}</div>
-                </td>
-                <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
-                <td className={tdCls}>{[r.payment_method, r.bank_name, r.note].filter(Boolean).join(" · ") || "—"}</td>
-                <td className={tdCls}>{r.created_by_name ?? "—"}</td>
-                <td className={tdCls}>
-                  <div className="flex gap-1">
-                    <button className={btnGhostCls} onClick={() => printSlip("Customer Receipt", r.customer_name, r.amount_paisa, r.note, r.created_at)}>Print</button>
-                    {!r.is_reversed && (
-                      <button className={btnDangerCls} onClick={() => onReverse(r)}>Reverse</button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-function PaymentsTable({
-  payments, onReverse,
-}: {
-  payments: SupplierPayment[];
-  onReverse: (r: SupplierPayment) => void;
-}) {
-  if (!payments.length) return <EmptyNote>No supplier payments in this range.</EmptyNote>;
-  return (
-    <section className="panel-sheen overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
-      <div className={tableWrapCls}>
-        <table className="w-full">
-          <thead className={theadCls}>
-            <tr>
-              <th className={thCls}>Date</th>
-              <th className={thCls}>Supplier</th>
-              <th className={thNumCls}>Amount Paid</th>
-              <th className={thCls}>Branch</th>
-              <th className={thCls}>Note</th>
-              <th className={thCls}>Paid By</th>
-              <th className={thCls}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {payments.map((r) => (
-              <tr key={r.id} className={trCls}>
-                <td className={tdCls}>{fmtDate(r.created_at)}</td>
-                <td className={tdCls}>
-                  <div className="font-medium text-ink">{r.supplier_name}</div>
-                  <div className="text-xs text-muted">{r.supplier_phone ?? ""}{r.is_reversed ? " · Reversed" : ""}</div>
-                </td>
-                <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
-                <td className={tdCls}>{r.branch_name ?? "All"}</td>
-                <td className={tdCls}>{[r.payment_method, r.bank_name, r.note].filter(Boolean).join(" · ") || "—"}</td>
-                <td className={tdCls}>{r.created_by_name ?? "—"}</td>
-                <td className={tdCls}>
-                  <div className="flex gap-1">
-                    <button className={btnGhostCls} onClick={() => printSlip("Supplier Payment", r.supplier_name, r.amount_paisa, r.note, r.created_at)}>Print</button>
-                    {!r.is_reversed && (
-                      <button className={btnDangerCls} onClick={() => onReverse(r)}>Reverse</button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-function printSlip(title: string, name: string, paisa: number, note: string | null, at: string) {
-  const w = window.open("", "_blank", "width=420,height=560");
-  if (!w) return;
-  w.document.write(
-    `<html><head><title>${title}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:20px}.amt{font-size:28px;font-weight:700;margin:16px 0}</style></head><body>` +
-      `<h1>${title}</h1><p>${name}</p><div class="amt">${formatPaisa(paisa)}</div>` +
-      `<p>Date: ${fmtDate(at)}</p>${note ? `<p>${note}</p>` : ""}` +
-      `<p>Powered by asanaipos.com</p><script>window.print()</script></body></html>`,
-  );
-  w.document.close();
-}
-
 function VoucherModal({
   heads, busy, onClose, onSave,
 }: {
@@ -905,124 +689,4 @@ function HeadModal({
       </div>
     </Modal>
   );
-}
-
-function MoneyModal({
-  title, partyLabel, parties, banks, busy, onClose, onSave,
-}: {
-  title: string;
-  partyLabel: string;
-  parties: { id: string; name: string; sub: string }[];
-  banks: Bank[];
-  busy: boolean;
-  onClose: () => void;
-  onSave: (partyId: string, body: Record<string, unknown>) => void;
-}) {
-  const [partyId, setPartyId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("cash");
-  const [bankId, setBankId] = useState(banks[0]?.id ?? "");
-  const [date, setDate] = useState(karachiToday());
-  const [note, setNote] = useState("");
-  const party = parties.find((p) => p.id === partyId);
-  return (
-    <Modal title={title} onClose={onClose}>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={partyLabel}>
-          <select className={selectCls} value={partyId} onChange={(e) => setPartyId(e.target.value)} autoFocus>
-            <option value="">Select…</option>
-            {parties.map((p) => (
-              <option key={p.id} value={p.id}>{p.name} — {p.sub}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Amount (Rs)">
-          <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
-        </Field>
-        <Field label="Method">
-          <select className={selectCls} value={method} onChange={(e) => setMethod(e.target.value)}>
-            <option value="cash">Cash</option>
-            <option value="bank_transfer">Bank Transfer</option>
-            <option value="cheque">Cheque</option>
-            <option value="jazzcash">JazzCash</option>
-            <option value="easypaisa">EasyPaisa</option>
-          </select>
-        </Field>
-        {(method === "bank_transfer" || method === "cheque") && (
-          <Field label="Bank">
-            <select className={selectCls} value={bankId} onChange={(e) => setBankId(e.target.value)}>
-              {banks.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-          </Field>
-        )}
-        <Field label="Date">
-          <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-        <Field label="Note">
-          <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
-        </Field>
-      </div>
-      {party && <p className="mt-3 text-sm text-muted">{party.name}: {party.sub}</p>}
-      <div className="mt-5 flex justify-end gap-2">
-        <button className={btnGhostCls} onClick={onClose}>Cancel</button>
-        <button
-          className={btnCls}
-          disabled={busy || !partyId || !(Number(amount) > 0)}
-          onClick={() =>
-            onSave(partyId, {
-              amount: Number(amount),
-              method,
-              bankId: method === "bank_transfer" || method === "cheque" ? bankId : undefined,
-              date,
-              note: note || undefined,
-            })
-          }
-        >
-          Save
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-function ReceiptModal(props: {
-  banks: Bank[]; busy: boolean; onClose: () => void;
-  onSave: (id: string, body: Record<string, unknown>) => void;
-}) {
-  const [parties, setParties] = useState<{ id: string; name: string; sub: string }[]>([]);
-  useEffect(() => {
-    apiGet<{ customers: { id: string; name: string; outstanding_paisa: number }[] }>("/api/retail/credit")
-      .then((r) =>
-        setParties(
-          (r.customers ?? [])
-            .filter((c) => c.outstanding_paisa > 0)
-            .map((c) => ({ id: c.id, name: c.name, sub: `Outstanding ${formatPaisa(c.outstanding_paisa)}` })),
-        ),
-      )
-      .catch(() => setParties([]));
-  }, []);
-  return <MoneyModal title="Customer Receipt — Receive Money" partyLabel="Customer" parties={parties} {...props} />;
-}
-
-function PaymentModal(props: {
-  banks: Bank[]; busy: boolean; onClose: () => void;
-  onSave: (id: string, body: Record<string, unknown>) => void;
-}) {
-  const [parties, setParties] = useState<{ id: string; name: string; sub: string }[]>([]);
-  useEffect(() => {
-    apiGet<{ rows: { id: string; name: string; is_linked: boolean; summary: { remainingBalancePaisa: number } }[] }>(
-      "/api/retail/ledgers/suppliers",
-    )
-      .then((r) =>
-        setParties(
-          (r.rows ?? [])
-            .filter((s) => s.is_linked && s.summary.remainingBalancePaisa > 0)
-            .map((s) => ({ id: s.id, name: s.name, sub: `Payable ${formatPaisa(s.summary.remainingBalancePaisa)}` })),
-        ),
-      )
-      .catch(() => setParties([]));
-  }, []);
-  return <MoneyModal title="Supplier Payment — Pay Supplier" partyLabel="Supplier" parties={parties} {...props} />;
 }

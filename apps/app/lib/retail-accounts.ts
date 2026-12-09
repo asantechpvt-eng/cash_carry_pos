@@ -1,6 +1,6 @@
 // Retail Accounts (owner Dec 9, 2026: Nimbus-style Accounts menu —
-// Account Transactions / Account Heads / Customer Receipt /
-// Supplier Payment, "ham asa krna hai yrrr or funtionality b").
+// Account Transactions / Account Heads. Receipt/payment tabs
+// removed Dec 9, 2026 — they doubled the ledgers).
 //
 // Pure rules only (client-safe): voucher validation, head types,
 // balance sign convention, CSV shaping. DB access lives in
