@@ -14,6 +14,7 @@ import { isFailure } from "@/lib/accounting";
 import { priceToPaisa } from "@/lib/money";
 import {
   createRetailExpense,
+  fetchExpenseHeads,
   fetchRetailExpenses,
 } from "@/lib/retail-expenses-store";
 import {
@@ -77,11 +78,19 @@ export async function GET(req: Request) {
   const from = range.from ?? "2000-01-01";
   const to = range.to ?? today;
 
-  const { expenses, by_category, total_paisa } = await withTenant(
-    session.tenantId,
-    (client) =>
-      fetchRetailExpenses(client, { from, to, manualOnly: true }),
-  );
+  const { expenses, by_category, total_paisa, expense_heads } =
+    await withTenant(session.tenantId, async (client) => {
+      const list = await fetchRetailExpenses(client, {
+        from,
+        to,
+        manualOnly: true,
+      });
+      const expense_heads = await fetchExpenseHeads(
+        client,
+        session.tenantId,
+      );
+      return { ...list, expense_heads };
+    });
 
   return NextResponse.json({
     filter,
@@ -90,6 +99,7 @@ export async function GET(req: Request) {
     to,
     expenses,
     by_category,
+    expense_heads,
     total_paisa,
     count: expenses.length,
   });
@@ -107,10 +117,21 @@ export async function POST(req: Request) {
 
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
+  const accountHeadId =
+    typeof body.accountHeadId === "string" && body.accountHeadId
+      ? body.accountHeadId
+      : null;
   const today = todayInTenantTz();
   const errors = validateExpenseForm(
     {
-      name: typeof body.name === "string" ? body.name : "",
+      // With a head selected the detail is optional — the head
+      // itself says what the expense was for.
+      name:
+        typeof body.name === "string" && body.name.trim()
+          ? body.name
+          : accountHeadId
+            ? "Expense"
+            : "",
       amount:
         body.amount !== undefined && body.amount !== null
           ? (body.amount as string | number)
@@ -131,9 +152,10 @@ export async function POST(req: Request) {
 
   const result = await withTenant(session.tenantId, (client) =>
     createRetailExpense(client, session, {
-      name: (body.name as string).trim(),
+      name: typeof body.name === "string" ? body.name.trim() : "",
       amountPaisa,
       expenseDate: body.expenseDate as string,
+      accountHeadId,
     }),
   );
   if (isFailure(result)) {

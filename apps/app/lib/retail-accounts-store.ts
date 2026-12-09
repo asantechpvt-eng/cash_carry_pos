@@ -119,6 +119,19 @@ export async function createAccountHead(
     [session.tenantId, input.code, input.name, input.type],
   );
   const headId = ins.rows[0].id as string;
+  if (input.type === "expense") {
+    // Owner Dec 9, 2026: an expense head created here must appear
+    // in the Expenses dropdown on its own — link an expense
+    // category to this account in the same step, so recording an
+    // expense under the head needs no second setup anywhere.
+    await client.query(
+      `INSERT INTO expense_categories (tenant_id, name, account_id, is_system)
+       VALUES ($1, $2, $3, false)
+       ON CONFLICT (tenant_id, name)
+       DO UPDATE SET account_id = EXCLUDED.account_id, is_active = true`,
+      [session.tenantId, input.name, headId],
+    );
+  }
   if (input.openingPaisa > 0) {
     const today = await todayPkt(client);
     const closed = await assertPeriodOpen(client, branchId, today);

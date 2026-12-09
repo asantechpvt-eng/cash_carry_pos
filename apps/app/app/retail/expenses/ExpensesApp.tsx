@@ -51,6 +51,7 @@ interface ExpensesResponse {
   from: string;
   to: string;
   expenses: RetailExpenseRow[];
+  expense_heads?: { id: string; code: string; name: string }[];
   total_paisa: number;
   count: number;
 }
@@ -93,30 +94,62 @@ export default function ExpensesApp() {
   useRetailRefresh(() => load(customRange ? "all" : filter));
 
   const expenses = data?.expenses ?? [];
+  // Expense heads (owner Dec 9, 2026): created in Account Heads,
+  // selected when recording — the filter and the head-wise totals
+  // below read the same head name off every row, dynamic.
   const categories = useMemo(
-    () => Array.from(new Set(expenses.map((e) => e.category_name).filter(Boolean))).sort(),
-    [expenses],
+    () =>
+      Array.from(
+        new Set([
+          ...(data?.expense_heads ?? []).map((h) => h.name),
+          ...expenses.map((e) => e.account_name),
+        ].filter(Boolean)),
+      ).sort(),
+    [data, expenses],
   );
-  // Rows after the effective date/category filter (the search box
+  // Rows after the effective date/head filter (the search box
   // narrows further, below). Without a custom range the server's
-  // preset already filtered them.
-  const effectiveRows = useMemo(() => {
-    if (!customRange) return expenses;
-    return expenses.filter(
-      (e) =>
-        e.expense_date >= customRange.from &&
-        e.expense_date <= customRange.to &&
-        (category === "all" || e.category_name === category),
-    );
-  }, [expenses, customRange, category]);
+  // preset already filtered the dates.
+  const effectiveRows = useMemo(
+    () =>
+      expenses.filter(
+        (e) =>
+          (!customRange ||
+            (e.expense_date >= customRange.from &&
+              e.expense_date <= customRange.to)) &&
+          (category === "all" || e.account_name === category),
+      ),
+    [expenses, customRange, category],
+  );
   const visible = useMemo(
     () => filterExpenses(effectiveRows, query),
     [effectiveRows, query],
   );
-  const totalPaisa = customRange
+  const narrowed = customRange !== null || category !== "all";
+  const totalPaisa = narrowed
     ? effectiveRows.reduce((s, e) => s + e.amount_paisa, 0)
     : (data?.total_paisa ?? 0);
-  const count = customRange ? effectiveRows.length : (data?.count ?? expenses.length);
+  const count = narrowed ? effectiveRows.length : (data?.count ?? expenses.length);
+  // Head-wise totals for the current filter — click a head to
+  // filter the list to it.
+  const headTotals = useMemo(() => {
+    const by = new Map<string, { total: number; count: number }>();
+    for (const e of expenses) {
+      if (
+        customRange &&
+        (e.expense_date < customRange.from || e.expense_date > customRange.to)
+      ) {
+        continue;
+      }
+      const cur = by.get(e.account_name) ?? { total: 0, count: 0 };
+      cur.total += e.amount_paisa;
+      cur.count += 1;
+      by.set(e.account_name, cur);
+    }
+    return Array.from(by.entries())
+      .map(([name, v]) => ({ name, ...v }))
+      .sort((a, b) => b.total - a.total);
+  }, [expenses, customRange]);
   const exportHref = data
     ? `/api/retail/exports/expenses?format=pdf&manual=1&from=${customRange ? customRange.from : data.from}&to=${customRange ? customRange.to : data.to}`
     : undefined;
@@ -206,7 +239,7 @@ export default function ExpensesApp() {
         resultText={`${count} ${count === 1 ? "expense" : "expenses"}`}
         activeChips={[
           ...(customRange ? [{ key: "range", label: `Range: ${customRange.from} to ${customRange.to}`, onRemove: () => setCustomRange(null) }] : []),
-          ...(category !== "all" ? [{ key: "category", label: `Category: ${category}`, onRemove: () => setCategory("all") }] : []),
+          ...(category !== "all" ? [{ key: "category", label: `Expense Head: ${category}`, onRemove: () => setCategory("all") }] : []),
         ]}
       >
         <div
@@ -242,10 +275,10 @@ export default function ExpensesApp() {
         />
         {categories.length > 0 && (
           <FilterSelect
-            label="Category"
+            label="Expense Head"
             value={category}
             onChange={setCategory}
-            options={[{ value: "all", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]}
+            options={[{ value: "all", label: "All expense heads" }, ...categories.map((c) => ({ value: c, label: c }))]}
           />
         )}
         <label className="text-sm text-muted">
@@ -254,14 +287,51 @@ export default function ExpensesApp() {
             type="text"
             className={inputCls}
             value={query}
-            placeholder="Search by expense name or category"
+            placeholder="Search by detail or expense head"
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search expenses"
           />
         </label>
       </PremiumFilterBar>
 
-      {/* Expenses List: date + name + amount, newest first. */}
+      {/* Head-wise totals: what each expense head cost in this
+          filter. Click a head to filter the list to it. */}
+      {headTotals.length > 0 && (
+        <Card title="Expense Heads — totals for this filter">
+          <div className="flex flex-wrap gap-2">
+            {headTotals.map((h) => (
+              <button
+                key={h.name}
+                type="button"
+                onClick={() =>
+                  setCategory(category === h.name ? "all" : h.name)
+                }
+                aria-pressed={category === h.name}
+                className={`rounded-xl px-4 py-2.5 text-left transition active:scale-[0.98] ${
+                  category === h.name
+                    ? "bg-grad-primary text-white shadow"
+                    : "border border-line bg-inset hover:text-ink"
+                }`}
+              >
+                <span className="block text-sm font-bold">{h.name}</span>
+                <span className="block text-xs opacity-80">
+                  {formatPaisa(h.total)} · {h.count}{" "}
+                  {h.count === 1 ? "expense" : "expenses"}
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-muted">
+            Need a new head — Transport, Diesel, Rent? Create it in{" "}
+            <Link href="/retail/accounts/heads" className="font-bold underline">
+              Account Heads
+            </Link>{" "}
+            and it will appear here and in the Add Expense dropdown.
+          </p>
+        </Card>
+      )}
+
+      {/* Expenses List: head + detail + date + amount, newest first. */}
       <Card
         title="Expenses List"
         action={
@@ -302,8 +372,13 @@ export default function ExpensesApp() {
                 className="flex items-center justify-between gap-4 py-3"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-[15px] font-semibold text-ink">
-                    {e.note?.trim() ? e.note : e.category_name}
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-bold text-emerald-600">
+                      {e.account_name}
+                    </span>
+                    <span className="truncate text-[15px] font-semibold text-ink">
+                      {e.note?.trim() ? e.note : e.account_name}
+                    </span>
                   </span>
                   <span className="block text-xs text-faint">
                     {e.expense_date}

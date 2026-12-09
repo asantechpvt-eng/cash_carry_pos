@@ -129,11 +129,45 @@ export async function fetchManualExpenseTotalPaisa(
 // ---------------------------------------------------------------------------
 
 export interface CreateRetailExpenseInput {
-  /** Expense name — stored in `note` (the shared table has no name column). */
+  /** Expense detail — stored in `note` (the shared table has no name column). */
   name: string;
   amountPaisa: number;
   /** YYYY-MM-DD. */
   expenseDate: string;
+  /**
+   * Expense account head chosen in the form (owner Dec 9, 2026:
+   * the head is created in Account Heads, then selected here so
+   * it is always clear what the expense was for). Absent = the
+   * old default "Other" category, so older callers keep working.
+   */
+  accountHeadId?: string | null;
+}
+
+export interface ExpenseHeadOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/**
+ * The expense heads for the Add Expense dropdown: every active
+ * expense-type account head, including ones the owner created in
+ * Account Heads (Transport, Diesel, Rent…). Cash-shortage and
+ * other AUTO system heads stay out — those post on their own.
+ */
+export async function fetchExpenseHeads(
+  client: PoolClient,
+  tenantId: string,
+): Promise<ExpenseHeadOption[]> {
+  await ensureChartOfAccounts(client, tenantId);
+  await ensureExpenseCategories(client, tenantId);
+  const res = await client.query<ExpenseHeadOption>(
+    `SELECT id, code, name FROM accounts
+      WHERE type = 'expense' AND is_active = true
+        AND code NOT IN ('5060')
+      ORDER BY name`,
+  );
+  return res.rows;
 }
 
 /**
@@ -158,7 +192,7 @@ export async function createRetailExpense(
   input: CreateRetailExpenseInput,
 ): Promise<{ expense: RetailExpenseRow } | ApiFailure> {
   const name = input.name.trim();
-  if (!name || name.length > EXPENSE_NAME_MAX) {
+  if ((!name && !input.accountHeadId) || name.length > EXPENSE_NAME_MAX) {
     return fail(400, {
       error: `Expense name is required and must be ${EXPENSE_NAME_MAX} characters or fewer`,
     });
@@ -196,15 +230,38 @@ export async function createRetailExpense(
     return fail(409, { error: retailClosed, code: "MONTH_CLOSED" });
   }
 
-  // Default category: seed first (idempotent), then resolve
-  // "Other" (preferring it over a pre-existing "Miscellaneous").
+  // Head resolution: seed first (idempotent). With a chosen
+  // expense head, the expense journals Dr that head and lands in
+  // the category linked to it (created on the spot for a head the
+  // owner added in Account Heads before this link existed).
+  // Without one, the old default "Other" category applies.
   await ensureChartOfAccounts(client, session.tenantId);
   await ensureExpenseCategories(client, session.tenantId);
-  const cat = await client.query<{
-    id: string;
-    account_id: string;
-    is_active: boolean;
-  }>(RETAIL_DEFAULT_CATEGORY_SQL);
+  let cat: { rows: { id: string; account_id: string; is_active: boolean }[] };
+  if (input.accountHeadId) {
+    const head = await client.query<{ id: string; name: string }>(
+      `SELECT id, name FROM accounts
+        WHERE id = $1 AND type = 'expense' AND is_active = true`,
+      [input.accountHeadId],
+    );
+    if (!head.rows[0]) {
+      return fail(400, { error: "Select a valid expense head" });
+    }
+    await client.query(
+      `INSERT INTO expense_categories (tenant_id, name, account_id, is_system)
+       VALUES ($1, $2, $3, false)
+       ON CONFLICT (tenant_id, name)
+       DO UPDATE SET account_id = EXCLUDED.account_id, is_active = true`,
+      [session.tenantId, head.rows[0].name, head.rows[0].id],
+    );
+    cat = await client.query(
+      `SELECT id, account_id, is_active FROM expense_categories
+        WHERE account_id = $1 ORDER BY is_active DESC LIMIT 1`,
+      [head.rows[0].id],
+    );
+  } else {
+    cat = await client.query(RETAIL_DEFAULT_CATEGORY_SQL);
+  }
   if (!cat.rows[0]) {
     return fail(400, { error: "No default expense category found" });
   }
@@ -244,6 +301,7 @@ export async function createRetailExpense(
   await audit(client, session, "retail.expense.create", "expense", id, {
     branch_id: branchId,
     category_id: cat.rows[0].id,
+    account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,
     expense_date: input.expenseDate,
     paid_from: "cash",

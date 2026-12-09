@@ -1,17 +1,16 @@
 "use client";
 
-// Add Expense (Xona full-parity, Nov 2026) — /retail/expenses/add:
-// EXACTLY THREE fields, all required — Expense Name (100-char
-// limit, live n/100 counter), Expense Amount, Expense Date
-// (defaults today). NO category, NO payment-method, NO note, NO
-// receipt field. Save stays DISABLED while any required field is
-// empty (real validation, lib/retail-expenses.ts — the API route
-// re-runs the same check server-side). Two-column layout: the
-// left info card (~430px), the form (~850px) with its NEW badge.
-import { useMemo, useState } from "react";
+// Add Expense — /retail/expenses/add. Owner Dec 9, 2026: the
+// expense head is created in Account Heads (Transport, Diesel,
+// Rent…) and SELECTED here, so it is always clear what the
+// expense was for; a new head appears in this dropdown on its
+// own. Fields: Expense Head (required, dynamic), Detail
+// (optional), Amount, Date (defaults today). Save stays
+// DISABLED while a required field is empty.
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiPost } from "@/lib/client";
+import { apiGet, apiPost } from "@/lib/client";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   EXPENSE_NAME_MAX,
@@ -26,6 +25,7 @@ import {
   btnCls,
   btnGhostCls,
   inputCls,
+  selectCls,
 } from "../../../components/ui";
 import { IconBanknote } from "../../../components/icons";
 
@@ -50,12 +50,22 @@ export default function AddExpenseApp() {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today);
+  const [heads, setHeads] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [headId, setHeadId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const input = { name, amount, date };
+  useEffect(() => {
+    apiGet<{ expense_heads: { id: string; code: string; name: string }[] }>(
+      "/api/retail/expenses?filter=today",
+    )
+      .then((d) => setHeads(d.expense_heads ?? []))
+      .catch(() => setHeads([]));
+  }, []);
+
+  const input = { name: name.trim() ? name : headId ? "Expense" : "", amount, date };
   const errors = validateExpenseForm(input, today);
-  const complete = isExpenseFormComplete(input, today);
+  const complete = headId !== "" && isExpenseFormComplete(input, today);
 
   const save = async () => {
     if (!complete || busy) return;
@@ -66,6 +76,7 @@ export default function AddExpenseApp() {
         name: name.trim(),
         amount: Number(amount),
         expenseDate: date,
+        accountHeadId: headId,
       });
       router.push("/retail/expenses");
     } catch (e) {
@@ -101,10 +112,15 @@ export default function AddExpenseApp() {
               ))}
             </ul>
             <p className="text-[13px] leading-relaxed text-muted">
-              The expense is recorded under the shop&apos;s default
-              category and paid from cash. It appears in the Expenses
-              list and in the dashboard&apos;s Total Expense for its
-              month immediately.
+              Select the expense head — for example Transport, Diesel
+              or Rent — so it is always clear what the expense was
+              for. Need a new head? Create it in{" "}
+              <Link href="/retail/accounts/heads" className="font-bold underline">
+                Account Heads
+              </Link>{" "}
+              and it will appear in this dropdown on its own. The
+              expense is paid from cash and appears in the Expenses
+              list, head-wise totals and the dashboard immediately.
             </p>
           </div>
         </Card>
@@ -127,24 +143,42 @@ export default function AddExpenseApp() {
               void save();
             }}
           >
-            <Field label="Expense Name *">
+            <Field label="Expense Head *">
+              <select
+                className={selectCls}
+                value={headId}
+                onChange={(e) => setHeadId(e.target.value)}
+                autoFocus
+                aria-label="Expense head"
+              >
+                <option value="">Select expense head…</option>
+                {heads.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-muted">
+                Head not in the list?{" "}
+                <Link href="/retail/accounts/heads" className="font-bold underline">
+                  Create it in Account Heads
+                </Link>{" "}
+                — it will appear here on its own.
+              </span>
+            </Field>
+
+            <Field label="Detail (optional)">
               <input
                 className={inputCls}
                 type="text"
                 value={name}
                 maxLength={EXPENSE_NAME_MAX}
-                placeholder="e.g. Office Rent"
+                placeholder="e.g. Diesel for generator"
                 onChange={(e) => setName(e.target.value)}
-                autoFocus
               />
               <span className="mt-1 block text-right text-xs text-faint">
                 {name.length}/{EXPENSE_NAME_MAX}
               </span>
-              {errors.name && (
-                <span className="mt-1 block text-xs text-red-300">
-                  {errors.name}
-                </span>
-              )}
             </Field>
 
             <Field label="Expense Amount *">

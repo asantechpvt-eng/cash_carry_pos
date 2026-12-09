@@ -82,16 +82,21 @@ export function filterDepartments<T extends DepartmentSearchRow>(
 export interface ExpenseSearchRow {
   note: string | null;
   category_name: string;
+  account_name?: string;
 }
 
-/** Expenses list: expense name (note) / category. The KPIs and the
+/** Expenses list: detail (note) / expense head. The KPIs and the
  * footer total stay the date-filter totals — search only narrows
  * the visible list. */
 export function filterExpenses<T extends ExpenseSearchRow>(
   rows: readonly T[],
   query: string,
 ): T[] {
-  return filterRows(rows, query, (r) => [r.note, r.category_name]);
+  return filterRows(rows, query, (r) => [
+    r.note,
+    r.category_name,
+    r.account_name,
+  ]);
 }
 
 export interface ManualProfitSearchRow {
