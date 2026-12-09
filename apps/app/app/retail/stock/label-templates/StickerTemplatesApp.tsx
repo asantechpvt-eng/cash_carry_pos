@@ -131,6 +131,9 @@ function printableCodes(p: ProductRow): string[] {
 }
 
 const SAMPLE: StickerData = {
+  // Sample expiry so ticking Expiry date in the designer/gallery
+  // shows the EXP line at once (owner Dec 9: tick showed nothing).
+  expiry: "31 Dec 2027",
   name: "Tapal Danedar 950g",
   sku: "8961103602015",
   code: "8961103602015",
@@ -267,14 +270,14 @@ function Sticker({
           {formatPaisa(data.mrpPaisa)}
         </p>
       )}
-      {fields.weight && extras?.weight && (
+      {fields.weight && (extras?.weight?.trim() || design?.weight?.trim()) && (
         <p className={`leading-none ${boldCls || "font-bold"}`} style={{ order: ord("weight"), fontSize: `${Math.max(2.6, h * 0.14) * fs}mm` }}>
-          {extras.weight}
+          {extras?.weight?.trim() || design?.weight?.trim()}
         </p>
       )}
-      {fields.expiry && (data.expiry || extras?.expiry) && (
+      {fields.expiry && (data.expiry || extras?.expiry || design?.expiry) && (
         <p className="rounded-sm border border-black px-1 font-black uppercase leading-tight" style={{ order: ord("expiry"), fontSize: `${Math.max(2.4, h * 0.12) * fs}mm` }}>
-          EXP {data.expiry || formatLabelExpiry(extras?.expiry)}
+          EXP {data.expiry || formatLabelExpiry(extras?.expiry || design?.expiry)}
         </p>
       )}
       {fields.customText && (design?.customText || extras?.customText) && (
@@ -287,16 +290,16 @@ function Sticker({
           SKU {data.sku}
         </p>
       )}
-      {(fields.color && extras?.color?.trim()) || (fields.attribute && (data.attribute || extras?.attribute?.trim())) ? (
+      {(fields.color && (extras?.color?.trim() || design?.color?.trim())) || (fields.attribute && (data.attribute || extras?.attribute?.trim() || design?.attribute?.trim())) ? (
         <p
           className="flex w-full items-baseline justify-between gap-1 leading-tight"
           style={{ order: ord("color"), fontSize: `${smallMm}mm` }}
         >
           <span className="min-w-0 truncate text-left">
-            {fields.attribute ? data.attribute || extras?.attribute?.trim() || "" : ""}
+            {fields.attribute ? data.attribute || extras?.attribute?.trim() || design?.attribute?.trim() || "" : ""}
           </span>
-          {fields.color && extras?.color?.trim() ? (
-            <span className="shrink-0 font-bold">{extras.color.trim()}</span>
+          {fields.color && (extras?.color?.trim() || design?.color?.trim()) ? (
+            <span className="shrink-0 font-bold">{extras?.color?.trim() || design?.color?.trim()}</span>
           ) : null}
         </p>
       ) : null}
@@ -339,7 +342,7 @@ function TemplatePreview({ t, shopName }: { t: LabelTemplate; shopName: string }
         }}
       >
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", position: "absolute" }}>
-          <Sticker t={t} data={SAMPLE} fields={defaultFields(t)} shopName={shopName} />
+          <Sticker t={t} data={SAMPLE} fields={defaultFields(t)} shopName={shopName} extras={{ expiry: "", weight: "1 kg", customText: "Thank you for shopping", color: "Red", attribute: "" }} />
         </div>
       </div>
     </div>
@@ -399,6 +402,10 @@ export default function StickerTemplatesApp() {
     fontScale: 1,
     bold: false,
     customText: "",
+    expiry: "",
+    weight: "",
+    color: "",
+    attribute: "",
   }));
   const [editingId, setEditingId] = useState<string | null>(null);
   // Candela printing options (owner Dec 9 screenshot): Label's
@@ -545,9 +552,16 @@ export default function StickerTemplatesApp() {
     setTemplate(designToTemplate(own.id, own.name, own.design));
     setFields(own.design.fields);
     setActiveDesign(own.design);
-    if (own.design.customText) {
-      setExtras((e) => ({ ...e, customText: own.design.customText }));
-    }
+    // Saved design values fill the print inputs, so what was
+    // designed (expiry/weight/color) is what prints.
+    setExtras((e) => ({
+      ...e,
+      customText: own.design.customText || e.customText,
+      expiry: own.design.expiry || e.expiry,
+      weight: own.design.weight || e.weight,
+      color: own.design.color || e.color,
+      attribute: own.design.attribute || e.attribute,
+    }));
   }
 
   async function saveDesign() {
@@ -1084,7 +1098,37 @@ export default function StickerTemplatesApp() {
                     Custom text
                     <input value={design.customText} onChange={(e) => setDesign((d) => ({ ...d, customText: e.target.value }))} placeholder="e.g. Fresh Stock" className={`${inputCls} mt-1 w-52`} aria-label="Designer custom text" />
                   </label>
+                  {design.fields.expiry && (
+                    <label className="text-sm text-muted">
+                      Expiry date
+                      <input type="date" value={design.expiry} onChange={(e) => setDesign((d) => ({ ...d, expiry: e.target.value }))} className={`${inputCls} mt-1 w-44`} aria-label="Designer expiry date" />
+                    </label>
+                  )}
+                  {design.fields.weight && (
+                    <label className="text-sm text-muted">
+                      Weight
+                      <input value={design.weight} onChange={(e) => setDesign((d) => ({ ...d, weight: e.target.value }))} placeholder="e.g. 1 kg" className={`${inputCls} mt-1 w-32`} aria-label="Designer weight" />
+                    </label>
+                  )}
+                  {design.fields.color && (
+                    <label className="text-sm text-muted">
+                      Color
+                      <input value={design.color} onChange={(e) => setDesign((d) => ({ ...d, color: e.target.value }))} placeholder="e.g. Red" className={`${inputCls} mt-1 w-32`} aria-label="Designer color" />
+                    </label>
+                  )}
+                  {design.fields.attribute && (
+                    <label className="text-sm text-muted">
+                      Product Attribute
+                      <input value={design.attribute} onChange={(e) => setDesign((d) => ({ ...d, attribute: e.target.value }))} placeholder="e.g. Halal certified" className={`${inputCls} mt-1 w-44`} aria-label="Designer attribute" />
+                    </label>
+                  )}
                 </div>
+                {design.fields.expiry && !design.expiry && (
+                  <p className="text-xs text-muted">
+                    Expiry date is ticked — pick the date above and it prints on every sticker.
+                    A batch expiry from a GRN still wins for that batch.
+                  </p>
+                )}
                 <button type="button" className={btnCls} disabled={savingDesign} onClick={saveDesign}>
                   {savingDesign ? "Saving…" : editingId ? "Save Changes" : "Save My Template"}
                 </button>
@@ -1101,7 +1145,7 @@ export default function StickerTemplatesApp() {
                       }}
                     >
                       <div style={{ transform: `scale(${previewScale(designToTemplate("preview", "Preview", design), 290, 230)})`, transformOrigin: "top left", position: "absolute" }}>
-                        <Sticker t={designToTemplate("preview", "Preview", design)} data={SAMPLE} fields={design.fields} shopName={shopName} extras={extras} design={design} />
+                        <Sticker t={designToTemplate("preview", "Preview", design)} data={{ ...SAMPLE, expiry: design.expiry ? formatLabelExpiry(design.expiry) : SAMPLE.expiry }} fields={design.fields} shopName={shopName} extras={{ ...extras, expiry: "", weight: design.weight ? "" : "1 kg", color: design.color ? "" : "Red", attribute: "" }} design={design} />
                       </div>
                     </div>
                   ) : (

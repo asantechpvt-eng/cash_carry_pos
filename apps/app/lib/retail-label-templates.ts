@@ -325,6 +325,13 @@ export interface StickerDesign {
   fontScale: number;
   bold: boolean;
   customText: string;
+  /** Print-run values saved with the design (owner Dec 9: expiry
+   *  tick in the designer showed nothing — the tick had no date
+   *  behind it). Expiry is an ISO date (YYYY-MM-DD) or "". */
+  expiry: string;
+  weight: string;
+  color: string;
+  attribute: string;
 }
 
 export const ALL_FIELD_KEYS: readonly (keyof LabelFields)[] = [
@@ -357,6 +364,13 @@ export function parseStickerDesign(raw: unknown): StickerDesign | null {
     fontScale: Number.isFinite(fontScale) ? Math.min(1.6, Math.max(0.7, fontScale)) : 1,
     bold: d.bold === true,
     customText: typeof d.customText === "string" ? d.customText.slice(0, 60) : "",
+    expiry:
+      typeof d.expiry === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.expiry.trim())
+        ? d.expiry.trim()
+        : "",
+    weight: typeof d.weight === "string" ? d.weight.slice(0, 30) : "",
+    color: typeof d.color === "string" ? d.color.slice(0, 30) : "",
+    attribute: typeof d.attribute === "string" ? d.attribute.slice(0, 60) : "",
   };
 }
 

@@ -107,6 +107,21 @@ test("own design parse: valid, clamped, rejected", async () => {
   assert.equal(ok.fontScale, 1.6);
   assert.equal(ok.order[0], "price");
   assert.equal(ok.fields.barcode, false);
+  // Owner Dec 9: expiry tick in the designer must carry a date.
+  const withExpiry = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "barcode",
+    fields: { expiry: true, weight: true, color: true },
+    expiry: "2027-12-31", weight: "1 kg", color: "Red", attribute: "Halal",
+  });
+  assert.ok(withExpiry);
+  assert.equal(withExpiry.expiry, "2027-12-31");
+  assert.equal(withExpiry.weight, "1 kg");
+  assert.equal(withExpiry.color, "Red");
+  assert.equal(withExpiry.attribute, "Halal");
+  const badExpiry = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "barcode", expiry: "next year",
+  });
+  assert.equal(badExpiry?.expiry, "");
   assert.equal(parseStickerDesign({ widthMm: 5, heightMm: 30, layout: "shelf" }), null);
   assert.equal(parseStickerDesign({ widthMm: 50, heightMm: 30, layout: "nope" }), null);
   assert.equal(parseStickerDesign(null), null);
