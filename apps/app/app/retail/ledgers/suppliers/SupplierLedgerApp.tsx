@@ -204,6 +204,14 @@ export default function SupplierLedgerApp({
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
+  // (Dec 9, owner: "new supplier kaha sy add hona, option ni hai")
+  // Add Supplier popup right on the ledger — same
+  // POST /api/retail/suppliers as the Supplier screen.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addPhone, setAddPhone] = useState("");
+  const [addOpening, setAddOpening] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Popups (owner Dec 6): Esc closes the topmost one — never
   // mid-save (busy guards the two money forms).
@@ -212,6 +220,9 @@ export default function SupplierLedgerApp({
   });
   useEscapeClose(openingOpen, () => {
     if (!busy) setOpeningOpen(false);
+  });
+  useEscapeClose(addOpen, () => {
+    if (!busy) setAddOpen(false);
   });
   // (Dec 3, owner add-on) Ledger prints: invoice printer from
   // the counter bootstrap (best-effort; browser dialog is the
@@ -339,6 +350,60 @@ export default function SupplierLedgerApp({
   const refresh = async () => {
     await loadList(range, customFrom, customTo);
     if (selectedId) await loadDetail(selectedId, range, customFrom, customTo);
+  };
+
+  const addSupplier = async () => {
+    setAddError(null);
+    if (addName.trim() === "") {
+      setAddError("Enter the supplier name.");
+      return;
+    }
+    let openingPaisa: number | null = null;
+    if (addOpening.trim() !== "") {
+      openingPaisa = rupeesToPaisa(addOpening.trim());
+      if (openingPaisa === null || openingPaisa <= 0) {
+        setAddError("Opening Balance must be an amount like 50000 or 12500.50");
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      const res = await apiPost<{ supplier: { id: string; name: string } }>(
+        "/api/retail/suppliers",
+        {
+          name: addName.trim(),
+          phone: addPhone.trim() || undefined,
+        },
+      );
+      const created = res.supplier;
+      let openingFailed = false;
+      if (openingPaisa !== null) {
+        await apiPost(`/api/retail/ledgers/suppliers/${created.id}/opening`, {
+          amountPaisa: openingPaisa,
+          note: "Opening balance",
+        }).catch(() => {
+          openingFailed = true;
+        });
+      }
+      setAddOpen(false);
+      setAddName("");
+      setAddPhone("");
+      setAddOpening("");
+      setQuery("");
+      setFocusId(null);
+      setNotice(
+        openingFailed
+          ? `“${created.name}” added. The opening balance could not be saved — use Add Opening Balance on their ledger.`
+          : `“${created.name}” added to the Supplier Ledger.`,
+      );
+      setRange("all-time");
+      await loadList("all-time");
+      setSelectedId(created.id);
+    } catch (e) {
+      setAddError(e instanceof Error ? e.message : "The supplier could not be added.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   // (Dec 3, owner add-on) --- Supplier bill prints ---------------
@@ -579,7 +644,19 @@ export default function SupplierLedgerApp({
         back="sidebar"
         tone="light"
         actions={
-          <ReportFormatMenu label="Generate Report" onPick={generateReport} />
+          <>
+            <button
+              type="button"
+              className={btnCls}
+              onClick={() => {
+                setAddError(null);
+                setAddOpen(true);
+              }}
+            >
+              + Add Supplier
+            </button>
+            <ReportFormatMenu label="Generate Report" onPick={generateReport} />
+          </>
         }
       />
       <div className="retail-scroll">
@@ -940,6 +1017,77 @@ export default function SupplierLedgerApp({
       </div>
 
       </div>
+
+      {/* Add Supplier dialog (Dec 9, owner order) */}
+      {addOpen && (
+        <Modal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Add supplier">
+            <div
+              className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onKeyDown={(e) => handleEnterToNextField(e, () => void addSupplier())}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-ink">Add Supplier</h2>
+                <DialogCloseButton
+                  onClose={() => {
+                    if (!busy) setAddOpen(false);
+                  }}
+                  label="Close add supplier"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                The new supplier appears in this ledger right away.
+              </p>
+              {addError && (
+                <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                  {addError}
+                </p>
+              )}
+              <label className="mt-4 block text-sm text-muted">
+                Supplier Name *
+                <input
+                  className={inputCls}
+                  type="text"
+                  autoFocus
+                  placeholder="e.g. Ali Traders"
+                  value={addName}
+                  onChange={(e) => setAddName(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Phone
+                <input
+                  className={inputCls}
+                  type="text"
+                  inputMode="tel"
+                  placeholder="Optional"
+                  value={addPhone}
+                  onChange={(e) => setAddPhone(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Opening Balance (Rs) — amount you already owe
+                <input
+                  className={inputCls}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Optional"
+                  value={addOpening}
+                  onChange={(e) => setAddOpening(e.target.value)}
+                />
+              </label>
+              <div className="mt-5 flex gap-2">
+                <button type="button" className={`${btnCls} flex-1`} disabled={busy} onClick={() => void addSupplier()}>
+                  {busy ? "Adding…" : "Add Supplier"}
+                </button>
+                <button type="button" className={btnGhostCls} onClick={() => setAddOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {payOpen && selected && (
         <Modal>

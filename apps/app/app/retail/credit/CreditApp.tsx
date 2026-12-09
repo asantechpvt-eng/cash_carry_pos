@@ -12,7 +12,12 @@
 // outstanding = signed SUM of the ledger; aging is FIFO). Money is
 // integer paisa end to end; forms speak rupees via lib/money.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiPost } from "@/lib/client";
+import { apiGet, apiPatch, apiPost } from "@/lib/client";
+import {
+  customerCreatePayload,
+  planCustomerCreditSteps,
+  type CustomerCreateForm,
+} from "@/lib/retail-customer-create";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -213,6 +218,16 @@ export default function CreditApp({
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
+  // (Dec 9, owner: "new customer kaha sy add hona, option ni hai")
+  // Add Customer popup right on the ledger — same POST /api/customers
+  // + credit steps as the Customers screen, no duplicate feature.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addPhone, setAddPhone] = useState("");
+  const [addType, setAddType] = useState("retail");
+  const [addLimit, setAddLimit] = useState("");
+  const [addOpening, setAddOpening] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
   const [limitInput, setLimitInput] = useState("");
   const [typeInput, setTypeInput] = useState("retail");
   const [busy, setBusy] = useState(false);
@@ -226,6 +241,9 @@ export default function CreditApp({
     if (!busy) setOpeningOpen(false);
   });
   useEscapeClose(statementOpen, () => setStatementOpen(false));
+  useEscapeClose(addOpen, () => {
+    if (!busy) setAddOpen(false);
+  });
   // (Dec 3, owner order) Ledger prints: the invoice printer +
   // receipt settings ride the counter bootstrap (best-effort —
   // without them the browser print dialog is the fallback, so
@@ -360,6 +378,77 @@ export default function CreditApp({
   const refresh = async () => {
     await loadList();
     if (selectedId) await loadDetail(selectedId);
+  };
+
+  const addCustomer = async () => {
+    setAddError(null);
+    if (addName.trim() === "") {
+      setAddError("Enter the customer name.");
+      return;
+    }
+    if (addPhone.trim() === "") {
+      setAddError("Enter the customer phone number.");
+      return;
+    }
+    const form: CustomerCreateForm = {
+      name: addName,
+      phone: addPhone,
+      phone2: "",
+      email: "",
+      address: "",
+      dateOfBirth: "",
+      notes: "",
+      customerTypeId: "",
+      groupName: "",
+      cardNo: "",
+      allowCredit: addLimit.trim() !== "" || addOpening.trim() !== "",
+      creditLimitRupees: addLimit,
+      openingBalanceRupees: addOpening,
+    };
+    const steps = planCustomerCreditSteps(form, true, rupeesToPaisa);
+    if (steps.error) {
+      setAddError(steps.error);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiPost<{ customer: { id: string; name: string } }>(
+        "/api/customers",
+        customerCreatePayload(form),
+      );
+      const created = res.customer;
+      const failed: string[] = [];
+      await apiPatch(`/api/retail/credit/${created.id}`, {
+        customerType: addType,
+        ...(steps.creditLimitPaisa !== null
+          ? { creditLimitPaisa: steps.creditLimitPaisa }
+          : {}),
+      }).catch(() => failed.push("credit settings"));
+      if (steps.openingPaisa !== null) {
+        await apiPost(`/api/retail/credit/${created.id}/opening`, {
+          amountPaisa: steps.openingPaisa,
+          note: "Opening balance",
+        }).catch(() => failed.push("opening balance"));
+      }
+      setAddOpen(false);
+      setAddName("");
+      setAddPhone("");
+      setAddType("retail");
+      setAddLimit("");
+      setAddOpening("");
+      setQuery("");
+      setNotice(
+        failed.length > 0
+          ? `“${created.name}” added. The ${failed.join(" and ")} could not be saved — set it below in Credit Settings.`
+          : `“${created.name}” added to the Customer Ledger.`,
+      );
+      await loadList();
+      setSelectedId(created.id);
+    } catch (e) {
+      setAddError(e instanceof Error ? e.message : "The customer could not be added.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const recordPayment = async () => {
@@ -657,6 +746,16 @@ export default function CreditApp({
         tone="light"
         actions={
           <>
+            <button
+              type="button"
+              className={btnCls}
+              onClick={() => {
+                setAddError(null);
+                setAddOpen(true);
+              }}
+            >
+              + Add Customer
+            </button>
             <a href="/retail/ledgers/customers" className={btnGhostCls}>
               Customer Ledger Report (A-03)
             </a>
@@ -717,7 +816,7 @@ export default function CreditApp({
           />
           {visible.length === 0 ? (
             <p className="mt-4 text-sm text-muted">
-              No customers found. Customers are managed on the Customers screen.
+              No customers found. Tap “+ Add Customer” above to add one.
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -1156,6 +1255,102 @@ export default function CreditApp({
       )}
 
       </div>
+
+      {/* Add Customer dialog (Dec 9, owner order) */}
+      {addOpen && (
+        <Modal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Add customer">
+            <div
+              className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+              onKeyDown={(e) => handleEnterToNextField(e, () => void addCustomer())}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-ink">Add Customer</h2>
+                <DialogCloseButton
+                  onClose={() => {
+                    if (!busy) setAddOpen(false);
+                  }}
+                  label="Close add customer"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                The new customer appears in this ledger right away.
+              </p>
+              {addError && (
+                <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                  {addError}
+                </p>
+              )}
+              <label className="mt-4 block text-sm text-muted">
+                Customer Name *
+                <input
+                  className={inputCls}
+                  type="text"
+                  autoFocus
+                  placeholder="e.g. Bilal Super Store"
+                  value={addName}
+                  onChange={(e) => setAddName(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Phone *
+                <input
+                  className={inputCls}
+                  type="text"
+                  inputMode="tel"
+                  placeholder="e.g. 03001234567"
+                  value={addPhone}
+                  onChange={(e) => setAddPhone(e.target.value)}
+                />
+              </label>
+              <label className="mt-3 block text-sm text-muted">
+                Customer Type
+                <select
+                  className={inputCls}
+                  value={addType}
+                  onChange={(e) => setAddType(e.target.value)}
+                >
+                  <option value="retail">Retail</option>
+                  <option value="wholesale">Wholesale</option>
+                  <option value="distributor">Distributor</option>
+                </select>
+              </label>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <label className="block text-sm text-muted">
+                  Credit Limit (Rs)
+                  <input
+                    className={inputCls}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Optional"
+                    value={addLimit}
+                    onChange={(e) => setAddLimit(e.target.value)}
+                  />
+                </label>
+                <label className="block text-sm text-muted">
+                  Opening Balance (Rs)
+                  <input
+                    className={inputCls}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Optional"
+                    value={addOpening}
+                    onChange={(e) => setAddOpening(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="mt-5 flex gap-2">
+                <button type="button" className={`${btnCls} flex-1`} disabled={busy} onClick={() => void addCustomer()}>
+                  {busy ? "Adding…" : "Add Customer"}
+                </button>
+                <button type="button" className={btnGhostCls} onClick={() => setAddOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Record Payment dialog */}
       {payOpen && selected && (
