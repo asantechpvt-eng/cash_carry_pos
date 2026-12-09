@@ -8,7 +8,7 @@
 // Left: every supplier with Total Due / Balance / Status. Right:
 // the selected supplier's full ledger — purchases, returns,
 // openings, payments and adjustments with a running balance —
-// plus Record Payment and Add Opening Balance. Profiles are NOT
+// plus Pay Supplier and Add Opening Balance. Profiles are NOT
 // shrunk: the detail card shows the supplier's phone, contact
 // person, email and address alongside the figures.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -139,7 +139,7 @@ function fmtDateTime(iso: string): string {
   });
 }
 
-/** (Dec 7, Record Payment date) Today's Asia/Karachi date as
+/** (Dec 7, Pay Supplier date) Today's Asia/Karachi date as
  *  YYYY-MM-DD — the payment form's default date. */
 function todayPkt(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -172,7 +172,7 @@ export default function SupplierLedgerApp({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // (223, owner Dec 10) Last payment slip — Print Slip right after
-  // Record Payment succeeds, and reprint from the payment row.
+  // Pay Supplier succeeds, and reprint from the payment row.
   const [lastPaymentSlip, setLastPaymentSlip] = useState<PaymentSlipInput | null>(null);
   const [loading, setLoading] = useState(true);
   const deepLinkApplied = useRef(false);
@@ -650,8 +650,8 @@ export default function SupplierLedgerApp({
       });
       setNotice(
         bankLine
-          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the payment slip.`
-          : `Payment recorded for ${selected.name}. Press Print Slip for the payment slip.`,
+          ? `Supplier paid — ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the payment slip.`
+          : `Supplier paid — ${selected.name}. Press Print Slip for the payment slip.`,
       );
       await refresh();
     } catch (e) {
@@ -898,7 +898,7 @@ export default function SupplierLedgerApp({
                     disabled={detail.summary.remainingBalancePaisa <= 0}
                     onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}
                   >
-                    Record Payment
+                    Pay Supplier
                   </button>
                   {/* (Dec 7, owner order) This supplier's own report
                       as a file — CSV, PDF or Excel, for the range. */}
@@ -1176,13 +1176,13 @@ export default function SupplierLedgerApp({
 
       {payOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Record payment">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Pay Supplier">
             <div
               className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void recordPayment())}
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-ink">Record Payment</h2>
+                <h2 className="text-lg font-bold text-ink">Pay Supplier</h2>
                 <DialogCloseButton
                   onClose={() => {
                     if (!busy) setPayOpen(false);
@@ -1270,7 +1270,7 @@ export default function SupplierLedgerApp({
                   disabled={busy}
                   onClick={() => void recordPayment()}
                 >
-                  Record Payment
+                  Pay Supplier
                 </button>
                 <button type="button" className={btnGhostCls} onClick={() => setPayOpen(false)}>
                   Cancel

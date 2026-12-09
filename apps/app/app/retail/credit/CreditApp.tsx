@@ -5,7 +5,7 @@
 // Over Limit badge). Right: the selected customer's ledger card —
 // the outstanding figure, the limit progress bar, last purchase /
 // payment, the FIFO aging band, the full transaction table, and the
-// actions: Record Payment, opening balance, credit settings, a
+// actions: Receive Payment, opening balance, credit settings, a
 // printable statement and a WhatsApp share link (wa.me only — no API).
 //
 // All figures come from the server (lib/retail-credit.ts rules:
@@ -158,7 +158,7 @@ function fmtDateTime(iso: string): string {
   });
 }
 
-/** (Dec 7, Record Payment date) Today's Asia/Karachi date as
+/** (Dec 7, Receive Payment date) Today's Asia/Karachi date as
  *  YYYY-MM-DD — the payment form's default date. */
 function todayPkt(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -529,8 +529,8 @@ export default function CreditApp({
       });
       setNotice(
         bankLine
-          ? `Payment recorded for ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the receipt slip.`
-          : `Payment recorded for ${selected.name}. Press Print Slip for the receipt slip.`,
+          ? `Payment received from ${selected.name}. ${bankLine.bank_name} (${payMethod === "Card" ? "Card" : "Bank"}) balance is now ${formatPaisa(bankLine.balance_paisa)}. Press Print Slip for the receipt slip.`
+          : `Payment received from ${selected.name}. Press Print Slip for the receipt slip.`,
       );
       await refresh();
     } catch (e) {
@@ -928,7 +928,7 @@ export default function CreditApp({
                       (3 + 3) at laptop widths and 2-up below. */}
                   <div className="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-3">
                     <button type="button" className={btnCls} onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}>
-                      Record Payment
+                      Receive Payment
                     </button>
                     <button type="button" className={btnGhostCls} onClick={() => setStatementOpen(true)}>
                       Print Statement
@@ -1401,16 +1401,16 @@ export default function CreditApp({
         </Modal>
       )}
 
-      {/* Record Payment dialog */}
+      {/* Receive Payment dialog */}
       {payOpen && selected && (
         <Modal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Record payment">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Receive Payment">
             <div
               className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
               onKeyDown={(e) => handleEnterToNextField(e, () => void recordPayment())}
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-ink">Record Payment</h2>
+                <h2 className="text-lg font-bold text-ink">Receive Payment</h2>
                 <DialogCloseButton
                   onClose={() => {
                     if (!busy) setPayOpen(false);
@@ -1483,7 +1483,7 @@ export default function CreditApp({
               </label>
               <div className="mt-5 flex gap-2">
                 <button type="button" className={`${btnCls} flex-1`} disabled={busy} onClick={() => void recordPayment()}>
-                  Record Payment
+                  Receive Payment
                 </button>
                 <button type="button" className={btnGhostCls} onClick={() => setPayOpen(false)}>
                   Cancel

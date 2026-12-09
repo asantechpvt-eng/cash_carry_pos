@@ -1307,19 +1307,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     steps: {
       en: [
         "Open Customer Ledger from the sidebar to see every owing customer.",
-        "Open a customer to see their entries. Record Payment takes money against the khata — set the Payment Date (past dates allowed, future refused).",
+        "Open a customer to see their entries. Receive Payment takes money against the khata — set the Payment Date (past dates allowed, future refused).",
         "On the counter, a credit sale needs the customer attached and Allowed ON.",
         "A customer's khata never mixes with another customer's — each balance is separate.",
       ],
       roman: [
         "Sidebar se Customer Ledger khol kar har udhaar wala customer dekhein.",
-        "Customer khol kar us ki entries dekhein. Record Payment se khata ke against paisa jama karein — Payment Date set karein (past dates allowed, future refused).",
+        "Customer khol kar us ki entries dekhein. Receive Payment se khata ke against paisa jama karein — Payment Date set karein (past dates allowed, future refused).",
         "Counter par credit sale ke liye customer attach aur Allowed ON lazmi hai.",
         "Aik customer ka khata doosre se kabhi mix nahi hota — har balance alag hai.",
       ],
       ur: [
         "سائیڈبار سے Customer Ledger کھول کر ہر ادھار والا کسٹمر دیکھیں۔",
-        "کسٹمر کھول کر اس کی اندراجات دیکھیں۔ Record Payment سے کھاتے کے خلاف رقم جمع کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
+        "کسٹمر کھول کر اس کی اندراجات دیکھیں۔ Receive Payment سے کھاتے کے خلاف رقم جمع کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
         "کاؤنٹر پر کریڈٹ سیل کے لیے کسٹمر منسلک اور Allowed ON لازمی ہے۔",
         "ایک کسٹمر کا کھاتہ دوسرے سے کبھی ملتا نہیں — ہر بیلنس الگ ہے۔",
       ],
@@ -1441,19 +1441,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open the Supplier Ledger report from Reports (or the Supplier Ledger screen).",
         "Pick the supplier and a From/To range — or use Custom range.",
-        "Record Payment pays the supplier against the payable — set the Payment Date (past dates allowed, future refused).",
+        "Pay Supplier pays the supplier against the payable — set the Payment Date (past dates allowed, future refused).",
         "Download gives the same rows as the screen (CSV, PDF or Excel).",
       ],
       roman: [
         "Reports (ya Supplier Ledger screen) se Supplier Ledger report kholein.",
         "Supplier aur From/To range chunein — ya Custom range use karein.",
-        "Record Payment se supplier ko payable ke against pay karein — Payment Date set karein (past dates allowed, future refused).",
+        "Pay Supplier se supplier ko payable ke against pay karein — Payment Date set karein (past dates allowed, future refused).",
         "Download se wohi rows milti hain jo screen par hain (CSV, PDF ya Excel).",
       ],
       ur: [
         "Reports (یا Supplier Ledger اسکرین) سے Supplier Ledger رپورٹ کھولیں۔",
         "سپلائر اور From/To حد چنیں — یا Custom range استعمال کریں۔",
-        "Record Payment سے سپلائر کو واجب الادا کے خلاف ادا کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
+        "Pay Supplier سے سپلائر کو واجب الادا کے خلاف ادا کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
         "ڈاؤن لوڈ سے وہی قطاریں ملتی ہیں جو اسکرین پر ہیں (CSV، PDF یا Excel)۔",
       ],
     },
