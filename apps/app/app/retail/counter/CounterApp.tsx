@@ -172,6 +172,7 @@ import {
   discountPercentFromUnitDiscountPaisa,
   isValidCheckoutSaleDate,
   parseReceiptAdjustmentPaisa,
+  resolveCreditCashSplit,
   validateCheckoutCompletion,
   type CheckoutPaymentStatus,
 } from "@/lib/retail-checkout";
@@ -4707,7 +4708,14 @@ export default function CounterApp() {
     );
     // (189) The modal's Cash field pre-fills the NET payable —
     // what the customer actually hands over after returns.
-    setReceivedRupees(String(netPayable / 100));
+    // (Dec 10) A credit (UNPAID) open pre-fills NOTHING: the
+    // Cash Paid now field starts empty so only a deliberately
+    // typed amount splits the credit order.
+    setReceivedRupees(
+      resumedCreditRef.current || preselect.paymentStatus === "unpaid"
+        ? ""
+        : String(netPayable / 100),
+    );
     setShowProfit(false);
     setModalError(null);
     setCreditApprovalNeeded(false);
@@ -4729,6 +4737,12 @@ export default function CounterApp() {
   const closeCheckout = useCallback(() => {
     setCheckoutOpen(false);
     setModalError(null);
+    // (Dec 10) The modal's pre-filled Cash amount dies with the
+    // modal — left in the rail field it would read as a typed
+    // Cash Paid on the next Credit-mode Pay and split a bill
+    // the cashier meant to put fully on credit. Reopening the
+    // modal pre-fills it again.
+    setReceivedRupees("");
   }, []);
   clearBillRef.current = clearBill;
 
@@ -6147,7 +6161,10 @@ export default function CounterApp() {
     // mode, modal UNPAID, resumed credit) funnels through
     // here. The server's limit + supervisor-PIN rules still
     // guard the sale itself when the tick is ON.
-    if (effStatus === "unpaid" && !creditAllowedRef.current) {
+    if (
+      (effStatus === "unpaid" || effStatus === "partial") &&
+      !creditAllowedRef.current
+    ) {
       reportError("Credit is not allowed on this bill — tick Allowed first.");
       return "failed";
     }
@@ -6525,10 +6542,33 @@ export default function CounterApp() {
       if (reason) setNotice(reason);
       return;
     }
-    const result = await completeCheckoutSale(undefined, {
-      method: "udhaar",
-      paymentStatus: "unpaid",
+    // (Owner Dec 10, 2026) Credit order + Cash Paid typed =
+    // split: the typed part is cash in the drawer, the rest
+    // goes on the khata (the PARTIAL PAID sale). Nothing typed
+    // stays a full credit order; the full amount typed is a
+    // cash sale. The rail Cash Paid field is the one the
+    // cashier already sees in Credit mode — before this it was
+    // silently ignored and the WHOLE bill went on credit.
+    const split = resolveCreditCashSplit({
+      totalPaisa: netPayable,
+      cashPaidPaisa: receivedPaisa,
     });
+    const result = await completeCheckoutSale(
+      undefined,
+      split.kind === "split"
+        ? {
+            method: "cash",
+            paymentStatus: "partial",
+            receivedPaisa: split.cashPaisa,
+          }
+        : split.kind === "paid"
+          ? {
+              method: "cash",
+              paymentStatus: "paid",
+              receivedPaisa: split.cashPaisa,
+            }
+          : { method: "udhaar", paymentStatus: "unpaid" },
+    );
     if (result === "needs-credit-approval") {
       // Over the limit: arm the modal for the PIN instead of
       // leaving a dead tap. The rail tender stays where the
@@ -6538,7 +6578,15 @@ export default function CounterApp() {
       // in the modal supersede the credit intent and pay by that
       // tender instead.
       setSaleDate(todayInKarachi());
-      setCheckoutStatus("unpaid");
+      // (Dec 10) A split credit order reopens as PARTIAL PAID
+      // with the typed Cash Paid kept — the PIN approves the
+      // same split, never the whole bill on credit.
+      if (split.kind === "split") {
+        setCheckoutMethod("cash");
+        setCheckoutStatus("partial");
+      } else {
+        setCheckoutStatus("unpaid");
+      }
       resumedCreditRef.current = true;
       setCreditApprovalNeeded(true);
       setCheckoutOpen(true);
@@ -10295,9 +10343,34 @@ export default function CounterApp() {
             return;
           }
           setCheckoutStatus(s);
+          // (Dec 10) Picking UNPAID clears the pre-filled cash —
+          // Cash Paid now starts empty on a credit order.
+          if (s === "unpaid") setReceivedRupees("");
         }}
         receivedRupees={receivedRupees}
-        onReceivedRupeesChange={setReceivedRupees}
+        onReceivedRupeesChange={(value) => {
+          setReceivedRupees(value);
+          // (Owner Dec 10, 2026) Credit order + Cash Paid typed
+          // in the modal splits the same way as the rail: an
+          // UNPAID bill with 0 < cash < total becomes PARTIAL
+          // PAID (cash in drawer, rest on khata); clearing the
+          // cash on a partial bill returns it to full credit.
+          const typed = rupeesToPaisa(value);
+          if (
+            checkoutStatus === "unpaid" &&
+            typed !== null &&
+            typed > 0 &&
+            typed < netPayable
+          ) {
+            setCheckoutMethod("cash");
+            setCheckoutStatus("partial");
+          } else if (
+            checkoutStatus === "partial" &&
+            (typed === null || typed <= 0)
+          ) {
+            setCheckoutStatus("unpaid");
+          }
+        }}
         saleDate={saleDate}
         onSaleDateChange={setSaleDate}
         today={todayInKarachi()}

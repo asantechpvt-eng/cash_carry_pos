@@ -675,10 +675,34 @@ export function CheckoutModal(props: CheckoutModalProps) {
             )}
           </div>
         ) : isUnpaid ? (
-          <p className="mt-4 rounded-xl border border-line bg-inset/60 px-3 py-2 text-xs text-muted">
-            No amount is received — the full {formatPaisa(props.totalPaisa)} goes on{" "}
-            {props.customer?.name}&apos;s credit.
-          </p>
+          <div className="mt-4">
+            <p className="rounded-xl border border-line bg-inset/60 px-3 py-2 text-xs text-muted">
+              No amount is received — the full {formatPaisa(props.totalPaisa)} goes on{" "}
+              {props.customer?.name}&apos;s credit.
+            </p>
+            {/* (Owner Dec 10, 2026) Credit order + Cash Paid: type
+                what the customer paid in cash now and the bill
+                splits — that part is cash in the drawer, the
+                rest stays on credit (status flips to PARTIAL
+                PAID as soon as an amount below the total is
+                typed). */}
+            <label className="mt-3 block text-xs font-semibold text-ink">
+              Cash Paid now (optional)
+              <input
+                className="mt-1 w-full rounded-xl border border-line bg-inset px-2 py-1.5 text-xs text-ink outline-none"
+                type="text"
+                inputMode="decimal"
+                placeholder="0"
+                value={props.receivedRupees}
+                onChange={(e) => props.onReceivedRupeesChange(e.target.value)}
+                aria-label="Cash paid now in rupees"
+              />
+            </label>
+            <p className="mt-1 text-xs text-muted">
+              Type the cash received — it goes in the drawer and
+              only the balance goes on credit.
+            </p>
+          </div>
         ) : (
           <p className="mt-4 rounded-xl border border-line bg-inset/60 px-3 py-2 text-xs text-muted">
             {COUNTER_TENDER_LABELS[props.method]} charges exactly{" "}
