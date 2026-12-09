@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   fetchMarkdownBatches,
   setBatchMarkdown,
@@ -34,6 +35,8 @@ export async function GET() {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "stock");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   try {
     const data = await withTenant(session.tenantId, async (client) => {
       const settings = await fetchRetailPhase1Settings(client);
@@ -66,6 +69,8 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "stock");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "price_change");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const batchId = body.batchId ?? body.batch_id;

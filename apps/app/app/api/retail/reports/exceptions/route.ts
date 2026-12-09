@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchCashierExceptions } from "@/lib/retail-exceptions-store";
 
 // GET /api/retail/reports/exceptions?from=YYYY-MM-DD&to=YYYY-MM-DD&cashier=<id>
@@ -35,8 +36,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
   const to = params.get("to") ?? todayInTenantTz();

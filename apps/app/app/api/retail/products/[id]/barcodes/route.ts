@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   addProductBarcode,
   deleteProductBarcode,
@@ -67,6 +68,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
   const body = await readJson(req);
@@ -100,6 +103,8 @@ export async function DELETE(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
   const body = await readJson(req);

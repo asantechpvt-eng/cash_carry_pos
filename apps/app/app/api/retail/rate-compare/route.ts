@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchRateCompare } from "@/lib/retail-rate-compare";
 
 // GET /api/retail/rate-compare?product_id=<uuid> — one item's
@@ -26,6 +27,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const productId = new URL(req.url).searchParams.get("product_id");
   if (!productId || !isUuid(productId)) {
     return badRequest("product_id must be a valid id");

@@ -12,6 +12,7 @@ import {
   forbidden,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { hasPermission } from "@/lib/retail-permissions";
 import {
   branchBatchWhereClause,
   branchLockRefused,
@@ -57,7 +58,9 @@ const branchLock = await withTenant(session.tenantId, (client) =>
   const branchRefused = branchLockRefused(branchLock, branchParam);
   if (branchRefused) return forbidden(branchRefused);
   const effectiveBranchId = lockedBranchId(branchLock, branchParam);
-  const canViewCost = role === "owner" || role === "supervisor";
+  const canViewCost =
+    (role === "owner" || role === "supervisor") &&
+    (await hasPermission(session, "profit_view"));
 
   const data = await withTenant(session.tenantId, async (client) => {
     const product = await client.query(

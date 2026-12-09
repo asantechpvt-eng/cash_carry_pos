@@ -15,6 +15,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -73,6 +74,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "customer_receipt");
+  if (permDenied) return permDenied;
   const { customerId } = await params;
   if (!isUuid(customerId)) return notFound("Customer not found");
   const body = await readJson(req);
@@ -227,6 +230,8 @@ export async function DELETE(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "customer_receipt");
+  if (permDenied) return permDenied;
   const { customerId } = await params;
   if (!isUuid(customerId)) return notFound("Customer not found");
   const txId = new URL(req.url).searchParams.get("txId");

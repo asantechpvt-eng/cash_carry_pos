@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermissions } from "@/lib/retail-permissions";
 import { generateProductBarcodes } from "@/lib/retail-assembly-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -33,6 +34,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermissions(session, ["products_manage", "labels"]);
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
   const body = await readJson(req);

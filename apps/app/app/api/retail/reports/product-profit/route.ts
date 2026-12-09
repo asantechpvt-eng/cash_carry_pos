@@ -12,6 +12,7 @@ import {
   parseReportRange,
   requireReportAccess,
 } from "@/lib/retail-report-route";
+import { requirePermission } from "@/lib/retail-permissions";
 
 // GET /api/retail/reports/product-profit?from=YYYY-MM-DD&to=YYYY-MM-DD
 // — G Product profit / margin: per product, revenue net of the bill
@@ -30,6 +31,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session);
   if (denied) return denied;
+  const profitDenied = await requirePermission(session, "profit_view");
+  if (profitDenied) return profitDenied;
   const params = new URL(req.url).searchParams;
   const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);

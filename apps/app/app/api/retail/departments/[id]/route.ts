@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseDepartmentPatch } from "@/lib/departments";
 import {
   deleteDepartment,
@@ -38,6 +39,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "branches_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid department id");
   const body = await readJson(req);
@@ -72,6 +75,8 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "branches_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid department id");
   try {

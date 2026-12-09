@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchProductDeletePreview } from "@/lib/retail-product-delete-store";
 
 // GET /api/retail/products/[id]/delete-preview — what a permanent
@@ -29,6 +30,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "delete_product");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
   const preview = await withTenant(session.tenantId, (client) =>

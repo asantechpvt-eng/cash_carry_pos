@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseCouponBody } from "@/lib/retail-coupons";
 import { deleteCoupon, fetchAllCoupons, updateCoupon } from "@/lib/retail-coupons-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -33,6 +34,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "promotions_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return notFound("Coupon not found");
   const body = await readJson(req);
@@ -82,6 +85,8 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "promotions_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return notFound("Coupon not found");
   try {

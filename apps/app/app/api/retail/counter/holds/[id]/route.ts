@@ -9,6 +9,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { deleteHeldReceipt } from "@/lib/retail-held-receipts";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -29,8 +30,8 @@ export async function DELETE(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "counter");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...HOLD_ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "hold_bills");
+  if (permDenied) return permDenied;
   const { id } = await params;
   try {
     const deleted = await withTenant(session.tenantId, (client) =>

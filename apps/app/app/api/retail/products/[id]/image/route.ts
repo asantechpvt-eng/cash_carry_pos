@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   MAX_PHOTO_BYTES,
   deleteUploadedPhoto,
@@ -42,6 +43,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const roleDenied = await requireRole(session, ["owner", "supervisor"]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
 
@@ -112,6 +115,8 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const roleDenied = await requireRole(session, ["owner", "supervisor"]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
 

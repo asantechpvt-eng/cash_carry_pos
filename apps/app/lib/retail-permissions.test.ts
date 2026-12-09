@@ -1,0 +1,203 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  effectivePermissions,
+  legacyPermissionsForRole,
+  parsePermissionTicks,
+  presetPermissionsForRole,
+  RETAIL_PERMISSION_KEYS,
+  salePermissionNeeds,
+  validatePermissionGrant,
+} from "./retail-permissions-core.ts";
+
+test("existing users keep today's access: no rows = legacy role set", () => {
+  for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser"]) {
+    assert.deepEqual(
+      effectivePermissions(role, []),
+      legacyPermissionsForRole(role).filter((k) =>
+        effectivePermissions(role, []).includes(k),
+      ),
+    );
+  }
+  // Cashier today: counter + stock view + day close + receipts,
+  // but no reports / profit / delete / users / settings.
+  const cashier = effectivePermissions("cashier", []);
+  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "stock_view", "day_close", "customer_receipt"]) {
+    assert.ok(cashier.includes(k), `cashier legacy has ${k}`);
+  }
+  for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage", "expenses"]) {
+    assert.ok(!cashier.includes(k), `cashier legacy lacks ${k}`);
+  }
+  // Supervisor today: everything except owner-only settings.
+  const sup = effectivePermissions("supervisor", []);
+  assert.ok(!sup.includes("settings_manage"));
+  assert.equal(sup.length, RETAIL_PERMISSION_KEYS.length - 1);
+});
+
+test("owner always full, even with stored unticks", () => {
+  const rows = RETAIL_PERMISSION_KEYS.map((permission) => ({
+    permission,
+    allowed: false,
+  }));
+  assert.deepEqual(effectivePermissions("owner", rows), [...RETAIL_PERMISSION_KEYS]);
+});
+
+test("stored rows decide; ceiling-locked ticks never count", () => {
+  const rows = [
+    { permission: "discount", allowed: false },
+    { permission: "reports_view", allowed: true },
+    { permission: "delete_product", allowed: true },
+    { permission: "profit_view", allowed: true },
+  ];
+  const eff = effectivePermissions("cashier", rows);
+  assert.ok(!eff.includes("discount"));
+  assert.ok(eff.includes("reports_view")); // owner may tick reports for a cashier
+  assert.ok(!eff.includes("delete_product")); // ceiling: owner/supervisor
+  assert.ok(!eff.includes("profit_view")); // ceiling: owner/supervisor/accountant
+  assert.ok(eff.includes("sell")); // no row -> legacy
+});
+
+test("presets are sensible starting ticks inside the ceiling", () => {
+  const cashier = presetPermissionsForRole("cashier");
+  assert.ok(cashier.includes("sell"));
+  assert.ok(!cashier.includes("void_bill"));
+  assert.ok(!cashier.includes("reports_view"));
+  for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"]) {
+    const preset = presetPermissionsForRole(role);
+    // Every preset tick must actually take effect for that role.
+    const rows = RETAIL_PERMISSION_KEYS.map((permission) => ({
+      permission,
+      allowed: preset.includes(permission),
+    }));
+    assert.deepEqual(
+      [...effectivePermissions(role, rows)].sort(),
+      [...preset].sort(),
+      `${role} preset takes effect`,
+    );
+  }
+});
+
+test("grant rules: supervisor cannot exceed own, settings owner-only, owner target refused", () => {
+  const supEffective = effectivePermissions("supervisor", [
+    { permission: "discount", allowed: false },
+  ]);
+  assert.match(
+    validatePermissionGrant({
+      actorRole: "supervisor",
+      actorEffective: supEffective,
+      targetRole: "cashier",
+      ticks: ["sell", "discount"],
+    })?.error ?? "",
+    /do not have it yourself/,
+  );
+  assert.equal(
+    validatePermissionGrant({
+      actorRole: "supervisor",
+      actorEffective: supEffective,
+      targetRole: "cashier",
+      ticks: ["sell"],
+    }),
+    null,
+  );
+  assert.match(
+    validatePermissionGrant({
+      actorRole: "supervisor",
+      actorEffective: [...RETAIL_PERMISSION_KEYS],
+      targetRole: "supervisor",
+      ticks: ["settings_manage"],
+    })?.error ?? "",
+    /Only the owner/,
+  );
+  assert.equal(
+    validatePermissionGrant({
+      actorRole: "owner",
+      actorEffective: [...RETAIL_PERMISSION_KEYS],
+      targetRole: "supervisor",
+      ticks: ["settings_manage"],
+    }),
+    null,
+  );
+  assert.match(
+    validatePermissionGrant({
+      actorRole: "owner",
+      actorEffective: [...RETAIL_PERMISSION_KEYS],
+      targetRole: "owner",
+      ticks: [],
+    })?.error ?? "",
+    /owner always has full access/,
+  );
+  assert.match(
+    validatePermissionGrant({
+      actorRole: "owner",
+      actorEffective: [...RETAIL_PERMISSION_KEYS],
+      targetRole: "cashier",
+      ticks: ["delete_product"],
+    })?.error ?? "",
+    /not available for this role/,
+  );
+});
+
+test("parse ticks rejects unknown keys and dedupes", () => {
+  assert.deepEqual(parsePermissionTicks(["sell", "sell"]), { ticks: ["sell"] });
+  assert.match(
+    (parsePermissionTicks(["fly"]) as { error: string }).error,
+    /Unknown permission/,
+  );
+  assert.match(
+    (parsePermissionTicks("sell") as { error: string }).error,
+    /must be a list/,
+  );
+});
+
+test("sale payload needs: discount / price / credit / returns detected", () => {
+  const base = {
+    discountPaisa: 0,
+    items: [{ discountPercent: 0, unitPricePaisa: null }],
+    paymentMethod: "cash",
+    paymentStatus: "paid",
+    hasReturnLines: false,
+  };
+  assert.deepEqual(salePermissionNeeds(base), ["sell"]);
+  assert.deepEqual(
+    salePermissionNeeds({ ...base, discountPaisa: 500 }),
+    ["sell", "discount"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({
+      ...base,
+      items: [{ discountPercent: 10, unitPricePaisa: null }],
+    }),
+    ["sell", "discount"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({ ...base, couponCode: "EID10" }),
+    ["sell", "discount"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({
+      ...base,
+      items: [{ discountPercent: 0, unitPricePaisa: 9000 }],
+    }),
+    ["sell", "price_change"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({ ...base, paymentMethod: "credit" }),
+    ["sell", "credit_sale"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({ ...base, paymentStatus: "partial" }),
+    ["sell", "credit_sale"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({
+      ...base,
+      paymentMethod: "split",
+      splitLegs: [{ method: "cash" }, { method: "credit" }],
+    }),
+    ["sell", "credit_sale"],
+  );
+  assert.deepEqual(
+    salePermissionNeeds({ ...base, hasReturnLines: true }),
+    ["sell", "returns"],
+  );
+});

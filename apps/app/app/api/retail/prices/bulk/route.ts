@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseBulkPriceBody } from "@/lib/retail-prices";
 import { retailPgErrorResponse } from "@/lib/retail-product-store";
 
@@ -48,6 +49,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "price_change");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseBulkPriceBody(body);

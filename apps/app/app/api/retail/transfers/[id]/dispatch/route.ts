@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { dispatchTransfer } from "@/lib/retail-transfer-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -34,6 +35,8 @@ export async function POST(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid transfer id");
   try {

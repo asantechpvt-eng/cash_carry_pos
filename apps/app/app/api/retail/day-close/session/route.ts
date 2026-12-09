@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   fetchReportScopeMeta,
   resolveReportScope,
@@ -70,6 +71,8 @@ async function gates() {
   if (moduleDenied) return { denied: moduleDenied } as const;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return { denied } as const;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return { denied: permDenied } as const;
   return { session } as const;
 }
 

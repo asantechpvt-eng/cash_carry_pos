@@ -6,6 +6,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   buildPurchaseSuggestions,
   groupSuggestionsBySupplier,
@@ -28,6 +29,8 @@ export async function GET() {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "purchases");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   try {
     const data = await withTenant(session.tenantId, async (client) => {
       const settings = await fetchRetailPhase1Settings(client);

@@ -11,6 +11,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseCustomerTypeBody } from "@/lib/retail-customer-types";
 import { listCustomerTypes } from "@/lib/retail-customer-types-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -53,6 +54,8 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const denied = await gates(session, MANAGE_ROLES);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "customers_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseCustomerTypeBody(body);

@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -72,6 +73,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return permDenied;
   const dateParam = new URL(req.url).searchParams.get("date");
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
@@ -127,6 +130,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseCashCountBody(body);

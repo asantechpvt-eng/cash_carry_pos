@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseLocationBody } from "@/lib/retail-transfer";
 import { createLocation, fetchLocations } from "@/lib/retail-transfer-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -31,6 +32,8 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   const data = await withTenant(session.tenantId, (client) =>
     fetchLocations(client),
   );
@@ -47,6 +50,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseLocationBody(body);

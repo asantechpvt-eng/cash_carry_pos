@@ -12,6 +12,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -34,6 +35,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const branchId = new URL(req.url).searchParams.get("branch_id");
 const branchRole = await sessionRole(session);
   const branchLock = await withTenant(session.tenantId, (client) =>
@@ -56,6 +59,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   // Audit date defaults to today (Karachi); past allowed, future

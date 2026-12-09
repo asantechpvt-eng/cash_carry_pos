@@ -5,6 +5,8 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { fetchMyDeniedModules } from "@/lib/retail-roles";
+import { fetchMyPermissions } from "@/lib/retail-permissions";
+import { RETAIL_PERMISSION_KEYS } from "@/lib/retail-permissions-core";
 
 // GET /api/retail/roles/my-permissions — the caller's denied
 // modules, for the sidebar (AppShell hides denied entries). Empty
@@ -20,5 +22,11 @@ export async function GET() {
   const featureDenied = await requireFeature(session, "retail_catalog");
   if (featureDenied) return featureDenied;
   const deniedModules = await fetchMyDeniedModules(session);
-  return NextResponse.json({ deniedModules });
+  // Per-user ticks (Dec 9): the sidebar + counter hide what the
+  // caller cannot do. Server gates enforce regardless.
+  const permissions = await fetchMyPermissions(session);
+  const deniedPermissions = RETAIL_PERMISSION_KEYS.filter(
+    (k) => !permissions.includes(k),
+  );
+  return NextResponse.json({ deniedModules, permissions, deniedPermissions });
 }

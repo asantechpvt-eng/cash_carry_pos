@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   isRetailMatrixRole,
   isRetailMatrixRoleAllowedForBusinessType,
@@ -40,6 +41,8 @@ export async function PUT(
   if (moduleDenied) return moduleDenied;
   const roleDenied = await requireRole(session, ["owner", "supervisor"]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "users_manage");
+  if (permDenied) return permDenied;
 
   const { userId } = await params;
   if (!isUuid(userId)) return badRequest("userId is invalid");

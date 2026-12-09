@@ -12,6 +12,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -86,6 +87,8 @@ export async function PUT(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "price_change");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseBranchPricesBody(body);

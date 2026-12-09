@@ -22,6 +22,7 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseProductBody } from "@/lib/retail-product-payload";
 import {
   fetchProductDetail,
@@ -43,7 +44,7 @@ import { defaultDiscountValueOf } from "@/lib/retail-schemes";
 // 403 here even if a tenant_features row claims the module is on.
 
 const READ_ROLES = ["owner", "supervisor", "cashier", "karigar"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 // GET /api/retail/products?q=&limit=&offset=&department_id=&supplier_id=&category=
 // — the tenant's products with their units.
@@ -416,6 +417,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseProductBody(body);

@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { createSaleReturn } from "@/lib/retail-sale-return-store";
 import { fetchRetailSale } from "@/lib/retail-sale-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -42,8 +43,8 @@ export async function GET(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "sales");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "returns");
+  if (permDenied) return permDenied;
 
   const { id } = await params;
   if (!isUuid(id)) return notFound("Sale not found");
@@ -102,8 +103,8 @@ export async function POST(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "sales");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "returns");
+  if (permDenied) return permDenied;
 
   const { id } = await params;
   if (!isUuid(id)) return notFound("Sale not found");

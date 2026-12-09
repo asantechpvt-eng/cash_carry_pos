@@ -8,6 +8,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 
 const REPORT_ROLES = ["owner", "supervisor"] as const;
 
@@ -16,8 +17,8 @@ export async function requireReportAccess(session: SessionClaims) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...REPORT_ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
   return null;
 }
 

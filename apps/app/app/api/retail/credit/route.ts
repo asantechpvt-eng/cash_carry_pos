@@ -7,6 +7,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import { fetchCreditCustomers } from "@/lib/retail-credit-store";
 
 // Retail credit ledger API (039, Retail POS C2). Every route is
@@ -26,6 +27,8 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale"]);
+  if (permDenied) return permDenied;
 
   const customers = await withTenant(session.tenantId, (client) =>
     fetchCreditCustomers(client),

@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import {
   effectiveListBranchId,
   fetchReportScopeMeta,
@@ -28,7 +29,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // one gate used consistently across all GRN and stock routes.
 
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 // GET /api/retail/grns?branch=<id|all> — most recent notes first
 // (max 100), each with its item count. Full lines: GET the receive
@@ -47,6 +48,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
 
   const url = new URL(req.url);
   const branchParam = url.searchParams.get("branch");
@@ -109,6 +112,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseGrnBody(body);

@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseCountEntryBody } from "@/lib/retail-stock-counts";
 import { fetchCountDetail, saveCountEntry } from "@/lib/retail-stock-counts-store";
 
@@ -32,6 +33,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid count id");
   const count = await withTenant(session.tenantId, (client) => fetchCountDetail(client, id));
@@ -49,6 +52,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid count id");
   const body = await readJson(req);

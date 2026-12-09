@@ -16,6 +16,7 @@ import {
 } from "@/lib/branch-stock";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
 import {
   parseDeadDaysParam,
@@ -53,8 +54,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
   const url = new URL(req.url);
   // Last-sold date range (optional, inclusive): ?from=&to= narrow
   // the dead/slow lists to products last sold in the range.

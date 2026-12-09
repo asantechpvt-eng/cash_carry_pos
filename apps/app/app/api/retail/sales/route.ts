@@ -12,6 +12,8 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermissions } from "@/lib/retail-permissions";
+import { salePermissionNeeds } from "@/lib/retail-permissions-core";
 import { parseRetailSaleBody } from "@/lib/retail-sale";
 import { parseBillReturns, parseMixedReturns } from "@/lib/retail-mixed-sale";
 import {
@@ -68,8 +70,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "sales");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["sell", "reports_view"]);
+  if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
   const date = params.get("date");
@@ -248,8 +250,6 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "counter");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   // (189, Candela completion T6) Mixed bill: the optional
@@ -281,6 +281,24 @@ export async function POST(req: Request) {
     allowEmptyItems: !!billReturns,
   });
   if ("error" in parsed) return badRequest(parsed.error);
+  // Per-user ticks (Dec 9): sell always; discount / typed price /
+  // credit / return lines each need their own tick.
+  const permDenied = await requirePermissions(
+    session,
+    salePermissionNeeds({
+      discountPaisa: parsed.discountPaisa,
+      billDiscountPercent: parsed.billDiscountPercent,
+      couponCode: parsed.couponCode,
+      loyaltyRedeemPoints: parsed.loyaltyRedeemPoints,
+      receiptAdjustmentPaisa: parsed.receiptAdjustmentPaisa,
+      items: parsed.items,
+      paymentMethod: parsed.paymentMethod,
+      paymentStatus: parsed.paymentStatus,
+      splitLegs: parsed.splitLegs,
+      hasReturnLines: !!(mixedReturns || billReturns),
+    }),
+  );
+  if (permDenied) return permDenied;
 
   try {
     // (187, Candela completion T4) The session role rides along

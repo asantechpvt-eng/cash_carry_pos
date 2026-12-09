@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseTiersBody, type PriceTier } from "@/lib/retail-tiers";
 import { fetchProductTiers, replaceProductTiers } from "@/lib/retail-tiers-store";
 
@@ -55,6 +56,8 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
   const body = await readJson(req);

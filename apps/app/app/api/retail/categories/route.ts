@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseCategoryRename } from "@/lib/retail-categories";
 import {
   fetchCategorySummary,
@@ -32,7 +33,7 @@ import {
 // renames a name across every product carrying it, merging into
 // an existing name when the target already exists.
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 export async function GET() {
   const session = await requireSession();
@@ -58,6 +59,8 @@ export async function PATCH(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseCategoryRename(body);

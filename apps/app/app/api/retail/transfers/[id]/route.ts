@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchReportScopeMeta } from "@/lib/retail-counter-session";
 import {
   fetchTransferDetail,
@@ -36,6 +37,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid transfer id");
   const transfer = await withTenant(session.tenantId, (client) =>

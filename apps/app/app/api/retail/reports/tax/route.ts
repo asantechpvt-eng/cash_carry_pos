@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { summarizeTaxReport } from "@/lib/retail-tax";
 import { FBR_NOT_ACTIVE_MESSAGE } from "@/lib/retail-fbr";
 import { fetchRetailWave3Settings } from "@/lib/retail-wave3-settings-store";
@@ -45,8 +46,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
 
   const month = new URL(req.url).searchParams.get("month") ?? currentMonth();
   if (!MONTH_RE.test(month)) {

@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { approvePo } from "@/lib/retail-purchase-orders-store";
 import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -27,6 +28,8 @@ export async function POST(_req: Request, { params }: Ctx) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "purchases");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid purchase order id");
   try {

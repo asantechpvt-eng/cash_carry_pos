@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { matchesCategory } from "@/lib/retail-categories";
 import {
   fetchLowStockThreshold,
@@ -84,6 +85,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   // Stock Nimbus filter (owner Dec 7, 2026): the item + supplier
   // pickers on the Stock screen filter server-side, so the list the
   // screen renders is exactly the filtered set (status/department/

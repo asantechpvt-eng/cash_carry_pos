@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
@@ -88,6 +89,12 @@ export async function GET() {
     isChain ? [...CHAIN_ROLES] : [...ROLES],
   );
   if (denied) return denied;
+  // Chain cashiers keep their dashboard (sell tick); everyone else
+  // needs the reports tick.
+  const permDenied = isChain
+    ? await requireAnyPermission(session, ["sell", "reports_view"])
+    : await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
 
   const role = await sessionRole(session);
   const scoped = resolveReportScope({

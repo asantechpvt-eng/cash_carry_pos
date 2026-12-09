@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { isBulkAction, parseBulkIds } from "@/lib/retail-product-bulk";
 import {
   bulkSetActive,
@@ -49,6 +50,13 @@ export async function POST(req: Request) {
     );
   }
   const action = body.action;
+  const permDenied = await requirePermission(
+    session,
+    action === "delete" || action === "preview-delete"
+      ? "delete_product"
+      : "products_manage",
+  );
+  if (permDenied) return permDenied;
   const parsed = parseBulkIds(body.ids);
   if ("error" in parsed) return badRequest(parsed.error);
   const ids = parsed.ids;

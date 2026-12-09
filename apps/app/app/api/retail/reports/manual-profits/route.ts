@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermissions } from "@/lib/retail-permissions";
 import { parseManualProfitInput } from "@/lib/retail-manual-profits";
 import {
   fetchManualProfits,
@@ -47,7 +48,7 @@ async function gate(session: NonNullable<Awaited<ReturnType<typeof requireSessio
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  return requireRole(session, [...ROLES]);
+  return requirePermissions(session, ["reports_view", "profit_view"]);
 }
 
 export async function GET(req: Request) {

@@ -6,6 +6,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchStockMatrix } from "@/lib/retail-stock-truth-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -22,6 +23,8 @@ export async function GET() {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "stock");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   try {
     const matrix = await withTenant(session.tenantId, (client) =>
       fetchStockMatrix(client),

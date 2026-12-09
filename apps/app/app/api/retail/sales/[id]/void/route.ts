@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { verifySupervisorPin } from "@/lib/pin";
 import { voidRetailSale } from "@/lib/retail-sale-void";
 import { fetchRetailSale } from "@/lib/retail-sale-store";
@@ -46,8 +47,8 @@ export async function POST(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "sales");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "void_bill");
+  if (permDenied) return permDenied;
 
   const { id } = await params;
   if (!isUuid(id)) return notFound("Sale not found");

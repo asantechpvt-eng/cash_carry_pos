@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
   effectiveListBranchId,
@@ -30,7 +31,7 @@ import { createPurchaseReturn, fetchReturns } from "@/lib/retail-returns-store";
 // their branch when no line names a batch); head office sees all.
 // Retail is branch-scoped since Dec 8, 2026 (owner order: two
 // branches), so the list narrows per branch there too.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -39,6 +40,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "purchases");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
 
@@ -93,6 +96,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parsePurchaseReturnBody(body);

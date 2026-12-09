@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { buildUpdate, pgErrorResponse } from "@/lib/pg-errors";
 import { validateOpeningHours } from "@/lib/branch-hours";
+import { requirePermission } from "@/lib/retail-permissions";
 
 type Ctx = { params: Promise<{ id: string }> };
 const COLS = `id, name, code, address, phone, is_active, opening_hours,
@@ -35,6 +36,8 @@ export async function GET(_req: Request, { params }: Ctx) {
 export async function PUT(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
+  const permDenied = await requirePermission(session, "branches_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid branch id");
   const body = await readJson(req);

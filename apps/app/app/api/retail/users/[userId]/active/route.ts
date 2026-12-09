@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { canRetailActorManageMember } from "@/lib/retail-users";
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -34,6 +35,8 @@ export async function PUT(
   if (moduleDenied) return moduleDenied;
   const roleDenied = await requireRole(session, [...ATTENDANCE_MANAGER_ROLES]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "users_manage");
+  if (permDenied) return permDenied;
 
   const { userId } = await params;
   if (!isUuid(userId)) return badRequest("userId is invalid");

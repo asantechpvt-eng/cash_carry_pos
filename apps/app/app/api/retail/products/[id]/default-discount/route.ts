@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { MAX_PRICE_PAISA } from "@/lib/retail-product-payload";
 import type { DefaultDiscountValue } from "@/lib/retail-schemes";
 import { syncProductDefaultDiscount } from "@/lib/retail-schemes-store";
@@ -98,6 +99,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "promotions_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
   const body = await readJson(req);

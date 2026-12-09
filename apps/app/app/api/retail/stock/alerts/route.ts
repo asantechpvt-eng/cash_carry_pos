@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchLowStockThreshold, fetchStockAlerts } from "@/lib/retail-stock-store";
 import { resolveBranchStockScope } from "@/lib/branch-stock";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
@@ -47,6 +48,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   const url = new URL(req.url);
   const parsedBranch = parseRetailBranchParam(url.searchParams.get("branch"));
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);

@@ -18,6 +18,7 @@ import {
   parseDateOfBirth,
   phoneCandidates,
 } from "@/lib/customers";
+import { requirePermission } from "@/lib/retail-permissions";
 
 // GET /api/customers?q=&limit= — search the shared customer database.
 // q matches names (substring, case-insensitive) and phones in ANY typed
@@ -72,8 +73,12 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "customers");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "waiter"]);
+  const denied = await requireRole(session, [
+    "owner", "supervisor", "cashier", "waiter", "salesman", "accountant",
+  ]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "customers_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const name = reqString(body.name, 120);

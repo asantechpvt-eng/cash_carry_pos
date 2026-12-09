@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { sendPurchaseReturn } from "@/lib/retail-returns-store";
 
 // POST /api/retail/purchase-returns/[id]/send (059, Wave 1 d3) —
@@ -23,7 +24,7 @@ import { sendPurchaseReturn } from "@/lib/retail-returns-store";
 // branch on their user row). The store resolves the branch
 // (named batches → their branch, else the requested branch, else
 // the sender's branch) and deducts only from that branch's stock.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,6 +37,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid purchase return id");
   const body = await readJson(req).catch(() => null);

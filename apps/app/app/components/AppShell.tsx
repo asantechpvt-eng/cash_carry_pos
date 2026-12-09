@@ -692,6 +692,42 @@ const NAV_MODULES: Record<string, string> = Object.fromEntries(
   RETAIL_MODULES.map((m) => [m.href, m.key]),
 );
 NAV_MODULES["/retail/ledgers/suppliers"] = "ledgers";
+
+// Per-user permission ticks (Dec 9, 2026): nav href → ticks that
+// open it (any one). The sidebar hides entries the caller has no
+// tick for, and a tick can open an entry the role alone would not
+// (a cashier ticked Reports sees Reports). Cosmetic only — every
+// API enforces its tick server-side.
+const NAV_PERMISSIONS: Record<string, readonly string[]> = {
+  "/retail/counter": ["sell"],
+  "/retail/dashboard": ["reports_view", "sell"],
+  "/retail/day-close": ["day_close"],
+  "/retail/reports": ["reports_view"],
+  "/retail/schemes": ["promotions_manage"],
+  "/retail/credit": ["customer_receipt", "credit_sale"],
+  "/retail/credit/reminders": ["customer_receipt"],
+  "/retail/expenses": ["expenses"],
+  "/retail/sales": ["sell", "reports_view"],
+  "/retail/top-selling": ["reports_view"],
+  "/retail/manual-profits": ["profit_view"],
+  "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
+  "/retail/customers": ["customers_manage", "customer_receipt"],
+  "/retail/ledgers/suppliers": ["supplier_payment", "purchase"],
+  "/retail/suppliers": ["supplier_payment", "purchase"],
+  "/payroll": ["payroll_manage"],
+  "/retail/products": ["products_manage", "stock_view"],
+  "/retail/departments": ["branches_manage"],
+  "/retail/branches": ["branches_manage"],
+  "/retail/categories": ["products_manage"],
+  "/retail/prices": ["price_change", "products_manage"],
+  "/retail/branch-prices": ["price_change"],
+  "/retail/stock": ["stock_view"],
+  "/retail/purchases": ["purchase", "stock_view"],
+  "/retail/transfers": ["stock_view", "stock_adjust"],
+  "/retail/settings": ["settings_manage"],
+  "/retail/users": ["users_manage"],
+  "/retail/roles": ["users_manage"],
+};
 NAV_MODULES["/retail/expenses/add"] = "expenses";
 
 function navVisible(
@@ -701,6 +737,7 @@ function navVisible(
   businessType?: BusinessType | null,
   hasSection?: boolean,
   deniedModules?: ReadonlySet<string>,
+  myPermissions?: ReadonlySet<string> | null,
 ): boolean {
   if (navHiddenByBusinessType(href, businessType)) {
     return false;
@@ -710,7 +747,14 @@ function navVisible(
   // purchaser) renders ONLY its listed entries, fail-closed like
   // the retail allowlist above; unlisted roles are unaffected.
   if (!navAllowedForRole(role, href)) {
-    return false;
+    // Per-user ticks (Dec 9): a retail-family user ticked for this
+    // entry sees it even when a limited-role allowlist (the
+    // restaurant purchaser list) would hide it.
+    const tickOpens =
+      isRetailFamilyBusinessType(businessType) &&
+      !!myPermissions &&
+      (NAV_PERMISSIONS[href] ?? []).some((k) => myPermissions.has(k));
+    if (!tickOpens) return false;
   }
   if (NAV_SECTION_REQUIRED.has(href) && hasSection !== true) {
     return false;
@@ -732,10 +776,20 @@ function navVisible(
         : NAV_MODULES[href];
     if (module && deniedModules.has(module)) return false;
   }
+  // Per-user ticks: no tick for this entry = hidden (once the
+  // tick set has loaded; owners always hold every tick).
+  const navPerms = NAV_PERMISSIONS[href];
+  if (navPerms && myPermissions && role !== "owner") {
+    if (!navPerms.some((k) => myPermissions.has(k))) return false;
+  }
   const allowed = NAV_ROLES[href];
   if (allowed) {
     if (typeof role !== "string") return false;
     if (!allowed.includes(role)) {
+      // A tick opens the entry even when the role alone would not.
+      if (navPerms && myPermissions && navPerms.some((k) => myPermissions.has(k))) {
+        // fall through to the feature gate below
+      } else
       // (D2) Bakery / department-store cashiers see their own
       // day-close and dashboard — scoped server-side to their own
       // branch + sales (navCashierDayViewAllowed); retail cashiers
@@ -958,6 +1012,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // APIs enforce the same denial server-side, so a denied entry
   // reached by URL still 403s.
   const [deniedModules, setDeniedModules] = useState<ReadonlySet<string>>(new Set());
+  // Per-user permission ticks (Dec 9): null until loaded.
+  const [myPermissions, setMyPermissions] = useState<ReadonlySet<string> | null>(null);
   // Retail back arrow override (owner order, 9 Dec 2026): every
   // retail-family header back arrow is icon-only and toggles the
   // sidebar IN PLACE (no Dashboard/parent navigation). On a
@@ -1279,10 +1335,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             if (pd && Array.isArray(pd.deniedModules)) {
               setDeniedModules(new Set(pd.deniedModules as string[]));
             }
+            if (pd && Array.isArray(pd.permissions)) {
+              setMyPermissions(new Set(pd.permissions as string[]));
+            }
           })
           .catch(() => {});
       } else {
         setDeniedModules(new Set());
+        setMyPermissions(null);
       }
     } catch {
       // The server did not answer after retries (or a 5xx): the
@@ -1977,6 +2037,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       me?.businessType,
       !!me?.user?.section_id,
       deniedModules,
+      myPermissions,
     ),
   );
   const sidebarInnerEntries = buildSidebarInnerEntries({
@@ -1990,6 +2051,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         me?.businessType,
         !!me?.user?.section_id,
         deniedModules,
+        myPermissions,
       ),
   }).map((entry) => {
     const parent = NAV.find((n) => n.href === entry.parentHref);
@@ -2528,7 +2590,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             {navLoading ? (
               <NavSkeletonPills />
             ) : (
-              NAV.filter((item) => navVisible(item.href, me?.role, me?.features, me?.businessType, !!me?.user?.section_id, deniedModules)).map((item) => {
+              NAV.filter((item) => navVisible(item.href, me?.role, me?.features, me?.businessType, !!me?.user?.section_id, deniedModules, myPermissions)).map((item) => {
               const active = isActive(pathname, item.href);
               const I = item.icon;
               return (

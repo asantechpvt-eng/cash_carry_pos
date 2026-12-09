@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
   effectiveListBranchId,
@@ -42,6 +43,8 @@ export async function GET(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["supplier_payment", "purchase", "reports_view"]);
+  if (permDenied) return permDenied;
   const { supplierId } = await params;
   if (!isUuid(supplierId)) return notFound("Supplier not found");
 

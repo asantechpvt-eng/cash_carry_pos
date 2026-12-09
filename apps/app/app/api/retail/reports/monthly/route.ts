@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 
 // GET /api/retail/reports/monthly?year=YYYY — the monthly
@@ -38,8 +39,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
 
   const raw = new URL(req.url).searchParams.get("year");
   const year = raw === null ? yearInTenantTz() : Number(raw);

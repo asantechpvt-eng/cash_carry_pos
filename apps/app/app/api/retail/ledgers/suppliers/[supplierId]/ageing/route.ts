@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import {
   fetchSupplierDetail,
 } from "@/lib/retail-supplier-ledger-store";
@@ -35,6 +36,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "ledgers");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requireAnyPermission(session, ["supplier_payment", "purchase", "reports_view"]);
+  if (permDenied) return permDenied;
   const { supplierId } = await params;
   if (!isUuid(supplierId)) return badRequest("Invalid supplier id");
   try {

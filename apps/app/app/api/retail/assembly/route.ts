@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { assemble, fetchAssemblies } from "@/lib/retail-assembly-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -38,6 +39,8 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   const assemblies = await withTenant(session.tenantId, (client) => fetchAssemblies(client));
   return NextResponse.json({ assemblies });
 }
@@ -51,6 +54,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   if (typeof body.productId !== "string" || !isUuid(body.productId)) {

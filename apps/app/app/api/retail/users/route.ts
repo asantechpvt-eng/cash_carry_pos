@@ -16,6 +16,17 @@ import {
 import { isValidPinFormat } from "@/lib/pin";
 import { requireRetailModule } from "@/lib/retail-roles";
 import {
+  fetchMyPermissions,
+  requirePermission,
+  storeUserPermissions,
+} from "@/lib/retail-permissions";
+import {
+  effectivePermissions,
+  parsePermissionTicks,
+  validatePermissionGrant,
+  type UserPermissionRow,
+} from "@/lib/retail-permissions-core";
+import {
   isRetailMatrixRoleAllowedForBusinessType,
   RETAIL_MATRIX_ROLE_LABELS,
   retailMatrixRolesForBusinessType,
@@ -51,6 +62,8 @@ async function gates(session: SessionClaims) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ATTENDANCE_MANAGER_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "users_manage");
+  if (permDenied) return permDenied;
   return null;
 }
 
@@ -105,13 +118,37 @@ export async function GET() {
     // tenant, so a retail / department-store tenant never sees it
     // in the add form either.
     const businessType = await getTenantBusinessType(client, session.tenantId);
-    return { users: res.rows, branches: visibleBranches, businessType };
+    // Per-user ticks (Dec 9): effective set + whether ticks were
+    // ever saved (custom) or the user is on role access as before.
+    const permRes = await client.query(
+      `SELECT user_id, permission, allowed FROM retail_user_permissions`,
+    );
+    const rowsByUser = new Map<string, UserPermissionRow[]>();
+    for (const r of permRes.rows as {
+      user_id: string;
+      permission: string;
+      allowed: boolean;
+    }[]) {
+      const list = rowsByUser.get(r.user_id) ?? [];
+      list.push({ permission: r.permission, allowed: r.allowed });
+      rowsByUser.set(r.user_id, list);
+    }
+    const users = (res.rows as Record<string, unknown>[]).map((u) => {
+      const rows = rowsByUser.get(u.user_id as string) ?? [];
+      return {
+        ...u,
+        permissions: effectivePermissions(u.role_name as string | null, rows),
+        permissions_custom: rows.length > 0,
+      };
+    });
+    return { users, branches: visibleBranches, businessType };
   });
   return NextResponse.json({
     users: data.users,
     branches: data.branches,
     myRole: session.role,
     myUserId: session.userId,
+    myPermissions: await fetchMyPermissions(session),
     // Roles THIS actor may register (retail staff matrix): the owner
     // every retail role; the supervisor every retail role except owner.
     creatableRoles: retailMatrixRolesForBusinessType(data.businessType).filter((r) =>
@@ -253,6 +290,23 @@ export async function POST(req: Request) {
     if (refused) return forbidden(refused);
   }
 
+  // Per-user ticks (Dec 9): optional — the Users screen sends the
+  // role preset as edited by the owner. Absent = role access as
+  // before (no rows), so older callers keep today's behaviour.
+  let ticks: string[] | null = null;
+  if (body && body.permissions !== undefined) {
+    const parsedTicks = parsePermissionTicks(body.permissions);
+    if ("error" in parsedTicks) return badRequest(parsedTicks.error);
+    const grantError = validatePermissionGrant({
+      actorRole: session.role,
+      actorEffective: await fetchMyPermissions(session),
+      targetRole: parsed.role,
+      ticks: parsedTicks.ticks,
+    });
+    if (grantError) return forbidden(grantError.error);
+    ticks = parsedTicks.ticks;
+  }
+
   const passwordHash = await bcrypt.hash(parsed.password, 10);
   const pinHash = parsed.pin ? await bcrypt.hash(parsed.pin, 10) : null;
 
@@ -298,12 +352,16 @@ export async function POST(req: Request) {
          VALUES ($1, $2, $3, $4)`,
         [userId, session.tenantId, passwordHash, pinHash],
       );
+      if (ticks !== null) {
+        await storeUserPermissions(client, session.tenantId, userId, ticks);
+      }
       await audit(client, session, "staff.create", "users", userId, {
         name: parsed.name,
         email: parsed.email,
         role: parsed.role,
         pin_set: parsed.pin !== null,
         created_by_role: session.role,
+        ...(ticks !== null ? { permissions: ticks } : {}),
         surface: "retail_users",
       });
       return {

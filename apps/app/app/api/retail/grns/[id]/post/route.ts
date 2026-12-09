@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { postGrn } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -27,7 +28,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // bakery / department_store tenants — the location of the receiving
 // branch, into which the batches land. Retail requires it too
 // since Dec 8, 2026 (Branch Switcher — retail is branch-scoped).
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,6 +41,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid GRN id");
   const body = await readJson(req).catch(() => null);

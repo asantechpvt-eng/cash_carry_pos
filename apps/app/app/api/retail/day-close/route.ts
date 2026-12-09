@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
   summarizeDayClose,
@@ -135,6 +136,8 @@ export async function GET(req: Request) {
     isChain ? [...CHAIN_ROLES] : [...ROLES],
   );
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return permDenied;
 
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);

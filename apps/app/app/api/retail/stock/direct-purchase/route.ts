@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseGrnBody } from "@/lib/retail-stock";
 import { createGrn, postGrn, receiveGrn } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -41,7 +42,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // on every line (owner Dec 7, 2026): a blank line saves with no
 // expiry; a given date must be today or later. Owner +
 // supervisor only, like every other GRN write.
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 /** A step failure inside the transaction: thrown so withTenant
  *  rolls everything back; the outer catch turns it into a 400. */
@@ -56,6 +57,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseGrnBody(body);

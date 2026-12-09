@@ -10,6 +10,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -60,6 +61,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return permDenied;
   const params = new URL(req.url).searchParams;
   const dateParam = params.get("date");
   if (dateParam !== null && !DATE_RE.test(dateParam)) {

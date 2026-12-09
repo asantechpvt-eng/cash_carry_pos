@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   MAX_PHOTO_BYTES,
   deleteUploadedPhoto,
@@ -39,8 +40,8 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner"]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "settings_manage");
+  if (permDenied) return permDenied;
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
@@ -96,8 +97,8 @@ export async function DELETE() {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner"]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "settings_manage");
+  if (permDenied) return permDenied;
 
   const old = await withTenant(session.tenantId, async (client) => {
     const before = await client.query<{ retail_receipt_qr_image_url: string | null }>(

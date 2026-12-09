@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, hasPermission } from "@/lib/retail-permissions";
 import { fetchActorBranchLock } from "@/lib/branch-stock";
 import {
   fetchRetailSale,
@@ -44,8 +45,8 @@ export async function GET(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "sales");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["sell", "reports_view"]);
+  if (permDenied) return permDenied;
 
   const { id } = await params;
   if (!isUuid(id)) return notFound("Sale not found");
@@ -54,7 +55,9 @@ export async function GET(
   // only, the SAME rule as the counter margin gate (C5). A
   // cashier's detail read carries profit_paisa: null.
   const role = await sessionRole(session);
-  const canViewProfit = role === "owner" || role === "supervisor";
+  const canViewProfit =
+    (role === "owner" || role === "supervisor") &&
+    (await hasPermission(session, "profit_view"));
 
   const sale = await withTenant(session.tenantId, async (client) => {
     const found = await fetchRetailSale(client, id);

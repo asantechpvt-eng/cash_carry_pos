@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { requirePermission } from "@/lib/retail-permissions";
 
 // GET /api/branches — the tenant's branches (RLS scopes the rows; there is
 // deliberately no tenant filter in the SQL, same as the home page).
@@ -47,6 +48,8 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "branches_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const name = reqString(body.name, 200);

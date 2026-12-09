@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { parseSupplierCreate } from "@/lib/retail-suppliers";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -26,7 +27,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // never add a supplier through it. This route is its retail twin:
 // same table, same columns, same audit shape, owner/supervisor
 // only (matching the inventory read gate for retail).
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "accountant"] as const;
 
 const COLS =
   "id, name, contact_name, phone, email, address, notes, is_active, created_at, updated_at";
@@ -40,6 +41,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["supplier_payment", "purchase", "reports_view"]);
+  if (permDenied) return permDenied;
   const includeInactive =
     new URL(req.url).searchParams.get("includeInactive") === "true";
   const suppliers = await withTenant(session.tenantId, async (client) => {
@@ -62,6 +65,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseSupplierCreate(body);

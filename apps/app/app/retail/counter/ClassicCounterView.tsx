@@ -320,6 +320,10 @@ interface ClassicCounterViewProps {
    *  with the tenant setting off) disables the RATE cells —
    *  floating-price entry stays open (T1). Absent = allowed. */
   canEditPrice?: boolean;
+  /** Per-user ticks (Dec 9): unticked work hides/disables. */
+  canDiscount?: boolean;
+  canHold?: boolean;
+  canReturn?: boolean;
   /** (187, Candela completion T4 — Candela O5) The tenant's
    *  negative-stock mode: in "warn" the On Hand readout flags
    *  red when the bill needs more than is on hand. */
@@ -992,6 +996,9 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onSetLineUnitDiscount,
     onSetLinePriceOverride,
     canEditPrice = true,
+    canDiscount = true,
+    canHold = true,
+    canReturn = true,
     negativeStockMode = "block",
     itemWiseSalesperson = false,
     onSetLineSalesperson,
@@ -3452,7 +3459,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           <button
             type="button"
             className="h-[40px] rounded-xl border border-line bg-panel px-3 text-xs font-bold text-ink transition hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={lines.length === 0}
+            disabled={lines.length === 0 || !canHold}
             onClick={onHold}
             title="Hold this bill — shared with this shop's counters (Alt+G)"
           >
@@ -3465,7 +3472,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           <button
             type="button"
             className="h-[40px] rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink hover:bg-panel"
-            onClick={() => openReturnPanel()}
+            disabled={!canReturn} onClick={() => openReturnPanel()}
             title="Return items from a completed bill (with reason)"
           >
             Return
@@ -4559,6 +4566,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                   inputMode="decimal"
                   placeholder="Rs 0"
                   value={discountMode === "rupees" ? discountInput : ""}
+                  disabled={!canDiscount}
                   onChange={(e) => {
                     onDiscountModeChange("rupees");
                     onDiscountInputChange(e.target.value);
@@ -5231,7 +5239,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               F9
             </kbd>
           </button>
-          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={onHold} title="Hold this bill — shared with this shop's counters (Alt+G)">
+          <button type="button" className={barBtn} disabled={lines.length === 0 || !canHold} onClick={onHold} title="Hold this bill — shared with this shop's counters (Alt+G)">
             Hold{" "}
             <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1400px]:inline">
               Alt+G
@@ -5243,7 +5251,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               Alt+T
             </kbd>
           </button>
-          <button type="button" className={barBtn} onClick={openReturnPanel} aria-pressed={openPanel === "return"} title="Return / void a bill — opens here on the counter, the open bill stays">
+          <button type="button" className={barBtn} disabled={!canReturn} onClick={openReturnPanel} aria-pressed={openPanel === "return"} title="Return / void a bill — opens here on the counter, the open bill stays">
             Return
           </button>
           <button

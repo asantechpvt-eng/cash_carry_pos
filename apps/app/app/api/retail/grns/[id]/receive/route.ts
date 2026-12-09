@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { receiveGrn } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -21,7 +22,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // only when the received GRN is POSTED (POST .../grns/[id]/post).
 // Receiving an already-received or already-posted GRN is a 400 and
 // changes nothing.
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -34,6 +35,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid GRN id");
   // (180) No body is read: receiving records the delivery only, so

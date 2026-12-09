@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { parseVendorBenefitBody, summarizeVendorBenefits } from "@/lib/retail-schemes";
 import { fetchVendorBenefits, insertVendorBenefit } from "@/lib/retail-schemes-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -20,7 +21,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // cashier; writes owner/supervisor (the GRN roles).
 
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 export async function GET() {
   const session = await requireSession();
@@ -31,6 +32,8 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
   const benefits = await withTenant(session.tenantId, (client) => fetchVendorBenefits(client));
   const bySupplier = summarizeVendorBenefits(
     benefits.map((b) => ({
@@ -52,6 +55,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseVendorBenefitBody(body);

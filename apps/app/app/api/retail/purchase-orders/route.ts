@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { isPoStatus, parsePoBody } from "@/lib/retail-purchase-orders";
 import { createPo, fetchPoList } from "@/lib/retail-purchase-orders-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -27,6 +28,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "purchases");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
   const url = new URL(req.url);
   const statusParam = url.searchParams.get("status");
   const status = statusParam && isPoStatus(statusParam) ? statusParam : null;
@@ -53,6 +56,8 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "purchases");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parsePoBody(body);

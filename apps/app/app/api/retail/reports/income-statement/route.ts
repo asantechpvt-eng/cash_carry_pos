@@ -11,6 +11,7 @@ import {
   parseReportRange,
   requireReportAccess,
 } from "@/lib/retail-report-route";
+import { requirePermission } from "@/lib/retail-permissions";
 
 // GET /api/retail/reports/income-statement?from=YYYY-MM-DD&to=YYYY-MM-DD
 // — A-01 formal Shop Income Statement: gross sales, discounts,
@@ -24,6 +25,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session);
   if (denied) return denied;
+  const profitDenied = await requirePermission(session, "profit_view");
+  if (profitDenied) return profitDenied;
   const parsed = parseReportRange(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);
   const report = await withTenant(session.tenantId, async (client) => ({

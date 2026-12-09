@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchGrnReturnable } from "@/lib/retail-returns-store";
 
 // GET /api/retail/grns/[id]/returnable (211) — what can still be
@@ -32,6 +33,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid GRN id");
   const data = await withTenant(session.tenantId, (client) =>

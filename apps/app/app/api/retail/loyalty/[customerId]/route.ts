@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { customerExists } from "@/lib/retail-credit-store";
 import {
   fetchLoyaltyBalance,
@@ -68,6 +69,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "discount");
+  if (permDenied) return permDenied;
   const { customerId } = await params;
   if (!isUuid(customerId)) return notFound("Customer not found");
   const body = await readJson(req);

@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import {
   fetchGrnLastCosts,
   fetchGrnLineProductInfo,
@@ -34,6 +35,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
   const raw = (new URL(req.url).searchParams.get("ids") ?? "").trim();
   if (!raw) return badRequest("ids is required");
   const ids = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];

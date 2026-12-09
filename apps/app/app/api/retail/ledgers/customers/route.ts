@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import { fetchCreditCustomers } from "@/lib/retail-credit-store";
 import { fetchCustomerLedgerActivity } from "@/lib/retail-ledger-store";
 import {
@@ -37,6 +38,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale"]);
+  if (permDenied) return permDenied;
 
   const url = new URL(req.url);
   const rangeRaw = url.searchParams.get("range") ?? "all-time";

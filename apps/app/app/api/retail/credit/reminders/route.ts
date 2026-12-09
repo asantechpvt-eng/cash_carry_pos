@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   fetchKhataReminderData,
   recordKhataReminder,
@@ -51,6 +52,8 @@ export async function GET() {
   if (denied) return denied;
   const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "customer_receipt");
+  if (permDenied) return permDenied;
   try {
     const data = await withTenant(session.tenantId, (client) =>
       fetchKhataReminderData(client),
@@ -70,6 +73,8 @@ export async function POST(req: Request) {
   if (denied) return denied;
   const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "customer_receipt");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const customerId = body.customerId ?? body.customer_id;
@@ -112,6 +117,8 @@ export async function PATCH(req: Request) {
   if (denied) return denied;
   const roleDenied = await requireRole(session, ["owner", "supervisor"]);
   if (roleDenied) return roleDenied;
+  const permDenied = await requirePermission(session, "customer_receipt");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const dueDays = parseDueDays(body);

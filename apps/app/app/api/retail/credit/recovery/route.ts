@@ -7,6 +7,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import { groupRecoveryBySalesman } from "@/lib/retail-recovery";
 import { fetchRecoveryCustomers } from "@/lib/retail-recovery-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
@@ -26,6 +27,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale"]);
+  if (permDenied) return permDenied;
   const salesmanId = new URL(req.url).searchParams.get("salesmanId");
   const data = await withTenant(session.tenantId, async (client) => {
     const customers = await fetchRecoveryCustomers(client);

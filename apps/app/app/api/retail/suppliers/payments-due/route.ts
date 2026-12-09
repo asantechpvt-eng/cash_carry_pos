@@ -7,6 +7,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import { fetchPaymentsDue } from "@/lib/retail-payments-due-store";
 import { fetchTenantName } from "@/lib/retail-report-route";
 
@@ -37,6 +38,8 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["supplier_payment", "purchase", "reports_view"]);
+  if (permDenied) return permDenied;
 
   const report = await withTenant(session.tenantId, async (client) => {
     const [due, businessName] = await Promise.all([

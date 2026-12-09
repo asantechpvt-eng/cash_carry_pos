@@ -12,6 +12,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   listBanks,
   parseBankCreate,
@@ -72,6 +73,8 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const denied = await gates(session, CREATE_ROLES);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "banks_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseBankCreate(body);
@@ -119,6 +122,8 @@ export async function PATCH(req: Request) {
   if (!session) return unauthorized();
   const denied = await gates(session, MANAGE_ROLES);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "banks_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseBankUpdate(body);

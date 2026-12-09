@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseAuditEntriesBody } from "@/lib/retail-audit";
 import { saveAuditEntries } from "@/lib/retail-audit-store";
 
@@ -29,6 +30,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const { id } = await params;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

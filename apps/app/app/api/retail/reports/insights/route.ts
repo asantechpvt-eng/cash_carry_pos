@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchSalesInsights } from "@/lib/retail-insights-store";
 
 // GET /api/retail/reports/insights?days=7|30 — rule-based sales
@@ -23,8 +24,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
   const raw = new URL(req.url).searchParams.get("days");
   const days = raw === null ? 30 : Number(raw);
   if (days !== 7 && days !== 30) {

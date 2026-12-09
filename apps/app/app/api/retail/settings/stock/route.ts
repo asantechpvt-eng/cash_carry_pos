@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   parseRetailPhase1Patch,
   resolveRetailPhase1Settings,
@@ -47,6 +48,8 @@ export async function GET() {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "settings_manage");
+  if (permDenied) return permDenied;
   const settings = await withTenant(session.tenantId, (client) =>
     readResolved(client, session.tenantId),
   );
@@ -60,6 +63,8 @@ export async function PATCH(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "settings_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseRetailPhase1Patch(body);

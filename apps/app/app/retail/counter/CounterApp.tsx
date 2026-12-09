@@ -843,6 +843,7 @@ export default function CounterApp() {
     setDiscountMode(mode);
   };
   const changeDiscountInput = (value: string) => {
+    if (!canDo("discount")) return;
     if (discountMode === "percent" && !customerDiscountAllowed) return;
     setDiscountInput(value);
   };
@@ -935,6 +936,12 @@ export default function CounterApp() {
   const [receiptCopies, setReceiptCopies] = useState(1);
   const [printStickers, setPrintStickers] = useState(false);
   const [canViewMargin, setCanViewMargin] = useState(false);
+  // Per-user permission ticks (Dec 9): null until the counter load
+  // answers (everything allowed, as before); then unticked work
+  // hides/disables here and 403s at the API regardless.
+  const [myPermissions, setMyPermissions] = useState<string[] | null>(null);
+  const canDo = (key: string) =>
+    myPermissions === null || myPermissions.includes(key);
   // Branch lock: only the owner can switch branch at the counter.
   const [canSwitchBranch, setCanSwitchBranch] = useState(false);
   const [checkoutNote, setCheckoutNote] = useState("");
@@ -1415,6 +1422,7 @@ export default function CounterApp() {
     // (173, Candela C5) Margin gate — the server's verdict on
     // whether this session may see cost / margin at all.
     setCanViewMargin(data.canViewMargin === true);
+    if (Array.isArray(data.permissions)) setMyPermissions(data.permissions);
     setCanSwitchBranch(data.canSwitchBranch === true);
     setDepartments((data.departments ?? []).filter((d: DepartmentRow) => d.is_active !== false));
     mergeSchemes(data.schemes ?? []);
@@ -4918,6 +4926,7 @@ export default function CounterApp() {
   // know, so a refused hold leaves the bill open instead of
   // clearing it into nothing. Existing callers ignore the value.
   const holdCurrent = async (): Promise<boolean> => {
+    if (!canDo("hold_bills")) return false;
     if (lines.length === 0) return false;
     // (Dec 3, rail split) A held bill carries no split — the
     // section closes with the hold (existing rule: split not held).
@@ -7767,6 +7776,9 @@ export default function CounterApp() {
           onSetLineUnitDiscount={setLineUnitDiscount}
           onSetLinePriceOverride={setLinePriceOverride}
           canEditPrice={canEditPrice}
+          canDiscount={canDo("discount")}
+          canHold={canDo("hold_bills")}
+          canReturn={canDo("returns")}
           negativeStockMode={counterSettings.retail_negative_stock_mode}
           itemWiseSalesperson={counterSettings.retail_item_wise_salesperson_enabled}
           onSetLineSalesperson={setLineSalesperson}
@@ -7869,7 +7881,7 @@ export default function CounterApp() {
           onShowCreditInfo={() => setCreditInfoOpen(true)}
           creditAllowed={creditAllowed}
           onCreditAllowedChange={changeCreditAllowed}
-          customerDiscountAllowed={customerDiscountAllowed}
+          customerDiscountAllowed={customerDiscountAllowed && canDo("discount")}
           onCustomerDiscountAllowedChange={changeCustomerDiscountAllowed}
           customerDiscountPercent={customerDiscountPercentRaw}
           printBalance={printBalance}
@@ -9219,15 +9231,17 @@ export default function CounterApp() {
             >
               Split
             </button>
-            <button
-              type="button"
-              className={`${btnGhostCls} w-full`}
-              disabled={lines.length === 0}
-              onClick={holdCurrent}
-              title="Hold this bill — shared with this shop's counters (Alt+G)"
-            >
-              Hold Bill
-            </button>
+            {canDo("hold_bills") && (
+              <button
+                type="button"
+                className={`${btnGhostCls} w-full`}
+                disabled={lines.length === 0}
+                onClick={holdCurrent}
+                title="Hold this bill — shared with this shop's counters (Alt+G)"
+              >
+                Hold Bill
+              </button>
+            )}
             {/* Print on/off (Dec 3, Cards shortcut parity): the
                 same "Print" checkbox Classic carries in its
                 side cart by the Pay row, bound to the same

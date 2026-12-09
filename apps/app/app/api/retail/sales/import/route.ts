@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseSalesImportCsv } from "@/lib/retail-sales-import";
 import { importSalesBills } from "@/lib/retail-sales-import-store";
 import { todayInKarachi } from "@/lib/retail-sale";
@@ -34,6 +35,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   if (typeof body.csv !== "string" || body.csv.trim() === "") {

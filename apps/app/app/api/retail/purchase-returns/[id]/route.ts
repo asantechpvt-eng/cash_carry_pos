@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import { fetchReportScopeMeta } from "@/lib/retail-counter-session";
 import { fetchReturnDetail } from "@/lib/retail-returns-store";
 import { isBranchScopedBusinessType } from "@/lib/branch-stock";
@@ -32,6 +33,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "purchases");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
   const { id } = await params;

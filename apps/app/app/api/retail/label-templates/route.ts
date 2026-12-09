@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseStickerDesign } from "@/lib/retail-label-templates";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -34,6 +35,8 @@ async function gate(roles: readonly string[]) {
   if (moduleDenied) return { denied: moduleDenied, session: null };
   const denied = await requireRole(session, [...roles]);
   if (denied) return { denied, session: null };
+  const permDenied = await requirePermission(session, "labels");
+  if (permDenied) return { denied: permDenied, session: null };
   return { denied: null, session };
 }
 

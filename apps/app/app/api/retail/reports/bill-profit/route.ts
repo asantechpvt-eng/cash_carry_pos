@@ -27,6 +27,7 @@ import {
   fetchBillProfit,
   type BillProfitFilters,
 } from "@/lib/retail-bill-profit-store";
+import { requirePermission } from "@/lib/retail-permissions";
 
 // GET /api/retail/reports/bill-profit — Bill Wise Gross Profit
 // (owner Dec 9, 2026: "Bill wise profit report / Invoice wise b
@@ -46,6 +47,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session);
   if (denied) return denied;
+  const profitDenied = await requirePermission(session, "profit_view");
+  if (profitDenied) return profitDenied;
   const params = new URL(req.url).searchParams;
   const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);

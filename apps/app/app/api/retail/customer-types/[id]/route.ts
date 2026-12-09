@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseCustomerTypeBody } from "@/lib/retail-customer-types";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -34,6 +35,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "customers_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return notFound("Customer type not found");
   const body = await readJson(req);

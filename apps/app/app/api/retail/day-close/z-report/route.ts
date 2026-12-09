@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchZReport } from "@/lib/retail-z-report-store";
 import {
@@ -72,6 +73,8 @@ export async function GET(req: Request) {
   const isChain = meta.businessType === "bakery" || meta.businessType === "department_store";
   const denied = await requireRole(session, isChain ? [...CHAIN_ROLES] : [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return permDenied;
   if (requestedBranchId !== null && !meta.branches.some((b) => b.id === requestedBranchId)) {
     return badRequest("Unknown branch");
   }

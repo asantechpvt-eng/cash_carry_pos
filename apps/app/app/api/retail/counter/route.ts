@@ -9,6 +9,11 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import {
+  fetchMyPermissions,
+  hasPermission,
+  requireAnyPermission,
+} from "@/lib/retail-permissions";
 import { fetchCounterCatalog } from "@/lib/retail-sale-store";
 import {
   crossBranchSaleRefused,
@@ -61,12 +66,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "counter");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [
-    "owner",
-    "supervisor",
-    "cashier",
-  ]);
-  if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["sell", "stock_view", "purchase", "products_manage"]);
+  if (permDenied) return permDenied;
   const params = new URL(req.url).searchParams;
   const branchIdParam = params.get("branchId");
   const counterRaw = params.get("counterNo");
@@ -96,6 +97,8 @@ export async function GET(req: Request) {
     }
   }
 
+  const myPermissions = await fetchMyPermissions(session);
+  const profitTick = myPermissions.includes("profit_view");
   const data = await withTenant(session.tenantId, async (client) => {
     const user = await client.query<{ branch_id: string | null }>(
       "SELECT branch_id FROM users WHERE id = $1",
@@ -309,7 +312,8 @@ export async function GET(req: Request) {
     // false (the server transaction still enforces below-cost +
     // price-lock from its own catalog read). `role` was resolved
     // above for the branch check and is reused here.
-    const canViewMargin = role === "owner" || role === "supervisor";
+    const canViewMargin =
+      (role === "owner" || role === "supervisor") && profitTick;
     const gatedProducts = canViewMargin
       ? productsWithMarkdown
       : productsWithMarkdown.map((p) => ({ ...p, cost_paisa: null }));
@@ -384,7 +388,10 @@ export async function GET(req: Request) {
       // price-edit right, resolved server-side (the sale
       // transaction enforces it again).
       counterSettings,
-      canEditPrice: canRoleEditPrice(role, counterSettings),
+      canEditPrice:
+        canRoleEditPrice(role, counterSettings) &&
+        myPermissions.includes("price_change"),
+      permissions: myPermissions,
       // (190, Candela O3) THIS user's back-date right, resolved
       // server-side — the checkout date picker disables past
       // dates when false (the sale transaction enforces it).

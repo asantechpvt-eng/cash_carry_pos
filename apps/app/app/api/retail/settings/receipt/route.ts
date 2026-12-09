@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   parseRetailReceiptPatch,
   resolveRetailReceiptSettings,
@@ -62,8 +63,8 @@ export async function GET() {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner"]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "settings_manage");
+  if (permDenied) return permDenied;
   const settings = await withTenant(session.tenantId, (client) =>
     readResolved(client, session.tenantId),
   );
@@ -77,8 +78,8 @@ export async function PATCH(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner"]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "settings_manage");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseRetailReceiptPatch(body);

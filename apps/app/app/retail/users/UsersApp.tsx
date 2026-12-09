@@ -21,6 +21,12 @@ import {
   retailMatrixRolesForBusinessType,
 } from "@/lib/retail-roles-core";
 import {
+  PERMISSION_GROUPS,
+  RETAIL_PERMISSIONS,
+  presetPermissionsForRole,
+  roleCanHoldPermission,
+} from "@/lib/retail-permissions-core";
+import {
   Card,
   EmptyNote,
   ErrorBox,
@@ -50,6 +56,8 @@ interface RetailUserRow {
   role_name: string | null;
   branch_name: string | null;
   has_pin: boolean;
+  permissions: string[];
+  permissions_custom: boolean;
 }
 
 interface UsersResponse {
@@ -58,6 +66,7 @@ interface UsersResponse {
   myRole: string;
   myUserId: string;
   creatableRoles: { role: string; label: string }[];
+  myPermissions: string[];
 }
 
 // Client mirror of the server manage matrix (lib/retail-users
@@ -70,7 +79,111 @@ function roleLabel(role: string | null): string {
   return isRetailMatrixRole(role) ? RETAIL_MATRIX_ROLE_LABELS[role] : role;
 }
 
-type RowAction = "edit" | "role" | "branch" | "pin" | "password" | null;
+type RowAction = "edit" | "role" | "branch" | "pin" | "password" | "permissions" | null;
+
+
+// Grouped permission tick cards (Dec 9, 2026): plain-English name
+// + one-line meaning per tick, search filter, ceiling-locked ticks
+// greyed with the reason, ticks the actor does not hold disabled
+// (a supervisor can never grant beyond his own).
+function PermissionTicks(props: {
+  role: string;
+  ticks: string[];
+  myPermissions: string[];
+  isOwner: boolean;
+  onChange: (ticks: string[]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const q = search.trim().toLowerCase();
+  if (props.role === "owner") {
+    return (
+      <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300">
+        Owner — full access, always. Permissions cannot be restricted.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className={`${inputCls} max-w-xs`}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search permissions…"
+          aria-label="Search permissions"
+        />
+        <span className="text-xs text-muted">
+          {props.ticks.length} of {RETAIL_PERMISSIONS.length} ticked
+        </span>
+        <button
+          type="button"
+          className={btnGhostCls}
+          onClick={() => props.onChange(presetPermissionsForRole(props.role))}
+        >
+          Reset to role preset
+        </button>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        {PERMISSION_GROUPS.map((group) => {
+          const defs = RETAIL_PERMISSIONS.filter(
+            (d) =>
+              d.group === group.key &&
+              (!q ||
+                d.label.toLowerCase().includes(q) ||
+                d.meaning.toLowerCase().includes(q)),
+          );
+          if (defs.length === 0) return null;
+          return (
+            <div key={group.key} className="rounded-xl border border-line p-3">
+              <h4 className="mb-2 text-sm font-semibold">{group.label}</h4>
+              <div className="space-y-1.5">
+                {defs.map((d) => {
+                  const ceilingLocked = !roleCanHoldPermission(props.role, d.key);
+                  const actorLocked =
+                    !props.isOwner && !props.myPermissions.includes(d.key);
+                  const locked = ceilingLocked || actorLocked;
+                  const ticked = props.ticks.includes(d.key) && !ceilingLocked;
+                  return (
+                    <label
+                      key={d.key}
+                      className={`flex items-start gap-2.5 rounded-lg px-2 py-1.5 ${
+                        locked ? "opacity-50" : "hover:bg-white/5"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 shrink-0"
+                        checked={ticked}
+                        disabled={locked}
+                        onChange={(e) =>
+                          props.onChange(
+                            e.target.checked
+                              ? [...props.ticks, d.key]
+                              : props.ticks.filter((k) => k !== d.key),
+                          )
+                        }
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">{d.label}</span>
+                        <span className="block text-xs text-muted">
+                          {ceilingLocked
+                            ? "Not available for this role."
+                            : actorLocked
+                              ? "You do not have this yourself, so you cannot give it."
+                              : d.meaning}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function UsersApp() {
   const [users, setUsers] = useState<RetailUserRow[]>([]);
@@ -78,6 +191,9 @@ export default function UsersApp() {
   const [myRole, setMyRole] = useState<string>("");
   const [myUserId, setMyUserId] = useState<string>("");
   const [creatableRoles, setCreatableRoles] = useState<{ role: string; label: string }[]>([]);
+  const [myPermissions, setMyPermissions] = useState<string[]>([]);
+  const [addTicks, setAddTicks] = useState<string[]>(presetPermissionsForRole("cashier"));
+  const [editTicks, setEditTicks] = useState<string[]>([]);
   // No-bakery sweep (Dec 7 2026): the per-row role list is the
   // business-type set — a retail tenant never sees Karigar here.
   // (The add form uses the server's creatableRoles, filtered the
@@ -118,6 +234,7 @@ export default function UsersApp() {
       setMyRole(d.myRole ?? "");
       setMyUserId(d.myUserId ?? "");
       setCreatableRoles(d.creatableRoles ?? []);
+      setMyPermissions(d.myPermissions ?? []);
       if (me?.businessType) setBusinessType(me.businessType);
       setLoaded(true);
     } catch (err) {
@@ -163,6 +280,7 @@ export default function UsersApp() {
     setEditName(u.full_name);
     setEditPhone(u.phone ?? "");
     setEditRole(u.role_name ?? "");
+    setEditTicks(u.permissions ?? []);
     setEditBranch(u.branch_id ?? branches[0]?.id ?? "");
     setNewPin("");
     setNewPassword("");
@@ -198,6 +316,7 @@ export default function UsersApp() {
           password,
           pin: pin || undefined,
           branchId: branchId || undefined,
+          ...(businessType === "bakery" ? {} : { permissions: addTicks }),
         }),
       });
       setName("");
@@ -224,6 +343,15 @@ export default function UsersApp() {
         body: JSON.stringify({ role: editRole }),
       });
     }, "Role changed.");
+  }
+
+  async function onPermissionsSave(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/permissions`, {
+        method: "PUT",
+        body: JSON.stringify({ permissions: editTicks }),
+      });
+    }, "Permissions saved — they apply from the user's next action.");
   }
 
   async function onBranchSave(u: RetailUserRow) {
@@ -266,7 +394,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="Add users for this shop and give each one a role. The role decides which screens they can open (see Security Users). Login is by email + password; the PIN is for the till."
+        subtitle="Add users for this shop, give each one a role, and tick exactly what they may do. Login is by email + password; the PIN is for the till."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -310,7 +438,10 @@ export default function UsersApp() {
               <select
                 className={selectCls}
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
+                onChange={(e) => {
+                  setRole(e.target.value);
+                  setAddTicks(presetPermissionsForRole(e.target.value));
+                }}
                 required
               >
                 {creatableRoles.map((r) => (
@@ -362,6 +493,22 @@ export default function UsersApp() {
               </button>
             </div>
           </form>
+          {businessType !== "bakery" && (
+            <div className="mt-4 border-t border-line pt-4">
+              <h3 className="mb-1 text-sm font-semibold">Permissions for this user</h3>
+              <p className="mb-3 text-xs text-muted">
+                The role preset is ticked for you — tick or untick anything
+                before adding. Only ticked work will open for this user.
+              </p>
+              <PermissionTicks
+                role={role}
+                ticks={addTicks}
+                myPermissions={myPermissions}
+                isOwner={isOwner}
+                onChange={setAddTicks}
+              />
+            </div>
+          )}
         </Card>
 
         <Card title="Shop users">
@@ -379,6 +526,7 @@ export default function UsersApp() {
                     <th className={thCls}>Role</th>
                     <th className={thCls}>Branch</th>
                     <th className={thCls}>PIN</th>
+                    <th className={thCls}>Permissions</th>
                     <th className={thCls}>Status</th>
                     <th className={`${thCls} text-right`}>Actions</th>
                   </tr>
@@ -407,6 +555,16 @@ export default function UsersApp() {
                           <td className={tdCls}>{u.branch_name ?? "—"}</td>
                           <td className={tdCls}>{u.has_pin ? "Set" : "Not set"}</td>
                           <td className={tdCls}>
+                            {u.role_name === "owner"
+                              ? "Full access"
+                              : `${u.permissions?.length ?? 0} ticked`}
+                            {u.role_name !== "owner" && (
+                              <span className="block text-xs text-muted">
+                                {u.permissions_custom ? "Custom ticks" : "Role access"}
+                              </span>
+                            )}
+                          </td>
+                          <td className={tdCls}>
                             {u.is_active ? (
                               <Pill tone="green">Active</Pill>
                             ) : (
@@ -432,6 +590,16 @@ export default function UsersApp() {
                                     onClick={() => openAction(u, "role")}
                                   >
                                     Role
+                                  </button>
+                                )}
+                                {!isMe && u.role_name !== "owner" && businessType !== "bakery" && (
+                                  <button
+                                    type="button"
+                                    className={btnGhostCls}
+                                    disabled={busy}
+                                    onClick={() => openAction(u, "permissions")}
+                                  >
+                                    Permissions
                                   </button>
                                 )}
                                 {isOwner && !isMe && u.role_name !== "owner" && branches.length > 1 && (
@@ -478,7 +646,7 @@ export default function UsersApp() {
                         </tr>
                         {open && action === "edit" && (
                           <tr key={`${u.user_id}-edit`} className={trCls}>
-                            <td className={tdCls} colSpan={7}>
+                            <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="Full name">
                                   <input
@@ -508,7 +676,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "role" && (
                           <tr key={`${u.user_id}-role`} className={trCls}>
-                            <td className={tdCls} colSpan={7}>
+                            <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="New role">
                                   <select
@@ -539,7 +707,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "branch" && (
                           <tr key={`${u.user_id}-branch`} className={trCls}>
-                            <td className={tdCls} colSpan={7}>
+                            <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="Branch" hint="Staff work in their own branch only. Only the owner can change it.">
                                   <select
@@ -566,9 +734,38 @@ export default function UsersApp() {
                             </td>
                           </tr>
                         )}
+                        {open && action === "permissions" && (
+                          <tr key={`${u.user_id}-permissions`} className={trCls}>
+                            <td className={tdCls} colSpan={8}>
+                              <p className="mb-3 text-xs text-muted">
+                                {u.permissions_custom
+                                  ? "Custom ticks are saved for this user."
+                                  : "This user is on role access (as before) — saving ticks makes them custom."}{" "}
+                                Unticked work will not open for {u.full_name}, on screen or by direct link.
+                              </p>
+                              <PermissionTicks
+                                role={u.role_name ?? ""}
+                                ticks={editTicks}
+                                myPermissions={myPermissions}
+                                isOwner={isOwner}
+                                onChange={setEditTicks}
+                              />
+                              <div className="mt-3">
+                                <button
+                                  type="button"
+                                  className={btnCls}
+                                  disabled={busy}
+                                  onClick={() => void onPermissionsSave(u)}
+                                >
+                                  Save permissions
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
                         {open && action === "pin" && (
                           <tr key={`${u.user_id}-pin`} className={trCls}>
-                            <td className={tdCls} colSpan={7}>
+                            <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="New PIN" hint="4–6 digits.">
                                   <input
@@ -594,7 +791,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "password" && (
                           <tr key={`${u.user_id}-password`} className={trCls}>
-                            <td className={tdCls} colSpan={7}>
+                            <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="New password" hint="At least 8 characters.">
                                   <input
@@ -655,7 +852,7 @@ export default function UsersApp() {
             )}
           </ul>
           <p className="mt-3 text-sm text-muted">
-            Which screens each role can open is set in Security Users.
+            Per-user permission ticks above decide each person's work. Which screens each role can open is set in Security Users.
           </p>
         </Card>
       </div>

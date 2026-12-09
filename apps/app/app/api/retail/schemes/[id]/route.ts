@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { parseSchemeBody } from "@/lib/retail-schemes";
 import { deleteScheme, fetchAllSchemes, updateScheme } from "@/lib/retail-schemes-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -31,6 +32,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "promotions_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return notFound("Scheme not found");
   const body = await readJson(req);
@@ -77,6 +80,8 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "promotions_manage");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return notFound("Scheme not found");
   const removed = await withTenant(session.tenantId, async (client) => {

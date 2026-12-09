@@ -11,6 +11,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import type { RetailModuleKey } from "@/lib/retail-roles-core";
 import { parseMissedSaleBody } from "@/lib/retail-missed-sales";
 import {
@@ -59,6 +60,8 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const denied = await gates(session, "counter", RECORD_ROLES);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "sell");
+  if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseMissedSaleBody(body);
@@ -110,6 +113,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await gates(session, "reports", REPORT_ROLES);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
   const to = params.get("to") ?? todayInTenantTz();

@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission, hasPermission } from "@/lib/retail-permissions";
 import { parseGrnDraftPatchBody } from "@/lib/retail-stock";
 import {
   fetchGrnDetail,
@@ -34,7 +35,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // client cannot render a margin from them. The line purchase cost
 // itself was never hidden (the pre-C4 detail already returned it).
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -47,10 +48,14 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["purchase", "stock_view"]);
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid GRN id");
   const role = await sessionRole(session);
-  const canViewMargin = role === "owner" || role === "supervisor";
+  const canViewMargin =
+    (role === "owner" || role === "supervisor") &&
+    (await hasPermission(session, "profit_view"));
   const data = await withTenant(session.tenantId, async (client) => {
     const grn = await fetchGrnDetail(client, id);
     if (!grn) return null;
@@ -84,6 +89,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...WRITE_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "purchase");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid GRN id");
   const body = await readJson(req);

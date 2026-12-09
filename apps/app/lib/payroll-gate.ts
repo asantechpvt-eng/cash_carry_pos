@@ -13,15 +13,27 @@ import {
   payrollRolesForBusinessType,
 } from "@/lib/finance-roles";
 import { tenantBusinessType } from "@/lib/features";
+import { isRetailFamilyBusinessType } from "@/lib/business-type";
+import { requirePermission } from "@/lib/retail-permissions";
 
 /** The payroll money surface gate (was: requireRole(session,
  *  PAYROLL_ROLES, { pin: true })). Retail-family tenants also admit
  *  the supervisor; restaurant tenants are unchanged. */
 export async function requirePayrollRole(session: SessionClaims) {
   const businessType = await tenantBusinessType(session.tenantId);
-  return requireRole(session, payrollRolesForBusinessType(businessType), {
-    pin: true,
-  });
+  const denied = await requireRole(
+    session,
+    payrollRolesForBusinessType(businessType),
+    { pin: true },
+  );
+  if (denied) return denied;
+  // Per-user ticks (Dec 9): retail-family tenants also need the
+  // Payroll & HR tick (legacy owner/supervisor/accountant have it,
+  // so nobody loses access until the owner unticks it).
+  if (isRetailFamilyBusinessType(businessType)) {
+    return requirePermission(session, "payroll_manage");
+  }
+  return null;
 }
 
 /** The payroll-admin gate (was: requireRole(session,
@@ -30,9 +42,14 @@ export async function requirePayrollRole(session: SessionClaims) {
  *  supervisor; restaurant tenants stay owner-only. */
 export async function requirePayrollAdminRole(session: SessionClaims) {
   const businessType = await tenantBusinessType(session.tenantId);
-  return requireRole(
+  const denied = await requireRole(
     session,
     payrollAdminRolesForBusinessType(businessType),
     { pin: true },
   );
+  if (denied) return denied;
+  if (isRetailFamilyBusinessType(businessType)) {
+    return requirePermission(session, "payroll_manage");
+  }
+  return null;
 }

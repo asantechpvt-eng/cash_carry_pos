@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchReportScopeMeta,
   resolveReportScope,
@@ -181,6 +182,12 @@ export async function GET(req: Request) {
     isChain ? [...CHAIN_ROLES] : [...ROLES],
   );
   if (denied) return denied;
+  // Chain cashiers keep their dashboard (sell tick); everyone else
+  // needs the reports tick.
+  const permDenied = isChain
+    ? await requireAnyPermission(session, ["sell", "reports_view"])
+    : await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
 
   if (
     requestedBranchId !== null &&

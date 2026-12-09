@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   parseCustomerPricesBody,
 } from "@/lib/retail-customer-prices";
@@ -75,6 +76,8 @@ export async function PUT(
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "price_change");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!UUID_RE.test(id)) return badRequest("customerId must be a valid id");
   const body = await readJson(req);

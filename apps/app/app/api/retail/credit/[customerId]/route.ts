@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { fetchCustomerLedger } from "@/lib/retail-credit-store";
 import {
   isCustomerType,
@@ -36,6 +37,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...READ_ROLES]);
   if (denied) return denied;
+  const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale"]);
+  if (permDenied) return permDenied;
   const { customerId } = await params;
   if (!isUuid(customerId)) return notFound("Customer not found");
 
@@ -60,6 +63,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...SETTINGS_ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "customer_receipt");
+  if (permDenied) return permDenied;
   const { customerId } = await params;
   if (!isUuid(customerId)) return notFound("Customer not found");
   const body = await readJson(req);

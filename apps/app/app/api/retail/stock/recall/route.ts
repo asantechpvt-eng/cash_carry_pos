@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchLotRecall } from "@/lib/retail-stock-truth-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -25,6 +26,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "stock");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   const url = new URL(req.url);
   const batchId = url.searchParams.get("batch_id");
   if (!batchId || !isUuid(batchId)) {

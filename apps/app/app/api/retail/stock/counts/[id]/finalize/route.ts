@@ -20,6 +20,7 @@ import {
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { verifySupervisorPin } from "@/lib/pin";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 
 // POST /api/retail/stock/counts/[id]/finalize (057, Wave 1 c4) —
 // applies every variance to stock and writes the adjustment ledger
@@ -46,6 +47,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid count id");
   const body = await readJson(req);

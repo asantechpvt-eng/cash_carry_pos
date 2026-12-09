@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { fetchProductMovement } from "@/lib/retail-stock-truth-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import {
@@ -54,6 +55,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "stock");
   if (moduleDenied) return moduleDenied;
+  const permDenied = await requirePermission(session, "stock_view");
+  if (permDenied) return permDenied;
   const url = new URL(req.url);
   const productId = url.searchParams.get("product_id");
   if (!productId || !isUuid(productId)) {

@@ -11,6 +11,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -319,6 +320,15 @@ export async function GET(req: Request, { params }: Ctx) {
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "export_data");
+  if (permDenied) return permDenied;
+  if (
+    kind === "bill-profit" || kind === "product-profit" ||
+    kind === "manual-profits" || kind === "income-statement"
+  ) {
+    const profitDenied = await requirePermission(session, "profit_view");
+    if (profitDenied) return profitDenied;
+  }
 
   // Per-kind query params, validated before any DB work.
   let range: { from: string; to: string } | null = null;

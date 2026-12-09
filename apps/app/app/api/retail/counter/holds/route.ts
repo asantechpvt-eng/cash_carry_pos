@@ -13,6 +13,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   createHeldReceipt,
   listHeldReceipts,
@@ -38,8 +39,8 @@ async function gates(session: SessionClaims) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "counter");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...HOLD_ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "hold_bills");
+  if (permDenied) return permDenied;
   return null;
 }
 

@@ -8,6 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { finalizeAudit } from "@/lib/retail-audit-store";
 
 // POST /api/retail/stock/audit/[id]/finalize — apply every
@@ -27,6 +28,8 @@ export async function POST(_req: Request, { params }: Ctx) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "stock_adjust");
+  if (permDenied) return permDenied;
   const { id } = await params;
   const outcome = await withTenant(session.tenantId, (client) =>
     finalizeAudit(client, session, id),

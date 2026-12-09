@@ -13,6 +13,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import {
   createManualReturn,
   type CreateManualReturnOutcome,
@@ -47,6 +48,8 @@ export async function GET() {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "returns");
+  if (permDenied) return permDenied;
 
   const returns = await withTenant(session.tenantId, async (client) => {
     const res = await client.query(
@@ -107,6 +110,8 @@ export async function POST(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "returns");
+  if (permDenied) return permDenied;
 
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

@@ -9,6 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { isFailure } from "@/lib/accounting";
 import { priceToPaisa } from "@/lib/money";
 import {
@@ -59,8 +60,8 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "expenses");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "expenses");
+  if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
   const rawFilter = params.get("filter") ?? "all";
@@ -101,8 +102,8 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "expenses");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, [...ROLES]);
-  if (denied) return denied;
+  const permDenied = await requirePermission(session, "expenses");
+  if (permDenied) return permDenied;
 
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
