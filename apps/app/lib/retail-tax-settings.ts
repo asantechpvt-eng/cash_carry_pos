@@ -28,6 +28,8 @@
 
 export type RetailGstRateSource = "stored" | "tax_profile" | "none";
 
+export type FbrEnvironment = "sandbox" | "production";
+
 export interface RetailTaxSettings {
   retail_tax_inclusive: boolean;
   /** The effective GST rate (percent): the stored retail rate when
@@ -39,6 +41,18 @@ export interface RetailTaxSettings {
   fbr_enabled: boolean;
   fbr_pos_id: string | null;
   fbr_invoice_prefix: string | null;
+  /** (217) Registration details for FBR/PRA readiness. NTN/STRN
+   *  reuse the tenant_settings columns from 010. Recording them
+   *  connects nothing — credentials are still owner-owed. */
+  ntn: string | null;
+  strn: string | null;
+  tax_business_name: string | null;
+  tax_business_address: string | null;
+  /** Placeholder choice only — switches nothing while no FBR
+   *  credentials exist. */
+  fbr_environment: FbrEnvironment;
+  pra_enabled: boolean;
+  pra_registration_no: string | null;
 }
 
 /** The tenant_settings row as pg serves it (numeric arrives as a
@@ -49,6 +63,13 @@ export interface RetailTaxSettingsRow {
   fbr_enabled?: boolean | null;
   fbr_pos_id?: string | null;
   fbr_invoice_prefix?: string | null;
+  ntn?: string | null;
+  strn?: string | null;
+  tax_business_name?: string | null;
+  tax_business_address?: string | null;
+  fbr_environment?: string | null;
+  pra_enabled?: boolean | null;
+  pra_registration_no?: string | null;
 }
 
 function rateOrNull(value: string | number | null | undefined): number | null {
@@ -82,6 +103,13 @@ export function resolveRetailTaxSettings(
     fbr_enabled: row?.fbr_enabled === true,
     fbr_pos_id: cleanText(row?.fbr_pos_id),
     fbr_invoice_prefix: cleanText(row?.fbr_invoice_prefix),
+    ntn: cleanText(row?.ntn),
+    strn: cleanText(row?.strn),
+    tax_business_name: cleanText(row?.tax_business_name),
+    tax_business_address: cleanText(row?.tax_business_address),
+    fbr_environment: row?.fbr_environment === "production" ? "production" : "sandbox",
+    pra_enabled: row?.pra_enabled === true,
+    pra_registration_no: cleanText(row?.pra_registration_no),
   };
 }
 
@@ -101,10 +129,22 @@ export interface RetailTaxPatch {
   fbr_enabled?: boolean;
   fbr_pos_id?: string | null;
   fbr_invoice_prefix?: string | null;
+  ntn?: string | null;
+  strn?: string | null;
+  tax_business_name?: string | null;
+  tax_business_address?: string | null;
+  fbr_environment?: FbrEnvironment;
+  pra_enabled?: boolean;
+  pra_registration_no?: string | null;
 }
 
 export const FBR_POS_ID_MAX = 60;
 export const FBR_INVOICE_PREFIX_MAX = 30;
+export const TAX_NTN_MAX = 30;
+export const TAX_STRN_MAX = 30;
+export const TAX_BUSINESS_NAME_MAX = 160;
+export const TAX_BUSINESS_ADDRESS_MAX = 500;
+export const PRA_REGISTRATION_NO_MAX = 60;
 
 function pick(
   body: Record<string, unknown>,
@@ -187,6 +227,34 @@ export function parseRetailTaxPatch(
   );
   if ("error" in prefix) return { error: prefix.error };
   if (prefix.value !== undefined) patch.fbr_invoice_prefix = prefix.value;
+
+  // (217) FBR/PRA registration details — recorded for readiness
+  // only; saving them connects nothing and sends nothing.
+  for (const [snake, camel, max] of [
+    ["ntn", "ntn", TAX_NTN_MAX],
+    ["strn", "strn", TAX_STRN_MAX],
+    ["tax_business_name", "taxBusinessName", TAX_BUSINESS_NAME_MAX],
+    ["tax_business_address", "taxBusinessAddress", TAX_BUSINESS_ADDRESS_MAX],
+    ["pra_registration_no", "praRegistrationNo", PRA_REGISTRATION_NO_MAX],
+  ] as const) {
+    const field = parseTextField(body, snake, camel, snake, max);
+    if ("error" in field) return { error: field.error };
+    if (field.value !== undefined) {
+      (patch as Record<string, unknown>)[snake] = field.value;
+    }
+  }
+
+  const env = pick(body, "fbr_environment", "fbrEnvironment");
+  if (env.present) {
+    if (env.value !== "sandbox" && env.value !== "production") {
+      return { error: "fbr_environment must be sandbox or production" };
+    }
+    patch.fbr_environment = env.value;
+  }
+
+  const pra = parseBoolField(body, "pra_enabled", "praEnabled", "pra_enabled");
+  if ("error" in pra) return { error: pra.error };
+  if (pra.value !== undefined) patch.pra_enabled = pra.value;
 
   return { patch };
 }

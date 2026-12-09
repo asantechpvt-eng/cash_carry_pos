@@ -1014,6 +1014,353 @@ function TaxSection() {
 }
 
 // ---------------------------------------------------------------------------
+// FBR / PRA invoice-wise sales tax reports (owner Dec 9, 2026
+// "han bna do", Nimbus copy 5/5). One row per completed bill whose
+// stored tax authority label matches. Figures are the tax stored
+// on each bill — never recomputed, never invented (GST-off bills
+// show Rs 0). NOT CONNECTED to either authority: nothing was sent
+// to FBR/PRA and no FBR invoice number or QR exists yet.
+// ---------------------------------------------------------------------------
+
+interface TaxInvoiceUiRow {
+  sale_id: string;
+  invoice_no: string;
+  invoice_at: string;
+  buyer_name: string | null;
+  buyer_tax_id: string | null;
+  branch_name: string | null;
+  cashier_name: string | null;
+  payment_label: string;
+  taxable_paisa: number;
+  tax_rate_percent: number;
+  tax_inclusive: boolean;
+  tax_paisa: number;
+  total_paisa: number;
+}
+
+function TaxInvoicesSection({ authority }: { authority: "FBR" | "PRA" }) {
+  const title = authority === "FBR" ? "FBR Sales Tax Report" : "PRA Sales Tax Report";
+  const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [bills, setBills] = useState<string>("all");
+  const [payment, setPayment] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [generation, setGeneration] = useState(0);
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+
+  const [report, setReport] = useState<{
+    status_pill: string;
+    gst_on_bills_enabled: boolean;
+    tax_authority_setting: string;
+    business_name: string | null;
+    branches: { id: string; name: string }[];
+    branch_filter: string;
+    rows: TaxInvoiceUiRow[];
+    totals: {
+      bills: number; taxed_bills: number; untaxed_bills: number;
+      taxable_paisa: number; tax_paisa: number; total_paisa: number;
+    };
+    total_rows: number;
+    page: number;
+    page_size: number;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const queryString = useCallback(
+    (withPage: boolean) => {
+      const query = new URLSearchParams({ from: range.from, to: range.to });
+      if (branch !== "all") query.set("branch", branch);
+      if (bills !== "all") query.set("bills", bills);
+      if (payment !== "all") query.set("payment", payment);
+      if (search.trim()) query.set("q", search.trim());
+      if (withPage) {
+        query.set("authority", authority);
+        query.set("page", String(page));
+        query.set("page_size", "50");
+      }
+      return query.toString();
+    },
+    [range, branch, bills, payment, search, page, authority],
+  );
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<NonNullable<typeof report>>(
+          `/api/retail/reports/tax-invoices?${queryString(true)}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [queryString, generation]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [range, branch, bills, payment, search]);
+
+  const hasActiveFilters =
+    bills !== "all" || payment !== "all" || search.trim() !== "" || branch !== "all";
+  const totalPages = report ? Math.max(1, Math.ceil(report.total_rows / report.page_size)) : 1;
+
+  return (
+    <Card title={title}>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-3xl text-sm leading-relaxed text-muted">
+          {authority === "FBR" ? (
+            <>
+              Invoice-wise sales tax record for FBR filing — taxable value (excluding
+              tax), GST rate and amount, and total for every completed bill, from the
+              tax stored on the bill. Bills sold with GST off show tax Rs 0; tax is
+              never added here after the sale. Returns are not deducted in this
+              report — see the Return Items and Deleted / Edited Bill Audit reports.
+            </>
+          ) : (
+            <>
+              Invoice-wise sales tax record for PRA (Punjab Revenue Authority) filing —
+              taxable value (excluding tax), tax rate and amount, and total for every
+              completed bill, from the tax stored on the bill. PRA covers sales tax on
+              services in Punjab; this shop sells goods, so this report only carries
+              bills whose tax authority was set to PRA in System Configuration. Bills
+              sold with GST off show tax Rs 0. Returns are not deducted in this report.
+            </>
+          )}
+        </p>
+        <span className="inline-block shrink-0 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+          {report?.status_pill ?? "Not connected — credentials needed"}
+        </span>
+      </div>
+      <p role="status" className="mb-4 rounded-xl border border-line bg-inset/50 px-3.5 py-2.5 text-sm text-muted">
+        This shop is not connected to {authority} yet — nothing in this report was sent
+        to {authority}
+        {authority === "FBR" ? ", and no FBR invoice number or QR is produced" : ""}.
+        Use it for your own filing until the {authority} credentials are connected in
+        System Configuration (Tax &amp; FBR).
+        {report && !report.gst_on_bills_enabled
+          ? " GST on bills is currently off (System Configuration → Weighing Scales, GST on Bills & Tax Authority), so new bills store no tax and show Rs 0 here. Turn GST on bills on and set the GST rate there to start storing tax on bills."
+          : ""}
+        {report && report.tax_authority_setting !== authority
+          ? ` The tax authority in System Configuration is currently set to ${report.tax_authority_setting}, so new bills are labelled ${report.tax_authority_setting}, not ${authority}.`
+          : ""}
+      </p>
+      <NimbusReportFilter
+        title={`Filter ${authority} invoices`}
+        range={range}
+        onRangeChange={setRange}
+        branch={
+          report && report.branches.length > 1 && branchLock.canSwitch
+            ? {
+                value: branch,
+                onChange: setBranch,
+                options: [
+                  { value: "all", label: "All branches" },
+                  ...report.branches.map((b) => ({ value: b.id, label: b.name })),
+                ],
+              }
+            : undefined
+        }
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={hasActiveFilters}
+        onClear={() => {
+          setBills("all");
+          setPayment("all");
+          setSearch("");
+        }}
+        resultText={
+          report
+            ? `${report.total_rows} ${report.total_rows === 1 ? "bill" : "bills"}`
+            : undefined
+        }
+        activeChips={[
+          ...(search.trim() ? [{ key: "q", label: `Search: ${search.trim()}`, onRemove: () => setSearch("") }] : []),
+          ...(bills !== "all" ? [{ key: "bills", label: bills === "taxed" ? "Taxed bills only" : "Bills with no tax only", onRemove: () => setBills("all") }] : []),
+        ]}
+        exportBase={`/api/retail/exports/${authority === "FBR" ? "fbr-tax" : "pra-tax"}`}
+        exportQuery={queryString(false)}
+        extra={
+          <>
+            <label className="text-sm text-muted">
+              Search Invoice / Buyer
+              <input
+                className={inputCls}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Invoice no. or buyer name"
+              />
+            </label>
+            <label className="text-sm text-muted">
+              Bills
+              <select className={inputCls} value={bills} onChange={(e) => setBills(e.target.value)}>
+                <option value="all">All bills</option>
+                <option value="taxed">Taxed bills only</option>
+                <option value="untaxed">Bills with no tax only</option>
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Payment Type
+              <select className={inputCls} value={payment} onChange={(e) => setPayment(e.target.value)}>
+                <option value="all">All payment types</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="credit">Credit</option>
+                <option value="split">Split</option>
+                <option value="bank">Bank</option>
+                <option value="wallet">Wallet</option>
+              </select>
+            </label>
+          </>
+        }
+      />
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading {authority} report…</p>}
+      {report && (
+        <>
+          <p className="mb-3 text-sm font-semibold text-ink">
+            {report.business_name ?? title} — {range.from} to {range.to}
+            {report.branches.length > 1
+              ? ` — ${report.branch_filter === "all" ? "all branches" : (report.branches.find((b) => b.id === report.branch_filter)?.name ?? "")}`
+              : ""}
+          </p>
+          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+            <StatCard label="Bills" value={String(report.totals.bills)} sub={`${report.totals.taxed_bills} taxed · ${report.totals.untaxed_bills} no tax`} icon={<span aria-hidden>#</span>} />
+            <StatCard label="Taxable Value" value={formatPaisa(report.totals.taxable_paisa)} sub="Excluding tax" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label={authority === "FBR" ? "GST Amount" : "Tax Amount"} value={formatPaisa(report.totals.tax_paisa)} sub="Stored on bills" icon={<span aria-hidden>%</span>} />
+            <StatCard label="Total (incl. tax)" value={formatPaisa(report.totals.total_paisa)} sub="Taxable + tax" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="Status" value="Not connected" sub="Credentials needed" icon={<span aria-hidden>!</span>} />
+          </div>
+          {report.rows.length === 0 ? (
+            <EmptyNote>
+              No completed {authority} bills in this range with these filters.
+              {report.tax_authority_setting !== authority
+                ? ` New bills are currently labelled ${report.tax_authority_setting} in System Configuration.`
+                : ""}
+            </EmptyNote>
+          ) : (
+            <>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Invoice No. / Date</th>
+                      <th className={thCls}>Buyer</th>
+                      <th className={thCls}>Branch / Cashier</th>
+                      <th className={thNumCls}>Taxable Value</th>
+                      <th className={thNumCls}>GST Rate</th>
+                      <th className={thNumCls}>GST Amount</th>
+                      <th className={thNumCls}>Total</th>
+                      <th className={thCls}>Payment</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.rows.map((r) => (
+                      <tr key={r.sale_id} className={`border-t border-line ${trCls}`}>
+                        <td className={`${tdCls} font-semibold text-ink`}>
+                          {r.invoice_no}
+                          <span className="block text-xs font-normal text-muted">
+                            {billProfitDateTime(r.invoice_at)}
+                          </span>
+                        </td>
+                        <td className={tdCls}>
+                          {r.buyer_name ?? "Walking Customer"}
+                          <span className="block text-xs text-muted">
+                            NTN/CNIC: {r.buyer_tax_id ?? "Not captured"}
+                          </span>
+                        </td>
+                        <td className={tdCls}>
+                          {r.branch_name ?? "—"}
+                          <span className="block text-xs text-muted">{r.cashier_name ?? "—"}</span>
+                        </td>
+                        <td className={tdNumCls}>{formatPaisa(r.taxable_paisa)}</td>
+                        <td className={tdNumCls}>
+                          {r.tax_paisa > 0
+                            ? `${r.tax_rate_percent}%${r.tax_inclusive ? " incl." : ""}`
+                            : "—"}
+                        </td>
+                        <td className={tdNumCls}>{formatPaisa(r.tax_paisa)}</td>
+                        <td className={`${tdNumCls} font-semibold text-ink`}>
+                          {formatPaisa(r.total_paisa)}
+                        </td>
+                        <td className={tdCls}>{r.payment_label}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={3}>
+                        Total — {report.totals.bills} {report.totals.bills === 1 ? "bill" : "bills"}
+                        {" "}({report.totals.taxed_bills} taxed, {report.totals.untaxed_bills} with no tax)
+                      </td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.taxable_paisa)}</td>
+                      <td className={tdNumCls} />
+                      <td className={tdNumCls}>{formatPaisa(report.totals.tax_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.total_paisa)}</td>
+                      <td className={tdCls} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              {totalPages > 1 && (
+                <div className="mt-3 flex items-center gap-3 text-sm">
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-muted">
+                    Page {report.page} of {totalPages} — totals cover all {report.total_rows} bills
+                  </span>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Manual Profits (Phase 5, Xona parity) — hand-entered profit the till
 // did not capture. The list is append-only (no edit/delete); a record
 // never touches the journal or the sales totals.
@@ -1339,6 +1686,8 @@ function ExportsCard() {
     { kind: "audit-trail", label: "Audit Trail (B)" },
     { kind: "price-change-history", label: "Price Change History (B)" },
     { kind: "bill-audit", label: "Deleted / Edited Bill Audit (B)" },
+    { kind: "fbr-tax", label: "FBR Sales Tax Report" },
+    { kind: "pra-tax", label: "PRA Sales Tax Report" },
   ];
   return (
     <Card title="Export CSV / PDF / Excel">
@@ -6815,6 +7164,8 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   expenses: () => <ExpensesSection />,
   "manual-profits": () => <ManualProfitsSection />,
   "sales-tax": () => <TaxSection />,
+  "fbr-sales-tax": () => <TaxInvoicesSection authority="FBR" />,
+  "pra-sales-tax": () => <TaxInvoicesSection authority="PRA" />,
   consolidated: () => <ConsolidatedReportSection />,
   "z-reports": () => <ZReportsSection />,
   "audit-trail": () => <AuditTrailSection />,

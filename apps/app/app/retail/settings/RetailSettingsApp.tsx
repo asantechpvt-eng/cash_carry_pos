@@ -80,6 +80,11 @@ import type { RetailPaymentSettings } from "@/lib/retail-payment-settings";
 import type { RetailBusinessProfile } from "@/lib/retail-business-profile";
 import type { RetailPhase4Settings } from "@/lib/retail-phase4-settings";
 import { FBR_NOT_ACTIVE_MESSAGE } from "@/lib/retail-fbr";
+import {
+  TAX_NOT_CONNECTED_PILL,
+  TAX_OWNER_OWED,
+  taxReadinessChecklist,
+} from "@/lib/retail-tax-report";
 import { formatPaisa } from "@/lib/money";
 import { RESET_CATEGORIES } from "@/lib/retail-data-reset";
 import type { MonthSummary } from "@/lib/retail-month-close";
@@ -2795,6 +2800,14 @@ export default function RetailSettingsApp() {
   const [fbrEnabled, setFbrEnabled] = useState(false);
   const [fbrPosId, setFbrPosId] = useState("");
   const [fbrInvoicePrefix, setFbrInvoicePrefix] = useState("");
+  // (217) FBR/PRA registration details — readiness only.
+  const [ntn, setNtn] = useState("");
+  const [strn, setStrn] = useState("");
+  const [taxBusinessName, setTaxBusinessName] = useState("");
+  const [taxBusinessAddress, setTaxBusinessAddress] = useState("");
+  const [fbrEnvironment, setFbrEnvironment] = useState<"sandbox" | "production">("sandbox");
+  const [praEnabled, setPraEnabled] = useState(false);
+  const [praRegistrationNo, setPraRegistrationNo] = useState("");
 
   const applySettings = useCallback((s: RetailTaxSettings) => {
     setSaved(s);
@@ -2803,6 +2816,13 @@ export default function RetailSettingsApp() {
     setFbrEnabled(s.fbr_enabled);
     setFbrPosId(s.fbr_pos_id ?? "");
     setFbrInvoicePrefix(s.fbr_invoice_prefix ?? "");
+    setNtn(s.ntn ?? "");
+    setStrn(s.strn ?? "");
+    setTaxBusinessName(s.tax_business_name ?? "");
+    setTaxBusinessAddress(s.tax_business_address ?? "");
+    setFbrEnvironment(s.fbr_environment);
+    setPraEnabled(s.pra_enabled);
+    setPraRegistrationNo(s.pra_registration_no ?? "");
   }, []);
 
   const load = useCallback(async () => {
@@ -2844,6 +2864,13 @@ export default function RetailSettingsApp() {
           fbrEnabled,
           fbrPosId: fbrPosId.trim(),
           fbrInvoicePrefix: fbrInvoicePrefix.trim(),
+          ntn: ntn.trim(),
+          strn: strn.trim(),
+          taxBusinessName: taxBusinessName.trim(),
+          taxBusinessAddress: taxBusinessAddress.trim(),
+          fbrEnvironment,
+          praEnabled,
+          praRegistrationNo: praRegistrationNo.trim(),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as TaxResponse & {
@@ -2895,7 +2922,7 @@ export default function RetailSettingsApp() {
       </div>
 
       <div id="settings-tax-fbr" className="scroll-mt-24">
-      <Card title="Tax & FBR">
+      <Card title="Tax, FBR & PRA">
         {!loaded ? (
           <p className="text-sm text-muted">Loading tax settings…</p>
         ) : (
@@ -2932,13 +2959,31 @@ export default function RetailSettingsApp() {
             </div>
 
             <div className="border-t border-line pt-5">
-              <p className="text-sm font-medium text-ink2">FBR readiness</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-medium text-ink2">FBR &amp; PRA readiness</p>
+                <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                  {TAX_NOT_CONNECTED_PILL}
+                </span>
+              </div>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
-                Record this shop&apos;s FBR registration details here so activation can
+                Record this shop&apos;s tax registration details here so activation can
                 be completed later. Saving these settings does not connect this shop
-                to FBR and does not send any invoice to FBR.
+                to FBR or PRA, and does not send any invoice to either authority. No
+                FBR invoice number or QR is produced until FBR is connected.
               </p>
               <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                <Field label="Business NTN" hint="National Tax Number of the business, exactly as registered.">
+                  <input value={ntn} onChange={(e) => setNtn(e.target.value)} className={inputCls} placeholder="e.g. 1234567-8" />
+                </Field>
+                <Field label="STRN" hint="Sales Tax Registration Number, exactly as registered.">
+                  <input value={strn} onChange={(e) => setStrn(e.target.value)} className={inputCls} placeholder="e.g. 12-34-5678-901-23" />
+                </Field>
+                <Field label="Registered business name" hint="The business name on the tax registration (may differ from the shop name on receipts).">
+                  <input value={taxBusinessName} onChange={(e) => setTaxBusinessName(e.target.value)} className={inputCls} placeholder="Registered business name" />
+                </Field>
+                <Field label="Registered business address" hint="The address on the tax registration.">
+                  <input value={taxBusinessAddress} onChange={(e) => setTaxBusinessAddress(e.target.value)} className={inputCls} placeholder="Registered address" />
+                </Field>
                 <Field label="FBR POS ID" hint="The POS ID issued by FBR for this shop. Leave blank until registration is complete.">
                   <input
                     value={fbrPosId}
@@ -2947,7 +2992,7 @@ export default function RetailSettingsApp() {
                     placeholder="e.g. 123456"
                   />
                 </Field>
-                <Field label="FBR invoice prefix" hint="Optional prefix printed before retail invoice numbers once FBR is active.">
+                <Field label="FBR invoice prefix" hint="Optional prefix for invoice numbers once FBR is active. Nothing is printed from this yet.">
                   <input
                     value={fbrInvoicePrefix}
                     onChange={(e) => setFbrInvoicePrefix(e.target.value)}
@@ -2955,21 +3000,78 @@ export default function RetailSettingsApp() {
                     placeholder="e.g. RT"
                   />
                 </Field>
+                <Field label="FBR environment" hint="Sandbox is for testing with FBR; production is live filing. This choice switches nothing until FBR credentials are connected.">
+                  <select
+                    value={fbrEnvironment}
+                    onChange={(e) => setFbrEnvironment(e.target.value === "production" ? "production" : "sandbox")}
+                    className={inputCls}
+                  >
+                    <option value="sandbox">Sandbox (testing)</option>
+                    <option value="production">Production (live)</option>
+                  </select>
+                </Field>
+                <Field label="PRA registration number" hint="Only if this shop must file with PRA (Punjab Revenue Authority — sales tax on services). Leave blank if PRA does not apply.">
+                  <input value={praRegistrationNo} onChange={(e) => setPraRegistrationNo(e.target.value)} className={inputCls} placeholder="PRA registration number" />
+                </Field>
               </div>
-              <label className="mt-4 flex items-center gap-2 text-sm text-ink2">
-                <input
-                  type="checkbox"
-                  checked={fbrEnabled}
-                  onChange={(e) => setFbrEnabled(e.target.checked)}
-                />
-                Enable FBR integration for this shop
-              </label>
+              <div className="mt-4 flex flex-wrap gap-x-8 gap-y-2">
+                <label className="flex items-center gap-2 text-sm text-ink2">
+                  <input
+                    type="checkbox"
+                    checked={fbrEnabled}
+                    onChange={(e) => setFbrEnabled(e.target.checked)}
+                  />
+                  Enable FBR integration for this shop (takes effect only after credentials are connected)
+                </label>
+                <label className="flex items-center gap-2 text-sm text-ink2">
+                  <input
+                    type="checkbox"
+                    checked={praEnabled}
+                    onChange={(e) => setPraEnabled(e.target.checked)}
+                  />
+                  This shop files with PRA (takes effect only after credentials are connected)
+                </label>
+              </div>
               <p
                 role="status"
                 className={`mt-4 rounded-xl border px-3.5 py-2.5 text-sm shadow-sm ${statusCls}`}
               >
                 {statusMessage}
               </p>
+              <div className="mt-4 grid gap-5 lg:grid-cols-2">
+                <div className="rounded-xl border border-line bg-inset/50 px-4 py-3">
+                  <p className="text-sm font-medium text-ink2">Readiness checklist</p>
+                  <ul className="mt-2 space-y-1.5 text-sm text-muted">
+                    {taxReadinessChecklist({
+                      ntn: ntn.trim() || null,
+                      strn: strn.trim() || null,
+                      tax_business_name: taxBusinessName.trim() || null,
+                      tax_business_address: taxBusinessAddress.trim() || null,
+                      fbr_pos_id: fbrPosId.trim() || null,
+                      pra_registration_no: praRegistrationNo.trim() || null,
+                    }).map((item) => (
+                      <li key={item.key} className="flex items-start gap-2">
+                        <span aria-hidden className={item.done ? "font-bold text-emerald-600" : "font-bold text-amber-600"}>
+                          {item.done ? "✓" : "○"}
+                        </span>
+                        <span>{item.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-xl border border-line bg-inset/50 px-4 py-3">
+                  <p className="text-sm font-medium text-ink2">What you need to provide to go live</p>
+                  <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted">
+                    {TAX_OWNER_OWED.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ol>
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    Until these are provided and connected, use the FBR Sales Tax
+                    Report and PRA Sales Tax Report in Reports for your own filing.
+                  </p>
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center gap-2">

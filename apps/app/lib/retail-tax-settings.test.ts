@@ -113,3 +113,58 @@ test("fbr readiness: inactive, missing POS ID, ready — with exact status lines
     /not being sent to FBR/,
   );
 });
+
+test("(217) registration details resolve with safe defaults", () => {
+  const s = resolveRetailTaxSettings(null, null);
+  assert.equal(s.ntn, null);
+  assert.equal(s.strn, null);
+  assert.equal(s.tax_business_name, null);
+  assert.equal(s.tax_business_address, null);
+  assert.equal(s.fbr_environment, "sandbox");
+  assert.equal(s.pra_enabled, false);
+  assert.equal(s.pra_registration_no, null);
+  const filled = resolveRetailTaxSettings(
+    { ntn: " 1234567-8 ", fbr_environment: "production", pra_enabled: true },
+    null,
+  );
+  assert.equal(filled.ntn, "1234567-8");
+  assert.equal(filled.fbr_environment, "production");
+  assert.equal(filled.pra_enabled, true);
+  // Anything that is not exactly "production" reads as sandbox.
+  assert.equal(
+    resolveRetailTaxSettings({ fbr_environment: "live" }, null).fbr_environment,
+    "sandbox",
+  );
+});
+
+test("(217) patch parses registration details, rejects bad environment", () => {
+  const ok = parseRetailTaxPatch({
+    ntn: "1234567-8",
+    strn: "12-34-5678-901-23",
+    taxBusinessName: "Shop Name",
+    taxBusinessAddress: "Main Road",
+    fbrEnvironment: "sandbox",
+    praEnabled: true,
+    praRegistrationNo: "PRA-1",
+  });
+  assert.deepEqual(ok, {
+    patch: {
+      ntn: "1234567-8",
+      strn: "12-34-5678-901-23",
+      tax_business_name: "Shop Name",
+      tax_business_address: "Main Road",
+      fbr_environment: "sandbox",
+      pra_enabled: true,
+      pra_registration_no: "PRA-1",
+    },
+  });
+  for (const body of [
+    { fbr_environment: "live" },
+    { pra_enabled: "yes" },
+    { ntn: "x".repeat(31) },
+    { tax_business_address: "x".repeat(501) },
+  ]) {
+    const parsed = parseRetailTaxPatch(body as Record<string, unknown>);
+    assert.ok("error" in parsed, JSON.stringify(body).slice(0, 60));
+  }
+});

@@ -40,7 +40,8 @@ import {
 // plainly, including the missing-POS-ID warning.
 
 const COLS =
-  "retail_tax_inclusive, retail_gst_rate, fbr_enabled, fbr_pos_id, fbr_invoice_prefix";
+  "retail_tax_inclusive, retail_gst_rate, fbr_enabled, fbr_pos_id, fbr_invoice_prefix, " +
+  "ntn, strn, tax_business_name, tax_business_address, fbr_environment, pra_enabled, pra_registration_no";
 
 /** The stored row + the default tax profile rate, resolved into the
  *  effective settings the API returns. */
@@ -117,28 +118,47 @@ export async function PATCH(req: Request) {
         : cur?.retail_gst_rate === null || cur?.retail_gst_rate === undefined
           ? null
           : Number(cur.retail_gst_rate);
+    // (217) Registration details follow the same rule: a patched
+    // key wins (null clears), an absent key keeps the stored value.
+    const keepText = (
+      key: "fbr_pos_id" | "fbr_invoice_prefix" | "ntn" | "strn" |
+        "tax_business_name" | "tax_business_address" | "pra_registration_no",
+    ) => (key in patch ? (patch[key] ?? null) : (cur?.[key] ?? null));
     const values = {
       retail_tax_inclusive:
         patch.retail_tax_inclusive ?? cur?.retail_tax_inclusive ?? false,
       retail_gst_rate: storedGstRate,
       fbr_enabled: patch.fbr_enabled ?? cur?.fbr_enabled ?? false,
-      fbr_pos_id:
-        "fbr_pos_id" in patch ? patch.fbr_pos_id : (cur?.fbr_pos_id ?? null),
-      fbr_invoice_prefix:
-        "fbr_invoice_prefix" in patch
-          ? patch.fbr_invoice_prefix
-          : (cur?.fbr_invoice_prefix ?? null),
+      fbr_pos_id: keepText("fbr_pos_id"),
+      fbr_invoice_prefix: keepText("fbr_invoice_prefix"),
+      ntn: keepText("ntn"),
+      strn: keepText("strn"),
+      tax_business_name: keepText("tax_business_name"),
+      tax_business_address: keepText("tax_business_address"),
+      fbr_environment:
+        patch.fbr_environment ??
+        (cur?.fbr_environment === "production" ? "production" : "sandbox"),
+      pra_enabled: patch.pra_enabled ?? cur?.pra_enabled ?? false,
+      pra_registration_no: keepText("pra_registration_no"),
     };
     await client.query(
       `INSERT INTO tenant_settings
-         (tenant_id, retail_tax_inclusive, retail_gst_rate, fbr_enabled, fbr_pos_id, fbr_invoice_prefix)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         (tenant_id, retail_tax_inclusive, retail_gst_rate, fbr_enabled, fbr_pos_id, fbr_invoice_prefix,
+          ntn, strn, tax_business_name, tax_business_address, fbr_environment, pra_enabled, pra_registration_no)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_tax_inclusive = EXCLUDED.retail_tax_inclusive,
          retail_gst_rate = EXCLUDED.retail_gst_rate,
          fbr_enabled = EXCLUDED.fbr_enabled,
          fbr_pos_id = EXCLUDED.fbr_pos_id,
          fbr_invoice_prefix = EXCLUDED.fbr_invoice_prefix,
+         ntn = EXCLUDED.ntn,
+         strn = EXCLUDED.strn,
+         tax_business_name = EXCLUDED.tax_business_name,
+         tax_business_address = EXCLUDED.tax_business_address,
+         fbr_environment = EXCLUDED.fbr_environment,
+         pra_enabled = EXCLUDED.pra_enabled,
+         pra_registration_no = EXCLUDED.pra_registration_no,
          updated_at = now()`,
       [
         session.tenantId,
@@ -147,14 +167,17 @@ export async function PATCH(req: Request) {
         values.fbr_enabled,
         values.fbr_pos_id,
         values.fbr_invoice_prefix,
+        values.ntn,
+        values.strn,
+        values.tax_business_name,
+        values.tax_business_address,
+        values.fbr_environment,
+        values.pra_enabled,
+        values.pra_registration_no,
       ],
     );
     await audit(client, session, "retail.settings.tax.update", "tenant_settings", session.tenantId, {
-      retail_tax_inclusive: values.retail_tax_inclusive,
-      retail_gst_rate: values.retail_gst_rate,
-      fbr_enabled: values.fbr_enabled,
-      fbr_pos_id: values.fbr_pos_id,
-      fbr_invoice_prefix: values.fbr_invoice_prefix,
+      ...values,
     });
     return readResolved(client, session.tenantId);
   });

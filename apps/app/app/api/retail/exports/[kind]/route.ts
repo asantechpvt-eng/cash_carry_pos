@@ -22,6 +22,8 @@ import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchBillProfitExportRows } from "@/lib/retail-bill-profit-store";
 import { fetchBillAuditExportRows } from "@/lib/retail-bill-audit-store";
 import { isBillAuditType } from "@/lib/retail-bill-audit";
+import { fetchTaxReportExportRows } from "@/lib/retail-tax-report-store";
+import { isTaxBillFilter } from "@/lib/retail-tax-report";
 import {
   BILL_PROFIT_PAYMENT_FILTERS,
   isBillProfitSort,
@@ -55,6 +57,7 @@ import {
   monthlyExportTable,
   billProfitExportTable,
   billAuditExportTable,
+  taxReportExportTable,
   productProfitExportTable,
   priceChangeHistoryExportTable,
   productsExportTable,
@@ -317,7 +320,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "price-change-history" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
-    kind === "bill-profit" || kind === "bill-audit" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
+    kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
     kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
@@ -350,7 +353,8 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "price-change-history" ||
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
       kind === "return-items" || kind === "account-ledger" || kind === "audit" ||
-      kind === "bill-profit" || kind === "bill-audit") {
+      kind === "bill-profit" || kind === "bill-audit" ||
+      kind === "fbr-tax" || kind === "pra-tax") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -660,7 +664,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit";
+    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax";
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
@@ -678,7 +682,7 @@ const branchRole = await sessionRole(session);
     mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "bill-profit" || kind === "bill-audit") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1651,6 +1655,35 @@ const branchRole = await sessionRole(session);
         q: url.searchParams.get("q"),
       });
       return withShopName(billAuditExportTable(report.rows, report.totals, from, to));
+    }
+    // (FBR/PRA tax reports, owner Dec 9, 2026) Same rows + filters
+    // as the report screen, branch lock included. Structure only —
+    // nothing is submitted to FBR or PRA.
+    if (kind === "fbr-tax" || kind === "pra-tax") {
+      const { from, to } = range as { from: string; to: string };
+      const billsRaw = url.searchParams.get("bills") ?? "all";
+      const payment = url.searchParams.get("payment");
+      const report = await fetchTaxReportExportRows(client, {
+        authority: kind === "fbr-tax" ? "FBR" : "PRA",
+        from,
+        to,
+        branchId: branchFilter,
+        billFilter: isTaxBillFilter(billsRaw) ? billsRaw : "all",
+        paymentMethod:
+          payment && ["cash", "card", "credit", "split", "bank", "wallet"].includes(payment)
+            ? payment
+            : null,
+        q: url.searchParams.get("q"),
+      });
+      return withShopName(
+        taxReportExportTable(
+          kind === "fbr-tax" ? "FBR" : "PRA",
+          report.rows,
+          report.totals,
+          from,
+          to,
+        ),
+      );
     }
     if (kind === "product-profit") {
       const { from, to } = range as { from: string; to: string };

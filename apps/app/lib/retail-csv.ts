@@ -85,6 +85,12 @@ export const RETAIL_EXPORT_KINDS = [
   // Owner Dec 9, 2026: Deleted / Edited Bill Audit — same rows as
   // the report screen, so the file can never disagree with it.
   "bill-audit",
+  // Owner Dec 9, 2026: FBR / PRA invoice-wise sales tax reports —
+  // same rows as the report screens, so the file can never
+  // disagree with them. Structure only: nothing is submitted to
+  // either authority.
+  "fbr-tax",
+  "pra-tax",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

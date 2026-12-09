@@ -166,6 +166,20 @@ export const REPORT_GROUPS: ReportGroup[] = [
         keywords: "tax gst fbr sales tax",
         roles: MANAGERS,
       },
+      {
+        id: "fbr-sales-tax",
+        title: "FBR Sales Tax Report",
+        description: "Invoice-wise sales tax record for FBR filing — taxable value, GST and total per bill. Not connected to FBR yet.",
+        keywords: "fbr sales tax gst invoice filing federal board revenue",
+        roles: MANAGERS,
+      },
+      {
+        id: "pra-sales-tax",
+        title: "PRA Sales Tax Report",
+        description: "Invoice-wise sales tax record for PRA (Punjab) filing — taxable value, tax and total per bill. Not connected to PRA yet.",
+        keywords: "pra punjab revenue authority sales tax services gst invoice filing",
+        roles: MANAGERS,
+      },
     ],
   },
   {

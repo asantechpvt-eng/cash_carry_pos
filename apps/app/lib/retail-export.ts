@@ -30,6 +30,14 @@ import {
   type BillAuditRow,
   type BillAuditTotals,
 } from "./retail-bill-audit.ts";
+import {
+  TAX_NOT_CONNECTED_PILL,
+  TAX_REPORT_NOTES,
+  TAX_REPORT_TITLES,
+  type TaxReportAuthority,
+  type TaxReportRow,
+  type TaxReportTotals,
+} from "./retail-tax-report.ts";
 
 export const RETAIL_EXPORT_FORMATS = ["csv", "pdf", "xlsx"] as const;
 export type RetailExportFormat = (typeof RETAIL_EXPORT_FORMATS)[number];
@@ -2134,6 +2142,79 @@ export function billAuditExportTable(
       r.change_summary,
       r.payment_label ?? "—",
     ]),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// FBR / PRA invoice-wise sales tax reports (owner Dec 9, 2026,
+// Nimbus copy 5/5): the same rows the report screen shows, from
+// the tax stored on each bill. The subtitle carries the honest
+// not-connected status — this file was not submitted anywhere.
+// ---------------------------------------------------------------------------
+
+export function taxReportExportTable(
+  authority: TaxReportAuthority,
+  rows: readonly TaxReportRow[],
+  totals: TaxReportTotals,
+  from: string,
+  to: string,
+): ExportTable {
+  const dateTime = (iso: string) =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(iso));
+  const money = (paisa: number) => `Rs ${paisaToRupeesText(paisa)}`;
+  return {
+    title: TAX_REPORT_TITLES[authority],
+    subtitle:
+      `${from} to ${to}. ${TAX_NOT_CONNECTED_PILL}. ${TAX_REPORT_NOTES[authority]} ` +
+      `${totals.bills} bills (${totals.taxed_bills} taxed, ${totals.untaxed_bills} with no tax): ` +
+      `taxable value ${money(totals.taxable_paisa)}, tax ${money(totals.tax_paisa)}, total ${money(totals.total_paisa)}.`,
+    columns: [
+      { key: "invoice_no", header: "Invoice No. (shop bill)" },
+      { key: "invoice_at", header: "Invoice Date & Time" },
+      { key: "buyer_name", header: "Buyer" },
+      { key: "buyer_tax_id", header: "Buyer NTN / CNIC" },
+      { key: "branch_name", header: "Branch" },
+      { key: "cashier_name", header: "Cashier" },
+      { key: "taxable_paisa", header: "Taxable Value (Rs)" },
+      { key: "tax_rate_percent", header: "GST Rate %" },
+      { key: "tax_paisa", header: "GST Amount (Rs)" },
+      { key: "total_paisa", header: "Total (Rs)" },
+      { key: "payment_label", header: "Payment Type" },
+    ],
+    rows: rows.map((r) => [
+      r.invoice_no,
+      dateTime(r.invoice_at),
+      r.buyer_name ?? "Walking Customer",
+      r.buyer_tax_id ?? "Not captured",
+      r.branch_name ?? "—",
+      r.cashier_name ?? "—",
+      money(r.taxable_paisa),
+      r.tax_paisa > 0 ? `${r.tax_rate_percent}%${r.tax_inclusive ? " (incl.)" : ""}` : "—",
+      money(r.tax_paisa),
+      money(r.total_paisa),
+      r.payment_label,
+    ]),
+    totals: [
+      `Total — ${totals.bills} bills`,
+      "",
+      "",
+      "",
+      "",
+      "",
+      money(totals.taxable_paisa),
+      "",
+      money(totals.tax_paisa),
+      money(totals.total_paisa),
+      "",
+    ],
   };
 }
 
