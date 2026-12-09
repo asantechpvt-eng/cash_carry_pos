@@ -205,24 +205,21 @@ export default function StockBulkActions({
     }
   }
 
-  if (count === 0 && !notice && !error) {
-    return total > 0 ? (
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted">
-        <span>Tick products to select them, or</span>
-        <button
-          type="button"
-          className={btnGhostCls}
-          disabled={selectingAll}
-          onClick={() => void selectAllMatching()}
-        >
-          {selectingAll ? "Selecting…" : `Select all ${total} matching`}
-        </button>
-      </div>
-    ) : null;
-  }
-
   return (
     <div className="mb-3">
+      {count === 0 && total > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span>Tick products to select them, or</span>
+          <button
+            type="button"
+            className={btnGhostCls}
+            disabled={selectingAll}
+            onClick={() => void selectAllMatching()}
+          >
+            {selectingAll ? "Selecting…" : `Select all ${total} matching`}
+          </button>
+        </div>
+      )}
       {count > 0 && (
         <div
           className="am-card-in sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/40 bg-panel/95 px-4 py-3 shadow-xl backdrop-blur"
