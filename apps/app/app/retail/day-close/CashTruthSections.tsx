@@ -172,9 +172,9 @@ export function CashMovementsCard({
       {data && (
         <p className="mt-3 text-sm text-ink2">
           Counter {data.counterNo} · Opening float <strong>{formatPaisa(data.floatPaisa)}</strong>{" "}
-          + Cash sales <strong>{formatPaisa(data.cashSalesPaisa)}</strong> − Safe drops{" "}
+          + Cash sales <strong className={data.cashSalesPaisa<0?"text-red-500":""}>{formatPaisa(data.cashSalesPaisa)}</strong> − Safe drops{" "}
           <strong>{formatPaisa(data.safeDropsPaisa)}</strong> = Cash in drawer{" "}
-          <strong>{formatPaisa(data.expectedDrawerPaisa)}</strong>
+          <strong className={data.expectedDrawerPaisa<0?"text-red-500":""}>{formatPaisa(data.expectedDrawerPaisa)}</strong>
         </p>
       )}
       <form onKeyDown={handleEnterToNextField} onSubmit={(e) => void submit(e)} className="mt-4 flex flex-wrap items-end gap-3">
@@ -311,7 +311,7 @@ function SlipRow({ label, value, bold }: { label: string; value: string; bold?: 
   return (
     <div className={`flex justify-between gap-4 py-0.5 text-sm ${bold ? "font-bold" : ""}`}>
       <span>{label}</span>
-      <span>{value}</span>
+      <span className={value.trim().startsWith("-") ? "font-bold text-red-500" : ""}>{value}</span>
     </div>
   );
 }
