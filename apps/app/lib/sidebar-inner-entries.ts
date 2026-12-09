@@ -269,6 +269,28 @@ export function buildSidebarInnerEntries(opts: {
     }
   }
 
+  // Accounts tabs (owner Dec 9, 2026 — Nimbus-style Accounts menu).
+  if (
+    parentVisible("/retail/accounts/transactions") &&
+    (role === "owner" || role === "supervisor")
+  ) {
+    for (const view of [
+      { href: "/retail/accounts/transactions", label: "Account Transactions", keywords: "accounts journal voucher debit credit transactions" },
+      { href: "/retail/accounts/heads", label: "Account Heads", keywords: "accounts chart of accounts heads balance" },
+      { href: "/retail/accounts/customer-receipt", label: "Customer Receipt", keywords: "accounts customer receipt receive money khata wasooli" },
+      { href: "/retail/accounts/supplier-payment", label: "Supplier Payment", keywords: "accounts supplier payment pay payable" },
+    ]) {
+      out.push({
+        href: view.href,
+        label: view.label,
+        parentHref: "/retail/accounts/transactions",
+        parentLabel: "Accounts",
+        parentShort: "Accounts",
+        keywords: view.keywords,
+      });
+    }
+  }
+
   // System Configuration sections (?section=).
   if (parentVisible("/retail/settings") && role === "owner") {
     for (const section of RETAIL_SETTINGS_SECTIONS) {

@@ -23,6 +23,7 @@ export type NavGroupId =
   | "inventory"
   | "staff"
   | "finance"
+  | "accounts"
   | "setup";
 
 export const NAV_GROUPS: readonly { id: NavGroupId; label: string }[] = [
@@ -32,6 +33,8 @@ export const NAV_GROUPS: readonly { id: NavGroupId; label: string }[] = [
   { id: "inventory", label: "Inventory" },
   { id: "staff", label: "Staff" },
   { id: "finance", label: "Finance" },
+  // Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu).
+  { id: "accounts", label: "Accounts" },
   { id: "setup", label: "Setup" },
 ];
 
@@ -95,6 +98,10 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/accounting": "finance",
   "/expenses": "finance",
   "/retail/manual-profits": "finance",
+  "/retail/accounts/transactions": "accounts",
+  "/retail/accounts/heads": "accounts",
+  "/retail/accounts/customer-receipt": "accounts",
+  "/retail/accounts/supplier-payment": "accounts",
   "/settings": "setup",
   "/retail/settings": "setup",
   // (157) Branches are chain setup, next to Retail Settings.

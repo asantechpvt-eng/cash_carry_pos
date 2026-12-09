@@ -608,6 +608,11 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/settings",
   "/retail/schemes",
   "/retail/manual-profits",
+  // Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu).
+  "/retail/accounts/transactions",
+  "/retail/accounts/heads",
+  "/retail/accounts/customer-receipt",
+  "/retail/accounts/supplier-payment",
   // Retail Expenses (Xona full-parity, Nov 2026): the manual
   // expenses page + its 3-field add form.
   "/retail/expenses",
