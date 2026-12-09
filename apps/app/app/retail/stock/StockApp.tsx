@@ -804,7 +804,7 @@ export default function StockApp() {
                           }
                           setSelected(next);
                         }}
-                        className="h-4 w-4 accent-emerald-600"
+                        className="h-[18px] w-[18px] cursor-pointer accent-emerald-600 transition-transform hover:scale-110"
                       />
                     </th>
                   )}
@@ -823,7 +823,7 @@ export default function StockApp() {
                   <Fragment key={r.product_id}>
                     <tr
                       className={`border-t border-line ${trCls} ${
-                        selected.has(r.product_id) ? "bg-emerald-500/[0.06]" : ""
+                        selected.has(r.product_id) ? "bg-emerald-500/[0.07] shadow-[inset_3px_0_0_rgb(16_185_129)]" : ""
                       }`}
                     >
                       {canBulk && (
@@ -833,7 +833,7 @@ export default function StockApp() {
                             aria-label={`Select ${r.name}`}
                             checked={selected.has(r.product_id)}
                             onChange={() => toggleSelected(r)}
-                            className="h-4 w-4 accent-emerald-600"
+                            className="h-[18px] w-[18px] cursor-pointer accent-emerald-600 transition-transform hover:scale-110"
                           />
                         </td>
                       )}

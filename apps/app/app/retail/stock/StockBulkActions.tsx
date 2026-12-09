@@ -225,12 +225,13 @@ export default function StockBulkActions({
     <div className="mb-3">
       {count > 0 && (
         <div
-          className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/40 bg-panel px-4 py-3 shadow-lg"
+          className="am-card-in sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/40 bg-panel/95 px-4 py-3 shadow-xl backdrop-blur"
           role="region"
           aria-label="Bulk actions for selected products"
         >
-          <span className="text-sm font-semibold text-ink">
-            {count} selected
+          <span className="inline-flex items-center gap-2 rounded-full bg-grad-primary px-3.5 py-1.5 text-sm font-bold text-white shadow-[0_2px_10px_var(--brand-bar-glow)]">
+            <span key={count} className="am-value-pop tabular-nums">{count}</span>
+            selected
           </span>
           {total > count && (
             <button
@@ -294,14 +295,22 @@ export default function StockBulkActions({
             Clear selection
           </button>
           {progress && (
-            <span className="text-sm text-muted" role="status">
-              Working… {progress.done} of {progress.total}
+            <span className="flex min-w-44 flex-1 items-center gap-2" role="status">
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-inset">
+                <span
+                  className="block h-full rounded-full bg-grad-primary transition-all duration-300"
+                  style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
+                />
+              </span>
+              <span className="text-sm tabular-nums text-muted">
+                {progress.done} of {progress.total}
+              </span>
             </span>
           )}
         </div>
       )}
       {notice && (
-        <p className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-sm font-medium text-ink" role="status">
+        <p className="am-card-in mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-sm font-medium text-ink" role="status">
           {notice}{" "}
           <button type="button" className="ml-2 text-muted underline" onClick={() => setNotice(null)}>
             Dismiss
@@ -353,11 +362,11 @@ export default function StockBulkActions({
                 )}
                 {preview && (
                   <>
-                    <ul className="max-h-40 space-y-0.5 overflow-y-auto">
+                    <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-line bg-inset/40 p-3">
                       {preview.sample.map((s) => (
-                        <li key={s.id}>
-                          <span className="font-medium text-ink">{s.name}</span>
-                          <span className="text-muted"> · Code {s.sku}</span>
+                        <li key={s.id} className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 truncate font-medium text-ink">{s.name}</span>
+                          <span className="shrink-0 text-xs text-muted">Code {s.sku}</span>
                         </li>
                       ))}
                       {preview.count > preview.sample.length && (
@@ -435,9 +444,17 @@ export default function StockBulkActions({
               <p className="mt-3 text-sm font-medium text-red-300">{error}</p>
             )}
             {progress && (
-              <p className="mt-3 text-sm text-muted" role="status">
-                Working… {progress.done} of {progress.total}
-              </p>
+              <div className="mt-3" role="status">
+                <div className="h-2 overflow-hidden rounded-full bg-inset">
+                  <div
+                    className="h-full rounded-full bg-grad-primary transition-all duration-300"
+                    style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-sm tabular-nums text-muted">
+                  Working… {progress.done} of {progress.total}
+                </p>
+              </div>
             )}
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
