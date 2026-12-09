@@ -240,6 +240,7 @@ export async function insertCreditEntry(
      *  that day. Absent = the row keeps created_at DEFAULT now(). */
     createdAt?: string | null;
     paymentMethod?: string | null;
+    capitalPerson?: string | null;
     bankId?: string | null;
     branchId?: string | null;
   },
@@ -247,8 +248,8 @@ export async function insertCreditEntry(
   const res = await client.query<{ id: string }>(
     `INSERT INTO credit_transactions
        (tenant_id, customer_id, kind, amount_paisa, note, created_by,
-        payment_method, bank_id, branch_id${args.createdAt ? ", created_at" : ""})
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${args.createdAt ? ", $10::timestamptz" : ""})
+        payment_method, bank_id, branch_id, capital_person${args.createdAt ? ", created_at" : ""})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10${args.createdAt ? ", $11::timestamptz" : ""})
      RETURNING id`,
     [
       args.tenantId,
@@ -260,6 +261,7 @@ export async function insertCreditEntry(
       args.paymentMethod ?? null,
       args.bankId ?? null,
       args.branchId ?? null,
+      args.capitalPerson ?? null,
       ...(args.createdAt ? [args.createdAt] : []),
     ],
   );

@@ -277,15 +277,16 @@ async function postMoneyJournal(
 /** Ledger-visible method suffix: " (Card — Card Bank)" / " (Bank
  *  Transfer — MEEZAN)" so Account Transactions shows at a glance
  *  whether the money was card or bank (218, owner Dec 9). */
-function methodMemoSuffix(method: PaymentMethod, bankName?: string | null): string {
+function methodMemoSuffix(method: PaymentMethod, bankName?: string | null, capitalPerson?: string | null): string {
   const label =
     method === "card" ? "Card"
     : method === "bank_transfer" ? "Bank Transfer"
     : method === "cheque" ? "Cheque"
     : method === "jazzcash" ? "JazzCash"
     : method === "easypaisa" ? "EasyPaisa"
-    : method === "owner_pocket" ? "Owner Investment"
+    : method === "owner_pocket" ? "Capital Account"
     : "Cash";
+  if (method === "owner_pocket" && capitalPerson?.trim()) return ` (Capital Account — ${capitalPerson.trim()})`;
   return bankName ? ` (${label} — ${bankName})` : ` (${label})`;
 }
 
@@ -298,6 +299,7 @@ export async function journalSupplierPayment(
     supplierName: string;
     method: PaymentMethod;
     bankName?: string | null;
+    capitalPerson?: string | null;
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
@@ -307,7 +309,7 @@ export async function journalSupplierPayment(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.txId,
-    memo: `Supplier payment — ${args.supplierName}${methodMemoSuffix(args.method, args.bankName)}`,
+    memo: `Supplier payment — ${args.supplierName}${methodMemoSuffix(args.method, args.bankName, args.capitalPerson)}`,
     debitCode: ACCOUNT_CODES.supplierPayable,
     creditCode: paymentMethodAccountCode(args.method),
     amountPaisa: args.amountPaisa,
@@ -323,6 +325,7 @@ export async function journalCustomerReceipt(
     customerName: string;
     method: PaymentMethod;
     bankName?: string | null;
+    capitalPerson?: string | null;
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
@@ -332,7 +335,7 @@ export async function journalCustomerReceipt(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.txId,
-    memo: `Customer payment received — ${args.customerName}${methodMemoSuffix(args.method, args.bankName)}`,
+    memo: `Customer payment received — ${args.customerName}${methodMemoSuffix(args.method, args.bankName, args.capitalPerson)}`,
     debitCode: paymentMethodAccountCode(args.method),
     creditCode: ACCOUNT_CODES.khataReceivable,
     amountPaisa: args.amountPaisa,
@@ -368,7 +371,7 @@ export async function journalBankDeposit(
  * value everywhere (Dec 9 tie-out rule).
  * (225, owner Dec 10 ~03:45) The receiving now carries its TYPE:
  * the journal credits the selected head (an income head, or
- * Owner's Equity for Owner Investment) and the memo names it, so it
+ * Owner's Equity for Capital Account) and the memo names it, so it
  * is always clear kis cheez ki receiving hai. */
 export async function journalReceiving(
   client: PoolClient,

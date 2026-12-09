@@ -70,7 +70,7 @@ export async function GET(req: Request) {
     const recRes = await client.query(
       `SELECT m.id, m.kind, m.business_date::text AS business_date,
               m.counter_no, m.amount_paisa, m.note, m.party_name,
-              CASE WHEN a.code = '3000' THEN 'Owner Investment'
+              CASE WHEN a.code = '3000' THEN 'Capital Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               b.name AS branch_name, u.full_name AS created_by_name,
               m.created_at

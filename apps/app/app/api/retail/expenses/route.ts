@@ -164,8 +164,17 @@ export async function POST(req: Request) {
     return badRequest("amount must be a positive amount");
   }
 
+  const paidBy =
+    typeof body.paidBy === "string" && body.paidBy.trim()
+      ? body.paidBy.trim().slice(0, 120)
+      : null;
+  if (body.paidFrom === "owner_pocket" && !paidBy) {
+    return badRequest("Capital Account — the name of the person who gave the money is required.");
+  }
+
   const result = await withTenant(session.tenantId, (client) =>
     createRetailExpense(client, session, {
+      paidBy,
       name: typeof body.name === "string" ? body.name.trim() : "",
       paidTo:
         typeof body.paidTo === "string" && body.paidTo.trim()

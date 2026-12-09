@@ -41,7 +41,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cheque: "Cheque",
   jazzcash: "JazzCash",
   easypaisa: "EasyPaisa",
-  owner_pocket: "Owner Investment",
+  owner_pocket: "Capital Account",
 };
 
 /** Normalise a method from a request body / legacy label
@@ -52,7 +52,7 @@ export function parsePaymentMethod(raw: unknown): PaymentMethod | null {
   if (typeof raw !== "string") return null;
   const v = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (v === "bank" || v === "banktransfer") return "bank_transfer";
-  // Professional label (owner Dec 10 ~01:36): "Owner Investment" is
+  // Professional label (owner Dec 10 ~01:36): "Capital Account" is
   // the stored owner_pocket source; drawings is the way out.
   if (v === "owner_capital") return "owner_pocket";
   return (PAYMENT_METHODS as readonly string[]).includes(v)

@@ -372,6 +372,20 @@ function SalesReportSection() {
             : "Exports follow the filters above."}
       </p>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {(report?.person_totals ?? []).length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(report?.person_totals ?? []).map((t) => (
+            <button
+              key={t.person}
+              type="button"
+              onClick={() => setPerson(person === t.person ? "" : t.person)}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${person === t.person ? "border-emerald-500 bg-emerald-500/15 text-emerald-700" : "border-line text-ink2"}`}
+            >
+              {t.person} · In {formatPaisa(t.capital_in_paisa)} · Out {formatPaisa(t.drawings_out_paisa)} · Net {formatPaisa(t.net_paisa)}
+            </button>
+          ))}
+        </div>
+      )}
       {report === null && itemReport === null && !error && <p className="text-sm text-muted">Loading sales report…</p>}
       {itemReport && (
         itemReport.rows.length === 0 ? (
@@ -1403,8 +1417,8 @@ interface ExpenseRow {
 
 
 // ---------------------------------------------------------------------------
-// Owner Investment Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name) — Owner Investment in / Cash Withdrawal out, date-wise with a
+// Capital Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name) — Capital Account in / Cash Withdrawal out, date-wise with a
 // running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
@@ -1414,6 +1428,7 @@ interface OwnerCapitalRow {
   direction: string;
   against_type: string;
   against_name: string | null;
+  person: string | null;
   note: string | null;
   amount_paisa: number;
   running_total_paisa: number;
@@ -1424,8 +1439,10 @@ interface OwnerCapitalRow {
 function OwnerCapitalSection() {
   const [range, setRange] = useState(monthRangeDefaults);
   const [branch, setBranch] = useState("all");
+  const [person, setPerson] = useState("");
   const [report, setReport] = useState<{
     rows: OwnerCapitalRow[];
+    person_totals?: { person: string; capital_in_paisa: number; drawings_out_paisa: number; net_paisa: number }[];
     capital_in_paisa: number;
     drawings_out_paisa: number;
     net_paisa: number;
@@ -1439,12 +1456,13 @@ function OwnerCapitalSection() {
       try {
         const res = await apiGet<{
           rows: OwnerCapitalRow[];
+          person_totals?: { person: string; capital_in_paisa: number; drawings_out_paisa: number; net_paisa: number }[];
           capital_in_paisa: number;
           drawings_out_paisa: number;
           net_paisa: number;
           all_branches: { id: string; name: string }[];
         }>(
-          `/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}`,
+          `/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}${person ? `&person=${encodeURIComponent(person)}` : ""}`,
         );
         if (live) {
           setReport(res);
@@ -1455,10 +1473,10 @@ function OwnerCapitalSection() {
       }
     })();
     return () => { live = false; };
-  }, [range, branch]);
+  }, [range, branch, person]);
 
   return (
-    <Card title="Owner Investment Report">
+    <Card title="Capital Account Report">
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
@@ -1475,9 +1493,23 @@ function OwnerCapitalSection() {
             ))}
           </select>
         </label>
+        <label className="text-sm text-muted">
+          Person
+          <select
+            className={inputCls}
+            value={person}
+            onChange={(e) => setPerson(e.target.value)}
+            aria-label="Person"
+          >
+            <option value="">All persons</option>
+            {(report?.person_totals ?? []).map((t) => (
+              <option key={t.person} value={t.person}>{t.person}</option>
+            ))}
+          </select>
+        </label>
         <a
           className="text-sm font-semibold underline"
-          href={`/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}&format=csv`}
+          href={`/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}${person ? `&person=${encodeURIComponent(person)}` : ""}&format=csv`}
         >
           Export CSV
         </a>
@@ -1489,10 +1521,10 @@ function OwnerCapitalSection() {
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && (
-        <p className="text-sm text-muted">Loading Owner Investment Report…</p>
+        <p className="text-sm text-muted">Loading Capital Account Report…</p>
       )}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No Owner Investment or Cash Withdrawal entries in this range.</EmptyNote>
+        <EmptyNote>No Capital Account or Cash Withdrawal entries in this range.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1502,6 +1534,7 @@ function OwnerCapitalSection() {
                 <th className={thCls}>Type</th>
                 <th className={thCls}>Against</th>
                 <th className={thCls}>Name</th>
+                <th className={thCls}>Person</th>
                 <th className={thCls}>Note</th>
                 <th className={thCls}>Branch</th>
                 <th className={thNumCls}>Capital In</th>
@@ -1515,11 +1548,12 @@ function OwnerCapitalSection() {
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
-                      {r.direction === "capital_in" ? "Owner Investment" : "Cash Withdrawal"}
+                      {r.direction === "capital_in" ? "Capital Account" : "Cash Withdrawal"}
                     </span>
                   </td>
                   <td className={tdCls}>{r.against_type}</td>
                   <td className={tdCls}>{r.against_name ?? "—"}</td>
+                  <td className={`${tdCls} font-semibold`}>{r.person ?? "—"}</td>
                   <td className={tdCls}>{r.note ?? "—"}</td>
                   <td className={tdCls}>{r.branch_name ?? "—"}</td>
                   <td className={tdNumCls}>
@@ -1534,7 +1568,7 @@ function OwnerCapitalSection() {
                 </tr>
               ))}
               <tr className={`border-t border-line ${trCls} font-semibold`}>
-                <td className={tdCls} colSpan={6}>Total</td>
+                <td className={tdCls} colSpan={7}>Total</td>
                 <td className={tdNumCls}>{formatPaisa(report.capital_in_paisa)}</td>
                 <td className={`${tdNumCls} text-red-500`}>− {formatPaisa(report.drawings_out_paisa)}</td>
                 <td className={report.net_paisa < 0 ? `${tdNumCls} text-red-500` : tdNumCls}>
@@ -1671,7 +1705,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
-                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Owner Investment" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
+                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Capital Account" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>

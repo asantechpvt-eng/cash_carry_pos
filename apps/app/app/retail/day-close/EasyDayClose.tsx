@@ -95,6 +95,7 @@ export interface EasyBlock {
     kind: string;
     title: string;
     party: string | null;
+    paid_by?: string | null;
     note: string | null;
     method: string | null;
     amount_paisa: number;
@@ -213,7 +214,7 @@ export function EasySummary({
           {(easy.money_entries ?? []).map((e, i) => (
             <Row
               key={`${e.kind}-${i}`}
-              label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : ` from ${e.party}`) : ""}${e.note ? ` (${e.note})` : ""}`}
+              label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (Capital Account — ${e.party})` : ` from ${e.party}`) : ""}${e.paid_by ? ` (Capital Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
               value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
               red={e.amount_paisa < 0}
             />

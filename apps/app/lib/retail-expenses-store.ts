@@ -160,6 +160,8 @@ export interface CreateRetailExpenseInput {
   branchId?: string | null;
   /** (226, owner Dec 10) Paid to — kis ko diye. */
   paidTo?: string | null;
+  /** (226, owner Dec 10 ~04:22) Capital Account paid by — bande ka naam lazmi. */
+  paidBy?: string | null;
 }
 
 export interface ExpenseHeadOption {
@@ -352,7 +354,7 @@ export async function createRetailExpense(
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
         : paidFrom === "owner_pocket"
-          ? "Owner Investment"
+          ? `Capital Account${input.paidBy?.trim() ? ` — ${input.paidBy.trim()}` : ""}`
           : "Cash";
 
   const id = crypto.randomUUID();
@@ -373,8 +375,8 @@ export async function createRetailExpense(
   await client.query(
     `INSERT INTO expenses
        (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
-        expense_date, note, paid_from, bank_id, journal_entry_id, created_by, paid_to)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        expense_date, note, paid_from, bank_id, journal_entry_id, created_by, paid_to, paid_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [
       id,
       session.tenantId,
@@ -389,6 +391,7 @@ export async function createRetailExpense(
       entry.id,
       session.userId,
       input.paidTo?.trim() || null,
+      paidFrom === "owner_pocket" ? input.paidBy?.trim() || null : null,
     ],
   );
   await audit(client, session, "retail.expense.create", "expense", id, {

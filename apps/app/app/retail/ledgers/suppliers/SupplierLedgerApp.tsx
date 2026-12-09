@@ -212,6 +212,7 @@ export default function SupplierLedgerApp({
     };
   }, [payOpen]);
   const [payNote, setPayNote] = useState("");
+  const [capitalPerson, setCapitalPerson] = useState("");
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
@@ -612,6 +613,10 @@ export default function SupplierLedgerApp({
       setError("Select a payment date.");
       return;
     }
+    if (payMethod === "Capital Account" && !capitalPerson.trim()) {
+      setError("Capital Account — the name of the person who gave the money is required.");
+      return;
+    }
     if (payDate > todayPkt()) {
       setError("Payment date cannot be in the future.");
       return;
@@ -631,6 +636,7 @@ export default function SupplierLedgerApp({
         bankId: needsBank && payBankId ? payBankId : undefined,
         branchId: readStoredRetailBranch() ?? undefined,
         note: payNote.trim() || undefined,
+        capitalPerson: payMethod === "Capital Account" ? capitalPerson.trim() : undefined,
         date: payDate,
       });
       const bankLine = result.bank_balances
@@ -652,7 +658,7 @@ export default function SupplierLedgerApp({
         partyPhone: detail?.phone ?? null,
         date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod,
+        methodLabel: payMethod === "Capital Account" && capitalPerson.trim() ? `Capital Account — ${capitalPerson.trim()}` : payMethod,
         paidByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(
@@ -1267,7 +1273,7 @@ export default function SupplierLedgerApp({
                   <option>Card</option>
                   <option>Bank Transfer</option>
                   <option>Cheque</option>
-                  <option>Owner Investment</option>
+                  <option>Capital Account</option>
                 </select>
               </label>
               {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
@@ -1294,6 +1300,19 @@ export default function SupplierLedgerApp({
                       stays unassigned.
                     </span>
                   )}
+                </label>
+              )}
+              {payMethod === "Capital Account" && (
+                <label className="mt-3 block text-sm text-muted">
+                  Paid by * (who gave the money)
+                  <input
+                    className={inputCls}
+                    type="text"
+                    value={capitalPerson}
+                    maxLength={120}
+                    placeholder="Name — owner 1 / owner 2 / …"
+                    onChange={(e) => setCapitalPerson(e.target.value)}
+                  />
                 </label>
               )}
               <label className="mt-3 block text-sm text-muted">

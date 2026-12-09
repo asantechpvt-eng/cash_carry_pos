@@ -24,7 +24,7 @@ export const RECEIPT_FIELDS = [
   { key: "partyPhone", label: "Supplier / customer phone" },
   { key: "amount", label: "Amount" },
   { key: "amountWords", label: "Amount in words" },
-  { key: "source", label: "Payment source (Cash / Bank / Owner Investment)" },
+  { key: "source", label: "Payment source (Cash / Bank / Capital Account)" },
   { key: "reference", label: "Reference / note" },
   { key: "purchaseRef", label: "Purchase / bill reference (GRN + date)" },
   { key: "totalGoods", label: "Total goods / bill amount" },
@@ -67,7 +67,7 @@ export interface PaymentSlipInput {
   /** YYYY-MM-DD or ISO timestamp. */
   date: string;
   amountPaisa: number;
-  /** Plain-words source: Cash / Bank Transfer / Card / Owner Investment. */
+  /** Plain-words source: Cash / Bank Transfer / Card / Capital Account. */
   methodLabel: string;
   bankName?: string | null;
   /** Balance still outstanding after this payment/receipt. */
@@ -205,7 +205,7 @@ export function sampleReceiptInput(
     partyPhone: "0301 7654321",
     date: new Date().toISOString(),
     amountPaisa: 500000,
-    methodLabel: "Owner Investment",
+    methodLabel: "Capital Account",
     balanceAfterPaisa: 1250000,
     paidByName: "Owner",
     note: "Against June purchase",

@@ -19,7 +19,7 @@ const METHOD_BADGE_CLS: Record<string, string> = {
 export function paymentMethodWord(method: string | null | undefined): string {
   if (!method) return "Cash";
   if (method === "cheque") return "Cheque";
-  if (method === "owner_pocket") return "Owner Investment";
+  if (method === "owner_pocket") return "Capital Account";
   return saleMethodDisplayLabel(method);
 }
 

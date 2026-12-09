@@ -15,12 +15,12 @@ import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-session";
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
-// — Owner Investment Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name). Date-wise Owner Investment in / Cash Withdrawal out, against
+// — Capital Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name). Date-wise Capital Account in / Cash Withdrawal out, against
 // what, with a running total:
-//   Capital in   — expense paid by Owner Investment, supplier payment
-//                  by Owner Investment, counter Receiving
-//   Cash Withdrawal — customer receipt into Owner Investment (owner took
+//   Capital in   — expense paid by Capital Account, supplier payment
+//                  by Capital Account, counter Receiving
+//   Cash Withdrawal — customer receipt into Capital Account (owner took
 //                  the shop's money), Cash Withdrawal from counter
 // Every row is the same entry Account Transactions / Account Heads
 // read (journal-backed), so figures tie everywhere. Owner /
@@ -94,7 +94,7 @@ export async function GET(req: Request) {
       `SELECT * FROM (
          SELECT e.expense_date::text AS date, e.created_at,
                 'capital_in' AS direction, 'Expense' AS against_type,
-                a.name AS against_name, e.note,
+                a.name AS against_name, e.note, e.paid_by AS person,
                 e.amount_paisa, b.name AS branch_name,
                 u.full_name AS recorded_by
            FROM expenses e
@@ -107,7 +107,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text,
                 t.created_at, 'capital_in', 'Supplier payment',
-                sup.name, t.note, -t.amount_paisa, b.name, u.full_name
+                sup.name, t.note, t.capital_person, -t.amount_paisa, b.name, u.full_name
            FROM supplier_transactions t
            JOIN suppliers sup ON sup.id = t.supplier_id
            LEFT JOIN branches b ON b.id = t.branch_id
@@ -118,8 +118,8 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
-                'Cash receiving', COALESCE(m.party_name, 'Owner Investment'),
-                m.note, m.amount_paisa, b.name, u.full_name
+                'Cash receiving', 'Capital Account',
+                m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            JOIN accounts a ON a.id = m.account_head_id AND a.code = '3000'
            LEFT JOIN branches b ON b.id = m.branch_id
@@ -130,7 +130,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text,
                 t.created_at, 'drawings_out', 'Customer receipt',
-                c.name, t.note, -t.amount_paisa, b.name, u.full_name
+                c.name, t.note, t.capital_person, -t.amount_paisa, b.name, u.full_name
            FROM credit_transactions t
            JOIN customers c ON c.id = t.customer_id
            LEFT JOIN branches b ON b.id = t.branch_id
@@ -141,8 +141,8 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'drawings_out',
-                'Cash Withdrawal', COALESCE(m.party_name, 'Owner took cash from counter'),
-                m.note, m.amount_paisa, b.name, u.full_name
+                'Cash Withdrawal', 'Cash Withdrawal',
+                m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            LEFT JOIN branches b ON b.id = m.branch_id
            LEFT JOIN users u ON u.id = m.created_by
@@ -153,10 +153,23 @@ export async function GET(req: Request) {
        ORDER BY date ASC, created_at ASC`,
       [from, to, branchVal],
     );
+    const personParam = params.get("person")?.trim() || null;
+    const personTotals = new Map<string, { person: string; capital_in_paisa: number; drawings_out_paisa: number; net_paisa: number }>();
+    for (const r of res.rows) {
+      const person = ((r.person as string | null) ?? "").trim() || "—";
+      const t = personTotals.get(person) ?? { person, capital_in_paisa: 0, drawings_out_paisa: 0, net_paisa: 0 };
+      const amt = Number(r.amount_paisa);
+      if (r.direction === "capital_in") { t.capital_in_paisa += amt; t.net_paisa += amt; }
+      else { t.drawings_out_paisa += amt; t.net_paisa -= amt; }
+      personTotals.set(person, t);
+    }
+    const filtered = personParam
+      ? res.rows.filter((r) => (((r.person as string | null) ?? "").trim() || "—") === personParam)
+      : res.rows;
     let running = 0;
     let capitalIn = 0;
     let drawingsOut = 0;
-    const rows = res.rows.map((r) => {
+    const rows = filtered.map((r) => {
       const amount = Number(r.amount_paisa);
       if (r.direction === "capital_in") {
         capitalIn += amount;
@@ -170,6 +183,7 @@ export async function GET(req: Request) {
         direction: r.direction as string,
         against_type: r.against_type as string,
         against_name: (r.against_name as string | null) ?? null,
+        person: ((r.person as string | null) ?? "").trim() || null,
         note: (r.note as string | null) ?? null,
         amount_paisa: amount,
         running_total_paisa: running,
@@ -177,18 +191,19 @@ export async function GET(req: Request) {
         recorded_by: (r.recorded_by as string | null) ?? null,
       };
     });
-    return { rows, capitalIn, drawingsOut, running };
+    return { rows, capitalIn, drawingsOut, running, personTotals: [...personTotals.values()].sort((a, b) => a.person.localeCompare(b.person)) };
   });
 
   if (params.get("format") === "csv") {
     const lines = [
-      "Date,Type,Against,Name,Note,Branch,Recorded by,Capital In (Rs),Cash Withdrawal (Rs),Running Total (Rs)",
+      "Date,Type,Against,Name,Person,Note,Branch,Recorded by,Capital In (Rs),Cash Withdrawal (Rs),Running Total (Rs)",
       ...result.rows.map((r) =>
         [
           r.date,
-          r.direction === "capital_in" ? "Owner Investment" : "Cash Withdrawal",
+          r.direction === "capital_in" ? "Capital Account" : "Cash Withdrawal",
           r.against_type,
           r.against_name ?? "",
+          r.person ?? "",
           r.note ?? "",
           r.branch_name ?? "",
           r.recorded_by ?? "",
@@ -200,7 +215,7 @@ export async function GET(req: Request) {
           .join(","),
       ),
       [
-        "", "", "", "Total", "", "", "",
+        "", "", "", "Total", "", "", "", "",
         (result.capitalIn / 100).toFixed(2),
         (result.drawingsOut / 100).toFixed(2),
         (result.running / 100).toFixed(2),
@@ -227,5 +242,6 @@ export async function GET(req: Request) {
     capital_in_paisa: result.capitalIn,
     drawings_out_paisa: result.drawingsOut,
     net_paisa: result.running,
+    person_totals: result.personTotals,
   });
 }

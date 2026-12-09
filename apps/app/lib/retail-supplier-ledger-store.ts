@@ -589,14 +589,15 @@ export async function insertSupplierEntry(
     /** (213) How the money moved + which bank — a payment without
      *  these never moved bank cash (owner Dec 9). */
     paymentMethod?: string | null;
+    capitalPerson?: string | null;
     bankId?: string | null;
   },
 ): Promise<{ id: string; payable_paisa: number }> {
   const res = await client.query<{ id: string }>(
     `INSERT INTO supplier_transactions
        (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id,
-        payment_method, bank_id${args.createdAt ? ", created_at" : ""})
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${args.createdAt ? ", $10::timestamptz" : ""})
+        payment_method, bank_id, capital_person${args.createdAt ? ", created_at" : ""})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10${args.createdAt ? ", $11::timestamptz" : ""})
      RETURNING id`,
     [
       args.tenantId,
@@ -608,6 +609,7 @@ export async function insertSupplierEntry(
       args.branchId ?? null,
       args.paymentMethod ?? null,
       args.bankId ?? null,
+      args.capitalPerson ?? null,
       ...(args.createdAt ? [args.createdAt] : []),
     ],
   );

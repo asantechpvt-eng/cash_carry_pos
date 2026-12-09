@@ -95,6 +95,11 @@ export async function POST(req: Request, { params }: Ctx) {
   if (method === null) return badRequest("Unknown payment method");
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");
+  const capitalPerson = optString(body.capitalPerson, 120);
+  if (capitalPerson === undefined) return badRequest("capitalPerson must be a string");
+  if (method === "owner_pocket" && !capitalPerson?.trim()) {
+    return badRequest("Capital Account — the name of the person who gave the money is required.");
+  }
   const parsedDate = parsePaymentDate(body);
   if ("error" in parsedDate) return badRequest(parsedDate.error);
   const entryDate = parsedDate.date ?? todayPkt();
@@ -166,7 +171,7 @@ export async function POST(req: Request, { params }: Ctx) {
       );
       const entryNote =
         [
-          `Payment by ${PAYMENT_METHOD_LABELS[method]}${bank.bankName ? ` — ${bank.bankName}` : ""}`,
+          `Payment by ${PAYMENT_METHOD_LABELS[method]}${method === "owner_pocket" && capitalPerson ? ` — ${capitalPerson.trim()}` : bank.bankName ? ` — ${bank.bankName}` : ""}`,
           allocationNoteSuffix(allocations) || null,
           note,
         ]
@@ -182,6 +187,7 @@ export async function POST(req: Request, { params }: Ctx) {
         branchId: branch.branchId,
         createdAt: parsedDate.createdAt,
         paymentMethod: method,
+        capitalPerson: method === "owner_pocket" ? capitalPerson?.trim() ?? null : null,
         bankId: bank.bankId,
       });
       const journal = await journalSupplierPayment(client, session, {
@@ -189,6 +195,7 @@ export async function POST(req: Request, { params }: Ctx) {
         supplierName: sup.rows[0].name,
         method,
         bankName: bank.bankName,
+        capitalPerson: method === "owner_pocket" ? capitalPerson?.trim() ?? null : null,
         amountPaisa,
         entryDate,
         branchId: branch.branchId,

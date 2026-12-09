@@ -179,7 +179,7 @@ function ReceivingPopup({
   const [error, setError] = useState<string | null>(null);
   // (225, owner Dec 10 ~03:45) Receiving type — kis cheez ki
   // receiving hai, select karna lazmi hai (Expense head jaisi
-  // sense). Owner Investment pehle, phir income heads; naya type
+  // sense). Capital Account pehle, phir income heads; naya type
   // yahin se banta hai aur agli dafa dropdown mein khud aata hai.
   const [heads, setHeads] = useState<
     { id: string; code: string; name: string; label: string }[]
@@ -214,10 +214,15 @@ function ReceivingPopup({
     newHead.trim() ||
     heads.find((h) => h.id === headId)?.label ||
     "Other Income";
+  const isCapital =
+    !isOut && heads.find((h) => h.id === headId)?.code === "3000";
   const complete =
     amountPaisa !== null &&
     amountPaisa > 0 &&
-    (isOut ? party.trim() !== "" : headId !== "" || newHead.trim() !== "");
+    (isOut
+      ? party.trim() !== ""
+      : (headId !== "" || newHead.trim() !== "") &&
+        (!isCapital || party.trim() !== ""));
 
   const save = async () => {
     if (!complete || busy || amountPaisa === null) return;
@@ -317,7 +322,7 @@ function ReceivingPopup({
               </Field>
             </>
           )}
-          <Field label={isOut ? "Taken by *" : "Received from"}>
+          <Field label={isOut ? "Taken by *" : isCapital ? "Received from * (Capital Account — who gave the money)" : "Received from"}>
             <input
               className={inputCls}
               value={party}

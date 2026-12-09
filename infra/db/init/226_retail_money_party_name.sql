@@ -15,6 +15,19 @@ ALTER TABLE retail_cash_movements
 ALTER TABLE expenses
     ADD COLUMN IF NOT EXISTS paid_to text;
 
+-- (owner Dec 10 ~04:22) Capital Account ke saath bande ka naam lazmi:
+-- kis ne paisa diya (owner 1/2/3 ya koi aur) — expense paid_by,
+-- supplier/customer capital_person; receiving/Cash Withdrawal naam
+-- party_name par hi hai.
+ALTER TABLE expenses
+    ADD COLUMN IF NOT EXISTS paid_by text;
+
+ALTER TABLE supplier_transactions
+    ADD COLUMN IF NOT EXISTS capital_person text;
+
+ALTER TABLE credit_transactions
+    ADD COLUMN IF NOT EXISTS capital_person text;
+
 INSERT INTO _meta.schema_version (version, description)
 VALUES (226, 'Money party name (owner Dec 10): Cash Withdrawal Taken By / Receiving Received From on retail_cash_movements.party_name, Expense Paid To on expenses.paid_to; Owner Drawings renamed Cash Withdrawal')
 ON CONFLICT (version) DO NOTHING;

@@ -269,7 +269,7 @@ export async function GET(req: Request) {
     // kis cheez ki receiving hai, same total as the drawer line.
     const recTypeVals: unknown[] = [from, to];
     const recTypeRes = await client.query(
-      `SELECT CASE WHEN a.code = '3000' THEN 'Owner Investment'
+      `SELECT CASE WHEN a.code = '3000' THEN 'Capital Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
          FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
@@ -294,7 +294,7 @@ export async function GET(req: Request) {
     const entriesRes = await client.query(
       `SELECT * FROM (
          SELECT e.created_at, 'expense' AS kind, a.name AS title,
-                e.paid_to AS party, e.note, e.paid_from AS method,
+                e.paid_to AS party, e.paid_by, e.note, e.paid_from AS method,
                 -e.amount_paisa AS amount_paisa
            FROM expenses e JOIN accounts a ON a.id = e.account_id
           WHERE e.expense_date >= $1::date AND e.expense_date <= $2::date
@@ -302,9 +302,9 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT m.created_at, m.kind,
                 CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
-                     WHEN a.code = '3000' THEN 'Owner Investment'
+                     WHEN a.code = '3000' THEN 'Capital Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
-                m.party_name, m.note, 'cash',
+                m.party_name, NULL AS paid_by, m.note, 'cash',
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa
                      ELSE m.amount_paisa END
            FROM retail_cash_movements m
@@ -313,14 +313,14 @@ export async function GET(req: Request) {
             AND m.kind IN ('receiving', 'owner_cash_out')
             AND m.source_cash_count_id IS NULL${branchCond("m.branch_id", entryVals)}
          UNION ALL
-         SELECT t.created_at, 'customer_receipt', c.name, NULL, t.note,
+         SELECT t.created_at, 'customer_receipt', c.name, t.capital_person, NULL, t.note,
                 COALESCE(t.payment_method, 'cash'), -t.amount_paisa
            FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
           WHERE t.kind = 'payment'
             AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
             AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("t.branch_id", entryVals)}
          UNION ALL
-         SELECT t.created_at, 'supplier_payment', sup.name, NULL, t.note,
+         SELECT t.created_at, 'supplier_payment', sup.name, t.capital_person, NULL, t.note,
                 COALESCE(t.payment_method, 'cash'), t.amount_paisa
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
           WHERE t.kind = 'payment'
@@ -333,6 +333,7 @@ export async function GET(req: Request) {
       kind: r.kind as string,
       title: r.title as string,
       party: (r.party as string | null) ?? null,
+      paid_by: (r.paid_by as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       method: (r.method as string | null) ?? null,
       amount_paisa: num(r.amount_paisa),
