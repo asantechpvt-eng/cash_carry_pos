@@ -6,7 +6,7 @@
 // builds on these inherits the design-program upgrades centrally.
 import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { rememberBackReturn } from "@/lib/sidebar-scroll";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import {
@@ -309,93 +309,160 @@ function backArrowPalette(tone?: "dark" | "light"): string {
     : "border-line bg-gradient-to-b from-raised to-panel text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_20px_rgba(0,0,0,0.10)] hover:border-emerald-500/55 hover:text-emerald-300 focus-visible:ring-emerald-500/60";
 }
 
-const backArrowCls =
-  "group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition duration-200 hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 active:scale-95";
+/* Owner order, 9 Dec 2026 ~15:25: "abe b bht confusion h back
+ * krny ki ... sidebar kasy open krni yaha sy or previous page pr
+ * kasy jna kuch smj ni lg rahi". One arrow doing two jobs (sidebar
+ * on top-level pages, parent on inner pages) was the confusion.
+ * Now TWO separate, labelled buttons on every page header:
+ *   [☰ Menu]  — ALWAYS opens/closes the sidebar, never navigates.
+ *   [← Back]  — ALWAYS goes to the previous/parent page, never
+ *               opens the sidebar.
+ * No button ever does two jobs again. */
+const navBtnCls =
+  "group inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-sm font-bold transition duration-200 focus-visible:outline-none focus-visible:ring-2 active:scale-95";
+
+function MenuIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="h-5 w-5">
+      <path d="M4 6h16" />
+      <path d="M4 12h16" />
+      <path d="M4 18h16" />
+    </svg>
+  );
+}
 
 function BackArrowIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-px"
-    >
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-px">
       <path d="M19 12H5" />
       <path d="m11 18-6-6 6-6" />
     </svg>
   );
 }
 
-/** Retail-family back arrow (owner order, 9 Dec 2026): icon only,
- *  no "Dashboard"/parent label and no navigation. Clicking it
- *  toggles the sidebar in place through AppShell — the same
- *  behaviour as the counter arrow. It is a real button, so Enter
- *  and Space work from the keyboard and focus stays visible.
- *  TOP-LEVEL tab pages use this; inner pages use InnerBackLink. */
-export function SidebarBackButton({
-  tone,
-  className = "",
-}: {
-  tone?: "dark" | "light";
-  className?: string;
-}) {
+/** Menu button — hamburger + "Menu". Always toggles the sidebar
+ *  in place through AppShell; never changes the page. */
+export function MenuButton({ tone, className = "" }: { tone?: "dark" | "light"; className?: string }) {
   return (
-    <button
-      type="button"
-      onClick={toggleRetailSidebar}
-      aria-label="Back"
-      title="Back"
-      data-sidebar-back="true"
-      className={`${backArrowCls} ${backArrowPalette(tone)} ${className}`}
-    >
-      <BackArrowIcon />
+    <button type="button" onClick={toggleRetailSidebar} aria-label="Menu" title="Menu" data-menu-button="true" className={`${navBtnCls} ${backArrowPalette(tone)} ${className}`}>
+      <MenuIcon />
+      <span>Menu</span>
     </button>
   );
 }
 
-/** Inner-page back arrow (owner order, 9 Dec 2026 ~15:03: "inner
- *  tab sy back ka option e ni"): same premium icon-only arrow, but
- *  clicking it RETURNS to the parent screen (e.g. Stock → Assembly
- *  back to Stock). The parent label lives only in the tooltip /
- *  aria-label — no visible "Dashboard"/parent text. A real link,
- *  so Enter works and browser back stays sane. */
-export function InnerBackLink({
+const LAST_PATH_KEY = "asan:nav:last-path";
+const PREV_PATH_KEY = "asan:nav:prev-path";
+
+/** Back button — arrow + "Back". Always returns to the previous
+ *  page (inner pages: their parent href; top-level: browser back
+ *  with scroll restore, dashboard fallback on a direct load).
+ *  Never opens the sidebar. */
+export function BackButton({
   href,
   label,
   onClick,
   tone,
   className = "",
 }: {
-  href: string;
-  label: string;
+  href?: string;
+  label?: string;
   onClick?: () => void;
   tone?: "dark" | "light";
   className?: string;
 }) {
+  const router = useRouter();
+  const pathname = usePathname() ?? "/";
+  // Track SPA navigation so Back knows a real previous page exists
+  // (a direct load / fresh login has none -> dashboard fallback,
+  // never back to the login screen).
+  useEffect(() => {
+    try {
+      const last = window.sessionStorage.getItem(LAST_PATH_KEY);
+      if (last && last !== pathname) {
+        window.sessionStorage.setItem(PREV_PATH_KEY, last);
+      }
+      window.sessionStorage.setItem(LAST_PATH_KEY, pathname);
+    } catch {
+      /* storage unavailable — fallback still works */
+    }
+  }, [pathname]);
+  const cls = `${navBtnCls} ${backArrowPalette(tone)} hover:-translate-x-0.5 ${className}`;
+  const title = label ? `Back to ${label}` : "Back";
+  if (href) {
+    return (
+      <Link href={href} onClick={onClick} aria-label={title} title={title} data-back-button="true" className={cls}>
+        <BackArrowIcon />
+        <span>Back</span>
+      </Link>
+    );
+  }
+  const goBack = () => {
+    if (onClick) {
+      onClick();
+      return;
+    }
+    let prev: string | null = null;
+    try {
+      prev = window.sessionStorage.getItem(PREV_PATH_KEY);
+    } catch {
+      prev = null;
+    }
+    if (prev && prev !== pathname) {
+      router.back();
+    } else if (pathname.startsWith("/retail") || pathname.startsWith("/bakery")) {
+      router.push("/retail/dashboard");
+    } else {
+      router.push("/");
+    }
+  };
   return (
-    <Link
-      href={href}
-      onClick={onClick}
-      aria-label={`Back to ${label}`}
-      title={`Back to ${label}`}
-      data-inner-back="true"
-      className={`${backArrowCls} ${backArrowPalette(tone)} ${className}`}
-    >
+    <button type="button" onClick={goBack} aria-label={title} title={title} data-back-button="true" className={cls}>
       <BackArrowIcon />
-    </Link>
+      <span>Back</span>
+    </button>
   );
 }
 
-/** Page header pattern — one header for every screen: bold title,
-    muted subtitle, actions right. Top-level retail-family screens
-    pass `back="sidebar"` for the icon-only sidebar arrow; INNER
-    screens pass `back={{ href, label, iconOnly: true }}` for the
-    same icon-only arrow returning to the parent screen; other
-    screens may still pass a labelled parent link. */
+/** The pair, side by side: [☰ Menu] [← Back]. Used by PageHeader
+ *  and the shared surfaces (Payroll, Account, Settings, report
+ *  detail) so every page reads the same. */
+export function MenuBackButtons({
+  backHref,
+  backLabel,
+  backOnClick,
+  tone,
+  className = "",
+}: {
+  backHref?: string;
+  backLabel?: string;
+  backOnClick?: () => void;
+  tone?: "dark" | "light";
+  className?: string;
+}) {
+  return (
+    <div className={`flex shrink-0 flex-wrap items-center gap-2 ${className}`}>
+      <MenuButton tone={tone} />
+      <BackButton href={backHref} label={backLabel} onClick={backOnClick} tone={tone} />
+    </div>
+  );
+}
+
+/** Legacy name kept for existing imports — now renders the clear
+ *  Menu + Back pair, never the confusing single arrow. */
+export function SidebarBackButton({ tone, className = "" }: { tone?: "dark" | "light"; className?: string }) {
+  return <MenuBackButtons tone={tone} className={className} />;
+}
+
+/** Legacy inner-page link — now the labelled Back button. */
+export function InnerBackLink({ href, label, onClick, tone, className = "" }: { href: string; label: string; onClick?: () => void; tone?: "dark" | "light"; className?: string }) {
+  return <BackButton href={href} label={label} onClick={onClick} tone={tone} className={className} />;
+}
+
+/** Page header — [☰ Menu] [← Back] + title on every retail-family
+ *  screen. `back="sidebar"` (top-level) = Back returns to the
+ *  previous page; `back={{href,label}}` (inner) = Back returns to
+ *  the parent screen. Menu always toggles the sidebar. */
 export function PageHeader({
   title,
   subtitle,
@@ -406,150 +473,54 @@ export function PageHeader({
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
-  back?:
-    | "sidebar"
-    | { href: string; label: string; iconOnly?: boolean };
-  /**
-   * Retail banner treatment (Xona full-parity, Nov 2026) — only
-   * retail pages pass this; the default (no tone) renders exactly
-   * as before, so restaurant/Desi headers are untouched.
-   * "dark": counter-like pages — dark navy ~70px banner, white
-   * circular back arrow (Xona /counter + /sales). "light": list /
-   * report pages — elevated-panel ~98px banner, light-grey
-   * rounded-square back arrow (Xona /stockManagement + /expenses).
-   * The light banner is an elevated panel, not white, so the
-   * AsanTech dark/green theme stays intact.
-   */
+  back?: "sidebar" | { href: string; label: string; iconOnly?: boolean };
   tone?: "dark" | "light";
 }) {
   const pathname = usePathname() ?? "/";
-  const sidebarBack = back === "sidebar";
   const linkedBack = back && back !== "sidebar" ? back : null;
-  // Legacy labelled links still record the tab being left so the
-  // landing page can restore that place. The retail sidebar arrow
-  // does not navigate, so it records nothing.
+  const retailFamily =
+    pathname.startsWith("/retail") ||
+    pathname.startsWith("/bakery") ||
+    pathname.startsWith("/payroll") ||
+    pathname.startsWith("/staff") ||
+    pathname.startsWith("/settings") ||
+    pathname.startsWith("/account");
+  const showPair = Boolean(back) || retailFamily;
   const onBackClick = () => {
     if (linkedBack) rememberBackReturn(pathname, linkedBack.href);
   };
-  if (tone) {
-    const dark = tone === "dark";
-    return (
-      <div
-        className={`page-header page-header-banner mb-6 flex min-h-[70px] items-center rounded-2xl border px-5 py-4 ${
-          dark ? "border-white/10 bg-[#1b2f4a]" : "border-line bg-raised/70"
-        }`}
-      >
-        {sidebarBack ? (
-          <SidebarBackButton tone={tone} className="mr-4" />
-        ) : linkedBack?.iconOnly ? (
-          <InnerBackLink
-            href={linkedBack.href}
-            label={linkedBack.label}
-            onClick={onBackClick}
-            tone={tone}
-            className="mr-4"
-          />
-        ) : linkedBack ? (
-          <Link
-            href={linkedBack.href}
-            onClick={onBackClick}
-            aria-label={`Back to ${linkedBack.label}`}
-            title={`Back to ${linkedBack.label}`}
-            className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
-              dark
-                ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
-                : "border-line bg-inset text-muted hover:text-ink"
-            }`}
-          >
-            <span aria-hidden="true">←</span>
-            <span>{linkedBack.label}</span>
-          </Link>
-        ) : null}
-        <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h1
-              className={`text-[24px] font-bold leading-tight tracking-tight sm:text-[26px] ${
-                dark ? "text-white" : "text-ink"
-              }`}
-            >
-              {title}
-            </h1>
-            {subtitle && (
-              <p
-                className={`mt-1 max-w-2xl text-sm leading-relaxed ${
-                  dark ? "text-white/70" : "text-muted"
-                }`}
-              >
-                {subtitle}
-              </p>
-            )}
-          </div>
-          {actions && (
-            <div className="flex flex-wrap items-center gap-2">{actions}</div>
-          )}
-        </div>
+  const dark = tone === "dark";
+  const titleBlock = (
+    <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className={`text-[24px] font-bold leading-tight tracking-tight sm:text-[26px] ${dark ? "text-white" : "text-ink"}`}>{title}</h1>
+        {subtitle && (
+          <p className={`mt-1 max-w-2xl text-sm leading-relaxed ${dark ? "text-white/70" : "text-muted"}`}>{subtitle}</p>
+        )}
       </div>
-    );
-  }
-  if (sidebarBack || linkedBack?.iconOnly) {
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+  if (tone) {
     return (
-      <div className="page-header mb-6 flex items-start gap-4">
-        {sidebarBack ? (
-          <SidebarBackButton className="mt-0.5" />
-        ) : linkedBack ? (
-          <InnerBackLink
-            href={linkedBack.href}
-            label={linkedBack.label}
-            onClick={onBackClick}
-            className="mt-0.5"
-          />
-        ) : null}
-        <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink">
-              {title}
-            </h1>
-            {subtitle && (
-              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
-                {subtitle}
-              </p>
-            )}
-          </div>
-          {actions && (
-            <div className="flex flex-wrap items-center gap-2">{actions}</div>
-          )}
-        </div>
+      <div className={`page-header page-header-banner mb-6 flex min-h-[70px] flex-wrap items-center gap-3 rounded-2xl border px-5 py-4 ${dark ? "border-white/10 bg-[#1b2f4a]" : "border-line bg-raised/70"}`}>
+        {showPair && (
+          <MenuBackButtons backHref={linkedBack?.href} backLabel={linkedBack?.label} backOnClick={linkedBack ? onBackClick : undefined} tone={tone} />
+        )}
+        {titleBlock}
       </div>
     );
   }
   return (
-    <div className="page-header mb-6">
-      {linkedBack ? (
-        <Link
-          href={linkedBack.href}
-          onClick={onBackClick}
-          aria-label={`Back to ${linkedBack.label}`}
-          title={`Back to ${linkedBack.label}`}
-          className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"
-        >
+    <div className="page-header mb-6 flex flex-wrap items-start gap-3">
+      {showPair ? (
+        <MenuBackButtons backHref={linkedBack?.href} backLabel={linkedBack?.label} backOnClick={linkedBack ? onBackClick : undefined} className="mt-0.5" />
+      ) : linkedBack ? (
+        <Link href={linkedBack.href} onClick={onBackClick} aria-label={`Back to ${linkedBack.label}`} title={`Back to ${linkedBack.label}`} className="inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink">
           ← {linkedBack.label}
         </Link>
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink">
-            {title}
-          </h1>
-          {subtitle && (
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
-              {subtitle}
-            </p>
-          )}
-        </div>
-        {actions && (
-          <div className="flex flex-wrap items-center gap-2">{actions}</div>
-        )}
-      </div>
+      {titleBlock}
     </div>
   );
 }

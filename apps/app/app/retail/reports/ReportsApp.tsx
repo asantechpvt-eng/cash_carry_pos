@@ -51,7 +51,7 @@ import {
   EmptyNote,
   ErrorBox,
   PageHeader,
-  SidebarBackButton,
+  MenuBackButtons,
   StatCard,
   btnCls,
   btnGhostCls,
@@ -7332,10 +7332,7 @@ export default function ReportsApp() {
     return (
       <div className="retail-neat retail-fit space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <SidebarBackButton />
-          <button type="button" onClick={backToHub} className={btnGhostCls}>
-            ← All reports
-          </button>
+          <MenuBackButtons backOnClick={backToHub} backLabel="All reports" />
           <span className="text-sm text-muted">{active.title}</span>
           {/* Print (owner Dec 3, 2026: "hr reports ka print nikal
               skyn") — on EVERY report page, including the sections

@@ -123,7 +123,7 @@ test("the toggle-sidebar event name is pinned (AppShell listens for it)", () => 
   assert.equal(RETAIL_DASHBOARD_HREF, "/retail/dashboard");
 });
 
-test("PageHeader retail back is icon-only and toggles sidebar (owner order, 9 Dec 2026)", () => {
+test("PageHeader has separate Menu + Back buttons (owner order, 9 Dec 2026 ~15:25)", () => {
   assert.ok(
     uiSrc.includes('back?:') &&
       uiSrc.includes('"sidebar"') &&
@@ -131,11 +131,14 @@ test("PageHeader retail back is icon-only and toggles sidebar (owner order, 9 De
     "PageHeader must expose sidebar + icon-only inner back modes",
   );
   assert.ok(
-    uiSrc.includes("export function SidebarBackButton") &&
+    uiSrc.includes("export function MenuButton") &&
       uiSrc.includes("onClick={toggleRetailSidebar}") &&
-      uiSrc.includes('aria-label="Back"') &&
-      uiSrc.includes('title="Back"'),
-    "the shared back control must be an icon button that toggles the sidebar",
+      uiSrc.includes('aria-label="Menu"') &&
+      uiSrc.includes("<span>Menu</span>") &&
+      uiSrc.includes("export function BackButton") &&
+      uiSrc.includes("<span>Back</span>") &&
+      uiSrc.includes("export function MenuBackButtons"),
+    "Menu (sidebar only) and Back (previous page only) must be two separate labelled buttons",
   );
   assert.ok(
     !uiSrc.includes("<span>{back.label}</span>") &&
@@ -209,8 +212,8 @@ test("top-level backs use sidebar mode, inner backs return to parent icon-only; 
     "../app/retail/reports/ReportsApp.tsx",
   ]) {
     assert.ok(
-      readFileSync(join(root, rel), "utf8").includes("SidebarBackButton"),
-      `${rel} must carry the shared sidebar back arrow for retail-family tenants`,
+      /SidebarBackButton|MenuBackButtons/.test(readFileSync(join(root, rel), "utf8")),
+      `${rel} must carry the shared Menu + Back pair for retail-family tenants`,
     );
   }
 });

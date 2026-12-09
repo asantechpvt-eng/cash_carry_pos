@@ -9,15 +9,14 @@
 // lib/sidebar.ts — superior to Xona's non-persistent collapse;
 // not changed here).
 //
-// BACK ARROW — one retail-family rule (owner order, 9 Dec 2026):
-// the header back control is an icon-only arrow. It never carries
-// a "Dashboard"/parent label and never navigates; clicking it
-// toggles the sidebar in place through AppShell. This applies to
-// PageHeader on retail/bakery pages, the counter arrow, and the
-// shared retail-family surfaces (Payroll, Settings, Account).
-// Inner flow exits (for example "Back to Builder" or a completed
-// GRN's "Back to Stock" action) are separate labelled actions,
-// not header back controls.
+// MENU + BACK — two separate buttons (owner order, 9 Dec 2026
+// ~15:25, after the single-arrow confusion): [☰ Menu] always
+// toggles the sidebar in place through AppShell and never
+// navigates; [← Back] always returns to the previous/parent page
+// and never opens the sidebar. This applies to PageHeader on
+// retail/bakery pages and the shared retail-family surfaces
+// (Payroll, Settings, Account, report detail). The counter keeps
+// its own Exit/arrow.
 //
 // AppShell owns the state: on sidebar-less retail-family pages it
 // flips the per-page sidebar override (and the mobile drawer
@@ -78,7 +77,7 @@ export function toggleRetailSidebar(): void {
  * /retail/dashboard, already excluded). False for every other
  * route, so restaurant/Desi navigation is untouched.
  * This is the ON-ENTRY rule only: once the user opens the
- * sidebar with the back arrow, the AppShell override (not this
+ * sidebar with the Menu button, the AppShell override (not this
  * helper) keeps it visible until the next navigation.
  */
 export function isRetailFullWidthRoute(pathname: string): boolean {

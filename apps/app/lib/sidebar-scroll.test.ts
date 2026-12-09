@@ -166,19 +166,22 @@ const read = (rel: string) => readFileSync(join(root, rel), "utf8");
 const ui = read("../app/components/ui.tsx");
 const appShell = read("../app/components/AppShell.tsx");
 
-test("PageHeader retail back is icon-only sidebar toggle, not a labelled link", () => {
+test("PageHeader Menu + Back are separate labelled buttons (owner Dec 9 ~15:25)", () => {
   // Owner order, 9 Dec 2026: remove the Dashboard/parent label;
   // the arrow itself opens/toggles the sidebar in place.
   assert.ok(
-    ui.includes("export function SidebarBackButton") &&
+    ui.includes("export function MenuButton") &&
       ui.includes("onClick={toggleRetailSidebar}") &&
-      ui.includes('data-sidebar-back="true"'),
-    "the shared retail back arrow must toggle the sidebar",
+      ui.includes('data-menu-button="true"') &&
+      ui.includes("<span>Menu</span>"),
+    "the Menu button must toggle the sidebar and say Menu",
   );
   assert.ok(
-    ui.includes('<SidebarBackButton tone={tone} className="mr-4" />') &&
-      ui.includes('<SidebarBackButton className="mt-0.5" />'),
-    "both banner and plain PageHeader branches must use the icon-only arrow",
+    ui.includes("export function BackButton") &&
+      ui.includes('data-back-button="true"') &&
+      ui.includes("<span>Back</span>") &&
+      ui.includes("<MenuBackButtons"),
+    "the Back button must say Back and PageHeader must render the pair",
   );
   assert.ok(
     !ui.includes("<span>{back.label}</span>") &&
@@ -236,15 +239,14 @@ test("legacy back records came-from; sidebar opening shows current tab", () => {
     ui.includes("rememberBackReturn(pathname, linkedBack.href)"),
     "legacy PageHeader back must record the tab being left",
   );
-  assert.equal(
-    ui.split("onClick={onBackClick}").length - 1,
-    4,
-    "labelled + icon-only inner backs in both PageHeader branches must record the back-return",
+  assert.ok(
+    ui.includes("backOnClick={linkedBack ? onBackClick : undefined}"),
+    "inner backs in PageHeader must record the back-return",
   );
   assert.ok(
-    ui.includes("export function InnerBackLink") &&
-      ui.includes('data-inner-back="true"'),
-    "inner pages must carry the icon-only parent back link",
+    ui.includes("export function BackButton") &&
+      ui.includes('data-back-button="true"'),
+    "inner pages must carry the labelled parent Back button",
   );
   assert.ok(
     appShell.includes("const openedInPlace =") &&
