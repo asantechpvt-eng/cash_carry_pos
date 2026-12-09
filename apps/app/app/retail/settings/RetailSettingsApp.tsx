@@ -1244,7 +1244,6 @@ function BusinessProfileCard() {
  *  The QR is an IMAGE ONLY: it is printed on receipts for customers
  *  to scan. It connects to no payment service and no payment
  *  credential is collected here — the card says so plainly. */
-
 function ReceiptCard() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3141,7 +3140,6 @@ export default function RetailSettingsApp() {
       <div id="settings-receipt" className="scroll-mt-24">
       <ReceiptCard />
       </div>
-
 
       <div id="settings-color-scheme" className="scroll-mt-24">
       <ColorSchemeCard />
