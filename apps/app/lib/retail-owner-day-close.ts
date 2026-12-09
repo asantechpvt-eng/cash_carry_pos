@@ -87,6 +87,8 @@ export interface OwnerDayCloseCsvInput {
   supplierPaymentsPaisa: number;
   customerReceiptsPaisa: number;
   grossProfitPaisa: number;
+  netSalePaisa?: number;
+  cogsPaisa?: number;
   marginPercent: number | null;
   floatPaisa: number;
   cashYouShouldHavePaisa: number;
@@ -148,6 +150,10 @@ export function ownerDayCloseCsvRows(
     ["Money out / in", "Expenses", rs(d.expensesPaisa)],
     ["Money out / in", "Supplier payments", rs(d.supplierPaymentsPaisa)],
     ["Money out / in", "Customer receipts", rs(d.customerReceiptsPaisa)],
+    ["Money out / in", "Total money in (receipts)", rs(d.customerReceiptsPaisa)],
+    ["Money out / in", "Total money out (supplier + expenses)", rs(d.supplierPaymentsPaisa + d.expensesPaisa)],
+    ["Profit", "Net sale (after returns)", rs(d.netSalePaisa ?? d.totalSalePaisa)],
+    ["Profit", "Cost of goods (COGS)", rs(d.cogsPaisa ?? 0)],
     [
       "Profit",
       `Gross profit${d.marginPercent === null ? "" : ` (${d.marginPercent}%)`}`,

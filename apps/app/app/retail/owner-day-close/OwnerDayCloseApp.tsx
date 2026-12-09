@@ -304,6 +304,8 @@ export default function OwnerDayCloseApp() {
       supplierPaymentsPaisa: data.supplier_payments.total,
       customerReceiptsPaisa: data.customer_receipts.total,
       grossProfitPaisa: data.profit.gross_profit_paisa,
+      netSalePaisa: data.profit.net_sale_paisa,
+      cogsPaisa: data.profit.net_cogs_paisa,
       marginPercent: data.profit.margin_percent,
       floatPaisa: data.drawer.float_paisa,
       cashYouShouldHavePaisa: data.drawer.cash_you_should_have_paisa,
@@ -490,6 +492,8 @@ export default function OwnerDayCloseApp() {
                 paisa={c.voids_paisa}
                 sub={`${c.voids_count} bills`}
               />
+              <Line label="Net sale (after returns)" paisa={data.profit.net_sale_paisa} />
+              <Line label="Cost of goods (COGS)" paisa={data.profit.net_cogs_paisa} />
               <Line
                 label="Gross profit"
                 paisa={data.profit.gross_profit_paisa}
@@ -566,6 +570,16 @@ export default function OwnerDayCloseApp() {
                     />
                   </div>
                 ))}
+              <Line
+                label="Total money in (receipts)"
+                paisa={data.customer_receipts.total}
+                strong
+              />
+              <Line
+                label="Total money out (supplier + expenses)"
+                paisa={data.supplier_payments.total + data.expenses.total_paisa}
+                strong
+              />
             </Card>
 
             <Card title="Cash drawer">
