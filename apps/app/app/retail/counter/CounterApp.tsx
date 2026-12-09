@@ -36,6 +36,10 @@ import {
   type RetailCounterSettings,
 } from "@/lib/retail-counter-settings";
 import {
+  negativeStockAddDecision,
+  punchApprovalsCover,
+} from "@/lib/retail-negative-stock-popup";
+import {
   readDeviceCounterNo,
   writeDeviceCounterNo,
 } from "@/lib/retail-device-counter";
@@ -1157,6 +1161,22 @@ export default function CounterApp() {
     };
   } | null>(null);
   const negativeStockConfirmedRef = useRef(false);
+  // (Owner Dec 9 2026 ~08:38, Nimbus-style) Punch-time Yes/No:
+  // an add that takes the bill past the branch on-hand parks
+  // here until the cashier answers. Yes replays the exact add;
+  // No/Esc adds nothing. Approvals remember the required qty
+  // per product so the completion warn confirm never asks a
+  // second time for the same shortfall (one decision only).
+  const [pendingNegativeAdd, setPendingNegativeAdd] = useState<{
+    product: ProductRow;
+    unit: UnitRow | null;
+    qty: number;
+    fromScale: boolean;
+    priceOverridePaisa: number | null;
+    available: number;
+    required: number;
+  } | null>(null);
+  const punchApprovedNegativeRef = useRef(new Map<string, number>());
   // (187) The default salesperson is applied once on open (after
   // the list + settings land), then at every new-bill reset.
   const defaultSalespersonAppliedRef = useRef(false);
@@ -2832,6 +2852,7 @@ export default function CounterApp() {
       qty: number,
       fromScale = false,
       priceOverridePaisa: number | null = null,
+      stockApproved = false,
     ) => {
       // The tally rule (lib/retail-bill.ts) lives in addBillLine:
       // a new product+unit appends at the bottom; one already in
@@ -2850,6 +2871,53 @@ export default function CounterApp() {
         setFloatingPriceError(null);
         setPendingFloating({ product, unit, qty, fromScale });
         return;
+      }
+      // (Owner Dec 9 2026 ~08:38, Nimbus-style Yes/No) Punch-time
+      // negative-stock decision, at this one funnel so scan /
+      // search Enter / dropdown / Product List / Cards tile /
+      // Wholesale F7 add all ask alike. The bill total after
+      // this add vs the branch on-hand decides (lib
+      // retail-negative-stock-popup): within stock adds silently
+      // exactly as before; short + Sell without stock OFF
+      // (block) refuses with a clear message; short + ON
+      // (allow/warn) parks the add in the Yes/No popup — Yes
+      // replays this call with stockApproved, No adds nothing.
+      if (!stockApproved && qty > 0) {
+        const factor = unit ? Number(unit.factor_to_base) : 1;
+        let alreadyInBill = 0;
+        for (const l of linesRef.current) {
+          if (l.productId !== product.id || l.qty <= 0) continue;
+          const lineUnit =
+            product.units.find((u) => u.id === l.unitId) ?? null;
+          alreadyInBill +=
+            l.qty * (lineUnit ? Number(lineUnit.factor_to_base) : 1);
+        }
+        const decision = negativeStockAddDecision({
+          mode: counterSettingsRef.current.retail_negative_stock_mode,
+          stockQty: product.stock_qty,
+          alreadyInBillBaseQty: alreadyInBill,
+          addBaseQty: qty * factor,
+        });
+        if (decision.action === "refuse") {
+          setErrorMsg(
+            decision.available <= 0
+              ? `"${product.name}" is out of stock (stock ${formatBillQty(decision.available)}). Sell without stock is off in Settings, so this item cannot be added.`
+              : `"${product.name}" has only ${formatBillQty(decision.available)} in stock — this bill needs ${formatBillQty(decision.required)}. Sell without stock is off in Settings, so this item cannot be added.`,
+          );
+          return;
+        }
+        if (decision.action === "ask") {
+          setPendingNegativeAdd({
+            product,
+            unit,
+            qty,
+            fromScale,
+            priceOverridePaisa,
+            available: decision.available,
+            required: decision.required,
+          });
+          return;
+        }
       }
       // (Entry row, Nov 27) A custom price typed in the Classic
       // entry row's Price field arrives as priceOverridePaisa —
@@ -2933,6 +3001,41 @@ export default function CounterApp() {
       });
     },
     [priceFor, repriceLine],
+  );
+
+  // (Owner Dec 9 2026 ~08:38) Yes/No answers for the parked
+  // punch-time add. Yes records the approved required qty (the
+  // completion warn confirm then stays silent for it) and
+  // replays the exact add; No/Esc/× adds nothing. Either way
+  // the cursor returns to the search bar, scanner-ready.
+  const answerPendingNegativeAdd = useCallback(
+    (yes: boolean) => {
+      const pending = pendingNegativeAdd;
+      setPendingNegativeAdd(null);
+      if (pending && yes) {
+        const prev =
+          punchApprovedNegativeRef.current.get(pending.product.id) ?? 0;
+        punchApprovedNegativeRef.current.set(
+          pending.product.id,
+          Math.max(prev, pending.required),
+        );
+        addLine(
+          pending.product,
+          pending.unit,
+          pending.qty,
+          pending.fromScale,
+          pending.priceOverridePaisa,
+          true,
+        );
+      }
+      requestAnimationFrame(() => {
+        (classicEntryRef.current ?? searchRef.current)?.focus();
+      });
+    },
+    [pendingNegativeAdd, addLine],
+  );
+  useEscapeClose(pendingNegativeAdd !== null, () =>
+    answerPendingNegativeAdd(false),
   );
 
   /** Barcode rule as a reusable add (the Classic entry uses it
@@ -4342,6 +4445,10 @@ export default function CounterApp() {
       heldFirst = true;
     }
     setLines([]);
+    // (Owner Dec 9 2026 ~08:38) Punch-time negative-stock
+    // approvals belong to THIS bill — a fresh bill asks again.
+    punchApprovedNegativeRef.current.clear();
+    setPendingNegativeAdd(null);
     // (189) The return lines are part of the bill — they clear
     // with it (auto-hold above already carried them into the
     // hold when that setting is on).
@@ -4796,6 +4903,7 @@ export default function CounterApp() {
     // path, so a held bill's fields never leak into the next sale.
     const clearAfterHold = () => {
       setLines([]);
+      punchApprovedNegativeRef.current.clear();
       // (189) The held bill's return lines go with it.
       setReturnLines([]);
       setReturnReason("");
@@ -5393,6 +5501,7 @@ export default function CounterApp() {
       }
     }
     setLines([]);
+    punchApprovedNegativeRef.current.clear();
     // (189) The completed bill's return lines go with it — the
     // next bill starts with no returns.
     setReturnLines([]);
@@ -5723,6 +5832,7 @@ export default function CounterApp() {
     setLastReceipt(receipt);
     publishDisplayRef.current?.("completed");
     setLines([]);
+    punchApprovedNegativeRef.current.clear();
     // (189) Same return-lines reset as afterSale.
     setReturnLines([]);
     setReturnReason("");
@@ -5983,9 +6093,21 @@ export default function CounterApp() {
         ]),
       );
       const shorts = stockShortfalls(requiredByProduct, availableByProduct);
-      if (shorts.length > 0) {
+      // (Owner Dec 9 2026 ~08:38) One decision only: a
+      // shortfall already approved Yes at punch time does not
+      // ask again here — the confirmation flag rides the body
+      // exactly as "Sell anyway" set it. Anything never
+      // approved (grid qty edit, resumed hold) still asks, and
+      // only those rows are listed.
+      const unapproved = shorts.filter(
+        (s) => !punchApprovalsCover(punchApprovedNegativeRef.current, [s]),
+      );
+      if (shorts.length > 0 && unapproved.length === 0) {
+        negativeStockConfirmedRef.current = true;
+      }
+      if (unapproved.length > 0) {
         setNegativeStockConfirm({
-          shortfalls: shorts.map((s) => ({
+          shortfalls: unapproved.map((s) => ({
             productId: s.productId,
             name: productById.get(s.productId)?.name ?? "product",
             available: s.available,
@@ -9559,6 +9681,128 @@ export default function CounterApp() {
               >
                 Add item
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Punch-time negative-stock Yes/No (owner Dec 9 2026
+          ~08:38, Nimbus-style, premium): the add is parked —
+          Yes lands the item (stock goes negative on sale),
+          No/Esc/× adds nothing. Yes is the first button so the
+          popup opens with it focused: Enter = Yes, arrows move
+          to No, Esc = No. */}
+      {pendingNegativeAdd && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 am-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Stock is short — add anyway?"
+          onClick={() => answerPendingNegativeAdd(false)}
+        >
+          <div
+            className="w-[min(420px,94vw)] overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 bg-gradient-to-r from-amber-500 to-red-500 px-5 py-4 text-white">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-6 w-6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3 2.5 20h19L12 3z" />
+                  <path d="M12 10v4" />
+                  <path d="M12 17.5h.01" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-extrabold leading-tight">
+                  Stock is short
+                </h2>
+                <p className="truncate text-xs font-semibold text-white/85">
+                  {pendingNegativeAdd.product.name}
+                  {pendingNegativeAdd.unit
+                    ? ` · ${pendingNegativeAdd.unit.unit_name}`
+                    : ""}
+                </p>
+              </div>
+              <DialogCloseButton
+                onClose={() => answerPendingNegativeAdd(false)}
+                label="Close stock warning"
+              />
+            </div>
+            <div className="px-5 py-4">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl border border-line bg-raised px-2 py-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                    In stock
+                  </div>
+                  <div
+                    className={`text-lg font-extrabold leading-tight ${
+                      pendingNegativeAdd.available <= 0
+                        ? "text-red-600"
+                        : "text-ink"
+                    }`}
+                  >
+                    {formatBillQty(pendingNegativeAdd.available)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-line bg-raised px-2 py-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                    This bill needs
+                  </div>
+                  <div className="text-lg font-extrabold leading-tight text-ink">
+                    {formatBillQty(pendingNegativeAdd.required)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-red-200 bg-red-50 px-2 py-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-red-500">
+                    After sale
+                  </div>
+                  <div className="text-lg font-extrabold leading-tight text-red-600">
+                    {formatBillQty(
+                      pendingNegativeAdd.available -
+                        pendingNegativeAdd.required,
+                    )}
+                  </div>
+                </div>
+              </div>
+              <p className="mt-3 text-sm text-ink2">
+                Adding this item will take the stock{" "}
+                <span className="font-bold text-red-600">negative</span>.
+                Add it anyway?
+              </p>
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#1fa84a] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#178a3d] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1fa84a]/40"
+                  onClick={() => answerPendingNegativeAdd(true)}
+                >
+                  Yes, add item
+                  <kbd className="rounded bg-white/25 px-1.5 py-0.5 text-[10px] font-bold">
+                    Enter
+                  </kbd>
+                </button>
+                <button
+                  type="button"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm font-extrabold text-ink transition hover:bg-raised focus:outline-none focus-visible:ring-4 focus-visible:ring-slate-400/40"
+                  onClick={() => answerPendingNegativeAdd(false)}
+                >
+                  No
+                  <kbd className="rounded bg-raised px-1.5 py-0.5 text-[10px] font-bold text-muted">
+                    Esc
+                  </kbd>
+                </button>
+              </div>
+              <p className="mt-3 text-center text-[11px] text-muted">
+                Arrow keys move between Yes and No
+              </p>
             </div>
           </div>
         </div>

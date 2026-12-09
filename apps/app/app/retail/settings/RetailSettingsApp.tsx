@@ -837,11 +837,11 @@ function CounterBehaviourCard() {
             </label>
           </div>
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="When stock is short" hint="Block refuses the sale. Warn asks the cashier first and records the warning. Allow sells without asking. In Warn and Allow the stock goes negative until the next goods arrive.">
+            <Field label="When stock is short" hint="Block refuses the item at the counter. Warn and Allow ask Yes/No when the item is punched — Yes adds it and the stock goes negative until the next goods arrive; Warn also records the warning on the sale.">
               <select value={negativeStockMode} onChange={(e) => setNegativeStockMode(e.target.value as NegativeStockMode)} className={inputCls} aria-label="Negative stock mode">
                 <option value="block">Block the sale</option>
                 <option value="warn">Warn and ask</option>
-                <option value="allow">Allow silently</option>
+                <option value="allow">Allow — ask Yes/No</option>
               </select>
             </Field>
             <Field label="Default salesperson" hint="The salesperson every new bill starts with. The cashier can still change it on the bill.">
@@ -1646,10 +1646,10 @@ function OperationsCard() {
                 Sell without stock
                 <span className="block text-xs text-muted">
                   {negativeStockMode === "block"
-                    ? "When off, a sale that needs more stock than is on hand is refused."
+                    ? "When off, an item that needs more stock than is on hand cannot be added at the counter."
                     : negativeStockMode === "warn"
-                      ? "On — the cashier is asked first before selling short. Change how it asks in Counter Behaviour."
-                      : "When on, the counter sells even when the stock is short. Stock goes below zero (minus) until new goods arrive."}
+                      ? "On — the cashier is asked Yes/No when a short-stock item is punched. Yes adds it, stock goes negative."
+                      : "When on, punching a short-stock item asks Yes/No first — Yes adds it and stock goes below zero (minus) until new goods arrive."}
                 </span>
               </span>
             </label>
