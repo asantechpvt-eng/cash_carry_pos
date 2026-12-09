@@ -1398,6 +1398,154 @@ interface ExpenseRow {
   created_by_name: string | null;
 }
 
+
+// ---------------------------------------------------------------------------
+// Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name) — Owner Capital in / Owner Drawings out, date-wise with a
+// running total: supplier payments, expenses, counter receiving,
+// customer receipts. Owner/supervisor only (API 403 for cashier).
+// ---------------------------------------------------------------------------
+
+interface OwnerCapitalRow {
+  date: string;
+  direction: string;
+  against_type: string;
+  against_name: string | null;
+  note: string | null;
+  amount_paisa: number;
+  running_total_paisa: number;
+  branch_name: string | null;
+  recorded_by: string | null;
+}
+
+function OwnerCapitalSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [branch, setBranch] = useState("all");
+  const [report, setReport] = useState<{
+    rows: OwnerCapitalRow[];
+    capital_in_paisa: number;
+    drawings_out_paisa: number;
+    net_paisa: number;
+    all_branches: { id: string; name: string }[];
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{
+          rows: OwnerCapitalRow[];
+          capital_in_paisa: number;
+          drawings_out_paisa: number;
+          net_paisa: number;
+          all_branches: { id: string; name: string }[];
+        }>(
+          `/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => { live = false; };
+  }, [range, branch]);
+
+  return (
+    <Card title="Owner Capital Report">
+      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
+        <FilterDateRange range={range} onChange={setRange} />
+        <label className="text-sm text-muted">
+          Branch
+          <select
+            className={inputCls}
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            aria-label="Branch"
+          >
+            <option value="all">All branches</option>
+            {(report?.all_branches ?? []).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </label>
+        <a
+          className="text-sm font-semibold underline"
+          href={`/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}&format=csv`}
+        >
+          Export CSV
+        </a>
+        <span className="text-xs text-muted">
+          {report
+            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · Drawings out ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
+            : ""}
+        </span>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && (
+        <p className="text-sm text-muted">Loading Owner Capital Report…</p>
+      )}
+      {report && (report.rows.length === 0 ? (
+        <EmptyNote>No Owner Capital or Owner Drawings entries in this range.</EmptyNote>
+      ) : (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Type</th>
+                <th className={thCls}>Against</th>
+                <th className={thCls}>Name</th>
+                <th className={thCls}>Note</th>
+                <th className={thCls}>Branch</th>
+                <th className={thNumCls}>Capital In</th>
+                <th className={thNumCls}>Drawings Out</th>
+                <th className={thNumCls}>Running Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.rows.map((r, i) => (
+                <tr key={`${r.date}-${i}`} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{r.date}</td>
+                  <td className={tdCls}>
+                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
+                      {r.direction === "capital_in" ? "Owner Capital" : "Owner Drawings"}
+                    </span>
+                  </td>
+                  <td className={tdCls}>{r.against_type}</td>
+                  <td className={tdCls}>{r.against_name ?? "—"}</td>
+                  <td className={tdCls}>{r.note ?? "—"}</td>
+                  <td className={tdCls}>{r.branch_name ?? "—"}</td>
+                  <td className={tdNumCls}>
+                    {r.direction === "capital_in" ? formatPaisa(r.amount_paisa) : "—"}
+                  </td>
+                  <td className={r.direction === "drawings_out" ? `${tdNumCls} text-red-500` : tdNumCls}>
+                    {r.direction === "drawings_out" ? `− ${formatPaisa(r.amount_paisa)}` : "—"}
+                  </td>
+                  <td className={r.running_total_paisa < 0 ? `${tdNumCls} font-semibold text-red-500` : `${tdNumCls} font-semibold`}>
+                    {formatPaisa(r.running_total_paisa)}
+                  </td>
+                </tr>
+              ))}
+              <tr className={`border-t border-line ${trCls} font-semibold`}>
+                <td className={tdCls} colSpan={6}>Total</td>
+                <td className={tdNumCls}>{formatPaisa(report.capital_in_paisa)}</td>
+                <td className={`${tdNumCls} text-red-500`}>− {formatPaisa(report.drawings_out_paisa)}</td>
+                <td className={report.net_paisa < 0 ? `${tdNumCls} text-red-500` : tdNumCls}>
+                  {formatPaisa(report.net_paisa)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
 function ExpensesSection() {
   const [range, setRange] = useState(monthRangeDefaults);
   const [report, setReport] = useState<{
@@ -7329,6 +7477,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "bank-summary": () => <BankSummarySection />,
   "card-banks": () => <CardBanksSection />,
   expenses: () => <ExpensesSection />,
+  "owner-capital": () => <OwnerCapitalSection />,
   "manual-profits": () => <ManualProfitsSection />,
   "sales-tax": () => <TaxSection />,
   "fbr-sales-tax": () => <TaxInvoicesSection authority="FBR" />,

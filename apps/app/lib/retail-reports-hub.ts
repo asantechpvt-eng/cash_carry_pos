@@ -104,6 +104,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "owner-capital",
+        title: "Owner Capital Report",
+        description: "Owner Capital in and Owner Drawings out, date-wise with running total — supplier payments, expenses, counter receiving and customer receipts paid from the owner's own pocket.",
+        keywords: "owner capital drawings pocket owner account equity paisa dala nikala",
+        roles: MANAGERS,
+      },
+      {
         id: "customer-ageing",
         title: "Ageing Receivable Report (A-25)",
         description: "How old each customer's outstanding balance is.",

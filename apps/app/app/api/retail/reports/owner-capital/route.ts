@@ -1,0 +1,230 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  forbidden,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-session";
+
+// GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
+// — Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name). Date-wise Owner Capital in / Owner Drawings out, against
+// what, with a running total:
+//   Capital in   — expense paid by Owner Capital, supplier payment
+//                  by Owner Capital, counter Receiving
+//   Drawings out — customer receipt into Owner Capital (owner took
+//                  the shop's money), Owner Drawings from counter
+// Every row is the same entry Account Transactions / Account Heads
+// read (journal-backed), so figures tie everywhere. Owner /
+// supervisor only; a cashier gets 403. Export = screen (same rows).
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function csvCell(v: string | number): string {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "reports");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, ["owner", "supervisor"]);
+  if (denied) return denied;
+  const permDenied = await requirePermission(session, "reports_view");
+  if (permDenied) return permDenied;
+
+  const params = new URL(req.url).searchParams;
+  const today = todayInTenantTz();
+  const from = params.get("from") ?? today.slice(0, 8) + "01";
+  const to = params.get("to") ?? today;
+  if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
+    return badRequest("from/to must be YYYY-MM-DD");
+  }
+  if (from > to) return badRequest("from must be on or before to");
+  const branchParam = params.get("branch");
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  if (
+    parsedBranch.branchId !== null &&
+    !meta.branches.some((b) => b.id === parsedBranch.branchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
+    userId: session.userId,
+    requestedBranchId: parsedBranch.branchId,
+    requestedAll: branchParam === "all",
+    requestedCounterNo: null,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const branchId = scoped.scope.branchId;
+
+  const result = await withTenant(session.tenantId, async (client) => {
+    const branchVal = branchId;
+    const res = await client.query(
+      `SELECT * FROM (
+         SELECT e.expense_date::text AS date, e.created_at,
+                'capital_in' AS direction, 'Expense' AS against_type,
+                a.name AS against_name, e.note,
+                e.amount_paisa, b.name AS branch_name,
+                u.full_name AS recorded_by
+           FROM expenses e
+           JOIN accounts a ON a.id = e.account_id
+           LEFT JOIN branches b ON b.id = e.branch_id
+           LEFT JOIN users u ON u.id = e.created_by
+          WHERE e.status = 'active' AND e.paid_from = 'owner_pocket'
+            AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+            AND ($3::uuid IS NULL OR e.branch_id = $3)
+         UNION ALL
+         SELECT (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text,
+                t.created_at, 'capital_in', 'Supplier payment',
+                sup.name, t.note, -t.amount_paisa, b.name, u.full_name
+           FROM supplier_transactions t
+           JOIN suppliers sup ON sup.id = t.supplier_id
+           LEFT JOIN branches b ON b.id = t.branch_id
+           LEFT JOIN users u ON u.id = t.created_by
+          WHERE t.kind = 'payment' AND t.payment_method = 'owner_pocket'
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+            AND ($3::uuid IS NULL OR t.branch_id = $3)
+         UNION ALL
+         SELECT m.business_date::text, m.created_at, 'capital_in',
+                'Counter receiving', COALESCE(m.note, 'Cash received at counter'),
+                m.note, m.amount_paisa, b.name, u.full_name
+           FROM retail_cash_movements m
+           LEFT JOIN branches b ON b.id = m.branch_id
+           LEFT JOIN users u ON u.id = m.created_by
+          WHERE m.kind = 'receiving'
+            AND m.business_date >= $1::date AND m.business_date <= $2::date
+            AND ($3::uuid IS NULL OR m.branch_id = $3)
+         UNION ALL
+         SELECT (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text,
+                t.created_at, 'drawings_out', 'Customer receipt',
+                c.name, t.note, -t.amount_paisa, b.name, u.full_name
+           FROM credit_transactions t
+           JOIN customers c ON c.id = t.customer_id
+           LEFT JOIN branches b ON b.id = t.branch_id
+           LEFT JOIN users u ON u.id = t.created_by
+          WHERE t.kind = 'payment' AND t.payment_method = 'owner_pocket'
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+            AND ($3::uuid IS NULL OR t.branch_id = $3)
+         UNION ALL
+         SELECT m.business_date::text, m.created_at, 'drawings_out',
+                'Owner Drawings', COALESCE(m.note, 'Owner took cash from counter'),
+                m.note, m.amount_paisa, b.name, u.full_name
+           FROM retail_cash_movements m
+           LEFT JOIN branches b ON b.id = m.branch_id
+           LEFT JOIN users u ON u.id = m.created_by
+          WHERE m.kind = 'owner_cash_out'
+            AND m.business_date >= $1::date AND m.business_date <= $2::date
+            AND ($3::uuid IS NULL OR m.branch_id = $3)
+       ) rows
+       ORDER BY date ASC, created_at ASC`,
+      [from, to, branchVal],
+    );
+    let running = 0;
+    let capitalIn = 0;
+    let drawingsOut = 0;
+    const rows = res.rows.map((r) => {
+      const amount = Number(r.amount_paisa);
+      if (r.direction === "capital_in") {
+        capitalIn += amount;
+        running += amount;
+      } else {
+        drawingsOut += amount;
+        running -= amount;
+      }
+      return {
+        date: r.date as string,
+        direction: r.direction as string,
+        against_type: r.against_type as string,
+        against_name: (r.against_name as string | null) ?? null,
+        note: (r.note as string | null) ?? null,
+        amount_paisa: amount,
+        running_total_paisa: running,
+        branch_name: (r.branch_name as string | null) ?? null,
+        recorded_by: (r.recorded_by as string | null) ?? null,
+      };
+    });
+    return { rows, capitalIn, drawingsOut, running };
+  });
+
+  if (params.get("format") === "csv") {
+    const lines = [
+      "Date,Type,Against,Name,Note,Branch,Recorded by,Capital In (Rs),Drawings Out (Rs),Running Total (Rs)",
+      ...result.rows.map((r) =>
+        [
+          r.date,
+          r.direction === "capital_in" ? "Owner Capital" : "Owner Drawings",
+          r.against_type,
+          r.against_name ?? "",
+          r.note ?? "",
+          r.branch_name ?? "",
+          r.recorded_by ?? "",
+          r.direction === "capital_in" ? (r.amount_paisa / 100).toFixed(2) : "",
+          r.direction === "drawings_out" ? (r.amount_paisa / 100).toFixed(2) : "",
+          (r.running_total_paisa / 100).toFixed(2),
+        ]
+          .map(csvCell)
+          .join(","),
+      ),
+      [
+        "", "", "", "Total", "", "", "",
+        (result.capitalIn / 100).toFixed(2),
+        (result.drawingsOut / 100).toFixed(2),
+        (result.running / 100).toFixed(2),
+      ]
+        .map(csvCell)
+        .join(","),
+    ];
+    return new Response(lines.join("\n"), {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="owner-capital-report-${from}-${to}.csv"`,
+      },
+    });
+  }
+
+  return NextResponse.json({
+    from,
+    to,
+    branch_filter: branchId ?? "all",
+    all_branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+    rows: result.rows,
+    capital_in_paisa: result.capitalIn,
+    drawings_out_paisa: result.drawingsOut,
+    net_paisa: result.running,
+  });
+}
