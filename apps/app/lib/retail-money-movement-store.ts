@@ -34,7 +34,7 @@ import {
   paymentMethodAccountCode,
   type PaymentMethod,
 } from "@/lib/retail-payment-method";
-import { fetchCardBank } from "@/lib/retail-banks";
+import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL, fetchCardBank } from "@/lib/retail-banks";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -122,15 +122,24 @@ export async function fetchBankBalances(
            LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
           WHERE s.status = 'completed' AND s.payment_method = 'bank_transfer'
          UNION ALL
-         SELECT s.payment_bank_id, b.name, 'card', COALESCE(b.is_card_bank, false),
+         SELECT COALESCE(${CARD_BANK_ID_SQL}, s.payment_bank_id),
+                COALESCE(${CARD_BANK_NAME_SQL}, b.name), 'card',
+                COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false),
                 s.total_paisa, 0
            FROM retail_sales s
            LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
           WHERE s.status = 'completed' AND s.payment_method = 'card'
          UNION ALL
-         SELECT (leg->>'paymentBankId')::uuid, b.name,
+         SELECT CASE WHEN leg->>'method' = 'card'
+                     THEN COALESCE(${CARD_BANK_ID_SQL}, (leg->>'paymentBankId')::uuid)
+                     ELSE (leg->>'paymentBankId')::uuid END,
+                CASE WHEN leg->>'method' = 'card'
+                     THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name)
+                     ELSE b.name END,
                 CASE WHEN leg->>'method' = 'card' THEN 'card' ELSE 'bank' END,
-                COALESCE(b.is_card_bank, false),
+                CASE WHEN leg->>'method' = 'card'
+                     THEN COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false)
+                     ELSE COALESCE(b.is_card_bank, false) END,
                 (leg->>'amountPaisa')::bigint, 0
            FROM retail_sales s
            CROSS JOIN LATERAL jsonb_array_elements(
@@ -146,17 +155,29 @@ export async function fetchBankBalances(
            LEFT JOIN retail_banks b ON b.id = m.bank_id
           WHERE m.kind = 'bank_deposit'
          UNION ALL
-         SELECT t.bank_id, b.name,
+         SELECT CASE WHEN t.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) ELSE t.bank_id END,
+                CASE WHEN t.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name) ELSE b.name END,
                 CASE WHEN t.payment_method = 'card' THEN 'card' ELSE 'bank' END,
-                COALESCE(b.is_card_bank, false), -t.amount_paisa, 0
+                CASE WHEN t.payment_method = 'card'
+                     THEN COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false)
+                     ELSE COALESCE(b.is_card_bank, false) END,
+                -t.amount_paisa, 0
            FROM credit_transactions t
            LEFT JOIN retail_banks b ON b.id = t.bank_id
           WHERE t.kind = 'payment'
             AND t.payment_method IN ('bank_transfer', 'cheque', 'card')
          UNION ALL
-         SELECT t.bank_id, b.name,
+         SELECT CASE WHEN t.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) ELSE t.bank_id END,
+                CASE WHEN t.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name) ELSE b.name END,
                 CASE WHEN t.payment_method = 'card' THEN 'card' ELSE 'bank' END,
-                COALESCE(b.is_card_bank, false), 0, -t.amount_paisa
+                CASE WHEN t.payment_method = 'card'
+                     THEN COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false)
+                     ELSE COALESCE(b.is_card_bank, false) END,
+                0, -t.amount_paisa
            FROM supplier_transactions t
            LEFT JOIN retail_banks b ON b.id = t.bank_id
           WHERE t.kind = 'payment'

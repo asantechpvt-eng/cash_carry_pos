@@ -47,3 +47,17 @@ test("A-27 store: split-leg SQL reads camelCase paymentBankId / amountPaisa", as
   assert.ok(!sql.includes("leg->>'payment_bank_id'"), "snake_case payment_bank_id reads NULL for every stored leg");
   assert.ok(!sql.includes("leg->>'amount_paisa'"), "snake_case amount_paisa reads NULL for every stored leg");
 });
+
+test("card legs group under the Card Bank, never the transfer bank (owner Dec 9: card section said MEEZAN)", async () => {
+  const client = capturingClient();
+  await fetchCardBankLegs(client as never, "2026-12-09", "2026-12-09");
+  await fetchBankSummary(client as never, "2026-12-09", "2026-12-09");
+  const sql = client.seen.join("\n");
+  // Card legs COALESCE to the tenant's is_card_bank account over
+  // whatever bank was recorded (pre-218 card sales named MEEZAN,
+  // reclassed legs named none) — the Card section only ever shows
+  // the Card Bank. Bank-transfer legs keep their recorded bank.
+  assert.ok(sql.includes("cb.is_card_bank = true"), "card legs must resolve to the Card Bank");
+  assert.ok(sql.includes("s.payment_method = 'card'"), "single-method card legs normalised");
+  assert.ok(sql.includes("leg->>'method' = 'card'"), "split card legs normalised");
+});

@@ -26,6 +26,7 @@ import {
   type CustomerSaleInput,
   type SupplierPaymentRow,
 } from "@/lib/retail-reports-c7";
+import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL } from "@/lib/retail-banks";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -159,8 +160,10 @@ export async function fetchBankDeposits(
        -- (218, owner Dec 9) Card bill: card money into the separate
        -- Card Bank — its own Card section in A-21, never merged
        -- into the bank figures.
-       SELECT (${PKT_DATE})::text AS date, s.payment_bank_id AS bank_id,
-              b.name AS bank_name, s.total_paisa AS amount_paisa,
+       SELECT (${PKT_DATE})::text AS date,
+              COALESCE(${CARD_BANK_ID_SQL}, s.payment_bank_id) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+              s.total_paisa AS amount_paisa,
               'card_bill' AS source, s.id AS sale_id,
               COALESCE(c.name, s.walk_in_name) AS customer_name,
               s.branch_id, br.name AS branch_name,
@@ -178,8 +181,8 @@ export async function fetchBankDeposits(
        UNION ALL
        -- (218) Split card leg into the Card Bank.
        SELECT (${PKT_DATE})::text AS date,
-              (leg->>'paymentBankId')::uuid AS bank_id,
-              b.name AS bank_name,
+              COALESCE(${CARD_BANK_ID_SQL}, (leg->>'paymentBankId')::uuid) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
               (leg->>'amountPaisa')::bigint AS amount_paisa,
               'split_card' AS source, s.id AS sale_id,
               COALESCE(c.name, s.walk_in_name) AS customer_name,
@@ -199,8 +202,10 @@ export async function fetchBankDeposits(
           ${branchClause("s")}
        UNION ALL
        -- (218) Supplier paid by card: OUT of the Card Bank.
-       SELECT (${PKT_DATE_T})::text AS date, t.bank_id,
-              b.name AS bank_name, t.amount_paisa,
+       SELECT (${PKT_DATE_T})::text AS date,
+              COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+              t.amount_paisa,
               'supplier_card_payment' AS source, NULL::uuid AS sale_id,
               sup.name AS customer_name,
               t.branch_id, br.name AS branch_name,
@@ -217,8 +222,10 @@ export async function fetchBankDeposits(
           ${branchClause("t")}
        UNION ALL
        -- (218) Customer receipt by card: IN to the Card Bank.
-       SELECT (${PKT_DATE_T})::text AS date, t.bank_id,
-              b.name AS bank_name, -t.amount_paisa AS amount_paisa,
+       SELECT (${PKT_DATE_T})::text AS date,
+              COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+              -t.amount_paisa AS amount_paisa,
               'customer_card_receipt' AS source, NULL::uuid AS sale_id,
               c.name AS customer_name,
               t.branch_id, br.name AS branch_name,

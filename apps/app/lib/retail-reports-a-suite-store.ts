@@ -29,6 +29,7 @@ import {
 import { fetchSupplierLedger } from "@/lib/retail-supplier-ledger-store";
 import { fetchRetailExpenses } from "@/lib/retail-expenses-store";
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
+import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL } from "@/lib/retail-banks";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -165,8 +166,12 @@ export async function fetchCardBankLegs(
 ): Promise<ReturnType<typeof groupCardSalesByBank>> {
   const res = await client.query(
     `SELECT (${PKT_DATE})::text AS date,
-            s.payment_bank_id AS bank_id,
-            b.name AS bank_name,
+            CASE WHEN s.payment_method = 'card'
+                 THEN COALESCE(${CARD_BANK_ID_SQL}, s.payment_bank_id)
+                 ELSE s.payment_bank_id END AS bank_id,
+            CASE WHEN s.payment_method = 'card'
+                 THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name)
+                 ELSE b.name END AS bank_name,
             s.payment_method AS method,
             s.total_paisa AS amount_paisa,
             1 AS bills
@@ -183,8 +188,12 @@ export async function fetchCardBankLegs(
      -- C6-5: a Rs 180 card leg to C6 UBL was missing from A-22/A-26
      -- and A-27). Do NOT "normalise" these keys.
      SELECT (${PKT_DATE})::text AS date,
-            (leg->>'paymentBankId')::uuid AS bank_id,
-            b.name AS bank_name,
+            CASE WHEN leg->>'method' = 'card'
+                 THEN COALESCE(${CARD_BANK_ID_SQL}, (leg->>'paymentBankId')::uuid)
+                 ELSE (leg->>'paymentBankId')::uuid END AS bank_id,
+            CASE WHEN leg->>'method' = 'card'
+                 THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name)
+                 ELSE b.name END AS bank_name,
             leg->>'method' AS method,
             (leg->>'amountPaisa')::bigint AS amount_paisa,
             1 AS bills
@@ -219,8 +228,8 @@ export async function fetchBankSummary(
 ): Promise<ReturnType<typeof summarizeBankDays>> {
   const legs = await client.query(
     `SELECT (${PKT_DATE})::text AS date,
-            s.payment_bank_id AS bank_id,
-            b.name AS bank_name,
+            COALESCE(${CARD_BANK_ID_SQL}, s.payment_bank_id) AS bank_id,
+            COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
             'card' AS kind,
             s.total_paisa AS amount_paisa
        FROM retail_sales s
@@ -243,8 +252,12 @@ export async function fetchBankSummary(
      -- Split legs: camelCase keys, same note as fetchCardBankLegs
      -- above — paymentBankId / amountPaisa, never snake_case.
      SELECT (${PKT_DATE})::text AS date,
-            (leg->>'paymentBankId')::uuid AS bank_id,
-            b.name AS bank_name,
+            CASE WHEN leg->>'method' = 'card'
+                 THEN COALESCE(${CARD_BANK_ID_SQL}, (leg->>'paymentBankId')::uuid)
+                 ELSE (leg->>'paymentBankId')::uuid END AS bank_id,
+            CASE WHEN leg->>'method' = 'card'
+                 THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name)
+                 ELSE b.name END AS bank_name,
             leg->>'method' AS kind,
             (leg->>'amountPaisa')::bigint AS amount_paisa
        FROM retail_sales s,
@@ -279,7 +292,8 @@ export async function fetchBankSummary(
      -- (218) Supplier paid by card: OUT of the Card Bank, shown in
      -- the Card section — never merged into the bank figures.
      SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
-            t.bank_id, b.name AS bank_name,
+            COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) AS bank_id,
+            COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
             'card_supplier_payment' AS kind, t.amount_paisa
        FROM supplier_transactions t
        LEFT JOIN retail_banks b ON b.id = t.bank_id
@@ -290,7 +304,8 @@ export async function fetchBankSummary(
       UNION ALL
      -- (218) Customer khata receipt by card: IN to the Card Bank.
      SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
-            t.bank_id, b.name AS bank_name,
+            COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) AS bank_id,
+            COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
             'card_customer_receipt' AS kind, -t.amount_paisa AS amount_paisa
        FROM credit_transactions t
        LEFT JOIN retail_banks b ON b.id = t.bank_id

@@ -128,6 +128,18 @@ export async function fetchActiveBankIds(
   return new Set(res.rows.map((r) => r.id as string));
 }
 
+/** (218) SQL fragments naming the tenant's Card Bank inside a
+ *  report query. Card-channel legs recorded before the Card Bank
+ *  existed (or with no bank) still belong to the Card Bank — the
+ *  owner Dec 9: "cad waly m meezan ku likha raah h" (why does the
+ *  card section say MEEZAN). Reports COALESCE these over the
+ *  recorded bank for card legs only, so the Card section only
+ *  ever shows the Card Bank; Bank Transfer legs keep their bank. */
+export const CARD_BANK_ID_SQL =
+  "(SELECT cb.id FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1)";
+export const CARD_BANK_NAME_SQL =
+  "(SELECT cb.name FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1)";
+
 /** (218) The tenant's separate Card Bank, when one is set and active. */
 export async function fetchCardBank(
   client: PoolClient,
