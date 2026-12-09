@@ -18,6 +18,7 @@ import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { parseCashMovementBody } from "@/lib/retail-cash-movements";
 import {
   fetchCashMovements,
+  fetchReceivingHeads,
   recordCashMovement,
 } from "@/lib/retail-cash-movements-store";
 import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
@@ -69,6 +70,17 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  // (225, owner Dec 10) Receiving type options for the counter
+  // popup — governed by the Expenses & Receiving tick, like the
+  // receiving itself, not by Day Close.
+  if (new URL(req.url).searchParams.get("options") === "receiving") {
+    const permDenied = await requirePermission(session, "expenses");
+    if (permDenied) return permDenied;
+    const receiving_heads = await withTenant(session.tenantId, (client) =>
+      fetchReceivingHeads(client, session.tenantId),
+    );
+    return NextResponse.json({ receiving_heads });
+  }
   const permDenied = await requirePermission(session, "day_close");
   if (permDenied) return permDenied;
 
@@ -211,6 +223,9 @@ export async function POST(req: Request) {
     if (outcome.error === "bank_not_available") {
       return error(400, "The selected bank is not available for this shop");
     }
+    if (outcome.error === "head_not_available") {
+      return error(400, "Select a valid receiving type");
+    }
     const cap = formatRs(outcome.capPaisa);
     return error(
       400,
@@ -244,10 +259,11 @@ export async function DELETE(req: Request) {
   }
   const result = await withTenant(session.tenantId, async (client) => {
     const found = await client.query(
-      `SELECT id, kind, branch_id, business_date::text AS business_date,
-              amount_paisa, note
-         FROM retail_cash_movements
-        WHERE id = $1 AND kind IN ('receiving', 'owner_cash_out')`,
+      `SELECT m.id, m.kind, m.branch_id, m.business_date::text AS business_date,
+              m.amount_paisa, m.note, a.code AS head_code, a.name AS head_name
+         FROM retail_cash_movements m
+         LEFT JOIN accounts a ON a.id = m.account_head_id
+        WHERE m.id = $1 AND m.kind IN ('receiving', 'owner_cash_out')`,
       [id],
     );
     if (!found.rowCount) return null;
@@ -260,6 +276,12 @@ export async function DELETE(req: Request) {
       amountPaisa: Number(row.amount_paisa),
       entryDate: row.business_date as string,
       branchId: (row.branch_id as string | null) ?? null,
+      // (225) Reverse against the exact type head credited.
+      debitCode: (row.head_code as string | null) ?? undefined,
+      typeName:
+        row.head_code === "3000"
+          ? "Owner Capital"
+          : ((row.head_name as string | null) ?? null),
     });
     if (isFailure(reversal)) throw new MoneyJournalError(reversal);
     await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [id]);

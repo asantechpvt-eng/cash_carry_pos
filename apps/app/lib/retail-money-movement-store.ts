@@ -365,7 +365,11 @@ export async function journalBankDeposit(
  * without a bill or khata (owner cash in, misc receiving).
  * Dr Cash / Cr Other Income — Account Transactions and Account
  * Heads read this same journal, so the receiving shows the same
- * value everywhere (Dec 9 tie-out rule). */
+ * value everywhere (Dec 9 tie-out rule).
+ * (225, owner Dec 10 ~03:45) The receiving now carries its TYPE:
+ * the journal credits the selected head (an income head, or
+ * Owner's Equity for Owner Capital) and the memo names it, so it
+ * is always clear kis cheez ki receiving hai. */
 export async function journalReceiving(
   client: PoolClient,
   session: SessionClaims,
@@ -375,15 +379,20 @@ export async function journalReceiving(
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
+    /** Selected type head; absent = Other Income (pre-225 rows). */
+    creditCode?: string;
+    typeName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
+  const type = args.typeName?.trim() || "Other Income";
+  const note = args.note?.trim();
   return postMoneyJournal(client, session, {
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Receiving — ${args.note?.trim() ? args.note.trim() : "Cash received at counter"} (Cash)`,
+    memo: `Receiving — ${type}${note ? ` (${note})` : ""} (Cash)`,
     debitCode: ACCOUNT_CODES.cash,
-    creditCode: ACCOUNT_CODES.otherIncome,
+    creditCode: args.creditCode ?? ACCOUNT_CODES.otherIncome,
     amountPaisa: args.amountPaisa,
   });
 }
@@ -400,14 +409,19 @@ export async function journalReceivingReversal(
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
+    /** (225) The type head the original receiving credited. */
+    debitCode?: string;
+    typeName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
+  const type = args.typeName?.trim() || "Other Income";
+  const note = args.note?.trim();
   return postMoneyJournal(client, session, {
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Receiving cancelled — ${args.note?.trim() ? args.note.trim() : "Cash received at counter"} (Cash)`,
-    debitCode: ACCOUNT_CODES.otherIncome,
+    memo: `Receiving cancelled — ${type}${note ? ` (${note})` : ""} (Cash)`,
+    debitCode: args.debitCode ?? ACCOUNT_CODES.otherIncome,
     creditCode: ACCOUNT_CODES.cash,
     amountPaisa: args.amountPaisa,
   });

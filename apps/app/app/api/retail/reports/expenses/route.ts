@@ -70,11 +70,14 @@ export async function GET(req: Request) {
     const recRes = await client.query(
       `SELECT m.id, m.kind, m.business_date::text AS business_date,
               m.counter_no, m.amount_paisa, m.note,
+              CASE WHEN a.code = '3000' THEN 'Owner Capital'
+                   ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               b.name AS branch_name, u.full_name AS created_by_name,
               m.created_at
          FROM retail_cash_movements m
          LEFT JOIN branches b ON b.id = m.branch_id
          LEFT JOIN users u ON u.id = m.created_by
+         LEFT JOIN accounts a ON a.id = m.account_head_id
         WHERE m.kind IN ('receiving', 'owner_cash_out')
           AND m.business_date >= $1::date AND m.business_date <= $2::date
         ORDER BY m.business_date DESC, m.created_at DESC`,
@@ -86,6 +89,7 @@ export async function GET(req: Request) {
       business_date: r.business_date as string,
       counter_no: Number(r.counter_no),
       amount_paisa: Number(r.amount_paisa),
+      type_name: (r.type_name as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       created_by_name: (r.created_by_name as string | null) ?? null,

@@ -90,6 +90,7 @@ export interface EasyBlock {
   money_received_count: number;
   receiving_paisa?: number;
   receiving_count?: number;
+  receiving_by_type?: { type_name: string; total_paisa: number; count: number }[];
   owner_cash_out_paisa?: number;
   supplier_payments_paisa?: number;
   supplier_payments_count?: number;
@@ -211,10 +212,20 @@ export function EasySummary({
       {(easy.receiving_paisa ?? 0) > 0 && (
         <>
           <SectionTitle>Receiving</SectionTitle>
-          <Row
-            label={`Cash received at counter${easy.receiving_count ? ` (${easy.receiving_count})` : ""}`}
-            value={formatPaisa(easy.receiving_paisa ?? 0)}
-          />
+          {(easy.receiving_by_type ?? []).length > 0 ? (
+            (easy.receiving_by_type ?? []).map((t) => (
+              <Row
+                key={t.type_name}
+                label={`${t.type_name}${t.count > 1 ? ` (${t.count})` : ""}`}
+                value={formatPaisa(t.total_paisa)}
+              />
+            ))
+          ) : (
+            <Row
+              label={`Cash received at counter${easy.receiving_count ? ` (${easy.receiving_count})` : ""}`}
+              value={formatPaisa(easy.receiving_paisa ?? 0)}
+            />
+          )}
         </>
       )}
 

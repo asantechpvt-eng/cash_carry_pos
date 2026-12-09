@@ -76,3 +76,38 @@ test("bank capture (175): a deposit may name a bank; a safe drop may not", () =>
   });
   assert.ok("error" in badId);
 });
+
+test("receiving type (225): head select or new head, receiving only", () => {
+  const headId = "44444444-4444-4444-8444-444444444444";
+  const picked = parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-10",
+    amountPaisa: 50000,
+    accountHeadId: headId,
+  });
+  assert.ok("input" in picked);
+  if ("input" in picked) {
+    assert.equal(picked.input.account_head_id, headId);
+    assert.equal(picked.input.new_head_name, null);
+  }
+  const made = parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-10",
+    amountPaisa: 50000,
+    newHeadName: "  Scrap Sale  ",
+  });
+  assert.ok("input" in made);
+  if ("input" in made) assert.equal(made.input.new_head_name, "Scrap Sale");
+  assert.ok("error" in parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10", amountPaisa: 1,
+    accountHeadId: headId, newHeadName: "Scrap Sale",
+  }));
+  assert.ok("error" in parseCashMovementBody({
+    kind: "safe_drop", businessDate: "2026-12-10", amountPaisa: 1,
+    accountHeadId: headId,
+  }));
+  assert.ok("error" in parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10", amountPaisa: 1,
+    accountHeadId: "not-a-uuid",
+  }));
+});

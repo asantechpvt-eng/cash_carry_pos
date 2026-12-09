@@ -176,10 +176,47 @@ function ReceivingPopup({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // (225, owner Dec 10 ~03:45) Receiving type — kis cheez ki
+  // receiving hai, select karna lazmi hai (Expense head jaisi
+  // sense). Owner Capital pehle, phir income heads; naya type
+  // yahin se banta hai aur agli dafa dropdown mein khud aata hai.
+  const [heads, setHeads] = useState<
+    { id: string; code: string; name: string; label: string }[]
+  >([]);
+  const [headId, setHeadId] = useState("");
+  const [newHead, setNewHead] = useState("");
   useEscapeClose(true, onClose);
 
+  useEffect(() => {
+    if (isOut) return;
+    let live = true;
+    apiGet<{ receiving_heads: { id: string; code: string; name: string; label: string }[] }>(
+      "/api/retail/cash/movements?options=receiving",
+    )
+      .then((d) => {
+        if (!live) return;
+        const list = d.receiving_heads ?? [];
+        setHeads(list);
+        const other = list.find((h) => h.code === "4040");
+        setHeadId((prev) => prev || other?.id || list[0]?.id || "");
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [isOut]);
+
   const amountPaisa = rupeesToPaisa(amount);
-  const complete = amountPaisa !== null && amountPaisa > 0 && note.trim() !== "";
+  const typeName =
+    newHead.trim() ||
+    heads.find((h) => h.id === headId)?.label ||
+    "Other Income";
+  const complete =
+    amountPaisa !== null &&
+    amountPaisa > 0 &&
+    (isOut ? note.trim() !== "" : headId !== "" || newHead.trim() !== "");
 
   const save = async () => {
     if (!complete || busy || amountPaisa === null) return;
@@ -194,13 +231,18 @@ function ReceivingPopup({
           counterNo,
           branchId,
           amountPaisa,
-          note: note.trim(),
+          note: note.trim() || undefined,
+          ...(isOut
+            ? {}
+            : newHead.trim()
+              ? { newHeadName: newHead.trim() }
+              : { accountHeadId: headId }),
         },
       );
       onSaved(
         isOut
           ? `Owner Drawings saved — ${formatPaisa(amountPaisa)} taken from the drawer as Owner Drawings. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
-          : `Receiving saved — ${formatPaisa(amountPaisa)} added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`,
+          : `Receiving saved — ${typeName} ${formatPaisa(amountPaisa)} added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`,
       );
       onClose();
     } catch (e) {
@@ -240,15 +282,48 @@ function ReceivingPopup({
             void save();
           }}
         >
-          <Field label={isOut ? "Taken for *" : "Received for *"}>
+          {!isOut && (
+            <>
+              <Field label="Receiving type *">
+                <select
+                  className={inputCls}
+                  value={newHead.trim() ? "" : headId}
+                  onChange={(e) => {
+                    setHeadId(e.target.value);
+                    setNewHead("");
+                  }}
+                  aria-label="Receiving type"
+                  autoFocus
+                >
+                  {heads.length === 0 && <option value="">Loading types…</option>}
+                  {heads.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Or make a new type">
+                <input
+                  className={inputCls}
+                  value={newHead}
+                  onChange={(e) => setNewHead(e.target.value)}
+                  placeholder="New type — e.g. Scrap Sale, Rent Received"
+                  maxLength={80}
+                  aria-label="New receiving type"
+                />
+              </Field>
+            </>
+          )}
+          <Field label={isOut ? "Taken for *" : "Note (optional)"}>
             <input
               className={inputCls}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder={isOut ? "e.g. Owner took cash" : "e.g. Owner cash in"}
+              placeholder={isOut ? "e.g. Owner took cash" : "Any detail (optional)"}
               maxLength={300}
-              autoFocus
-              aria-label={isOut ? "Taken for" : "Received for"}
+              autoFocus={isOut}
+              aria-label={isOut ? "Taken for" : "Receiving note"}
             />
           </Field>
           <Field label="Amount (Rs) *">

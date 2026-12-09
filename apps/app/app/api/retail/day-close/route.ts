@@ -400,6 +400,28 @@ export async function GET(req: Request) {
           ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}`,
       movQ.vals,
     );
+    // (225, owner Dec 10) Receiving by TYPE for My Today — kis
+    // cheez ki receiving hai, har type apni line, total wahi.
+    const receivingByTypeRes = await client.query(
+      `SELECT CASE WHEN a.code = '3000' THEN 'Owner Capital'
+                   ELSE COALESCE(a.name, 'Other Income') END AS type_name,
+              COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
+         FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
+                      count(*)::int AS n
+                 FROM retail_cash_movements
+                WHERE business_date = $1::date AND kind = 'receiving'
+                  AND source_cash_count_id IS NULL
+                  ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
+                GROUP BY account_head_id) g
+         LEFT JOIN accounts a ON a.id = g.account_head_id
+        GROUP BY 1 ORDER BY total DESC`,
+      movQ.vals,
+    );
+    const receivingByType = receivingByTypeRes.rows.map((r) => ({
+      type_name: r.type_name as string,
+      total_paisa: num(r.total),
+      count: num(r.n),
+    }));
     const floatQ = easyConditions(true, false);
     const floatRes = await client.query(
       `SELECT COALESCE(SUM(float_paisa), 0) AS total
@@ -463,6 +485,7 @@ export async function GET(req: Request) {
       money_received_count: num(recRes.rows[0]?.n),
       receiving_paisa: receivingPaisa,
       receiving_count: num(receivingCountRes.rows[0]?.n),
+      receiving_by_type: receivingByType,
       owner_cash_out_paisa: ownerCashOutPaisa,
       supplier_payments_paisa: num(supRes.rows[0]?.total),
       supplier_payments_count: num(supRes.rows[0]?.n),

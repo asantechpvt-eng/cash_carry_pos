@@ -107,6 +107,7 @@ interface OwnerDayCloseData {
     cash_sale_paisa: number;
     money_received_paisa: number;
     receiving_paisa?: number;
+    receiving_by_type?: { type_name: string; total_paisa: number; count: number }[];
     owner_cash_out_paisa?: number;
     cash_expenses_paisa: number;
     cash_supplier_payments_paisa: number;
@@ -831,10 +832,20 @@ export default function OwnerDayCloseApp() {
                 label="Cash received (khata)"
                 paisa={data.drawer.money_received_paisa}
               />
-              <Line
-                label="Receiving (cash in at counter)"
-                paisa={data.drawer.receiving_paisa ?? 0}
-              />
+              {(data.drawer.receiving_by_type ?? []).length > 0 ? (
+                (data.drawer.receiving_by_type ?? []).map((t) => (
+                  <Line
+                    key={t.type_name}
+                    label={`Receiving — ${t.type_name}${t.count > 1 ? ` (${t.count})` : ""}`}
+                    paisa={t.total_paisa}
+                  />
+                ))
+              ) : (
+                <Line
+                  label="Receiving (cash in at counter)"
+                  paisa={data.drawer.receiving_paisa ?? 0}
+                />
+              )}
               <Line
                 label="Owner Drawings"
                 paisa={-(data.drawer.owner_cash_out_paisa ?? 0)}

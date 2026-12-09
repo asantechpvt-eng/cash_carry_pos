@@ -265,6 +265,29 @@ export async function GET(req: Request) {
       if (r.kind === "receiving") receivingPaisa = num(r.total);
       if (r.kind === "owner_cash_out") ownerCashOutPaisa = num(r.total);
     }
+    // (225, owner Dec 10) Receiving by TYPE — ACC Day Close names
+    // kis cheez ki receiving hai, same total as the drawer line.
+    const recTypeVals: unknown[] = [from, to];
+    const recTypeRes = await client.query(
+      `SELECT CASE WHEN a.code = '3000' THEN 'Owner Capital'
+                   ELSE COALESCE(a.name, 'Other Income') END AS type_name,
+              COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
+         FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
+                      count(*)::int AS n
+                 FROM retail_cash_movements
+                WHERE kind = 'receiving'
+                  AND business_date >= $1::date AND business_date <= $2::date
+                  AND source_cash_count_id IS NULL${branchCond("branch_id", recTypeVals)}
+                GROUP BY account_head_id) g
+         LEFT JOIN accounts a ON a.id = g.account_head_id
+        GROUP BY 1 ORDER BY total DESC`,
+      recTypeVals,
+    );
+    const receivingByType = recTypeRes.rows.map((r) => ({
+      type_name: r.type_name as string,
+      total_paisa: num(r.total),
+      count: num(r.n),
+    }));
     const countVals: unknown[] = [from, to];
     const countsRes = await client.query(
       `SELECT c.counter_no, c.business_date, c.counted_cash_paisa,
@@ -313,6 +336,7 @@ export async function GET(req: Request) {
       cash_sale_paisa: cashSalePaisa,
       money_received_paisa: customerReceipts.byMethod.cash ?? 0,
       receiving_paisa: receivingPaisa,
+      receiving_by_type: receivingByType,
       owner_cash_out_paisa: ownerCashOutPaisa,
       cash_expenses_paisa: cashExpensesDrawer,
       cash_supplier_payments_paisa: supplierPayments.byMethod.cash ?? 0,

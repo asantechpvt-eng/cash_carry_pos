@@ -20,6 +20,14 @@ export interface CashMovementInput {
   /** (175, Candela C6) The bank receiving a bank deposit
    *  (retail_banks id) — null for safe drops, which have no bank. */
   bank_id: string | null;
+  /** (225, owner Dec 10) Receiving type/head (accounts id): an
+   *  income head, or Owner's Equity for Owner Capital. Null on
+   *  other kinds and on receiving recorded before types existed
+   *  (those journalled to Other Income). */
+  account_head_id: string | null;
+  /** (225) A new receiving type made in the popup itself — the
+   *  store creates the income head in the same transaction. */
+  new_head_name: string | null;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -98,6 +106,33 @@ export function parseCashMovementBody(
     }
     bankId = rawBank;
   }
+  // (225, owner Dec 10) Receiving type: select an existing head or
+  // name a new one — never both, and only a receiving has a type.
+  let accountHeadId: string | null = null;
+  const rawHead = body.accountHeadId ?? body.account_head_id;
+  if (rawHead !== undefined && rawHead !== null && rawHead !== "") {
+    if (typeof rawHead !== "string" || !UUID_RE.test(rawHead)) {
+      return { error: "accountHeadId must be a valid id" };
+    }
+    if (kind !== "receiving") {
+      return { error: "Only a receiving has a type — select it on the receiving" };
+    }
+    accountHeadId = rawHead;
+  }
+  let newHeadName: string | null = null;
+  const rawNewHead = body.newHeadName ?? body.new_head_name;
+  if (rawNewHead !== undefined && rawNewHead !== null && rawNewHead !== "") {
+    if (typeof rawNewHead !== "string" || rawNewHead.trim().length > 80) {
+      return { error: "newHeadName must be text up to 80 characters" };
+    }
+    if (kind !== "receiving") {
+      return { error: "Only a receiving has a type — select it on the receiving" };
+    }
+    if (accountHeadId) {
+      return { error: "Select a receiving type or make a new one, not both" };
+    }
+    newHeadName = rawNewHead.trim();
+  }
   return {
     input: {
       kind,
@@ -107,6 +142,8 @@ export function parseCashMovementBody(
       amount_paisa: rawAmount,
       note,
       bank_id: bankId,
+      account_head_id: accountHeadId,
+      new_head_name: newHeadName,
     },
   };
 }

@@ -175,6 +175,8 @@ export async function POST(req: Request) {
             amount_paisa: disposition.deposit_paisa,
             note: "Day Close deposit",
             bank_id: depositBankId,
+            account_head_id: null,
+            new_head_name: null,
           },
           { session, sourceCashCountId: countId },
         );

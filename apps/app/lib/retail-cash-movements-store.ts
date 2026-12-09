@@ -24,7 +24,7 @@ import {
   journalOwnerCashOut,
   journalReceiving,
 } from "@/lib/retail-money-movement-store";
-import { isFailure } from "@/lib/accounting";
+import { ensureChartOfAccounts, isFailure } from "@/lib/accounting";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -56,15 +56,51 @@ export async function fetchCashMovements(
     where += ` AND m.counter_no = $${params.length}`;
   }
   const res = await client.query(
-    `SELECT m.*, u.full_name AS created_by_name, b.name AS bank_name
+    `SELECT m.*, u.full_name AS created_by_name, b.name AS bank_name,
+            a.name AS head_name, a.code AS head_code
        FROM retail_cash_movements m
        LEFT JOIN users u ON u.id = m.created_by
        LEFT JOIN retail_banks b ON b.id = m.bank_id
+       LEFT JOIN accounts a ON a.id = m.account_head_id
       WHERE ${where}
       ORDER BY m.created_at`,
     params,
   );
   return res.rows.map((r) => shape(r));
+}
+
+export interface ReceivingHeadOption {
+  id: string;
+  code: string;
+  name: string;
+  /** Display label — Owner's Equity reads "Owner Capital". */
+  label: string;
+}
+
+/**
+ * (225, owner Dec 10 ~03:45) The receiving types for the popup
+ * dropdown: every active income head the owner can mean (Sales
+ * Revenue and the Discounts Given contra stay out — a counter
+ * receiving is neither) plus Owner Capital (Owner's Equity),
+ * first, because owner cash in is the common case. A new type
+ * made in the popup lands here on its own next time.
+ */
+export async function fetchReceivingHeads(
+  client: PoolClient,
+  tenantId: string,
+): Promise<ReceivingHeadOption[]> {
+  await ensureChartOfAccounts(client, tenantId);
+  const res = await client.query<{ id: string; code: string; name: string }>(
+    `SELECT id, code, name FROM accounts
+      WHERE is_active = true
+        AND ((type = 'income' AND code NOT IN ('4000', '4030'))
+             OR code = '3000')
+      ORDER BY (code = '3000') DESC, name`,
+  );
+  return res.rows.map((r) => ({
+    ...r,
+    label: r.code === "3000" ? "Owner Capital" : r.name,
+  }));
 }
 
 /** Sum of safe drops for one counter on one business date. */
@@ -213,11 +249,62 @@ export async function recordCashMovement(
       kind: input.kind,
     };
   }
+  // (225, owner Dec 10 ~03:45) Receiving type: resolve the selected
+  // head, or create the new income head named in the popup — same
+  // transaction, so the type exists exactly when the receiving
+  // does. No type selected keeps the old Other Income journal.
+  let headId: string | null = null;
+  let headCode: string | undefined;
+  let headLabel: string | null = null;
+  if (input.kind === "receiving" && (input.account_head_id || input.new_head_name)) {
+    await ensureChartOfAccounts(client, tenantId);
+    if (input.new_head_name) {
+      const existing = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT id, code, name FROM accounts
+          WHERE lower(name) = lower($1) AND is_active = true
+            AND ((type = 'income' AND code NOT IN ('4000', '4030')) OR code = '3000')
+          LIMIT 1`,
+        [input.new_head_name],
+      );
+      if (existing.rows[0]) {
+        headId = existing.rows[0].id;
+        headCode = existing.rows[0].code;
+        headLabel = headCode === "3000" ? "Owner Capital" : existing.rows[0].name;
+      } else {
+        const maxRes = await client.query<{ max_code: string | null }>(
+          `SELECT MAX(code::int)::text AS max_code FROM accounts
+            WHERE code ~ '^[0-9]+$' AND code::int >= 4000 AND code::int < 5000`,
+        );
+        const code = String(Math.max(4049, Number(maxRes.rows[0]?.max_code ?? 4049)) + 1);
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO accounts (tenant_id, code, name, type, is_system)
+           VALUES ($1,$2,$3,'income',false) RETURNING id`,
+          [tenantId, code, input.new_head_name],
+        );
+        headId = ins.rows[0].id;
+        headCode = code;
+        headLabel = input.new_head_name;
+      }
+    } else if (input.account_head_id) {
+      const head = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT id, code, name FROM accounts
+          WHERE id = $1 AND is_active = true
+            AND ((type = 'income' AND code NOT IN ('4000', '4030')) OR code = '3000')`,
+        [input.account_head_id],
+      );
+      if (!head.rows[0]) {
+        return { error: "head_not_available", capPaisa: 0, kind: input.kind };
+      }
+      headId = head.rows[0].id;
+      headCode = head.rows[0].code;
+      headLabel = headCode === "3000" ? "Owner Capital" : head.rows[0].name;
+    }
+  }
   const res = await client.query(
     `INSERT INTO retail_cash_movements
        (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id,
-        source_cash_count_id)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        source_cash_count_id, account_head_id)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
     [
       tenantId,
       input.branch_id,
@@ -229,8 +316,10 @@ export async function recordCashMovement(
       input.note,
       input.bank_id,
       opts?.sourceCashCountId ?? null,
+      headId,
     ],
   );
+  if (headLabel) res.rows[0].head_name = headLabel;
   if (input.kind === "receiving" && opts?.session) {
     const journal = await journalReceiving(client, opts.session, {
       movementId: res.rows[0].id as string,
@@ -238,6 +327,8 @@ export async function recordCashMovement(
       amountPaisa: input.amount_paisa,
       entryDate: input.business_date,
       branchId: input.branch_id,
+      creditCode: headCode,
+      typeName: headLabel,
     });
     if (isFailure(journal)) throw new MoneyJournalError(journal);
     await client.query(

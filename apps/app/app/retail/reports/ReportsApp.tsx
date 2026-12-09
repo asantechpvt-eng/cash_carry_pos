@@ -1380,6 +1380,7 @@ interface ReceivingRow {
   business_date: string;
   counter_no: number;
   amount_paisa: number;
+  type_name?: string | null;
   note: string | null;
   branch_name: string | null;
   created_by_name: string | null;
@@ -1698,6 +1699,7 @@ function ExpensesSection() {
                 <thead className={theadCls}>
                   <tr>
                     <th className={thCls}>Date</th>
+                    <th className={thCls}>Type</th>
                     <th className={thCls}>Received for</th>
                     <th className={thCls}>Branch</th>
                     <th className={thCls}>Counter</th>
@@ -1709,7 +1711,8 @@ function ExpensesSection() {
                   {(report.receiving ?? []).map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{r.business_date}</td>
-                      <td className={tdCls}>{r.kind === "owner_cash_out" ? `Owner Drawings${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "Cash received at counter")}</td>
+                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "Owner Drawings" : (r.type_name ?? "Other Income")}</td>
+                      <td className={tdCls}>{r.kind === "owner_cash_out" ? (r.note ?? "Owner took cash from counter") : (r.note ?? "—")}</td>
                       <td className={tdCls}>{r.branch_name ?? "—"}</td>
                       <td className={tdCls}>{r.counter_no}</td>
                       <td className={tdCls}>{r.created_by_name ?? "—"}</td>
@@ -1717,7 +1720,7 @@ function ExpensesSection() {
                     </tr>
                   ))}
                   <tr className={`border-t border-line ${trCls} font-semibold`}>
-                    <td className={tdCls} colSpan={5}>Total receiving − owner cash out {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
+                    <td className={tdCls} colSpan={6}>Total receiving − owner cash out {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
                     <td className={tdNumCls}>{formatPaisa((report.receiving_total_paisa ?? 0) - (report.owner_cash_out_total_paisa ?? 0))}</td>
                   </tr>
                 </tbody>
