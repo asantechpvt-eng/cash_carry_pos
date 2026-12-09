@@ -166,37 +166,24 @@ const read = (rel: string) => readFileSync(join(root, rel), "utf8");
 const ui = read("../app/components/ui.tsx");
 const appShell = read("../app/components/AppShell.tsx");
 
-test("PageHeader banner back is labeled, not icon-only", () => {
-  // The tone (banner) branch used to render a bare "←" in a 40px
-  // circle/square; it must now render the parent label as text.
+test("PageHeader retail back is icon-only sidebar toggle, not a labelled link", () => {
+  // Owner order, 9 Dec 2026: remove the Dashboard/parent label;
+  // the arrow itself opens/toggles the sidebar in place.
   assert.ok(
-    ui.includes("<span>{back.label}</span>"),
-    "tone + plain PageHeader back must render the parent label as text",
+    ui.includes("export function SidebarBackButton") &&
+      ui.includes("onClick={toggleRetailSidebar}") &&
+      ui.includes('data-sidebar-back="true"'),
+    "the shared retail back arrow must toggle the sidebar",
   );
   assert.ok(
-    !ui.includes('h-10 w-10 rounded-full border border-white/35'),
-    "icon-only dark back button must be gone",
+    ui.includes('<SidebarBackButton tone={tone} className="mr-4" />') &&
+      ui.includes('<SidebarBackButton className="mt-0.5" />'),
+    "both banner and plain PageHeader branches must use the icon-only arrow",
   );
   assert.ok(
-    !ui.includes('h-[45px] w-10 rounded-lg border border-line'),
-    "icon-only light back button must be gone",
-  );
-  // Navigation behaviour (owner order, 8 Dec 2026 — supersedes
-  // the Nov 9/22 toggle for PageHeader): the banner back must
-  // NAVIGATE to the parent page via direct link, never toggle
-  // the sidebar in place. The toggle lives only on the counter's
-  // own back arrow (CounterApp).
-  assert.ok(
-    ui.includes("<Link") && ui.includes("href={back.href}"),
-    "PageHeader back must render a Link to the parent page",
-  );
-  assert.ok(
-    !ui.includes("onClick={toggleRetailSidebar}"),
-    "PageHeader back must not toggle the sidebar",
-  );
-  assert.ok(
-    !ui.includes("backOpensSidebar"),
-    "PageHeader must not consult the removed backOpensSidebar helper",
+    !ui.includes("<span>{back.label}</span>") &&
+      !ui.includes("href={back.href}"),
+    "the labelled parent pill must be gone",
   );
 });
 
@@ -218,8 +205,9 @@ test("AppShell saves + restores the sidebar nav scroll", () => {
     "active nav item must be marked so it can be scrolled into view",
   );
   assert.ok(
-    appShell.includes('scrollIntoView({ block: "nearest" })'),
-    "active nav item must scroll into view when outside the viewport",
+    appShell.includes("const openedInPlace =") &&
+      appShell.includes("nav.scrollTop +="),
+    "active nav item must be centred by moving only the nav when outside the viewport",
   );
   // Rules of Hooks (React #310, Oct 25 2026): the restore hooks
   // must sit ABOVE the bare early return — a hook below it broke
@@ -239,19 +227,24 @@ test("AppShell saves + restores the sidebar nav scroll", () => {
   );
 });
 
-test("back pill records came-from; landing shows that tab highlighted", () => {
-  // Owner Dec 8 ~19:52: back from Prices landed at the dashboard
-  // start with scroll hunting. The pill must record the tab being
-  // left (both PageHeader branches) and AppShell must land with
-  // that tab visible + highlighted, content scroll restored.
+test("legacy back records came-from; sidebar opening shows current tab", () => {
+  // The Dec 8 place-restore machinery remains for legacy labelled
+  // links and ordinary navigation. The Dec 9 sidebar arrow opens
+  // in place, so AppShell must also make the current active tab
+  // visible when the override/drawer/rail opens.
   assert.ok(
-    ui.includes("rememberBackReturn(pathname, back.href)"),
-    "PageHeader back must record the tab being left",
+    ui.includes("rememberBackReturn(pathname, linkedBack.href)"),
+    "legacy PageHeader back must record the tab being left",
   );
   assert.equal(
     ui.split("onClick={onBackClick}").length - 1,
     2,
-    "both PageHeader back branches must record the back-return",
+    "both legacy PageHeader branches must record the back-return",
+  );
+  assert.ok(
+    appShell.includes("const openedInPlace =") &&
+      appShell.includes("retailSidebarShown || mobileNavOpen || sidebarOpenTick > 0"),
+    "opening the sidebar in place must trigger active-tab visibility",
   );
   assert.ok(
     appShell.includes("readBackReturn()"),

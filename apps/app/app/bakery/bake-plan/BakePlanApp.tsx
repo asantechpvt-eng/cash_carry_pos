@@ -283,7 +283,7 @@ export default function BakePlanApp() {
       <PageHeader
         title="Bake Plan"
         subtitle="Tomorrow's bake, from yesterday's sales — one tap creates the production orders."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       <ErrorBox error={error} />

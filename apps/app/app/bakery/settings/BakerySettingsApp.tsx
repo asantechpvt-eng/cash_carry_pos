@@ -137,7 +137,7 @@ export default function BakerySettingsApp() {
       <PageHeader
         title="Bakery Settings"
         subtitle="Every new bakery feature, switched on or off and tuned for this bakery — no code changes."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       <ErrorBox error={error} />

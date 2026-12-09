@@ -530,7 +530,7 @@ export default function SupplierLedgerApp({
       <PageHeader
         title="Supplier Ledger Report (A-04)"
         subtitle="Every supplier's payable position for the selected period. Remaining Balance is the all-time amount still owed — received GRNs + opening balances − payments − sent return claims."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <ReportFormatMenu label="Generate Report" onPick={generateReport} />

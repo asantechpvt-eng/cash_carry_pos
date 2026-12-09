@@ -30,7 +30,7 @@ export default function TopSellingApp() {
       <PageHeader
         title="Top Selling Products"
         subtitle="What sells most — by revenue or by units sold. The same ranking Reports shows, on its own tab. The Slow / Dead Stock tab shows the other end: stock that is not moving."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
       />
       <div className="retail-scroll space-y-4">

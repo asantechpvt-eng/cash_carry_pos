@@ -369,7 +369,7 @@ export default function RecipesApp() {
       <PageHeader
         title="Recipes"
         subtitle="Karkhana recipes — one sellable finished product from raw materials. Cost is a preview from current batch costs, never a stored price."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       {error ? <ErrorBox error={error} /> : null}

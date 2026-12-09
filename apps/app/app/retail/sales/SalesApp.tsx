@@ -214,7 +214,7 @@ export default function SalesApp() {
       <PageHeader
         title="Sales"
         subtitle="Every bill in the range, with what was paid, what is still pending, and the profit on each bill."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <Link href="/retail/sales/import" className={`${btnGhostCls} inline-flex items-center gap-1.5`}>

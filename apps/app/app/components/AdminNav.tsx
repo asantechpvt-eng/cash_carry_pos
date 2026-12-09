@@ -2,6 +2,7 @@ import Link from "next/link";
 import { readSession } from "@/lib/auth";
 import { sessionBusinessType } from "@/lib/guard";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
+import { SidebarBackButton } from "./ui";
 
 const MENU_LINKS = [
   ["/menu/categories", "Categories"],
@@ -56,9 +57,13 @@ export default async function AdminNav({ section }: { section: "menu" | "setting
   const home = section === "menu" ? "/menu" : "/settings";
   return (
     <nav className="flex flex-wrap items-center gap-2">
-      <Link href="/" className="inline-flex min-h-10 items-center text-sm font-medium text-muted transition hover:text-ink">
-        ← Home
-      </Link>
+      {retailFamily ? (
+        <SidebarBackButton />
+      ) : (
+        <Link href="/" className="inline-flex min-h-10 items-center text-sm font-medium text-muted transition hover:text-ink">
+          ← Home
+        </Link>
+      )}
       <Link
         href={home}
         className="rounded-xl bg-grad-primary px-3.5 py-2 text-sm font-medium text-white shadow-lg brand-sel-shadow-lg ring-1 ring-inset ring-white/15 transition duration-200 min-h-10"

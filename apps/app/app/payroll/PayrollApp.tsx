@@ -13,7 +13,7 @@ import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
-  Card, DialogCloseButton, EmptyNote, ErrorBox, Field, btnCls, btnGhostCls, inputCls,
+  Card, DialogCloseButton, EmptyNote, ErrorBox, Field, SidebarBackButton, btnCls, btnGhostCls, inputCls,
 } from "../components/ui";
 import Modal from "../components/Modal";
 import BarcodeSvg from "../components/BarcodeSvg";
@@ -291,7 +291,11 @@ export default function PayrollApp({ retail = false }: { retail?: boolean }) {
   return (
     <main className="payroll-neat retail-neat retail-fit mx-auto w-full max-w-[1500px] p-6">
       <header className="flex flex-wrap items-center gap-3">
-        <Link href="/" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-ink">← Home</Link>
+        {retail ? (
+          <SidebarBackButton />
+        ) : (
+          <Link href="/" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-ink">← Home</Link>
+        )}
         <h1 className="text-xl font-semibold">Payroll & HR</h1>
         <span className="text-sm text-muted">
           Salary = base − absence deduction − advances − fines + bonuses + commission + overtime + refreshment − tracked advance (any balance carries forward). Finalized sheets post to Accounting.

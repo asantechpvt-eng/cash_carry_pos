@@ -208,7 +208,7 @@ export default function MySectionApp() {
       <PageHeader
         title="My Section"
         subtitle="Your department — your stock, what is running low, your open demands, and what is being made right now."
-        back={{ href: "/bakery/karkhana", label: "Karkhana" }}
+        back="sidebar"
         actions={
           section ? (
             <button type="button" className={btnCls} onClick={openRaise}>

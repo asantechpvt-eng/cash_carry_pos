@@ -330,7 +330,7 @@ export default function CakesApp() {
       <PageHeader
         title="Custom Cakes"
         subtitle="Size × tiers × filling × decoration — the price works itself out. Daily limit and pickup slots are set here too."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       <ErrorBox error={error} />

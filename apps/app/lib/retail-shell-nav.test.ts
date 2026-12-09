@@ -2,16 +2,15 @@
 // (lib/retail-shell-nav.ts, Xona full-parity Nov 2026): which
 // retail and bakery routes hide the sidebar, and what the
 // counter's back arrow does.
-// Owner order, 8 Dec 2026: PageHeader back NAVIGATES to the
-// parent page via direct link (the Nov 9 in-place toggle now
-// applies ONLY to the counter's own back arrow — navigating away
-// from the counter would lose the in-progress bill). Owner rule,
+// Owner order, 9 Dec 2026: every retail-family header back arrow
+// is icon-only and toggles the sidebar in place; no Dashboard or
+// parent label/link remains. Owner rule,
 // 10 Nov 2026 ~04:12: the bakery sidebar behaves EXACTLY like
 // the retail sidebar — no difference.
 // Run: node --test lib/retail-shell-nav.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
@@ -21,9 +20,8 @@ import {
   toggleRetailSidebar,
 } from "./retail-shell-nav.ts";
 
-// Source pins for the navigation rule (owner order, 8 Dec 2026):
-// PageHeader back links to its parent; the toggle helper stays
-// for the counter only.
+// Source pins for the sidebar-arrow rule (owner order, 9 Dec
+// 2026): PageHeader's retail mode is the shared icon button.
 const root = dirname(fileURLToPath(import.meta.url));
 const uiSrc = readFileSync(join(root, "../app/components/ui.tsx"), "utf8");
 const shellNavSrc = readFileSync(join(root, "./retail-shell-nav.ts"), "utf8");
@@ -125,33 +123,69 @@ test("the toggle-sidebar event name is pinned (AppShell listens for it)", () => 
   assert.equal(RETAIL_DASHBOARD_HREF, "/retail/dashboard");
 });
 
-test("PageHeader back navigates to the parent page (owner order, 8 Dec 2026)", () => {
-  // The Nov 9 in-place toggle now applies ONLY to the counter's
-  // own back arrow. PageHeader renders a direct Link to its
-  // parent href — pinned here by source: no toggle call, no
-  // backOpensSidebar helper (deleted with the old rule).
+test("PageHeader retail back is icon-only and toggles sidebar (owner order, 9 Dec 2026)", () => {
   assert.ok(
-    uiSrc.includes("href={back.href}"),
-    "PageHeader back must link to the parent href",
+    uiSrc.includes('back?: "sidebar" | { href: string; label: string }'),
+    "PageHeader must expose the explicit sidebar back mode",
   );
   assert.ok(
-    !uiSrc.includes("toggleRetailSidebar"),
-    "PageHeader must not toggle the sidebar",
+    uiSrc.includes("export function SidebarBackButton") &&
+      uiSrc.includes("onClick={toggleRetailSidebar}") &&
+      uiSrc.includes('aria-label="Back"') &&
+      uiSrc.includes('title="Back"'),
+    "the shared back control must be an icon button that toggles the sidebar",
   );
   assert.ok(
-    !shellNavSrc.includes("backOpensSidebar"),
-    "backOpensSidebar helper must be gone (old toggle rule removed)",
+    !uiSrc.includes("<span>{back.label}</span>") &&
+      !uiSrc.includes("href={back.href}"),
+    "the old labelled parent pill must be gone from PageHeader",
   );
   assert.ok(
     shellNavSrc.includes("export function toggleRetailSidebar(): void"),
-    "toggleRetailSidebar helper must still exist for the counter",
+    "toggleRetailSidebar helper must exist for every retail header arrow",
   );
 });
 
+
+test("every retail/bakery PageHeader back uses sidebar mode; shared retail surfaces too", () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? walk(path) : [path];
+    });
+  const files = [
+    ...walk(join(root, "../app/retail")),
+    ...walk(join(root, "../app/bakery")),
+  ].filter((path) => path.endsWith(".tsx"));
+  const source = files.map((path) => readFileSync(path, "utf8")).join("\n");
+  assert.ok(
+    !/back=\{\{ href:/.test(source),
+    "no retail/bakery PageHeader may keep a labelled parent back link",
+  );
+  assert.ok(
+    !source.includes("← Dashboard") && !source.includes('label: "Dashboard"'),
+    "no Dashboard back label may remain in retail/bakery screens",
+  );
+  assert.ok(
+    (source.match(/back="sidebar"/g) ?? []).length >= 64,
+    "all retail/bakery header backs, Movement included, must use sidebar mode",
+  );
+  for (const rel of [
+    "../app/payroll/PayrollApp.tsx",
+    "../app/account/page.tsx",
+    "../app/components/AdminNav.tsx",
+    "../app/retail/reports/ReportsApp.tsx",
+  ]) {
+    assert.ok(
+      readFileSync(join(root, rel), "utf8").includes("SidebarBackButton"),
+      `${rel} must carry the shared sidebar back arrow for retail-family tenants`,
+    );
+  }
+});
+
 test("the counter back arrow does not change the route and toggles the sidebar", () => {
-  // Owner rules 9 + 22 Nov 2026, scoped to the counter only
-  // (owner order, 8 Dec 2026 moved PageHeader back to
-  // navigation): toggleRetailSidebar must fire exactly one event
+  // Owner order, 9 Dec 2026 applies the same toggle to every
+  // retail-family header arrow: toggleRetailSidebar must fire exactly one event
   // and touch nothing else — in particular it must NOT navigate.
   const dispatched: { type: string }[] = [];
   const location = { href: "https://staging.asantech.local/retail/counter" };

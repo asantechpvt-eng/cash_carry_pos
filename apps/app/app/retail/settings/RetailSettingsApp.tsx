@@ -2877,7 +2877,7 @@ export default function RetailSettingsApp() {
       <PageHeader
         title="System Configuration"
         subtitle="AsanTech Retail POS — tax treatment and FBR readiness, plus receipt customisation, for this shop."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
       />
 

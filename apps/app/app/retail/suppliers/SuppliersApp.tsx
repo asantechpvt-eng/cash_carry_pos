@@ -255,7 +255,7 @@ export default function SuppliersApp() {
       <PageHeader
         title="Supplier"
         subtitle="Who the shop buys stock from — full profiles, with what the shop still owes each of them."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <button type="button" className={btnCls} onClick={() => setShowForm((v) => !v)}>

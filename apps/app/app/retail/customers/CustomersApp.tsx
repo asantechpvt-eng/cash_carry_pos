@@ -293,7 +293,7 @@ export default function CustomersApp() {
       <PageHeader
         title="Customers"
         subtitle="Everyone the shop sells to on credit or keeps a record of — full profiles, not just a name and a phone."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <span className="flex flex-wrap gap-2">

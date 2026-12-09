@@ -449,7 +449,7 @@ export default function SectionsApp() {
       <PageHeader
         title="Sections"
         subtitle="Karkhana teams — departments are the sections. Each karigar belongs to one section, recipes live inside a section, and raw stock is issued to a section."
-        back={{ href: "/bakery/karkhana", label: "Karkhana" }}
+        back="sidebar"
         actions={
           <button
             type="button"

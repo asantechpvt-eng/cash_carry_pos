@@ -297,7 +297,7 @@ export default function BranchPricesApp() {
       <PageHeader
         title="Branch Prices"
         subtitle="A branch's own prices, on top of the central catalog. Empty means 'use the central price' — the central price is never changed here. Overrides only take effect while Branch Pricing is switched on in System Configuration."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />

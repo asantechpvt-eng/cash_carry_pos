@@ -609,7 +609,7 @@ export default function CreditApp({
       <PageHeader
         title="Customer Ledger"
         subtitle="Customer credit: outstanding balances, limits, aging and payments. All amounts are tracked in the signed credit ledger."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <>

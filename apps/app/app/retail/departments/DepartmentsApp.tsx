@@ -228,7 +228,7 @@ export default function DepartmentsApp() {
       <PageHeader
         title="Departments"
         subtitle="Organise the catalog and the counter by department — Grocery, Garments, Electronics, Bread, Cakes… Products with no department show under General. Departments report sales; by default they are not separate tills. Switch Department Tills on in System Configuration and give a department its own counter number to make it one."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />

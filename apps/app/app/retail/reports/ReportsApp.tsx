@@ -51,6 +51,7 @@ import {
   EmptyNote,
   ErrorBox,
   PageHeader,
+  SidebarBackButton,
   StatCard,
   btnCls,
   btnGhostCls,
@@ -5984,6 +5985,7 @@ export default function ReportsApp() {
     return (
       <div className="retail-neat retail-fit space-y-4">
         <div className="flex flex-wrap items-center gap-3">
+          <SidebarBackButton />
           <button type="button" onClick={backToHub} className={btnGhostCls}>
             ← All reports
           </button>
@@ -6014,7 +6016,7 @@ export default function ReportsApp() {
       <PageHeader
         title="Reports"
         subtitle="Pick a report below — each one opens on its own screen. Every report can be printed or downloaded as CSV, PDF or Excel."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
       />
 

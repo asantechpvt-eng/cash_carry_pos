@@ -9,28 +9,21 @@
 // lib/sidebar.ts — superior to Xona's non-persistent collapse;
 // not changed here).
 //
-// BACK ARROW — two different controls, two different rules:
+// BACK ARROW — one retail-family rule (owner order, 9 Dec 2026):
+// the header back control is an icon-only arrow. It never carries
+// a "Dashboard"/parent label and never navigates; clicking it
+// toggles the sidebar in place through AppShell. This applies to
+// PageHeader on retail/bakery pages, the counter arrow, and the
+// shared retail-family surfaces (Payroll, Settings, Account).
+// Inner flow exits (for example "Back to Builder" or a completed
+// GRN's "Back to Stock" action) are separate labelled actions,
+// not header back controls.
 //
-// (a) PageHeader back (owner order, 8 Dec 2026): "is trha hr tab
-// m yrr prev page m jany ka icon ho" — every tab carries a labeled
-// "← {Parent}" pill that NAVIGATES to the parent page via direct
-// link (never router.back(), so a directly-opened URL still
-// works). The pill's href/label come from the screen itself
-// (e.g. Movement History -> /retail/stock "Stock").
-// (b) The COUNTER's back arrow (owner rules, 9 Nov 2026 ~20:23
-// and 22 Nov 2026) keeps the OLD behaviour and is the ONLY
-// toggle left: it reopens the sidebar IN PLACE on the counter —
-// same page, no navigation, no route change — because navigating
-// away from the counter would lose the in-progress bill. It is a
-// TOGGLE (first click opens, next closes). AppShell owns the
-// per-page override: it shows the sidebar when it hears
-// RETAIL_TOGGLE_SIDEBAR_EVENT, and resets the override on every
-// navigation — so a retail-family page still hides its sidebar
-// on entry, exactly as before.
-// The Nov 9 rejection was of Xona's back arrow as a HARD LINK to
-// the retail Dashboard — PageHeader back is NOT that: each tab
-// links to its own parent (Stock, Products, Expenses, Dashboard
-// ...), never always-Dashboard.
+// AppShell owns the state: on sidebar-less retail-family pages it
+// flips the per-page sidebar override (and the mobile drawer
+// below lg); on the Dashboard/shared pages it toggles the mobile
+// drawer or the desktop collapsed rail. The override resets on
+// navigation, so each sidebar-less page still starts full-width.
 //
 // RETAIL FAMILY (owner rule, 10 Nov 2026 ~04:12, from his own
 // live bakery-demo screen): the bakery sidebar must behave
@@ -64,11 +57,11 @@ export const RETAIL_CUSTOMER_DISPLAY_HREF = "/retail/counter/display";
 export const RETAIL_TOGGLE_SIDEBAR_EVENT = "asan:retail-toggle-sidebar";
 
 /**
- * Fire RETAIL_TOGGLE_SIDEBAR_EVENT. Called ONLY by the counter's
- * back arrow (CounterApp) — PageHeader back navigates instead
- * (owner order, 8 Dec 2026). Performs no navigation and
- * touches no route state — the AppShell override does the work.
- * Safe to call outside a browser (no-op without window).
+ * Fire RETAIL_TOGGLE_SIDEBAR_EVENT. Called by every retail-family
+ * header back arrow (PageHeader, counter and shared surfaces).
+ * Performs no navigation and touches no route state — AppShell
+ * owns the sidebar/drawer state. Safe to call outside a browser
+ * (no-op without window).
  */
 export function toggleRetailSidebar(): void {
   if (typeof window === "undefined") return;

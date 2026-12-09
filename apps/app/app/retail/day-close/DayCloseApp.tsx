@@ -351,7 +351,7 @@ export default function DayCloseApp() {
       <PageHeader
         title="Day Close"
         subtitle="Close the day in 3 easy steps: count the cash, write it, press Day Close. Today's full summary is below."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <>

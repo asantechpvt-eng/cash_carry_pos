@@ -7,7 +7,6 @@
 // returned), adjustments, transfers in/out, purchase returns,
 // karkhana use + production. Quantities are signed (+ in, − out).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
 import {
@@ -288,17 +287,6 @@ export default function MovementApp() {
 
   return (
     <div className="retail-neat retail-fit space-y-4">
-      {/* Back to Stock (owner Dec 8, 2026 — the PageHeader back
-          arrow on the banner is a bare "←" with no text, so the
-          owner could not see any way back to Stock: this screen
-          carries its own clear labeled link instead). */}
-      <Link
-        href="/retail/stock"
-        aria-label="Back to Stock"
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-inset/40 px-4 text-sm font-semibold text-ink2 transition hover:border-emerald-500/50 hover:text-ink"
-      >
-        ← Stock
-      </Link>
       <PageHeader
         title="Movement history"
         subtitle={
@@ -306,6 +294,7 @@ export default function MovementApp() {
             ? "Every stock movement for one product — receipts, sales, voids, adjustments, transfers, returns and production."
             : "Every stock movement for one product — receipts, sales, voids, adjustments, transfers and returns."
         }
+        back="sidebar"
         tone="light"
       />
       <div className="retail-scroll space-y-4">

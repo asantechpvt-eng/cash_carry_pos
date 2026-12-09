@@ -217,7 +217,7 @@ export default function PricesApp() {
       <PageHeader
         title="Product Price"
         subtitle="Central price control for the whole catalog. Prices apply to all branches immediately — every branch sells from this one catalog."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <Link href="/retail/schemes" className={btnGhostCls}>

@@ -251,7 +251,7 @@ export default function DeliveriesApp() {
       <PageHeader
         title="Deliveries"
         subtitle="Who delivers which cake or order, to which address, and how much cash to bring back."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       <ErrorBox error={error} />

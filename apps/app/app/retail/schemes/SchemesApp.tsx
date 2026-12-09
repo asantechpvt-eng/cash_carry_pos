@@ -221,7 +221,7 @@ export default function SchemesApp() {
       <PageHeader
         title="Promotion"
         subtitle="Promotions applied automatically at the counter. The best single scheme applies per bill line — schemes do not stack on the same line. Buy X Get Y free units are added to the bill at no charge."
-        back={{ href: "/retail/prices", label: "Product Price" }}
+        back="sidebar"
         tone="light"
       />
       <div className="retail-scroll space-y-4">

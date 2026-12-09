@@ -197,7 +197,7 @@ export default function RemindersApp() {
       <PageHeader
         title="Udhaar Reminders"
         subtitle="Khata customers who owe, with their due date. Due date = oldest unpaid bill date + due days. Overdue customers are on top — tap Send Reminder and WhatsApp opens with the message ready."
-        back={{ href: "/retail/credit", label: "Customer Ledger" }}
+        back="sidebar"
         tone="light"
         actions={
           <a href="/retail/ledgers/customers" className={btnGhostCls}>

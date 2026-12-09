@@ -212,7 +212,7 @@ export default function RawMaterialsApp() {
       <PageHeader
         title="Raw Materials"
         subtitle={`Every non-sellable product, with on-hand stock and FEFO batches. Low stock means at or below ${threshold} ${threshold === 1 ? "unit" : "units"}.`}
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         actions={
           <div className="flex items-center gap-2">
             <a href="/retail/products" className={btnGhostCls}>

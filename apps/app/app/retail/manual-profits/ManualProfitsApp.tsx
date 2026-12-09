@@ -18,7 +18,7 @@ export default function ManualProfitsApp() {
       <PageHeader
         title="Manual Profits"
         subtitle="Profit the till did not capture, recorded by hand. It never touches the journal or the sales totals."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
       />
       <div className="retail-scroll">

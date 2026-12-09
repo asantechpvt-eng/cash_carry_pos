@@ -126,7 +126,7 @@ export default function ExpensesApp() {
       <PageHeader
         title="Expense Management"
         subtitle="Manage and track your business expenses"
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <button

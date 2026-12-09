@@ -413,12 +413,9 @@ test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
   ]);
 });
 
-// (Dec 8, owner order — Movement History screenshot: "idr stock m
-// back jny ka option e ni h") The PageHeader back arrow on the
-// banner is a bare "←" with no text, so the owner could not see
-// any way back to Stock. The Movement screen carries its own
-// clear labeled "← Stock" link instead.
-test("movement screen: clear labeled back link to Stock, no bare PageHeader arrow", async () => {
+// (Dec 9, owner order — header back is icon-only and opens the
+// sidebar; the old labelled "← Stock" link is removed.)
+test("movement screen: icon-only sidebar back, no labelled Stock link", async () => {
   const { readFileSync } = await import("node:fs");
   const movementApp = readFileSync(
     new URL(
@@ -428,13 +425,13 @@ test("movement screen: clear labeled back link to Stock, no bare PageHeader arro
     "utf8",
   );
   assert.ok(
-    movementApp.includes('href="/retail/stock"') &&
-      movementApp.includes("← Stock"),
-    "the Movement screen must carry a labeled ← Stock link to /retail/stock",
+    movementApp.includes('back="sidebar"'),
+    "Movement must use the shared sidebar back arrow",
   );
   assert.ok(
-    !movementApp.includes('back={{ href: "/retail/stock"'),
-    "the bare PageHeader back arrow must be gone from the Movement screen",
+    !movementApp.includes("← Stock") &&
+      !movementApp.includes('aria-label="Back to Stock"'),
+    "the labelled Stock back link must be gone from Movement",
   );
 });
 

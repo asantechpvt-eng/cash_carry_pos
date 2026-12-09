@@ -644,7 +644,7 @@ export default function KarkhanaApp() {
       <PageHeader
         title="Karkhana"
         subtitle="What is being made, what is ready, and what is running low — everything else is under Details."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <a href="/bakery/bake-plan" className={btnGhostCls}>

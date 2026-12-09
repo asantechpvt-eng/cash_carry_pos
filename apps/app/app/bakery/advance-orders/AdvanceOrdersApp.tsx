@@ -307,7 +307,7 @@ export default function AdvanceOrdersApp() {
       <PageHeader
         title="Advance Orders"
         subtitle="Cake and advance orders — collect the advance once, deliver as one normal sale, balance due exact."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       {error ? <ErrorBox error={error} /> : null}

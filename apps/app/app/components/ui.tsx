@@ -8,6 +8,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { rememberBackReturn } from "@/lib/sidebar-scroll";
+import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import {
   isPopupArrowKey,
   isPopupCloseButton,
@@ -302,9 +303,52 @@ export function Card({
   );
 }
 
+/** Retail-family back arrow (owner order, 9 Dec 2026): icon only,
+ *  no "Dashboard"/parent label and no navigation. Clicking it
+ *  toggles the sidebar in place through AppShell — the same
+ *  behaviour as the counter arrow. It is a real button, so Enter
+ *  and Space work from the keyboard and focus stays visible. */
+export function SidebarBackButton({
+  tone,
+  className = "",
+}: {
+  tone?: "dark" | "light";
+  className?: string;
+}) {
+  const palette =
+    tone === "dark"
+      ? "border-white/35 bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_20px_rgba(0,0,0,0.18)] hover:border-white/55 hover:bg-white/20 focus-visible:ring-white/70"
+      : "border-line bg-gradient-to-b from-raised to-panel text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_20px_rgba(0,0,0,0.10)] hover:border-emerald-500/55 hover:text-emerald-300 focus-visible:ring-emerald-500/60";
+  return (
+    <button
+      type="button"
+      onClick={toggleRetailSidebar}
+      aria-label="Back"
+      title="Back"
+      data-sidebar-back="true"
+      className={`group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition duration-200 hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 active:scale-95 ${palette} ${className}`}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-px"
+      >
+        <path d="M19 12H5" />
+        <path d="m11 18-6-6 6-6" />
+      </svg>
+    </button>
+  );
+}
+
 /** Page header pattern — one header for every screen: bold title,
-    muted subtitle, actions right. `back` renders the "← Home" link
-    some screens carry above the title. */
+    muted subtitle, actions right. Retail-family screens pass
+    `back="sidebar"` for the icon-only sidebar arrow; other
+    screens may still pass a labelled parent link. */
 export function PageHeader({
   title,
   subtitle,
@@ -315,7 +359,7 @@ export function PageHeader({
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
-  back?: { href: string; label: string };
+  back?: "sidebar" | { href: string; label: string };
   /**
    * Retail banner treatment (Xona full-parity, Nov 2026) — only
    * retail pages pass this; the default (no tone) renders exactly
@@ -330,11 +374,13 @@ export function PageHeader({
   tone?: "dark" | "light";
 }) {
   const pathname = usePathname() ?? "/";
-  // Back-return place (owner order 8 Dec 2026 ~19:52): record the
-  // tab being left so the landing page can put the sidebar back
-  // at that tab (visible + highlighted) instead of the top.
+  const sidebarBack = back === "sidebar";
+  const linkedBack = back && back !== "sidebar" ? back : null;
+  // Legacy labelled links still record the tab being left so the
+  // landing page can restore that place. The retail sidebar arrow
+  // does not navigate, so it records nothing.
   const onBackClick = () => {
-    if (back) rememberBackReturn(pathname, back.href);
+    if (linkedBack) rememberBackReturn(pathname, linkedBack.href);
   };
   if (tone) {
     const dark = tone === "dark";
@@ -344,20 +390,14 @@ export function PageHeader({
           dark ? "border-white/10 bg-[#1b2f4a]" : "border-line bg-raised/70"
         }`}
       >
-        {back ? (
-          // Retail back (owner order, 8 Dec 2026): the labeled pill
-          // NAVIGATES to the parent page via direct link (e.g.
-          // Movement History "← Stock" -> /retail/stock) — never
-          // router.back(), so a directly-opened URL still works.
-          // The in-place sidebar toggle lives only on the counter's
-          // own back arrow (CounterApp, owner rules 9 + 22 Nov
-          // 2026) — PageHeader never toggles. Label names the
-          // parent ("← Stock"); aria-label keeps the destination.
+        {sidebarBack ? (
+          <SidebarBackButton tone={tone} className="mr-4" />
+        ) : linkedBack ? (
           <Link
-            href={back.href}
+            href={linkedBack.href}
             onClick={onBackClick}
-            aria-label={`Back to ${back.label}`}
-            title={`Back to ${back.label}`}
+            aria-label={`Back to ${linkedBack.label}`}
+            title={`Back to ${linkedBack.label}`}
             className={`mr-4 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition ${
               dark
                 ? "border-white/35 bg-white/10 text-white hover:bg-white/20"
@@ -365,7 +405,7 @@ export function PageHeader({
             }`}
           >
             <span aria-hidden="true">←</span>
-            <span>{back.label}</span>
+            <span>{linkedBack.label}</span>
           </Link>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
@@ -394,21 +434,39 @@ export function PageHeader({
       </div>
     );
   }
+  if (sidebarBack) {
+    return (
+      <div className="page-header mb-6 flex items-start gap-4">
+        <SidebarBackButton className="mt-0.5" />
+        <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink">
+              {title}
+            </h1>
+            {subtitle && (
+              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
+                {subtitle}
+              </p>
+            )}
+          </div>
+          {actions && (
+            <div className="flex flex-wrap items-center gap-2">{actions}</div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="page-header mb-6">
-      {back ? (
-        // Same rule as the banner branch above (owner order, 8 Dec
-        // 2026): the back pill NAVIGATES to the parent page via
-        // direct link. The sidebar toggle lives only on the
-        // counter's own back arrow — PageHeader never toggles.
+      {linkedBack ? (
         <Link
-          href={back.href}
+          href={linkedBack.href}
           onClick={onBackClick}
-          aria-label={`Back to ${back.label}`}
-          title={`Back to ${back.label}`}
+          aria-label={`Back to ${linkedBack.label}`}
+          title={`Back to ${linkedBack.label}`}
           className="mb-1.5 inline-flex min-h-11 items-center text-sm text-muted transition hover:text-ink"
         >
-          ← {back.label}
+          ← {linkedBack.label}
         </Link>
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">

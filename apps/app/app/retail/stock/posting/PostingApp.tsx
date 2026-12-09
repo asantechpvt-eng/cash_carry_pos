@@ -128,7 +128,7 @@ export default function PostingApp() {
       <PageHeader
         title="Goods Receipts Posting"
         subtitle="Received GRNs waiting to be posted. Posting adds the stock to the shelves and moves the supplier payable — a GRN posts once, never twice."
-        back={{ href: "/retail/stock", label: "Stock" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />

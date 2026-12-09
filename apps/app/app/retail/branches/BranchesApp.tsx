@@ -167,7 +167,7 @@ export default function BranchesApp() {
       <PageHeader
         title="Branches"
         subtitle="Every branch is its own stock boundary. A cashier sells only from their branch's stock; stock moves between branches by transfer, never by a sale."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />

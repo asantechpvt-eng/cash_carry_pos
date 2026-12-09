@@ -444,7 +444,7 @@ export default function StockApp() {
       <PageHeader
         title="Stock"
         subtitle="Stock by product and batch — first-expiry-first-out at the counter. Add stock with Add Purchase or a Goods Receipt Note."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <>

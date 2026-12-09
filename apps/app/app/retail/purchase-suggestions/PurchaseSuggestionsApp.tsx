@@ -116,7 +116,7 @@ export default function PurchaseSuggestionsApp() {
       <PageHeader
         title="What to buy"
         subtitle="Purchase suggestions from your sales and stock — what is running low, how much to order, and from whom. One tap raises a purchase order per supplier."
-        back={{ href: "/retail/purchase-orders", label: "Purchase Orders" }}
+        back="sidebar"
         tone="light"
         actions={
           <Link href="/retail/settings" className={btnGhostCls}>

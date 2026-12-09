@@ -786,7 +786,7 @@ export default function DashboardApp() {
       <PageHeader
         title="Retail Dashboard"
         subtitle="Business Overview first (yesterday, last 7 days, this month and this year, today's performance, balances and stock values), then this month's Xona view (Total Sale, Total Profit, Pending Payment, Total Expense, charts and top products), then today across every branch — sales, estimated gross profit, stock value and credit outstanding. Prices for all branches are managed from Product Price."
-        back={{ href: "/", label: "Home" }}
+        back="sidebar"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {data && data.branches.length > 1 && !data.scope.cashier_scoped && !data.scope.branch_locked && (

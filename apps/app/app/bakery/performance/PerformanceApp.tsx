@@ -71,7 +71,7 @@ export default function PerformanceApp() {
       <PageHeader
         title="Karigar Performance"
         subtitle="Who made what in the karkhana — orders completed, units made, and wastage. Completed orders count on the day the work finished."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} />

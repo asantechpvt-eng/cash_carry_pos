@@ -194,7 +194,7 @@ export default function CustomerLedgerApp() {
       <PageHeader
         title="Customer Ledger Report (A-03)"
         subtitle="Every customer's credit position for the selected period. Remaining Balance is the all-time outstanding — the same figure the Credit Ledger shows."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <>

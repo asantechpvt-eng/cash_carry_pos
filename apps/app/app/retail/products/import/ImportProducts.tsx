@@ -133,7 +133,7 @@ export default function ImportProducts() {
       <PageHeader
         title="Bulk Import Products"
         subtitle="Load the catalog from a spreadsheet. The file is checked first and a preview report is shown — nothing is saved until you confirm the import."
-        back={{ href: "/retail/products", label: "Products" }}
+        back="sidebar"
         actions={
           <button type="button" onClick={downloadTemplate} className={btnGhostCls}>
             Download template

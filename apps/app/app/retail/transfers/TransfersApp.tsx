@@ -378,7 +378,7 @@ export default function TransfersApp() {
       <PageHeader
         title="Stock Transfers"
         subtitle="Move stock between the Main Store and your stores or godowns. A transfer is dispatched from the source, then received at the destination. Counter sales sell from the pooled stock across all locations."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <button type="button" className={btnCls} onClick={openWizard}>

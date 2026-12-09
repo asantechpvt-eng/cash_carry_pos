@@ -147,7 +147,7 @@ export default function RolesApp() {
       <PageHeader
         title="Security Users"
         subtitle="Who can open what. One tick per role and screen — unticked means that role cannot open that screen at all. The owner always has full access. The matrix only applies while Roles is switched on in System Configuration."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />

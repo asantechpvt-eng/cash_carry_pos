@@ -958,20 +958,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // APIs enforce the same denial server-side, so a denied entry
   // reached by URL still 403s.
   const [deniedModules, setDeniedModules] = useState<ReadonlySet<string>>(new Set());
-  // Retail back arrow override (owner rule, 9 Nov 2026): the back
-  // arrow on a sidebar-less retail-family page reopens the sidebar
-  // IN PLACE (no navigation). AppShell listens for the event the
-  // arrow dispatches and toggles the sidebar for the current page
-  // only — the override resets on every navigation, so each
-  // retail-family page still hides its sidebar on entry, exactly
-  // as before. The shown sidebar is the normal one (same 255px
-  // column + collapse toggle as the Dashboard).
-  // TOGGLE (owner report Nov 22): the arrow is a toggle, not a
-  // one-way open — first click shows the sidebar, next click hides
-  // it back again. The flip happens ONLY on sidebar-less
-  // retail-family pages; anywhere else the event is a no-op, so a
-  // back arrow on a page whose sidebar is already normally visible
-  // never hides it.
+  // Retail back arrow override (owner order, 9 Dec 2026): every
+  // retail-family header back arrow is icon-only and toggles the
+  // sidebar IN PLACE (no Dashboard/parent navigation). On a
+  // sidebar-less page this override shows the normal sidebar for
+  // the current page only and resets on navigation; Dashboard and
+  // shared pages use the drawer/rail toggle in the event handler.
   const [retailSidebarShown, setRetailSidebarShown] = useState(false);
   // Mobile navigation drawer (Nov 2026): below lg the sidebar is an
   // off-canvas drawer (globals.css .mobile-nav-open rules) instead of
@@ -981,28 +973,41 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // the normal column. Desktop is untouched: the drawer state is
   // only ever set on <lg viewports and the CSS only applies there.
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarOpenTick, setSidebarOpenTick] = useState(0);
   const mobileNavTouchX = useRef<number | null>(null);
   useEffect(() => {
     setRetailSidebarShown(false);
     setMobileNavOpen(false);
+    setSidebarOpenTick(0);
   }, [pathname]);
   useEffect(() => {
     const onToggleRetailSidebar = () => {
-      // Only sidebar-less retail-family pages have an override to
-      // flip; everywhere else the sidebar is already normally
-      // visible and the event must not hide it.
-      if (
-        !isRetailFamilyBusinessType(me?.businessType) ||
-        !isRetailFullWidthRoute(pathname)
-      ) {
+      // Owner order, 9 Dec 2026: every retail-family header back
+      // arrow toggles the sidebar in place. Sidebar-less pages
+      // flip their per-page override; Dashboard/shared pages flip
+      // the mobile drawer or desktop collapsed rail. This is the
+      // counter-consistent toggle: first click brings the sidebar,
+      // next click puts it away again.
+      if (!isRetailFamilyBusinessType(me?.businessType)) return;
+      const mobile =
+        typeof window !== "undefined" &&
+        window.matchMedia("(max-width: 1023.5px)").matches;
+      if (isRetailFullWidthRoute(pathname)) {
+        if (mobile) {
+          const next = !mobileNavOpen;
+          setMobileNavOpen(next);
+          setRetailSidebarShown(next);
+        } else {
+          setRetailSidebarShown((shown) => !shown);
+          setMobileNavOpen(false);
+        }
         return;
       }
-      setRetailSidebarShown((shown) => !shown);
-      if (
-        typeof window !== "undefined" &&
-        window.matchMedia("(max-width: 1023.5px)").matches
-      ) {
+      if (mobile) {
         setMobileNavOpen((open) => !open);
+      } else {
+        toggleSidebar();
+        setSidebarOpenTick((tick) => tick + 1);
       }
     };
     window.addEventListener(
@@ -1014,13 +1019,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         RETAIL_TOGGLE_SIDEBAR_EVENT,
         onToggleRetailSidebar,
       );
-  }, [pathname, me?.businessType]);
+  }, [pathname, me?.businessType, mobileNavOpen]);
   // Drawer housekeeping: Escape closes it; while open the page behind
   // cannot scroll (the drawer has its own scroll region).
   useEffect(() => {
     if (!mobileNavOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileNavOpen(false);
+      if (e.key === "Escape") {
+        setMobileNavOpen(false);
+        setRetailSidebarShown(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -1052,8 +1060,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // ">" expands it as before (the normal toggle). Everywhere else
   // the button is the plain collapse toggle, exactly as before.
   const onSidebarToggle = () => {
+    const retailFamily = isRetailFamilyBusinessType(me?.businessType);
+    const mobile =
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 1023.5px)").matches;
+    // In the mobile drawer this header button closes the drawer;
+    // changing the desktop rail preference from a phone would be
+    // invisible and confusing.
+    if (retailFamily && mobile && mobileNavOpen) {
+      setMobileNavOpen(false);
+      setRetailSidebarShown(false);
+      return;
+    }
     const overrideShown =
-      isRetailFamilyBusinessType(me?.businessType) &&
+      retailFamily &&
       isRetailFullWidthRoute(pathname) &&
       retailSidebarShown;
     if (
@@ -1062,6 +1082,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       document.documentElement.dataset.sidebar !== "collapsed"
     ) {
       setRetailSidebarShown(false);
+      setMobileNavOpen(false);
       return;
     }
     toggleSidebar();
@@ -1592,7 +1613,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // scroll krna prta h". Saved-scroll restore alone misses every
   // tab opened via Find / a dashboard card / a direct link (no
   // saved position, or Find filtering clamped it away). So the
-  // back pill records the tab being left (rememberBackReturn in
+  // legacy labelled back records the tab being left (rememberBackReturn in
   // ui.tsx) and ANY arrival from another tab is tracked here;
   // on landing the came-from tab's sidebar item is made visible
   // + highlighted, and a back-pill landing also restores the
@@ -1635,7 +1656,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     // would re-record cameFrom. Pathname changes drive this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
-  // Save each page's content scroll so a back-pill landing can
+  // Save each page's content scroll so a legacy back landing can
   // restore the exact place (dashboard start complaint above).
   // Retail pages scroll inside .retail-scroll (the fit-layout
   // region), not the window — capture-phase listening sees both;
@@ -1678,7 +1699,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
   useEffect(() => {
     if (meStatus === "loading" || navQuery !== "") return;
-    // Back-pill landing: restore the page's content scroll FIRST
+    // Legacy back landing: restore the page's content scroll FIRST
     // and independently of the sidebar — most retail tabs hide
     // the sidebar, so gating this on the nav existing would skip
     // it exactly where it matters (drive Dec 8: Prices content
@@ -1718,7 +1739,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       // exact complaint this feature exists to fix).
       nav.scrollTop = saved;
     }
-    // Came-from tab: the back pill's record wins; any other
+    // Came-from tab: the legacy back record wins; any other
     // arrival (sidebar link, browser back) uses the tracked
     // previous tab. Consumed once handled so later Find typing
     // never re-scrolls the nav under the owner.
@@ -1748,18 +1769,35 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         }
       }
     }
-    if (saved === 0 && !handledCameFrom) {
+    // When the owner opens the sidebar in place with the back
+    // arrow (or mobile drawer), the current tab must be visible
+    // and active. The saved scroll position still wins whenever
+    // it already shows that tab; only an off-screen active tab
+    // moves the nav, and the new place is saved.
+    const openedInPlace =
+      retailSidebarShown || mobileNavOpen || sidebarOpenTick > 0;
+    if (openedInPlace || (saved === 0 && !handledCameFrom)) {
       const active = nav.querySelector('[data-active="true"]');
       if (active instanceof HTMLElement) {
         const navRect = nav.getBoundingClientRect();
         const rect = active.getBoundingClientRect();
         if (!isElementVisibleInScrollParent(rect, navRect)) {
-          active.scrollIntoView({ block: "nearest" });
+          nav.scrollTop +=
+            rect.top - navRect.top - (nav.clientHeight - rect.height) / 2;
+          writeSidebarNavScroll(nav.scrollTop);
         }
       }
     }
     cameFromRef.current = null;
-  }, [pathname, meStatus, hideRetailSidebar, navQuery]);
+  }, [
+    pathname,
+    meStatus,
+    hideRetailSidebar,
+    navQuery,
+    retailSidebarShown,
+    mobileNavOpen,
+    sidebarOpenTick,
+  ]);
 
   if (bare) return <>{children}</>;
 
@@ -2004,7 +2042,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           mobileNavTouchX.current = null;
           if (startX === null) return;
           const endX = e.changedTouches[0]?.clientX ?? startX;
-          if (startX - endX > 60) setMobileNavOpen(false);
+          if (startX - endX > 60) {
+            setMobileNavOpen(false);
+            setRetailSidebarShown(false);
+          }
         }}
       >
         <div className="shell-head flex items-center border-b border-line px-5 py-5">
@@ -2261,7 +2302,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           aria-label="Close menu"
-          onClick={() => setMobileNavOpen(false)}
+          onClick={() => {
+            setMobileNavOpen(false);
+            setRetailSidebarShown(false);
+          }}
           className="fixed inset-0 z-40 bg-black/60 lg:hidden"
         />
       )}

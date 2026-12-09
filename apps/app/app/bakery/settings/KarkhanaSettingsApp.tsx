@@ -151,12 +151,7 @@ export default function KarkhanaSettingsApp() {
       <PageHeader
         title="Karkhana Settings"
         subtitle="Extra fields for karkhana records — add a field, rename it, or change its unit. The fields appear on the matching forms."
-        back={{ href: "/bakery/karkhana", label: "Karkhana" }}
-        actions={
-          <a href="/bakery/karkhana" className={btnGhostCls}>
-            Back to Karkhana
-          </a>
-        }
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} />

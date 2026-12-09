@@ -267,7 +267,7 @@ export default function UsersApp() {
       <PageHeader
         title="Users"
         subtitle="Add users for this shop and give each one a role. The role decides which screens they can open (see Security Users). Login is by email + password; the PIN is for the till."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll space-y-4">
         <ErrorBox error={error} />

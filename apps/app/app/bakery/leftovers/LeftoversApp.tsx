@@ -145,7 +145,7 @@ export default function LeftoversApp() {
       <PageHeader
         title="Leftovers"
         subtitle="Evening closing: what is left on the shelf, and write it off with a reason."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       <ErrorBox error={error} />

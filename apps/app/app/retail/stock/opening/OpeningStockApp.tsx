@@ -255,7 +255,7 @@ export default function OpeningStockApp() {
       <PageHeader
         title="Opening Stock"
         subtitle="Record the stock already in the shop when you start — separate from GRN. Each entry puts the quantities on hand at once, with their batch and cost, so on-hand quantities and average cost are right from day one."
-        back={{ href: "/retail/stock", label: "Stock" }}
+        back="sidebar"
         actions={
           <button
             type="button"

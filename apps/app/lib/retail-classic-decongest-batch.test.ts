@@ -106,10 +106,8 @@ test("grid: compact desktop-app rows (Nov 30 — py-0, h-[22px] inputs, no Stock
 });
 
 // --- Sidebar toggle (item 3): the arrow opens once, then closes --
-// The toggle belongs to the COUNTER's back arrow only (owner
-// rules 9 + 22 Nov 2026). PageHeader back NAVIGATES to the parent
-// page instead (owner order, 8 Dec 2026) and must NOT call the
-// toggle — see sidebar-scroll.test.ts for the navigation pin.
+// Owner order, 9 Dec 2026: the same icon-only toggle belongs to
+// every retail-family header back arrow, PageHeader included.
 test("sidebar: counter back arrow is a toggle event, not a one-way open", () => {
   assert.equal(
     shellNav.includes('RETAIL_TOGGLE_SIDEBAR_EVENT = "asan:retail-toggle-sidebar"'),
@@ -128,8 +126,8 @@ test("sidebar: counter back arrow is a toggle event, not a one-way open", () => 
   );
   assert.ok(!counterApp.includes("showRetailSidebar"), "CounterApp must not call the old one-way helper");
   assert.ok(
-    !ui.includes("toggleRetailSidebar"),
-    "ui.tsx (PageHeader) must not call toggleRetailSidebar — its back navigates",
+    ui.includes("onClick={toggleRetailSidebar}"),
+    "ui.tsx SidebarBackButton must call toggleRetailSidebar",
   );
   assert.ok(
     counterApp.includes("onOpenSidebar={toggleRetailSidebar}"),
@@ -137,7 +135,7 @@ test("sidebar: counter back arrow is a toggle event, not a one-way open", () => 
   );
 });
 
-test("sidebar: AppShell flips the override only on sidebar-less retail pages, and the header toggle hides an override-shown sidebar", () => {
+test("sidebar: AppShell flips the override on sidebar-less retail pages, and the header toggle hides an override-shown sidebar", () => {
   assert.ok(
     appShell.includes("RETAIL_TOGGLE_SIDEBAR_EVENT"),
     "AppShell must listen for the toggle event",

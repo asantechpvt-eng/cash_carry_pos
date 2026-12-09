@@ -95,7 +95,7 @@ export default function PurchasesApp() {
       <PageHeader
         title="Goods Received Note"
         subtitle="Goods received notes — what the shop bought, and what it cost. A GRN counts as a purchase once it is posted."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <>

@@ -448,7 +448,7 @@ export default function CategoriesApp() {
       <PageHeader
         title="Product Categories"
         subtitle="Every category on the shelf, with its products and stock value. Categories come from the products that carry them — there is no separate list to keep in sync."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
       />
 

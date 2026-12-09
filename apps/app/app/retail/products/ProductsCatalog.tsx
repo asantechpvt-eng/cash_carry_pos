@@ -1064,7 +1064,7 @@ export default function ProductsCatalog({
       <PageHeader
         title="Product Definition"
         subtitle="AsanTech Retail POS — the product catalog: prices, barcodes and pack sizes for the counter."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
         tone="light"
         actions={
           <>

@@ -322,7 +322,7 @@ export default function ProductionApp() {
       <PageHeader
         title="Production"
         subtitle="Karkhana production orders — start checks raw stock, complete deducts FEFO and creates the finished batch at the Karkhana. Move finished goods to the shop from Transfers."
-        back={{ href: "/retail/dashboard", label: "Dashboard" }}
+        back="sidebar"
       />
       <div className="retail-scroll">
       {error ? <ErrorBox error={error} /> : null}

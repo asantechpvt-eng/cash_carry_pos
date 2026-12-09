@@ -23,7 +23,6 @@
 // first real scan is still owed.
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
@@ -265,7 +264,7 @@ export default function LabelsApp() {
       <PageHeader
         title="Barcode Labels"
         subtitle="Select products, choose how many labels each one needs, then print. Each label shows the product name, the retail price and its barcode or SKU code."
-        back={{ href: "/retail/stock", label: "Stock" }}
+        back="sidebar"
         actions={
           <button type="button" className={btnCls} onClick={() => window.print()} disabled={labelProducts.length === 0}>
             Print Labels
@@ -377,7 +376,6 @@ export default function LabelsApp() {
           </div>
           <div className="mt-5">
             <button type="button" className={btnGhostCls} onClick={() => window.print()}>Print Labels</button>
-            <Link href="/retail/stock" className="ml-3 text-sm text-muted transition hover:text-ink">Back to Stock</Link>
           </div>
         </Card>
       )}

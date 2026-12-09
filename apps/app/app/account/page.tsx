@@ -18,7 +18,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiGet } from "@/lib/client";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
-import { Card, EmptyNote, ErrorBox, Field, btnCls, inputCls } from "../components/ui";
+import {
+  Card,
+  EmptyNote,
+  ErrorBox,
+  Field,
+  SidebarBackButton,
+  btnCls,
+  inputCls,
+} from "../components/ui";
 import {
   NOTIFICATION_KIND_META,
   mergePrefs,
@@ -151,9 +159,15 @@ export default function AccountPage() {
   return (
     <main className="mx-auto w-full max-w-[900px] p-6">
       <header className="flex flex-wrap items-center gap-3">
-        <Link href="/" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-ink">
-          ← Home
-        </Link>
+        {!me ? (
+          <span className="inline-flex h-11 w-11 shrink-0" aria-hidden="true" />
+        ) : isRetailFamilyBusinessType(me.businessType) ? (
+          <SidebarBackButton />
+        ) : (
+          <Link href="/" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-ink">
+            ← Home
+          </Link>
+        )}
         <h1 className="text-xl font-semibold">Account &amp; PIN</h1>
       </header>
 

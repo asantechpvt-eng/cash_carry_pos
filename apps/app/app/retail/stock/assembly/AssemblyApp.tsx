@@ -218,7 +218,7 @@ export default function AssemblyApp() {
       <PageHeader
         title="Product Assembly"
         subtitle="Assemble a finished product from its bill of materials — components are consumed first-expiry-first-out and the finished product is produced at the rolled-up component cost. Reversing an assembly puts every component back exactly as it was."
-        back={{ href: "/retail/stock", label: "Stock" }}
+        back="sidebar"
         actions={
           <button type="button" className={btnCls} onClick={() => setShowNew(true)}>
             New assembly
