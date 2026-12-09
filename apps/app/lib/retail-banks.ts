@@ -2,9 +2,12 @@
 // payment or a bank deposit goes to. Names are unique per tenant,
 // case-insensitive — the DB enforces it (uq_retail_banks_tenant_name);
 // the API pre-checks so a collision is a plain 409, never a raw
-// error. Deactivation (never delete) keeps old sales' bank
-// references intact; a deactivated bank simply stops being offered
-// for new payments.
+// error. (Owner Dec 9: "yaha 2 jga meezan ku likha araha h" —
+// "MEEZAN" and "MEEZAN BANK" are the same bank to the owner, so the
+// pre-check also compares names with a trailing "Bank" word removed;
+// the duplicate can never be created again.) Deactivation (never
+// delete) keeps old sales' bank references intact; a deactivated
+// bank simply stops being offered for new payments.
 import type { PoolClient } from "pg";
 
 export interface BankRow {
@@ -15,6 +18,38 @@ export interface BankRow {
   /** (218, owner Dec 9) The shop's separate Card Bank — card money
    *  lands here, never merged into the bank-transfer bank. */
   is_card_bank: boolean;
+}
+
+/** Comparison key for duplicate-bank detection: case, spacing and
+ *  punctuation ignored, and a trailing "Bank" word dropped — so
+ *  "MEEZAN", "Meezan Bank" and "MEEZAN  BANK" are one bank. A name
+ *  that is only "Bank" keeps its key (never empty). */
+export function bankNameKey(name: string): string {
+  const words = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter((w) => w.length > 0);
+  while (words.length > 1 && words[words.length - 1] === "bank") {
+    words.pop();
+  }
+  return words.join(" ");
+}
+
+/** The existing bank whose name is the same bank as `name`
+ *  (bankNameKey), or null. `excludeId` skips the bank being renamed. */
+export function findBankNameClash<T extends { id: string; name: string }>(
+  banks: readonly T[],
+  name: string,
+  excludeId?: string,
+): T | null {
+  const key = bankNameKey(name);
+  if (key.length === 0) return null;
+  return (
+    banks.find((b) => b.id !== excludeId && bankNameKey(b.name) === key) ??
+    null
+  );
 }
 
 export function bankListSql(): string {

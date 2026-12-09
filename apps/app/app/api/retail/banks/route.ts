@@ -14,6 +14,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import {
+  findBankNameClash,
   listBanks,
   parseBankCreate,
   parseBankUpdate,
@@ -92,13 +93,18 @@ export async function POST(req: Request) {
       | { id: string; name: string; account_no: string | null; is_active: boolean; is_card_bank: boolean }
       | { error: string; status: number };
     const created: Created = await withTenant(session.tenantId, async (client) => {
-      const clash = await client.query(
-        `SELECT id FROM retail_banks
-          WHERE tenant_id = $1 AND lower(btrim(name)) = lower(btrim($2))`,
-        [session.tenantId, parsed.name],
+      // (Owner Dec 9) "MEEZAN BANK" next to "MEEZAN" is the same
+      // bank twice — compare with the trailing "Bank" word dropped.
+      const existing = await client.query(
+        `SELECT id, name FROM retail_banks WHERE tenant_id = $1`,
+        [session.tenantId],
       );
-      if (clash.rows.length > 0) {
-        return { error: "A bank with this name already exists", status: 409 } as const;
+      const clash = findBankNameClash(existing.rows, parsed.name);
+      if (clash) {
+        return {
+          error: `A bank with this name already exists: ${clash.name}`,
+          status: 409,
+        } as const;
       }
       // (218) One Card Bank per tenant: marking the new bank as the
       // Card Bank unmarks the previous one in the same transaction.
@@ -159,13 +165,16 @@ export async function PATCH(req: Request) {
       const row = existing.rows[0];
       if (!row) return { error: "Bank not found", status: 404 } as const;
       if (parsed.name !== undefined) {
-        const clash = await client.query(
-          `SELECT id FROM retail_banks
-            WHERE tenant_id = $1 AND lower(btrim(name)) = lower(btrim($2)) AND id <> $3`,
-          [session.tenantId, parsed.name, parsed.id],
+        const existing = await client.query(
+          `SELECT id, name FROM retail_banks WHERE tenant_id = $1`,
+          [session.tenantId],
         );
-        if (clash.rows.length > 0) {
-          return { error: "A bank with this name already exists", status: 409 } as const;
+        const clash = findBankNameClash(existing.rows, parsed.name, parsed.id);
+        if (clash) {
+          return {
+            error: `A bank with this name already exists: ${clash.name}`,
+            status: 409,
+          } as const;
         }
       }
       const sets: string[] = [];
