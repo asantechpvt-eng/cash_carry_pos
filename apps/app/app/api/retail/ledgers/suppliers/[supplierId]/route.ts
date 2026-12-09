@@ -20,6 +20,7 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import { fetchSupplierDetail } from "@/lib/retail-supplier-ledger-store";
+import { outstandingPurchases } from "@/lib/retail-payment-allocation";
 import {
   isLedgerRange,
   resolveLedgerBounds,
@@ -95,7 +96,16 @@ export async function GET(req: Request, { params }: Ctx) {
   if (!detail) return notFound("Supplier not found");
   return NextResponse.json({
     range: rangeRaw,
-    supplier: detail,
+    supplier: {
+      ...detail,
+      // (owner Dec 10) Outstanding purchases oldest-first so Pay
+      // Supplier + slip show kitna maal, kitna paid, kitna baaki.
+      outstanding_purchases: outstandingPurchases(
+        detail.entries,
+        ["purchase", "opening"],
+        ["payment", "return"],
+      ),
+    },
     branch_filter: branchId ?? "all",
   });
 }

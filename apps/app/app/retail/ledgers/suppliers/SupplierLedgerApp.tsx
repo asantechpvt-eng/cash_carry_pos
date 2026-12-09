@@ -127,6 +127,10 @@ interface SupplierDetail {
     remainingBalancePaisa: number;
   };
   entries: SupplierEntry[];
+  outstanding_purchases?: {
+    ref: string; date: string; total_paisa: number;
+    paid_paisa: number; remaining_paisa: number;
+  }[];
 }
 
 function fmtDateTime(iso: string): string {
@@ -612,6 +616,7 @@ export default function SupplierLedgerApp({
     try {
       const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
       const result = await apiPost<{
+        allocations?: PaymentSlipInput["allocations"];
         bank_name?: string | null;
         bank_balances?: { bank_id: string | null; bank_name: string; channel?: string; balance_paisa: number }[];
       }>(`/api/retail/ledgers/suppliers/${selected.id}/payments`, {
@@ -647,6 +652,7 @@ export default function SupplierLedgerApp({
           0,
         ),
         note: payNote.trim() || null,
+        allocations: result.allocations,
       });
       setNotice(
         bankLine
@@ -1193,6 +1199,17 @@ export default function SupplierLedgerApp({
               <p className="mt-1 text-sm text-muted">
                 {selected.name} — payable {formatPaisa(selected.remaining_balance_paisa)}
               </p>
+              {(detail?.outstanding_purchases ?? []).length > 0 && (
+                <div className="mt-3 rounded-xl border border-line bg-raised/40 p-3 text-xs">
+                  <p className="font-bold text-ink">Outstanding purchases (oldest paid first)</p>
+                  {(detail?.outstanding_purchases ?? []).map((p) => (
+                    <div key={`${p.ref}-${p.date}`} className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-muted">
+                      <span className="font-semibold text-ink">{p.ref} · {p.date}</span>
+                      <span>Maal {formatPaisa(p.total_paisa)} · Paid {formatPaisa(p.paid_paisa)} · <strong className="text-red-500">Baaki {formatPaisa(p.remaining_paisa)}</strong></span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <label className="mt-4 block text-sm text-muted">
                 Amount (Rs)
                 <input

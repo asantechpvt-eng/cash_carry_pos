@@ -19,6 +19,7 @@ import {
   parseCreditLimitPaisa,
 } from "@/lib/retail-credit";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { outstandingPurchases } from "@/lib/retail-payment-allocation";
 
 type Ctx = { params: Promise<{ customerId: string }> };
 
@@ -47,7 +48,18 @@ export async function GET(_req: Request, { params }: Ctx) {
   );
   if (!ledger) return notFound("Customer not found");
   const { entries, ...customer } = ledger;
-  return NextResponse.json({ customer, entries });
+  return NextResponse.json({
+    customer,
+    entries,
+    outstanding_bills: outstandingPurchases(
+      entries.map((e) => ({
+        ...e,
+        ref: e.kind === "opening" ? "Opening balance" : `Bill ${e.created_at.slice(0, 10)}`,
+      })),
+      ["credit_sale", "opening"],
+      ["payment"],
+    ),
+  });
 }
 
 // PATCH /api/retail/credit/[customerId] — credit settings for the

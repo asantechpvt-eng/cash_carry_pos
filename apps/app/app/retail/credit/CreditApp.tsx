@@ -189,6 +189,9 @@ export default function CreditApp({
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
+  const [outstandingBills, setOutstandingBills] = useState<
+    { ref: string; date: string; total_paisa: number; paid_paisa: number; remaining_paisa: number }[]
+  >([]);
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [payOpen, setPayOpen] = useState(false);
@@ -330,10 +333,13 @@ export default function CreditApp({
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
     try {
-      const data = await apiGet<{ customer: CreditCustomer; entries: LedgerEntry[] }>(
-        `/api/retail/credit/${id}`,
-      );
+      const data = await apiGet<{
+        customer: CreditCustomer;
+        entries: LedgerEntry[];
+        outstanding_bills?: { ref: string; date: string; total_paisa: number; paid_paisa: number; remaining_paisa: number }[];
+      }>(`/api/retail/credit/${id}`);
       setEntries(data.entries ?? []);
+      setOutstandingBills(data.outstanding_bills ?? []);
       setCustomers((prev) =>
         prev.map((c) => (c.id === id ? { ...c, ...data.customer } : c)),
       );
@@ -492,6 +498,7 @@ export default function CreditApp({
     try {
       const needsBank = payMethod === "Bank Transfer" || payMethod === "Cheque";
       const result = await apiPost<{
+        allocations?: PaymentSlipInput["allocations"];
         bank_name?: string | null;
         bank_balances?: { bank_name: string; channel?: string; balance_paisa: number }[];
       }>(`/api/retail/credit/${selected.id}/payments`, {
@@ -526,6 +533,7 @@ export default function CreditApp({
           0,
         ),
         note: payNote.trim() || null,
+        allocations: result.allocations,
       });
       setNotice(
         bankLine
@@ -1421,6 +1429,17 @@ export default function CreditApp({
               <p className="mt-1 text-sm text-muted">
                 {selected.name} — outstanding {formatPaisa(selected.outstanding_paisa)}
               </p>
+              {outstandingBills.length > 0 && (
+                <div className="mt-3 rounded-xl border border-line bg-raised/40 p-3 text-xs">
+                  <p className="font-bold text-ink">Outstanding bills (oldest paid first)</p>
+                  {outstandingBills.map((b) => (
+                    <div key={`${b.ref}-${b.date}`} className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-muted">
+                      <span className="font-semibold text-ink">{b.ref}</span>
+                      <span>Bill {formatPaisa(b.total_paisa)} · Paid {formatPaisa(b.paid_paisa)} · <strong className="text-red-500">Baaki {formatPaisa(b.remaining_paisa)}</strong></span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <label className="mt-4 block text-sm text-muted">
                 Amount (Rs)
                 <input

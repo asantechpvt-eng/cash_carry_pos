@@ -22,6 +22,15 @@ export interface PaymentSlipInput {
   balanceAfterPaisa: number;
   paidByName?: string | null;
   note?: string | null;
+  /** Oldest-first allocation: which purchase/bill this settled. */
+  allocations?: {
+    ref: string;
+    date: string;
+    total_paisa: number;
+    paid_before_paisa: number;
+    allocated_paisa: number;
+    remaining_after_paisa: number;
+  }[];
 }
 
 function esc(value: string): string {
@@ -70,6 +79,16 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   ${input.note?.trim() ? row("Note", esc(input.note.trim())) : ""}
   <div style="border-top:1px dashed #111;margin:8px 0;"></div>
   ${row(balanceLabel, formatPaisa(input.balanceAfterPaisa), true)}
+  ${(input.allocations ?? []).length > 0 ? `
+  <div style="border-top:1px dashed #111;margin:8px 0;"></div>
+  <div style="font-weight:700;">${isSupplier ? "Against purchase" : "Against bill"}</div>
+  ${(input.allocations ?? []).map((a) => `
+    ${row(esc(a.ref) + " · " + esc(a.date), "")}
+    ${row("&nbsp;&nbsp;Total maal / bill", formatPaisa(a.total_paisa))}
+    ${row("&nbsp;&nbsp;Paid before", formatPaisa(a.paid_before_paisa))}
+    ${row("&nbsp;&nbsp;This payment", formatPaisa(a.allocated_paisa), true)}
+    ${row("&nbsp;&nbsp;Remaining", formatPaisa(a.remaining_after_paisa))}
+  `).join("")}` : ""}
   <div style="text-align:center;margin-top:14px;font-size:11px;color:#444;">
     Signature: ____________________
   </div>

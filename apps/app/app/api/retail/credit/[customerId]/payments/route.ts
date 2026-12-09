@@ -23,6 +23,7 @@ import {
 } from "@/lib/branch-stock";
 import {
   customerExists,
+  fetchCustomerLedger,
   fetchOutstanding,
   insertCreditEntry,
 } from "@/lib/retail-credit-store";
@@ -39,6 +40,11 @@ import {
 } from "@/lib/retail-money-movement-store";
 import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import {
+  allocatePayment,
+  allocationNoteSuffix,
+  outstandingPurchases,
+} from "@/lib/retail-payment-allocation";
 
 type Ctx = { params: Promise<{ customerId: string }> };
 
@@ -150,9 +156,22 @@ export async function POST(req: Request, { params }: Ctx) {
       if ("error" in bank) {
         return { error: bank.error, status: 400 } as const;
       }
+      const ledgerBefore = await fetchCustomerLedger(client, customerId);
+      const allocations = allocatePayment(
+        outstandingPurchases(
+          (ledgerBefore?.entries ?? []).map((e) => ({
+            ...e,
+            ref: e.kind === "opening" ? "Opening balance" : `Bill ${e.created_at.slice(0, 10)}`,
+          })),
+          ["credit_sale", "opening"],
+          ["payment"],
+        ),
+        amountPaisa,
+      );
       const entryNote =
         [
           `Payment by ${PAYMENT_METHOD_LABELS[method]}${bank.bankName ? ` — ${bank.bankName}` : ""}`,
+          allocationNoteSuffix(allocations) || null,
           note,
         ]
           .filter(Boolean)
@@ -194,6 +213,7 @@ export async function POST(req: Request, { params }: Ctx) {
       });
       const bankBalances = await fetchBankBalances(client);
       return {
+        allocations,
         outstanding_paisa: next.outstanding_paisa,
         payment_method: method,
         bank_id: bank.bankId,

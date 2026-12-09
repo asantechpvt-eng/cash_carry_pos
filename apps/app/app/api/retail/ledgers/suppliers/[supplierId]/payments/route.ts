@@ -22,6 +22,7 @@ import {
   lockedBranchId,
 } from "@/lib/branch-stock";
 import {
+  fetchSupplierDetail,
   fetchSupplierPayable,
   insertSupplierEntry,
   resolveSupplierEntryBranchId,
@@ -40,6 +41,11 @@ import {
 } from "@/lib/retail-money-movement-store";
 import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import {
+  allocatePayment,
+  allocationNoteSuffix,
+  outstandingPurchases,
+} from "@/lib/retail-payment-allocation";
 
 type Ctx = { params: Promise<{ supplierId: string }> };
 
@@ -147,9 +153,21 @@ export async function POST(req: Request, { params }: Ctx) {
       if ("error" in bank) {
         return { error: bank.error, status: 400 } as const;
       }
+      // Oldest-first allocation: which GRN(s) this payment
+      // settles — written on the ledger entry + returned for slip.
+      const detailBefore = await fetchSupplierDetail(client, supplierId, null);
+      const allocations = allocatePayment(
+        outstandingPurchases(
+          detailBefore?.entries ?? [],
+          ["purchase", "opening"],
+          ["payment", "return"],
+        ),
+        amountPaisa,
+      );
       const entryNote =
         [
           `Payment by ${PAYMENT_METHOD_LABELS[method]}${bank.bankName ? ` — ${bank.bankName}` : ""}`,
+          allocationNoteSuffix(allocations) || null,
           note,
         ]
           .filter(Boolean)
@@ -191,6 +209,7 @@ export async function POST(req: Request, { params }: Ctx) {
       });
       const bankBalances = await fetchBankBalances(client);
       return {
+        allocations,
         payable_paisa: next.payable_paisa,
         payment_method: method,
         bank_id: bank.bankId,
