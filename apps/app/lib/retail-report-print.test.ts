@@ -112,5 +112,7 @@ test("print header title source: every hub report carries a printable title", ()
   // Gross Profit.
   // Deleted/Edited Bill Audit (owner Dec 9, 2026): +1 — Deleted /
   // Edited Bill Audit (B).
-  assert.equal(allReports().length, 47, "the hub catalog holds 47 reports");
+  // Owner Capital Report (owner Dec 10, 2026): +1 — Owner Capital
+  // Report.
+  assert.equal(allReports().length, 48, "the hub catalog holds 48 reports");
 });
