@@ -3009,7 +3009,9 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                   ? "Wholesale"
                   : selectedCustomer.customer_type === "distributor"
                     ? "Distributor"
-                    : "Retail"}
+                    : selectedCustomer.customer_type === "none"
+                      ? "None"
+                      : "Retail"}
               </span>
               {wholesaleApplied && (
                 <span

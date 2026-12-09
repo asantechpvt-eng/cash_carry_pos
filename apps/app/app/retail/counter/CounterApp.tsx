@@ -8143,7 +8143,9 @@ export default function CounterApp() {
                       ? "Wholesale"
                       : selectedCustomer.customer_type === "distributor"
                         ? "Distributor"
-                        : "Retail"}
+                        : selectedCustomer.customer_type === "none"
+                      ? "None"
+                      : "Retail"}
                     {" · Credit limit "}
                     {formatPaisa(Number(selectedCustomer.credit_limit_paisa) || 0)}
                   </p>

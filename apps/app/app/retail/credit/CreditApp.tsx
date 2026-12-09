@@ -136,6 +136,7 @@ const TYPE_LABELS: Record<string, string> = {
   retail: "Retail",
   wholesale: "Wholesale",
   distributor: "Distributor",
+  none: "None",
 };
 
 function fmtDate(iso: string | null): string {
@@ -1094,6 +1095,7 @@ export default function CreditApp({
                       <option value="retail">Retail</option>
                       <option value="wholesale">Wholesale</option>
                       <option value="distributor">Distributor</option>
+                      <option value="none">None</option>
                     </select>
                   </label>
                   <label className="text-sm text-muted">
@@ -1313,6 +1315,7 @@ export default function CreditApp({
                   <option value="retail">Retail</option>
                   <option value="wholesale">Wholesale</option>
                   <option value="distributor">Distributor</option>
+                  <option value="none">None</option>
                 </select>
               </label>
               <div className="mt-3 grid grid-cols-2 gap-3">

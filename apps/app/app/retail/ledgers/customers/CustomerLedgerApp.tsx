@@ -78,6 +78,7 @@ const TYPE_LABELS: Record<string, string> = {
   retail: "Retail",
   wholesale: "Wholesale",
   distributor: "Distributor",
+  none: "None",
 };
 
 export default function CustomerLedgerApp() {

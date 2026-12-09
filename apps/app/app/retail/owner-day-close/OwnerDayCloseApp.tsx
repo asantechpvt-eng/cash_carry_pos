@@ -8,7 +8,7 @@
 // A-27, so this screen always ties to the reports. A minus figure
 // is always RED (owner Dec 9: "ye minus ku aya or red ku ni aya").
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { csvEscape } from "@/lib/retail-csv";
@@ -20,7 +20,6 @@ import {
   type OwnerDayClosePreset,
 } from "@/lib/retail-owner-day-close";
 import {
-  Card,
   ErrorBox,
   PageHeader,
   btnCls,
@@ -33,6 +32,13 @@ import {
   theadCls,
   trCls,
 } from "../../components/ui";
+import {
+  IconAccounting,
+  IconBanknote,
+  IconReports,
+  IconStore,
+  IconTill,
+} from "../../components/icons";
 
 interface Bucket {
   bills: number;
@@ -159,28 +165,133 @@ function StatCard({
   label,
   paisa,
   sub,
-  accent,
+  tone = "panel",
 }: {
   label: string;
   paisa: number;
   sub?: string;
-  accent?: boolean;
+  tone?: "hero" | "panel" | "amber" | "rose";
 }) {
+  const negative = paisa < 0;
+  if (tone === "hero") {
+    return (
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 p-5 text-white shadow-lg shadow-emerald-900/20">
+        <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-14 -left-6 h-28 w-28 rounded-full bg-white/10" />
+        <div className="relative text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-100">
+          {label}
+        </div>
+        <div className="relative mt-1.5 text-[30px] font-extrabold leading-none tabular-nums">
+          {formatPaisa(paisa)}
+        </div>
+        {sub ? (
+          <div className="relative mt-2 text-xs font-medium text-emerald-100/90">
+            {sub}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  const bar =
+    tone === "amber"
+      ? "from-amber-400 to-orange-500"
+      : tone === "rose"
+        ? "from-rose-400 to-red-500"
+        : "from-teal-400 to-emerald-500";
   return (
     <div
-      className={`rounded-2xl border p-4 shadow-sm ${
-        accent
-          ? "border-emerald-200 bg-emerald-50"
+      className={`relative overflow-hidden rounded-3xl border p-5 shadow-sm ${
+        negative
+          ? "border-red-500/40 bg-red-500/[0.06]"
           : "border-line bg-panel"
       }`}
     >
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+      <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${bar}`} />
+      <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
         {label}
       </div>
-      <div className="mt-1 text-[22px] font-bold leading-tight text-ink">
+      <div className="mt-1.5 text-[28px] font-extrabold leading-none tabular-nums text-ink">
         <Money paisa={paisa} />
       </div>
-      {sub ? <div className="mt-0.5 text-xs text-muted">{sub}</div> : null}
+      {sub ? <div className="mt-2 text-xs font-medium text-muted">{sub}</div> : null}
+    </div>
+  );
+}
+
+/** Premium section shell — icon chip header, clean body. */
+function Section({
+  title,
+  subtitle,
+  icon,
+  chipCls,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  icon: ReactNode;
+  chipCls: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-3xl border border-line bg-panel shadow-sm">
+      <header className="flex items-center gap-3 border-b border-line/70 px-5 py-4">
+        <span
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-white shadow-sm ${chipCls}`}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2 className="truncate text-[15px] font-bold tracking-tight text-ink">
+            {title}
+          </h2>
+          {subtitle ? (
+            <p className="truncate text-xs text-muted">{subtitle}</p>
+          ) : null}
+        </div>
+      </header>
+      <div className="px-5 py-3">{children}</div>
+    </section>
+  );
+}
+
+/** Payment split row with share bar (Card / Bank / Cash, always separate). */
+function PayLine({
+  label,
+  paisa,
+  total,
+  barCls,
+}: {
+  label: string;
+  paisa: number;
+  total: number;
+  barCls: string;
+}) {
+  const share =
+    total > 0 && paisa > 0 ? Math.min(100, (paisa / total) * 100) : 0;
+  return (
+    <div className="border-b border-line/50 py-2.5 last:border-0">
+      <div className="flex items-baseline justify-between gap-4">
+        <div className="flex items-center gap-2 text-sm font-medium text-ink">
+          <span className={`h-2.5 w-2.5 rounded-full ${barCls}`} />
+          {label}
+        </div>
+        <div className="flex items-baseline gap-2 tabular-nums">
+          {total > 0 ? (
+            <span className="text-xs font-medium text-muted">
+              {share.toFixed(0)}%
+            </span>
+          ) : null}
+          <span className="font-bold">
+            <Money paisa={paisa} />
+          </span>
+        </div>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-inset">
+        <div
+          className={`h-full rounded-full ${barCls} transition-all duration-500`}
+          style={{ width: `${share}%` }}
+        />
+      </div>
     </div>
   );
 }
@@ -196,19 +307,32 @@ function Line({
   strong?: boolean;
   sub?: string;
 }) {
+  if (strong) {
+    return (
+      <div
+        className={`my-2 flex items-baseline justify-between gap-4 rounded-2xl px-4 py-3 ${
+          paisa < 0 ? "bg-red-500/10" : "bg-emerald-500/10"
+        }`}
+      >
+        <div className="font-bold text-ink">
+          {label}
+          {sub ? (
+            <span className="ml-2 text-xs font-medium text-muted">{sub}</span>
+          ) : null}
+        </div>
+        <div className="text-lg font-extrabold tabular-nums">
+          <Money paisa={paisa} />
+        </div>
+      </div>
+    );
+  }
   return (
-    <div
-      className={`flex items-baseline justify-between gap-4 py-1.5 ${
-        strong ? "border-t border-line pt-2.5" : ""
-      }`}
-    >
-      <div className={strong ? "font-semibold text-ink" : "text-ink"}>
+    <div className="flex items-baseline justify-between gap-4 border-b border-line/50 py-2 last:border-0">
+      <div className="text-sm text-ink2">
         {label}
         {sub ? <span className="ml-2 text-xs text-muted">{sub}</span> : null}
       </div>
-      <div
-        className={`tabular-nums ${strong ? "text-lg font-bold" : "font-medium"}`}
-      >
+      <div className="font-semibold tabular-nums text-ink">
         <Money paisa={paisa} />
       </div>
     </div>
@@ -353,7 +477,7 @@ export default function OwnerDayCloseApp() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pb-10">
+    <div className="mx-auto w-full max-w-[1440px] px-4 pb-10 sm:px-6">
       <PageHeader
         title="ACC Day Close"
         subtitle="The whole shop's day on one screen — sale, money in and out, drawer, banks and profit. Owner / supervisor only."
@@ -381,42 +505,24 @@ export default function OwnerDayCloseApp() {
         }
       />
 
-      {/* Close the day from here (owner Dec 9 ~20:54: "day close
-          krny ka button kaha h ?? confusion h abe b") — the same
-          cashier Day Close flow/API in a popup: counted cash,
-          bank deposit, keep float, session close. One record,
-          never a double close. */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-600/30 bg-emerald-500/10 px-4 py-3">
-        <p className="text-sm text-ink">
-          <strong>Close today&apos;s day here</strong> — count the drawer cash,
-          deposit to bank, keep tomorrow&apos;s float. Same Day Close as the
-          counter, one record only.
-        </p>
-        <button
-          type="button"
-          className="rounded-xl bg-emerald-600 px-6 py-3 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
-          onClick={() => setShowClose(true)}
-        >
-          Day Close
-        </button>
-      </div>
-
       {/* Date chips + branch */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-panel p-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-1 rounded-full bg-inset p-1">
         {OWNER_DAY_CLOSE_PRESETS.map((p) => (
           <button
             key={p.key}
             type="button"
             onClick={() => setPreset(p.key)}
-            className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
+            className={`rounded-full px-4 py-2 text-sm font-semibold transition-all ${
               preset === p.key
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-line bg-panel text-ink hover:border-emerald-400"
+                ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-900/20"
+                : "text-ink2 hover:bg-panel hover:text-ink"
             }`}
           >
             {p.label}
           </button>
         ))}
+        </div>
         {preset === "custom" ? (
           <span className="flex items-center gap-2">
             <input
@@ -437,12 +543,12 @@ export default function OwnerDayCloseApp() {
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          <label className="text-sm text-muted" htmlFor="odc-branch">
+          <label className="text-sm font-semibold text-muted" htmlFor="odc-branch">
             Branch
           </label>
           <select
             id="odc-branch"
-            className="rounded-xl border border-line bg-inset px-3 py-1.5 text-sm text-ink"
+            className="rounded-full border border-line bg-inset px-4 py-2 text-sm font-semibold text-ink outline-none transition hover:border-emerald-400"
             value={branch}
             onChange={(e) => setBranch(e.target.value)}
           >
@@ -463,20 +569,27 @@ export default function OwnerDayCloseApp() {
 
       {data && c ? (
         <div className={loading ? "opacity-60 transition-opacity" : ""}>
-          <div className="mb-4 text-sm text-muted">
-            {data.from === data.to
-              ? data.from
-              : `${data.from} to ${data.to}`}{" "}
-            · {branchLabel}
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-emerald-500/10 px-3.5 py-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+              {data.from === data.to
+                ? data.from
+                : `${data.from} to ${data.to}`}
+            </span>
+            <span className="rounded-full bg-inset px-3.5 py-1.5 text-sm font-semibold text-ink2">
+              {branchLabel}
+            </span>
+            <span className="text-xs text-muted">
+              Use the Day Close button above to count the cash and close the day.
+            </span>
           </div>
 
           {/* Headline figures */}
-          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
               label="Total sale"
               paisa={c.total_paisa}
               sub={`${c.bills} bills · discount ${formatPaisa(c.discount_paisa)}`}
-              accent
+              tone="hero"
             />
             <StatCard
               label="Gross profit"
@@ -488,6 +601,7 @@ export default function OwnerDayCloseApp() {
               }
             />
             <StatCard
+              tone="amber"
               label="Cash you should have"
               paisa={data.drawer.cash_you_should_have_paisa}
               sub={
@@ -499,14 +613,20 @@ export default function OwnerDayCloseApp() {
               }
             />
             <StatCard
+              tone="rose"
               label="Expenses"
               paisa={data.expenses.total_paisa}
               sub={`${data.expenses.count} entries`}
             />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Sale">
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <Section
+              title="Sale & Profit"
+              subtitle="Gross sale to net profit, one clear account"
+              icon={<IconReports className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-emerald-500 to-teal-600"
+            >
               <Line label="Gross sale" paisa={c.gross_paisa} />
               <Line label="Discount given" paisa={-c.discount_paisa} />
               <Line
@@ -552,37 +672,90 @@ export default function OwnerDayCloseApp() {
                 strong
                 sub="gross + other income − expenses"
               />
-            </Card>
+            </Section>
 
-            <Card title="How the sale was paid">
-              <Line label="Cash" paisa={c.cash_paisa} />
-              <Line
-                label={`Card — ${cardBank?.name ?? "Card Bank"}`}
-                paisa={c.card_paisa}
-              />
-              <Line
-                label={`Bank Transfer — ${bank?.name ?? "Bank"}`}
-                paisa={c.bank_transfer_paisa}
-              />
-              <Line label="Credit (khata)" paisa={c.credit_paisa} />
-              {c.jazzcash_paisa !== 0 ? (
-                <Line label="JazzCash" paisa={c.jazzcash_paisa} />
-              ) : null}
-              {c.easypaisa_paisa !== 0 ? (
-                <Line label="EasyPaisa" paisa={c.easypaisa_paisa} />
-              ) : null}
-              {c.cash_on_delivery_paisa !== 0 ? (
-                <Line label="Cash on Delivery" paisa={c.cash_on_delivery_paisa} />
-              ) : null}
+            <Section
+              title="How the sale was paid"
+              subtitle="Card and Bank Transfer are always separate"
+              icon={<IconBanknote className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-sky-500 to-blue-600"
+            >
+              {(() => {
+                const paidTotal =
+                  Math.max(0, c.cash_paisa) +
+                  Math.max(0, c.card_paisa) +
+                  Math.max(0, c.bank_transfer_paisa) +
+                  Math.max(0, c.credit_paisa) +
+                  Math.max(0, c.jazzcash_paisa) +
+                  Math.max(0, c.easypaisa_paisa) +
+                  Math.max(0, c.cash_on_delivery_paisa);
+                return (
+                  <>
+                    <PayLine
+                      label="Cash"
+                      paisa={c.cash_paisa}
+                      total={paidTotal}
+                      barCls="bg-emerald-500"
+                    />
+                    <PayLine
+                      label={`Card — ${cardBank?.name ?? "Card Bank"}`}
+                      paisa={c.card_paisa}
+                      total={paidTotal}
+                      barCls="bg-sky-500"
+                    />
+                    <PayLine
+                      label={`Bank Transfer — ${bank?.name ?? "Bank"}`}
+                      paisa={c.bank_transfer_paisa}
+                      total={paidTotal}
+                      barCls="bg-violet-500"
+                    />
+                    <PayLine
+                      label="Credit (khata)"
+                      paisa={c.credit_paisa}
+                      total={paidTotal}
+                      barCls="bg-amber-500"
+                    />
+                    {c.jazzcash_paisa !== 0 ? (
+                      <PayLine
+                        label="JazzCash"
+                        paisa={c.jazzcash_paisa}
+                        total={paidTotal}
+                        barCls="bg-rose-500"
+                      />
+                    ) : null}
+                    {c.easypaisa_paisa !== 0 ? (
+                      <PayLine
+                        label="EasyPaisa"
+                        paisa={c.easypaisa_paisa}
+                        total={paidTotal}
+                        barCls="bg-teal-500"
+                      />
+                    ) : null}
+                    {c.cash_on_delivery_paisa !== 0 ? (
+                      <PayLine
+                        label="Cash on Delivery"
+                        paisa={c.cash_on_delivery_paisa}
+                        total={paidTotal}
+                        barCls="bg-orange-500"
+                      />
+                    ) : null}
+                  </>
+                );
+              })()}
               {c.split_paisa !== 0 ? (
                 <div className="pt-1 text-xs text-muted">
                   Split bills {formatPaisa(c.split_paisa)} — each part is
                   already counted in its own line above.
                 </div>
               ) : null}
-            </Card>
+            </Section>
 
-            <Card title="Money in / out (ledgers)">
+            <Section
+              title="Money in / out (ledgers)"
+              subtitle="Customer receipts, supplier payments, expenses"
+              icon={<IconAccounting className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-violet-500 to-purple-600"
+            >
               <Line
                 label="Customer receipts"
                 paisa={data.customer_receipts.total}
@@ -628,9 +801,14 @@ export default function OwnerDayCloseApp() {
                 paisa={data.supplier_payments.total + data.expenses.total_paisa}
                 strong
               />
-            </Card>
+            </Section>
 
-            <Card title="Cash drawer">
+            <Section
+              title="Cash drawer"
+              subtitle="Float in, cash out — what should be in the drawer"
+              icon={<IconTill className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-amber-500 to-orange-600"
+            >
               <Line label="Opening float" paisa={data.drawer.float_paisa} />
               <Line label="Cash sale" paisa={data.drawer.cash_sale_paisa} />
               <Line
@@ -713,40 +891,88 @@ export default function OwnerDayCloseApp() {
                     : ""}
                 </div>
               ))}
-            </Card>
+            </Section>
 
-            <Card title="Bank balances (now)">
+            <Section
+              title="Bank balances (now)"
+              subtitle="Card money and bank money, never mixed"
+              icon={<IconBanknote className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-teal-500 to-emerald-600"
+            >
               {data.banks.length === 0 ? (
                 <div className="text-sm text-muted">No bank accounts yet.</div>
               ) : (
-                data.banks.map((b) => (
-                  <Line
-                    key={b.id}
-                    label={`${b.name} (${b.is_card_bank ? "Card" : "Bank"})`}
-                    paisa={b.balance_paisa}
-                  />
-                ))
+                <div className="grid gap-3 py-2 sm:grid-cols-2">
+                  {data.banks.map((b) => (
+                    <div
+                      key={b.id}
+                      className={`rounded-2xl border p-4 ${
+                        b.is_card_bank
+                          ? "border-sky-500/30 bg-sky-500/[0.07]"
+                          : "border-violet-500/30 bg-violet-500/[0.07]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white ${
+                          b.is_card_bank ? "bg-sky-500" : "bg-violet-500"
+                        }`}
+                      >
+                        {b.is_card_bank ? "Card" : "Bank Transfer"}
+                      </span>
+                      <div className="mt-2 text-sm font-bold text-ink">
+                        {b.name}
+                      </div>
+                      <div className="mt-0.5 text-[22px] font-extrabold tabular-nums text-ink">
+                        <Money paisa={b.balance_paisa} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
               <div className="pt-1 text-xs text-muted">
                 Card money and bank money are always separate.
               </div>
-            </Card>
+            </Section>
 
-            <Card title="Position now">
-              <Line
-                label="Khata receivable — customers owe"
-                paisa={data.khata_receivable_paisa}
-              />
-              <Line
-                label="Supplier payable — we owe"
-                paisa={data.supplier_payable_paisa}
-              />
-            </Card>
+            <Section
+              title="Position now"
+              subtitle="What customers owe us, what we owe suppliers"
+              icon={<IconStore className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-rose-500 to-red-600"
+            >
+              <div className="grid gap-3 py-2 sm:grid-cols-2">
+                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+                    Khata receivable
+                  </div>
+                  <div className="mt-1 text-[22px] font-extrabold tabular-nums text-ink">
+                    <Money paisa={data.khata_receivable_paisa} />
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted">
+                    Customers owe us
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-rose-500/30 bg-rose-500/[0.07] p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+                    Supplier payable
+                  </div>
+                  <div className="mt-1 text-[22px] font-extrabold tabular-nums text-ink">
+                    <Money paisa={data.supplier_payable_paisa} />
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted">We owe suppliers</div>
+                </div>
+              </div>
+            </Section>
           </div>
 
           {/* Branch-wise */}
-          <div className="mt-4">
-            <Card title="Branch-wise sale">
+          <div className="mt-5">
+            <Section
+              title="Branch-wise sale"
+              subtitle="Every branch, side by side"
+              icon={<IconStore className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-emerald-500 to-green-600"
+            >
               <div className={tableWrapCls}>
                 <table className="w-full">
                   <thead className={theadCls}>
@@ -782,6 +1008,54 @@ export default function OwnerDayCloseApp() {
                         </td>
                       </tr>
                     ))}
+                    {data.branches.length > 1 ? (
+                      <tr className="border-t-2 border-line bg-emerald-500/[0.06] font-bold">
+                        <td className={tdCls}>Total</td>
+                        <td className={tdNumCls}>
+                          {data.branches.reduce((a, b) => a + b.bills, 0)}
+                        </td>
+                        <td className={tdNumCls}>
+                          <Money
+                            paisa={data.branches.reduce(
+                              (a, b) => a + b.total_paisa,
+                              0,
+                            )}
+                          />
+                        </td>
+                        <td className={tdNumCls}>
+                          <Money
+                            paisa={data.branches.reduce(
+                              (a, b) => a + b.cash_paisa,
+                              0,
+                            )}
+                          />
+                        </td>
+                        <td className={tdNumCls}>
+                          <Money
+                            paisa={data.branches.reduce(
+                              (a, b) => a + b.card_paisa,
+                              0,
+                            )}
+                          />
+                        </td>
+                        <td className={tdNumCls}>
+                          <Money
+                            paisa={data.branches.reduce(
+                              (a, b) => a + b.bank_transfer_paisa,
+                              0,
+                            )}
+                          />
+                        </td>
+                        <td className={tdNumCls}>
+                          <Money
+                            paisa={data.branches.reduce(
+                              (a, b) => a + b.credit_paisa,
+                              0,
+                            )}
+                          />
+                        </td>
+                      </tr>
+                    ) : null}
                     {data.branches.length === 0 ? (
                       <tr className={trCls}>
                         <td className={tdCls} colSpan={7}>
@@ -792,12 +1066,17 @@ export default function OwnerDayCloseApp() {
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </Section>
           </div>
 
           {/* Counter-wise */}
-          <div className="mt-4">
-            <Card title="Counter-wise sale">
+          <div className="mt-5">
+            <Section
+              title="Counter-wise sale"
+              subtitle="Every counter, side by side"
+              icon={<IconTill className="h-5 w-5" />}
+              chipCls="bg-gradient-to-br from-slate-500 to-slate-700"
+            >
               <div className={tableWrapCls}>
                 <table className="w-full">
                   <thead className={theadCls}>
@@ -848,7 +1127,7 @@ export default function OwnerDayCloseApp() {
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </Section>
           </div>
         </div>
       ) : null}

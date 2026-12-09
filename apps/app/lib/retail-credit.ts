@@ -11,7 +11,10 @@
 // lower it. Outstanding = SUM(amount_paisa) — there is no stored
 // balance to drift.
 
-export const CUSTOMER_TYPES = ["retail", "wholesale", "distributor"] as const;
+// Owner Dec 9, 2026 ~21:56: "ap type mn none ki field b lga do" —
+// "none" = aam customer, koi khaas price nahi (normal rate, same
+// as retail pricing; only wholesale/distributor get wholesale rate).
+export const CUSTOMER_TYPES = ["retail", "wholesale", "distributor", "none"] as const;
 export type CustomerType = (typeof CUSTOMER_TYPES)[number];
 
 export function isCustomerType(value: unknown): value is CustomerType {

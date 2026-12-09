@@ -9,6 +9,7 @@ import {
   defaultBillCreditAllowed,
   evaluateCreditLimit,
   isOverLimit,
+  isCustomerType,
   isWholesaleCustomerType,
   outstandingFromEntries,
   parseCreditAmountPaisa,
@@ -79,6 +80,9 @@ test("wholesale customer types", () => {
   assert.equal(isWholesaleCustomerType("wholesale"), true);
   assert.equal(isWholesaleCustomerType("distributor"), true);
   assert.equal(isWholesaleCustomerType("retail"), false);
+  // Owner Dec 9: type "none" = aam customer, koi khaas price nahi.
+  assert.equal(isCustomerType("none"), true);
+  assert.equal(isWholesaleCustomerType("none"), false);
   assert.equal(isWholesaleCustomerType(null), false);
 });
 

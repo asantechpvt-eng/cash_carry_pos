@@ -77,7 +77,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   let customerType: string | undefined;
   if (body.customerType !== undefined && body.customerType !== null) {
     if (!isCustomerType(body.customerType)) {
-      return badRequest("customerType must be retail, wholesale or distributor");
+      return badRequest("customerType must be retail, wholesale, distributor or none");
     }
     customerType = body.customerType;
   }

@@ -356,7 +356,7 @@ export default function CustomersApp() {
               <label className="text-sm text-muted">
                 Customer Type
                 <select className={inputCls} value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Customer type">
-                  <option value="">No type</option>
+                  <option value="">None</option>
                   {types.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} ({Number(t.discount_percent)}% discount){t.is_default ? " — default" : ""}
@@ -973,7 +973,7 @@ function EditCustomerPopup({
           <label className="text-sm text-muted">
             Customer Type
             <select className={inputCls} value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Customer type">
-              <option value="">No type</option>
+              <option value="">None</option>
               {types.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} ({Number(t.discount_percent)}% discount){t.is_default ? " — default" : ""}

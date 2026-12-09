@@ -309,7 +309,7 @@ export default function AddCustomerPopup({
               onChange={(e) => set({ customerTypeId: e.target.value })}
               aria-label="Customer type"
             >
-              <option value="">No type</option>
+              <option value="">None</option>
               {customerTypes.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} ({Number(t.discount_percent)}% discount)
