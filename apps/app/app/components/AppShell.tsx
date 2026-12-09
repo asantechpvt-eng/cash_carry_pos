@@ -168,7 +168,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // ny owner k liye b bnana hai") — the whole shop's day on one
   // screen, beside the cashier Day Close. Owner/supervisor only
   // (NAV_ROLES below; the API 403s a cashier).
-  { href: "/retail/owner-day-close", label: "Owner Day Close", icon: IconOwner },
+  { href: "/retail/owner-day-close", label: "ACC Day Close", icon: IconOwner },
   // (DoE Train B, Nov 2026) Reports + Schemes were built with
   // their APIs, pages and retail-nav allowlist entries but no
   // sidebar entry, so no one could reach them from the shell.

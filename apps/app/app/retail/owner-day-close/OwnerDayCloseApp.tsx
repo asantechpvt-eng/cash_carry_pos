@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { csvEscape } from "@/lib/retail-csv";
+import { DayClosePopup } from "../day-close/EasyDayClose";
 import {
   OWNER_DAY_CLOSE_PRESETS,
   ownerDayCloseCsvRows,
@@ -238,6 +239,7 @@ export default function OwnerDayCloseApp() {
   const [data, setData] = useState<OwnerDayCloseData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showClose, setShowClose] = useState(false);
 
   const range = useMemo(() => {
     if (preset === "custom") return { from: customFrom, to: customTo };
@@ -261,7 +263,7 @@ export default function OwnerDayCloseApp() {
       );
       setData(d);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load Owner Day Close.");
+      setError(e instanceof Error ? e.message : "Could not load ACC Day Close.");
     } finally {
       setLoading(false);
     }
@@ -345,7 +347,7 @@ export default function OwnerDayCloseApp() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `owner-day-close-${data.from}-to-${data.to}.csv`;
+    a.download = `acc-day-close-${data.from}-to-${data.to}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -353,10 +355,17 @@ export default function OwnerDayCloseApp() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-10">
       <PageHeader
-        title="Owner Day Close"
+        title="ACC Day Close"
         subtitle="The whole shop's day on one screen — sale, money in and out, drawer, banks and profit. Owner / supervisor only."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-xl bg-emerald-600 px-6 py-3 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
+              onClick={() => setShowClose(true)}
+            >
+              Day Close
+            </button>
             <button type="button" className={btnGhostCls} onClick={downloadCsv} disabled={!data}>
               Download CSV
             </button>
@@ -371,6 +380,26 @@ export default function OwnerDayCloseApp() {
           </div>
         }
       />
+
+      {/* Close the day from here (owner Dec 9 ~20:54: "day close
+          krny ka button kaha h ?? confusion h abe b") — the same
+          cashier Day Close flow/API in a popup: counted cash,
+          bank deposit, keep float, session close. One record,
+          never a double close. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-600/30 bg-emerald-500/10 px-4 py-3">
+        <p className="text-sm text-ink">
+          <strong>Close today&apos;s day here</strong> — count the drawer cash,
+          deposit to bank, keep tomorrow&apos;s float. Same Day Close as the
+          counter, one record only.
+        </p>
+        <button
+          type="button"
+          className="rounded-xl bg-emerald-600 px-6 py-3 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
+          onClick={() => setShowClose(true)}
+        >
+          Day Close
+        </button>
+      </div>
 
       {/* Date chips + branch */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -823,6 +852,17 @@ export default function OwnerDayCloseApp() {
           </div>
         </div>
       ) : null}
+      {showClose && (
+        <DayClosePopup
+          mode="close"
+          counterNo={1}
+          branchId={branch}
+          onClose={() => {
+            setShowClose(false);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }
