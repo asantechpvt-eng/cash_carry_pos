@@ -539,7 +539,7 @@ export default function ReceiveApp() {
   if (held) {
     return (
       <div className="retail-neat retail-fit space-y-4">
-        <PageHeader title="GRN Hold" subtitle="The draft is saved and the stock has NOT been added yet." back="sidebar" />
+        <PageHeader title="GRN Hold" subtitle="The draft is saved and the stock has NOT been added yet." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} />
         {/* (Train C + screens-audit) Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
         <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
         <Card title="Draft Saved — Held">
@@ -565,7 +565,7 @@ export default function ReceiveApp() {
   if (done) {
     return (
       <div className="retail-neat retail-fit space-y-4">
-        <PageHeader title="GRN Received" subtitle="The Goods Receipt Note is recorded as received. The stock will be added when it is posted from Goods Receipts Posting." back="sidebar" />
+        <PageHeader title="GRN Received" subtitle="The Goods Receipt Note is recorded as received. The stock will be added when it is posted from Goods Receipts Posting." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} />
         {/* (Train C + screens-audit) Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
         <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
         <Card title="Receiving Complete">
@@ -601,7 +601,7 @@ export default function ReceiveApp() {
       <PageHeader
         title="Goods Receipt Note"
         subtitle="Record a supplier delivery in five steps. A Goods Receipt Note is created and received only at the final confirmation, then posted from Goods Receipts Posting to add the stock."
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
           /* Close (✕) — the wizard's one clear exit (owner Dec 2:
              no close option on the purchase screens; the arrow

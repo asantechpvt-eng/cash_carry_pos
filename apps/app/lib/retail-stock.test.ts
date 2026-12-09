@@ -413,9 +413,9 @@ test("movement tabs: every kind has a tab, and no kind is hidden", async () => {
   ]);
 });
 
-// (Dec 9, owner order — header back is icon-only and opens the
-// sidebar; the old labelled "← Stock" link is removed.)
-test("movement screen: icon-only sidebar back, no labelled Stock link", async () => {
+// (Dec 9, owner orders — header back is icon-only; Movement is an
+// INNER page under Stock, so its arrow returns to Stock, no label.)
+test("movement screen: icon-only inner back to Stock, no labelled link", async () => {
   const { readFileSync } = await import("node:fs");
   const movementApp = readFileSync(
     new URL(
@@ -425,12 +425,14 @@ test("movement screen: icon-only sidebar back, no labelled Stock link", async ()
     "utf8",
   );
   assert.ok(
-    movementApp.includes('back="sidebar"'),
-    "Movement must use the shared sidebar back arrow",
+    movementApp.includes(
+      'back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}',
+    ),
+    "Movement inner back must return to Stock icon-only",
   );
   assert.ok(
     !movementApp.includes("← Stock") &&
-      !movementApp.includes('aria-label="Back to Stock"'),
+      !movementApp.includes(">Stock</span>"),
     "the labelled Stock back link must be gone from Movement",
   );
 });

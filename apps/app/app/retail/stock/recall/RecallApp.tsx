@@ -140,7 +140,7 @@ export default function RecallApp() {
       <PageHeader
         title="Lot recall"
         subtitle="Find every sale and usage of one batch — so a bad lot can be traced in minutes, not hours."
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         tone="light"
       />
       <div className="retail-scroll space-y-4">

@@ -294,7 +294,7 @@ export default function MovementApp() {
             ? "Every stock movement for one product — receipts, sales, voids, adjustments, transfers, returns and production."
             : "Every stock movement for one product — receipts, sales, voids, adjustments, transfers and returns."
         }
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         tone="light"
       />
       <div className="retail-scroll space-y-4">

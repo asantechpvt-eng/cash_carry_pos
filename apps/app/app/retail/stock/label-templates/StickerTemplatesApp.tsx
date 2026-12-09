@@ -738,7 +738,7 @@ export default function StickerTemplatesApp() {
       <PageHeader
         title="Sticker Templates"
         subtitle="Every sticker type at its real size — barcode rolls, shelf stickers, price tags, offer stickers and A4 sheets. Pick a template, pick products, print."
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
           <button
             type="button"

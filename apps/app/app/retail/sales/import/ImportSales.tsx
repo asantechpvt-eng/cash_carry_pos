@@ -118,7 +118,7 @@ export default function ImportSales() {
       <PageHeader
         title="Load Sales (CSV)"
         subtitle="Bring historical bills from your previous system. Each bill becomes a completed sale on its own date, marked as imported. Products are matched by barcode or SKU, customers by phone or exact name — nothing is created for you. Importing the same file twice is safe: bills already loaded are skipped."
-        back="sidebar"
+        back={{ href: "/retail/sales", label: "Sales", iconOnly: true }}
         tone="light"
       />
       <div className="retail-scroll space-y-4">

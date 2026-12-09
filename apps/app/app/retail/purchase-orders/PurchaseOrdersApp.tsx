@@ -345,7 +345,7 @@ export default function PurchaseOrdersApp() {
       <PageHeader
         title="Purchase Orders"
         subtitle="Order stock from a supplier before it arrives — receiving an order puts the goods into stock, exactly once."
-        back="sidebar"
+        back={{ href: "/retail/purchases", label: "Goods Received Note", iconOnly: true }}
         tone="light"
         actions={
           <>

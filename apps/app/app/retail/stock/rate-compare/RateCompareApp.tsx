@@ -73,7 +73,7 @@ export default function RateCompareApp() {
       <PageHeader
         title="Compare supplier rates"
         subtitle="One item's purchase rates from every supplier it was bought from — cheapest first. Rates come from posted GRNs only."
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         tone="light"
       />
       <div className="retail-scroll space-y-4">

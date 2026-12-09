@@ -315,7 +315,7 @@ export default function PurchaseCounterApp() {
         <PageHeader
           title="Stock Received"
           subtitle="The Goods Receipt Note has been received and the stock is now on hand."
-          back="sidebar"
+          back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
           tone="dark"
         />
         <Card title="Receiving Complete">

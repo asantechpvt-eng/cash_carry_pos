@@ -536,7 +536,7 @@ export default function GrnDetailApp() {
   if (!id) {
     return (
       <div className="retail-neat retail-fit space-y-4">
-        <PageHeader title="Goods Receipt Note" subtitle="No GRN selected." back="sidebar" actions={closeToGrnList} />
+        <PageHeader title="Goods Receipt Note" subtitle="No GRN selected." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} actions={closeToGrnList} />
         <div className="retail-scroll space-y-4">
           <EmptyNote>Open a GRN from the Stock screen to see its detail.</EmptyNote>
         </div>
@@ -546,7 +546,7 @@ export default function GrnDetailApp() {
   if (error) {
     return (
       <div className="retail-neat retail-fit space-y-4">
-        <PageHeader title="Goods Receipt Note" subtitle="Could not load this GRN." back="sidebar" actions={closeToGrnList} />
+        <PageHeader title="Goods Receipt Note" subtitle="Could not load this GRN." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} actions={closeToGrnList} />
         <div className="retail-scroll space-y-4">
           <ErrorBox error={error} onDismiss={() => setError(null)} />
         </div>
@@ -556,7 +556,7 @@ export default function GrnDetailApp() {
   if (!grn || !data) {
     return (
       <div className="retail-neat retail-fit space-y-4">
-        <PageHeader title="Goods Receipt Note" subtitle="Loading…" back="sidebar" actions={closeToGrnList} />
+        <PageHeader title="Goods Receipt Note" subtitle="Loading…" back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} actions={closeToGrnList} />
         <div className="retail-scroll space-y-4">
           <p className="text-sm text-muted">Loading the GRN…</p>
         </div>
@@ -576,7 +576,7 @@ export default function GrnDetailApp() {
       <PageHeader
         title={`Goods Receipt Note — ${grn.grn_no}`}
         subtitle={`${grn.supplier_name} · ${grn.status === "posted" ? `Posted ${fmtDate(grn.posted_at)}` : grn.status === "received" ? `Received ${fmtDate(grn.received_at)} — awaiting posting` : "Draft — stock not added yet"}`}
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={closeToGrnList}
       />
       <div className="retail-scroll space-y-4">

@@ -238,8 +238,13 @@ test("legacy back records came-from; sidebar opening shows current tab", () => {
   );
   assert.equal(
     ui.split("onClick={onBackClick}").length - 1,
-    2,
-    "both legacy PageHeader branches must record the back-return",
+    4,
+    "labelled + icon-only inner backs in both PageHeader branches must record the back-return",
+  );
+  assert.ok(
+    ui.includes("export function InnerBackLink") &&
+      ui.includes('data-inner-back="true"'),
+    "inner pages must carry the icon-only parent back link",
   );
   assert.ok(
     appShell.includes("const openedInPlace =") &&

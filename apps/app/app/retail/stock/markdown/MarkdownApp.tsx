@@ -126,7 +126,7 @@ export default function MarkdownApp() {
       <PageHeader
         title="Near-expiry markdown"
         subtitle="Batches selling at a discount before they expire — set by hand here, or automatically by your markdown rule."
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         tone="light"
         actions={
           <Link href="/retail/settings" className={btnGhostCls}>

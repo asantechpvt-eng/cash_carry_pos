@@ -92,7 +92,7 @@ export default function StockMatrixApp() {
             ? "How much of each product sits where — Main Store, Karkhana, branches and godowns — in one view."
             : "How much of each product sits where — Main Store, branches and godowns — in one view."
         }
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         tone="light"
       />
       <div className="retail-scroll space-y-4">

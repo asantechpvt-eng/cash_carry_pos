@@ -86,7 +86,7 @@ const WIRED: Array<[string, number]> = [
   ["../app/retail/counter/ReturnModal.tsx", 2], // bill return + manual return pop-ups
   ["../app/retail/counter/ProductListPopup.tsx", 1], // missed-sale mini form
   ["../app/retail/stock/purchase-counter/PurchaseCounterApp.tsx", 2], // header fields + line cells (search opted out)
-  ["../app/retail/day-close/EasyDayClose.tsx", 2], // counted cash -> counter pick (never auto-closes) + Cash Drawer Note denominations (Enter walks notes/coins, last saves)
+  ["../app/retail/day-close/EasyDayClose.tsx", 3], // counted cash -> counter pick (never auto-closes) + Cash Drawer Note denominations (Enter walks notes/coins, last saves) + session open float (Dec 9)
   ["../app/retail/sales/SalesApp.tsx", 1], // void reason -> PIN
   ["../app/retail/categories/CategoriesApp.tsx", 1], // add name -> parent pick -> add
   ["../app/retail/stock/markdown/MarkdownApp.tsx", 1], // per-batch manual %

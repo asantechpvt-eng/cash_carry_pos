@@ -79,7 +79,7 @@ export default function AddExpenseApp() {
       <PageHeader
         title="Add Expense"
         subtitle="Record a new manual expense for this shop"
-        back="sidebar"
+        back={{ href: "/retail/expenses", label: "Expenses", iconOnly: true }}
         tone="light"
       />
 

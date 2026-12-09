@@ -125,8 +125,10 @@ test("the toggle-sidebar event name is pinned (AppShell listens for it)", () => 
 
 test("PageHeader retail back is icon-only and toggles sidebar (owner order, 9 Dec 2026)", () => {
   assert.ok(
-    uiSrc.includes('back?: "sidebar" | { href: string; label: string }'),
-    "PageHeader must expose the explicit sidebar back mode",
+    uiSrc.includes('back?:') &&
+      uiSrc.includes('"sidebar"') &&
+      uiSrc.includes("iconOnly?: boolean"),
+    "PageHeader must expose sidebar + icon-only inner back modes",
   );
   assert.ok(
     uiSrc.includes("export function SidebarBackButton") &&
@@ -147,7 +149,7 @@ test("PageHeader retail back is icon-only and toggles sidebar (owner order, 9 De
 });
 
 
-test("every retail/bakery PageHeader back uses sidebar mode; shared retail surfaces too", () => {
+test("top-level backs use sidebar mode, inner backs return to parent icon-only; shared surfaces too", () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((name) => {
       const path = join(dir, name);
@@ -158,17 +160,47 @@ test("every retail/bakery PageHeader back uses sidebar mode; shared retail surfa
     ...walk(join(root, "../app/bakery")),
   ].filter((path) => path.endsWith(".tsx"));
   const source = files.map((path) => readFileSync(path, "utf8")).join("\n");
+  // Inner pages (owner Dec 9 ~15:03 "inner tab sy back ka option
+  // e ni") return to their parent via the icon-only inner back;
+  // a labelled parent link is still forbidden everywhere.
+  const innerBacks = source.match(/back=\{\{ href: "[^"]+", label: "[^"]+", iconOnly: true \}\}/g) ?? [];
   assert.ok(
-    !/back=\{\{ href:/.test(source),
+    innerBacks.length >= 23,
+    `every inner page must carry the icon-only parent back, found ${innerBacks.length}`,
+  );
+  assert.ok(
+    !/back=\{\{ href: "[^"]+", label: "[^"]+" \}\}/.test(source),
     "no retail/bakery PageHeader may keep a labelled parent back link",
   );
+  for (const inner of [
+    "../app/retail/stock/assembly/AssemblyApp.tsx",
+    "../app/retail/stock/movement/MovementApp.tsx",
+    "../app/retail/stock/label-templates/StickerTemplatesApp.tsx",
+    "../app/retail/products/import/ImportProducts.tsx",
+    "../app/retail/expenses/add/AddExpenseApp.tsx",
+  ]) {
+    assert.ok(
+      readFileSync(join(root, inner), "utf8").includes("iconOnly: true"),
+      `${inner} is an inner page and must back to its parent`,
+    );
+  }
+  for (const top of [
+    "../app/retail/stock/StockApp.tsx",
+    "../app/retail/products/ProductsCatalog.tsx",
+    "../app/retail/prices/PricesApp.tsx",
+  ]) {
+    assert.ok(
+      readFileSync(join(root, top), "utf8").includes('back="sidebar"'),
+      `${top} is top-level and must keep the sidebar arrow`,
+    );
+  }
   assert.ok(
     !source.includes("← Dashboard") && !source.includes('label: "Dashboard"'),
     "no Dashboard back label may remain in retail/bakery screens",
   );
   assert.ok(
-    (source.match(/back="sidebar"/g) ?? []).length >= 64,
-    "all retail/bakery header backs, Movement included, must use sidebar mode",
+    (source.match(/back="sidebar"/g) ?? []).length >= 42,
+    "top-level retail/bakery header backs must use sidebar mode",
   );
   for (const rel of [
     "../app/payroll/PayrollApp.tsx",

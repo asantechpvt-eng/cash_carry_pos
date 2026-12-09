@@ -264,7 +264,7 @@ export default function LabelsApp() {
       <PageHeader
         title="Barcode Labels"
         subtitle="Select products, choose how many labels each one needs, then print. Each label shows the product name, the retail price and its barcode or SKU code."
-        back="sidebar"
+        back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
           <button type="button" className={btnCls} onClick={() => window.print()} disabled={labelProducts.length === 0}>
             Print Labels

@@ -303,11 +303,39 @@ export function Card({
   );
 }
 
+function backArrowPalette(tone?: "dark" | "light"): string {
+  return tone === "dark"
+    ? "border-white/35 bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_20px_rgba(0,0,0,0.18)] hover:border-white/55 hover:bg-white/20 focus-visible:ring-white/70"
+    : "border-line bg-gradient-to-b from-raised to-panel text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_20px_rgba(0,0,0,0.10)] hover:border-emerald-500/55 hover:text-emerald-300 focus-visible:ring-emerald-500/60";
+}
+
+const backArrowCls =
+  "group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition duration-200 hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 active:scale-95";
+
+function BackArrowIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-px"
+    >
+      <path d="M19 12H5" />
+      <path d="m11 18-6-6 6-6" />
+    </svg>
+  );
+}
+
 /** Retail-family back arrow (owner order, 9 Dec 2026): icon only,
  *  no "Dashboard"/parent label and no navigation. Clicking it
  *  toggles the sidebar in place through AppShell — the same
  *  behaviour as the counter arrow. It is a real button, so Enter
- *  and Space work from the keyboard and focus stays visible. */
+ *  and Space work from the keyboard and focus stays visible.
+ *  TOP-LEVEL tab pages use this; inner pages use InnerBackLink. */
 export function SidebarBackButton({
   tone,
   className = "",
@@ -315,10 +343,6 @@ export function SidebarBackButton({
   tone?: "dark" | "light";
   className?: string;
 }) {
-  const palette =
-    tone === "dark"
-      ? "border-white/35 bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_20px_rgba(0,0,0,0.18)] hover:border-white/55 hover:bg-white/20 focus-visible:ring-white/70"
-      : "border-line bg-gradient-to-b from-raised to-panel text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_20px_rgba(0,0,0,0.10)] hover:border-emerald-500/55 hover:text-emerald-300 focus-visible:ring-emerald-500/60";
   return (
     <button
       type="button"
@@ -326,28 +350,51 @@ export function SidebarBackButton({
       aria-label="Back"
       title="Back"
       data-sidebar-back="true"
-      className={`group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition duration-200 hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 active:scale-95 ${palette} ${className}`}
+      className={`${backArrowCls} ${backArrowPalette(tone)} ${className}`}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-px"
-      >
-        <path d="M19 12H5" />
-        <path d="m11 18-6-6 6-6" />
-      </svg>
+      <BackArrowIcon />
     </button>
   );
 }
 
+/** Inner-page back arrow (owner order, 9 Dec 2026 ~15:03: "inner
+ *  tab sy back ka option e ni"): same premium icon-only arrow, but
+ *  clicking it RETURNS to the parent screen (e.g. Stock → Assembly
+ *  back to Stock). The parent label lives only in the tooltip /
+ *  aria-label — no visible "Dashboard"/parent text. A real link,
+ *  so Enter works and browser back stays sane. */
+export function InnerBackLink({
+  href,
+  label,
+  onClick,
+  tone,
+  className = "",
+}: {
+  href: string;
+  label: string;
+  onClick?: () => void;
+  tone?: "dark" | "light";
+  className?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onClick}
+      aria-label={`Back to ${label}`}
+      title={`Back to ${label}`}
+      data-inner-back="true"
+      className={`${backArrowCls} ${backArrowPalette(tone)} ${className}`}
+    >
+      <BackArrowIcon />
+    </Link>
+  );
+}
+
 /** Page header pattern — one header for every screen: bold title,
-    muted subtitle, actions right. Retail-family screens pass
-    `back="sidebar"` for the icon-only sidebar arrow; other
+    muted subtitle, actions right. Top-level retail-family screens
+    pass `back="sidebar"` for the icon-only sidebar arrow; INNER
+    screens pass `back={{ href, label, iconOnly: true }}` for the
+    same icon-only arrow returning to the parent screen; other
     screens may still pass a labelled parent link. */
 export function PageHeader({
   title,
@@ -359,7 +406,9 @@ export function PageHeader({
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
-  back?: "sidebar" | { href: string; label: string };
+  back?:
+    | "sidebar"
+    | { href: string; label: string; iconOnly?: boolean };
   /**
    * Retail banner treatment (Xona full-parity, Nov 2026) — only
    * retail pages pass this; the default (no tone) renders exactly
@@ -392,6 +441,14 @@ export function PageHeader({
       >
         {sidebarBack ? (
           <SidebarBackButton tone={tone} className="mr-4" />
+        ) : linkedBack?.iconOnly ? (
+          <InnerBackLink
+            href={linkedBack.href}
+            label={linkedBack.label}
+            onClick={onBackClick}
+            tone={tone}
+            className="mr-4"
+          />
         ) : linkedBack ? (
           <Link
             href={linkedBack.href}
@@ -434,10 +491,19 @@ export function PageHeader({
       </div>
     );
   }
-  if (sidebarBack) {
+  if (sidebarBack || linkedBack?.iconOnly) {
     return (
       <div className="page-header mb-6 flex items-start gap-4">
-        <SidebarBackButton className="mt-0.5" />
+        {sidebarBack ? (
+          <SidebarBackButton className="mt-0.5" />
+        ) : linkedBack ? (
+          <InnerBackLink
+            href={linkedBack.href}
+            label={linkedBack.label}
+            onClick={onBackClick}
+            className="mt-0.5"
+          />
+        ) : null}
         <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink">
