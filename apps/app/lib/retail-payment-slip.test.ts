@@ -3,14 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { amountInWords, parseReceiptDesign, retailPaymentSlipHtml, DEFAULT_RECEIPT_DESIGN } from "./retail-payment-slip.ts";
 
-test("supplier payment slip: shop, supplier, amount, Capital Account, balance, paid by", () => {
+test("supplier payment slip: shop, supplier, amount, ACC Account, balance, paid by", () => {
   const html = retailPaymentSlipHtml({
     kind: "supplier_payment",
     shopName: "Alkareem Cash and Carry",
     partyName: "ZZ Supplier",
     date: "2026-12-10",
     amountPaisa: 6100,
-    methodLabel: "Capital Account",
+    methodLabel: "ACC Account",
     balanceAfterPaisa: 93900,
     paidByName: "Owner",
   });
@@ -19,7 +19,7 @@ test("supplier payment slip: shop, supplier, amount, Capital Account, balance, p
     "SUPPLIER PAYMENT RECEIPT",
     "ZZ Supplier",
     "2026-12-10",
-    "Capital Account",
+    "ACC Account",
     "Balance payable",
     "Paid by",
     "Received By",

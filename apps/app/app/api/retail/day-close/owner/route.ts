@@ -269,7 +269,7 @@ export async function GET(req: Request) {
     // kis cheez ki receiving hai, same total as the drawer line.
     const recTypeVals: unknown[] = [from, to];
     const recTypeRes = await client.query(
-      `SELECT CASE WHEN a.code = '3000' THEN 'Capital Account'
+      `SELECT CASE WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
          FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
@@ -302,7 +302,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT m.created_at, m.kind,
                 CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
-                     WHEN a.code = '3000' THEN 'Capital Account'
+                     WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, NULL AS paid_by, m.note, 'cash',
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa

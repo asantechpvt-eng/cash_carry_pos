@@ -112,7 +112,7 @@ test("print header title source: every hub report carries a printable title", ()
   // Gross Profit.
   // Deleted/Edited Bill Audit (owner Dec 9, 2026): +1 — Deleted /
   // Edited Bill Audit (B).
-  // Capital Account Report (owner Dec 10, 2026): +1 — Capital Account
+  // ACC Account Report (owner Dec 10, 2026): +1 — ACC Account
   // Report.
   assert.equal(allReports().length, 48, "the hub catalog holds 48 reports");
 });

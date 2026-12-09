@@ -400,7 +400,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                         : e.paid_from === "bank"
                           ? `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`
                           : e.paid_from === "owner_pocket"
-                            ? "Capital Account"
+                            ? "ACC Account"
                             : "Cash"}
                     </span>
                   </span>

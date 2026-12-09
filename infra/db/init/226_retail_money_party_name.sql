@@ -15,7 +15,7 @@ ALTER TABLE retail_cash_movements
 ALTER TABLE expenses
     ADD COLUMN IF NOT EXISTS paid_to text;
 
--- (owner Dec 10 ~04:22) Capital Account ke saath bande ka naam lazmi:
+-- (owner Dec 10 ~04:22) ACC Account ke saath bande ka naam lazmi:
 -- kis ne paisa diya (owner 1/2/3 ya koi aur) — expense paid_by,
 -- supplier/customer capital_person; receiving/Cash Withdrawal naam
 -- party_name par hi hai.

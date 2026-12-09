@@ -613,8 +613,8 @@ export default function SupplierLedgerApp({
       setError("Select a payment date.");
       return;
     }
-    if (payMethod === "Capital Account" && !capitalPerson.trim()) {
-      setError("Capital Account — the name of the person who gave the money is required.");
+    if (payMethod === "ACC Account" && !capitalPerson.trim()) {
+      setError("ACC Account — the name of the person who gave the money is required.");
       return;
     }
     if (payDate > todayPkt()) {
@@ -636,7 +636,7 @@ export default function SupplierLedgerApp({
         bankId: needsBank && payBankId ? payBankId : undefined,
         branchId: readStoredRetailBranch() ?? undefined,
         note: payNote.trim() || undefined,
-        capitalPerson: payMethod === "Capital Account" ? capitalPerson.trim() : undefined,
+        capitalPerson: payMethod === "ACC Account" ? capitalPerson.trim() : undefined,
         date: payDate,
       });
       const bankLine = result.bank_balances
@@ -658,7 +658,7 @@ export default function SupplierLedgerApp({
         partyPhone: detail?.phone ?? null,
         date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod === "Capital Account" && capitalPerson.trim() ? `Capital Account — ${capitalPerson.trim()}` : payMethod,
+        methodLabel: payMethod === "ACC Account" && capitalPerson.trim() ? `ACC Account — ${capitalPerson.trim()}` : payMethod,
         paidByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(
@@ -1273,7 +1273,7 @@ export default function SupplierLedgerApp({
                   <option>Card</option>
                   <option>Bank Transfer</option>
                   <option>Cheque</option>
-                  <option>Capital Account</option>
+                  <option>ACC Account</option>
                 </select>
               </label>
               {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
@@ -1302,7 +1302,7 @@ export default function SupplierLedgerApp({
                   )}
                 </label>
               )}
-              {payMethod === "Capital Account" && (
+              {payMethod === "ACC Account" && (
                 <label className="mt-3 block text-sm text-muted">
                   Paid by * (who gave the money)
                   <input

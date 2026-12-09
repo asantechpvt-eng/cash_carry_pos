@@ -15,12 +15,12 @@ import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-session";
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
-// — Capital Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name). Date-wise Capital Account in / Cash Withdrawal out, against
+// — ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name). Date-wise ACC Account in / Cash Withdrawal out, against
 // what, with a running total:
-//   Capital in   — expense paid by Capital Account, supplier payment
-//                  by Capital Account, counter Receiving
-//   Cash Withdrawal — customer receipt into Capital Account (owner took
+//   Capital in   — expense paid by ACC Account, supplier payment
+//                  by ACC Account, counter Receiving
+//   Cash Withdrawal — customer receipt into ACC Account (owner took
 //                  the shop's money), Cash Withdrawal from counter
 // Every row is the same entry Account Transactions / Account Heads
 // read (journal-backed), so figures tie everywhere. Owner /
@@ -118,7 +118,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
-                'Cash receiving', 'Capital Account',
+                'Cash receiving', 'ACC Account',
                 m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            JOIN accounts a ON a.id = m.account_head_id AND a.code = '3000'
@@ -200,7 +200,7 @@ export async function GET(req: Request) {
       ...result.rows.map((r) =>
         [
           r.date,
-          r.direction === "capital_in" ? "Capital Account" : "Cash Withdrawal",
+          r.direction === "capital_in" ? "ACC Account" : "Cash Withdrawal",
           r.against_type,
           r.against_name ?? "",
           r.person ?? "",

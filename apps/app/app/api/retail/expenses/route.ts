@@ -169,7 +169,7 @@ export async function POST(req: Request) {
       ? body.paidBy.trim().slice(0, 120)
       : null;
   if (body.paidFrom === "owner_pocket" && !paidBy) {
-    return badRequest("Capital Account — the name of the person who gave the money is required.");
+    return badRequest("ACC Account — the name of the person who gave the money is required.");
   }
 
   const result = await withTenant(session.tenantId, (client) =>

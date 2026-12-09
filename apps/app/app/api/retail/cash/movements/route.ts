@@ -227,7 +227,7 @@ export async function POST(req: Request) {
       return error(400, "Select a valid receiving type");
     }
     if (outcome.error === "capital_person_required") {
-      return error(400, "Capital Account — the name of the person who gave the money is required.");
+      return error(400, "ACC Account — the name of the person who gave the money is required.");
     }
     const cap = formatRs(outcome.capPaisa);
     return error(
@@ -284,7 +284,7 @@ export async function DELETE(req: Request) {
       debitCode: (row.head_code as string | null) ?? undefined,
       typeName:
         row.head_code === "3000"
-          ? "Capital Account"
+          ? "ACC Account"
           : ((row.head_name as string | null) ?? null),
     });
     if (isFailure(reversal)) throw new MoneyJournalError(reversal);

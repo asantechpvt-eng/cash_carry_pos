@@ -372,20 +372,6 @@ function SalesReportSection() {
             : "Exports follow the filters above."}
       </p>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {(report?.person_totals ?? []).length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-2">
-          {(report?.person_totals ?? []).map((t) => (
-            <button
-              key={t.person}
-              type="button"
-              onClick={() => setPerson(person === t.person ? "" : t.person)}
-              className={`rounded-full border px-3 py-1 text-xs font-semibold ${person === t.person ? "border-emerald-500 bg-emerald-500/15 text-emerald-700" : "border-line text-ink2"}`}
-            >
-              {t.person} · In {formatPaisa(t.capital_in_paisa)} · Out {formatPaisa(t.drawings_out_paisa)} · Net {formatPaisa(t.net_paisa)}
-            </button>
-          ))}
-        </div>
-      )}
       {report === null && itemReport === null && !error && <p className="text-sm text-muted">Loading sales report…</p>}
       {itemReport && (
         itemReport.rows.length === 0 ? (
@@ -1417,8 +1403,8 @@ interface ExpenseRow {
 
 
 // ---------------------------------------------------------------------------
-// Capital Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name) — Capital Account in / Cash Withdrawal out, date-wise with a
+// ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
+// name) — ACC Account in / Cash Withdrawal out, date-wise with a
 // running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
@@ -1476,7 +1462,7 @@ function OwnerCapitalSection() {
   }, [range, branch, person]);
 
   return (
-    <Card title="Capital Account Report">
+    <Card title="ACC Account Report">
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
@@ -1520,11 +1506,26 @@ function OwnerCapitalSection() {
         </span>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {(report?.person_totals ?? []).length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(report?.person_totals ?? []).map((t) => (
+            <button
+              key={t.person}
+              type="button"
+              onClick={() => setPerson(person === t.person ? "" : t.person)}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${person === t.person ? "border-emerald-500 bg-emerald-500/15 text-emerald-700" : "border-line text-ink2"}`}
+            >
+              {t.person} · In {formatPaisa(t.capital_in_paisa)} · Out {formatPaisa(t.drawings_out_paisa)} · Net {formatPaisa(t.net_paisa)}
+            </button>
+          ))}
+        </div>
+      )}
+
       {report === null && !error && (
-        <p className="text-sm text-muted">Loading Capital Account Report…</p>
+        <p className="text-sm text-muted">Loading ACC Account Report…</p>
       )}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No Capital Account or Cash Withdrawal entries in this range.</EmptyNote>
+        <EmptyNote>No ACC Account or Cash Withdrawal entries in this range.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1548,7 +1549,7 @@ function OwnerCapitalSection() {
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
-                      {r.direction === "capital_in" ? "Capital Account" : "Cash Withdrawal"}
+                      {r.direction === "capital_in" ? "ACC Account" : "Cash Withdrawal"}
                     </span>
                   </td>
                   <td className={tdCls}>{r.against_type}</td>
@@ -1705,7 +1706,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
-                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Capital Account" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
+                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "ACC Account" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>

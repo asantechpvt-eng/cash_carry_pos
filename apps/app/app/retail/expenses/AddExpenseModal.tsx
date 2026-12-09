@@ -270,7 +270,7 @@ export default function AddExpenseModal({
               {methodBtn("cash", "Cash")}
               {methodBtn("card", "Card")}
               {methodBtn("bank", "Bank Transfer")}
-              {methodBtn("owner_pocket", "Capital Account")}
+              {methodBtn("owner_pocket", "ACC Account")}
             </div>
             {paidFrom === "card" && (
               <span className="mt-1 block text-xs text-muted">
@@ -284,7 +284,7 @@ export default function AddExpenseModal({
             )}
             {paidFrom === "owner_pocket" && (
               <span className="mt-1 block text-xs text-muted">
-                Capital Account — owner paid from his own pocket; drawer and bank stay
+                ACC Account — owner paid from his own pocket; drawer and bank stay
                 untouched; the owner account (Owner&apos;s Equity) is
                 credited.
               </span>
@@ -327,7 +327,7 @@ export default function AddExpenseModal({
           )}
 
           {paidFrom === "owner_pocket" && (
-            <Field label="Paid by * (Capital Account — who gave the money)">
+            <Field label="Paid by * (ACC Account — who gave the money)">
               <input
                 className={inputCls}
                 type="text"

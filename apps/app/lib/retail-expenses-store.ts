@@ -160,7 +160,7 @@ export interface CreateRetailExpenseInput {
   branchId?: string | null;
   /** (226, owner Dec 10) Paid to — kis ko diye. */
   paidTo?: string | null;
-  /** (226, owner Dec 10 ~04:22) Capital Account paid by — bande ka naam lazmi. */
+  /** (226, owner Dec 10 ~04:22) ACC Account paid by — bande ka naam lazmi. */
   paidBy?: string | null;
 }
 
@@ -354,7 +354,7 @@ export async function createRetailExpense(
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
         : paidFrom === "owner_pocket"
-          ? `Capital Account${input.paidBy?.trim() ? ` — ${input.paidBy.trim()}` : ""}`
+          ? `ACC Account${input.paidBy?.trim() ? ` — ${input.paidBy.trim()}` : ""}`
           : "Cash";
 
   const id = crypto.randomUUID();
