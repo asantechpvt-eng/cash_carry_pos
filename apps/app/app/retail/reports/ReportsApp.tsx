@@ -1330,6 +1330,7 @@ function ExportsCard() {
     { kind: "supplier-payments", label: "Date Wise Supplier Payments Report (A-10)" },
     { kind: "cash-position", label: "Daily Cash Position Report (A-23)" },
     { kind: "product-profit", label: "Product Profit / Margin (G)" },
+    { kind: "bill-profit", label: "Bill Wise Gross Profit" },
     { kind: "customer-sales", label: "Customer Sales / Visit Analysis (H)" },
     { kind: "salesperson-sales", label: "Sales by Salesperson (C-11)" },
     { kind: "discounted-items", label: "Discounted Items Detail (J23)" },
@@ -3247,6 +3248,507 @@ function ProductProfitSection() {
     </Card>
   );
 }
+
+interface BillProfitRow {
+  sale_id: string;
+  bill_ref: string;
+  created_at: string;
+  status: string;
+  customer_name: string | null;
+  cashier_name: string | null;
+  branch_name: string | null;
+  items_count: number;
+  gross_paisa: number;
+  item_discount_paisa: number;
+  receipt_discount_paisa: number;
+  returns_paisa: number;
+  net_sale_paisa: number;
+  net_cogs_paisa: number;
+  gross_profit_paisa: number;
+  margin_percent: number | null;
+  payment_label: string;
+  status_label: string;
+}
+
+interface BillProfitDetailItem {
+  id: string;
+  product_name: string;
+  unit_name: string | null;
+  qty: number;
+  unit_price_paisa: number;
+  discount_paisa: number;
+  scheme_discount_paisa?: number | string | null;
+  line_total_paisa: number;
+}
+
+interface BillProfitDetail {
+  id: string;
+  created_at: string;
+  status: string;
+  subtotal_paisa: number;
+  discount_paisa: number;
+  total_paisa: number;
+  customer_name: string | null;
+  cashier_name: string | null;
+  branch_name: string | null;
+  items: BillProfitDetailItem[];
+}
+
+function billProfitDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-PK", {
+    timeZone: "Asia/Karachi",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+// Bill Wise Gross Profit (owner Dec 9, 2026: "Bill wise profit
+// report / Invoice wise b iski b" + "Invoice wise gross profit").
+// Gross Profit + Margin % are the headline columns. Profit rule
+// matches Product Profit (G) / A-01 so the reports tie.
+function BillProfitSection() {
+  const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [customer, setCustomer] = useState<PickerOption | null>(null);
+  const [cashier, setCashier] = useState<string>("all");
+  const [payment, setPayment] = useState<string>("all");
+  const [status, setStatus] = useState<string>("completed");
+  const [sort, setSort] = useState<string>("date_desc");
+  const [search, setSearch] = useState("");
+  const [profitMin, setProfitMin] = useState("");
+  const [profitMax, setProfitMax] = useState("");
+  const [page, setPage] = useState(1);
+  const [generation, setGeneration] = useState(0);
+  // Branch follows the header switcher; staff are bound to their
+  // own branch and never see the picker (branch lock, Dec 8).
+  const [branch, setBranchState] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    const url = new URLSearchParams(window.location.search).get("branch");
+    return url ?? readStoredRetailBranch() ?? "all";
+  });
+  const setBranch = useCallback((next: string) => {
+    setBranchState(next);
+    writeRetailBranchSelection(next);
+  }, []);
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranchState(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") setBranchState(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+
+  const [report, setReport] = useState<{
+    business_name: string | null;
+    branches: { id: string; name: string }[];
+    branch_filter: string;
+    rows: BillProfitRow[];
+    totals: {
+      bills: number; items_count: number; gross_paisa: number; discount_paisa: number;
+      returns_paisa: number; net_sale_paisa: number; net_cogs_paisa: number;
+      gross_profit_paisa: number; margin_percent: number | null;
+    };
+    total_rows: number;
+    page: number;
+    page_size: number;
+    cashiers: { id: string; name: string }[];
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ row: BillProfitRow; sale: BillProfitDetail } | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const queryString = useCallback(
+    (withPage: boolean) => {
+      const query = new URLSearchParams({ from: range.from, to: range.to });
+      if (branch !== "all") query.set("branch", branch);
+      if (customer) query.set("customer_id", customer.id);
+      if (cashier !== "all") query.set("cashier_id", cashier);
+      if (payment !== "all") query.set("payment", payment);
+      if (status !== "completed") query.set("status", status);
+      if (search.trim()) query.set("q", search.trim());
+      if (profitMin.trim()) query.set("profit_min", profitMin.trim());
+      if (profitMax.trim()) query.set("profit_max", profitMax.trim());
+      if (sort !== "date_desc") query.set("sort", sort);
+      if (withPage) {
+        query.set("page", String(page));
+        query.set("page_size", "50");
+      }
+      return query.toString();
+    },
+    [range, branch, customer, cashier, payment, status, search, profitMin, profitMax, sort, page],
+  );
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<NonNullable<typeof report>>(
+          `/api/retail/reports/bill-profit?${queryString(true)}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [queryString, generation]);
+
+  // Any filter change returns to the first page.
+  useEffect(() => {
+    setPage(1);
+  }, [range, branch, customer, cashier, payment, status, search, profitMin, profitMax, sort]);
+
+  const openBill = async (row: BillProfitRow) => {
+    try {
+      const res = await apiGet<{ sale: BillProfitDetail }>(
+        `/api/retail/sales/${row.sale_id}`,
+      );
+      setDetail({ row, sale: res.sale });
+      setDetailError(null);
+    } catch (e) {
+      setDetailError((e as Error).message);
+    }
+  };
+
+  const hasActiveFilters =
+    customer !== null || cashier !== "all" || payment !== "all" ||
+    status !== "completed" || search.trim() !== "" ||
+    profitMin.trim() !== "" || profitMax.trim() !== "" || branch !== "all";
+  const totalPages = report ? Math.max(1, Math.ceil(report.total_rows / report.page_size)) : 1;
+  const profitCls = (paisa: number) =>
+    paisa < 0 ? "font-bold text-red-600" : "font-bold text-emerald-700";
+
+  return (
+    <Card title="Bill Wise Gross Profit">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Gross profit on every bill (invoice): net sale after every discount and returns,
+        minus COGS at actual batch cost. A credit bill&apos;s profit counts at sale time;
+        void bills never count in totals. Click a bill to see its items.
+      </p>
+      <NimbusReportFilter
+        title="Filter bills"
+        range={range}
+        onRangeChange={setRange}
+        customer={{ value: customer, onPick: setCustomer, onClear: () => setCustomer(null) }}
+        branch={
+          report && report.branches.length > 1 && branchLock.canSwitch
+            ? {
+                value: branch,
+                onChange: setBranch,
+                options: [
+                  { value: "all", label: "All branches" },
+                  ...report.branches.map((b) => ({ value: b.id, label: b.name })),
+                ],
+              }
+            : undefined
+        }
+        onGenerate={() => setGeneration((g) => g + 1)}
+        hasActiveFilters={hasActiveFilters}
+        onClear={() => {
+          setCustomer(null);
+          setCashier("all");
+          setPayment("all");
+          setStatus("completed");
+          setSearch("");
+          setProfitMin("");
+          setProfitMax("");
+        }}
+        resultText={
+          report
+            ? `${report.total_rows} ${report.total_rows === 1 ? "bill" : "bills"}`
+            : undefined
+        }
+        activeChips={[
+          ...(customer ? [{ key: "customer", label: `Customer: ${customer.label}`, onRemove: () => setCustomer(null) }] : []),
+          ...(search.trim() ? [{ key: "q", label: `Search: ${search.trim()}`, onRemove: () => setSearch("") }] : []),
+        ]}
+        exportBase="/api/retail/exports/bill-profit"
+        exportQuery={queryString(false)}
+        extra={
+          <>
+            <label className="text-sm text-muted">
+              Search Bill / Customer
+              <input
+                className={inputCls}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Bill no. or customer name"
+              />
+            </label>
+            <label className="text-sm text-muted">
+              Cashier
+              <select className={inputCls} value={cashier} onChange={(e) => setCashier(e.target.value)}>
+                <option value="all">All cashiers</option>
+                {(report?.cashiers ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Payment
+              <select className={inputCls} value={payment} onChange={(e) => setPayment(e.target.value)}>
+                <option value="all">All payments</option>
+                <option value="cash">Cash</option>
+                <option value="bank_transfer">Bank</option>
+                <option value="card">Card</option>
+                <option value="split">Split</option>
+                <option value="credit">Credit</option>
+                <option value="cash_on_delivery">Cash on Delivery</option>
+                <option value="jazzcash">JazzCash</option>
+                <option value="easypaisa">Easypaisa</option>
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Status
+              <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="completed">Completed</option>
+                <option value="all">Completed + Void</option>
+                <option value="void">Void only</option>
+              </select>
+            </label>
+            <label className="text-sm text-muted">
+              Profit From (Rs)
+              <input className={inputCls} inputMode="decimal" value={profitMin} onChange={(e) => setProfitMin(e.target.value)} placeholder="Any" />
+            </label>
+            <label className="text-sm text-muted">
+              Profit To (Rs)
+              <input className={inputCls} inputMode="decimal" value={profitMax} onChange={(e) => setProfitMax(e.target.value)} placeholder="Any" />
+            </label>
+            <label className="text-sm text-muted">
+              Sort
+              <select className={inputCls} value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="date_desc">Newest first</option>
+                <option value="date_asc">Oldest first</option>
+                <option value="profit_desc">Gross Profit — high to low</option>
+                <option value="profit_asc">Gross Profit — low to high</option>
+                <option value="margin_desc">Margin % — high to low</option>
+                <option value="margin_asc">Margin % — low to high</option>
+                <option value="net_desc">Net Sale — high to low</option>
+              </select>
+            </label>
+          </>
+        }
+      />
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      <ErrorBox error={detailError} onDismiss={() => setDetailError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading bill profit…</p>}
+      {report && (
+        <>
+          <p className="mb-3 text-sm font-semibold text-ink">
+            {report.business_name ?? "Bill Wise Gross Profit"} — {range.from} to {range.to}
+            {report.branches.length > 1
+              ? ` — ${report.branch_filter === "all" ? "all branches" : (report.branches.find((b) => b.id === report.branch_filter)?.name ?? "")}`
+              : ""}
+          </p>
+          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+            <StatCard label="Bills" value={String(report.totals.bills)} sub="Completed bills in range" icon={<span aria-hidden>#</span>} />
+            <StatCard label="Net Sale" value={formatPaisa(report.totals.net_sale_paisa)} sub="After discounts and returns" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="COGS" value={formatPaisa(report.totals.net_cogs_paisa)} sub="Actual batch cost" icon={<span aria-hidden>▦</span>} />
+            <StatCard label="Gross Profit" value={formatPaisa(report.totals.gross_profit_paisa)} sub="Net sale minus COGS" icon={<span aria-hidden>◈</span>} />
+            <StatCard
+              label="Margin"
+              value={report.totals.margin_percent === null ? "—" : `${report.totals.margin_percent}%`}
+              sub="Gross profit on net sale"
+              icon={<span aria-hidden>%</span>}
+            />
+          </div>
+          {report.rows.length === 0 ? (
+            <EmptyNote>No bills in this range with these filters.</EmptyNote>
+          ) : (
+            <>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Bill / Invoice No.</th>
+                      <th className={thCls}>Date &amp; Time</th>
+                      <th className={thCls}>Customer</th>
+                      <th className={thCls}>Cashier</th>
+                      <th className={thCls}>Branch</th>
+                      <th className={thNumCls}>Items</th>
+                      <th className={thNumCls}>Gross</th>
+                      <th className={thNumCls}>Discount</th>
+                      <th className={thNumCls}>Returns</th>
+                      <th className={thNumCls}>Net Sale</th>
+                      <th className={thNumCls}>COGS</th>
+                      <th className={`${thNumCls} text-emerald-700`}>Gross Profit</th>
+                      <th className={`${thNumCls} text-emerald-700`}>Margin %</th>
+                      <th className={thCls}>Payment</th>
+                      <th className={thCls}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.rows.map((r) => (
+                      <tr
+                        key={r.sale_id}
+                        className={`cursor-pointer border-t border-line ${trCls} ${r.status === "void" ? "opacity-60" : ""}`}
+                        onClick={() => void openBill(r)}
+                        title="Click to see this bill's items"
+                      >
+                        <td className={`${tdCls} font-semibold text-ink`}>{r.bill_ref}</td>
+                        <td className={tdCls}>{billProfitDateTime(r.created_at)}</td>
+                        <td className={tdCls}>{r.customer_name ?? "Walking Customer"}</td>
+                        <td className={tdCls}>{r.cashier_name ?? "—"}</td>
+                        <td className={tdCls}>{r.branch_name ?? "—"}</td>
+                        <td className={tdNumCls}>{r.items_count}</td>
+                        <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
+                        <td className={tdNumCls}>
+                          {formatPaisa(r.item_discount_paisa + r.receipt_discount_paisa)}
+                        </td>
+                        <td className={tdNumCls}>{formatPaisa(r.returns_paisa)}</td>
+                        <td className={`${tdNumCls} font-medium text-ink`}>{formatPaisa(r.net_sale_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(r.net_cogs_paisa)}</td>
+                        <td className={`${tdNumCls} ${profitCls(r.gross_profit_paisa)}`}>
+                          {formatPaisa(r.gross_profit_paisa)}
+                        </td>
+                        <td className={`${tdNumCls} ${profitCls(r.gross_profit_paisa)}`}>
+                          {r.margin_percent === null ? "—" : `${r.margin_percent}%`}
+                        </td>
+                        <td className={tdCls}>{r.payment_label}</td>
+                        <td className={tdCls}>{r.status_label}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line font-bold text-ink">
+                      <td className={tdCls} colSpan={5}>
+                        Total — {report.totals.bills} {report.totals.bills === 1 ? "bill" : "bills"}
+                      </td>
+                      <td className={tdNumCls}>{report.totals.items_count}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.discount_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.returns_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.net_sale_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.net_cogs_paisa)}</td>
+                      <td className={`${tdNumCls} ${profitCls(report.totals.gross_profit_paisa)}`}>
+                        {formatPaisa(report.totals.gross_profit_paisa)}
+                      </td>
+                      <td className={`${tdNumCls} ${profitCls(report.totals.gross_profit_paisa)}`}>
+                        {report.totals.margin_percent === null ? "—" : `${report.totals.margin_percent}%`}
+                      </td>
+                      <td className={tdCls} />
+                      <td className={tdCls} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              {totalPages > 1 && (
+                <div className="mt-3 flex items-center gap-3 text-sm">
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-muted">
+                    Page {report.page} of {totalPages} — totals cover all {report.total_rows} bills
+                  </span>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {detail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Bill ${detail.row.bill_ref} details`}
+          onClick={() => setDetail(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-surface p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-base font-bold text-ink">
+                  Bill {detail.row.bill_ref} — {detail.row.status_label}
+                </p>
+                <p className="text-sm text-muted">
+                  {billProfitDateTime(detail.sale.created_at)} ·{" "}
+                  {detail.sale.customer_name ?? "Walking Customer"} ·{" "}
+                  {detail.sale.cashier_name ?? "—"}
+                  {detail.sale.branch_name ? ` · ${detail.sale.branch_name}` : ""} ·{" "}
+                  {detail.row.payment_label}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={btnGhostCls}
+                onClick={() => setDetail(null)}
+                aria-label="Close bill details"
+              >
+                ✕
+              </button>
+            </div>
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Item</th>
+                    <th className={thNumCls}>Qty</th>
+                    <th className={thNumCls}>Price</th>
+                    <th className={thNumCls}>Discount</th>
+                    <th className={thNumCls}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.sale.items.map((i) => (
+                    <tr key={i.id} className={`border-t border-line ${trCls}`}>
+                      <td className={`${tdCls} font-medium text-ink`}>{i.product_name}</td>
+                      <td className={tdNumCls}>
+                        {i.qty}{i.unit_name ? ` ${i.unit_name}` : ""}
+                      </td>
+                      <td className={tdNumCls}>{formatPaisa(Number(i.unit_price_paisa))}</td>
+                      <td className={tdNumCls}>
+                        {formatPaisa(Number(i.discount_paisa) + Number(i.scheme_discount_paisa ?? 0))}
+                      </td>
+                      <td className={tdNumCls}>{formatPaisa(Number(i.line_total_paisa))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+              <p className="text-muted">Net Sale<br /><span className="font-semibold text-ink">{formatPaisa(detail.row.net_sale_paisa)}</span></p>
+              <p className="text-muted">COGS<br /><span className="font-semibold text-ink">{formatPaisa(detail.row.net_cogs_paisa)}</span></p>
+              <p className="text-muted">Gross Profit<br /><span className={profitCls(detail.row.gross_profit_paisa)}>{formatPaisa(detail.row.gross_profit_paisa)}</span></p>
+              <p className="text-muted">Margin<br /><span className={profitCls(detail.row.gross_profit_paisa)}>{detail.row.margin_percent === null ? "—" : `${detail.row.margin_percent}%`}</span></p>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 
 interface CustomerSalesRow {
   customer_id: string | null;
@@ -5835,6 +6337,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "stock-health": () => <StockHealthSection />,
   "inventory-worth": () => <InventoryWorthSection />,
   "product-profit": () => <ProductProfitSection />,
+  "bill-profit": () => <BillProfitSection />,
   "customer-ledgers": () => <LedgersSection />,
   "customer-ageing": () => <CustomerAgeingSection />,
   "customer-sales": () => <CustomerSalesSection />,

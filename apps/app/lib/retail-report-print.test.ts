@@ -108,5 +108,7 @@ test("print header title source: every hub report carries a printable title", ()
   // Change History (B).
   // Branch transfers train (owner Dec 8, 2026): +1 — Branch
   // Transfers Report.
-  assert.equal(allReports().length, 43, "the hub catalog holds 43 reports");
+  // Bill Wise Gross Profit (owner Dec 9, 2026): +1 — Bill Wise
+  // Gross Profit.
+  assert.equal(allReports().length, 44, "the hub catalog holds 44 reports");
 });

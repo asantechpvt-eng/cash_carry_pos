@@ -221,6 +221,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "bill-profit",
+        title: "Bill Wise Gross Profit",
+        description: "Gross profit and margin on every bill / invoice — net sale, COGS and profit bill by bill.",
+        keywords: "bill wise profit invoice wise gross profit per bill invoice profit margin",
+        roles: MANAGERS,
+      },
+      {
         id: "store-sales-summary",
         title: "Store Wise Sale Summary",
         description: "Sales totals for each store (branch) — bills, gross, discount, total and payment split.",

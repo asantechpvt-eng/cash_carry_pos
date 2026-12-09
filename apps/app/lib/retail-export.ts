@@ -1734,6 +1734,116 @@ export function accountLedgerExportTable(
   };
 }
 
+export interface BillProfitExportRow {
+  bill_ref: string;
+  created_at: string;
+  customer_name: string | null;
+  cashier_name: string | null;
+  branch_name: string | null;
+  items_count: number;
+  gross_paisa: number;
+  item_discount_paisa: number;
+  receipt_discount_paisa: number;
+  returns_paisa: number;
+  net_sale_paisa: number;
+  net_cogs_paisa: number;
+  gross_profit_paisa: number;
+  margin_percent: number | null;
+  payment_label: string;
+  status_label: string;
+}
+
+export interface BillProfitExportTotals {
+  bills: number;
+  items_count: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  returns_paisa: number;
+  net_sale_paisa: number;
+  net_cogs_paisa: number;
+  gross_profit_paisa: number;
+  margin_percent: number | null;
+}
+
+/** Bill Wise Gross Profit (owner Dec 9, 2026) — the same rows and
+ *  totals the report screen shows. Void bills (when included)
+ *  are marked and stay out of the totals. */
+export function billProfitExportTable(
+  rows: readonly BillProfitExportRow[],
+  totals: BillProfitExportTotals,
+  from: string,
+  to: string,
+): ExportTable {
+  const dateTime = (iso: string) =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(iso));
+  return {
+    title: "Bill Wise Gross Profit",
+    subtitle: `Gross profit on every bill (invoice), ${from} to ${to}. Net sale is gross minus every discount and returns; COGS is actual batch cost net of returned batches; gross profit is net sale minus COGS. Void bills never count in totals.`,
+    columns: [
+      { key: "bill_ref", header: "Bill / Invoice No." },
+      { key: "created_at", header: "Date & Time" },
+      { key: "customer_name", header: "Customer" },
+      { key: "cashier_name", header: "Cashier" },
+      { key: "branch_name", header: "Branch" },
+      { key: "items_count", header: "Items", format: "qty" },
+      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "item_discount_paisa", header: "Item Discount (Rs)", format: "money" },
+      { key: "receipt_discount_paisa", header: "Receipt Discount (Rs)", format: "money" },
+      { key: "returns_paisa", header: "Returns (Rs)", format: "money" },
+      { key: "net_sale_paisa", header: "Net Sale (Rs)", format: "money" },
+      { key: "net_cogs_paisa", header: "COGS (Rs)", format: "money" },
+      { key: "gross_profit_paisa", header: "Gross Profit (Rs)", format: "money" },
+      { key: "margin_percent", header: "Margin %" },
+      { key: "payment_label", header: "Payment" },
+      { key: "status_label", header: "Status" },
+    ],
+    rows: rows.map((r) => [
+      r.bill_ref,
+      dateTime(r.created_at),
+      r.customer_name ?? "Walking Customer",
+      r.cashier_name ?? "",
+      r.branch_name ?? "",
+      r.items_count,
+      r.gross_paisa,
+      r.item_discount_paisa,
+      r.receipt_discount_paisa,
+      r.returns_paisa,
+      r.net_sale_paisa,
+      r.net_cogs_paisa,
+      r.gross_profit_paisa,
+      r.margin_percent === null ? "—" : `${r.margin_percent}%`,
+      r.payment_label,
+      r.status_label,
+    ]),
+    totals: [
+      `Total — ${totals.bills} ${totals.bills === 1 ? "bill" : "bills"}`,
+      "",
+      "",
+      "",
+      "",
+      totals.items_count,
+      totals.gross_paisa,
+      "",
+      totals.discount_paisa,
+      totals.returns_paisa,
+      totals.net_sale_paisa,
+      totals.net_cogs_paisa,
+      totals.gross_profit_paisa,
+      totals.margin_percent === null ? "—" : `${totals.margin_percent}%`,
+      "",
+      "",
+    ],
+  };
+}
+
 export function productProfitExportTable(
   rows: readonly ProductProfitExportRow[],
   from: string,

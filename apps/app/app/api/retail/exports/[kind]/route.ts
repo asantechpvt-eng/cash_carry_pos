@@ -18,6 +18,11 @@ import {
 } from "@/lib/branch-stock";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
+import { fetchBillProfitExportRows } from "@/lib/retail-bill-profit-store";
+import {
+  BILL_PROFIT_PAYMENT_FILTERS,
+  isBillProfitSort,
+} from "@/lib/retail-bill-profit";
 import { matchesCategory } from "@/lib/retail-categories";
 import { isRetailExportKind, paisaToRupeesText } from "@/lib/retail-csv";
 import {
@@ -45,6 +50,7 @@ import {
   isRetailExportFormat,
   manualProfitsExportTable,
   monthlyExportTable,
+  billProfitExportTable,
   productProfitExportTable,
   priceChangeHistoryExportTable,
   productsExportTable,
@@ -307,7 +313,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "price-change-history" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
-    kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
+    kind === "bill-profit" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
     kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
@@ -330,7 +336,8 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "cash-position" || kind === "product-profit" || kind === "audit-trail" ||
       kind === "price-change-history" ||
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
-      kind === "return-items" || kind === "account-ledger" || kind === "audit") {
+      kind === "return-items" || kind === "account-ledger" || kind === "audit" ||
+      kind === "bill-profit") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -640,7 +647,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health";
+    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health" || kind === "bill-profit";
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
@@ -658,7 +665,7 @@ const branchRole = await sessionRole(session);
     mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "bill-profit") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1580,6 +1587,38 @@ const branchRole = await sessionRole(session);
       const { from, to } = range as { from: string; to: string };
       const report = await fetchCashPosition(client, from, to);
       return withShopName(cashPositionExportTable(report.days, from, to));
+    }
+    if (kind === "bill-profit") {
+      const { from, to } = range as { from: string; to: string };
+      const customerId = url.searchParams.get("customer_id");
+      const cashierId = url.searchParams.get("cashier_id");
+      const payment = url.searchParams.get("payment");
+      const status = url.searchParams.get("status") ?? "completed";
+      const sortRaw = url.searchParams.get("sort") ?? "date_desc";
+      const bound = (name: string) => {
+        const raw = url.searchParams.get(name);
+        if (raw === null || raw === "") return null;
+        const rupees = Number(raw);
+        return Number.isFinite(rupees) ? Math.round(rupees * 100) : null;
+      };
+      const report = await fetchBillProfitExportRows(client, {
+        from,
+        to,
+        branchId: branchFilter,
+        customerId: customerId && isUuid(customerId) ? customerId : null,
+        cashierId: cashierId && isUuid(cashierId) ? cashierId : null,
+        paymentMethod:
+          payment &&
+          (BILL_PROFIT_PAYMENT_FILTERS as readonly string[]).includes(payment)
+            ? payment
+            : null,
+        status: ["completed", "void", "all"].includes(status) ? status : "completed",
+        q: url.searchParams.get("q"),
+        profitMinPaisa: bound("profit_min"),
+        profitMaxPaisa: bound("profit_max"),
+        sort: isBillProfitSort(sortRaw) ? sortRaw : "date_desc",
+      });
+      return withShopName(billProfitExportTable(report.rows, report.totals, from, to));
     }
     if (kind === "product-profit") {
       const { from, to } = range as { from: string; to: string };
