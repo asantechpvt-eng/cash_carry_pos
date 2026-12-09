@@ -385,7 +385,8 @@ export async function GET(req: Request) {
     // (223) Headline expected cash moves with counter money:
     // cash sale − cash expenses + till receiving.
     summary.consolidated.expected_cash_paisa =
-      cashSalePaisa - cashExpensesDrawer + receivingPaisa - ownerCashOutPaisa;
+      cashSalePaisa - cashExpensesDrawer + receivingPaisa - ownerCashOutPaisa
+        + (customerReceipts.byMethod.cash ?? 0) - (supplierPayments.byMethod.cash ?? 0);
     return {
       summary,
       receiving: { total_paisa: receivingPaisa, owner_cash_out_paisa: ownerCashOutPaisa },

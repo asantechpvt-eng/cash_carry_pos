@@ -488,7 +488,8 @@ export async function GET(req: Request) {
     // was cash sale alone, so an expense added at the counter
     // visibly did nothing to expected cash (owner Dec 10 report).
     summary.consolidated.expected_cash_paisa =
-      summary.consolidated.cash_paisa - expensesPaisa + receivingPaisa - ownerCashOutPaisa;
+      summary.consolidated.cash_paisa - expensesPaisa + receivingPaisa - ownerCashOutPaisa
+        + moneyReceivedPaisa - num(supRes.rows[0]?.total);
     return { summary, sales, salesTruncated: searchedRows.length > SALES_LIST_LIMIT, thresholds, easy };
   });
 

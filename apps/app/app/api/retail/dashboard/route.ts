@@ -473,6 +473,24 @@ export async function GET(req: Request) {
       tillVals,
     );
     const todayOwnerCashOutPaisa = num(tillOwnerOutRes.rows[0]?.total);
+    // Cash ledger money today: supplier payments out of the
+    // drawer, customer receipts into it (complete test Dec 10).
+    const tillSupRes = await client.query(
+      `SELECT COALESCE(SUM(-amount_paisa), 0) AS total
+         FROM supplier_transactions
+        WHERE kind = 'payment' AND payment_method = 'cash'
+          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${tillBranch}`,
+      tillVals,
+    );
+    const tillCustRes = await client.query(
+      `SELECT COALESCE(SUM(-amount_paisa), 0) AS total
+         FROM credit_transactions
+        WHERE kind = 'payment' AND payment_method = 'cash'
+          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${tillBranch}`,
+      tillVals,
+    );
+    const todaySupplierCashPaisa = num(tillSupRes.rows[0]?.total);
+    const todayCustomerCashPaisa = num(tillCustRes.rows[0]?.total);
 
     // Stock values: same per-product rounding as
     // summarizeStockValues, aggregated in SQL (fetchStockSummary).
@@ -566,7 +584,8 @@ export async function GET(req: Request) {
         receiving_paisa: todayReceivingPaisa,
         owner_cash_out_paisa: todayOwnerCashOutPaisa,
         expected_cash_paisa:
-          totals.cash_paisa - todayCashExpensesPaisa + todayReceivingPaisa - todayOwnerCashOutPaisa,
+          totals.cash_paisa - todayCashExpensesPaisa + todayReceivingPaisa - todayOwnerCashOutPaisa
+            + todayCustomerCashPaisa - todaySupplierCashPaisa,
         card_paisa: totals.card_paisa,
         credit_paisa: totals.credit_paisa,
         split_paisa: totals.split_paisa,
