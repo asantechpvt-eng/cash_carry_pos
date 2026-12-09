@@ -59,11 +59,12 @@ export interface RetailExpenseRow {
   note: string | null;
   status: string;
   created_by_name: string | null;
+  paid_to?: string | null;
 }
 
 const LIST_COLS = `e.id, e.tenant_id, e.branch_id, e.category_id, e.account_id,
   e.amount_paisa, e.expense_date::text AS expense_date, e.note, e.status,
-  e.paid_from, e.bank_id, e.journal_entry_id, e.created_by, e.created_at, e.updated_at,
+  e.paid_from, e.paid_to, e.bank_id, e.journal_entry_id, e.created_by, e.created_at, e.updated_at,
   b.name AS branch_name, c.name AS category_name,
   a.code AS account_code, a.name AS account_name, u.full_name AS created_by_name,
   rb.name AS bank_name`;
@@ -156,6 +157,8 @@ export interface CreateRetailExpenseInput {
   bankId?: string | null;
   /** Owner may pick a branch; staff stay on their own branch. */
   branchId?: string | null;
+  /** (226, owner Dec 10) Paid to — kis ko diye. */
+  paidTo?: string | null;
 }
 
 export interface ExpenseHeadOption {
@@ -363,14 +366,14 @@ export async function createRetailExpense(
       // (223) Owner Pocket credits Owner's Equity (3000): the
       // owner put his own money in — drawer and bank untouched.
       paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : paidFrom === "owner_pocket" ? "3000" : "1000",
-    memo: `Expense — ${headName}${name ? ` (${name})` : ""} (${methodLabel})`,
+    memo: `Expense — ${headName}${input.paidTo?.trim() ? ` to ${input.paidTo.trim()}` : ""}${name ? ` (${name})` : ""} (${methodLabel})`,
   });
   if (isFailure(entry)) return entry;
   await client.query(
     `INSERT INTO expenses
        (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
-        expense_date, note, paid_from, bank_id, journal_entry_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        expense_date, note, paid_from, bank_id, journal_entry_id, created_by, paid_to)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [
       id,
       session.tenantId,
@@ -384,6 +387,7 @@ export async function createRetailExpense(
       bankId,
       entry.id,
       session.userId,
+      input.paidTo?.trim() || null,
     ],
   );
   await audit(client, session, "retail.expense.create", "expense", id, {

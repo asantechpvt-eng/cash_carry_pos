@@ -382,6 +382,7 @@ export async function journalReceiving(
     /** Selected type head; absent = Other Income (pre-225 rows). */
     creditCode?: string;
     typeName?: string | null;
+    partyName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
   const type = args.typeName?.trim() || "Other Income";
@@ -390,7 +391,7 @@ export async function journalReceiving(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Receiving — ${type}${note ? ` (${note})` : ""} (Cash)`,
+    memo: `Receiving — ${type}${args.partyName?.trim() ? ` from ${args.partyName.trim()}` : ""}${note ? ` (${note})` : ""} (Cash)`,
     debitCode: ACCOUNT_CODES.cash,
     creditCode: args.creditCode ?? ACCOUNT_CODES.otherIncome,
     amountPaisa: args.amountPaisa,
@@ -412,6 +413,7 @@ export async function journalReceivingReversal(
     /** (225) The type head the original receiving credited. */
     debitCode?: string;
     typeName?: string | null;
+    partyName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
   const type = args.typeName?.trim() || "Other Income";
@@ -420,7 +422,7 @@ export async function journalReceivingReversal(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Receiving cancelled — ${type}${note ? ` (${note})` : ""} (Cash)`,
+    memo: `Receiving cancelled — ${type}${args.partyName?.trim() ? ` from ${args.partyName.trim()}` : ""}${note ? ` (${note})` : ""} (Cash)`,
     debitCode: args.debitCode ?? ACCOUNT_CODES.otherIncome,
     creditCode: ACCOUNT_CODES.cash,
     amountPaisa: args.amountPaisa,
@@ -436,6 +438,7 @@ export async function journalOwnerCashOut(
   args: {
     movementId: string;
     note: string | null;
+    partyName?: string | null;
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
@@ -445,7 +448,7 @@ export async function journalOwnerCashOut(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Owner Drawings — ${args.note?.trim() ? args.note.trim() : "Owner took cash from counter"}`,
+    memo: `Cash Withdrawal — ${args.partyName?.trim() ? `taken by ${args.partyName.trim()}` : "Owner took cash from counter"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}`,
     debitCode: ACCOUNT_CODES.ownerEquity,
     creditCode: ACCOUNT_CODES.cash,
     amountPaisa: args.amountPaisa,
@@ -459,6 +462,7 @@ export async function journalOwnerCashOutReversal(
   args: {
     movementId: string;
     note: string | null;
+    partyName?: string | null;
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
@@ -468,7 +472,7 @@ export async function journalOwnerCashOutReversal(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Owner Drawings cancelled — ${args.note?.trim() ? args.note.trim() : "Owner took cash from counter"}`,
+    memo: `Cash Withdrawal cancelled — ${args.partyName?.trim() ? `taken by ${args.partyName.trim()}` : "Owner took cash from counter"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}`,
     debitCode: ACCOUNT_CODES.cash,
     creditCode: ACCOUNT_CODES.ownerEquity,
     amountPaisa: args.amountPaisa,

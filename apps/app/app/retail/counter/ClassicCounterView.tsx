@@ -5287,7 +5287,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           )}
           {onOpenTillOwnerOut && (
             <button type="button" className={barBtn} onClick={onOpenTillOwnerOut} title="Owner takes cash from this counter into his pocket — reduces today's expected cash">
-              Owner Drawings
+              Cash Withdrawal
             </button>
           )}
           {onOpenMyToday && (

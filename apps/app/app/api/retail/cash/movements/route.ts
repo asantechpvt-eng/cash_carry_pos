@@ -260,7 +260,7 @@ export async function DELETE(req: Request) {
   const result = await withTenant(session.tenantId, async (client) => {
     const found = await client.query(
       `SELECT m.id, m.kind, m.branch_id, m.business_date::text AS business_date,
-              m.amount_paisa, m.note, a.code AS head_code, a.name AS head_name
+              m.amount_paisa, m.note, m.party_name, a.code AS head_code, a.name AS head_name
          FROM retail_cash_movements m
          LEFT JOIN accounts a ON a.id = m.account_head_id
         WHERE m.id = $1 AND m.kind IN ('receiving', 'owner_cash_out')`,
@@ -277,6 +277,7 @@ export async function DELETE(req: Request) {
       entryDate: row.business_date as string,
       branchId: (row.branch_id as string | null) ?? null,
       // (225) Reverse against the exact type head credited.
+      partyName: (row.party_name as string | null) ?? null,
       debitCode: (row.head_code as string | null) ?? undefined,
       typeName:
         row.head_code === "3000"

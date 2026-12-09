@@ -177,6 +177,7 @@ export async function POST(req: Request) {
             bank_id: depositBankId,
             account_head_id: null,
             new_head_name: null,
+            party_name: null,
           },
           { session, sourceCashCountId: countId },
         );

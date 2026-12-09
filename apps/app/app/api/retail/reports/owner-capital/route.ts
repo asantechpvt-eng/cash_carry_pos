@@ -16,12 +16,12 @@ import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-s
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
 // — Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name). Date-wise Owner Capital in / Owner Drawings out, against
+// name). Date-wise Owner Capital in / Cash Withdrawal out, against
 // what, with a running total:
 //   Capital in   — expense paid by Owner Capital, supplier payment
 //                  by Owner Capital, counter Receiving
-//   Drawings out — customer receipt into Owner Capital (owner took
-//                  the shop's money), Owner Drawings from counter
+//   Cash Withdrawal — customer receipt into Owner Capital (owner took
+//                  the shop's money), Cash Withdrawal from counter
 // Every row is the same entry Account Transactions / Account Heads
 // read (journal-backed), so figures tie everywhere. Owner /
 // supervisor only; a cashier gets 403. Export = screen (same rows).
@@ -118,7 +118,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
-                'Cash receiving', 'Owner Capital',
+                'Cash receiving', COALESCE(m.party_name, 'Owner Capital'),
                 m.note, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            JOIN accounts a ON a.id = m.account_head_id AND a.code = '3000'
@@ -141,7 +141,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'drawings_out',
-                'Owner Drawings', COALESCE(m.note, 'Owner took cash from counter'),
+                'Cash Withdrawal', COALESCE(m.party_name, 'Owner took cash from counter'),
                 m.note, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            LEFT JOIN branches b ON b.id = m.branch_id
@@ -182,11 +182,11 @@ export async function GET(req: Request) {
 
   if (params.get("format") === "csv") {
     const lines = [
-      "Date,Type,Against,Name,Note,Branch,Recorded by,Capital In (Rs),Drawings Out (Rs),Running Total (Rs)",
+      "Date,Type,Against,Name,Note,Branch,Recorded by,Capital In (Rs),Cash Withdrawal (Rs),Running Total (Rs)",
       ...result.rows.map((r) =>
         [
           r.date,
-          r.direction === "capital_in" ? "Owner Capital" : "Owner Drawings",
+          r.direction === "capital_in" ? "Owner Capital" : "Cash Withdrawal",
           r.against_type,
           r.against_name ?? "",
           r.note ?? "",

@@ -1381,6 +1381,7 @@ interface ReceivingRow {
   counter_no: number;
   amount_paisa: number;
   type_name?: string | null;
+  party_name?: string | null;
   note: string | null;
   branch_name: string | null;
   created_by_name: string | null;
@@ -1394,6 +1395,7 @@ interface ExpenseRow {
   branch_name: string;
   amount_paisa: number;
   paid_from: string;
+  paid_to?: string | null;
   note: string | null;
   status: string;
   created_by_name: string | null;
@@ -1402,7 +1404,7 @@ interface ExpenseRow {
 
 // ---------------------------------------------------------------------------
 // Owner Capital Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name) — Owner Capital in / Owner Drawings out, date-wise with a
+// name) — Owner Capital in / Cash Withdrawal out, date-wise with a
 // running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
@@ -1481,7 +1483,7 @@ function OwnerCapitalSection() {
         </a>
         <span className="text-xs text-muted">
           {report
-            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · Drawings out ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
+            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · Cash Withdrawal ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
             : ""}
         </span>
       </PremiumFilterBar>
@@ -1490,7 +1492,7 @@ function OwnerCapitalSection() {
         <p className="text-sm text-muted">Loading Owner Capital Report…</p>
       )}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No Owner Capital or Owner Drawings entries in this range.</EmptyNote>
+        <EmptyNote>No Owner Capital or Cash Withdrawal entries in this range.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1503,7 +1505,7 @@ function OwnerCapitalSection() {
                 <th className={thCls}>Note</th>
                 <th className={thCls}>Branch</th>
                 <th className={thNumCls}>Capital In</th>
-                <th className={thNumCls}>Drawings Out</th>
+                <th className={thNumCls}>Cash Withdrawal</th>
                 <th className={thNumCls}>Running Total</th>
               </tr>
             </thead>
@@ -1513,7 +1515,7 @@ function OwnerCapitalSection() {
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
-                      {r.direction === "capital_in" ? "Owner Capital" : "Owner Drawings"}
+                      {r.direction === "capital_in" ? "Owner Capital" : "Cash Withdrawal"}
                     </span>
                   </td>
                   <td className={tdCls}>{r.against_type}</td>
@@ -1670,7 +1672,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
                       <td className={tdCls}>{e.paid_from === "owner_pocket" ? "Owner Capital" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
-                      <td className={tdCls}>{e.note ?? "—"}</td>
+                      <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>
                   ))}
@@ -1711,8 +1713,8 @@ function ExpensesSection() {
                   {(report.receiving ?? []).map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{r.business_date}</td>
-                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "Owner Drawings" : (r.type_name ?? "Other Income")}</td>
-                      <td className={tdCls}>{r.kind === "owner_cash_out" ? (r.note ?? "Owner took cash from counter") : (r.note ?? "—")}</td>
+                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "Cash Withdrawal" : (r.type_name ?? "Other Income")}</td>
+                      <td className={tdCls}>{r.party_name ? `${r.kind === "owner_cash_out" ? "Taken by" : "From"} ${r.party_name}${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "—")}</td>
                       <td className={tdCls}>{r.branch_name ?? "—"}</td>
                       <td className={tdCls}>{r.counter_no}</td>
                       <td className={tdCls}>{r.created_by_name ?? "—"}</td>

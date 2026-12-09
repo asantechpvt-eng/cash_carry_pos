@@ -167,6 +167,10 @@ export async function POST(req: Request) {
   const result = await withTenant(session.tenantId, (client) =>
     createRetailExpense(client, session, {
       name: typeof body.name === "string" ? body.name.trim() : "",
+      paidTo:
+        typeof body.paidTo === "string" && body.paidTo.trim()
+          ? body.paidTo.trim().slice(0, 120)
+          : null,
       amountPaisa,
       expenseDate: body.expenseDate as string,
       accountHeadId,

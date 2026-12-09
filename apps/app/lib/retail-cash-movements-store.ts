@@ -303,8 +303,8 @@ export async function recordCashMovement(
   const res = await client.query(
     `INSERT INTO retail_cash_movements
        (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id,
-        source_cash_count_id, account_head_id)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        source_cash_count_id, account_head_id, party_name)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
     [
       tenantId,
       input.branch_id,
@@ -317,6 +317,7 @@ export async function recordCashMovement(
       input.bank_id,
       opts?.sourceCashCountId ?? null,
       headId,
+      input.party_name,
     ],
   );
   if (headLabel) res.rows[0].head_name = headLabel;
@@ -329,6 +330,7 @@ export async function recordCashMovement(
       branchId: input.branch_id,
       creditCode: headCode,
       typeName: headLabel,
+      partyName: input.party_name,
     });
     if (isFailure(journal)) throw new MoneyJournalError(journal);
     await client.query(
@@ -341,6 +343,7 @@ export async function recordCashMovement(
     const journal = await journalOwnerCashOut(client, opts.session, {
       movementId: res.rows[0].id as string,
       note: input.note,
+      partyName: input.party_name,
       amountPaisa: input.amount_paisa,
       entryDate: input.business_date,
       branchId: input.branch_id,

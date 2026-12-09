@@ -28,6 +28,9 @@ export interface CashMovementInput {
   /** (225) A new receiving type made in the popup itself — the
    *  store creates the income head in the same transaction. */
   new_head_name: string | null;
+  /** (226, owner Dec 10) Who the money came from (receiving) or
+   *  who took it (Cash Withdrawal) — "name b ay na k kis ny liye". */
+  party_name: string | null;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,6 +136,17 @@ export function parseCashMovementBody(
     }
     newHeadName = rawNewHead.trim();
   }
+  let partyName: string | null = null;
+  const rawParty = body.partyName ?? body.party_name;
+  if (rawParty !== undefined && rawParty !== null && rawParty !== "") {
+    if (typeof rawParty !== "string" || rawParty.trim().length > 120) {
+      return { error: "partyName must be text up to 120 characters" };
+    }
+    if (kind !== "receiving" && kind !== "owner_cash_out") {
+      return { error: "Only a receiving or Cash Withdrawal names a person" };
+    }
+    partyName = rawParty.trim();
+  }
   return {
     input: {
       kind,
@@ -144,6 +158,7 @@ export function parseCashMovementBody(
       bank_id: bankId,
       account_head_id: accountHeadId,
       new_head_name: newHeadName,
+      party_name: partyName,
     },
   };
 }

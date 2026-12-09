@@ -91,6 +91,14 @@ export interface EasyBlock {
   receiving_paisa?: number;
   receiving_count?: number;
   receiving_by_type?: { type_name: string; total_paisa: number; count: number }[];
+  money_entries?: {
+    kind: string;
+    title: string;
+    party: string | null;
+    note: string | null;
+    method: string | null;
+    amount_paisa: number;
+  }[];
   owner_cash_out_paisa?: number;
   supplier_payments_paisa?: number;
   supplier_payments_count?: number;
@@ -199,40 +207,17 @@ export function EasySummary({
         </>
       )}
 
-      {easy.money_received_paisa > 0 && (
+      {(easy.money_entries ?? []).length > 0 && (
         <>
-          <SectionTitle>Money received</SectionTitle>
-          <Row
-            label="Customer payments received"
-            value={formatPaisa(easy.money_received_paisa)}
-          />
-        </>
-      )}
-
-      {(easy.receiving_paisa ?? 0) > 0 && (
-        <>
-          <SectionTitle>Receiving</SectionTitle>
-          {(easy.receiving_by_type ?? []).length > 0 ? (
-            (easy.receiving_by_type ?? []).map((t) => (
-              <Row
-                key={t.type_name}
-                label={`${t.type_name}${t.count > 1 ? ` (${t.count})` : ""}`}
-                value={formatPaisa(t.total_paisa)}
-              />
-            ))
-          ) : (
+          <SectionTitle>Money in / out — every entry by name</SectionTitle>
+          {(easy.money_entries ?? []).map((e, i) => (
             <Row
-              label={`Cash received at counter${easy.receiving_count ? ` (${easy.receiving_count})` : ""}`}
-              value={formatPaisa(easy.receiving_paisa ?? 0)}
+              key={`${e.kind}-${i}`}
+              label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : ` from ${e.party}`) : ""}${e.note ? ` (${e.note})` : ""}`}
+              value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
+              red={e.amount_paisa < 0}
             />
-          )}
-        </>
-      )}
-
-      {easy.expenses_paisa > 0 && (
-        <>
-          <SectionTitle>Expenses</SectionTitle>
-          <Row label="Expenses today" value={formatPaisa(easy.expenses_paisa)} />
+          ))}
         </>
       )}
 
@@ -268,7 +253,7 @@ export function EasySummary({
           )}
           {(easy.owner_cash_out_paisa ?? 0) > 0 && (
             <Row
-              label="Less: Owner Drawings"
+              label="Less: Cash Withdrawal"
               value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
             />
           )}
@@ -1026,7 +1011,7 @@ export function CashDrawerNote({
             <Row label="Add: Receiving (cash in at counter)" value={formatPaisa(expected.receiving_paisa ?? 0)} />
           )}
           {(expected.owner_cash_out_paisa ?? 0) > 0 && (
-            <Row label="Less: Owner Drawings" value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
+            <Row label="Less: Cash Withdrawal" value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
           )}
           {expected.expenses_paisa > 0 && (
             <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />

@@ -70,6 +70,7 @@ export default function AddExpenseModal({
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
+  const [paidTo, setPaidTo] = useState("");
   const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank" | "owner_pocket">("cash");
   const [bankId, setBankId] = useState("");
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
@@ -135,6 +136,7 @@ export default function AddExpenseModal({
     try {
       await apiPost("/api/retail/expenses", {
         name: note.trim(),
+        paidTo: paidTo.trim() || undefined,
         amount: Number(amount),
         expenseDate: date,
         accountHeadId: headId,
@@ -320,6 +322,18 @@ export default function AddExpenseModal({
               </select>
             </Field>
           )}
+
+          <Field label="Paid to">
+            <input
+              className={inputCls}
+              type="text"
+              value={paidTo}
+              maxLength={120}
+              placeholder="Who was paid (optional)"
+              onChange={(e) => setPaidTo(e.target.value)}
+              aria-label="Paid to"
+            />
+          </Field>
 
           <Field label="Note (optional)">
             <input

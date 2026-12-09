@@ -288,6 +288,55 @@ export async function GET(req: Request) {
       total_paisa: num(r.total),
       count: num(r.n),
     }));
+    // (226, owner Dec 10 ~04:02) Har entry exact naam — ACC Day
+    // Close bhi generic row nahi dikhata.
+    const entryVals: unknown[] = [from, to];
+    const entriesRes = await client.query(
+      `SELECT * FROM (
+         SELECT e.created_at, 'expense' AS kind, a.name AS title,
+                e.paid_to AS party, e.note, e.paid_from AS method,
+                -e.amount_paisa AS amount_paisa
+           FROM expenses e JOIN accounts a ON a.id = e.account_id
+          WHERE e.expense_date >= $1::date AND e.expense_date <= $2::date
+            AND e.status = 'active' AND e.source_cash_count_id IS NULL${branchCond("e.branch_id", entryVals)}
+         UNION ALL
+         SELECT m.created_at, m.kind,
+                CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
+                     WHEN a.code = '3000' THEN 'Owner Capital'
+                     ELSE COALESCE(a.name, 'Other Income') END,
+                m.party_name, m.note, 'cash',
+                CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa
+                     ELSE m.amount_paisa END
+           FROM retail_cash_movements m
+           LEFT JOIN accounts a ON a.id = m.account_head_id
+          WHERE m.business_date >= $1::date AND m.business_date <= $2::date
+            AND m.kind IN ('receiving', 'owner_cash_out')
+            AND m.source_cash_count_id IS NULL${branchCond("m.branch_id", entryVals)}
+         UNION ALL
+         SELECT t.created_at, 'customer_receipt', c.name, NULL, t.note,
+                COALESCE(t.payment_method, 'cash'), -t.amount_paisa
+           FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
+          WHERE t.kind = 'payment'
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("t.branch_id", entryVals)}
+         UNION ALL
+         SELECT t.created_at, 'supplier_payment', sup.name, NULL, t.note,
+                COALESCE(t.payment_method, 'cash'), t.amount_paisa
+           FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
+          WHERE t.kind = 'payment'
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("t.branch_id", entryVals)}
+       ) entries ORDER BY created_at`,
+      entryVals,
+    );
+    const moneyEntries = entriesRes.rows.map((r) => ({
+      kind: r.kind as string,
+      title: r.title as string,
+      party: (r.party as string | null) ?? null,
+      note: (r.note as string | null) ?? null,
+      method: (r.method as string | null) ?? null,
+      amount_paisa: num(r.amount_paisa),
+    }));
     const countVals: unknown[] = [from, to];
     const countsRes = await client.query(
       `SELECT c.counter_no, c.business_date, c.counted_cash_paisa,
@@ -337,6 +386,7 @@ export async function GET(req: Request) {
       money_received_paisa: customerReceipts.byMethod.cash ?? 0,
       receiving_paisa: receivingPaisa,
       receiving_by_type: receivingByType,
+      money_entries: moneyEntries,
       owner_cash_out_paisa: ownerCashOutPaisa,
       cash_expenses_paisa: cashExpensesDrawer,
       cash_supplier_payments_paisa: supplierPayments.byMethod.cash ?? 0,

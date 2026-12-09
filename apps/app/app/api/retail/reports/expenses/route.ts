@@ -69,7 +69,7 @@ export async function GET(req: Request) {
     // and My Today read — one value everywhere.
     const recRes = await client.query(
       `SELECT m.id, m.kind, m.business_date::text AS business_date,
-              m.counter_no, m.amount_paisa, m.note,
+              m.counter_no, m.amount_paisa, m.note, m.party_name,
               CASE WHEN a.code = '3000' THEN 'Owner Capital'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               b.name AS branch_name, u.full_name AS created_by_name,
@@ -90,6 +90,7 @@ export async function GET(req: Request) {
       counter_no: Number(r.counter_no),
       amount_paisa: Number(r.amount_paisa),
       type_name: (r.type_name as string | null) ?? null,
+      party_name: (r.party_name as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       created_by_name: (r.created_by_name as string | null) ?? null,

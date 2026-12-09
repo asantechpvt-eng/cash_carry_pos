@@ -108,6 +108,14 @@ interface OwnerDayCloseData {
     money_received_paisa: number;
     receiving_paisa?: number;
     receiving_by_type?: { type_name: string; total_paisa: number; count: number }[];
+    money_entries?: {
+      kind: string;
+      title: string;
+      party: string | null;
+      note: string | null;
+      method: string | null;
+      amount_paisa: number;
+    }[];
     owner_cash_out_paisa?: number;
     cash_expenses_paisa: number;
     cash_supplier_payments_paisa: number;
@@ -847,7 +855,7 @@ export default function OwnerDayCloseApp() {
                 />
               )}
               <Line
-                label="Owner Drawings"
+                label="Cash Withdrawal"
                 paisa={-(data.drawer.owner_cash_out_paisa ?? 0)}
               />
               <Line
@@ -872,6 +880,13 @@ export default function OwnerDayCloseApp() {
                 paisa={data.drawer.cash_you_should_have_paisa}
                 strong
               />
+              {(data.drawer.money_entries ?? []).map((e, i) => (
+                <Line
+                  key={`${e.kind}-${i}`}
+                  label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : ` from ${e.party}`) : ""}${e.note ? ` (${e.note})` : ""}`}
+                  paisa={e.amount_paisa}
+                />
+              ))}
               {data.drawer.cash_shortage_paisa > 0 ? (
                 <Line
                   label="Cash Shortage"
