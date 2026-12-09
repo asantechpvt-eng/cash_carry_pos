@@ -1569,7 +1569,7 @@ function LedgersSection() {
   const totalOutstanding = customers?.reduce((s, c) => s + c.outstanding_paisa, 0) ?? 0;
 
   return (
-    <Card title="Customer ledgers — credit">
+    <Card title="Customer Ledger Report (A-03)">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <ExportButtons base="/api/retail/exports/ledgers" />
         <span className="text-xs text-muted">
@@ -5979,7 +5979,7 @@ function SupplierLedgersSection() {
   }, [rows, query]);
 
   return (
-    <Card title="Supplier Ledger Report">
+    <Card title="Supplier Ledger Report (A-04)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
         full ledger for openings, adjustments and pay runs.

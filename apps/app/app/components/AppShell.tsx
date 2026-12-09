@@ -172,7 +172,12 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // only adds the entries + their role/feature gates below.
   { href: "/retail/reports", label: "Reports", icon: IconReports },
   { href: "/retail/schemes", label: "Promotion", icon: IconPromotions },
-  { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
+  // No Customer Ledger entry here (owner Dec 9, 2026 ~19:22:
+  // "ye customer ledger ka 2 dfa ku hai name menu m?") — the one
+  // Customer Ledger entry is the asal ledger /retail/credit
+  // below, beside Supplier Ledger. The A-03 report page
+  // (/retail/ledgers/customers) has no menu entry; it lives in
+  // Reports as "Customer Ledger Report (A-03)".
   // Udhaar Reminders (owner Dec 8, 2026): khata customers who owe,
   // with due dates + one-click WhatsApp reminders.
   { href: "/retail/credit/reminders", label: "Udhaar Reminders", icon: IconAccounting },
@@ -187,8 +192,12 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // doubled the Customer/Supplier Ledgers). Owner/supervisor.
   { href: "/retail/accounts/transactions", label: "Account Transactions", icon: IconAccounting },
   { href: "/retail/accounts/heads", label: "Account Heads", icon: IconAccounting },
-  { href: "/retail/ledgers/customers", label: "Customer Ledger", icon: IconAccounting },
   { href: "/retail/customers", label: "Customers", icon: IconCustomers },
+  // The two asal ledgers together (owner Dec 9, 2026): payment
+  // is recorded here. The A-03/A-04 ledger REPORTS live in the
+  // Reports hub under their report names, never as a second
+  // menu entry with the same name.
+  { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
   { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
   { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },

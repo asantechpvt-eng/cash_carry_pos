@@ -40,7 +40,7 @@ export const RETAIL_MODULES = [
   { key: "top_selling", label: "Top Selling", href: "/retail/top-selling" },
   { key: "manual_profits", label: "Manual Profits", href: "/retail/manual-profits" },
   { key: "accounts", label: "Accounts", href: "/retail/accounts/transactions" },
-  { key: "ledgers", label: "Customer Ledger", href: "/retail/ledgers/customers" },
+  { key: "ledgers", label: "Customer Ledger Report (A-03)", href: "/retail/ledgers/customers" },
   { key: "customers", label: "Customers", href: "/retail/customers" },
   { key: "suppliers", label: "Supplier", href: "/retail/suppliers" },
   { key: "products", label: "Product Definition", href: "/retail/products" },

@@ -148,10 +148,26 @@ test("Reports and Schemes land in the Sales group (DoE Train B)", () => {
     { href: "/retail/day-close" },
     { href: "/retail/reports" },
     { href: "/retail/schemes" },
-    { href: "/retail/credit" },
   ]);
   assert.deepEqual(
     grouped.find((g) => g.id === "sales")?.items.map((i) => i.href),
-    ["/retail/day-close", "/retail/reports", "/retail/schemes", "/retail/credit"],
+    ["/retail/day-close", "/retail/reports", "/retail/schemes"],
+  );
+});
+
+test("the two ledgers sit together in Finance, Customer Ledger once (owner Dec 9, 2026)", () => {
+  assert.equal(NAV_GROUP_BY_HREF["/retail/ledgers/customers"], "finance");
+  assert.equal(NAV_GROUP_BY_HREF["/retail/ledgers/suppliers"], "finance");
+  assert.equal(NAV_GROUP_BY_HREF["/retail/credit"], "finance");
+  const grouped = groupNavItems([
+    { href: "/retail/manual-profits" },
+    { href: "/retail/accounts/transactions" },
+    { href: "/retail/accounts/heads" },
+    { href: "/retail/ledgers/customers" },
+    { href: "/retail/ledgers/suppliers" },
+  ]);
+  assert.deepEqual(
+    grouped.map((g) => g.id),
+    ["finance"],
   );
 });

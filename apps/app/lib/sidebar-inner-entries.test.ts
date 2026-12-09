@@ -281,3 +281,35 @@ test("AppShell wires the inner entries into Find (source markers)", () => {
   // Inner hits show the parent tag beside the label.
   assert.ok(shell.includes("parentShort"));
 });
+
+test("Customer Ledger once in menu (asal ledger); A-03/A-04 are report names only (owner Dec 9, 2026)", () => {
+  const shell = readFileSync(
+    new URL("../app/components/AppShell.tsx", import.meta.url),
+    "utf8",
+  );
+  const nav = shell.split("const BARE_PREFIXES")[0];
+  assert.equal(
+    (nav.match(/label: "Customer Ledger"/g) ?? []).length,
+    1,
+    "exactly one Customer Ledger sidebar entry",
+  );
+  assert.equal(
+    (nav.match(/label: "Supplier Ledger"/g) ?? []).length,
+    1,
+    "exactly one Supplier Ledger sidebar entry",
+  );
+  assert.ok(
+    nav.includes('{ href: "/retail/credit", label: "Customer Ledger"'),
+    "the one entry is the asal ledger where payment is recorded",
+  );
+  assert.ok(
+    !nav.includes('{ href: "/retail/ledgers/customers", label:'),
+    "the A-03 report page has no menu entry",
+  );
+  const hub = readFileSync(
+    new URL("./retail-reports-hub.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(hub.includes('title: "Customer Ledger Report (A-03)"'));
+  assert.ok(hub.includes('title: "Supplier Ledger Report (A-04)"'));
+});

@@ -571,11 +571,11 @@ export default function CustomersApp() {
                     <td className={tdCls}>{r.address ?? "—"}</td>
                     <td className={tdCls}>
                       <span className="flex flex-wrap gap-2">
-                        <Link href="/retail/ledgers/customers" className={btnGhostCls}>
-                          Ledger
-                        </Link>
                         <Link href="/retail/credit" className={btnGhostCls}>
-                          Credit
+                          Customer Ledger
+                        </Link>
+                        <Link href="/retail/ledgers/customers" className={btnGhostCls}>
+                          Report (A-03)
                         </Link>
                       </span>
                     </td>

@@ -200,7 +200,7 @@ export default function RemindersApp() {
         back="sidebar"
         tone="light"
         actions={
-          <a href="/retail/ledgers/customers" className={btnGhostCls}>
+          <a href="/retail/credit" className={btnGhostCls}>
             Customer Ledger
           </a>
         }

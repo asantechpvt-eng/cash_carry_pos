@@ -54,7 +54,10 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   // views, next to the restaurant Reports tab.
   "/retail/reports": "sales",
   "/retail/schemes": "sales",
-  "/retail/credit": "sales",
+  // Credit (khata) page: no sidebar entry of its own (owner
+  // Dec 9, 2026 — Customer Ledger was listed twice); it groups
+  // with Finance when it surfaces through Find.
+  "/retail/credit": "finance",
   // Udhaar Reminders (owner Dec 8, 2026) sits with the khata views.
   "/retail/credit/reminders": "sales",
   "/retail/expenses": "sales",
@@ -100,6 +103,11 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   // the end; it looked like a new separate feature).
   "/retail/accounts/transactions": "finance",
   "/retail/accounts/heads": "finance",
+  // The two ledgers sit together in Finance (owner Dec 9, 2026:
+  // Customer Ledger once, beside Supplier Ledger — they used to
+  // fall back to General at the top, away from the money views).
+  "/retail/ledgers/customers": "finance",
+  "/retail/ledgers/suppliers": "finance",
   "/settings": "setup",
   "/retail/settings": "setup",
   // (157) Branches are chain setup, next to Retail Settings.

@@ -658,7 +658,7 @@ export default function CreditApp({
         actions={
           <>
             <a href="/retail/ledgers/customers" className={btnGhostCls}>
-              Customer Ledger
+              Customer Ledger Report (A-03)
             </a>
             <a href="/retail/ledgers/suppliers" className={btnGhostCls}>
               Supplier Ledger
