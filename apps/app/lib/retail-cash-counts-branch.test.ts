@@ -221,6 +221,7 @@ class FakeDb {
     }
     if (s.includes("FROM journal_lines l")) return this.q([]);
     if (s.includes("INSERT INTO expenses")) return this.q([]);
+    if (s.includes("retail_manual_profits")) return this.q([]);
     if (s.includes("INSERT INTO audit_log")) return this.q([]);
     throw new Error(`FakeDb: unexpected query: ${s.slice(0, 120)}`);
   }

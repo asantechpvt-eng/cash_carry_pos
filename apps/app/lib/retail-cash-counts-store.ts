@@ -159,11 +159,13 @@ export async function submitCashCount(
     nextFloatPaisa: number;
   } | null,
 ): Promise<Record<string, unknown>> {
+  // (213) The session row is updated in place — float-only (open)
+  // or already counted (re-close). Inserting a second counted row
+  // on re-close double-counted the close deposit.
   const existing = await client.query(
     `SELECT * FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
-        AND counted_cash_paisa IS NULL
       ORDER BY created_at DESC LIMIT 1`,
     [input.business_date, input.counter_no, input.branch_id],
   );
