@@ -70,9 +70,9 @@ const WIRED: Array<[string, number]> = [
   ["../app/retail/stock/StockWave1Sections.tsx", 1],
   ["../app/retail/counter/AddCustomerPopup.tsx", 1],
   ["../app/retail/customers/CustomerPricesPopup.tsx", 1],
-  ["../app/retail/credit/CreditApp.tsx", 2],
+  ["../app/retail/credit/CreditApp.tsx", 3], // + Add Customer popup (Dec 9)
   ["../app/retail/transfers/TransfersApp.tsx", 1],
-  ["../app/retail/ledgers/suppliers/SupplierLedgerApp.tsx", 2],
+  ["../app/retail/ledgers/suppliers/SupplierLedgerApp.tsx", 3], // + Add Supplier popup (Dec 9)
   ["../app/retail/purchase-orders/PurchaseOrdersApp.tsx", 2],
   ["../app/retail/stock/receive/ReceiveApp.tsx", 1],
   ["../app/retail/stock/opening/OpeningStockApp.tsx", 1],
