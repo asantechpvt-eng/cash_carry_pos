@@ -430,7 +430,7 @@ test("F6/F8 figures: below Balance, digits only, no shift (owner Dec 2 ~22:27 + 
   );
   // Cards parity: figures below the Total Amount band (Cards
   // has no Balance row), same digits-only + no-shift rules.
-  const bandAt = counterApp.indexOf(">Total Amount</dt>");
+  const bandAt = counterApp.indexOf("Total Amount\n              </dt>");
   const cardsFiguresAt = counterApp.indexOf("{formatPaisaDigits(billProfitPaisa)}");
   assert.ok(
     bandAt > -1 && cardsFiguresAt > bandAt,
@@ -443,10 +443,11 @@ test("F6/F8 figures: below Balance, digits only, no shift (owner Dec 2 ~22:27 + 
     "Cards carries the same cost + profit digits with the same no-shift rows",
   );
   assert.ok(
-    counterApp.includes("rounded-xl bg-inset/70 px-3 py-2.5") &&
+    counterApp.includes("rounded-xl border px-3.5 py-2") &&
+      counterApp.includes("net-total-band") &&
       !counterApp.includes('? "py-[8px]" : "py-2.5"') &&
       !counterApp.includes('? "text-[21px] leading-none"'),
-    "the Cards Total Amount band is fixed (text-xl + py-2.5) — the profit figure left it",
+    "the Cards Total Amount band is the premium Net Total band (28px, Classic parity, owner Dec 10) — the profit figure left it",
   );
   // Slightly bigger type for both figures (13px, was 11px).
   assert.ok(

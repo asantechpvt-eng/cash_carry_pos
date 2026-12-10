@@ -9260,21 +9260,35 @@ export default function CounterApp() {
                 </dd>
               </div>
             )}
-            <div className="mt-2 flex items-center justify-between rounded-xl bg-inset/70 px-3 py-2.5">
-              <dt className="text-sm font-bold text-ink">Total Amount</dt>
+            {/* Owner Dec 10 ~11:59: Net Total line compact, Rs
+                amount acha nahi lag raha — Cards band now matches
+                Classic's premium Net Total band: emerald band,
+                uppercase label, 28px extrabold amount. */}
+            <div
+              className={`mt-2 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 ${
+                signedNetPaisa < 0 ? "border-red-500/40 bg-red-500/10" : "net-total-band"
+              }`}
+            >
+              <dt
+                className={`text-[11px] font-extrabold uppercase tracking-[0.12em] ${
+                  signedNetPaisa < 0 ? "text-red-300" : "net-total-band-text"
+                }`}
+              >
+                Total Amount
+              </dt>
               {/* (Dec 2 ~22:27, owner) The F8 profit figure no
                   longer sits inside this band — it (and the F6
                   cost figure) moved below the band, right-
                   aligned, digits only (Cards has no Balance
                   row; payment lives in the checkout modal). The
-                  band is now one fixed shape: text-xl total +
-                  py-2.5 in every state. (Dec 3) When the returns
+                  band is one fixed premium shape (28px total,
+                  Classic parity) in every state. (Dec 3) When the returns
                   outweigh the sale the band shows the signed
                   negative net in red — the cash refund row above
                   carries what goes back. */}
               <dd
-                className={`tnum font-display text-xl font-extrabold tracking-tight ${
-                  signedNetPaisa < 0 ? "text-red-300" : "text-ink"
+                className={`tnum whitespace-nowrap font-display text-[28px] font-extrabold leading-none tracking-tight ${
+                  signedNetPaisa < 0 ? "text-red-300" : "net-total-band-text"
                 }`}
               >
                 {formatPaisa(signedNetPaisa < 0 ? signedNetPaisa : netPayable)}
