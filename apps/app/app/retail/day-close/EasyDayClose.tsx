@@ -135,7 +135,7 @@ function Row({
         {sub ? <span className="block text-xs font-normal text-muted">{sub}</span> : null}
       </span>
       <span
-        className={`${compact ? "shrink-0 text-sm" : "text-base"} tabular-nums ${strong ? "font-bold" : "font-semibold"} ${red || value.trim().startsWith("-") ? "text-red-500" : "text-ink"}`}
+        className={`${compact ? "shrink-0 text-sm" : "text-base"} tabular-nums ${strong ? "font-bold" : "font-semibold"} ${red || value.trim().startsWith("-") || value.trim().startsWith("−") ? "text-red-500" : "text-ink"}`}
       >
         {value}
       </span>
@@ -145,7 +145,7 @@ function Row({
 
 function SectionTitle({ children, compact }: { children: string; compact?: boolean }) {
   return (
-    <p className={`${compact ? "mt-2.5 pb-0.5 text-[11px]" : "mt-4 pb-1 text-xs"} border-b border-line font-bold uppercase tracking-wide text-muted first:mt-0`}>
+    <p className={`${compact ? "mt-2.5 pb-0.5 text-[11px]" : "mt-4 pb-1 text-xs"} border-b border-line font-extrabold uppercase tracking-wide text-ink first:mt-0`}>
       {children}
     </p>
   );
@@ -205,7 +205,7 @@ export function EasySummary({
   );
   const entriesSection = entries.length > 0 && (
     <>
-      <SectionTitle compact={compact}>Money in / out — every entry by name</SectionTitle>
+      <SectionTitle compact={compact}>Cash in / out — every entry by name</SectionTitle>
       <div className={compact ? "max-h-[300px] overflow-y-auto pr-1" : undefined}>
         {entries.map((e, i) => (
           <Row
@@ -239,7 +239,7 @@ export function EasySummary({
       <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} compact={compact} />
       {easy.money_received_paisa > 0 && (
         <Row
-          label="Money received from customers (cash)"
+          label="Cash received from customers"
           value={formatPaisa(easy.money_received_paisa)}
           compact={compact}
         />
@@ -253,27 +253,27 @@ export function EasySummary({
       )}
       {(easy.owner_cash_out_paisa ?? 0) > 0 && (
         <Row
-          label="Less: H-Office"
+          label="Less: H-Office" red
           value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
           compact={compact}
         />
       )}
       {easy.expenses_paisa > 0 && (
-        <Row label="Less: Expenses (cash)" value={`− ${formatPaisa(easy.expenses_paisa)}`} compact={compact} />
+        <Row label="Less: Expenses (cash)" red value={`− ${formatPaisa(easy.expenses_paisa)}`} compact={compact} />
       )}
       {(easy.supplier_payments_paisa ?? 0) > 0 && (
         <Row
-          label="Less: Supplier payments (cash)"
+          label="Less: Supplier payments (cash)" red
           value={`− ${formatPaisa(easy.supplier_payments_paisa ?? 0)}`}
           compact={compact}
         />
       )}
       {easy.safe_drops_paisa > 0 && (
-        <Row label="Less: Safe drops" value={`− ${formatPaisa(easy.safe_drops_paisa)}`} compact={compact} />
+        <Row label="Less: Safe drops" red value={`− ${formatPaisa(easy.safe_drops_paisa)}`} compact={compact} />
       )}
       {easy.bank_deposits_paisa > 0 && (
         <Row
-          label="Less: Bank deposit today"
+          label="Less: Bank deposit today" red
           value={`− ${formatPaisa(easy.bank_deposits_paisa)}`}
           sub="Already taken to the bank — out of the drawer"
           compact={compact}
@@ -287,7 +287,7 @@ export function EasySummary({
       </div>
       {easy.cash_you_should_have_paisa < 0 && (
         <p className={`${compact ? "mt-1 text-xs" : "mt-2 text-sm"} font-semibold text-red-500`}>
-          Negative because cash refunds/returns today are more than cash sales — money went out of the drawer.
+          Negative because cash refunds/returns today are more than cash sales — cash went out of the drawer.
         </p>
       )}
     </>
@@ -321,8 +321,8 @@ export function EasySummary({
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {cards.map((c) => (
             <div key={c.label} className="rounded-xl border border-line bg-panel2 px-3 py-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{c.label}</p>
-              <p className={`text-xl font-bold tabular-nums ${c.red ? "text-red-500" : c.green ? "text-emerald-600" : "text-ink"}`}>
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-ink">{c.label}</p>
+              <p className={`text-xl font-bold tabular-nums ${c.red || c.value.trim().startsWith("-") ? "text-red-500" : c.green ? "text-emerald-600" : "text-ink"}`}>
                 {c.value}
               </p>
               <p className="truncate text-[11px] text-muted">{c.sub}</p>
@@ -357,7 +357,7 @@ export function EasySummary({
               : ""}
           </span>
         </span>
-        <span className="text-2xl font-bold tabular-nums text-ink">
+        <span className={`text-2xl font-bold tabular-nums ${bucket.total_paisa < 0 ? "text-red-500" : "text-ink"}`}>
           {formatPaisa(bucket.total_paisa)}
         </span>
       </div>
@@ -1106,19 +1106,19 @@ export function CashDrawerNote({
           )}
           <Row label="Cash sale" value={formatPaisa(expected.cash_sale_paisa)} />
           {expected.money_received_paisa > 0 && (
-            <Row label="Money received from customers (cash)" value={formatPaisa(expected.money_received_paisa)} />
+            <Row label="Cash received from customers" value={formatPaisa(expected.money_received_paisa)} />
           )}
           {(expected.receiving_paisa ?? 0) > 0 && (
             <Row label="Add: Receiving (cash in at counter)" value={formatPaisa(expected.receiving_paisa ?? 0)} />
           )}
           {(expected.owner_cash_out_paisa ?? 0) > 0 && (
-            <Row label="Less: H-Office" value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
+            <Row label="Less: H-Office" red value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
           )}
           {expected.expenses_paisa > 0 && (
             <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />
           )}
           {expected.safe_drops_paisa > 0 && (
-            <Row label="Less: Safe drops" value={`− ${formatPaisa(expected.safe_drops_paisa)}`} />
+            <Row label="Less: Safe drops" red value={`− ${formatPaisa(expected.safe_drops_paisa)}`} />
           )}
           <div className={`mt-2 flex items-baseline justify-between gap-4 rounded-xl px-4 py-3 ${(liveExpectedPaisa ?? expected.expected_cash_paisa) < 0 ? "bg-red-500/10" : "bg-emerald-500/10"}`}>
             <span className="text-base font-bold text-ink">Cash you should have</span>
