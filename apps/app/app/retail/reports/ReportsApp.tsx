@@ -3084,7 +3084,7 @@ interface BankDepositDetailRow {
   bank_id: string | null;
   bank_name: string | null;
   amount_paisa: number;
-  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt" | "card_bill" | "split_card" | "supplier_card_payment" | "customer_card_receipt" | "expense_bank_payment" | "expense_card_payment";
+  source: "bank_bill" | "split_bank" | "deposit" | "supplier_bank_payment" | "customer_bank_receipt" | "card_bill" | "split_card" | "supplier_card_payment" | "customer_card_receipt" | "expense_bank_payment" | "expense_card_payment" | "receiving_bank" | "receiving_card";
   sale_id: string | null;
   customer_name: string | null;
   branch_id: string | null;
@@ -3107,6 +3107,8 @@ const BANK_DEPOSIT_SOURCE_LABEL: Record<BankDepositDetailRow["source"], string> 
   customer_card_receipt: "Card — customer receipt (in)",
   expense_bank_payment: "Expense (out)",
   expense_card_payment: "Card — expense (out)",
+  receiving_bank: "Receiving (in)",
+  receiving_card: "Card — receiving (in)",
 };
 
 function BankDepositsSection() {

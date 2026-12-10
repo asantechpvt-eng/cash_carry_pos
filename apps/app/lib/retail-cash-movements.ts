@@ -31,6 +31,11 @@ export interface CashMovementInput {
   /** (226, owner Dec 10) Who the money came from (receiving) or
    *  who took it (Cash Withdrawal) — "name b ay na k kis ny liye". */
   party_name: string | null;
+  /** (227, owner Dec 10 ~04:54) How a receiving came: Cash
+   *  (drawer), Bank Transfer (named bank), Card (Card Bank) or
+   *  ACC Account (owner_pocket — bande ka naam lazmi, drawer and
+   *  bank untouched). Other kinds are always cash. */
+  payment_method: "cash" | "bank_transfer" | "card" | "owner_pocket";
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -92,6 +97,26 @@ export function parseCashMovementBody(
     }
     note = body.note;
   }
+  // (227, owner Dec 10 ~04:54) Receiving payment method — paisa
+  // kahan gaya: Cash drawer, Bank Transfer bank, Card Card Bank,
+  // ACC Account bande ke naam ke saath report mein.
+  let paymentMethod: CashMovementInput["payment_method"] = "cash";
+  const rawMethodRaw = body.paymentMethod ?? body.payment_method;
+  if (rawMethodRaw !== undefined && rawMethodRaw !== null && rawMethodRaw !== "") {
+    if (kind !== "receiving") {
+      return { error: "Only a receiving has a payment method" };
+    }
+    const v = typeof rawMethodRaw === "string"
+      ? rawMethodRaw.trim().toLowerCase().replace(/[\s-]+/g, "_")
+      : "";
+    const norm = v === "bank" ? "bank_transfer"
+      : v === "acc_account" ? "owner_pocket" : v;
+    if (norm !== "cash" && norm !== "bank_transfer" && norm !== "card" && norm !== "owner_pocket") {
+      return { error: "paymentMethod must be Cash, Bank Transfer, Card or ACC Account" };
+    }
+    paymentMethod = norm;
+  }
+  const rawMethod = paymentMethod;
   let bankId: string | null = null;
   const rawBank = body.bankId ?? body.bank_id;
   if (rawBank !== undefined && rawBank !== null && rawBank !== "") {
@@ -101,8 +126,8 @@ export function parseCashMovementBody(
     if (kind === "safe_drop") {
       return { error: "A safe drop has no bank — only a bank deposit names one" };
     }
-    if (kind === "receiving") {
-      return { error: "Receiving is cash in the drawer — it has no bank" };
+    if (kind === "receiving" && rawMethod !== "bank_transfer") {
+      return { error: "Only a Bank Transfer receiving names a bank" };
     }
     if (kind === "owner_cash_out") {
       return { error: "Owner cash out is drawer cash — it has no bank" };
@@ -159,6 +184,7 @@ export function parseCashMovementBody(
       account_head_id: accountHeadId,
       new_head_name: newHeadName,
       party_name: partyName,
+      payment_method: paymentMethod,
     },
   };
 }

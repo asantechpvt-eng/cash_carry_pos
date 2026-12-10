@@ -305,11 +305,47 @@ export async function recordCashMovement(
   if (input.kind === "receiving" && headCode === "3000" && !input.party_name?.trim()) {
     return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
   }
+  // (227, owner Dec 10 ~04:54) Receiving payment method: paisa
+  // kahan gaya. Cash drawer mein, Bank Transfer named bank mein,
+  // Card Card Bank mein, ACC Account bande ke naam ke saath
+  // (drawer/bank untouched). ACC Account TYPE (owner cash in)
+  // sirf Cash method ke saath hai — wo paisa drawer mein aata hai.
+  let receivingBankId: string | null = input.bank_id;
+  let receivingBankName: string | null = null;
+  if (input.kind === "receiving") {
+    if (headCode === "3000" && input.payment_method !== "cash") {
+      return { error: "acc_type_needs_cash", capPaisa: 0, kind: input.kind };
+    }
+    if (input.payment_method === "owner_pocket" && !input.party_name?.trim()) {
+      return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
+    }
+    if (input.payment_method === "bank_transfer") {
+      if (!input.bank_id) {
+        return { error: "bank_required", capPaisa: 0, kind: input.kind };
+      }
+      const bank = await client.query<{ name: string }>(
+        "SELECT name FROM retail_banks WHERE id = $1 AND is_active = true AND is_card_bank = false",
+        [input.bank_id],
+      );
+      if (!bank.rows[0]) {
+        return { error: "bank_not_available", capPaisa: 0, kind: input.kind };
+      }
+      receivingBankName = bank.rows[0].name;
+    } else if (input.payment_method === "card") {
+      const cardBank = await client.query<{ id: string; name: string }>(
+        "SELECT id, name FROM retail_banks WHERE is_card_bank = true AND is_active = true LIMIT 1",
+      );
+      receivingBankId = cardBank.rows[0]?.id ?? null;
+      receivingBankName = cardBank.rows[0]?.name ?? "Card Bank";
+    } else {
+      receivingBankId = null;
+    }
+  }
   const res = await client.query(
     `INSERT INTO retail_cash_movements
        (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id,
-        source_cash_count_id, account_head_id, party_name)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        source_cash_count_id, account_head_id, party_name, payment_method)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
     [
       tenantId,
       input.branch_id,
@@ -319,10 +355,11 @@ export async function recordCashMovement(
       input.amount_paisa,
       userId,
       input.note,
-      input.bank_id,
+      input.kind === "receiving" ? receivingBankId : input.bank_id,
       opts?.sourceCashCountId ?? null,
       headId,
       input.party_name,
+      input.payment_method,
     ],
   );
   if (headLabel) res.rows[0].head_name = headLabel;
@@ -336,6 +373,8 @@ export async function recordCashMovement(
       creditCode: headCode,
       typeName: headLabel,
       partyName: input.party_name,
+      paymentMethod: input.payment_method,
+      bankName: receivingBankName,
     });
     if (isFailure(journal)) throw new MoneyJournalError(journal);
     await client.query(
@@ -376,7 +415,9 @@ export async function recordCashMovement(
   }
   const after =
     input.kind === "receiving"
-      ? expected + input.amount_paisa
+      ? // (227) Sirf Cash receiving drawer badhati hai; Bank/Card/
+        // ACC paisa drawer mein nahi aata.
+        expected + (input.payment_method === "cash" ? input.amount_paisa : 0)
       : expected - input.amount_paisa;
   return { movement: shape(res.rows[0]), expectedDrawerPaisa: after };
 }

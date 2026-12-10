@@ -34,6 +34,9 @@ import AddExpenseModal, {
   type ExpenseBankOption,
   type ExpenseHeadOption,
 } from "../expenses/AddExpenseModal";
+import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
+import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
+import { useReceiptDesign } from "../components/ReceiptDesigner";
 
 function todayKarachi(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -156,6 +159,22 @@ function TillExpensePopup({
   );
 }
 
+type ReceivingMethod = "cash" | "bank_transfer" | "card" | "owner_pocket";
+
+const METHOD_LABELS: Record<ReceivingMethod, string> = {
+  cash: "Cash",
+  bank_transfer: "Bank Transfer",
+  card: "Card",
+  owner_pocket: "ACC Account",
+};
+
+interface PopupCustomer {
+  id: string;
+  name: string;
+  phone: string;
+  outstanding_paisa: number;
+}
+
 function ReceivingPopup({
   direction,
   branchId,
@@ -186,20 +205,43 @@ function ReceivingPopup({
   >([]);
   const [headId, setHeadId] = useState("");
   const [newHead, setNewHead] = useState("");
+  // (227, owner Dec 10 ~04:54) Payment method — paisa kahan gaya:
+  // Cash drawer, Bank Transfer bank, Card Card Bank, ACC Account
+  // bande ke naam ke saath report mein.
+  const [method, setMethod] = useState<ReceivingMethod>("cash");
+  const [banks, setBanks] = useState<
+    { id: string; name: string; is_card_bank: boolean }[]
+  >([]);
+  const [bankId, setBankId] = useState("");
+  // (227, owner Dec 10 ~04:55) Customer ki receiving yahin se:
+  // customer select karo, khata kam hoga, paisa method mein
+  // jayega, slip bhi yahin se print hogi.
+  const [source, setSource] = useState<"general" | "customer">("general");
+  const [customers, setCustomers] = useState<PopupCustomer[] | null>(null);
+  const [custQuery, setCustQuery] = useState("");
+  const [customer, setCustomer] = useState<PopupCustomer | null>(null);
+  const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [receiptDesign] = useReceiptDesign("customer_receipt");
   useEscapeClose(true, onClose);
 
   useEffect(() => {
     if (isOut) return;
     let live = true;
-    apiGet<{ receiving_heads: { id: string; code: string; name: string; label: string }[] }>(
-      "/api/retail/cash/movements?options=receiving",
-    )
+    apiGet<{
+      receiving_heads: { id: string; code: string; name: string; label: string }[];
+      banks: { id: string; name: string; is_card_bank: boolean }[];
+    }>("/api/retail/cash/movements?options=receiving")
       .then((d) => {
         if (!live) return;
         const list = d.receiving_heads ?? [];
         setHeads(list);
         const other = list.find((h) => h.code === "4040");
         setHeadId((prev) => prev || other?.id || list[0]?.id || "");
+        const bankList = d.banks ?? [];
+        setBanks(bankList);
+        const transfer = bankList.filter((b) => !b.is_card_bank);
+        if (transfer.length === 1) setBankId(transfer[0].id);
       })
       .catch((e) => {
         if (live) setError((e as Error).message);
@@ -209,26 +251,109 @@ function ReceivingPopup({
     };
   }, [isOut]);
 
+  useEffect(() => {
+    if (isOut || source !== "customer" || customers !== null) return;
+    let live = true;
+    apiGet<{ customers: PopupCustomer[] }>("/api/retail/credit")
+      .then((d) => {
+        if (live) setCustomers(d.customers ?? []);
+      })
+      .catch((e) => {
+        if (live) setError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [isOut, source, customers]);
+
   const amountPaisa = rupeesToPaisa(amount);
   const typeName =
     newHead.trim() ||
     heads.find((h) => h.id === headId)?.label ||
     "Other Income";
-  const isCapital =
+  const isCapitalType =
     !isOut && heads.find((h) => h.id === headId)?.code === "3000";
+  const isAcc = !isOut && method === "owner_pocket";
+  const transferBanks = banks.filter((b) => !b.is_card_bank);
+  const bankName = banks.find((b) => b.id === bankId)?.name ?? null;
   const complete =
     amountPaisa !== null &&
     amountPaisa > 0 &&
     (isOut
       ? party.trim() !== ""
-      : (headId !== "" || newHead.trim() !== "") &&
-        (!isCapital || party.trim() !== ""));
+      : source === "customer"
+        ? customer !== null &&
+          (method !== "bank_transfer" || bankId !== "") &&
+          (!isAcc || party.trim() !== "")
+        : (headId !== "" || newHead.trim() !== "") &&
+          (method !== "bank_transfer" || bankId !== "") &&
+          (!isAcc || party.trim() !== "") &&
+          (!isCapitalType || party.trim() !== ""));
+
+  const pickMethod = (m: ReceivingMethod) => {
+    setMethod(m);
+    // ACC Account type owner cash-in hai, sirf Cash method ke
+    // saath — doosra method chuna to type Other Income par jata hai.
+    if (m !== "cash" && isCapitalType) {
+      const other = heads.find((h) => h.code === "4040");
+      if (other) setHeadId(other.id);
+    }
+  };
+
+  const saveCustomer = async () => {
+    if (!customer || amountPaisa === null) return;
+    const result = await apiPost<{
+      tx_id?: string;
+      allocations?: PaymentSlipInput["allocations"];
+      bank_name?: string | null;
+    }>(`/api/retail/credit/${customer.id}/payments`, {
+      amountPaisa,
+      method: METHOD_LABELS[method],
+      bankId: method === "bank_transfer" ? bankId : undefined,
+      branchId,
+      note: note.trim() || undefined,
+      capitalPerson: isAcc ? party.trim() : undefined,
+      date: todayKarachi(),
+    });
+    let shopName = "AsanTech Retail POS";
+    try {
+      const d = await apiGet<{ receipt?: { shopName?: string } }>(
+        "/api/retail/counter",
+      );
+      if (d.receipt?.shopName) shopName = d.receipt.shopName;
+    } catch {
+      // Slip still prints with the default shop name.
+    }
+    const balanceAfter = Math.max(customer.outstanding_paisa - amountPaisa, 0);
+    setSlip({
+      kind: "customer_receipt",
+      slipNo: result.tx_id ? `CR-${result.tx_id.slice(0, 8).toUpperCase()}` : null,
+      shopName,
+      partyName: customer.name,
+      partyPhone: customer.phone || null,
+      date: new Date().toISOString(),
+      amountPaisa,
+      methodLabel: isAcc ? `ACC Account — ${party.trim()}` : METHOD_LABELS[method],
+      bankName: result.bank_name ?? (method === "bank_transfer" ? bankName : null),
+      balanceAfterPaisa: balanceAfter,
+      note: note.trim() || null,
+      allocations: result.allocations,
+    });
+    setSavedMsg(
+      `Receiving saved — ${customer.name} khata was ${formatPaisa(customer.outstanding_paisa)}, now ${formatPaisa(balanceAfter)} remains (${METHOD_LABELS[method]}). Press Print Receipt for the slip.`,
+    );
+  };
 
   const save = async () => {
     if (!complete || busy || amountPaisa === null) return;
     setBusy(true);
     setError(null);
     try {
+      if (!isOut && source === "customer") {
+        await saveCustomer();
+        setBusy(false);
+        return;
+      }
       const res = await apiPost<{ expectedDrawerPaisa: number }>(
         "/api/retail/cash/movements",
         {
@@ -241,15 +366,28 @@ function ReceivingPopup({
           partyName: party.trim() || undefined,
           ...(isOut
             ? {}
-            : newHead.trim()
-              ? { newHeadName: newHead.trim() }
-              : { accountHeadId: headId }),
+            : {
+                paymentMethod: method,
+                bankId: method === "bank_transfer" ? bankId : undefined,
+                ...(newHead.trim()
+                  ? { newHeadName: newHead.trim() }
+                  : { accountHeadId: headId }),
+              }),
         },
       );
+      const landing = isOut
+        ? ""
+        : method === "cash"
+          ? `added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)}`
+          : method === "bank_transfer"
+            ? `added to ${bankName ?? "the bank"}, drawer unchanged`
+            : method === "card"
+              ? `added to the Card Bank, drawer unchanged`
+              : `recorded in ACC Account under ${party.trim()}, drawer and bank unchanged`;
       onSaved(
         isOut
           ? `Cash Withdrawal saved — ${formatPaisa(amountPaisa)} taken by ${party.trim()} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
-          : `Receiving saved — ${typeName}${party.trim() ? ` from ${party.trim()}` : ""} ${formatPaisa(amountPaisa)} added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`,
+          : `Receiving saved — ${typeName}${party.trim() ? ` from ${party.trim()}` : ""} ${formatPaisa(amountPaisa)} (${METHOD_LABELS[method]}) ${landing} (see My Today).`,
       );
       onClose();
     } catch (e) {
@@ -257,6 +395,31 @@ function ReceivingPopup({
       setBusy(false);
     }
   };
+
+  const visibleCustomers = (customers ?? []).filter((c) => {
+    const q = custQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""))
+    );
+  });
+
+  const methodBtn = (value: ReceivingMethod, label: string) => (
+    <button
+      key={value}
+      type="button"
+      onClick={() => pickMethod(value)}
+      aria-pressed={method === value}
+      className={`min-h-[44px] flex-1 rounded-xl border px-2 text-sm font-semibold transition ${
+        method === value
+          ? "border-emerald-600 bg-emerald-600 text-white"
+          : "border-line bg-panel text-ink hover:border-emerald-500"
+      }`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div
@@ -267,7 +430,7 @@ function ReceivingPopup({
       onClick={onClose}
     >
       <div
-        className="max-h-[92vh] w-full max-w-[520px] overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+        className="max-h-[92vh] w-full max-w-[560px] overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-1 flex items-center justify-between">
@@ -277,10 +440,42 @@ function ReceivingPopup({
         <p className="mb-5 text-sm text-muted">
           {isOut
             ? "Cash Withdrawal — owner takes cash from this counter into his own pocket. It reduces today's expected cash in My Today, Day Close and ACC Day Close, and the owner account (Owner's Equity) shows the taking in Account Transactions."
-            : "Cash received at this counter without a bill or khata — for example owner cash in or a misc receiving. It increases today's expected cash in My Today, Day Close and ACC Day Close, and is recorded in Account Transactions and the Expense / Receiving report (A-06)."}{" "}
+            : "Money received at this counter — for a customer, select Customer and the khata will reduce. Otherwise select the type. The payment method decides where the money goes: Cash to the drawer, Bank Transfer to the bank, Card to the Card Bank, ACC Account to the report with the person's name."}{" "}
           Branch: {branchName} · Counter {counterNo}.
         </p>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
+        {savedMsg ? (
+          <div className="space-y-4">
+            <p className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
+              {savedMsg}
+            </p>
+            <div className="flex gap-2">
+              {slip && (
+                <button
+                  type="button"
+                  className={`${btnCls} min-h-[44px] flex-1`}
+                  onClick={() =>
+                    printReceiptHtmlViaBrowser(
+                      retailPaymentSlipHtml({ ...slip, design: receiptDesign }),
+                    )
+                  }
+                >
+                  Print Receipt
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${btnGhostCls} min-h-[44px] flex-1`}
+                onClick={() => {
+                  onSaved(savedMsg);
+                  onClose();
+                }}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
         <form
           onKeyDown={handleEnterToNextField}
           className="space-y-4"
@@ -291,48 +486,163 @@ function ReceivingPopup({
         >
           {!isOut && (
             <>
-              <Field label="Receiving type *">
-                <select
-                  className={inputCls}
-                  value={newHead.trim() ? "" : headId}
-                  onChange={(e) => {
-                    setHeadId(e.target.value);
-                    setNewHead("");
-                  }}
-                  aria-label="Receiving type"
-                  autoFocus
-                >
-                  {heads.length === 0 && <option value="">Loading types…</option>}
-                  {heads.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.label}
-                    </option>
-                  ))}
-                </select>
+              <Field label="Receiving from">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSource("general")}
+                    aria-pressed={source === "general"}
+                    className={`min-h-[44px] flex-1 rounded-xl border px-2 text-sm font-semibold transition ${
+                      source === "general"
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-line bg-panel text-ink hover:border-emerald-500"
+                    }`}
+                  >
+                    General
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSource("customer")}
+                    aria-pressed={source === "customer"}
+                    className={`min-h-[44px] flex-1 rounded-xl border px-2 text-sm font-semibold transition ${
+                      source === "customer"
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-line bg-panel text-ink hover:border-emerald-500"
+                    }`}
+                  >
+                    Customer
+                  </button>
+                </div>
               </Field>
-              <Field label="Or make a new type">
-                <input
-                  className={inputCls}
-                  value={newHead}
-                  onChange={(e) => setNewHead(e.target.value)}
-                  placeholder="New type — e.g. Scrap Sale, Rent Received"
-                  maxLength={80}
-                  aria-label="New receiving type"
-                />
+              {source === "customer" ? (
+                <Field label="Customer *">
+                  {customer ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
+                      <span className="text-sm font-semibold text-emerald-900">
+                        {customer.name}
+                        {customer.phone ? ` · ${customer.phone}` : ""} · Khata{" "}
+                        {formatPaisa(customer.outstanding_paisa)}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-sm font-semibold text-emerald-800 underline"
+                        onClick={() => setCustomer(null)}
+                      >
+                        Change
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        className={inputCls}
+                        value={custQuery}
+                        onChange={(e) => setCustQuery(e.target.value)}
+                        placeholder="Search customer name or phone"
+                        aria-label="Search customer"
+                        autoFocus
+                      />
+                      <div className="mt-2 max-h-44 overflow-y-auto rounded-xl border border-line">
+                        {customers === null ? (
+                          <p className="p-3 text-sm text-muted">Loading customers…</p>
+                        ) : visibleCustomers.length === 0 ? (
+                          <p className="p-3 text-sm text-muted">No customer found.</p>
+                        ) : (
+                          visibleCustomers.slice(0, 30).map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => setCustomer(c)}
+                              className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-sm last:border-b-0 hover:bg-emerald-50"
+                            >
+                              <span className="font-medium text-ink">
+                                {c.name}
+                                {c.phone ? <span className="text-muted"> · {c.phone}</span> : null}
+                              </span>
+                              <span className="font-semibold text-ink">
+                                {formatPaisa(c.outstanding_paisa)}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
+                </Field>
+              ) : (
+                <>
+                  <Field label="Receiving type *">
+                    <select
+                      className={inputCls}
+                      value={newHead.trim() ? "" : headId}
+                      onChange={(e) => {
+                        setHeadId(e.target.value);
+                        setNewHead("");
+                        const h = heads.find((x) => x.id === e.target.value);
+                        if (h?.code === "3000") setMethod("cash");
+                      }}
+                      aria-label="Receiving type"
+                      autoFocus
+                    >
+                      {heads.length === 0 && <option value="">Loading types…</option>}
+                      {heads.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Or make a new type">
+                    <input
+                      className={inputCls}
+                      value={newHead}
+                      onChange={(e) => setNewHead(e.target.value)}
+                      placeholder="New type — e.g. Scrap Sale, Rent Received"
+                      maxLength={80}
+                      aria-label="New receiving type"
+                    />
+                  </Field>
+                </>
+              )}
+              <Field label="Payment method *">
+                <div className="flex gap-2">
+                  {methodBtn("cash", "Cash")}
+                  {methodBtn("bank_transfer", "Bank Transfer")}
+                  {methodBtn("card", "Card")}
+                  {methodBtn("owner_pocket", "ACC Account")}
+                </div>
               </Field>
+              {method === "bank_transfer" && (
+                <Field label="Bank *">
+                  <select
+                    className={inputCls}
+                    value={bankId}
+                    onChange={(e) => setBankId(e.target.value)}
+                    aria-label="Bank"
+                  >
+                    <option value="">Select bank</option>
+                    {transferBanks.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </>
           )}
-          <Field label={isOut ? "Taken by *" : isCapital ? "Received from * (ACC Account — who gave the money)" : "Received from"}>
-            <input
-              className={inputCls}
-              value={party}
-              onChange={(e) => setParty(e.target.value)}
-              placeholder={isOut ? "Who took the cash" : "Who gave the cash (optional)"}
-              maxLength={120}
-              autoFocus={isOut}
-              aria-label={isOut ? "Taken by" : "Received from"}
-            />
-          </Field>
+          {(isOut || source === "general" || isAcc) && (
+            <Field label={isOut ? "Taken by *" : isAcc ? "Received from * (ACC Account — who gave the money)" : isCapitalType ? "Received from * (ACC Account — who gave the money)" : "Received from"}>
+              <input
+                className={inputCls}
+                value={party}
+                onChange={(e) => setParty(e.target.value)}
+                placeholder={isOut ? "Who took the cash" : "Who gave the cash (optional)"}
+                maxLength={120}
+                autoFocus={isOut}
+                aria-label={isOut ? "Taken by" : "Received from"}
+              />
+            </Field>
+          )}
           <Field label="Note (optional)">
             <input
               className={inputCls}
@@ -370,6 +680,7 @@ function ReceivingPopup({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

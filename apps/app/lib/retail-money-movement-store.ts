@@ -155,6 +155,21 @@ export async function fetchBankBalances(
            LEFT JOIN retail_banks b ON b.id = m.bank_id
           WHERE m.kind = 'bank_deposit'
          UNION ALL
+         -- (227) Receiving by Bank Transfer / Card: IN to that bank.
+         SELECT CASE WHEN m.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) ELSE m.bank_id END,
+                CASE WHEN m.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name) ELSE b.name END,
+                CASE WHEN m.payment_method = 'card' THEN 'card' ELSE 'bank' END,
+                CASE WHEN m.payment_method = 'card'
+                     THEN COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false)
+                     ELSE COALESCE(b.is_card_bank, false) END,
+                m.amount_paisa, 0
+           FROM retail_cash_movements m
+           LEFT JOIN retail_banks b ON b.id = m.bank_id
+          WHERE m.kind = 'receiving'
+            AND m.payment_method IN ('bank_transfer', 'card')
+         UNION ALL
          SELECT CASE WHEN t.payment_method = 'card'
                      THEN COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) ELSE t.bank_id END,
                 CASE WHEN t.payment_method = 'card'
@@ -386,16 +401,20 @@ export async function journalReceiving(
     creditCode?: string;
     typeName?: string | null;
     partyName?: string | null;
+    /** (227) How the money came — debit side follows it. */
+    paymentMethod?: PaymentMethod;
+    bankName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
   const type = args.typeName?.trim() || "Other Income";
   const note = args.note?.trim();
+  const method = args.paymentMethod ?? "cash";
   return postMoneyJournal(client, session, {
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Receiving — ${type}${args.partyName?.trim() ? ` from ${args.partyName.trim()}` : ""}${note ? ` (${note})` : ""} (Cash)`,
-    debitCode: ACCOUNT_CODES.cash,
+    memo: `Receiving — ${type}${args.partyName?.trim() ? ` from ${args.partyName.trim()}` : ""}${note ? ` (${note})` : ""}${methodMemoSuffix(method, args.bankName, method === "owner_pocket" ? args.partyName : null)}`,
+    debitCode: paymentMethodAccountCode(method),
     creditCode: args.creditCode ?? ACCOUNT_CODES.otherIncome,
     amountPaisa: args.amountPaisa,
   });
@@ -417,17 +436,20 @@ export async function journalReceivingReversal(
     debitCode?: string;
     typeName?: string | null;
     partyName?: string | null;
+    paymentMethod?: PaymentMethod;
+    bankName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
   const type = args.typeName?.trim() || "Other Income";
   const note = args.note?.trim();
+  const method = args.paymentMethod ?? "cash";
   return postMoneyJournal(client, session, {
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Receiving cancelled — ${type}${args.partyName?.trim() ? ` from ${args.partyName.trim()}` : ""}${note ? ` (${note})` : ""} (Cash)`,
+    memo: `Receiving cancelled — ${type}${args.partyName?.trim() ? ` from ${args.partyName.trim()}` : ""}${note ? ` (${note})` : ""}${methodMemoSuffix(method, args.bankName, method === "owner_pocket" ? args.partyName : null)}`,
     debitCode: args.debitCode ?? ACCOUNT_CODES.otherIncome,
-    creditCode: ACCOUNT_CODES.cash,
+    creditCode: paymentMethodAccountCode(method),
     amountPaisa: args.amountPaisa,
   });
 }

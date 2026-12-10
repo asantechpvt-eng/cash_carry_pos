@@ -246,11 +246,11 @@ export async function GET(req: Request) {
     const floatPaisa = num(floatRes.rows[0]?.total);
     const movVals: unknown[] = [from, to];
     const movRes = await client.query(
-      `SELECT kind, COALESCE(SUM(amount_paisa), 0) AS total
+      `SELECT kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
         WHERE business_date >= $1::date AND business_date <= $2::date
           AND source_cash_count_id IS NULL${branchCond("branch_id", movVals)}
-        GROUP BY kind`,
+        GROUP BY kind, payment_method`,
       movVals,
     );
     let safeDropsPaisa = 0;
@@ -262,7 +262,7 @@ export async function GET(req: Request) {
     for (const r of movRes.rows) {
       if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
       if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
-      if (r.kind === "receiving") receivingPaisa = num(r.total);
+      if (r.kind === "receiving" && r.payment_method === "cash") receivingPaisa = num(r.total);
       if (r.kind === "owner_cash_out") ownerCashOutPaisa = num(r.total);
     }
     // (225, owner Dec 10) Receiving by TYPE — ACC Day Close names
@@ -275,7 +275,7 @@ export async function GET(req: Request) {
          FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
                       count(*)::int AS n
                  FROM retail_cash_movements
-                WHERE kind = 'receiving'
+                WHERE kind = 'receiving' AND payment_method = 'cash'
                   AND business_date >= $1::date AND business_date <= $2::date
                   AND source_cash_count_id IS NULL${branchCond("branch_id", recTypeVals)}
                 GROUP BY account_head_id) g
@@ -304,7 +304,7 @@ export async function GET(req: Request) {
                 CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
                      WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
-                m.party_name, NULL AS paid_by, m.note, 'cash',
+                m.party_name, NULL AS paid_by, m.note, m.payment_method,
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa
                      ELSE m.amount_paisa END
            FROM retail_cash_movements m
