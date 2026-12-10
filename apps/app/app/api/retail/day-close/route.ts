@@ -391,7 +391,7 @@ export async function GET(req: Request) {
       if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
       if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
       if (r.kind === "receiving" && r.payment_method === "cash") receivingPaisa = num(r.total);
-      if (r.kind === "owner_cash_out") ownerCashOutPaisa = num(r.total);
+      if (r.kind === "owner_cash_out" && r.payment_method === "cash") ownerCashOutPaisa = num(r.total);
     }
     const receivingCountRes = await client.query(
       `SELECT count(*)::int AS n FROM retail_cash_movements
@@ -403,17 +403,19 @@ export async function GET(req: Request) {
     // (225, owner Dec 10) Receiving by TYPE for My Today — kis
     // cheez ki receiving hai, har type apni line, total wahi.
     const receivingByTypeRes = await client.query(
-      `SELECT CASE WHEN a.code = '3000' THEN 'ACC Account'
+      `SELECT CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name
+                   WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
-         FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
+         FROM (SELECT account_head_id, h_office_account_id, SUM(amount_paisa) AS total,
                       count(*)::int AS n
                  FROM retail_cash_movements
                 WHERE business_date = $1::date AND kind = 'receiving' AND payment_method = 'cash'
                   AND source_cash_count_id IS NULL
                   ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
-                GROUP BY account_head_id) g
+                GROUP BY account_head_id, h_office_account_id) g
          LEFT JOIN accounts a ON a.id = g.account_head_id
+         LEFT JOIN h_office_accounts h ON h.id = g.h_office_account_id
         GROUP BY 1 ORDER BY total DESC`,
       movQ.vals,
     );
@@ -424,7 +426,7 @@ export async function GET(req: Request) {
     }));
     // (226, owner Dec 10 ~04:02) Har entry exact naam ke saath —
     // generic Expense/Receiving row nahi: expense head + paid to,
-    // receiving type + received from, Cash Withdrawal taken by,
+    // receiving type + received from, H-Office taken by,
     // customer/supplier naam. My Today + Day Close dono yahi list.
     const entryVals: unknown[] = [date];
     const branchCondE = (col: string) => {
@@ -442,7 +444,8 @@ export async function GET(req: Request) {
             AND e.source_cash_count_id IS NULL${branchCondE("e.branch_id")}
          UNION ALL
          SELECT m.created_at, m.kind,
-                CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
+                CASE WHEN m.kind = 'owner_cash_out' THEN 'H-Office'
+                     WHEN m.h_office_account_id IS NOT NULL THEN 'H-Office'
                      WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, NULL AS paid_by, m.note, m.payment_method,

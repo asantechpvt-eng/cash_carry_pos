@@ -29,13 +29,19 @@ export interface CashMovementInput {
    *  store creates the income head in the same transaction. */
   new_head_name: string | null;
   /** (226, owner Dec 10) Who the money came from (receiving) or
-   *  who took it (Cash Withdrawal) — "name b ay na k kis ny liye". */
+   *  who took it (H-Office) — "name b ay na k kis ny liye". */
   party_name: string | null;
   /** (227, owner Dec 10 ~04:54) How a receiving came: Cash
    *  (drawer), Bank Transfer (named bank), Card (Card Bank) or
    *  ACC Account (owner_pocket — bande ka naam lazmi, drawer and
    *  bank untouched). Other kinds are always cash. */
   payment_method: "cash" | "bank_transfer" | "card" | "owner_pocket";
+  /** (229, owner Dec 10) H-Office account this entry belongs to:
+   *  till H-Office paid out, or a Receiving of H-Office type.
+   *  The entry lands in that account's ledger. */
+  h_office_account_id: string | null;
+  /** (229) A new H-Office account named in the popup itself. */
+  new_h_office_name: string | null;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,8 +109,8 @@ export function parseCashMovementBody(
   let paymentMethod: CashMovementInput["payment_method"] = "cash";
   const rawMethodRaw = body.paymentMethod ?? body.payment_method;
   if (rawMethodRaw !== undefined && rawMethodRaw !== null && rawMethodRaw !== "") {
-    if (kind !== "receiving") {
-      return { error: "Only a receiving has a payment method" };
+    if (kind !== "receiving" && kind !== "owner_cash_out") {
+      return { error: "Only a receiving or H-Office entry has a payment method" };
     }
     const v = typeof rawMethodRaw === "string"
       ? rawMethodRaw.trim().toLowerCase().replace(/[\s-]+/g, "_")
@@ -113,6 +119,9 @@ export function parseCashMovementBody(
       : v === "acc_account" ? "owner_pocket" : v;
     if (norm !== "cash" && norm !== "bank_transfer" && norm !== "card" && norm !== "owner_pocket") {
       return { error: "paymentMethod must be Cash, Bank Transfer, Card or ACC Account" };
+    }
+    if (kind === "owner_cash_out" && norm === "owner_pocket") {
+      return { error: "H-Office is paid by Cash, Bank Transfer or Card" };
     }
     paymentMethod = norm;
   }
@@ -126,11 +135,8 @@ export function parseCashMovementBody(
     if (kind === "safe_drop") {
       return { error: "A safe drop has no bank — only a bank deposit names one" };
     }
-    if (kind === "receiving" && rawMethod !== "bank_transfer") {
-      return { error: "Only a Bank Transfer receiving names a bank" };
-    }
-    if (kind === "owner_cash_out") {
-      return { error: "Owner cash out is drawer cash — it has no bank" };
+    if ((kind === "receiving" || kind === "owner_cash_out") && rawMethod !== "bank_transfer") {
+      return { error: "Only a Bank Transfer entry names a bank" };
     }
     bankId = rawBank;
   }
@@ -161,6 +167,40 @@ export function parseCashMovementBody(
     }
     newHeadName = rawNewHead.trim();
   }
+  // (229, owner Dec 10) H-Office account: select an existing
+  // account or name a new one — on a till H-Office paid out, or
+  // on a Receiving (the H-Office type). Never both.
+  let hOfficeAccountId: string | null = null;
+  const rawHOffice = body.hOfficeAccountId ?? body.h_office_account_id;
+  if (rawHOffice !== undefined && rawHOffice !== null && rawHOffice !== "") {
+    if (typeof rawHOffice !== "string" || !UUID_RE.test(rawHOffice)) {
+      return { error: "hOfficeAccountId must be a valid id" };
+    }
+    if (kind !== "receiving" && kind !== "owner_cash_out") {
+      return { error: "Only a receiving or H-Office entry names an H-Office account" };
+    }
+    hOfficeAccountId = rawHOffice;
+  }
+  let newHOfficeName: string | null = null;
+  const rawNewHOffice = body.newHOfficeName ?? body.new_h_office_name;
+  if (rawNewHOffice !== undefined && rawNewHOffice !== null && rawNewHOffice !== "") {
+    if (typeof rawNewHOffice !== "string" || rawNewHOffice.trim().length > 120) {
+      return { error: "newHOfficeName must be text up to 120 characters" };
+    }
+    if (kind !== "receiving" && kind !== "owner_cash_out") {
+      return { error: "Only a receiving or H-Office entry names an H-Office account" };
+    }
+    if (hOfficeAccountId) {
+      return { error: "Select an H-Office account or make a new one, not both" };
+    }
+    newHOfficeName = rawNewHOffice.trim();
+  }
+  if ((hOfficeAccountId || newHOfficeName) && (accountHeadId || newHeadName)) {
+    return { error: "An H-Office receiving has no other type — pick one" };
+  }
+  if ((hOfficeAccountId || newHOfficeName) && paymentMethod === "owner_pocket") {
+    return { error: "H-Office money comes by Cash, Bank Transfer or Card — not ACC Account" };
+  }
   let partyName: string | null = null;
   const rawParty = body.partyName ?? body.party_name;
   if (rawParty !== undefined && rawParty !== null && rawParty !== "") {
@@ -168,17 +208,17 @@ export function parseCashMovementBody(
       return { error: "partyName must be text up to 120 characters" };
     }
     if (kind !== "receiving" && kind !== "owner_cash_out") {
-      return { error: "Only a receiving or Cash Withdrawal names a person" };
+      return { error: "Only a receiving or H-Office entry names a person" };
     }
     partyName = rawParty.trim();
   }
-  // (Dec 10, 2026 full-sweep fix) Cash Withdrawal "Taken By" is
+  // (Dec 10, 2026 full-sweep fix) H-Office "Taken By" is
   // required on the server too, not only in the popup — a direct
   // API call must not save owner_cash_out with no person name
   // (the ACC Account Report would show person "—").
-  if (kind === "owner_cash_out" && !partyName) {
+  if (kind === "owner_cash_out" && !partyName && !hOfficeAccountId && !newHOfficeName) {
     return {
-      error: "Cash Withdrawal — the name of the person who took the cash (Taken by) is required.",
+      error: "H-Office — select the H-Office account the money was paid to.",
     };
   }
   return {
@@ -194,6 +234,8 @@ export function parseCashMovementBody(
       new_head_name: newHeadName,
       party_name: partyName,
       payment_method: paymentMethod,
+      h_office_account_id: hOfficeAccountId,
+      new_h_office_name: newHOfficeName,
     },
   };
 }

@@ -7583,7 +7583,7 @@ export default function CounterApp() {
               aria-pressed={tillMoneyPopup === "owner_out"}
               title="Owner takes cash from this counter into his pocket — reduces today's expected cash"
             >
-              Cash Withdrawal
+              H-Office
             </button>
             <button
               type="button"

@@ -110,6 +110,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   // fall back to General at the top, away from the money views).
   "/retail/ledgers/customers": "finance",
   "/retail/ledgers/suppliers": "finance",
+  "/retail/h-office": "finance",
   "/settings": "setup",
   "/retail/settings": "setup",
   // (157) Branches are chain setup, next to Retail Settings.

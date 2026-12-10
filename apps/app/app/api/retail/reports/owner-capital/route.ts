@@ -16,12 +16,12 @@ import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-s
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
 // — ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name). Date-wise ACC Account in / Cash Withdrawal out, against
+// name). Date-wise ACC Account in / H-Office out, against
 // what, with a running total:
 //   Capital in   — expense paid by ACC Account, supplier payment
 //                  by ACC Account, counter Receiving
-//   Cash Withdrawal — customer receipt into ACC Account (owner took
-//                  the shop's money), Cash Withdrawal from counter
+//   H-Office — customer receipt into ACC Account (owner took
+//                  the shop's money), H-Office from counter
 // Every row is the same entry Account Transactions / Account Heads
 // read (journal-backed), so figures tie everywhere. Owner /
 // supervisor only; a cashier gets 403. Export = screen (same rows).
@@ -118,10 +118,12 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
-                'Cash receiving', 'ACC Account',
+                'Cash receiving',
+                CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name ELSE 'ACC Account' END,
                 m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            JOIN accounts a ON a.id = m.account_head_id AND a.code = '3000'
+           LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
            LEFT JOIN branches b ON b.id = m.branch_id
            LEFT JOIN users u ON u.id = m.created_by
           WHERE m.kind = 'receiving'
@@ -156,7 +158,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR m.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'drawings_out',
-                'Cash Withdrawal', 'Cash Withdrawal',
+                'H-Office', 'H-Office',
                 m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            LEFT JOIN branches b ON b.id = m.branch_id
@@ -211,11 +213,11 @@ export async function GET(req: Request) {
 
   if (params.get("format") === "csv") {
     const lines = [
-      "Date,Type,Against,Name,Person,Note,Branch,Recorded by,Capital In (Rs),Cash Withdrawal (Rs),Running Total (Rs)",
+      "Date,Type,Against,Name,Person,Note,Branch,Recorded by,Capital In (Rs),H-Office (Rs),Running Total (Rs)",
       ...result.rows.map((r) =>
         [
           r.date,
-          r.direction === "capital_in" ? "ACC Account" : "Cash Withdrawal",
+          r.direction === "capital_in" ? "ACC Account" : "H-Office",
           r.against_type,
           r.against_name ?? "",
           r.person ?? "",

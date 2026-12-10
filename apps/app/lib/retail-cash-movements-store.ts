@@ -57,8 +57,10 @@ export async function fetchCashMovements(
   }
   const res = await client.query(
     `SELECT m.*, u.full_name AS created_by_name, b.name AS bank_name,
-            a.name AS head_name, a.code AS head_code
+            a.name AS head_name, a.code AS head_code,
+            h.name AS h_office_name
        FROM retail_cash_movements m
+       LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
        LEFT JOIN users u ON u.id = m.created_by
        LEFT JOIN retail_banks b ON b.id = m.bank_id
        LEFT JOIN accounts a ON a.id = m.account_head_id
@@ -237,7 +239,12 @@ export async function recordCashMovement(
     cap = Math.max(count.counted_cash_paisa - already, 0);
   }
   // (223) Receiving is cash IN — never capped by the drawer.
-  if (input.kind !== "receiving" && !movementWithinDrawerPaisa(input.amount_paisa, cap)) {
+  // (229) H-Office paid by Bank Transfer / Card never left the
+  // drawer, so it is not capped by it either.
+  const drawerCapped =
+    input.kind !== "receiving" &&
+    !(input.kind === "owner_cash_out" && input.payment_method !== "cash");
+  if (drawerCapped && !movementWithinDrawerPaisa(input.amount_paisa, cap)) {
     // Plain-words message is the route's job (it formats Rs); the
     // store returns the cap so the route can say the exact figure.
     return {
@@ -253,9 +260,58 @@ export async function recordCashMovement(
   // head, or create the new income head named in the popup — same
   // transaction, so the type exists exactly when the receiving
   // does. No type selected keeps the old Other Income journal.
+  // (229, owner Dec 10) H-Office account: resolve the selected
+  // account, or create the new one named in the popup — same
+  // transaction. The account name rides party_name so My Today /
+  // Day Close / ACC Day Close name the exact account, and a
+  // Receiving of H-Office type credits Owner's Equity (3000):
+  // head-office money is never income, profit never moves.
+  let hOfficeId: string | null = null;
+  let hOfficeName: string | null = null;
+  if (input.h_office_account_id || input.new_h_office_name) {
+    if (input.new_h_office_name) {
+      const existing = await client.query<{ id: string; name: string }>(
+        `SELECT id, name FROM h_office_accounts
+          WHERE lower(name) = lower($1) AND is_active = true LIMIT 1`,
+        [input.new_h_office_name],
+      );
+      if (existing.rows[0]) {
+        hOfficeId = existing.rows[0].id;
+        hOfficeName = existing.rows[0].name;
+      } else {
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO h_office_accounts (tenant_id, name, created_by)
+           VALUES ($1,$2,$3) RETURNING id`,
+          [tenantId, input.new_h_office_name, userId],
+        );
+        hOfficeId = ins.rows[0].id;
+        hOfficeName = input.new_h_office_name;
+      }
+    } else if (input.h_office_account_id) {
+      const acc = await client.query<{ id: string; name: string }>(
+        "SELECT id, name FROM h_office_accounts WHERE id = $1 AND is_active = true",
+        [input.h_office_account_id],
+      );
+      if (!acc.rows[0]) {
+        return { error: "h_office_not_available", capPaisa: 0, kind: input.kind };
+      }
+      hOfficeId = acc.rows[0].id;
+      hOfficeName = acc.rows[0].name;
+    }
+  }
+  const partyName = hOfficeName ?? input.party_name;
   let headId: string | null = null;
   let headCode: string | undefined;
   let headLabel: string | null = null;
+  if (input.kind === "receiving" && hOfficeId) {
+    await ensureChartOfAccounts(client, tenantId);
+    const equity = await client.query<{ id: string }>(
+      "SELECT id FROM accounts WHERE code = '3000' AND is_active = true LIMIT 1",
+    );
+    headId = equity.rows[0]?.id ?? null;
+    headCode = "3000";
+    headLabel = `H-Office — ${hOfficeName}`;
+  }
   if (input.kind === "receiving" && (input.account_head_id || input.new_head_name)) {
     await ensureChartOfAccounts(client, tenantId);
     if (input.new_head_name) {
@@ -302,13 +358,13 @@ export async function recordCashMovement(
   }
   // (226, owner Dec 10 ~04:22) ACC Account ke saath bande ka
   // naam lazmi — kis ne paisa diya.
-  if (input.kind === "receiving" && headCode === "3000" && !input.party_name?.trim()) {
+  if (input.kind === "receiving" && headCode === "3000" && !hOfficeId && !input.party_name?.trim()) {
     return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
   }
-  // (Dec 10, 2026 full-sweep fix) Cash Withdrawal "Taken By"
+  // (Dec 10, 2026 full-sweep fix) H-Office "Taken By"
   // server-enforced here as well as in the body parser, so no
   // caller can record owner_cash_out without naming who took it.
-  if (input.kind === "owner_cash_out" && !input.party_name?.trim()) {
+  if (input.kind === "owner_cash_out" && !partyName?.trim()) {
     return { error: "taken_by_required", capPaisa: 0, kind: input.kind };
   }
   // (227, owner Dec 10 ~04:54) Receiving payment method: paisa
@@ -318,8 +374,8 @@ export async function recordCashMovement(
   // sirf Cash method ke saath hai — wo paisa drawer mein aata hai.
   let receivingBankId: string | null = input.bank_id;
   let receivingBankName: string | null = null;
-  if (input.kind === "receiving") {
-    if (headCode === "3000" && input.payment_method !== "cash") {
+  if (input.kind === "receiving" || input.kind === "owner_cash_out") {
+    if (headCode === "3000" && !hOfficeId && input.payment_method !== "cash") {
       return { error: "acc_type_needs_cash", capPaisa: 0, kind: input.kind };
     }
     if (input.payment_method === "owner_pocket" && !input.party_name?.trim()) {
@@ -350,8 +406,8 @@ export async function recordCashMovement(
   const res = await client.query(
     `INSERT INTO retail_cash_movements
        (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id,
-        source_cash_count_id, account_head_id, party_name, payment_method)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        source_cash_count_id, account_head_id, party_name, payment_method, h_office_account_id)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
     [
       tenantId,
       input.branch_id,
@@ -361,14 +417,18 @@ export async function recordCashMovement(
       input.amount_paisa,
       userId,
       input.note,
-      input.kind === "receiving" ? receivingBankId : input.bank_id,
+      input.kind === "receiving" || input.kind === "owner_cash_out"
+        ? receivingBankId
+        : input.bank_id,
       opts?.sourceCashCountId ?? null,
       headId,
-      input.party_name,
+      partyName,
       input.payment_method,
+      hOfficeId,
     ],
   );
   if (headLabel) res.rows[0].head_name = headLabel;
+  if (hOfficeName) res.rows[0].h_office_name = hOfficeName;
   if (input.kind === "receiving" && opts?.session) {
     const journal = await journalReceiving(client, opts.session, {
       movementId: res.rows[0].id as string,
@@ -378,7 +438,7 @@ export async function recordCashMovement(
       branchId: input.branch_id,
       creditCode: headCode,
       typeName: headLabel,
-      partyName: input.party_name,
+      partyName,
       paymentMethod: input.payment_method,
       bankName: receivingBankName,
     });
@@ -393,7 +453,9 @@ export async function recordCashMovement(
     const journal = await journalOwnerCashOut(client, opts.session, {
       movementId: res.rows[0].id as string,
       note: input.note,
-      partyName: input.party_name,
+      partyName,
+      paymentMethod: input.payment_method,
+      bankName: receivingBankName,
       amountPaisa: input.amount_paisa,
       entryDate: input.business_date,
       branchId: input.branch_id,
@@ -424,6 +486,8 @@ export async function recordCashMovement(
       ? // (227) Sirf Cash receiving drawer badhati hai; Bank/Card/
         // ACC paisa drawer mein nahi aata.
         expected + (input.payment_method === "cash" ? input.amount_paisa : 0)
-      : expected - input.amount_paisa;
+      : input.kind === "owner_cash_out" && input.payment_method !== "cash"
+        ? expected
+        : expected - input.amount_paisa;
   return { movement: shape(res.rows[0]), expectedDrawerPaisa: after };
 }

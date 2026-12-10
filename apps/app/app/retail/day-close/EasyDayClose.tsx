@@ -210,7 +210,7 @@ export function EasySummary({
         {entries.map((e, i) => (
           <Row
             key={`${e.kind}-${i}`}
-            label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
+            label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "H-Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
             value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
             red={e.amount_paisa < 0}
             compact={compact}
@@ -253,7 +253,7 @@ export function EasySummary({
       )}
       {(easy.owner_cash_out_paisa ?? 0) > 0 && (
         <Row
-          label="Less: Cash Withdrawal"
+          label="Less: H-Office"
           value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
           compact={compact}
         />
@@ -1112,7 +1112,7 @@ export function CashDrawerNote({
             <Row label="Add: Receiving (cash in at counter)" value={formatPaisa(expected.receiving_paisa ?? 0)} />
           )}
           {(expected.owner_cash_out_paisa ?? 0) > 0 && (
-            <Row label="Less: Cash Withdrawal" value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
+            <Row label="Less: H-Office" value={`− ${formatPaisa(expected.owner_cash_out_paisa ?? 0)}`} />
           )}
           {expected.expenses_paisa > 0 && (
             <Row label="Less: Expenses" value={`− ${formatPaisa(expected.expenses_paisa)}`} />

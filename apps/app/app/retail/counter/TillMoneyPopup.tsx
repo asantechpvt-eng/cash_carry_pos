@@ -242,20 +242,28 @@ function ReceivingPopup({
   const [customers, setCustomers] = useState<PopupCustomer[] | null>(null);
   const [custQuery, setCustQuery] = useState("");
   const [customer, setCustomer] = useState<PopupCustomer | null>(null);
+  // (229, owner Dec 10) H-Office accounts — till H-Office paid
+  // out selects one; Receiving type list carries them too.
+  const [hAccounts, setHAccounts] = useState<{ id: string; name: string }[]>([]);
+  const [hAccountId, setHAccountId] = useState("");
+  const [newHAccount, setNewHAccount] = useState("");
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [receiptDesign] = useReceiptDesign("customer_receipt");
   useEscapeClose(true, onClose);
 
   useEffect(() => {
-    if (isOut) return;
     let live = true;
     apiGet<{
       receiving_heads: { id: string; code: string; name: string; label: string }[];
       banks: { id: string; name: string; is_card_bank: boolean }[];
+      h_office_accounts: { id: string; name: string }[];
     }>("/api/retail/cash/movements?options=receiving")
       .then((d) => {
         if (!live) return;
+        const hList = d.h_office_accounts ?? [];
+        setHAccounts(hList);
+        if (isOut && hList.length === 1) setHAccountId(hList[0].id);
         const list = d.receiving_heads ?? [];
         setHeads(list);
         const other = list.find((h) => h.code === "4040");
@@ -289,12 +297,16 @@ function ReceivingPopup({
   }, [isOut, source, customers]);
 
   const amountPaisa = rupeesToPaisa(amount);
-  const typeName =
-    newHead.trim() ||
-    heads.find((h) => h.id === headId)?.label ||
-    "Other Income";
+  const hOfficeSelected = hAccountId !== "" || newHAccount.trim() !== "";
+  const hOfficeName =
+    newHAccount.trim() || hAccounts.find((a) => a.id === hAccountId)?.name || "";
+  const typeName = hOfficeSelected
+    ? `H-Office — ${hOfficeName}`
+    : newHead.trim() ||
+      heads.find((h) => h.id === headId)?.label ||
+      "Other Income";
   const isCapitalType =
-    !isOut && heads.find((h) => h.id === headId)?.code === "3000";
+    !isOut && !hOfficeSelected && heads.find((h) => h.id === headId)?.code === "3000";
   const isAcc = !isOut && method === "owner_pocket";
   const transferBanks = banks.filter((b) => !b.is_card_bank);
   const bankName = banks.find((b) => b.id === bankId)?.name ?? null;
@@ -302,12 +314,12 @@ function ReceivingPopup({
     amountPaisa !== null &&
     amountPaisa > 0 &&
     (isOut
-      ? party.trim() !== ""
+      ? hOfficeSelected
       : source === "customer"
         ? customer !== null &&
           (method !== "bank_transfer" || bankId !== "") &&
           (!isAcc || party.trim() !== "")
-        : (headId !== "" || newHead.trim() !== "") &&
+        : (hOfficeSelected || headId !== "" || newHead.trim() !== "") &&
           (method !== "bank_transfer" || bankId !== "") &&
           (!isAcc || party.trim() !== "") &&
           (!isCapitalType || party.trim() !== ""));
@@ -385,15 +397,22 @@ function ReceivingPopup({
           branchId,
           amountPaisa,
           note: note.trim() || undefined,
-          partyName: party.trim() || undefined,
+          partyName: hOfficeSelected ? undefined : party.trim() || undefined,
+          ...(hOfficeSelected
+            ? newHAccount.trim()
+              ? { newHOfficeName: newHAccount.trim() }
+              : { hOfficeAccountId: hAccountId }
+            : {}),
           ...(isOut
             ? {}
             : {
                 paymentMethod: method,
                 bankId: method === "bank_transfer" ? bankId : undefined,
-                ...(newHead.trim()
-                  ? { newHeadName: newHead.trim() }
-                  : { accountHeadId: headId }),
+                ...(hOfficeSelected
+                  ? {}
+                  : newHead.trim()
+                    ? { newHeadName: newHead.trim() }
+                    : { accountHeadId: headId }),
               }),
         },
       );
@@ -408,7 +427,7 @@ function ReceivingPopup({
               : `recorded in ACC Account under ${party.trim()}, drawer and bank unchanged`;
       onSaved(
         isOut
-          ? `Cash Withdrawal saved — ${formatPaisa(amountPaisa)} taken by ${party.trim()} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
+          ? `H-Office saved — ${formatPaisa(amountPaisa)} paid to ${hOfficeName} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
           : `Receiving saved — ${typeName}${party.trim() ? ` from ${party.trim()}` : ""} ${formatPaisa(amountPaisa)} (${METHOD_LABELS[method]}) ${landing} (see My Today).`,
       );
       onClose();
@@ -448,7 +467,7 @@ function ReceivingPopup({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={isOut ? "Cash Withdrawal" : "Add Receiving"}
+      aria-label={isOut ? "H-Office" : "Add Receiving"}
       onClick={onClose}
     >
       <div
@@ -456,7 +475,7 @@ function ReceivingPopup({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-0.5 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-ink">{isOut ? "Cash Withdrawal" : "Add Receiving"}</h2>
+          <h2 className="text-lg font-bold text-ink">{isOut ? "H-Office" : "Add Receiving"}</h2>
           <DialogCloseButton onClose={onClose} />
         </div>
         {/* Owner Dec 10 ~11:54: paragraph under the heading removed — popup saaf. */}
@@ -593,17 +612,34 @@ function ReceivingPopup({
                   <CompactField label="Receiving type *">
                     <select
                       className={compactInputCls}
-                      value={newHead.trim() ? "" : headId}
+                      value={newHead.trim() || newHAccount.trim() ? "" : hAccountId ? `h:${hAccountId}` : headId}
                       onChange={(e) => {
-                        setHeadId(e.target.value);
+                        const v = e.target.value;
                         setNewHead("");
-                        const h = heads.find((x) => x.id === e.target.value);
-                        if (h?.code === "3000") setMethod("cash");
+                        setNewHAccount("");
+                        if (v.startsWith("h:")) {
+                          setHAccountId(v.slice(2));
+                          if (method === "owner_pocket") setMethod("cash");
+                        } else {
+                          setHAccountId("");
+                          setHeadId(v);
+                          const h = heads.find((x) => x.id === v);
+                          if (h?.code === "3000") setMethod("cash");
+                        }
                       }}
                       aria-label="Receiving type"
                       autoFocus
                     >
                       {heads.length === 0 && <option value="">Loading types…</option>}
+                      {hAccounts.length > 0 && (
+                        <optgroup label="H-Office">
+                          {hAccounts.map((a) => (
+                            <option key={a.id} value={`h:${a.id}`}>
+                              H-Office — {a.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                       {heads.map((h) => (
                         <option key={h.id} value={h.id}>
                           {h.label}
@@ -615,13 +651,24 @@ function ReceivingPopup({
                     <input
                       className={compactInputCls}
                       value={newHead}
-                      onChange={(e) => setNewHead(e.target.value)}
+                      onChange={(e) => {
+                        setNewHead(e.target.value);
+                        if (e.target.value.trim()) {
+                          setHAccountId("");
+                          setNewHAccount("");
+                        }
+                      }}
                       placeholder="e.g. Scrap Sale"
                       maxLength={80}
                       aria-label="New receiving type"
                     />
                   </CompactField>
                 </div>
+              )}
+              {hOfficeSelected && (
+                <p className="text-xs text-muted">
+                  This money goes into the H-Office ledger of {hOfficeName}. It does not change profit.
+                </p>
               )}
               <CompactField label="Payment method *">
                 <div className="mt-1 flex gap-1.5">
@@ -650,23 +697,62 @@ function ReceivingPopup({
               )}
             </>
           )}
+          {isOut && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <CompactField label="H-Office account *">
+                  <select
+                    className={compactInputCls}
+                    value={newHAccount.trim() ? "" : hAccountId}
+                    onChange={(e) => {
+                      setHAccountId(e.target.value);
+                      setNewHAccount("");
+                    }}
+                    aria-label="H-Office account"
+                    autoFocus
+                  >
+                    <option value="">Select account</option>
+                    {hAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </CompactField>
+                <CompactField label="Or make a new account">
+                  <input
+                    className={compactInputCls}
+                    value={newHAccount}
+                    onChange={(e) => setNewHAccount(e.target.value)}
+                    placeholder="Account name"
+                    maxLength={120}
+                    aria-label="New H-Office account"
+                  />
+                </CompactField>
+              </div>
+              <p className="text-xs text-muted">
+                Cash paid out from the drawer to this H-Office account. It does not change profit.
+              </p>
+            </>
+          )}
           {isOut || source === "general" || isAcc ? (
             <>
               <div className="flex gap-3">
+                {!isOut && !hOfficeSelected && (
                 <CompactField
                   className="min-w-0 flex-1"
-                  label={isOut ? "Taken by *" : isAcc || isCapitalType ? "Received from * (ACC Account)" : "Received from"}
+                  label={isAcc || isCapitalType ? "Received from * (ACC Account)" : "Received from"}
                 >
                   <input
                     className={compactInputCls}
                     value={party}
                     onChange={(e) => setParty(e.target.value)}
-                    placeholder={isOut ? "Who took the cash" : isAcc || isCapitalType ? "Who gave the money" : "Who gave the cash (optional)"}
+                    placeholder={isAcc || isCapitalType ? "Who gave the money" : "Who gave the cash (optional)"}
                     maxLength={120}
-                    autoFocus={isOut}
-                    aria-label={isOut ? "Taken by" : "Received from"}
+                    aria-label="Received from"
                   />
                 </CompactField>
+                )}
                 <CompactField label="Amount (Rs) *" className="w-[170px] shrink-0">
                   <input
                     className={`${compactInputCls} text-base font-semibold`}
@@ -719,7 +805,7 @@ function ReceivingPopup({
               className={`${btnCls} h-10 flex-1`}
               disabled={!complete || busy}
             >
-              {busy ? "Saving…" : isOut ? "Save Cash Withdrawal" : "Save Receiving"}
+              {busy ? "Saving…" : isOut ? "Save H-Office" : "Save Receiving"}
             </button>
             <button
               type="button"

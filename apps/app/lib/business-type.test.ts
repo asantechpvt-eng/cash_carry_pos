@@ -470,6 +470,7 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/ledgers/customers",
     "/retail/customers",
     "/retail/ledgers/suppliers",
+    "/retail/h-office",
     "/retail/suppliers",
     "/retail/products",
     "/retail/categories",

@@ -71,7 +71,8 @@ export async function GET(req: Request) {
       `SELECT m.id, m.kind, m.business_date::text AS business_date,
               m.counter_no, m.amount_paisa, m.note, m.party_name,
               m.payment_method, rb.name AS bank_name,
-              CASE WHEN a.code = '3000' THEN 'ACC Account'
+              CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name
+                   WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               b.name AS branch_name, u.full_name AS created_by_name,
               m.created_at
@@ -80,6 +81,7 @@ export async function GET(req: Request) {
          LEFT JOIN users u ON u.id = m.created_by
          LEFT JOIN accounts a ON a.id = m.account_head_id
          LEFT JOIN retail_banks rb ON rb.id = m.bank_id
+         LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
         WHERE m.kind IN ('receiving', 'owner_cash_out')
           AND m.business_date >= $1::date AND m.business_date <= $2::date
         ORDER BY m.business_date DESC, m.created_at DESC`,

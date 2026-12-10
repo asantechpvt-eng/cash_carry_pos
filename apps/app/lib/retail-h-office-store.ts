@@ -1,0 +1,134 @@
+// H-Office ledger store (229, owner Dec 10, 2026 ~19:19).
+// Named head-office accounts, like a supplier ledger: money paid
+// out from the till and money received through Receiving both land
+// here as retail_cash_movements rows linked by h_office_account_id,
+// so the ledger balance, My Today, Day Close, ACC Day Close,
+// Account Transactions and the H-Office Report always agree.
+// Balance = opening + received - paid out. The journal moves
+// Owner's Equity (3000) — profit and loss never move.
+import type { PoolClient } from "pg";
+
+function num(v: unknown): number {
+  return typeof v === "string" ? Number(v) : (v as number);
+}
+
+export interface HOfficeAccountRow {
+  id: string;
+  name: string;
+  phone: string | null;
+  note: string | null;
+  opening_balance_paisa: number;
+  received_paisa: number;
+  paid_out_paisa: number;
+  balance_paisa: number;
+}
+
+export async function fetchHOfficeAccounts(
+  client: PoolClient,
+  branchId: string | null,
+): Promise<HOfficeAccountRow[]> {
+  const res = await client.query(
+    `SELECT a.id, a.name, a.phone, a.note, a.opening_balance_paisa,
+            COALESCE(SUM(CASE WHEN m.kind = 'receiving' THEN m.amount_paisa ELSE 0 END), 0) AS received_paisa,
+            COALESCE(SUM(CASE WHEN m.kind = 'owner_cash_out' THEN m.amount_paisa ELSE 0 END), 0) AS paid_out_paisa
+       FROM h_office_accounts a
+       LEFT JOIN retail_cash_movements m
+         ON m.h_office_account_id = a.id
+        AND ($1::uuid IS NULL OR m.branch_id = $1)
+      WHERE a.is_active = true
+      GROUP BY a.id
+      ORDER BY a.name`,
+    [branchId],
+  );
+  return res.rows.map((r) => {
+    const opening = num(r.opening_balance_paisa);
+    const received = num(r.received_paisa);
+    const paidOut = num(r.paid_out_paisa);
+    return {
+      id: r.id as string,
+      name: r.name as string,
+      phone: (r.phone as string | null) ?? null,
+      note: (r.note as string | null) ?? null,
+      opening_balance_paisa: opening,
+      received_paisa: received,
+      paid_out_paisa: paidOut,
+      balance_paisa: opening + received - paidOut,
+    };
+  });
+}
+
+export interface HOfficeEntryRow {
+  id: string;
+  date: string;
+  created_at: string;
+  type: "received" | "paid_out";
+  source: string;
+  method: string;
+  bank_name: string | null;
+  amount_paisa: number;
+  balance_paisa: number;
+  note: string | null;
+  branch_name: string | null;
+  recorded_by: string | null;
+}
+
+/** One account's entries in a date range, running balance from the
+ *  opening balance plus every entry before the range. */
+export async function fetchHOfficeEntries(
+  client: PoolClient,
+  accountId: string,
+  from: string,
+  to: string,
+  branchId: string | null,
+): Promise<{ entries: HOfficeEntryRow[]; received_paisa: number; paid_out_paisa: number }> {
+  const before = await client.query(
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'receiving' THEN amount_paisa ELSE -amount_paisa END), 0) AS total
+       FROM retail_cash_movements
+      WHERE h_office_account_id = $1 AND business_date < $2::date
+        AND ($3::uuid IS NULL OR branch_id = $3)`,
+    [accountId, from, branchId],
+  );
+  const acc = await client.query(
+    "SELECT opening_balance_paisa FROM h_office_accounts WHERE id = $1",
+    [accountId],
+  );
+  let running = num(acc.rows[0]?.opening_balance_paisa ?? 0) + num(before.rows[0]?.total ?? 0);
+  const res = await client.query(
+    `SELECT m.id, m.business_date::text AS date, m.created_at, m.kind,
+            m.payment_method, m.amount_paisa, m.note,
+            b.name AS bank_name, br.name AS branch_name,
+            u.full_name AS recorded_by
+       FROM retail_cash_movements m
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+       LEFT JOIN branches br ON br.id = m.branch_id
+       LEFT JOIN users u ON u.id = m.created_by
+      WHERE m.h_office_account_id = $1
+        AND m.business_date >= $2::date AND m.business_date <= $3::date
+        AND ($4::uuid IS NULL OR m.branch_id = $4)
+      ORDER BY m.business_date, m.created_at`,
+    [accountId, from, to, branchId],
+  );
+  let received = 0;
+  let paidOut = 0;
+  const entries = res.rows.map((r) => {
+    const amount = num(r.amount_paisa);
+    const isIn = r.kind === "receiving";
+    if (isIn) { received += amount; running += amount; }
+    else { paidOut += amount; running -= amount; }
+    return {
+      id: r.id as string,
+      date: r.date as string,
+      created_at: new Date(r.created_at as string).toISOString(),
+      type: isIn ? ("received" as const) : ("paid_out" as const),
+      source: isIn ? "Receiving" : "Till",
+      method: (r.payment_method as string) ?? "cash",
+      bank_name: (r.bank_name as string | null) ?? null,
+      amount_paisa: amount,
+      balance_paisa: running,
+      note: (r.note as string | null) ?? null,
+      branch_name: (r.branch_name as string | null) ?? null,
+      recorded_by: (r.recorded_by as string | null) ?? null,
+    };
+  });
+  return { entries, received_paisa: received, paid_out_paisa: paidOut };
+}

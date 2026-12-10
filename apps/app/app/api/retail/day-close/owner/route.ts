@@ -263,23 +263,25 @@ export async function GET(req: Request) {
       if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
       if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
       if (r.kind === "receiving" && r.payment_method === "cash") receivingPaisa = num(r.total);
-      if (r.kind === "owner_cash_out") ownerCashOutPaisa = num(r.total);
+      if (r.kind === "owner_cash_out" && r.payment_method === "cash") ownerCashOutPaisa = num(r.total);
     }
     // (225, owner Dec 10) Receiving by TYPE — ACC Day Close names
     // kis cheez ki receiving hai, same total as the drawer line.
     const recTypeVals: unknown[] = [from, to];
     const recTypeRes = await client.query(
-      `SELECT CASE WHEN a.code = '3000' THEN 'ACC Account'
+      `SELECT CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name
+                   WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
-         FROM (SELECT account_head_id, SUM(amount_paisa) AS total,
+         FROM (SELECT account_head_id, h_office_account_id, SUM(amount_paisa) AS total,
                       count(*)::int AS n
                  FROM retail_cash_movements
                 WHERE kind = 'receiving' AND payment_method = 'cash'
                   AND business_date >= $1::date AND business_date <= $2::date
                   AND source_cash_count_id IS NULL${branchCond("branch_id", recTypeVals)}
-                GROUP BY account_head_id) g
+                GROUP BY account_head_id, h_office_account_id) g
          LEFT JOIN accounts a ON a.id = g.account_head_id
+         LEFT JOIN h_office_accounts h ON h.id = g.h_office_account_id
         GROUP BY 1 ORDER BY total DESC`,
       recTypeVals,
     );
@@ -301,7 +303,8 @@ export async function GET(req: Request) {
             AND e.status = 'active' AND e.source_cash_count_id IS NULL${branchCond("e.branch_id", entryVals)}
          UNION ALL
          SELECT m.created_at, m.kind,
-                CASE WHEN m.kind = 'owner_cash_out' THEN 'Cash Withdrawal'
+                CASE WHEN m.kind = 'owner_cash_out' THEN 'H-Office'
+                     WHEN m.h_office_account_id IS NOT NULL THEN 'H-Office'
                      WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, NULL AS paid_by, m.note, m.payment_method,

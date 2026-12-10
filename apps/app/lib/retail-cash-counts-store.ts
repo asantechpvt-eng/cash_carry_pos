@@ -411,7 +411,7 @@ export async function fetchCounterDrawerExpected(
   const ownerOutRes = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS total
        FROM retail_cash_movements
-      WHERE kind = 'owner_cash_out' AND counter_no = $2
+      WHERE kind = 'owner_cash_out' AND payment_method = 'cash' AND counter_no = $2
         AND business_date = $1::date
         ${branchId ? "AND branch_id = $3" : ""}`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],

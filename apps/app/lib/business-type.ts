@@ -554,6 +554,7 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/ledgers/customers",
   "/retail/customers",
   "/retail/ledgers/suppliers",
+  "/retail/h-office",
   "/retail/suppliers",
   "/retail/products",
   "/retail/categories",

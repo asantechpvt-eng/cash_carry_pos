@@ -1404,7 +1404,7 @@ interface ExpenseRow {
 
 // ---------------------------------------------------------------------------
 // ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name) — ACC Account in / Cash Withdrawal out, date-wise with a
+// name) — ACC Account in / H-Office out, date-wise with a
 // running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
@@ -1501,7 +1501,7 @@ function OwnerCapitalSection() {
         </a>
         <span className="text-xs text-muted">
           {report
-            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · Cash Withdrawal ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
+            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · H-Office ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
             : ""}
         </span>
       </PremiumFilterBar>
@@ -1525,7 +1525,7 @@ function OwnerCapitalSection() {
         <p className="text-sm text-muted">Loading ACC Account Report…</p>
       )}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No ACC Account or Cash Withdrawal entries in this range.</EmptyNote>
+        <EmptyNote>No ACC Account or H-Office entries in this range.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1539,7 +1539,7 @@ function OwnerCapitalSection() {
                 <th className={thCls}>Note</th>
                 <th className={thCls}>Branch</th>
                 <th className={thNumCls}>Capital In</th>
-                <th className={thNumCls}>Cash Withdrawal</th>
+                <th className={thNumCls}>H-Office</th>
                 <th className={thNumCls}>Running Total</th>
               </tr>
             </thead>
@@ -1549,7 +1549,7 @@ function OwnerCapitalSection() {
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
-                      {r.direction === "capital_in" ? "ACC Account" : "Cash Withdrawal"}
+                      {r.direction === "capital_in" ? "ACC Account" : "H-Office"}
                     </span>
                   </td>
                   <td className={tdCls}>{r.against_type}</td>
@@ -1580,6 +1580,169 @@ function OwnerCapitalSection() {
           </table>
         </div>
       ))}
+    </Card>
+  );
+}
+
+interface HOfficeReportRow {
+  account_id: string;
+  account_name: string;
+  opening_balance_paisa: number;
+  received_paisa: number;
+  paid_out_paisa: number;
+  balance_paisa: number;
+  entries?: {
+    id: string;
+    date: string;
+    type: string;
+    source: string;
+    method: string;
+    bank_name: string | null;
+    amount_paisa: number;
+    balance_paisa: number;
+    note: string | null;
+  }[];
+}
+
+function HOfficeSection() {
+  const [range, setRange] = useState(monthRangeDefaults);
+  const [branch, setBranch] = useState("all");
+  const [account, setAccount] = useState("");
+  const [report, setReport] = useState<{
+    rows: HOfficeReportRow[];
+    totals: { received_paisa: number; paid_out_paisa: number; balance_paisa: number };
+    all_branches: { id: string; name: string }[];
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const res = await apiGet<{
+          rows: HOfficeReportRow[];
+          totals: { received_paisa: number; paid_out_paisa: number; balance_paisa: number };
+          all_branches: { id: string; name: string }[];
+        }>(
+          `/api/retail/reports/h-office?from=${range.from}&to=${range.to}&branch=${branch}${account ? `&account=${account}` : ""}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => { live = false; };
+  }, [range, branch, account]);
+
+  const drill = report?.rows.find((r) => r.account_id === account);
+  return (
+    <Card title="H-Office Report">
+      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all" || account !== ""}>
+        <FilterDateRange range={range} onChange={setRange} />
+        <label className="text-sm text-muted">
+          Branch
+          <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Branch">
+            <option value="all">All branches</option>
+            {(report?.all_branches ?? []).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-muted">
+          Account
+          <select className={inputCls} value={account} onChange={(e) => setAccount(e.target.value)} aria-label="H-Office account">
+            <option value="">All accounts</option>
+            {(report?.rows ?? []).map((r) => (
+              <option key={r.account_id} value={r.account_id}>{r.account_name}</option>
+            ))}
+          </select>
+        </label>
+        <a
+          className="text-sm font-semibold underline"
+          href={`/api/retail/reports/h-office?from=${range.from}&to=${range.to}&branch=${branch}${account ? `&account=${account}` : ""}&format=csv`}
+        >
+          Export CSV
+        </a>
+        <span className="text-xs text-muted">
+          {report
+            ? `Received ${formatPaisa(report.totals.received_paisa)} · Paid Out ${formatPaisa(report.totals.paid_out_paisa)} · Balance ${formatPaisa(report.totals.balance_paisa)}`
+            : ""}
+        </span>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading H-Office Report…</p>}
+      {report && (report.rows.length === 0 ? (
+        <EmptyNote>No H-Office account yet. Make one in the H-Office tab.</EmptyNote>
+      ) : (
+        <div className={tableWrapCls}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Account</th>
+                <th className={thNumCls}>Opening Balance</th>
+                <th className={thNumCls}>Received</th>
+                <th className={thNumCls}>Paid Out</th>
+                <th className={thNumCls}>Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.rows.map((r) => (
+                <tr key={r.account_id} className={`border-t border-line ${trCls}`}>
+                  <td className={`${tdCls} font-semibold`}>
+                    <button type="button" className="underline" onClick={() => setAccount(account === r.account_id ? "" : r.account_id)}>
+                      {r.account_name}
+                    </button>
+                  </td>
+                  <td className={tdNumCls}>{formatPaisa(r.opening_balance_paisa)}</td>
+                  <td className={`${tdNumCls} font-semibold text-emerald-600`}>{formatPaisa(r.received_paisa)}</td>
+                  <td className={`${tdNumCls} font-semibold text-red-500`}>{formatPaisa(r.paid_out_paisa)}</td>
+                  <td className={`${tdNumCls} font-bold ${r.balance_paisa < 0 ? "text-red-500" : ""}`}>{formatPaisa(r.balance_paisa)}</td>
+                </tr>
+              ))}
+              <tr className={`border-t border-line ${trCls}`}>
+                <td className={`${tdCls} font-bold`}>Total</td>
+                <td className={tdNumCls}>—</td>
+                <td className={`${tdNumCls} font-bold text-emerald-600`}>{formatPaisa(report.totals.received_paisa)}</td>
+                <td className={`${tdNumCls} font-bold text-red-500`}>{formatPaisa(report.totals.paid_out_paisa)}</td>
+                <td className={`${tdNumCls} font-bold ${report.totals.balance_paisa < 0 ? "text-red-500" : ""}`}>{formatPaisa(report.totals.balance_paisa)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ))}
+      {drill?.entries && (
+        <div className={`${tableWrapCls} mt-4`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Date</th>
+                <th className={thCls}>Type</th>
+                <th className={thCls}>Source</th>
+                <th className={thCls}>Method</th>
+                <th className={thNumCls}>Amount</th>
+                <th className={thNumCls}>Balance</th>
+                <th className={thCls}>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {drill.entries.map((e) => (
+                <tr key={e.id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>{e.date}</td>
+                  <td className={tdCls}>{e.type === "received" ? "Received" : "Paid Out"}</td>
+                  <td className={tdCls}>{e.source}</td>
+                  <td className={tdCls}>{e.method === "bank_transfer" ? "Bank Transfer" : e.method === "card" ? "Card" : "Cash"}{e.bank_name ? ` — ${e.bank_name}` : ""}</td>
+                  <td className={`${tdNumCls} font-semibold ${e.type === "received" ? "text-emerald-600" : "text-red-500"}`}>{formatPaisa(e.amount_paisa)}</td>
+                  <td className={`${tdNumCls} font-bold ${e.balance_paisa < 0 ? "text-red-500" : ""}`}>{formatPaisa(e.balance_paisa)}</td>
+                  <td className={tdCls}>{e.note ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   );
 }
@@ -1748,8 +1911,8 @@ function ExpensesSection() {
                   {(report.receiving ?? []).map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{r.business_date}</td>
-                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "Cash Withdrawal" : (r.type_name ?? "Other Income")}</td>
-                      <td className={tdCls}>{r.party_name ? `${r.kind === "owner_cash_out" ? "Taken by" : "From"} ${r.party_name}${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "—")}</td>
+                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "H-Office" : (r.type_name ?? "Other Income")}</td>
+                      <td className={tdCls}>{r.party_name ? `${r.kind === "owner_cash_out" ? "H-Office —" : "From"} ${r.party_name}${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "—")}</td>
                       <td className={tdCls}>{r.branch_name ?? "—"}</td>
                       <td className={tdCls}>{r.counter_no}</td>
                       <td className={tdCls}>{r.created_by_name ?? "—"}</td>
@@ -1757,7 +1920,7 @@ function ExpensesSection() {
                     </tr>
                   ))}
                   <tr className={`border-t border-line ${trCls} font-semibold`}>
-                    <td className={tdCls} colSpan={6}>Total receiving − owner cash out {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
+                    <td className={tdCls} colSpan={6}>Total receiving − H-Office {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
                     <td className={tdNumCls}>{formatPaisa((report.receiving_total_paisa ?? 0) - (report.owner_cash_out_total_paisa ?? 0))}</td>
                   </tr>
                 </tbody>
@@ -7520,6 +7683,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "card-banks": () => <CardBanksSection />,
   expenses: () => <ExpensesSection />,
   "owner-capital": () => <OwnerCapitalSection />,
+  "h-office": () => <HOfficeSection />,
   "manual-profits": () => <ManualProfitsSection />,
   "sales-tax": () => <TaxSection />,
   "fbr-sales-tax": () => <TaxInvoicesSection authority="FBR" />,

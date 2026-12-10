@@ -179,6 +179,8 @@ export async function POST(req: Request) {
             new_head_name: null,
             party_name: null,
             payment_method: "cash",
+          h_office_account_id: null,
+          new_h_office_name: null,
           },
           { session, sourceCashCountId: countId },
         );

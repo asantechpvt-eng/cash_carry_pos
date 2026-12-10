@@ -114,5 +114,5 @@ test("print header title source: every hub report carries a printable title", ()
   // Edited Bill Audit (B).
   // ACC Account Report (owner Dec 10, 2026): +1 — ACC Account
   // Report.
-  assert.equal(allReports().length, 48, "the hub catalog holds 48 reports");
+  assert.equal(allReports().length, 49, "the hub catalog holds 49 reports");
 });

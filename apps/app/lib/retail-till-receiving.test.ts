@@ -110,7 +110,7 @@ test("owner cash out lowers expected cash exact; receiving parse for owner_cash_
   if ("input" in ok) assert.equal(ok.input.party_name, "Kazim Khan");
 });
 
-// (Dec 10, 2026 full-sweep fix) Cash Withdrawal "Taken By" is
+// (Dec 10, 2026 full-sweep fix) H-Office "Taken By" is
 // server-enforced: owner_cash_out with no person name (or a blank
 // one) is rejected by the parser — the popup requirement alone
 // left a direct-API hole.
@@ -132,7 +132,7 @@ test("cash withdrawal Taken By: owner_cash_out without a name is rejected", () =
   ]) {
     const res = parseCashMovementBody(body);
     assert.ok("error" in res, JSON.stringify(body));
-    if ("error" in res) assert.match(res.error, /Taken by/);
+    if ("error" in res) assert.match(res.error, /H-Office account/);
   }
   // Receiving without a name stays allowed (optional for non-ACC
   // types; ACC receiving is enforced in the store).
@@ -212,4 +212,51 @@ test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
     kind: "safe_drop", businessDate: "2026-12-10", amountPaisa: 100,
     paymentMethod: "Cash",
   }));
+});
+
+// (229, owner Dec 10) H-Office: till paid out names an account
+// (existing or new), Receiving carries the H-Office type, and
+// Bank Transfer / Card paid out parse with their bank.
+test("h-office: account select, new account, bank paid out parse exact (229)", () => {
+  const accId = "123e4567-e89b-12d3-a456-426614174000";
+  const bankId = "223e4567-e89b-12d3-a456-426614174000";
+  const out = parseCashMovementBody({
+    kind: "owner_cash_out", businessDate: "2026-12-10",
+    amountPaisa: 50000, hOfficeAccountId: accId,
+  });
+  assert.ok("input" in out);
+  if ("input" in out) assert.equal(out.input.h_office_account_id, accId);
+  const fresh = parseCashMovementBody({
+    kind: "owner_cash_out", businessDate: "2026-12-10",
+    amountPaisa: 50000, newHOfficeName: "Head Office",
+  });
+  assert.ok("input" in fresh);
+  if ("input" in fresh) assert.equal(fresh.input.new_h_office_name, "Head Office");
+  const bankOut = parseCashMovementBody({
+    kind: "owner_cash_out", businessDate: "2026-12-10",
+    amountPaisa: 50000, hOfficeAccountId: accId,
+    paymentMethod: "Bank Transfer", bankId,
+  });
+  assert.ok("input" in bankOut);
+  if ("input" in bankOut) {
+    assert.equal(bankOut.input.payment_method, "bank_transfer");
+    assert.equal(bankOut.input.bank_id, bankId);
+  }
+  const receiving = parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10",
+    amountPaisa: 70000, hOfficeAccountId: accId, paymentMethod: "Cash",
+  });
+  assert.ok("input" in receiving);
+  // Both account and type together is confusion — refused.
+  const both = parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10",
+    amountPaisa: 70000, hOfficeAccountId: accId, accountHeadId: bankId,
+  });
+  assert.ok("error" in both);
+  // ACC Account method never mixes with H-Office.
+  const acc = parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10",
+    amountPaisa: 70000, hOfficeAccountId: accId, paymentMethod: "ACC Account",
+  });
+  assert.ok("error" in acc);
 });

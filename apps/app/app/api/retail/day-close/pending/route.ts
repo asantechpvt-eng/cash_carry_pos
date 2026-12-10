@@ -264,7 +264,7 @@ export async function GET(req: Request) {
       }
     }
 
-    // Till movements: receiving / Cash Withdrawal / safe drops /
+    // Till movements: receiving / H-Office / safe drops /
     // bank deposits (close-linked deposits excluded, same rule
     // as the Day Close page — the close records them itself).
     const movVals: unknown[] = [from, yesterday];
@@ -285,7 +285,7 @@ export async function GET(req: Request) {
         a.receivingPaisa = num(r.total);
         a.activity = true;
       }
-      if (r.kind === "owner_cash_out") {
+      if (r.kind === "owner_cash_out" && r.payment_method === "cash") {
         a.ownerCashOutPaisa = num(r.total);
         a.activity = true;
       }

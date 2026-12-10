@@ -198,6 +198,22 @@ export async function fetchBankBalances(
           WHERE t.kind = 'payment'
             AND t.payment_method IN ('bank_transfer', 'cheque', 'card')
          UNION ALL
+         -- (229) H-Office paid by Bank Transfer / Card: OUT of
+         -- that bank, same leg the H-Office ledger reads.
+         SELECT CASE WHEN m.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) ELSE m.bank_id END,
+                CASE WHEN m.payment_method = 'card'
+                     THEN COALESCE(${CARD_BANK_NAME_SQL}, b.name) ELSE b.name END,
+                CASE WHEN m.payment_method = 'card' THEN 'card' ELSE 'bank' END,
+                CASE WHEN m.payment_method = 'card'
+                     THEN COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false)
+                     ELSE COALESCE(b.is_card_bank, false) END,
+                0, m.amount_paisa
+           FROM retail_cash_movements m
+           LEFT JOIN retail_banks b ON b.id = m.bank_id
+          WHERE m.kind = 'owner_cash_out'
+            AND m.payment_method IN ('bank_transfer', 'card')
+         UNION ALL
          -- (219) Expense paid by Card / Bank Transfer: OUT of the
          -- Card Bank / chosen bank, same leg A-21 mentions.
          SELECT CASE WHEN e.paid_from = 'card'
@@ -467,15 +483,20 @@ export async function journalOwnerCashOut(
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
+    /** (229) How it was paid — Cash drawer, Bank Transfer bank,
+     *  Card Card Bank. */
+    paymentMethod?: PaymentMethod;
+    bankName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
+  const method = args.paymentMethod ?? "cash";
   return postMoneyJournal(client, session, {
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Cash Withdrawal — ${args.partyName?.trim() ? `taken by ${args.partyName.trim()}` : "Owner took cash from counter"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}`,
+    memo: `H-Office — ${args.partyName?.trim() || "Head Office"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}${methodMemoSuffix(method, args.bankName)}`,
     debitCode: ACCOUNT_CODES.ownerEquity,
-    creditCode: ACCOUNT_CODES.cash,
+    creditCode: paymentMethodAccountCode(method),
     amountPaisa: args.amountPaisa,
   });
 }
@@ -491,14 +512,17 @@ export async function journalOwnerCashOutReversal(
     amountPaisa: number;
     entryDate: string;
     branchId: string | null;
+    paymentMethod?: PaymentMethod;
+    bankName?: string | null;
   },
 ): Promise<{ journalEntryId: string } | ApiFailure> {
+  const method = args.paymentMethod ?? "cash";
   return postMoneyJournal(client, session, {
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `Cash Withdrawal cancelled — ${args.partyName?.trim() ? `taken by ${args.partyName.trim()}` : "Owner took cash from counter"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}`,
-    debitCode: ACCOUNT_CODES.cash,
+    memo: `H-Office cancelled — ${args.partyName?.trim() || "Head Office"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}${methodMemoSuffix(method, args.bankName)}`,
+    debitCode: paymentMethodAccountCode(method),
     creditCode: ACCOUNT_CODES.ownerEquity,
     amountPaisa: args.amountPaisa,
   });

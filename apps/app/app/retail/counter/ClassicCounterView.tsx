@@ -2833,7 +2833,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // so the whole strip holds one line; 1400px+ is unchanged.
     // Bottom-bar fit (Dec 10 ~04:38, owner: "button 2nd line m
     // chly gy hn… bottom bar k sides m space h"): Expense /
-    // Receiving / Cash Withdrawal joined the strip and Day
+    // Receiving / H-Office joined the strip and Day
     // Close + Exit wrapped again while side space sat empty.
     // Buttons step down a notch below 1400px (10.5px, tighter
     // padding) and the full 12px size + kbd hints return only
@@ -5328,7 +5328,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           )}
           {onOpenTillOwnerOut && (
             <button type="button" className={barBtn} onClick={onOpenTillOwnerOut} title="Owner takes cash from this counter into his pocket — reduces today's expected cash">
-              Cash Withdrawal
+              H-Office
             </button>
           )}
           {onOpenMyToday && (

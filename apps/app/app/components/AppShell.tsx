@@ -205,6 +205,9 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // menu entry with the same name.
   { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
   { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
+  // H-Office (owner Dec 10, 2026): head-office money ledger beside
+  // the Customer/Supplier Ledger. Owner/supervisor only.
+  { href: "/retail/h-office", label: "H-Office", icon: IconAccounting },
   { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
   { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },
@@ -549,6 +552,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // open to the same three roles, like a customer payment.
   "/retail/ledgers/customers": ["owner", "supervisor", "cashier"],
   "/retail/ledgers/suppliers": ["owner", "supervisor", "cashier"],
+  "/retail/h-office": ["owner", "supervisor"],
   // Retail Settings (040): Tax & FBR readiness is owner only,
   // matching its API (settings are the owner's call, like the
   // restaurant settings writes).
@@ -613,6 +617,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/expenses",
   "/retail/ledgers/customers",
   "/retail/ledgers/suppliers",
+  "/retail/h-office",
   "/retail/dashboard",
   "/retail/prices",
   "/retail/branch-prices",
@@ -702,6 +707,7 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/expenses": "retail_counter",
   "/retail/ledgers/customers": "udhaar",
   "/retail/ledgers/suppliers": "retail_catalog",
+  "/retail/h-office": "retail_counter",
   "/retail/settings": "retail_catalog",
 };
 
@@ -731,6 +737,7 @@ const NAV_MODULES: Record<string, string> = Object.fromEntries(
   RETAIL_MODULES.map((m) => [m.href, m.key]),
 );
 NAV_MODULES["/retail/ledgers/suppliers"] = "ledgers";
+NAV_MODULES["/retail/h-office"] = "ledgers";
 // Purchase Return rides the Purchases module in the role matrix.
 NAV_MODULES["/retail/purchase-returns"] = "purchases";
 
@@ -755,6 +762,7 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
   "/retail/customers": ["customers_manage", "customer_receipt"],
   "/retail/ledgers/suppliers": ["supplier_payment", "purchase"],
+  "/retail/h-office": ["expenses", "reports_view"],
   "/retail/suppliers": ["supplier_payment", "purchase"],
   "/payroll": ["payroll_manage"],
   "/retail/products": ["products_manage", "stock_view"],

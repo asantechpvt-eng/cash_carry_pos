@@ -83,7 +83,12 @@ export async function GET(req: Request) {
       const banksRes = await client.query(
         "SELECT id, name, is_card_bank FROM retail_banks WHERE is_active = true ORDER BY is_card_bank, name",
       );
-      return { receiving_heads, banks: banksRes.rows };
+      // (229, owner Dec 10) H-Office accounts for the till
+      // H-Office popup and the Receiving type list.
+      const hOfficeRes = await client.query(
+        "SELECT id, name FROM h_office_accounts WHERE is_active = true ORDER BY name",
+      );
+      return { receiving_heads, banks: banksRes.rows, h_office_accounts: hOfficeRes.rows };
     });
     return NextResponse.json(result);
   }
@@ -236,7 +241,10 @@ export async function POST(req: Request) {
       return error(400, "ACC Account — the name of the person who gave the money is required.");
     }
     if (outcome.error === "taken_by_required") {
-      return error(400, "Cash Withdrawal — the name of the person who took the cash (Taken by) is required.");
+      return error(400, "H-Office — select the H-Office account the money was paid to.");
+    }
+    if (outcome.error === "h_office_not_available") {
+      return error(400, "Select a valid H-Office account");
     }
     if (outcome.error === "bank_required") {
       return error(400, "Select the bank this receiving came into");
@@ -279,10 +287,12 @@ export async function DELETE(req: Request) {
     const found = await client.query(
       `SELECT m.id, m.kind, m.branch_id, m.business_date::text AS business_date,
               m.amount_paisa, m.note, m.party_name, m.payment_method,
-              b.name AS bank_name, a.code AS head_code, a.name AS head_name
+              b.name AS bank_name, a.code AS head_code, a.name AS head_name,
+              h.name AS h_office_name
          FROM retail_cash_movements m
          LEFT JOIN accounts a ON a.id = m.account_head_id
          LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
         WHERE m.id = $1 AND m.kind IN ('receiving', 'owner_cash_out')`,
       [id],
     );
@@ -299,8 +309,9 @@ export async function DELETE(req: Request) {
       // (225) Reverse against the exact type head credited.
       partyName: (row.party_name as string | null) ?? null,
       debitCode: (row.head_code as string | null) ?? undefined,
-      typeName:
-        row.head_code === "3000"
+      typeName: row.h_office_name
+        ? `H-Office — ${row.h_office_name as string}`
+        : row.head_code === "3000"
           ? "ACC Account"
           : ((row.head_name as string | null) ?? null),
       paymentMethod: ((row.payment_method as string | null) ?? "cash") as "cash" | "bank_transfer" | "card" | "owner_pocket",

@@ -469,7 +469,7 @@ export async function GET(req: Request) {
     const tillOwnerOutRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE business_date = $1::date AND kind = 'owner_cash_out'${tillBranch}`,
+        WHERE business_date = $1::date AND kind = 'owner_cash_out' AND payment_method = 'cash'${tillBranch}`,
       tillVals,
     );
     const todayOwnerCashOutPaisa = num(tillOwnerOutRes.rows[0]?.total);
