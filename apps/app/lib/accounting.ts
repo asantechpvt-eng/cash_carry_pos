@@ -100,7 +100,21 @@ export async function ensureChartOfAccounts(
   client: PoolClient,
   tenantId: string,
 ): Promise<void> {
+  // (230, owner Dec 10 ~21:33) Retail has no service charges —
+  // "service charges to koi h e nai" — so Service Charge Income
+  // (4020) is not seeded for a retail tenant. Restaurants keep it.
+  let retail = false;
+  try {
+    const bt = await client.query<{ business_type: string | null }>(
+      "SELECT business_type FROM tenants WHERE id = $1",
+      [tenantId],
+    );
+    retail = bt.rows[0]?.business_type === "retail";
+  } catch {
+    retail = false;
+  }
   for (const a of DEFAULT_ACCOUNTS) {
+    if (retail && a.code === "4020") continue;
     await client.query(
       `INSERT INTO accounts (tenant_id, code, name, type, is_system, is_contra)
        VALUES ($1,$2,$3,$4,true,$5)

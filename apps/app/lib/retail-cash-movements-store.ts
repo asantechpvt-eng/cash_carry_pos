@@ -86,6 +86,9 @@ export interface ReceivingHeadOption {
  * receiving is neither) plus ACC Account (Owner's Equity),
  * first, because owner cash in is the common case. A new type
  * made in the popup lands here on its own next time.
+ * (230, owner Dec 10 ~21:33) Service Charge Income (4020) is NOT
+ * a receiving type — "service charges to koi h e nai" — cash and
+ * carry has no service charges, so it never shows in this list.
  */
 export async function fetchReceivingHeads(
   client: PoolClient,
@@ -95,7 +98,7 @@ export async function fetchReceivingHeads(
   const res = await client.query<{ id: string; code: string; name: string }>(
     `SELECT id, code, name FROM accounts
       WHERE is_active = true
-        AND ((type = 'income' AND code NOT IN ('4000', '4030'))
+        AND ((type = 'income' AND code NOT IN ('4000', '4030', '4020'))
              OR code = '3000')
       ORDER BY (code = '3000') DESC, name`,
   );
@@ -318,7 +321,7 @@ export async function recordCashMovement(
       const existing = await client.query<{ id: string; code: string; name: string }>(
         `SELECT id, code, name FROM accounts
           WHERE lower(name) = lower($1) AND is_active = true
-            AND ((type = 'income' AND code NOT IN ('4000', '4030')) OR code = '3000')
+            AND ((type = 'income' AND code NOT IN ('4000', '4030', '4020')) OR code = '3000')
           LIMIT 1`,
         [input.new_head_name],
       );
@@ -345,7 +348,7 @@ export async function recordCashMovement(
       const head = await client.query<{ id: string; code: string; name: string }>(
         `SELECT id, code, name FROM accounts
           WHERE id = $1 AND is_active = true
-            AND ((type = 'income' AND code NOT IN ('4000', '4030')) OR code = '3000')`,
+            AND ((type = 'income' AND code NOT IN ('4000', '4030', '4020')) OR code = '3000')`,
         [input.account_head_id],
       );
       if (!head.rows[0]) {

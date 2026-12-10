@@ -247,6 +247,13 @@ function ReceivingPopup({
   const [hAccounts, setHAccounts] = useState<{ id: string; name: string }[]>([]);
   const [hAccountId, setHAccountId] = useState("");
   const [newHAccount, setNewHAccount] = useState("");
+  // (230, owner Dec 10 ~21:33) "h-office ku ni raha udr jo ledger
+  // bnyn gy wo account idr types mn any chahye" — live par abhi koi
+  // H-Office account bana hi nahi tha, is liye type list se H-Office
+  // ghayab tha. Ab H-Office hamesha list mein hai: har account apni
+  // type, aur account na ho to "H-Office — new account" select kar
+  // ke naam yahin likh do, ledger khud ban jata hai.
+  const [hNewMode, setHNewMode] = useState(false);
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [receiptDesign] = useReceiptDesign("customer_receipt");
@@ -300,7 +307,9 @@ function ReceivingPopup({
   const hOfficeSelected = hAccountId !== "" || newHAccount.trim() !== "";
   const hOfficeName =
     newHAccount.trim() || hAccounts.find((a) => a.id === hAccountId)?.name || "";
-  const typeName = hOfficeSelected
+  const typeName = hNewMode && !newHAccount.trim()
+    ? "H-Office — new account"
+    : hOfficeSelected
     ? `H-Office — ${hOfficeName}`
     : newHead.trim() ||
       heads.find((h) => h.id === headId)?.label ||
@@ -319,13 +328,22 @@ function ReceivingPopup({
         ? customer !== null &&
           (method !== "bank_transfer" || bankId !== "") &&
           (!isAcc || party.trim() !== "")
-        : (hOfficeSelected || headId !== "" || newHead.trim() !== "") &&
+        : (hNewMode
+            ? newHAccount.trim() !== ""
+            : hOfficeSelected || headId !== "" || newHead.trim() !== "") &&
           (method !== "bank_transfer" || bankId !== "") &&
           (!isAcc || party.trim() !== "") &&
           (!isCapitalType || party.trim() !== ""));
 
   const pickMethod = (m: ReceivingMethod) => {
     setMethod(m);
+    // ACC Account method H-Office type ke saath nahi chalti (server
+    // bhi mana karta hai) — method chunte hi H-Office type hat jati hai.
+    if (m === "owner_pocket" && (hOfficeSelected || hNewMode)) {
+      setHAccountId("");
+      setNewHAccount("");
+      setHNewMode(false);
+    }
     // ACC Account type owner cash-in hai, sirf Cash method ke
     // saath — doosra method chuna to type Other Income par jata hai.
     if (m !== "cash" && isCapitalType) {
@@ -612,15 +630,22 @@ function ReceivingPopup({
                   <CompactField label="Receiving type *">
                     <select
                       className={compactInputCls}
-                      value={newHead.trim() || newHAccount.trim() ? "" : hAccountId ? `h:${hAccountId}` : headId}
+                      value={newHead.trim() ? "" : hNewMode ? "h:new" : hAccountId ? `h:${hAccountId}` : headId}
                       onChange={(e) => {
                         const v = e.target.value;
                         setNewHead("");
-                        setNewHAccount("");
-                        if (v.startsWith("h:")) {
+                        if (v === "h:new") {
+                          setHAccountId("");
+                          setHNewMode(true);
+                          if (method === "owner_pocket") setMethod("cash");
+                        } else if (v.startsWith("h:")) {
+                          setNewHAccount("");
+                          setHNewMode(false);
                           setHAccountId(v.slice(2));
                           if (method === "owner_pocket") setMethod("cash");
                         } else {
+                          setNewHAccount("");
+                          setHNewMode(false);
                           setHAccountId("");
                           setHeadId(v);
                           const h = heads.find((x) => x.id === v);
@@ -631,15 +656,14 @@ function ReceivingPopup({
                       autoFocus
                     >
                       {heads.length === 0 && <option value="">Loading types…</option>}
-                      {hAccounts.length > 0 && (
-                        <optgroup label="H-Office">
-                          {hAccounts.map((a) => (
-                            <option key={a.id} value={`h:${a.id}`}>
-                              H-Office — {a.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
+                      <optgroup label="H-Office">
+                        {hAccounts.map((a) => (
+                          <option key={a.id} value={`h:${a.id}`}>
+                            H-Office — {a.name}
+                          </option>
+                        ))}
+                        <option value="h:new">H-Office — new account</option>
+                      </optgroup>
                       {heads.map((h) => (
                         <option key={h.id} value={h.id}>
                           {h.label}
@@ -656,6 +680,7 @@ function ReceivingPopup({
                         if (e.target.value.trim()) {
                           setHAccountId("");
                           setNewHAccount("");
+                          setHNewMode(false);
                         }
                       }}
                       placeholder="e.g. Scrap Sale"
@@ -664,6 +689,19 @@ function ReceivingPopup({
                     />
                   </CompactField>
                 </div>
+              )}
+              {hNewMode && (
+                <CompactField label="H-Office account name *">
+                  <input
+                    className={compactInputCls}
+                    value={newHAccount}
+                    onChange={(e) => setNewHAccount(e.target.value)}
+                    placeholder="Account name, e.g. Head Office"
+                    maxLength={120}
+                    aria-label="New H-Office account name"
+                    autoFocus
+                  />
+                </CompactField>
               )}
               {hOfficeSelected && (
                 <p className="text-xs text-muted">
@@ -711,7 +749,9 @@ function ReceivingPopup({
                     aria-label="H-Office account"
                     autoFocus
                   >
-                    <option value="">Select account</option>
+                    <option value="">
+                      {hAccounts.length === 0 ? "No account yet — make one" : "Select account"}
+                    </option>
                     {hAccounts.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -738,7 +778,7 @@ function ReceivingPopup({
           {isOut || source === "general" || isAcc ? (
             <>
               <div className="flex gap-3">
-                {!isOut && !hOfficeSelected && (
+                {!isOut && !hOfficeSelected && !hNewMode && (
                 <CompactField
                   className="min-w-0 flex-1"
                   label={isAcc || isCapitalType ? "Received from * (ACC Account)" : "Received from"}
