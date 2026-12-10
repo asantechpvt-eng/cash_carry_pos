@@ -942,7 +942,7 @@ export default function SupplierLedgerApp({
                       .join(" · ") || "No profile details on file."}
                   </p>
                 </div>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-3">
                   <button
                     type="button"
                     className={`${btnCls} whitespace-nowrap`}
