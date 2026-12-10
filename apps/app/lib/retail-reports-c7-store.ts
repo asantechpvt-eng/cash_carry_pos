@@ -67,7 +67,9 @@ export type BankDepositSource =
   | "supplier_card_payment"
   | "customer_card_receipt"
   | "expense_bank_payment"
-  | "expense_card_payment";
+  | "expense_card_payment"
+  | "receiving_bank"
+  | "receiving_card";
 
 export interface BankDepositDetail {
   date: string;
@@ -316,6 +318,45 @@ export async function fetchBankDeposits(
         WHERE e.status = 'active' AND e.paid_from = 'card'
           AND e.expense_date >= $1::date AND e.expense_date <= $2::date
           ${branchClause("e")}
+       UNION ALL
+       -- (227) Receiving by Bank Transfer: IN to the named bank,
+       -- type name mentioned like an expense head.
+       SELECT m.business_date::text AS date, m.bank_id,
+              b.name AS bank_name, m.amount_paisa,
+              'receiving_bank' AS source, NULL::uuid AS sale_id,
+              CASE WHEN a.code = '3000' THEN 'ACC Account'
+                   ELSE COALESCE(a.name, 'Other Income') END AS customer_name,
+              m.branch_id, br.name AS branch_name,
+              m.note, m.counter_no, u.full_name AS created_by_name,
+              m.created_at
+         FROM retail_cash_movements m
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN branches br ON br.id = m.branch_id
+         LEFT JOIN accounts a ON a.id = m.account_head_id
+         LEFT JOIN users u ON u.id = m.created_by
+        WHERE m.kind = 'receiving' AND m.payment_method = 'bank_transfer'
+          AND m.business_date >= $1::date AND m.business_date <= $2::date
+          ${branchClause("m")}
+       UNION ALL
+       -- (227) Receiving by Card: IN to the Card Bank.
+       SELECT m.business_date::text AS date,
+              COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+              m.amount_paisa,
+              'receiving_card' AS source, NULL::uuid AS sale_id,
+              CASE WHEN a.code = '3000' THEN 'ACC Account'
+                   ELSE COALESCE(a.name, 'Other Income') END AS customer_name,
+              m.branch_id, br.name AS branch_name,
+              m.note, m.counter_no, u.full_name AS created_by_name,
+              m.created_at
+         FROM retail_cash_movements m
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN branches br ON br.id = m.branch_id
+         LEFT JOIN accounts a ON a.id = m.account_head_id
+         LEFT JOIN users u ON u.id = m.created_by
+        WHERE m.kind = 'receiving' AND m.payment_method = 'card'
+          AND m.business_date >= $1::date AND m.business_date <= $2::date
+          ${branchClause("m")}
      ) rows
      ORDER BY date, created_at`,
     params,

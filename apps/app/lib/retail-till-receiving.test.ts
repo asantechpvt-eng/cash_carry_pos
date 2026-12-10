@@ -107,3 +107,38 @@ test("owner cash out lowers expected cash exact; receiving parse for owner_cash_
   });
   assert.ok("input" in ok);
 });
+
+test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
+  const bankId = "123e4567-e89b-12d3-a456-426614174000";
+  for (const [raw, want] of [
+    ["Cash", "cash"],
+    ["Bank Transfer", "bank_transfer"],
+    ["Card", "card"],
+    ["ACC Account", "owner_pocket"],
+  ] as const) {
+    const ok = parseCashMovementBody({
+      kind: "receiving",
+      businessDate: "2026-12-10",
+      amountPaisa: 12300,
+      paymentMethod: raw,
+      bankId: raw === "Bank Transfer" ? bankId : undefined,
+      partyName: raw === "ACC Account" ? "Ali" : undefined,
+    });
+    assert.ok("input" in ok, raw);
+    if ("input" in ok) assert.equal(ok.input.payment_method, want);
+  }
+  // Bank named on a Cash receiving is refused; unknown method refused.
+  assert.ok("error" in parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10", amountPaisa: 100,
+    paymentMethod: "Cash", bankId,
+  }));
+  assert.ok("error" in parseCashMovementBody({
+    kind: "receiving", businessDate: "2026-12-10", amountPaisa: 100,
+    paymentMethod: "Cheque",
+  }));
+  // Method on a safe drop is refused.
+  assert.ok("error" in parseCashMovementBody({
+    kind: "safe_drop", businessDate: "2026-12-10", amountPaisa: 100,
+    paymentMethod: "Cash",
+  }));
+});
