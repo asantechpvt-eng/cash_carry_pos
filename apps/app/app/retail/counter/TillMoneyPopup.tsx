@@ -17,17 +17,15 @@
 //               Dr Cash / Cr Other Income, and shows in My
 //               Today, ACC Day Close, the A-06 report, Account
 //               Transactions and Account Heads — same value.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   DialogCloseButton,
   ErrorBox,
-  Field,
   btnCls,
   btnGhostCls,
-  inputCls,
   useEscapeClose,
 } from "../../components/ui";
 import AddExpenseModal, {
@@ -130,11 +128,11 @@ function TillExpensePopup({
         onClick={onClose}
       >
         <div
-          className="w-full max-w-[560px] rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+          className="w-full max-w-[540px] rounded-2xl border border-line bg-panel p-5 shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="mb-1 flex items-center justify-between">
-            <h2 className="text-xl font-bold text-ink">Add Expense</h2>
+            <h2 className="text-lg font-bold text-ink">Add Expense</h2>
             <DialogCloseButton onClose={onClose} />
           </div>
           <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -167,6 +165,30 @@ const METHOD_LABELS: Record<ReceivingMethod, string> = {
   card: "Card",
   owner_pocket: "ACC Account",
 };
+
+// Owner Dec 10 ~13:56: "general or customer wala button chota kro
+// professional bnao … popup is trha adjust kro k ak e screen m ay
+// scroll na krna pry" — compact premium fields so the whole
+// popup fits one 1366×768 screen with no scroll.
+const compactInputCls =
+  "mt-1 w-full rounded-lg border border-line bg-inset px-3 py-2 text-sm text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2";
+
+function CompactField({
+  label,
+  children,
+  className = "",
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <label className={`block text-[13px] font-medium text-ink2 ${className}`}>
+      {label}
+      {children}
+    </label>
+  );
+}
 
 interface PopupCustomer {
   id: string;
@@ -411,10 +433,10 @@ function ReceivingPopup({
       type="button"
       onClick={() => pickMethod(value)}
       aria-pressed={method === value}
-      className={`min-h-[44px] flex-1 rounded-xl border px-2 text-sm font-semibold transition ${
+      className={`h-9 flex-1 rounded-lg border px-2 text-[13px] font-semibold transition active:scale-[0.98] ${
         method === value
-          ? "border-emerald-600 bg-emerald-600 text-white"
-          : "border-line bg-panel text-ink hover:border-emerald-500"
+          ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+          : "border-line bg-inset text-muted hover:border-emerald-500 hover:text-ink"
       }`}
     >
       {label}
@@ -430,20 +452,20 @@ function ReceivingPopup({
       onClick={onClose}
     >
       <div
-        className="max-h-[92vh] w-full max-w-[560px] overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+        className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-ink">{isOut ? "Cash Withdrawal" : "Add Receiving"}</h2>
+        <div className="mb-0.5 flex items-center justify-between">
+          <h2 className="text-lg font-bold text-ink">{isOut ? "Cash Withdrawal" : "Add Receiving"}</h2>
           <DialogCloseButton onClose={onClose} />
         </div>
         {/* Owner Dec 10 ~11:54: paragraph under the heading removed — popup saaf. */}
-        <p className="mb-4 text-xs text-muted">
+        <p className="mb-3 text-xs text-muted">
           Branch: {branchName} · Counter {counterNo}
         </p>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         {savedMsg ? (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <p className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
               {savedMsg}
             </p>
@@ -451,7 +473,7 @@ function ReceivingPopup({
               {slip && (
                 <button
                   type="button"
-                  className={`${btnCls} min-h-[44px] flex-1`}
+                  className={`${btnCls} h-10 flex-1`}
                   onClick={() =>
                     printReceiptHtmlViaBrowser(
                       retailPaymentSlipHtml({ ...slip, design: receiptDesign }),
@@ -463,7 +485,7 @@ function ReceivingPopup({
               )}
               <button
                 type="button"
-                className={`${btnGhostCls} min-h-[44px] flex-1`}
+                className={`${btnGhostCls} h-10 flex-1`}
                 onClick={() => {
                   onSaved(savedMsg);
                   onClose();
@@ -476,7 +498,7 @@ function ReceivingPopup({
         ) : (
         <form
           onKeyDown={handleEnterToNextField}
-          className="space-y-4"
+          className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -484,16 +506,16 @@ function ReceivingPopup({
         >
           {!isOut && (
             <>
-              <Field label="Receiving from">
-                <div className="flex gap-2">
+              <CompactField label="Receiving from">
+                <div className="mt-1 flex rounded-lg border border-line bg-inset p-1">
                   <button
                     type="button"
                     onClick={() => setSource("general")}
                     aria-pressed={source === "general"}
-                    className={`min-h-[44px] flex-1 rounded-xl border px-2 text-sm font-semibold transition ${
+                    className={`h-8 flex-1 rounded-md px-2 text-[13px] font-semibold transition active:scale-[0.98] ${
                       source === "general"
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-line bg-panel text-ink hover:border-emerald-500"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-muted hover:text-ink"
                     }`}
                   >
                     General
@@ -502,18 +524,18 @@ function ReceivingPopup({
                     type="button"
                     onClick={() => setSource("customer")}
                     aria-pressed={source === "customer"}
-                    className={`min-h-[44px] flex-1 rounded-xl border px-2 text-sm font-semibold transition ${
+                    className={`h-8 flex-1 rounded-md px-2 text-[13px] font-semibold transition active:scale-[0.98] ${
                       source === "customer"
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-line bg-panel text-ink hover:border-emerald-500"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-muted hover:text-ink"
                     }`}
                   >
                     Customer
                   </button>
                 </div>
-              </Field>
+              </CompactField>
               {source === "customer" ? (
-                <Field label="Customer *">
+                <CompactField label="Customer *">
                   {customer ? (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
                       <span className="text-sm font-semibold text-emerald-900">
@@ -532,14 +554,14 @@ function ReceivingPopup({
                   ) : (
                     <>
                       <input
-                        className={inputCls}
+                        className={compactInputCls}
                         value={custQuery}
                         onChange={(e) => setCustQuery(e.target.value)}
                         placeholder="Search customer name or phone"
                         aria-label="Search customer"
                         autoFocus
                       />
-                      <div className="mt-2 max-h-44 overflow-y-auto rounded-xl border border-line">
+                      <div className="mt-2 max-h-28 overflow-y-auto rounded-xl border border-line">
                         {customers === null ? (
                           <p className="p-3 text-sm text-muted">Loading customers…</p>
                         ) : visibleCustomers.length === 0 ? (
@@ -565,12 +587,12 @@ function ReceivingPopup({
                       </div>
                     </>
                   )}
-                </Field>
+                </CompactField>
               ) : (
-                <>
-                  <Field label="Receiving type *">
+                <div className="grid grid-cols-2 gap-3">
+                  <CompactField label="Receiving type *">
                     <select
-                      className={inputCls}
+                      className={compactInputCls}
                       value={newHead.trim() ? "" : headId}
                       onChange={(e) => {
                         setHeadId(e.target.value);
@@ -588,31 +610,31 @@ function ReceivingPopup({
                         </option>
                       ))}
                     </select>
-                  </Field>
-                  <Field label="Or make a new type">
+                  </CompactField>
+                  <CompactField label="Or make a new type">
                     <input
-                      className={inputCls}
+                      className={compactInputCls}
                       value={newHead}
                       onChange={(e) => setNewHead(e.target.value)}
-                      placeholder="New type — e.g. Scrap Sale, Rent Received"
+                      placeholder="e.g. Scrap Sale"
                       maxLength={80}
                       aria-label="New receiving type"
                     />
-                  </Field>
-                </>
+                  </CompactField>
+                </div>
               )}
-              <Field label="Payment method *">
-                <div className="flex gap-2">
+              <CompactField label="Payment method *">
+                <div className="mt-1 flex gap-1.5">
                   {methodBtn("cash", "Cash")}
                   {methodBtn("bank_transfer", "Bank Transfer")}
                   {methodBtn("card", "Card")}
                   {methodBtn("owner_pocket", "ACC Account")}
                 </div>
-              </Field>
+              </CompactField>
               {method === "bank_transfer" && (
-                <Field label="Bank *">
+                <CompactField label="Bank *">
                   <select
-                    className={inputCls}
+                    className={compactInputCls}
                     value={bankId}
                     onChange={(e) => setBankId(e.target.value)}
                     aria-label="Bank"
@@ -624,54 +646,84 @@ function ReceivingPopup({
                       </option>
                     ))}
                   </select>
-                </Field>
+                </CompactField>
               )}
             </>
           )}
-          {(isOut || source === "general" || isAcc) && (
-            <Field label={isOut ? "Taken by *" : isAcc ? "Received from * (ACC Account — who gave the money)" : isCapitalType ? "Received from * (ACC Account — who gave the money)" : "Received from"}>
-              <input
-                className={inputCls}
-                value={party}
-                onChange={(e) => setParty(e.target.value)}
-                placeholder={isOut ? "Who took the cash" : "Who gave the cash (optional)"}
-                maxLength={120}
-                autoFocus={isOut}
-                aria-label={isOut ? "Taken by" : "Received from"}
-              />
-            </Field>
+          {isOut || source === "general" || isAcc ? (
+            <>
+              <div className="flex gap-3">
+                <CompactField
+                  className="min-w-0 flex-1"
+                  label={isOut ? "Taken by *" : isAcc || isCapitalType ? "Received from * (ACC Account)" : "Received from"}
+                >
+                  <input
+                    className={compactInputCls}
+                    value={party}
+                    onChange={(e) => setParty(e.target.value)}
+                    placeholder={isOut ? "Who took the cash" : isAcc || isCapitalType ? "Who gave the money" : "Who gave the cash (optional)"}
+                    maxLength={120}
+                    autoFocus={isOut}
+                    aria-label={isOut ? "Taken by" : "Received from"}
+                  />
+                </CompactField>
+                <CompactField label="Amount (Rs) *" className="w-[170px] shrink-0">
+                  <input
+                    className={`${compactInputCls} text-base font-semibold`}
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0"
+                    inputMode="decimal"
+                    aria-label="Receiving amount in rupees"
+                  />
+                </CompactField>
+              </div>
+              <CompactField label="Note (optional)">
+                <input
+                  className={compactInputCls}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Any detail (optional)"
+                  maxLength={300}
+                  aria-label="Note"
+                />
+              </CompactField>
+            </>
+          ) : (
+            <div className="flex gap-3">
+              <CompactField label="Amount (Rs) *" className="w-[170px] shrink-0">
+                <input
+                  className={`${compactInputCls} text-base font-semibold`}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0"
+                  inputMode="decimal"
+                  aria-label="Receiving amount in rupees"
+                />
+              </CompactField>
+              <CompactField label="Note (optional)" className="min-w-0 flex-1">
+                <input
+                  className={compactInputCls}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Any detail (optional)"
+                  maxLength={300}
+                  aria-label="Note"
+                />
+              </CompactField>
+            </div>
           )}
-          <Field label="Note (optional)">
-            <input
-              className={inputCls}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Any detail (optional)"
-              maxLength={300}
-              aria-label="Note"
-            />
-          </Field>
-          <Field label="Amount (Rs) *">
-            <input
-              className={inputCls}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0"
-              inputMode="decimal"
-              aria-label="Receiving amount in rupees"
-            />
-          </Field>
-          <div className="flex gap-2 pt-1">
+          <div className="flex gap-2 pt-0.5">
             <button
               type="submit"
-              className={`${btnCls} min-h-[44px] flex-1`}
+              className={`${btnCls} h-10 flex-1`}
               disabled={!complete || busy}
             >
               {busy ? "Saving…" : isOut ? "Save Cash Withdrawal" : "Save Receiving"}
             </button>
             <button
               type="button"
-              className={`${btnGhostCls} min-h-[44px]`}
+              className={`${btnGhostCls} h-10`}
               onClick={onClose}
             >
               Cancel

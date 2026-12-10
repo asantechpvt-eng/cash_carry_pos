@@ -9,7 +9,7 @@
 // (chosen bank), branch, detail note — every expense journals
 // and is mentioned in Account Transactions, A-21/A-27, Day
 // Close (cash), A-01 and the dashboard.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -17,13 +17,32 @@ import { EXPENSE_NAME_MAX } from "@/lib/retail-expenses";
 import {
   DialogCloseButton,
   ErrorBox,
-  Field,
   btnCls,
   btnGhostCls,
-  inputCls,
-  selectCls,
   useEscapeClose,
 } from "../../components/ui";
+
+// Owner Dec 10 ~13:56: popups compact professional, ek screen
+// scroll nahi — wahi sense jo Receiving popup mein hai.
+const compactInputCls =
+  "mt-1 w-full rounded-lg border border-line bg-inset px-3 py-2 text-sm text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2";
+
+function CompactField({
+  label,
+  children,
+  className = "",
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <label className={`block text-[13px] font-medium text-ink2 ${className}`}>
+      {label}
+      {children}
+    </label>
+  );
+}
 
 export interface ExpenseHeadOption {
   id: string;
@@ -160,10 +179,10 @@ export default function AddExpenseModal({
       type="button"
       onClick={() => setPaidFrom(value)}
       aria-pressed={paidFrom === value}
-      className={`min-h-[44px] flex-1 rounded-xl px-3 text-sm font-bold transition active:scale-[0.98] ${
+      className={`h-9 flex-1 rounded-lg px-2 text-[13px] font-semibold transition active:scale-[0.98] ${
         paidFrom === value
           ? "bg-grad-primary text-white shadow"
-          : "border border-line bg-inset text-muted hover:text-ink"
+          : "border border-line bg-inset text-muted hover:border-emerald-500 hover:text-ink"
       }`}
     >
       {label}
@@ -179,35 +198,32 @@ export default function AddExpenseModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[92vh] w-full max-w-[560px] overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+        className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-ink">Add Expense</h2>
+        <div className="mb-0.5 flex items-center justify-between">
+          <h2 className="text-lg font-bold text-ink">Add Expense</h2>
           <DialogCloseButton onClose={onClose} />
         </div>
-        <p className="mb-5 text-sm text-muted">
-          Select the expense head so it is always clear what the
-          expense was for. Heads are created in{" "}
-          <Link href="/retail/accounts/heads" className="font-bold underline">
+        <p className="mb-3 text-xs text-muted">
+          Cash reduces today&apos;s expected cash · Card / Bank Transfer
+          deducts that bank · Heads in{" "}
+          <Link href="/retail/accounts/heads" className="font-semibold underline">
             Account Heads
-          </Link>{" "}
-          — or create one right here. A <strong>Cash</strong> expense
-          reduces today&apos;s expected cash in My Today and Day Close;
-          Card / Bank Transfer deducts that bank instead.
+          </Link>
         </p>
 
         <form
           onKeyDown={handleEnterToNextField}
-          className="space-y-4"
+          className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
           }}
         >
-          <Field label="Expense Head *">
+          <CompactField label="Expense Head *">
             <select
-              className={selectCls}
+              className={compactInputCls}
               value={headId}
               onChange={(e) => setHeadId(e.target.value)}
               autoFocus
@@ -220,11 +236,11 @@ export default function AddExpenseModal({
                 </option>
               ))}
             </select>
-          </Field>
+          </CompactField>
 
           <div className="flex gap-2">
             <input
-              className={inputCls}
+              className={`${compactInputCls} mt-0`}
               type="text"
               value={newHead}
               placeholder="New head — e.g. Transport, Diesel, Rent"
@@ -233,7 +249,7 @@ export default function AddExpenseModal({
             />
             <button
               type="button"
-              className={btnGhostCls}
+              className={`${btnGhostCls} h-[38px] shrink-0`}
               disabled={!newHead.trim() || creatingHead}
               onClick={() => void createHead()}
             >
@@ -242,9 +258,9 @@ export default function AddExpenseModal({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Amount (Rs) *">
+            <CompactField label="Amount (Rs) *">
               <input
-                className={inputCls}
+                className={compactInputCls}
                 type="number"
                 min={0}
                 step="any"
@@ -253,20 +269,20 @@ export default function AddExpenseModal({
                 placeholder="e.g. 5000"
                 onChange={(e) => setAmount(e.target.value)}
               />
-            </Field>
-            <Field label="Date *">
+            </CompactField>
+            <CompactField label="Date *">
               <input
-                className={inputCls}
+                className={compactInputCls}
                 type="date"
                 value={date}
                 max={today}
                 onChange={(e) => setDate(e.target.value)}
               />
-            </Field>
+            </CompactField>
           </div>
 
-          <Field label="Paid From *">
-            <div className="flex gap-2">
+          <CompactField label="Paid From *">
+            <div className="mt-1 flex gap-1.5">
               {methodBtn("cash", "Cash")}
               {methodBtn("card", "Card")}
               {methodBtn("bank", "Bank Transfer")}
@@ -289,12 +305,12 @@ export default function AddExpenseModal({
                 credited.
               </span>
             )}
-          </Field>
+          </CompactField>
 
           {paidFrom === "bank" && (
-            <Field label="Bank *">
+            <CompactField label="Bank *">
               <select
-                className={selectCls}
+                className={compactInputCls}
                 value={bankId}
                 onChange={(e) => setBankId(e.target.value)}
                 aria-label="Bank"
@@ -306,13 +322,13 @@ export default function AddExpenseModal({
                   </option>
                 ))}
               </select>
-            </Field>
+            </CompactField>
           )}
 
           {branches.length > 1 && (
-            <Field label="Branch">
+            <CompactField label="Branch">
               <select
-                className={selectCls}
+                className={compactInputCls}
                 value={branchId}
                 onChange={(e) => setBranchId(e.target.value)}
                 aria-label="Branch"
@@ -323,13 +339,13 @@ export default function AddExpenseModal({
                   </option>
                 ))}
               </select>
-            </Field>
+            </CompactField>
           )}
 
           {paidFrom === "owner_pocket" && (
-            <Field label="Paid by * (ACC Account — who gave the money)">
+            <CompactField label="Paid by * (ACC Account — who gave the money)">
               <input
-                className={inputCls}
+                className={compactInputCls}
                 type="text"
                 value={paidBy}
                 maxLength={120}
@@ -337,12 +353,13 @@ export default function AddExpenseModal({
                 onChange={(e) => setPaidBy(e.target.value)}
                 aria-label="Paid by"
               />
-            </Field>
+            </CompactField>
           )}
 
-          <Field label="Paid to">
+          <div className="grid grid-cols-2 gap-3">
+          <CompactField label="Paid to">
             <input
-              className={inputCls}
+              className={compactInputCls}
               type="text"
               value={paidTo}
               maxLength={120}
@@ -350,26 +367,27 @@ export default function AddExpenseModal({
               onChange={(e) => setPaidTo(e.target.value)}
               aria-label="Paid to"
             />
-          </Field>
+          </CompactField>
 
-          <Field label="Note (optional)">
+          <CompactField label="Note (optional)">
             <input
-              className={inputCls}
+              className={compactInputCls}
               type="text"
               value={note}
               maxLength={EXPENSE_NAME_MAX}
               placeholder="e.g. Diesel for generator"
               onChange={(e) => setNote(e.target.value)}
             />
-          </Field>
+          </CompactField>
+          </div>
 
           <ErrorBox error={error} onDismiss={() => setError(null)} />
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button type="submit" className={btnCls} disabled={!complete || busy}>
+          <div className="flex items-center gap-2 pt-0.5">
+            <button type="submit" className={`${btnCls} h-10 flex-1`} disabled={!complete || busy}>
               {busy ? "Saving…" : "Save Expense"}
             </button>
-            <button type="button" className={btnGhostCls} onClick={onClose}>
+            <button type="button" className={`${btnGhostCls} h-10`} onClick={onClose}>
               Cancel
             </button>
           </div>
