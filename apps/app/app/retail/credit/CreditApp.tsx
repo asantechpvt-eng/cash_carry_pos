@@ -798,7 +798,7 @@ export default function CreditApp({
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Customer Ledger"
-        subtitle="Customer credit: outstanding balances, limits, aging and payments. All amounts are tracked in the signed credit ledger."
+        subtitle="Customer credit — outstanding balances, limits, aging and payments."
         back="sidebar"
         tone="light"
         actions={
@@ -884,9 +884,11 @@ export default function CreditApp({
         </div>
       </div>
 
-      <div className="flex flex-col gap-4 lg:flex-row">
+      {/* pb-28: last rows scroll clear of the fixed Asan avatar
+          (owner Dec 10); self-start panels never stretch empty. */}
+      <div className="flex flex-col gap-4 pb-28 lg:flex-row">
         {/* Customer list */}
-        <section className="w-full shrink-0 rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[360px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[400px]">
           <input
             className={inputCls}
             style={{ marginTop: 0 }}
@@ -915,7 +917,7 @@ export default function CreditApp({
                   >
                     <span className="flex items-center justify-between gap-2">
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-ink">{c.name}</span>
+                        <span className="block break-words text-sm font-semibold leading-snug text-ink">{c.name}</span>
                         <span className="block text-xs text-muted">
                           {c.phone} · {TYPE_LABELS[c.customer_type] ?? c.customer_type}
                         </span>
@@ -944,7 +946,7 @@ export default function CreditApp({
         </section>
 
         {/* Ledger card */}
-        <section className="min-w-0 flex-1">
+        <section className="min-w-0 flex-1 self-start">
           {!selected ? (
             <Card title="Customer Ledger">
               <EmptyNote>Select a customer to see their credit ledger.</EmptyNote>

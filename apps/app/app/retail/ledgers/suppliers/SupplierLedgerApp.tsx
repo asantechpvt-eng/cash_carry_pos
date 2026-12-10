@@ -22,7 +22,6 @@ import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import Modal from "../../../components/Modal";
 import {
-  EmptyNote,
   ErrorBox,
   PageHeader,
   btnCls,
@@ -708,23 +707,29 @@ export default function SupplierLedgerApp({
 
   return (
     <div className="retail-neat retail-fit">
+      {/* (Dec 10, owner design complaint) This IS the asal Supplier
+          Ledger (Pay Supplier lives here) — titled "Supplier Ledger"
+          like the menu, one tidy subtitle line, header buttons one
+          line right. "Supplier Ledger Report (A-04)" stays the
+          Reports-hub report name only, so the page never reads as a
+          duplicate report. */}
       <PageHeader
-        title="Supplier Ledger Report (A-04)"
-        subtitle="Every supplier's payable position for the selected period. Remaining Balance is the all-time amount still owed — received GRNs + opening balances − payments − sent return claims."
+        title="Supplier Ledger"
+        subtitle="Supplier payable, purchases and payments. Remaining Balance is the all-time amount still owed."
         back="sidebar"
         tone="light"
         actions={
           <>
             <button
               type="button"
-              className={btnGhostCls}
+              className={`${btnGhostCls} whitespace-nowrap`}
               onClick={() => setDesignerOpen(true)}
             >
               Design Receipt
             </button>
             <button
               type="button"
-              className={btnCls}
+              className={`${btnCls} whitespace-nowrap`}
               onClick={() => {
                 setAddError(null);
                 setAddOpen(true);
@@ -825,12 +830,17 @@ export default function SupplierLedgerApp({
         ]}
       />
 
-      <div className="flex flex-col gap-4 lg:flex-row">
+      {/* pb-28: bottom clearance so the last rows scroll clear of
+          the fixed Asan avatar (owner Dec 10: avatar overlapped the
+          supplier rows). self-start on both panels: the detail card
+          no longer stretches into a huge empty panel beside a long
+          list (and vice versa). */}
+      <div className="flex flex-col gap-4 pb-28 lg:flex-row">
         {/* Supplier list */}
-        <section className="w-full shrink-0 rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[380px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[420px]">
           {/* (Dec 7, owner order) Focus one specific supplier — the
               report below is generated for them alone. */}
-          <div className="mt-3">
+          <div>
             <PartyPicker
               label="Specific supplier"
               placeholder="Pick a supplier for their own report"
@@ -873,12 +883,14 @@ export default function SupplierLedgerApp({
                         : "border-line hover:bg-raised"
                     } ${r.is_linked ? "" : "opacity-70"}`}
                   >
-                    <span className="flex items-center justify-between gap-2">
+                    <span className="flex items-start justify-between gap-2">
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-ink">
+                        {/* Full name, wraps — never cut with "…"
+                            (owner Dec 10). */}
+                        <span className="block break-words text-sm font-semibold leading-snug text-ink">
                           {r.name}
                         </span>
-                        <span className="block text-xs text-muted">
+                        <span className="mt-0.5 block break-words text-xs text-muted">
                           {r.phone || "No phone"} · Balance {formatPaisa(r.remaining_balance_paisa)}
                         </span>
                       </span>
@@ -908,12 +920,15 @@ export default function SupplierLedgerApp({
         </section>
 
         {/* Detail */}
-        <section className="min-w-0 flex-1 rounded-2xl border border-line bg-panel p-4 shadow-lg">
+        <section className="min-w-0 flex-1 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg">
           {!selected ? (
-            <EmptyNote>
-              Select a supplier to see their full ledger — purchases, returns, openings,
-              payments and adjustments with a running balance.
-            </EmptyNote>
+            <div className="rounded-xl border border-dashed border-line2 bg-inset/30 px-4 py-6 text-center">
+              <p className="text-sm font-semibold text-ink">Select a supplier</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+                Their full ledger opens here — purchases, returns, openings, payments
+                and adjustments with a running balance.
+              </p>
+            </div>
           ) : detailLoading || !detail ? (
             <p className="text-sm text-muted">Loading the supplier ledger…</p>
           ) : (
@@ -927,10 +942,10 @@ export default function SupplierLedgerApp({
                       .join(" · ") || "No profile details on file."}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
-                    className={btnCls}
+                    className={`${btnCls} whitespace-nowrap`}
                     disabled={detail.summary.remainingBalancePaisa <= 0}
                     onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}
                   >
@@ -944,7 +959,7 @@ export default function SupplierLedgerApp({
                   />
                   <button
                     type="button"
-                    className={btnGhostCls}
+                    className={`${btnGhostCls} whitespace-nowrap`}
                     disabled={supplierLedgerBills(detail.entries).length === 0}
                     onClick={() => void printAllBillsOneSlip()}
                   >
@@ -952,7 +967,7 @@ export default function SupplierLedgerApp({
                   </button>
                   <button
                     type="button"
-                    className={btnGhostCls}
+                    className={`${btnGhostCls} whitespace-nowrap`}
                     disabled={printingBatch || supplierLedgerBills(detail.entries).length === 0}
                     onClick={() => void printAllSlips()}
                   >
@@ -960,7 +975,7 @@ export default function SupplierLedgerApp({
                   </button>
                   <button
                     type="button"
-                    className={btnGhostCls}
+                    className={`${btnGhostCls} whitespace-nowrap`}
                     onClick={() => setOpeningOpen(true)}
                   >
                     Add Opening Balance

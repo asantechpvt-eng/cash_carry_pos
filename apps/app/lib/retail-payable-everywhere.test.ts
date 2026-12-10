@@ -377,8 +377,17 @@ test("naming: ledger pages use Candela's exact report names", () => {
     customerLedger.includes('title="Customer Ledger Report (A-03)"'),
     "customer ledger page must be titled Customer Ledger Report (A-03)",
   );
+  // (Dec 10, owner design complaint) The supplier page IS the asal
+  // Supplier Ledger (Pay Supplier lives there), so its title matches
+  // the menu — "Supplier Ledger". "Supplier Ledger Report (A-04)"
+  // stays the Reports-hub report name only; titled as a report, the
+  // page read as a duplicate.
   assert.ok(
-    supplierLedger.includes('title="Supplier Ledger Report (A-04)"'),
-    "supplier ledger page must be titled Supplier Ledger Report (A-04)",
+    supplierLedger.includes('title="Supplier Ledger"'),
+    "supplier ledger page must be titled Supplier Ledger (asal ledger, menu name)",
+  );
+  assert.ok(
+    !supplierLedger.includes('title="Supplier Ledger Report (A-04)"'),
+    "supplier ledger page must not be titled as the A-04 report (duplicate feel)",
   );
 });

@@ -194,7 +194,7 @@ export default function CustomerLedgerApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Customer Ledger Report (A-03)"
-        subtitle="Every customer's credit position for the selected period. Remaining Balance is the all-time outstanding — the same figure the Credit Ledger shows."
+        subtitle="Customer credit position for the selected period. Remaining Balance is the all-time outstanding."
         back="sidebar"
         tone="light"
         actions={
@@ -371,6 +371,9 @@ export default function CustomerLedgerApp() {
           shows when the balance is zero or the customer has overpaid.
         </p>
       </Card>
+      {/* Bottom clearance: last rows scroll clear of the fixed
+          Asan avatar (owner Dec 10). */}
+      <div className="pb-28" />
       </div>
     </div>
   );
