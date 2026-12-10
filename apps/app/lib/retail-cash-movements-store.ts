@@ -305,6 +305,12 @@ export async function recordCashMovement(
   if (input.kind === "receiving" && headCode === "3000" && !input.party_name?.trim()) {
     return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
   }
+  // (Dec 10, 2026 full-sweep fix) Cash Withdrawal "Taken By"
+  // server-enforced here as well as in the body parser, so no
+  // caller can record owner_cash_out without naming who took it.
+  if (input.kind === "owner_cash_out" && !input.party_name?.trim()) {
+    return { error: "taken_by_required", capPaisa: 0, kind: input.kind };
+  }
   const res = await client.query(
     `INSERT INTO retail_cash_movements
        (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa, created_by, note, bank_id,

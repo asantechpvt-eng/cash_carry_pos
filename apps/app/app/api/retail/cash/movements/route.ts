@@ -229,6 +229,9 @@ export async function POST(req: Request) {
     if (outcome.error === "capital_person_required") {
       return error(400, "ACC Account — the name of the person who gave the money is required.");
     }
+    if (outcome.error === "taken_by_required") {
+      return error(400, "Cash Withdrawal — the name of the person who took the cash (Taken by) is required.");
+    }
     const cap = formatRs(outcome.capPaisa);
     return error(
       400,

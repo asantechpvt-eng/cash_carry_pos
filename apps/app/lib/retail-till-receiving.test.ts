@@ -104,6 +104,42 @@ test("owner cash out lowers expected cash exact; receiving parse for owner_cash_
     businessDate: "2026-12-10",
     amountPaisa: 100000,
     note: "Owner took cash",
+    partyName: "Kazim Khan",
   });
   assert.ok("input" in ok);
+  if ("input" in ok) assert.equal(ok.input.party_name, "Kazim Khan");
+});
+
+// (Dec 10, 2026 full-sweep fix) Cash Withdrawal "Taken By" is
+// server-enforced: owner_cash_out with no person name (or a blank
+// one) is rejected by the parser — the popup requirement alone
+// left a direct-API hole.
+test("cash withdrawal Taken By: owner_cash_out without a name is rejected", () => {
+  for (const body of [
+    { kind: "owner_cash_out", businessDate: "2026-12-10", amountPaisa: 100000 },
+    {
+      kind: "owner_cash_out",
+      businessDate: "2026-12-10",
+      amountPaisa: 100000,
+      partyName: "   ",
+    },
+    {
+      kind: "owner_cash_out",
+      businessDate: "2026-12-10",
+      amountPaisa: 100000,
+      party_name: "",
+    },
+  ]) {
+    const res = parseCashMovementBody(body);
+    assert.ok("error" in res, JSON.stringify(body));
+    if ("error" in res) assert.match(res.error, /Taken by/);
+  }
+  // Receiving without a name stays allowed (optional for non-ACC
+  // types; ACC receiving is enforced in the store).
+  const receiving = parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-10",
+    amountPaisa: 100000,
+  });
+  assert.ok("input" in receiving);
 });

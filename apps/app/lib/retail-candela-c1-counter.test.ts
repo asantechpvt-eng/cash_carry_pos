@@ -530,7 +530,7 @@ test("c1 bottom strip: chips + note + print + copies + real held count", () => {
     "Comments fields removed from the Classic strip Nov 30 (owner order, filhal — storage/printing untouched)",
   );
   assert.ok(
-    classic.includes("Print the receipt when the sale completes (F12 / F3 toggles)"),
+    classic.includes("Print the receipt when the sale completes (F12 toggles)"),
     "bottom strip must carry the Print Receipt checkbox",
   );
   assert.ok(

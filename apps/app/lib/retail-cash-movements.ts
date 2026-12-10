@@ -147,6 +147,15 @@ export function parseCashMovementBody(
     }
     partyName = rawParty.trim();
   }
+  // (Dec 10, 2026 full-sweep fix) Cash Withdrawal "Taken By" is
+  // required on the server too, not only in the popup — a direct
+  // API call must not save owner_cash_out with no person name
+  // (the ACC Account Report would show person "—").
+  if (kind === "owner_cash_out" && !partyName) {
+    return {
+      error: "Cash Withdrawal — the name of the person who took the cash (Taken by) is required.",
+    };
+  }
   return {
     input: {
       kind,

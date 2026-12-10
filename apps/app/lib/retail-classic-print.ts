@@ -5,9 +5,10 @@
 // path (QZ Tray — lib/qz-client.ts `sendBillQz`; no AsanPrint client
 // exists in this repo, see the fix notes) and only falls back to the
 // browser print dialog when the silent send is unavailable. A sale
-// never fails or blocks on print. F4 = Print in the Classic counter
-// (checkout-open moved to F6, mirroring KKR's F6 = Pay / F4 = Print
-// Bill — F4 already opened checkout, so the two could not share it).
+// never fails or blocks on print. (Current key map: F4 = customer
+// cycle, End = Pay, F10/Alt+P = Print, F12 = print on/off — see
+// resolveClassicKey below; the old F4 = Print / F6 = Pay map is
+// superseded.)
 //
 // Everything decided here is pure and unit-tested; the impure half
 // (the QZ send itself) lives in lib/qz-client.ts and the one DOM
@@ -62,6 +63,78 @@ export type ClassicKeyAction =
   | "open-return"
   | "select-prev-line"
   | "select-next-line";
+
+/** (Dec 10, 2026 full-sweep fix) Popup guard for counter shortcuts.
+ *  Every counter popup renders as a modal dialog (role="dialog"
+ *  aria-modal="true") — Product List, Recent Bills, checkout, Enter
+ *  price, Day Close / My Today, Till Money (Expense / Receiving /
+ *  Cash Withdrawal), the negative-stock Yes/No + sale-time confirm,
+ *  Add customer, Bill Search, Delete row, Retrieve / Held bills,
+ *  Sales return, void, batch/credit details, session, grid columns.
+ *  The idle-lock overlay is the one dialog without aria-modal, so it
+ *  is named explicitly. While any of these is open, NO direct
+ *  counter shortcut may fire behind it (End must not pay, Alt+G must
+ *  not hold, Ctrl+D must not clear, F1/F7/F12/Alt+P must stand
+ *  down) — the popup's own keys (arrows, Esc, Enter on its buttons)
+ *  are separate listeners and keep working. The only exceptions are
+ *  the toggle keys closing their OWN popup when it is the sole open
+ *  dialog: F3/Alt+L closes the Product List, Alt+T closes Retrieve /
+ *  Held bills, Alt+R closes the Classic Sales return panel. */
+export const COUNTER_POPUP_DIALOG_SELECTOR =
+  '[role="dialog"][aria-modal="true"], [role="dialog"][aria-label="Till locked"]';
+
+/** Labels of the counter popups open right now, in DOM order. */
+export function openCounterPopupLabels(
+  doc: Pick<Document, "querySelectorAll"> = document,
+): string[] {
+  return Array.from(doc.querySelectorAll(COUNTER_POPUP_DIALOG_SELECTOR)).map(
+    (el) => el.getAttribute("aria-label") ?? "",
+  );
+}
+
+const TOGGLE_CLOSE_LABELS: Partial<Record<ClassicKeyAction, string[]>> = {
+  "open-product-list": ["Product list"],
+  "open-retrieve": ["Held bills", "Retrieve held bill"],
+  "open-return": ["Sales return"],
+};
+
+/** True when a resolved counter key must stand down because a popup
+ *  owns the screen (see COUNTER_POPUP_DIALOG_SELECTOR above). */
+export function counterPopupBlocksKeyAction(
+  action: ClassicKeyAction,
+  openPopupLabels: readonly string[],
+): boolean {
+  if (openPopupLabels.length === 0) return false;
+  const toggleLabels = TOGGLE_CLOSE_LABELS[action];
+  if (
+    toggleLabels &&
+    openPopupLabels.length === 1 &&
+    toggleLabels.includes(openPopupLabels[0])
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** (Dec 10, 2026 full-sweep fix) F9 Recent Bills guard, shared by
+ *  the Classic and Cards listeners (F9 bypasses resolveClassicKey):
+ *  Alt/Ctrl/Meta+F9 is never hijacked, and F9 never toggles Recent
+ *  Bills behind another popup (checkout / Enter price / Day Close /
+ *  Till Money / negative-stock / Product List / …). Recent Bills
+ *  itself, alone on screen, still toggles closed on F9. */
+export function recentBillsF9Blocked(input: {
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  openPopupLabels: readonly string[];
+}): boolean {
+  if (input.altKey || input.ctrlKey || input.metaKey) return true;
+  if (input.openPopupLabels.length === 0) return false;
+  return !(
+    input.openPopupLabels.length === 1 &&
+    input.openPopupLabels[0] === "Recent bills"
+  );
+}
 
 /** The Classic counter's function-key map, in one testable place.
  *  (Dec 1, design train, owner order) The SAME map now resolves in

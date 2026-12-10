@@ -130,7 +130,7 @@ import {
   cardBankId,
   defaultBankId,
   enabledCounterTenders,
-  tenderCompletesDirectlyOnEnd,
+  tenderCompletesDirectlyOnEndInView,
   putOnCreditDisabledReason,
   refusedCreditPickBlocksPay,
   resolveCheckoutPreselect,
@@ -246,7 +246,10 @@ import { kickCashDrawer, sendRetailBillQz } from "@/lib/qz-client";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
 import { apiGet, type ReceiptData } from "@/lib/client";
 import {
+  counterPopupBlocksKeyAction,
+  openCounterPopupLabels,
   printReceiptHtmlViaBrowser,
+  recentBillsF9Blocked,
   resolveClassicKey,
   retailBillToReceiptData,
   retailReceiptToReceiptData,
@@ -1921,15 +1924,17 @@ export default function CounterApp() {
     }
   }
 
-  // Keyboard (088 F2 + 145 F6 / Ctrl+D, Nov 2026): F2 focuses
-  // the barcode/scan box; F6 pays (Nov 27: in Classic with Cash
+  // Keyboard (088 F2 + Ctrl+D, Nov 2026): F2 focuses
+  // the barcode/scan box; End pays (in Classic with Cash
   // picked it completes straight from the rail — no modal;
-  // otherwise it opens the checkout modal — see payNow); Ctrl+D
+  // otherwise it opens the checkout modal — see payNow; F6 is
+  // the cost readout); Ctrl+D
   // clears the bill. (Nov 30, owner orders) F4 is the customer
   // cycle in Classic (focus customer field -> Add customer) and
   // the old F4 print moved to F10; F7 toggles the rate, F8 the
-  // rail profit readout, F12/F3 print on/off, G holds the bill
-  // (never while typing in a field), Alt+T opens Retrieve (the
+  // rail profit readout, F12 print on/off (F3 = Product List),
+  // Alt+G holds the bill (plain G types normally), Alt+T opens
+  // Retrieve (the
   // held-bills popup) and Alt+P is Print Last (the exact F10
   // action; F10 stays as its twin) — Alt combos insert no text,
   // so they work from the entry field too. + toggles focus
@@ -2301,6 +2306,19 @@ export default function CounterApp() {
         selectFieldFocused,
       });
       if (!action) return;
+      // (Dec 10, 2026 full-sweep fix) No direct shortcut fires
+      // behind an open popup: with the Product List / Recent
+      // Bills / negative-stock / any modal dialog on screen, End
+      // must not pay, Alt+G must not hold, Ctrl+D must not clear,
+      // F1/F7/F12/Alt+P stand down — only a toggle key closing
+      // its own sole popup (F3, Alt+T, Alt+R) passes. The popup's
+      // own arrows/Esc/Enter are separate listeners, untouched.
+      // preventDefault still runs so F1/F12/Ctrl+D never fall
+      // through to the browser behind the popup.
+      if (counterPopupBlocksKeyAction(action, openCounterPopupLabels())) {
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
       if (action === "focus-entry") {
         const target = classicModeRef.current
@@ -2366,7 +2384,7 @@ export default function CounterApp() {
         return;
       }
       if (action === "toggle-print") {
-        // F12 / F3 (Nov 30): flip the same printReceipt state the
+        // F12 (Nov 30): flip the same printReceipt state the
         // Classic bottom-strip checkbox controls — the checkbox
         // reflects it instantly.
         setPrintReceipt((v) => !v);
@@ -2486,8 +2504,11 @@ export default function CounterApp() {
   // F4 customer cycle (Cards): 1st press focuses the rail's
   // customer search field (typing opens the results list under
   // it, as in Classic); 2nd press — focus already there — opens
-  // Add customer. A customer already attached: focus lands on
-  // the Clear button (Classic's Change-button landing).
+  // Add customer. A customer already attached: 1st press lands
+  // on the Clear button (Classic's Change-button landing) and
+  // the 2nd press — focus already there — opens Add customer
+  // too (Dec 10, 2026 full-sweep fix: Add was unreachable by F4
+  // until the customer was cleared).
   useEffect(() => {
     if (!customerFocusSignal || isClassic) return;
     if (checkoutOpen || cardsPopupOpen) return;
@@ -2499,6 +2520,8 @@ export default function CounterApp() {
         input.focus();
         input.select();
       }
+    } else if (document.activeElement === cardsCustomerClearRef.current) {
+      setCardsCustomerFormOpen(true);
     } else {
       cardsCustomerClearRef.current?.focus();
     }
@@ -2661,7 +2684,17 @@ export default function CounterApp() {
       // Recent Bills behind the Product List / delete-row /
       // Retrieve popups or the void form. Recent Bills itself
       // is NOT guarded: F9 still toggles it closed.
+      // (Dec 10, 2026 full-sweep fix) Alt/Ctrl/Meta+F9 is never
+      // hijacked, and the shared dialog guard covers the popups
+      // the state list missed: Day Close / My Today, Till Money,
+      // the negative-stock popups, session, batch/credit details.
       if (
+        recentBillsF9Blocked({
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          openPopupLabels: openCounterPopupLabels(),
+        }) ||
         checkoutOpenRef.current ||
         pendingFloatingRef.current ||
         cardsCustomerFormOpen ||
@@ -6596,12 +6629,16 @@ export default function CounterApp() {
     // in the modal/split rail. Classic: every exact-charge tender
     // (Bank, Card, JazzCash, EasyPaisa, COD) completes this way —
     // they charge exactly the total, nothing for a popup to ask.
-    // Cards: Bank Transfer completes this way too (parity); the
-    // other Cards tenders keep the modal, where payment is chosen.
+    // (Dec 10, 2026 full-sweep fix — owner rule Bank/Card End par
+    // popup nahi) Cards: Bank AND Card complete direct too
+    // (Classic parity for Card — it posts to the Card Bank, see
+    // bankIdForTender); the other Cards tenders (JazzCash /
+    // EasyPaisa / COD) keep the modal, where payment is chosen.
     if (
-      checkoutMethod === "bank_transfer" ||
-      (classicModeRef.current &&
-        tenderCompletesDirectlyOnEnd(checkoutMethod))
+      tenderCompletesDirectlyOnEndInView(
+        checkoutMethod,
+        classicModeRef.current,
+      )
     ) {
       void (async () => {
         const result = await completeCheckoutSale(undefined, {

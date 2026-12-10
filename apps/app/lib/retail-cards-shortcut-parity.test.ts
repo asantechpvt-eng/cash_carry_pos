@@ -99,3 +99,79 @@ test("cards parity: F12 has a visible Print control in Cards and the print paths
     "no print path may stay Classic-only — afterSale + both return paths honour the tick in both views",
   );
 });
+
+// (Dec 10, 2026 full-sweep fixes) Source pins for the wiring the
+// pure helpers cannot prove: F9 dialog+modifier guard in BOTH
+// listeners, the global handler's popup stand-down, F4's second
+// press opening Add customer with a customer attached (both
+// views), Cards End+Card direct, and the stale F3 print tooltip.
+const classicView = read("../app/retail/counter/ClassicCounterView.tsx");
+
+test("full-sweep: both F9 listeners carry the dialog + modifier guard", () => {
+  for (const [name, src] of [
+    ["Classic", classicView],
+    ["Cards", counterApp],
+  ] as const) {
+    const f9 = src.slice(
+      src.indexOf('if (e.key !== "F9") return;'),
+      src.indexOf('if (e.key !== "F9") return;') + 1400,
+    );
+    assert.ok(f9.includes("recentBillsF9Blocked({"), `${name} F9 guard`);
+    assert.ok(f9.includes("altKey: e.altKey"), `${name} F9 Alt`);
+    assert.ok(f9.includes("ctrlKey: e.ctrlKey"), `${name} F9 Ctrl`);
+    assert.ok(f9.includes("metaKey: e.metaKey"), `${name} F9 Meta`);
+    assert.ok(
+      f9.includes("openPopupLabels: openCounterPopupLabels()"),
+      `${name} F9 dialog labels`,
+    );
+  }
+});
+
+test("full-sweep: global key handler stands down behind a popup", () => {
+  assert.ok(
+    counterApp.includes(
+      "counterPopupBlocksKeyAction(action, openCounterPopupLabels())",
+    ),
+    "direct shortcuts must not fire behind an open popup",
+  );
+});
+
+test("full-sweep: F4 second press opens Add customer when attached (both views)", () => {
+  assert.ok(
+    classicView.includes(
+      "document.activeElement === customerChangeRef.current",
+    ) &&
+      classicView.slice(
+        classicView.indexOf("document.activeElement === customerChangeRef.current"),
+        classicView.indexOf("document.activeElement === customerChangeRef.current") + 120,
+      ).includes("openCustomerForm()"),
+    "Classic: F4 on the focused Change button opens Add customer",
+  );
+  assert.ok(
+    counterApp.includes(
+      "document.activeElement === cardsCustomerClearRef.current",
+    ) &&
+      counterApp.slice(
+        counterApp.indexOf("document.activeElement === cardsCustomerClearRef.current"),
+        counterApp.indexOf("document.activeElement === cardsCustomerClearRef.current") + 120,
+      ).includes("setCardsCustomerFormOpen(true)"),
+    "Cards: F4 on the focused Clear button opens Add customer",
+  );
+});
+
+test("full-sweep: payNow completes Bank+Card direct in both views", () => {
+  assert.ok(
+    counterApp.includes("tenderCompletesDirectlyOnEndInView(") &&
+      counterApp.includes("classicModeRef.current,"),
+    "payNow must use the per-view direct-tender rule",
+  );
+});
+
+test("full-sweep: print tooltip names F12 only (F3 is Product List)", () => {
+  assert.ok(
+    classicView.includes(
+      'title="Print the receipt when the sale completes (F12 toggles)"',
+    ),
+  );
+  assert.ok(!classicView.includes("(F12 / F3 toggles)"));
+});

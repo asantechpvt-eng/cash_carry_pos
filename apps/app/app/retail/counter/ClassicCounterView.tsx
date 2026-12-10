@@ -165,6 +165,10 @@ import ProductListPopup, {
 } from "./ProductListPopup";
 import UnitDiscountInput from "./UnitDiscountInput";
 import LineDiscountAmountInput from "./LineDiscountAmountInput";
+import {
+  openCounterPopupLabels,
+  recentBillsF9Blocked,
+} from "@/lib/retail-classic-print";
 import type { RetailCounterRate } from "@/lib/retail-counter-rate";
 import type { RetailCounterView } from "@/lib/retail-counter-view";
 import {
@@ -1437,8 +1441,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // 1st F4 lands in the customer name field (or the Change
   // button when a customer is attached); typing opens the
   // Candela-style list under the field; 2nd F4 — focus already
-  // in the field — opens Add customer. Ignored while another
-  // popup/panel owns the screen.
+  // in the field, or already on Change — opens Add customer
+  // (Dec 10, 2026 full-sweep fix: with a customer attached Add
+  // was unreachable by F4 until the customer was cleared).
+  // Ignored while another popup/panel owns the screen.
   useEffect(() => {
     if (customerFocusSignal === prevCustomerFocusSignalRef.current) return;
     prevCustomerFocusSignalRef.current = customerFocusSignal;
@@ -1452,6 +1458,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         input.focus();
         input.select();
       }
+    } else if (document.activeElement === customerChangeRef.current) {
+      openCustomerForm();
     } else {
       customerChangeRef.current?.focus();
     }
@@ -2150,10 +2158,21 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // as the signal consumers — F9 never toggles Recent Bills
   // behind Bill Search / the add-customer form / the delete-row
   // popup / the Product List / a function-bar panel.
+  // (Dec 10, 2026 full-sweep fix) Alt/Ctrl/Meta+F9 is never
+  // hijacked, and the shared dialog guard covers the popups the
+  // state list missed: the checkout modal, Enter price, Day
+  // Close / My Today, Till Money, the negative-stock popups.
+  // Recent Bills alone on screen still toggles closed.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "F9") return;
       if (
+        recentBillsF9Blocked({
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          openPopupLabels: openCounterPopupLabels(),
+        }) ||
         billSearchOpen ||
         customerFormOpen ||
         deleteRowOpen ||
@@ -4980,10 +4999,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               {/* Print on/off (Nov 30 ~19:12, owner order — "is pr
                   just print likha ho or isy site cart m adjust krna
                   h"): labelled just "Print", in the side cart by
-                  the Pay row. F3/F12 flip the same state. */}
+                  the Pay row. F12 flips the same state (F3 is the Product List). */}
               <label
                 className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted"
-                title="Print the receipt when the sale completes (F12 / F3 toggles)"
+                title="Print the receipt when the sale completes (F12 toggles)"
               >
                 <input
                   type="checkbox"

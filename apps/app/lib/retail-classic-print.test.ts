@@ -8,7 +8,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   classicPrintRoute,
+  counterPopupBlocksKeyAction,
+  openCounterPopupLabels,
   printReceiptHtmlViaBrowser,
+  recentBillsF9Blocked,
   resolveClassicKey,
   retailBillToReceiptData,
   retailReceiptToReceiptData,
@@ -1622,4 +1625,129 @@ test("adapter (194): in-progress bill lines carry their discount", () => {
   assert.match(html, /DISC\./);
   assert.match(html, /ITEM LEVEL DISCOUNT/);
   assert.match(html, /YOU HAVE SAVED Rs\. 10/);
+});
+
+// (Dec 10, 2026 full-sweep fix) Popup guard: no direct shortcut
+// fires behind an open popup; only a toggle key closing its own
+// sole popup passes.
+test("popup guard: direct shortcuts stand down behind any popup", () => {
+  const direct = [
+    "open-checkout", // End
+    "hold-bill", // Alt+G
+    "clear-bill", // Ctrl+D
+    "cycle-payment-mode", // F1 / Alt+M
+    "toggle-rate", // F7
+    "toggle-print", // F12
+    "print-current", // Alt+P / F10
+    "print-last",
+    "focus-customer", // F4
+    "focus-entry", // F2
+    "toggle-cost", // F6
+    "toggle-profit", // F8
+    "delete-row-prompt", // Home
+    "delete-last-line", // PageUp
+    "plus-focus",
+    "slash-cycle",
+    "minus-cycle",
+    "select-prev-line",
+    "select-next-line",
+  ] as const;
+  for (const label of [
+    "Product list",
+    "Recent bills",
+    "Stock is short — add anyway?",
+    "Stock is short",
+    "Checkout",
+    "Enter price",
+    "Day Close",
+    "Cash Withdrawal",
+    "Add customer",
+  ]) {
+    for (const action of direct) {
+      assert.equal(
+        counterPopupBlocksKeyAction(action, [label]),
+        true,
+        `${action} must stand down behind ${label}`,
+      );
+    }
+  }
+  // No popup: nothing is blocked.
+  for (const action of direct) {
+    assert.equal(counterPopupBlocksKeyAction(action, []), false, action);
+  }
+});
+
+test("popup guard: toggle keys still close their own sole popup", () => {
+  assert.equal(counterPopupBlocksKeyAction("open-product-list", ["Product list"]), false);
+  assert.equal(counterPopupBlocksKeyAction("open-retrieve", ["Held bills"]), false);
+  assert.equal(counterPopupBlocksKeyAction("open-retrieve", ["Retrieve held bill"]), false);
+  assert.equal(counterPopupBlocksKeyAction("open-return", ["Sales return"]), false);
+  // Stacked popups: the toggle stands down too.
+  assert.equal(
+    counterPopupBlocksKeyAction("open-product-list", ["Product list", "Enter price"]),
+    true,
+  );
+  // A toggle key behind a DIFFERENT popup stands down.
+  assert.equal(counterPopupBlocksKeyAction("open-product-list", ["Recent bills"]), true);
+  assert.equal(counterPopupBlocksKeyAction("open-retrieve", ["Product list"]), true);
+  assert.equal(counterPopupBlocksKeyAction("open-return", ["Recent bills"]), true);
+});
+
+test("F9 guard: modifiers ignored, never behind a popup, Recent alone toggles", () => {
+  const plain = { altKey: false, ctrlKey: false, metaKey: false };
+  assert.equal(recentBillsF9Blocked({ ...plain, openPopupLabels: [] }), false);
+  assert.equal(
+    recentBillsF9Blocked({ ...plain, openPopupLabels: ["Recent bills"] }),
+    false,
+  );
+  for (const label of [
+    "Checkout",
+    "Enter price",
+    "Day Close",
+    "My Today",
+    "Cash Withdrawal",
+    "Add Expense",
+    "Add Receiving",
+    "Stock is short — add anyway?",
+    "Product list",
+    "Add customer",
+    "Searching and printing",
+  ]) {
+    assert.equal(
+      recentBillsF9Blocked({ ...plain, openPopupLabels: [label] }),
+      true,
+      `F9 must not open Recent Bills behind ${label}`,
+    );
+  }
+  // Recent Bills with something stacked over it: no toggle.
+  assert.equal(
+    recentBillsF9Blocked({ ...plain, openPopupLabels: ["Recent bills", "Void bill"] }),
+    true,
+  );
+  // Alt/Ctrl/Meta+F9 is never hijacked.
+  for (const mod of ["altKey", "ctrlKey", "metaKey"] as const) {
+    assert.equal(
+      recentBillsF9Blocked({ ...plain, [mod]: true, openPopupLabels: [] }),
+      true,
+      mod,
+    );
+  }
+});
+
+test("openCounterPopupLabels reads modal dialog labels in DOM order", () => {
+  const els = [
+    { getAttribute: (n: string) => (n === "aria-label" ? "Product list" : null) },
+    { getAttribute: () => null },
+  ];
+  const doc = {
+    querySelectorAll: (sel: string) => {
+      assert.match(sel, /aria-modal="true"/);
+      assert.match(sel, /Till locked/);
+      return els;
+    },
+  };
+  assert.deepEqual(
+    openCounterPopupLabels(doc as never),
+    ["Product list", ""],
+  );
 });
