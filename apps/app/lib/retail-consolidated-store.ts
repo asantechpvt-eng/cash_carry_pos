@@ -40,6 +40,7 @@ import {
   resolveBakeryDeptSettings,
   type BakeryDeptSettingsRow,
 } from "@/lib/bakery-dept-settings";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -196,8 +197,8 @@ export async function fetchConsolidatedReport(
             s.split_legs
        FROM retail_sales s
        LEFT JOIN branches b ON b.id = s.branch_id
-      WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${saleBranchSql}
+      WHERE ${shiftDateSql("s.created_at")} >= $1::date
+        AND ${shiftDateSql("s.created_at")} <= $2::date${saleBranchSql}
       ORDER BY s.created_at ASC, s.id ASC`,
     saleValues,
   );
@@ -228,8 +229,8 @@ export async function fetchConsolidatedReport(
        LEFT JOIN products p ON p.id = i.product_id
        LEFT JOIN departments d ON d.id = i.department_id
       WHERE s.status = 'completed'
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${itemBranchSql}${itemDeptSql}`,
+        AND ${shiftDateSql("s.created_at")} >= $1::date
+        AND ${shiftDateSql("s.created_at")} <= $2::date${itemBranchSql}${itemDeptSql}`,
     itemValues,
   );
   const itemRows = itemsRes.rows.map((r) => ({

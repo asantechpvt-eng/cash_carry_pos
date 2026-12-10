@@ -28,6 +28,8 @@ import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { currentShiftDate } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // Blind cash counts (062, Wave 2 k3). Behind retail_counter (035
 // gate first). The feature only exists when the tenant's
@@ -42,14 +44,6 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //     variance included, since reading happens after the close).
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   // The withTenant callback returns a success object or an
@@ -79,7 +73,7 @@ export async function GET(req: Request) {
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
   }
-  const date = dateParam ?? todayInTenantTz();
+  const date = dateParam ?? (await withTenant(session.tenantId, async (client) => currentShiftDate(new Date(), await fetchShiftSettings(client))));
   // (178, DoE Train B) ?branch=<id|all> scopes the list to one
   // branch's counts; the default lists the whole chain, as before.
   const branchParam = new URL(req.url).searchParams.get("branch");

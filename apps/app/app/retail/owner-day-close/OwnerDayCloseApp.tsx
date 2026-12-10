@@ -40,6 +40,7 @@ import {
   IconStore,
   IconTill,
 } from "../../components/icons";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 interface Bucket {
   bills: number;
@@ -150,14 +151,6 @@ interface OwnerDayCloseData {
   };
 }
 
-function todayKarachi(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 /** Money, minus always red. */
 function Money({
@@ -372,8 +365,8 @@ function methodLines(byMethod: Record<string, number>) {
 
 export default function OwnerDayCloseApp() {
   const [preset, setPreset] = useState<OwnerDayClosePreset>("today");
-  const [customFrom, setCustomFrom] = useState(todayKarachi());
-  const [customTo, setCustomTo] = useState(todayKarachi());
+  const [customFrom, setCustomFrom] = useState(currentShiftDate());
+  const [customTo, setCustomTo] = useState(currentShiftDate());
   const [branch, setBranch] = useState<string>("all");
   const [data, setData] = useState<OwnerDayCloseData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -382,9 +375,9 @@ export default function OwnerDayCloseApp() {
 
   const range = useMemo(() => {
     if (preset === "custom") return { from: customFrom, to: customTo };
-    return ownerDayCloseRange(preset, todayKarachi()) ?? {
-      from: todayKarachi(),
-      to: todayKarachi(),
+    return ownerDayCloseRange(preset, currentShiftDate()) ?? {
+      from: currentShiftDate(),
+      to: currentShiftDate(),
     };
   }, [preset, customFrom, customTo]);
 

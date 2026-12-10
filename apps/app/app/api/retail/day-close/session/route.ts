@@ -31,6 +31,8 @@ import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { currentShiftDate } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
@@ -53,14 +55,6 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //      close deposit reversed) so the day can continue.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 async function gates() {
   const session = await requireSession();
@@ -115,7 +109,7 @@ export async function GET(req: Request) {
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
   }
-  const date = dateParam ?? todayInTenantTz();
+  const date = dateParam ?? (await withTenant(session.tenantId, async (client) => currentShiftDate(new Date(), await fetchShiftSettings(client))));
   const counterParam = params.get("counter");
   const counterNo =
     counterParam !== null && /^\d+$/.test(counterParam)
@@ -157,7 +151,9 @@ export async function POST(req: Request) {
   const date =
     typeof body.businessDate === "string" && DATE_RE.test(body.businessDate)
       ? body.businessDate
-      : todayInTenantTz();
+      : await withTenant(session.tenantId, async (client) =>
+          currentShiftDate(new Date(), await fetchShiftSettings(client)),
+        );
   const counterNo =
     typeof body.counterNo === "number" && Number.isInteger(body.counterNo)
       ? body.counterNo

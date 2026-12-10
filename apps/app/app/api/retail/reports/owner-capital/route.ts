@@ -13,6 +13,7 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-session";
+import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
 // — ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
@@ -27,14 +28,6 @@ import { fetchReportScopeMeta, resolveReportScope } from "@/lib/retail-counter-s
 // supervisor only; a cashier gets 403. Export = screen (same rows).
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function csvCell(v: string | number): string {
   const s = String(v);
@@ -54,7 +47,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const from = params.get("from") ?? today.slice(0, 8) + "01";
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
@@ -105,7 +98,7 @@ export async function GET(req: Request) {
             AND e.expense_date >= $1::date AND e.expense_date <= $2::date
             AND ($3::uuid IS NULL OR e.branch_id = $3)
          UNION ALL
-         SELECT (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text,
+         SELECT ${shiftDateSql("t.created_at")}::text,
                 t.created_at, 'capital_in', 'Supplier payment',
                 sup.name, t.note, t.capital_person, -t.amount_paisa, b.name, u.full_name
            FROM supplier_transactions t
@@ -113,8 +106,8 @@ export async function GET(req: Request) {
            LEFT JOIN branches b ON b.id = t.branch_id
            LEFT JOIN users u ON u.id = t.created_by
           WHERE t.kind = 'payment' AND t.payment_method = 'owner_pocket'
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+            AND ${shiftDateSql("t.created_at")} >= $1::date
+            AND ${shiftDateSql("t.created_at")} <= $2::date
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
@@ -130,7 +123,7 @@ export async function GET(req: Request) {
             AND m.business_date >= $1::date AND m.business_date <= $2::date
             AND ($3::uuid IS NULL OR m.branch_id = $3)
          UNION ALL
-         SELECT (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text,
+         SELECT ${shiftDateSql("t.created_at")}::text,
                 t.created_at, 'drawings_out', 'Customer receipt',
                 c.name, t.note, t.capital_person, -t.amount_paisa, b.name, u.full_name
            FROM credit_transactions t
@@ -138,8 +131,8 @@ export async function GET(req: Request) {
            LEFT JOIN branches b ON b.id = t.branch_id
            LEFT JOIN users u ON u.id = t.created_by
           WHERE t.kind = 'payment' AND t.payment_method = 'owner_pocket'
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+            AND ${shiftDateSql("t.created_at")} >= $1::date
+            AND ${shiftDateSql("t.created_at")} <= $2::date
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
          -- (227) Receiving by ACC Account: bande ne pocket se rakha,

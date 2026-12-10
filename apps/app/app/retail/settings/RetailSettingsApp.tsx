@@ -1052,6 +1052,100 @@ function CashCard() {
   );
 }
 
+
+/** Shift Time (231, owner Dec 10, 2026: 07:00 AM to 03:00 AM) —
+ *  GET/PATCH /api/retail/settings/shift. Sales after midnight up
+ *  to the shift end time stay in the same shift everywhere:
+ *  My Today, Shift Close, ACC Shift Close, dashboard, reports. */
+function ShiftTimeCard() {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [startTime, setStartTime] = useState("07:00");
+  const [endTime, setEndTime] = useState("03:00");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const data = await apiGet<{ settings: { shift_start_time: string; shift_end_time: string } }>(
+          "/api/retail/settings/shift",
+        );
+        setStartTime(data.settings.shift_start_time);
+        setEndTime(data.settings.shift_end_time);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to load shift time");
+      } finally {
+        setLoaded(true);
+      }
+    })();
+  }, []);
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (startTime === endTime) {
+      setError("Shift start time and shift end time cannot be the same.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/retail/settings/shift", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shiftStartTime: startTime, shiftEndTime: endTime }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        settings?: { shift_start_time: string; shift_end_time: string };
+        error?: string;
+      };
+      if (!res.ok || !data.settings) throw new Error(data.error ?? "The settings could not be saved.");
+      setStartTime(data.settings.shift_start_time);
+      setEndTime(data.settings.shift_end_time);
+      setNotice("Shift time saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The settings could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Shift Time">
+      {!loaded ? (
+        <p className="text-sm text-muted">Loading settings…</p>
+      ) : (
+        <form onKeyDown={handleEnterToNextField} onSubmit={onSave} className="space-y-5">
+          <p className="text-sm text-muted">
+            One shift runs from the start time to the end time next morning. Sales after
+            midnight up to the end time stay in the same shift in My Today, Shift Close and
+            reports.
+          </p>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="Shift start time" hint="The shift starts at this time in the morning.">
+              <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className={inputCls} />
+            </Field>
+            <Field label="Shift end time" hint="The shift ends at this time next morning.">
+              <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className={inputCls} />
+            </Field>
+          </div>
+          {notice && (
+            <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300 flex items-start justify-between gap-2">
+              <span className="min-w-0 flex-1">{notice}</span>
+              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+            </p>
+          )}
+          <ErrorBox error={error} onDismiss={() => setError(null)} />
+          <button type="submit" className={btnCls} disabled={busy}>
+            {busy ? "Saving…" : "Save these settings"}
+          </button>
+        </form>
+      )}
+    </Card>
+  );
+}
+
 interface TaxResponse {
   settings: RetailTaxSettings;
 }
@@ -3154,6 +3248,10 @@ export default function RetailSettingsApp() {
 
       <div id="settings-cash" className="scroll-mt-24">
       <CashCard />
+      </div>
+
+      <div id="settings-shift-time" className="scroll-mt-24">
+      <ShiftTimeCard />
       </div>
 
       <div id="settings-bakery-dept" className="scroll-mt-24">

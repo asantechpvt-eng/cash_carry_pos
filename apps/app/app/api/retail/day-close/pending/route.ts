@@ -29,6 +29,12 @@ import {
   pendingDayCloses,
   type PendingDayFigures,
 } from "@/lib/retail-pending-day-close";
+import {
+  businessShiftDateSql,
+  currentShiftDate,
+  shiftDateSql,
+} from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/day-close/pending?branch=<id|all>
 // — Pending Shift Closes (owner Dec 10 ~14:00: kal day close miss ho
@@ -48,14 +54,6 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 interface DayAcc {
   sales: DayCloseSaleRow[];
@@ -100,13 +98,15 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const branchParam = new URL(req.url).searchParams.get("branch");
-  const today = todayInTenantTz();
+
+  // (231, owner Dec 10) Pending shifts are SHIFT dates, oldest first.
+  const { meta, shift } = await withTenant(session.tenantId, async (client) => ({
+    meta: await fetchReportScopeMeta(client, session.tenantId, session.userId),
+    shift: await fetchShiftSettings(client),
+  }));
+  const today = currentShiftDate(new Date(), shift);
   const yesterday = addDaysIso(today, -1);
   const from = addDaysIso(today, -PENDING_DAY_CLOSE_LOOKBACK_DAYS);
-
-  const meta = await withTenant(session.tenantId, (client) =>
-    fetchReportScopeMeta(client, session.tenantId, session.userId),
-  );
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const requestedBranchId = parsedBranch.branchId;
@@ -151,7 +151,7 @@ export async function GET(req: Request) {
     // Sales rows in the window -> Shift Close core per day.
     const saleVals: unknown[] = [from, yesterday];
     const saleRes = await client.query(
-      `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date AS sale_date,
+      `SELECT ${shiftDateSql("s.created_at", shift)} AS sale_date,
               s.branch_id, b.name AS branch_name, s.counter_no,
               s.cashier_user_id, u.full_name AS cashier_name,
               s.status, s.payment_method, s.subtotal_paisa,
@@ -163,8 +163,8 @@ export async function GET(req: Request) {
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
-        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("s.branch_id", saleVals)}
+        WHERE ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${branchCond("s.branch_id", saleVals)}
         ORDER BY s.created_at ASC, s.id ASC`,
       saleVals,
     );
@@ -200,14 +200,14 @@ export async function GET(req: Request) {
     // rule the Shift Close page uses (they carry no branch).
     if (branchId === null) {
       const mrRes = await client.query(
-        `SELECT (r.created_at AT TIME ZONE 'Asia/Karachi')::date AS ret_date,
+        `SELECT ${shiftDateSql("r.created_at", shift)} AS ret_date,
                 r.created_by AS cashier_user_id,
                 u.full_name AS cashier_name, r.total_paisa, r.refund_paisa
            FROM retail_sale_returns r
            LEFT JOIN users u ON u.id = r.created_by
           WHERE r.sale_id IS NULL
-            AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+            AND ${shiftDateSql("r.created_at", shift)} >= $1::date
+            AND ${shiftDateSql("r.created_at", shift)} <= $2::date`,
         [from, yesterday],
       );
       for (const r of mrRes.rows) {
@@ -247,13 +247,13 @@ export async function GET(req: Request) {
     ] as const) {
       const vals: unknown[] = [from, yesterday];
       const res = await client.query(
-        `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date AS d,
+        `SELECT ${shiftDateSql("created_at", shift)} AS d,
                 COALESCE(-SUM(amount_paisa), 0) AS total
            FROM ${table}
           WHERE kind = 'payment'
             AND COALESCE(payment_method, 'cash') = 'cash'
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("branch_id", vals)}
+            AND ${shiftDateSql("created_at", shift)} >= $1::date
+            AND ${shiftDateSql("created_at", shift)} <= $2::date${branchCond("branch_id", vals)}
           GROUP BY 1`,
         vals,
       );
@@ -269,12 +269,12 @@ export async function GET(req: Request) {
     // as the Shift Close page — the close records them itself).
     const movVals: unknown[] = [from, yesterday];
     const movRes = await client.query(
-      `SELECT business_date, kind, payment_method,
+      `SELECT ${businessShiftDateSql("business_date", "created_at", shift)} AS business_date, kind, payment_method,
               COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE business_date >= $1::date AND business_date <= $2::date
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
           AND source_cash_count_id IS NULL${branchCond("branch_id", movVals)}
-        GROUP BY business_date, kind, payment_method`,
+        GROUP BY 1, kind, payment_method`,
       movVals,
     );
     for (const r of movRes.rows) {

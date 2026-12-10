@@ -24,6 +24,12 @@ import { theftRadarThresholds } from "@/lib/reports-full";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
+import {
+  businessShiftDateSql,
+  currentShiftDate,
+  shiftDateSql,
+} from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/day-close?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
 // — the retail day close (Retail POS C2): per-branch, per-counter
@@ -83,15 +89,6 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-/** Today in the tenant timezone (Asia/Karachi, as everywhere here). */
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -106,7 +103,6 @@ export async function GET(req: Request) {
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
   }
-  const date = dateParam ?? todayInTenantTz();
   const branchParam = params.get("branch");
   const counterParam = params.get("counter");
   // Search (Nov 2026): ?q= matches cashier / branch / payment
@@ -164,8 +160,12 @@ export async function GET(req: Request) {
   const scope = scoped.scope;
 
   const result = await withTenant(session.tenantId, async (client) => {
+    // (231, owner Dec 10) "Today" is the SHIFT date (07:00-03:00):
+    // after midnight up to 03:00 still belongs to yesterday's shift.
+    const shift = await fetchShiftSettings(client);
+    const date = dateParam ?? currentShiftDate(new Date(), shift);
     const conditions: string[] = [
-      "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+      `${shiftDateSql("s.created_at", shift)} = $1::date`,
     ];
     const values: unknown[] = [date];
     if (scope.branchId !== null) {
@@ -234,7 +234,7 @@ export async function GET(req: Request) {
     if (scope.branchId === null && scope.counterNo === null) {
       const mrConditions: string[] = [
         "r.sale_id IS NULL",
-        "(r.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+        `${shiftDateSql("r.created_at", shift)} = $1::date`,
       ];
       const mrValues: unknown[] = [date];
       if (scope.cashierUserId !== null) {
@@ -357,7 +357,7 @@ export async function GET(req: Request) {
          FROM credit_transactions
         WHERE kind = 'payment'
           AND COALESCE(payment_method, 'cash') = 'cash'
-          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+          AND ${shiftDateSql("created_at", shift)} = $1::date
           ${recConds.length ? `AND ${recConds.join(" AND ")}` : ""}`,
       recVals,
     );
@@ -367,7 +367,7 @@ export async function GET(req: Request) {
          FROM supplier_transactions
         WHERE kind = 'payment'
           AND COALESCE(payment_method, 'cash') = 'cash'
-          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+          AND ${shiftDateSql("created_at", shift)} = $1::date
           ${recConds.length ? `AND ${recConds.join(" AND ")}` : ""}`,
       recVals,
     );
@@ -375,7 +375,7 @@ export async function GET(req: Request) {
     const movRes = await client.query(
       `SELECT kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE business_date = $1::date
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
           AND source_cash_count_id IS NULL
           ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
         GROUP BY kind, payment_method`,
@@ -395,7 +395,7 @@ export async function GET(req: Request) {
     }
     const receivingCountRes = await client.query(
       `SELECT count(*)::int AS n FROM retail_cash_movements
-        WHERE business_date = $1::date AND kind = 'receiving'
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'receiving'
           AND source_cash_count_id IS NULL
           ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}`,
       movQ.vals,
@@ -410,7 +410,7 @@ export async function GET(req: Request) {
          FROM (SELECT account_head_id, h_office_account_id, SUM(amount_paisa) AS total,
                       count(*)::int AS n
                  FROM retail_cash_movements
-                WHERE business_date = $1::date AND kind = 'receiving' AND payment_method = 'cash'
+                WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'receiving' AND payment_method = 'cash'
                   AND source_cash_count_id IS NULL
                   ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
                 GROUP BY account_head_id, h_office_account_id) g
@@ -453,7 +453,7 @@ export async function GET(req: Request) {
                      ELSE m.amount_paisa END
            FROM retail_cash_movements m
            LEFT JOIN accounts a ON a.id = m.account_head_id
-          WHERE m.business_date = $1::date
+          WHERE ${businessShiftDateSql("m.business_date", "m.created_at", shift)} = $1::date
             AND m.kind IN ('receiving', 'owner_cash_out')
             AND m.source_cash_count_id IS NULL${branchCondE("m.branch_id")}
          UNION ALL
@@ -461,13 +461,13 @@ export async function GET(req: Request) {
                 COALESCE(t.payment_method, 'cash'), -t.amount_paisa
            FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
           WHERE t.kind = 'payment'
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("t.branch_id")}
+            AND ${shiftDateSql("t.created_at", shift)} = $1::date${branchCondE("t.branch_id")}
          UNION ALL
          SELECT t.created_at, 'supplier_payment', sup.name, t.capital_person, NULL, t.note,
                 COALESCE(t.payment_method, 'cash'), t.amount_paisa
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
           WHERE t.kind = 'payment'
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("t.branch_id")}
+            AND ${shiftDateSql("t.created_at", shift)} = $1::date${branchCondE("t.branch_id")}
          UNION ALL
          -- (228, owner Dec 10 full-sweep) Purchase return exact
          -- naam ke saath — cash par asar nahi (payable kam hota
@@ -477,13 +477,13 @@ export async function GET(req: Request) {
                 r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa
            FROM retail_purchase_returns r
           WHERE r.status = 'sent' AND r.sent_at IS NOT NULL
-            AND (r.sent_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("r.branch_id")}
+            AND ${shiftDateSql("r.sent_at", shift)} = $1::date${branchCondE("r.branch_id")}
          UNION ALL
          SELECT r.cancelled_at, 'purchase_return_cancelled', 'Purchase Return cancelled', r.supplier_name, NULL,
                 r.return_no || COALESCE(' — ' || r.cancel_reason, ''), NULL, -r.total_claim_paisa
            FROM retail_purchase_returns r
           WHERE r.status = 'cancelled' AND r.cancelled_at IS NOT NULL
-            AND (r.cancelled_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("r.branch_id")}
+            AND ${shiftDateSql("r.cancelled_at", shift)} = $1::date${branchCondE("r.branch_id")}
        ) entries ORDER BY created_at`,
       entryVals,
     );
@@ -594,11 +594,12 @@ export async function GET(req: Request) {
     summary.consolidated.expected_cash_paisa =
       summary.consolidated.cash_paisa - expensesPaisa + receivingPaisa - ownerCashOutPaisa
         + moneyReceivedPaisa - num(supRes.rows[0]?.total);
-    return { summary, sales, salesTruncated: searchedRows.length > SALES_LIST_LIMIT, thresholds, easy };
+    return { date, shift, summary, sales, salesTruncated: searchedRows.length > SALES_LIST_LIMIT, thresholds, easy };
   });
 
   return NextResponse.json({
-    date,
+    date: result.date,
+    shift: result.shift,
     branches: result.summary.branches,
     counters: result.summary.counters,
     cashiers: result.summary.cashiers,

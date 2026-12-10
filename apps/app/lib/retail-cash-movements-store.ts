@@ -25,6 +25,8 @@ import {
   journalReceiving,
 } from "@/lib/retail-money-movement-store";
 import { ensureChartOfAccounts, isFailure } from "@/lib/accounting";
+import { businessShiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -45,8 +47,9 @@ export async function fetchCashMovements(
   businessDate: string,
   opts?: { branchId?: string | null; counterNo?: number | null },
 ): Promise<Record<string, unknown>[]> {
+  const shift = await fetchShiftSettings(client);
   const params: unknown[] = [businessDate];
-  let where = `m.business_date = $1::date`;
+  let where = `${businessShiftDateSql("m.business_date", "m.created_at", shift)} = $1::date`;
   if (opts?.branchId) {
     params.push(opts.branchId);
     where += ` AND m.branch_id = $${params.length}`;
@@ -118,12 +121,13 @@ export async function fetchCounterSafeDropsPaisa(
   // chain-wide sum.
   branchId?: string | null,
 ): Promise<number> {
+  const shift = await fetchShiftSettings(client);
   const res = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS drops_paisa
        FROM retail_cash_movements
       WHERE kind = 'safe_drop' AND counter_no = $2
         ${branchId ? `AND branch_id = $3` : ""}
-        AND business_date = $1::date`,
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
   return num(res.rows[0]?.drops_paisa);
@@ -137,12 +141,13 @@ export async function fetchCounterBankDepositsPaisa(
   // (178, DoE Train B) Branch scope, same rule as safe drops.
   branchId?: string | null,
 ): Promise<number> {
+  const shift = await fetchShiftSettings(client);
   const res = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS deposits_paisa
        FROM retail_cash_movements
       WHERE kind = 'bank_deposit' AND counter_no = $2
         ${branchId ? `AND branch_id = $3` : ""}
-        AND business_date = $1::date`,
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
   return num(res.rows[0]?.deposits_paisa);

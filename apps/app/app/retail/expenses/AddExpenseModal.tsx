@@ -21,6 +21,7 @@ import {
   btnGhostCls,
   useEscapeClose,
 } from "../../components/ui";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // Owner Dec 10 ~13:56: popups compact professional, ek screen
 // scroll nahi — wahi sense jo Receiving popup mein hai.
@@ -59,14 +60,6 @@ export interface ExpenseBranchOption {
   name: string;
 }
 
-function todayKarachi(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export default function AddExpenseModal({
   heads: initialHeads,
@@ -81,7 +74,7 @@ export default function AddExpenseModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const today = useMemo(() => todayKarachi(), []);
+  const today = useMemo(() => currentShiftDate(), []);
   const [heads, setHeads] = useState(initialHeads);
   const [headId, setHeadId] = useState("");
   const [newHead, setNewHead] = useState("");

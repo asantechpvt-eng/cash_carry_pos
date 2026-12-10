@@ -18,6 +18,7 @@ import {
 } from "@/lib/branch-stock";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchConsolidatedReport } from "@/lib/retail-consolidated-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/consolidated?from=YYYY-MM-DD&to=YYYY-MM-DD&
 //     branch=<id|all>&department=<id|general|all>
@@ -37,14 +38,6 @@ const ROLES = ["owner", "supervisor"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 366;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function isRealDate(s: string): boolean {
   const d = new Date(`${s}T00:00:00Z`);
@@ -62,7 +55,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const from = params.get("from") ?? today;
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !isRealDate(from)) {

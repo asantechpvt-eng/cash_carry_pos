@@ -17,6 +17,12 @@ import {
 import { fetchStockSummary } from "@/lib/retail-stock-store";
 import { fetchTenantName } from "@/lib/retail-report-route";
 import { waNumber } from "@/lib/retail-whatsapp";
+import {
+  businessShiftDateSql,
+  currentShiftDate,
+  shiftDateSql,
+} from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/daily-summary — the figures behind the owner's
 // one-tap WhatsApp daily summary (T9 advanced, 3.5). Owner /
@@ -42,14 +48,6 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET() {
   const session = await requireSession();
@@ -63,14 +61,15 @@ export async function GET() {
   const permDenied = await requirePermission(session, "reports_view");
   if (permDenied) return permDenied;
 
-  const date = todayInTenantTz();
   const data = await withTenant(session.tenantId, async (client) => {
+    const shift = await fetchShiftSettings(client);
+    const date = currentShiftDate(new Date(), shift);
     const salesRes = await client.query(
       `SELECT s.counter_no, s.cashier_user_id, s.status,
               s.payment_method, s.split_legs, s.subtotal_paisa, s.discount_paisa,
               s.total_paisa, s.branch_id
          FROM retail_sales s
-        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+        WHERE ${shiftDateSql("s.created_at", shift)} = $1::date
         ORDER BY s.created_at ASC, s.id ASC`,
       [date],
     );
@@ -96,7 +95,7 @@ export async function GET() {
          JOIN retail_sales s ON s.id = i.sale_id
          JOIN products p ON p.id = i.product_id
         WHERE s.status = 'completed'
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+          AND ${shiftDateSql("s.created_at", shift)} = $1::date`,
       [date],
     );
     const profit = grossProfitEstimatePaisa(

@@ -35,15 +35,8 @@ import AddExpenseModal, {
 import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
 import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
 import { useReceiptDesign } from "../components/ReceiptDesigner";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
-function todayKarachi(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export type TillMoneyMode = "expense" | "receiving" | "owner_out";
 
@@ -365,7 +358,7 @@ function ReceivingPopup({
       branchId,
       note: note.trim() || undefined,
       capitalPerson: isAcc ? party.trim() : undefined,
-      date: todayKarachi(),
+      date: currentShiftDate(),
     });
     let shopName = "AsanTech Retail POS";
     try {
@@ -410,7 +403,7 @@ function ReceivingPopup({
         "/api/retail/cash/movements",
         {
           kind: isOut ? "owner_cash_out" : "receiving",
-          businessDate: todayKarachi(),
+          businessDate: currentShiftDate(),
           counterNo,
           branchId,
           amountPaisa,

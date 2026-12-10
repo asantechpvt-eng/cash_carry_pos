@@ -17,6 +17,8 @@ import {
   fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
+import { currentShiftDate } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/day-close/z-report?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
 // — the printed Z slip (165, Phase 2): the day-close summary plus
@@ -31,14 +33,6 @@ const ROLES = ["owner", "supervisor"] as const;
 const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -53,7 +47,7 @@ export async function GET(req: Request) {
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
   }
-  const date = dateParam ?? todayInTenantTz();
+  const date = dateParam ?? (await withTenant(session.tenantId, async (client) => currentShiftDate(new Date(), await fetchShiftSettings(client))));
   const branchParam = params.get("branch");
   const counterParam = params.get("counter");
   if (counterParam !== null && !/^\d+$/.test(counterParam)) {

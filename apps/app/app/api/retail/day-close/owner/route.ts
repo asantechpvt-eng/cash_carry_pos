@@ -27,6 +27,12 @@ import { fetchBankBalances } from "@/lib/retail-money-movement-store";
 import { listBanks } from "@/lib/retail-banks";
 import { fetchBillProfit } from "@/lib/retail-bill-profit-store";
 import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+import {
+  businessShiftDateSql,
+  currentShiftDate,
+  shiftDateSql,
+} from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
 // — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
@@ -52,14 +58,6 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -74,18 +72,20 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayInTenantTz();
+  const branchParam = params.get("branch");
+
+  // (231, owner Dec 10) From/To are SHIFT dates; Today = current shift.
+  const { meta, shift } = await withTenant(session.tenantId, async (client) => ({
+    meta: await fetchReportScopeMeta(client, session.tenantId, session.userId),
+    shift: await fetchShiftSettings(client),
+  }));
+  const today = currentShiftDate(new Date(), shift);
   const from = params.get("from") ?? today;
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
     return badRequest("from/to must be in YYYY-MM-DD format");
   }
   if (from > to) return badRequest("from must not be after to");
-  const branchParam = params.get("branch");
-
-  const meta = await withTenant(session.tenantId, (client) =>
-    fetchReportScopeMeta(client, session.tenantId, session.userId),
-  );
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const requestedBranchId = parsedBranch.branchId;
@@ -130,8 +130,8 @@ export async function GET(req: Request) {
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
-        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("s.branch_id", saleVals)}
+        WHERE ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${branchCond("s.branch_id", saleVals)}
         ORDER BY s.created_at ASC, s.id ASC`,
       saleVals,
     );
@@ -165,8 +165,8 @@ export async function GET(req: Request) {
            FROM retail_sale_returns r
            LEFT JOIN users u ON u.id = r.created_by
           WHERE r.sale_id IS NULL
-            AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+            AND ${shiftDateSql("r.created_at", shift)} >= $1::date
+            AND ${shiftDateSql("r.created_at", shift)} <= $2::date`,
         [from, to],
       );
       manualReturns = mrRes.rows.map((r) => ({
@@ -216,8 +216,8 @@ export async function GET(req: Request) {
                 COALESCE(-SUM(amount_paisa), 0) AS total, count(*)::int AS n
            FROM ${table}
           WHERE kind = 'payment'
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("branch_id", vals)}
+            AND ${shiftDateSql("created_at", shift)} >= $1::date
+            AND ${shiftDateSql("created_at", shift)} <= $2::date${branchCond("branch_id", vals)}
           GROUP BY COALESCE(payment_method, 'cash')`,
         vals,
       );
@@ -248,7 +248,7 @@ export async function GET(req: Request) {
     const movRes = await client.query(
       `SELECT kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE business_date >= $1::date AND business_date <= $2::date
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
           AND source_cash_count_id IS NULL${branchCond("branch_id", movVals)}
         GROUP BY kind, payment_method`,
       movVals,
@@ -277,7 +277,7 @@ export async function GET(req: Request) {
                       count(*)::int AS n
                  FROM retail_cash_movements
                 WHERE kind = 'receiving' AND payment_method = 'cash'
-                  AND business_date >= $1::date AND business_date <= $2::date
+                  AND ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
                   AND source_cash_count_id IS NULL${branchCond("branch_id", recTypeVals)}
                 GROUP BY account_head_id, h_office_account_id) g
          LEFT JOIN accounts a ON a.id = g.account_head_id
@@ -312,7 +312,7 @@ export async function GET(req: Request) {
                      ELSE m.amount_paisa END
            FROM retail_cash_movements m
            LEFT JOIN accounts a ON a.id = m.account_head_id
-          WHERE m.business_date >= $1::date AND m.business_date <= $2::date
+          WHERE ${businessShiftDateSql("m.business_date", "m.created_at", shift)} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at", shift)} <= $2::date
             AND m.kind IN ('receiving', 'owner_cash_out')
             AND m.source_cash_count_id IS NULL${branchCond("m.branch_id", entryVals)}
          UNION ALL
@@ -320,30 +320,30 @@ export async function GET(req: Request) {
                 COALESCE(t.payment_method, 'cash'), -t.amount_paisa
            FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
           WHERE t.kind = 'payment'
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("t.branch_id", entryVals)}
+            AND ${shiftDateSql("t.created_at", shift)} >= $1::date
+            AND ${shiftDateSql("t.created_at", shift)} <= $2::date${branchCond("t.branch_id", entryVals)}
          UNION ALL
          SELECT t.created_at, 'supplier_payment', sup.name, t.capital_person, NULL, t.note,
                 COALESCE(t.payment_method, 'cash'), t.amount_paisa
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
           WHERE t.kind = 'payment'
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("t.branch_id", entryVals)}
+            AND ${shiftDateSql("t.created_at", shift)} >= $1::date
+            AND ${shiftDateSql("t.created_at", shift)} <= $2::date${branchCond("t.branch_id", entryVals)}
          UNION ALL
          -- (228) Purchase return exact naam — ACC Shift Close.
          SELECT r.sent_at, 'purchase_return', 'Purchase Return', r.supplier_name, NULL,
                 r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa
            FROM retail_purchase_returns r
           WHERE r.status = 'sent' AND r.sent_at IS NOT NULL
-            AND (r.sent_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (r.sent_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("r.branch_id", entryVals)}
+            AND ${shiftDateSql("r.sent_at", shift)} >= $1::date
+            AND ${shiftDateSql("r.sent_at", shift)} <= $2::date${branchCond("r.branch_id", entryVals)}
          UNION ALL
          SELECT r.cancelled_at, 'purchase_return_cancelled', 'Purchase Return cancelled', r.supplier_name, NULL,
                 r.return_no || COALESCE(' — ' || r.cancel_reason, ''), NULL, -r.total_claim_paisa
            FROM retail_purchase_returns r
           WHERE r.status = 'cancelled' AND r.cancelled_at IS NOT NULL
-            AND (r.cancelled_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (r.cancelled_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("r.branch_id", entryVals)}
+            AND ${shiftDateSql("r.cancelled_at", shift)} >= $1::date
+            AND ${shiftDateSql("r.cancelled_at", shift)} <= $2::date${branchCond("r.branch_id", entryVals)}
        ) entries ORDER BY created_at`,
       entryVals,
     );

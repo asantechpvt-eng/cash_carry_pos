@@ -11,6 +11,7 @@ import {
   type InsightSaleRow,
   type SalesInsights,
 } from "@/lib/retail-insights";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -33,11 +34,11 @@ export async function fetchSalesInsights(
   const dates = dateWindow(endDate, days);
   const from = dates[0];
   const salesRes = await client.query(
-    `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day,
+    `SELECT ${shiftDateSql("created_at")}::text AS day,
             counter_no, status, total_paisa
        FROM retail_sales
-      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+      WHERE ${shiftDateSql("created_at")} >= $1::date
+        AND ${shiftDateSql("created_at")} <= $2::date`,
     [from, endDate],
   );
   const sales: InsightSaleRow[] = salesRes.rows.map((r) => ({
@@ -49,13 +50,13 @@ export async function fetchSalesInsights(
   const itemsRes = await client.query(
     `SELECT i.product_id, i.product_name, p.category AS category,
             i.base_qty, i.line_total_paisa,
-            (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day
+            ${shiftDateSql("s.created_at")}::text AS day
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+        AND ${shiftDateSql("s.created_at")} >= $1::date
+        AND ${shiftDateSql("s.created_at")} <= $2::date`,
     [from, endDate],
   );
   const items: InsightItemRow[] = itemsRes.rows.map((r) => ({

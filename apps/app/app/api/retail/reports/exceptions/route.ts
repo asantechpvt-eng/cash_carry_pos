@@ -10,6 +10,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { fetchCashierExceptions } from "@/lib/retail-exceptions-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/exceptions?from=YYYY-MM-DD&to=YYYY-MM-DD&cashier=<id>
 // — the cashier exception report (165, Phase 2): per cashier per
@@ -20,14 +21,6 @@ import { fetchCashierExceptions } from "@/lib/retail-exceptions-store";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 93;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -40,7 +33,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const to = params.get("to") ?? todayInTenantTz();
+  const to = params.get("to") ?? currentShiftDate();
   const from = params.get("from") ?? to;
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
     return badRequest("from and to must be in YYYY-MM-DD format");

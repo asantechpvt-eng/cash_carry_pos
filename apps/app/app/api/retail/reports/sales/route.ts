@@ -29,6 +29,7 @@ import {
   parseStoredSplitLegs,
   summarizeSplitLegs,
 } from "@/lib/retail-split-legs";
+import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&
 //     groupBy=day|branch|counter|item&branch=<id|all>&department=<id|general|all>&
@@ -75,14 +76,6 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function isRealDate(s: string): boolean {
   const d = new Date(`${s}T00:00:00Z`);
@@ -100,7 +93,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const from = params.get("from") ?? today;
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !isRealDate(from)) {
@@ -267,8 +260,8 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
            JOIN retail_sales s ON s.id = i.sale_id
            JOIN products p ON p.id = i.product_id
           WHERE s.status = 'completed'
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${itemBranchSql}${itemDeptSql}${itemNimbusSql}
+            AND ${shiftDateSql("s.created_at")} >= $1::date
+            AND ${shiftDateSql("s.created_at")} <= $2::date${itemBranchSql}${itemDeptSql}${itemNimbusSql}
           GROUP BY i.product_id, p.name, p.sku
           ORDER BY total_paisa DESC, p.name ASC`,
         itemValues,
@@ -301,12 +294,12 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
               s.status, s.payment_method, s.split_legs,
               s.subtotal_paisa, s.discount_paisa, s.total_paisa,
               s.amount_received_paisa,
-              (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date
+              ${shiftDateSql("s.created_at")}::text AS sale_date
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
-        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchSql}${deptSql}${nimbusSql}
+        WHERE ${shiftDateSql("s.created_at")} >= $1::date
+          AND ${shiftDateSql("s.created_at")} <= $2::date${branchSql}${deptSql}${nimbusSql}
         ORDER BY s.created_at ASC, s.id ASC`,
       values,
     );

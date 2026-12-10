@@ -6,6 +6,7 @@ import type {
   MissedSaleInput,
   MissedSaleRow,
 } from "@/lib/retail-missed-sales";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 /** Record one missed sale. The cashier is the session user; the
  *  name is snapshotted so the report stays readable even if the
@@ -73,8 +74,8 @@ export async function listMissedSales(
     `SELECT id, product_id, product_name, qty, note, cashier_name,
             branch_id, created_at
        FROM retail_missed_sales
-      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      WHERE ${shiftDateSql("created_at")} >= $1::date
+        AND ${shiftDateSql("created_at")} <= $2::date
       ORDER BY created_at DESC
       LIMIT $3`,
     [args.from, args.to, limit],
@@ -103,8 +104,8 @@ export async function topMissedSales(
             COUNT(*)::int AS times,
             SUM(qty) AS total_qty
        FROM retail_missed_sales
-      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      WHERE ${shiftDateSql("created_at")} >= $1::date
+        AND ${shiftDateSql("created_at")} <= $2::date
       GROUP BY lower(product_name)
       ORDER BY times DESC, total_qty DESC
       LIMIT $3`,

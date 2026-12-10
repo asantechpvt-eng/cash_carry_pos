@@ -20,6 +20,7 @@ import {
   fetchHOfficeAccounts,
   fetchHOfficeEntries,
 } from "@/lib/retail-h-office-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/h-office?from&to&branch=<id|all>
 //     [&account=<id>][&format=csv]
@@ -30,14 +31,6 @@ import {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function todayKarachi(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function csvCell(v: string | number): string {
   const s = String(v);
@@ -57,7 +50,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayKarachi();
+  const today = currentShiftDate();
   const from = params.get("from") ?? today.slice(0, 8) + "01";
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {

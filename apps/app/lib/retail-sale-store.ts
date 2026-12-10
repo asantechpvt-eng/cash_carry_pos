@@ -102,6 +102,7 @@ import {
 } from "@/lib/retail-tax-settings";
 import { enqueueRetailFbrInvoice } from "@/lib/retail-fbr-store";
 import { verifySupervisorPin } from "@/lib/pin";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -2413,13 +2414,13 @@ export async function fetchRetailSaleSummaries(
   };
   const where: string[] = [];
   if (args.from) {
-    where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date >= ${push(args.from)}::date`);
+    where.push(`${shiftDateSql("s.created_at")} >= ${push(args.from)}::date`);
   }
   if (args.to) {
-    where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date <= ${push(args.to)}::date`);
+    where.push(`${shiftDateSql("s.created_at")} <= ${push(args.to)}::date`);
   }
   if (args.date) {
-    where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date = ${push(args.date)}::date`);
+    where.push(`${shiftDateSql("s.created_at")} = ${push(args.date)}::date`);
   }
   if (args.counterNo !== null) {
     where.push(`s.counter_no = ${push(args.counterNo)}`);
@@ -2432,7 +2433,7 @@ export async function fetchRetailSaleSummaries(
   const offsetPh = push(Math.max(0, Math.trunc(args.offset ?? 0)));
   const res = await client.query(
     `SELECT s.id, s.created_at::text AS created_at,
-            (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+            ${shiftDateSql("s.created_at")}::text AS sale_date,
             s.customer_id, COALESCE(c.name, s.walk_in_name) AS customer_name, s.status,
             s.payment_method, s.split_legs, s.payment_status, s.amount_received_paisa,
             s.rate_type, s.salesperson_name,

@@ -12,6 +12,7 @@ import {
   type TopSellingItemRow,
   type TopSellingRow,
 } from "@/lib/retail-top-selling";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 /** The sentinel for products with a blank/NULL category. */
 export const UNCATEGORISED = "uncategorised";
@@ -75,8 +76,8 @@ export async function fetchTopSelling(
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${deptClause}${categoryClause}${branchClause}`,
+        AND ${shiftDateSql("s.created_at")} >= $1::date
+        AND ${shiftDateSql("s.created_at")} <= $2::date${deptClause}${categoryClause}${branchClause}`,
     values,
   );
   const items: TopSellingItemRow[] = res.rows.map((r) => ({

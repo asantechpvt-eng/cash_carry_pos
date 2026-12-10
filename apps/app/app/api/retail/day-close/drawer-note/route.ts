@@ -23,6 +23,8 @@ import {
 } from "@/lib/retail-cash-counts-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/day-close/drawer-note?date=YYYY-MM-DD&counter=<n>&branch=<id|all>
 // — the Cash Drawer Note (owner Dec 8 ~05:17: "din ke end par kitna
@@ -43,14 +45,6 @@ import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 // session can never read another counter's expected cash.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -68,7 +62,7 @@ export async function GET(req: Request) {
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
   }
-  const date = dateParam ?? todayInTenantTz();
+  const date = dateParam ?? (await withTenant(session.tenantId, async (client) => currentShiftDate(new Date(), await fetchShiftSettings(client))));
   const counterParam = params.get("counter");
   if (counterParam !== null && !/^\d+$/.test(counterParam)) {
     return badRequest("counter must be a whole number of 1 or more");

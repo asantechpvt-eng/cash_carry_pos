@@ -42,6 +42,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 interface Bucket {
   bills: number;
@@ -141,18 +142,6 @@ const PAYMENT_LABELS: Record<string, string> = {
   cash_on_delivery: "Cash on Delivery",
 };
 
-function todayInTenantTz(): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Karachi",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 
 function fmtTime(iso: string): string {
   const d = new Date(iso);
@@ -237,7 +226,7 @@ function DepartmentStockIssuedToday({ date }: { date: string }) {
 }
 
 export default function DayCloseApp() {
-  const [date, setDate] = useState<string>(() => todayInTenantTz());
+  const [date, setDate] = useState<string>(() => currentShiftDate());
   const [data, setData] = useState<DayCloseResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

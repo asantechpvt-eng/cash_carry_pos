@@ -21,6 +21,7 @@ import {
   type ReturnItemLineInput,
   type ReturnItemType,
 } from "@/lib/retail-return-items";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -37,7 +38,7 @@ export async function fetchReturnItems(
   departmentId?: string | null,
 ): Promise<ReturnType<typeof summarizeReturnItems>> {
   const records = await client.query(
-    `SELECT (r.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS return_date,
+    `SELECT ${shiftDateSql("r.created_at")}::text AS return_date,
             r.return_no,
             COALESCE(i.product_name, ri.product_name) AS product_name,
             COALESCE(i.unit_name, ri.unit_label) AS unit_name,
@@ -67,14 +68,14 @@ export async function fetchReturnItems(
           WHERE ct.note = 'Manual return ' || r.return_no || ': credit reversed'
           LIMIT 1
        ) c_manual ON true
-      WHERE (r.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      WHERE ${shiftDateSql("r.created_at")} >= $1::date
+        AND ${shiftDateSql("r.created_at")} <= $2::date
       ORDER BY r.created_at, r.id, ri.created_at, ri.id`,
     [from, to],
   );
 
   const billLines = await client.query(
-    `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS return_date,
+    `SELECT ${shiftDateSql("s.created_at")}::text AS return_date,
             NULL::text AS return_no,
             i.product_name,
             i.unit_name,
@@ -91,8 +92,8 @@ export async function fetchReturnItems(
        LEFT JOIN customers c ON c.id = s.customer_id
       WHERE i.qty < 0
         AND s.status = 'completed'
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ${shiftDateSql("s.created_at")} >= $1::date
+        AND ${shiftDateSql("s.created_at")} <= $2::date
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
     [from, to],
   );

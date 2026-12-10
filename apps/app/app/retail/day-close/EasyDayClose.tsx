@@ -44,6 +44,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 export interface EasyBucket {
   bills: number;
@@ -700,18 +701,6 @@ interface DayCloseFetch {
   counters: Array<{ counter_no: number }>;
 }
 
-function todayInTenantTz(): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Karachi",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 
 /**
  * Counter popup (Classic + Cards): "Shift Close" opens the easy
@@ -741,7 +730,7 @@ export function DayClosePopup({
 }) {
   const [data, setData] = useState<DayCloseFetch | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const date = dateProp ?? today;
   const isPastDay = date !== today;
   const dateLabel = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {

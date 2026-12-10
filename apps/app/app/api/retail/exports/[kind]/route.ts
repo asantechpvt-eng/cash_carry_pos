@@ -180,6 +180,7 @@ import {
 import { fetchTransferReport } from "@/lib/retail-transfer-store";
 import { transferLocationLabel } from "@/lib/retail-transfer";
 import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
+import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 
 const CUSTOMER_LEDGER_KIND_LABELS: Record<string, string> = {
   credit_sale: "Credit Sale",
@@ -250,7 +251,7 @@ function isRealDate(s: string): boolean {
 
 /** A from/to range, defaulting to the current calendar month. */
 function monthRange(url: URL): { from: string; to: string } | null {
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const from = url.searchParams.get("from") ?? today.slice(0, 8) + "01";
   const to = url.searchParams.get("to") ?? today;
   if (!DATE_RE.test(from) || !isRealDate(from)) return null;
@@ -972,8 +973,8 @@ const branchRole = await sessionRole(session);
     if (kind === "sales") {
       const values: unknown[] = [];
       const where: string[] = [];
-      if (range?.from) { values.push(range.from); where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $${values.length}::date`); }
-      if (range?.to) { values.push(range.to); where.push(`(s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $${values.length}::date`); }
+      if (range?.from) { values.push(range.from); where.push(`${shiftDateSql("s.created_at")} >= $${values.length}::date`); }
+      if (range?.to) { values.push(range.to); where.push(`${shiftDateSql("s.created_at")} <= $${values.length}::date`); }
       // Premium filters (owner Dec 7, 2026): ?itemId=<SKU> keeps only
       // bills containing that item — the same rule the Sales list
       // uses, so the file matches the filtered screen.
@@ -1329,8 +1330,8 @@ const branchRole = await sessionRole(session);
              JOIN retail_sales s ON s.id = i.sale_id
              JOIN products p ON p.id = i.product_id
             WHERE s.status = 'completed'
-              AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-              AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${itemWhere}
+              AND ${shiftDateSql("s.created_at")} >= $1::date
+              AND ${shiftDateSql("s.created_at")} <= $2::date${itemWhere}
             GROUP BY i.product_id, p.name, p.sku
             ORDER BY total_paisa DESC, p.name ASC`,
           itemValues,
@@ -1376,13 +1377,13 @@ const branchRole = await sessionRole(session);
                 u.full_name AS cashier_name,
                 s.status, s.payment_method, s.split_legs,
                 s.subtotal_paisa, s.discount_paisa, s.total_paisa,
-                (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+                ${shiftDateSql("s.created_at")}::text AS sale_date,
                 (SELECT array_agg(DISTINCT i.department_id) FROM retail_sale_items i WHERE i.sale_id = s.id) AS department_ids
            FROM retail_sales s
            LEFT JOIN branches b ON b.id = s.branch_id
            LEFT JOIN users u ON u.id = s.cashier_user_id
-          WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${saleWhere}
+          WHERE ${shiftDateSql("s.created_at")} >= $1::date
+            AND ${shiftDateSql("s.created_at")} <= $2::date${saleWhere}
           ORDER BY s.created_at ASC, s.id ASC`,
         saleValues,
       );
@@ -1576,7 +1577,7 @@ const branchRole = await sessionRole(session);
           `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
              FROM credit_transactions
             WHERE customer_id = $1
-              AND (created_at AT TIME ZONE 'Asia/Karachi')::date < $2::date`,
+              AND ${shiftDateSql("created_at")} < $2::date`,
           [premiumCustomerId, from],
         );
         opening = num(openingRes.rows[0]?.balance_paisa ?? 0);
@@ -1852,7 +1853,7 @@ const branchRole = await sessionRole(session);
     // on the screen; the month expense stays chain-wide (expenses
     // carry no branch), as on the screen.
     if (kind === "dashboard") {
-      const date = todayInTenantTz();
+      const date = currentShiftDate();
       const monthStart = `${date.slice(0, 8)}01`;
       const branchesRes = await client.query<{ id: string; name: string }>(
         "SELECT id, name FROM branches WHERE is_active = true ORDER BY name",
@@ -1878,7 +1879,7 @@ const branchRole = await sessionRole(session);
            FROM retail_sales s
            LEFT JOIN branches b ON b.id = s.branch_id
            LEFT JOIN users u ON u.id = s.cashier_user_id
-          WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${todayBranchSql}
+          WHERE ${shiftDateSql("s.created_at")} = $1::date${todayBranchSql}
           ORDER BY s.created_at ASC, s.id ASC`,
         todayParams,
       );
@@ -1906,7 +1907,7 @@ const branchRole = await sessionRole(session);
            JOIN retail_sales s ON s.id = i.sale_id
            JOIN products p ON p.id = i.product_id
           WHERE s.status = 'completed'
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${itemsBranchSql}`,
+            AND ${shiftDateSql("s.created_at")} = $1::date${itemsBranchSql}`,
         itemsParams,
       );
       const grossProfitEstimate = grossProfitEstimatePaisa(
@@ -1951,8 +1952,8 @@ const branchRole = await sessionRole(session);
       const monthSalesRes = await client.query(
         `SELECT total_paisa FROM retail_sales
           WHERE status = 'completed'
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${monthBranchSql}`,
+            AND ${shiftDateSql("created_at")} >= $1::date
+            AND ${shiftDateSql("created_at")} <= $2::date${monthBranchSql}`,
         monthParams,
       );
       const monthSale = monthSalesRes.rows.reduce((s, r) => s + num(r.total_paisa), 0);
@@ -1964,8 +1965,8 @@ const branchRole = await sessionRole(session);
            JOIN retail_sales s ON s.id = i.sale_id
            JOIN products p ON p.id = i.product_id
           WHERE s.status = 'completed'
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-            AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${monthItemsBranchSql}`,
+            AND ${shiftDateSql("s.created_at")} >= $1::date
+            AND ${shiftDateSql("s.created_at")} <= $2::date${monthItemsBranchSql}`,
         monthItemsParams,
       );
       const monthProfit = grossProfitEstimatePaisa(

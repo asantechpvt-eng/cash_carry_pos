@@ -20,6 +20,7 @@ import {
   topMissedSales,
 } from "@/lib/retail-missed-sales-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // /api/retail/missed-sales (186, Candela completion T3) — Candela
 // O6 missed-sale recording: a customer asked for an item the shop
@@ -46,14 +47,6 @@ async function gates(
   return null;
 }
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function POST(req: Request) {
   const session = await requireSession();
@@ -117,7 +110,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const to = params.get("to") ?? todayInTenantTz();
+  const to = params.get("to") ?? currentShiftDate();
   const from = params.get("from") ?? to;
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
     return badRequest("from and to must be in YYYY-MM-DD format");

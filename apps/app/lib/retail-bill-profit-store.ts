@@ -16,6 +16,8 @@ import {
   type BillProfitTotals,
 } from "@/lib/retail-bill-profit";
 import { billRefForSale } from "@/lib/retail-receipt";
+import { shiftDateSql, type ShiftSettings } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -141,14 +143,14 @@ const BILL_CTE = `
     ) retb ON retb.sale_id = s.id
   )`;
 
-function buildWhere(filters: BillProfitFilters): {
+function buildWhere(filters: BillProfitFilters, shift: ShiftSettings): {
   where: string;
   params: unknown[];
 } {
   const params: unknown[] = [filters.from, filters.to];
   const clauses: string[] = [
-    `(created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date`,
-    `(created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+    `${shiftDateSql("created_at", shift)} >= $1::date`,
+    `${shiftDateSql("created_at", shift)} <= $2::date`,
   ];
   const push = (clause: string, value: unknown) => {
     params.push(value);
@@ -212,7 +214,8 @@ export async function fetchBillProfit(
   const page = Math.max(filters.page ?? 1, 1);
   const pageSize = Math.min(Math.max(filters.pageSize ?? 50, 1), 200);
   const sort = filters.sort ?? "date_desc";
-  const { where, params } = buildWhere(filters);
+  const shift = await fetchShiftSettings(client);
+  const { where, params } = buildWhere(filters, shift);
 
   // One WHERE for page + totals + export, applied over the CTE.
   const filtered = `${BILL_CTE} SELECT * FROM bills WHERE ${where}`;
@@ -239,8 +242,8 @@ export async function fetchBillProfit(
     `SELECT DISTINCT s.cashier_user_id AS id, u.full_name AS name
        FROM retail_sales s
        JOIN users u ON u.id = s.cashier_user_id
-      WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      WHERE ${shiftDateSql("s.created_at", shift)} >= $1::date
+        AND ${shiftDateSql("s.created_at", shift)} <= $2::date
       ORDER BY u.full_name`,
     [filters.from, filters.to],
   );
@@ -278,7 +281,8 @@ export async function fetchBillProfitExportRows(
   filters: BillProfitFilters,
 ): Promise<{ rows: BillProfitRow[]; totals: BillProfitTotals }> {
   const sort = filters.sort ?? "date_desc";
-  const { where, params } = buildWhere(filters);
+  const shift = await fetchShiftSettings(client);
+  const { where, params } = buildWhere(filters, shift);
   const res = await client.query(
     `${BILL_CTE}
      SELECT * FROM bills

@@ -35,6 +35,7 @@ import {
 import { createPortal } from "react-dom";
 import { apiGet } from "@/lib/client";
 import { btnGhostCls, inputCls, selectCls } from "../../components/ui";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // ---------------------------------------------------------------------------
 // Dates (Asia/Karachi, same rule as the rest of the app)
@@ -49,8 +50,15 @@ export function karachiToday(): string {
   }).format(new Date());
 }
 
+/** Shift date (07:00-03:00, owner Dec 10): after midnight up to
+ *  03:00 still belongs to yesterday's shift. Presets use this so
+ *  Today/Yesterday/This month match the server's shift bucketing. */
+export function shiftToday(): string {
+  return currentShiftDate();
+}
+
 export function karachiMonthRange(): { from: string; to: string } {
-  const to = karachiToday();
+  const to = shiftToday();
   return { from: `${to.slice(0, 8)}01`, to };
 }
 
@@ -70,7 +78,7 @@ export const QUICK_RANGES: { key: QuickRangeKey; label: string }[] = [
 ];
 
 export function quickRange(key: QuickRangeKey): { from: string; to: string } {
-  const today = karachiToday();
+  const today = shiftToday();
   switch (key) {
     case "today":
       return { from: today, to: today };

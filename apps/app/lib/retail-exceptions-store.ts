@@ -17,6 +17,7 @@
 //     (details->>'approved_by') and the audit row's day. Amount is
 //     the voided total from the same audit details.
 import type { PoolClient } from "pg";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 export interface CashierExceptionRow {
   cashier_user_id: string;
@@ -77,13 +78,13 @@ export async function fetchCashierExceptions(
     }
     const res = await client.query(
       `SELECT s.cashier_user_id, u.full_name AS cashier_name,
-              (s.updated_at AT TIME ZONE 'Asia/Karachi')::date AS business_date,
+              ${shiftDateSql("s.updated_at")} AS business_date,
               COUNT(*)::int AS voids_count,
               COALESCE(SUM(s.total_paisa), 0) AS voids_paisa
          FROM retail_sales s
          LEFT JOIN users u ON u.id = s.cashier_user_id
         WHERE s.status = 'void'
-          AND (s.updated_at AT TIME ZONE 'Asia/Karachi')::date BETWEEN $1::date AND $2::date
+          AND ${shiftDateSql("s.updated_at")} BETWEEN $1::date AND $2::date
           ${cashierFilter}
         GROUP BY s.cashier_user_id, u.full_name, business_date`,
       params,
@@ -105,13 +106,13 @@ export async function fetchCashierExceptions(
     }
     const res = await client.query(
       `SELECT s.cashier_user_id, u.full_name AS cashier_name,
-              (s.created_at AT TIME ZONE 'Asia/Karachi')::date AS business_date,
+              ${shiftDateSql("s.created_at")} AS business_date,
               COUNT(*)::int AS discounts_count,
               COALESCE(SUM(s.discount_paisa), 0) AS discounts_paisa
          FROM retail_sales s
          LEFT JOIN users u ON u.id = s.cashier_user_id
         WHERE s.status = 'completed' AND s.discount_paisa > 0
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date BETWEEN $1::date AND $2::date
+          AND ${shiftDateSql("s.created_at")} BETWEEN $1::date AND $2::date
           ${cashierFilter}
         GROUP BY s.cashier_user_id, u.full_name, business_date`,
       params,
@@ -133,13 +134,13 @@ export async function fetchCashierExceptions(
     }
     const res = await client.query(
       `SELECT a.details->>'approved_by' AS approver_id, u.full_name AS approver_name,
-              (a.created_at AT TIME ZONE 'Asia/Karachi')::date AS business_date,
+              ${shiftDateSql("a.created_at")} AS business_date,
               COUNT(*)::int AS overrides_count,
               COALESCE(SUM((a.details->>'total_paisa')::bigint), 0) AS overrides_paisa
          FROM audit_log a
          LEFT JOIN users u ON u.id = (a.details->>'approved_by')::uuid
         WHERE a.action = 'retail.sale.void'
-          AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date BETWEEN $1::date AND $2::date
+          AND ${shiftDateSql("a.created_at")} BETWEEN $1::date AND $2::date
           ${approverFilter}
         GROUP BY approver_id, u.full_name, business_date`,
       params,

@@ -27,15 +27,16 @@ import {
   type SupplierPaymentRow,
 } from "@/lib/retail-reports-c7";
 import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL } from "@/lib/retail-banks";
+import { businessShiftDateSql, shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-const PKT_DATE = `(s.created_at AT TIME ZONE 'Asia/Karachi')::date`;
-const PKT_DATE_T = `(t.created_at AT TIME ZONE 'Asia/Karachi')::date`;
-const PKT_DATE_R = `(r.created_at AT TIME ZONE 'Asia/Karachi')::date`;
-const PKT_DATE_A = `(a.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+const PKT_DATE = shiftDateSql("s.created_at");
+const PKT_DATE_T = shiftDateSql("t.created_at");
+const PKT_DATE_R = shiftDateSql("r.created_at");
+const PKT_DATE_A = shiftDateSql("a.created_at");
 
 // ---------------------------------------------------------------------------
 // A-21 — Bank Deposit Summary
@@ -106,7 +107,7 @@ export async function fetchBankDeposits(
   const params = branchId !== null ? [from, to, branchId] : [from, to];
   const res = await client.query(
     `SELECT * FROM (
-       SELECT m.business_date::text AS date, m.bank_id, b.name AS bank_name,
+       SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date, m.bank_id, b.name AS bank_name,
               m.amount_paisa, 'deposit' AS source,
               NULL::uuid AS sale_id, NULL::text AS customer_name,
               m.branch_id, br.name AS branch_name,
@@ -117,7 +118,7 @@ export async function fetchBankDeposits(
          LEFT JOIN branches br ON br.id = m.branch_id
          LEFT JOIN users u ON u.id = m.created_by
         WHERE m.kind = 'bank_deposit'
-          AND m.business_date >= $1::date AND m.business_date <= $2::date
+          AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
           ${branchClause("m")}
        UNION ALL
        SELECT (${PKT_DATE})::text AS date, s.payment_bank_id AS bank_id,
@@ -321,7 +322,7 @@ export async function fetchBankDeposits(
        UNION ALL
        -- (227) Receiving by Bank Transfer: IN to the named bank,
        -- type name mentioned like an expense head.
-       SELECT m.business_date::text AS date, m.bank_id,
+       SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date, m.bank_id,
               b.name AS bank_name, m.amount_paisa,
               'receiving_bank' AS source, NULL::uuid AS sale_id,
               CASE WHEN a.code = '3000' THEN 'ACC Account'
@@ -335,11 +336,11 @@ export async function fetchBankDeposits(
          LEFT JOIN accounts a ON a.id = m.account_head_id
          LEFT JOIN users u ON u.id = m.created_by
         WHERE m.kind = 'receiving' AND m.payment_method = 'bank_transfer'
-          AND m.business_date >= $1::date AND m.business_date <= $2::date
+          AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
           ${branchClause("m")}
        UNION ALL
        -- (227) Receiving by Card: IN to the Card Bank.
-       SELECT m.business_date::text AS date,
+       SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
               COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) AS bank_id,
               COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
               m.amount_paisa,
@@ -355,7 +356,7 @@ export async function fetchBankDeposits(
          LEFT JOIN accounts a ON a.id = m.account_head_id
          LEFT JOIN users u ON u.id = m.created_by
         WHERE m.kind = 'receiving' AND m.payment_method = 'card'
-          AND m.business_date >= $1::date AND m.business_date <= $2::date
+          AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
           ${branchClause("m")}
      ) rows
      ORDER BY date, created_at`,
@@ -402,7 +403,7 @@ export async function fetchCustomerReceipts(
   const opening = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
        FROM credit_transactions
-      WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date < $1::date
+      WHERE ${shiftDateSql("created_at")} < $1::date
         ${customerId ? "AND customer_id = $2" : ""}`,
     customerId ? [from, customerId] : [from],
   );
@@ -602,11 +603,11 @@ export async function fetchCashPosition(
     [from, to],
   );
   const movements = await client.query(
-    `SELECT business_date::text AS date, kind,
+    `SELECT ${businessShiftDateSql("business_date", "created_at")}::text AS date, kind,
             COALESCE(SUM(amount_paisa), 0) AS amount_paisa
        FROM retail_cash_movements
-      WHERE business_date >= $1::date AND business_date <= $2::date
-      GROUP BY business_date, kind`,
+      WHERE ${businessShiftDateSql("business_date", "created_at")} >= $1::date AND ${businessShiftDateSql("business_date", "created_at")} <= $2::date
+      GROUP BY 1, kind`,
     [from, to],
   );
   // Latest cash count per counter per day (float + counted).
@@ -614,7 +615,7 @@ export async function fetchCashPosition(
     `SELECT DISTINCT ON (counter_no, business_date)
             business_date::text AS date, float_paisa, counted_cash_paisa
        FROM retail_cash_counts
-      WHERE business_date >= $1::date AND business_date <= $2::date
+      WHERE ${businessShiftDateSql("business_date", "created_at")} >= $1::date AND ${businessShiftDateSql("business_date", "created_at")} <= $2::date
       ORDER BY counter_no, business_date, created_at DESC`,
     [from, to],
   );

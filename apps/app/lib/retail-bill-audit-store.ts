@@ -29,6 +29,7 @@ import {
   type BillAuditType,
 } from "@/lib/retail-bill-audit";
 import { billRefForSale } from "@/lib/retail-receipt";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -239,8 +240,8 @@ function buildWhere(filters: BillAuditFilters): {
   // audit_log RLS is permissive, so the tenant filter is explicit).
   const params: unknown[] = [filters.tenantId, filters.from, filters.to];
   const clauses: string[] = [
-    `(changed_at AT TIME ZONE 'Asia/Karachi')::date >= $2::date`,
-    `(changed_at AT TIME ZONE 'Asia/Karachi')::date <= $3::date`,
+    `${shiftDateSql("changed_at")} >= $2::date`,
+    `${shiftDateSql("changed_at")} <= $3::date`,
   ];
   const push = (clause: string, value: unknown) => {
     params.push(value);
@@ -392,8 +393,8 @@ export async function fetchBillAudit(
   // Filter choices come from the range itself (branch lock still
   // applies: a bound staff member only ever sees own-branch names).
   const peopleParams: unknown[] = [filters.tenantId, filters.from, filters.to];
-  let peopleWhere = `(changed_at AT TIME ZONE 'Asia/Karachi')::date >= $2::date
-        AND (changed_at AT TIME ZONE 'Asia/Karachi')::date <= $3::date`;
+  let peopleWhere = `${shiftDateSql("changed_at")} >= $2::date
+        AND ${shiftDateSql("changed_at")} <= $3::date`;
   if (filters.branchId) {
     peopleParams.push(filters.branchId);
     peopleWhere += ` AND branch_id = $${peopleParams.length}`;

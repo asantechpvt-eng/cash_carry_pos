@@ -25,6 +25,7 @@ import {
   validateExpenseForm,
   type ExpenseFilter,
 } from "@/lib/retail-expenses";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // GET /api/retail/expenses?filter=<preset> — the retail Expenses
 // page's list (Xona full-parity, Nov 2026): the shop's MANUAL
@@ -83,7 +84,7 @@ export async function GET(req: Request) {
     );
   }
   const filter: ExpenseFilter = rawFilter;
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const range = resolveExpenseFilterRange(filter, today);
   // "all" is unbounded: the widest range the table can hold.
   const from = range.from ?? "2000-01-01";

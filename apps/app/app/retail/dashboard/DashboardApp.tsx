@@ -63,6 +63,7 @@ import {
 } from "../../components/ui";
 import { ExportButtons } from "../components/ReportSections";
 import DailySummaryButton from "../components/DailySummaryButton";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 interface GroupRow {
   branch_id: string | null;
@@ -589,18 +590,6 @@ function TopSellingProducts({ products }: { products: XonaTopProduct[] }) {
   );
 }
 
-function todayInTenantTz(): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Karachi",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 
 function fmtTime(iso: string): string {
   const d = new Date(iso);
@@ -648,8 +637,8 @@ export default function DashboardApp() {
   } | null>(null);
 
   // Sales report controls.
-  const [from, setFrom] = useState<string>(() => todayInTenantTz());
-  const [to, setTo] = useState<string>(() => todayInTenantTz());
+  const [from, setFrom] = useState<string>(() => currentShiftDate());
+  const [to, setTo] = useState<string>(() => currentShiftDate());
   const [groupBy, setGroupBy] = useState<"day" | "branch" | "counter">("day");
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);

@@ -48,7 +48,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
-import { karachiMonthRange, karachiToday } from "../components/PremiumFilterBar";
+import { karachiMonthRange, shiftToday } from "../components/PremiumFilterBar";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 
 export type AccountsTab = "transactions" | "heads";
@@ -85,7 +85,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   const [range, setRange] = useState<AccountsRange>("today");
   const [customFrom, setCustomFrom] = useState(month.from);
   const [customTo, setCustomTo] = useState(month.to);
-  const bounds = accountsRangeBounds(range, karachiToday(), {
+  const bounds = accountsRangeBounds(range, shiftToday(), {
     from: customFrom,
     to: customTo,
   });
@@ -653,7 +653,7 @@ function VoucherModal({
   onClose: () => void;
   onSave: (body: Record<string, unknown>) => void;
 }) {
-  const [date, setDate] = useState(karachiToday());
+  const [date, setDate] = useState(shiftToday());
   const [memo, setMemo] = useState("");
   // (228) Branch lazmi: default = header current branch (owner),
   // staff apni bound branch. Voucher kabhi branch-less nahi jata.

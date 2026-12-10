@@ -15,9 +15,11 @@ test("a Karachi evening is still the same Karachi day, not tomorrow (UTC)", () =
     karachiDateString(new Date("2026-11-23T20:00:00Z")),
     "2026-11-24",
   );
+  // Shift time (231, owner Dec 10): 01:00 AM is still yesterday's
+  // shift (07:00-03:00), so the month default ends Nov 23.
   assert.deepEqual(karachiMonthRange(new Date("2026-11-23T20:00:00Z")), {
     from: "2026-11-01",
-    to: "2026-11-24",
+    to: "2026-11-23",
   });
 });
 
@@ -33,11 +35,12 @@ test("a Karachi morning is the same day in both zones", () => {
   });
 });
 
-test("the month rolls over in Karachi, not UTC", () => {
-  // 2026-11-30 20:00 UTC = 2026-12-01 01:00 PKT: December already.
+test("the month rolls over with the shift, not at midnight", () => {
+  // 2026-11-30 20:00 UTC = 2026-12-01 01:00 PKT: still the
+  // Nov 30 shift (07:00-03:00), so still November's range.
   assert.deepEqual(karachiMonthRange(new Date("2026-11-30T20:00:00Z")), {
-    from: "2026-12-01",
-    to: "2026-12-01",
+    from: "2026-11-01",
+    to: "2026-11-30",
   });
   // 2026-11-30 18:00 UTC = 2026-11-30 23:00 PKT: still November.
   assert.deepEqual(karachiMonthRange(new Date("2026-11-30T18:00:00Z")), {

@@ -10,8 +10,9 @@ import {
   summarizeSalespersonSales,
   type SalespersonSaleLineInput,
 } from "@/lib/retail-salesperson-report";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
-const PKT_DATE = `(s.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+const PKT_DATE = shiftDateSql("s.created_at");
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);

@@ -17,6 +17,7 @@ import {
   fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/purchases?from=YYYY-MM-DD&to=YYYY-MM-DD —
 // the retail purchases report (Phase 5, Xona parity): goods received
@@ -34,14 +35,6 @@ import {
 const ROLES = ["owner", "supervisor"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function isRealDate(s: string): boolean {
   const d = new Date(`${s}T00:00:00Z`);
@@ -59,7 +52,7 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const from = params.get("from") ?? today.slice(0, 8) + "01";
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !isRealDate(from)) {

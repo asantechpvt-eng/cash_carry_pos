@@ -23,6 +23,7 @@ import {
   fetchHOfficeAccounts,
   fetchHOfficeEntries,
 } from "@/lib/retail-h-office-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // H-Office ledger (229, owner Dec 10, 2026 ~19:19): named
 // head-office accounts like the Supplier/Customer Ledger.
@@ -33,14 +34,6 @@ import {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function todayKarachi(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 async function gate() {
   const session = await requireSession();
@@ -90,7 +83,7 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const scoped = await scopeBranch(session, params.get("branch"));
   if ("error" in scoped) return scoped.error;
-  const today = todayKarachi();
+  const today = currentShiftDate();
   const from = params.get("from") ?? "2000-01-01";
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {

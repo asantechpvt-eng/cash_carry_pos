@@ -26,6 +26,8 @@ import {
 } from "@/lib/retail-cash-movements";
 import { fetchCounterCashSalesPaisa } from "@/lib/retail-cash-counts-store";
 import { splitLegsFromStored } from "@/lib/retail-split";
+import { shiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -66,8 +68,9 @@ export async function fetchZReport(
   );
   const businessName = nameRes.rows[0]?.name ?? null;
 
+  const shift = await fetchShiftSettings(client);
   const conditions: string[] = [
-    "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+    `${shiftDateSql("s.created_at", shift)} = $1::date`,
   ];
   const values: unknown[] = [businessDate];
   if (scope.branchId !== null) {

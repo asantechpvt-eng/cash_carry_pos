@@ -3,6 +3,7 @@
 // report route and the export route so a download can never
 // disagree with the screen.
 import type { PoolClient } from "pg";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -73,8 +74,8 @@ export async function fetchPurchases(
             g.posted_at::text AS posted_at,
             (SELECT count(*)::int FROM retail_grn_items i WHERE i.grn_id = g.id) AS item_count
        FROM retail_grns g
-      WHERE (g.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (g.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+      WHERE ${shiftDateSql("g.created_at")} >= $1::date
+        AND ${shiftDateSql("g.created_at")} <= $2::date
         AND ($3::uuid IS NULL OR g.branch_id = $3 OR (g.branch_id IS NULL AND $3 = $4))${supplierWhere}
       ORDER BY g.created_at DESC
       LIMIT 500`,
@@ -107,8 +108,8 @@ export async function fetchPurchases(
        FROM retail_purchase_returns r
        LEFT JOIN retail_grns g ON g.id = r.grn_id
       WHERE r.status = 'sent' AND r.sent_at IS NOT NULL
-        AND (r.sent_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (r.sent_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ${shiftDateSql("r.sent_at")} >= $1::date
+        AND ${shiftDateSql("r.sent_at")} <= $2::date
         AND ($3::uuid IS NULL OR r.branch_id = $3 OR (r.branch_id IS NULL AND $3 = $4))${retSupplierWhere}
       ORDER BY r.sent_at DESC
       LIMIT 500`,

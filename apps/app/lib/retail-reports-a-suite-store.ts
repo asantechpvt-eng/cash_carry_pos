@@ -30,12 +30,13 @@ import { fetchSupplierLedger } from "@/lib/retail-supplier-ledger-store";
 import { fetchRetailExpenses } from "@/lib/retail-expenses-store";
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
 import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL } from "@/lib/retail-banks";
+import { businessShiftDateSql, shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-const PKT_DATE = `(s.created_at AT TIME ZONE 'Asia/Karachi')::date`;
+const PKT_DATE = shiftDateSql("s.created_at");
 
 // ---------------------------------------------------------------------------
 // Shared: every active customer with their credit entries
@@ -268,7 +269,7 @@ export async function fetchBankSummary(
         AND leg->>'method' IN ('card', 'bank_transfer')
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
       UNION ALL
-     SELECT m.business_date::text AS date,
+     SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
             m.bank_id AS bank_id,
             b.name AS bank_name,
             'deposit' AS kind,
@@ -276,22 +277,22 @@ export async function fetchBankSummary(
        FROM retail_cash_movements m
        LEFT JOIN retail_banks b ON b.id = m.bank_id
       WHERE m.kind = 'bank_deposit'
-        AND m.business_date >= $1::date AND m.business_date <= $2::date
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
       UNION ALL
      -- (213) Supplier paid from bank: OUT (negative).
-     SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
+     SELECT ${shiftDateSql("t.created_at")}::text AS date,
             t.bank_id, b.name AS bank_name,
             'supplier_payment' AS kind, t.amount_paisa
        FROM supplier_transactions t
        LEFT JOIN retail_banks b ON b.id = t.bank_id
       WHERE t.kind = 'payment'
         AND t.payment_method IN ('bank_transfer','cheque')
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ${shiftDateSql("t.created_at")} >= $1::date
+        AND ${shiftDateSql("t.created_at")} <= $2::date
       UNION ALL
      -- (218) Supplier paid by card: OUT of the Card Bank, shown in
      -- the Card section — never merged into the bank figures.
-     SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
+     SELECT ${shiftDateSql("t.created_at")}::text AS date,
             COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) AS bank_id,
             COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
             'card_supplier_payment' AS kind, t.amount_paisa
@@ -299,11 +300,11 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = t.bank_id
       WHERE t.kind = 'payment'
         AND t.payment_method = 'card'
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ${shiftDateSql("t.created_at")} >= $1::date
+        AND ${shiftDateSql("t.created_at")} <= $2::date
       UNION ALL
      -- (218) Customer khata receipt by card: IN to the Card Bank.
-     SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
+     SELECT ${shiftDateSql("t.created_at")}::text AS date,
             COALESCE(${CARD_BANK_ID_SQL}, t.bank_id) AS bank_id,
             COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
             'card_customer_receipt' AS kind, -t.amount_paisa AS amount_paisa
@@ -311,19 +312,19 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = t.bank_id
       WHERE t.kind = 'payment'
         AND t.payment_method = 'card'
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ${shiftDateSql("t.created_at")} >= $1::date
+        AND ${shiftDateSql("t.created_at")} <= $2::date
       UNION ALL
      -- (213) Customer khata receipt into bank: IN.
-     SELECT ((t.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS date,
+     SELECT ${shiftDateSql("t.created_at")}::text AS date,
             t.bank_id, b.name AS bank_name,
             'customer_receipt' AS kind, -t.amount_paisa AS amount_paisa
        FROM credit_transactions t
        LEFT JOIN retail_banks b ON b.id = t.bank_id
       WHERE t.kind = 'payment'
         AND t.payment_method IN ('bank_transfer','cheque')
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ${shiftDateSql("t.created_at")} >= $1::date
+        AND ${shiftDateSql("t.created_at")} <= $2::date
       UNION ALL
      -- (219) Expense paid from bank: OUT, clearly mentioned.
      SELECT e.expense_date::text AS date,

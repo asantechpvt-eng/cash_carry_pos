@@ -16,6 +16,7 @@ import {
   fetchManualProfits,
   insertManualProfit,
 } from "@/lib/retail-manual-profits-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // /api/retail/reports/manual-profits (Phase 5, Xona parity):
 // hand-entered profit the till did not capture. Owner/supervisor
@@ -29,14 +30,6 @@ import {
 const ROLES = ["owner", "supervisor"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function isRealDate(s: string): boolean {
   const d = new Date(`${s}T00:00:00Z`);
@@ -58,7 +51,7 @@ export async function GET(req: Request) {
   if (denied) return denied;
 
   const params = new URL(req.url).searchParams;
-  const today = todayInTenantTz();
+  const today = currentShiftDate();
   const from = params.get("from") ?? today.slice(0, 8) + "01";
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !isRealDate(from)) {

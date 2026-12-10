@@ -9,6 +9,7 @@ import {
   type MonthlyRow,
   type MonthlySaleRow,
 } from "@/lib/retail-monthly";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -19,7 +20,7 @@ export async function fetchMonthlySalesProfit(
   year: number,
 ): Promise<MonthlyRow[]> {
   const salesRes = await client.query(
-    `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day,
+    `SELECT ${shiftDateSql("created_at")}::text AS day,
             status, total_paisa
        FROM retail_sales
       WHERE to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY') = $1`,
@@ -32,7 +33,7 @@ export async function fetchMonthlySalesProfit(
   }));
   const itemsRes = await client.query(
     `SELECT i.base_qty, COALESCE(i.cost_paisa, p.cost_paisa, 0) AS cost_paisa,
-            (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day
+            ${shiftDateSql("s.created_at")}::text AS day
        FROM retail_sale_items i
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id

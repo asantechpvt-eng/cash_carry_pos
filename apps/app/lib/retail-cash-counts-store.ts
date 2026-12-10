@@ -16,6 +16,11 @@ import {
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { syncCashVarianceHit } from "@/lib/retail-cash-variance-hit-store";
+import {
+  businessShiftDateSql,
+  shiftDateSql,
+} from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -74,13 +79,14 @@ export async function fetchCounterCashSalesPaisa(
   // Null keeps the old chain-wide figure (legacy unscoped counts).
   branchId?: string | null,
 ): Promise<number> {
+  const shift = await fetchShiftSettings(client);
   const res = await client.query(
     `SELECT COALESCE(SUM(LEAST(COALESCE(amount_received_paisa, total_paisa), total_paisa)), 0) AS cash_paisa
        FROM retail_sales
       WHERE status = 'completed' AND payment_method = 'cash'
         AND counter_no = $2
         ${branchId ? `AND branch_id = $3` : ""}
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+        AND ${shiftDateSql("created_at", shift)} = $1::date`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
   // (Dec 3, split clarity) A split bill's cash leg is cash in
@@ -97,7 +103,7 @@ export async function fetchCounterCashSalesPaisa(
         AND leg->>'method' = 'cash'
         AND s.counter_no = $2
         ${branchId ? `AND s.branch_id = $3` : ""}
-        AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+        AND ${shiftDateSql("s.created_at", shift)} = $1::date`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
   return num(res.rows[0]?.cash_paisa) + num(splitRes.rows[0]?.split_cash_paisa);
@@ -117,12 +123,13 @@ async function fetchSafeDropsPaisa(
   // subtracts only its own drops.
   branchId?: string | null,
 ): Promise<number> {
+  const shift = await fetchShiftSettings(client);
   const res = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS drops_paisa
        FROM retail_cash_movements
       WHERE kind = 'safe_drop' AND counter_no = $2
         ${branchId ? `AND branch_id = $3` : ""}
-        AND business_date = $1::date`,
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
   return num(res.rows[0]?.drops_paisa);
@@ -295,8 +302,9 @@ export async function fetchCounterDrawerExpected(
   counterNo: number,
   branchId?: string | null,
 ): Promise<CounterDrawerExpected> {
+  const shift = await fetchShiftSettings(client);
   const conditions: string[] = [
-    "(s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date",
+    `${shiftDateSql("s.created_at", shift)} = $1::date`,
     "s.counter_no = $2",
   ];
   const values: unknown[] = [businessDate, counterNo];
@@ -346,7 +354,7 @@ export async function fetchCounterDrawerExpected(
          FROM retail_sale_returns r
          LEFT JOIN users u ON u.id = r.created_by
         WHERE r.sale_id IS NULL
-          AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date`,
+          AND ${shiftDateSql("r.created_at", shift)} = $1::date`,
       [businessDate],
     );
     manualReturns = mrRes.rows.map((r) => ({
@@ -368,7 +376,7 @@ export async function fetchCounterDrawerExpected(
        FROM credit_transactions
       WHERE kind = 'payment'
         AND (payment_method IS NULL OR payment_method = 'cash')
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+        AND ${shiftDateSql("created_at", shift)} = $1::date
         ${branchId ? "AND branch_id = $2" : ""}`,
     branchId ? [businessDate, branchId] : [businessDate],
   );
@@ -403,7 +411,7 @@ export async function fetchCounterDrawerExpected(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS total
        FROM retail_cash_movements
       WHERE kind = 'receiving' AND payment_method = 'cash' AND counter_no = $2
-        AND business_date = $1::date
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
         ${branchId ? "AND branch_id = $3" : ""}`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
@@ -412,7 +420,7 @@ export async function fetchCounterDrawerExpected(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS total
        FROM retail_cash_movements
       WHERE kind = 'owner_cash_out' AND payment_method = 'cash' AND counter_no = $2
-        AND business_date = $1::date
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
         ${branchId ? "AND branch_id = $3" : ""}`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
   );
@@ -428,7 +436,7 @@ export async function fetchCounterDrawerExpected(
        FROM supplier_transactions
       WHERE kind = 'payment'
         AND (payment_method IS NULL OR payment_method = 'cash')
-        AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date
+        AND ${shiftDateSql("created_at", shift)} = $1::date
         ${branchId ? "AND branch_id = $2" : ""}`,
     branchId ? [businessDate, branchId] : [businessDate],
   );
@@ -442,7 +450,7 @@ export async function fetchCounterDrawerExpected(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS deposits
        FROM retail_cash_movements
       WHERE kind = 'bank_deposit' AND counter_no = $2
-        AND business_date = $1::date
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
         AND source_cash_count_id IS NULL
         ${branchId ? "AND branch_id = $3" : ""}`,
     branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],

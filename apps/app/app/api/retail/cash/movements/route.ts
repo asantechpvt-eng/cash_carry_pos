@@ -33,6 +33,8 @@ import {
   fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
+import { currentShiftDate, karachiParts } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/cash/movements?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
 // POST /api/retail/cash/movements { kind, businessDate, counterNo?, branchId?, amountPaisa, note? }
@@ -48,14 +50,6 @@ import {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 function formatRs(paisa: number): string {
   return `Rs ${(paisa / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
@@ -100,7 +94,7 @@ export async function GET(req: Request) {
   if (dateParam !== null && !DATE_RE.test(dateParam)) {
     return badRequest("date must be in YYYY-MM-DD format");
   }
-  const date = dateParam ?? todayInTenantTz();
+  const date = dateParam ?? (await withTenant(session.tenantId, async (client) => currentShiftDate(new Date(), await fetchShiftSettings(client))));
   const branchParam = params.get("branch");
   const counterParam = params.get("counter");
   if (counterParam !== null && !/^\d+$/.test(counterParam)) {
@@ -204,12 +198,20 @@ export async function POST(req: Request) {
     if (!branchId && (input.kind === "receiving" || input.kind === "owner_cash_out")) {
       branchId = meta.userBranchId ?? meta.mainBranchId ?? null;
     }
+    // (231) A movement stamped with the calendar today belongs to
+    // the current SHIFT date (01:30 AM = yesterday's shift).
+    const shift = await fetchShiftSettings(client);
+    const businessDate =
+      input.business_date === karachiParts(new Date()).date
+        ? currentShiftDate(new Date(), shift)
+        : input.business_date;
     const result = await recordCashMovement(
       client,
       session.tenantId,
       session.userId,
       {
         ...input,
+        business_date: businessDate,
         branch_id: branchId,
         counter_no: scope.counterNo ?? input.counter_no,
       },

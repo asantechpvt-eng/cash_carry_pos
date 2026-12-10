@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
+import { currentShiftDate } from "@/lib/retail-shift-time";
 
 const REPORT_ROLES = ["owner", "supervisor"] as const;
 
@@ -48,7 +49,8 @@ export function isRealDate(s: string): boolean {
 export function parseReportRange(
   params: URLSearchParams,
 ): { from: string; to: string } | { error: string } {
-  const today = todayInTenantTz();
+  // (231) Report ranges are shift dates; default = this shift month.
+  const today = currentShiftDate();
   const from = params.get("from") ?? `${today.slice(0, 8)}01`;
   const to = params.get("to") ?? today;
   if (!DATE_RE.test(from) || !isRealDate(from)) {

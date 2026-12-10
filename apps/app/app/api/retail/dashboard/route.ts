@@ -38,6 +38,12 @@ import {
   fetchPerBranchStockValue,
 } from "@/lib/retail-consolidated-store";
 import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+import {
+  businessShiftDateSql,
+  currentShiftDate,
+  shiftDateSql,
+} from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // GET /api/retail/dashboard?branch=<id|all> — the Retail Owner
 // Dashboard (Retail POS C3): today's sales, the gross profit
@@ -146,16 +152,6 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
-/** Today in the tenant timezone (Asia/Karachi, as everywhere here) —
- *  copied from the day-close API so the two always agree. */
-function todayInTenantTz(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 export async function GET(req: Request) {
   const session = await requireSession();
@@ -209,9 +205,10 @@ export async function GET(req: Request) {
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
 
-  const date = todayInTenantTz();
-
   const data = await withTenant(session.tenantId, async (client) => {
+    // (231, owner Dec 10) Today = current SHIFT date (07:00-03:00).
+    const shift = await fetchShiftSettings(client);
+    const date = currentShiftDate(new Date(), shift);
     // The scope predicate the sales queries share (parameterised —
     // branchId/cashierUserId are validated above, but the queries
     // still bind them): a scoped (cashier) view filters to the
@@ -243,7 +240,7 @@ export async function GET(req: Request) {
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
-        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${todayScopeSql}
+        WHERE ${shiftDateSql("s.created_at", shift)} = $1::date${todayScopeSql}
         ORDER BY s.created_at ASC, s.id ASC`,
       todayParams,
     );
@@ -275,7 +272,7 @@ export async function GET(req: Request) {
          JOIN retail_sales s ON s.id = i.sale_id
          JOIN products p ON p.id = i.product_id
         WHERE s.status = 'completed'
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${scopeWhere(itemsParams)}`,
+          AND ${shiftDateSql("s.created_at", shift)} = $1::date${scopeWhere(itemsParams)}`,
       itemsParams,
     );
     const grossProfitEstimate = grossProfitEstimatePaisa(
@@ -355,11 +352,11 @@ export async function GET(req: Request) {
         : yearStart;
     const rangeParams: unknown[] = [rangeStart, date];
     const rangeSalesRes = await client.query(
-      `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+      `SELECT ${shiftDateSql("created_at", shift)}::text AS sale_date,
               status, total_paisa
          FROM retail_sales
-        WHERE (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-          AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${scopeWhere(rangeParams, "retail_sales")}`,
+        WHERE ${shiftDateSql("created_at", shift)} >= $1::date
+          AND ${shiftDateSql("created_at", shift)} <= $2::date${scopeWhere(rangeParams, "retail_sales")}`,
       rangeParams,
     );
     const rangeSales: XonaDailySaleRow[] = rangeSalesRes.rows.map((r) => ({
@@ -369,15 +366,15 @@ export async function GET(req: Request) {
     }));
     const rangeItemsParams: unknown[] = [rangeStart, date];
     const rangeItemsRes = await client.query(
-      `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS sale_date,
+      `SELECT ${shiftDateSql("s.created_at", shift)}::text AS sale_date,
               i.product_id, i.product_name, i.base_qty,
               p.cost_paisa, i.line_total_paisa
          FROM retail_sale_items i
          JOIN retail_sales s ON s.id = i.sale_id
          JOIN products p ON p.id = i.product_id
         WHERE s.status = 'completed'
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${scopeWhere(rangeItemsParams)}`,
+          AND ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${scopeWhere(rangeItemsParams)}`,
       rangeItemsParams,
     );
     const rangeItems: XonaDailyItemRow[] = rangeItemsRes.rows.map((r) => ({
@@ -461,7 +458,7 @@ export async function GET(req: Request) {
     const tillRecRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE business_date = $1::date AND kind = 'receiving' AND payment_method = 'cash'${tillBranch}`,
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'receiving' AND payment_method = 'cash'${tillBranch}`,
       tillVals,
     );
     const todayCashExpensesPaisa = num(tillExpRes.rows[0]?.total);
@@ -469,7 +466,7 @@ export async function GET(req: Request) {
     const tillOwnerOutRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE business_date = $1::date AND kind = 'owner_cash_out' AND payment_method = 'cash'${tillBranch}`,
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'owner_cash_out' AND payment_method = 'cash'${tillBranch}`,
       tillVals,
     );
     const todayOwnerCashOutPaisa = num(tillOwnerOutRes.rows[0]?.total);
@@ -479,14 +476,14 @@ export async function GET(req: Request) {
       `SELECT COALESCE(SUM(-amount_paisa), 0) AS total
          FROM supplier_transactions
         WHERE kind = 'payment' AND payment_method = 'cash'
-          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${tillBranch}`,
+          AND ${shiftDateSql("created_at", shift)} = $1::date${tillBranch}`,
       tillVals,
     );
     const tillCustRes = await client.query(
       `SELECT COALESCE(SUM(-amount_paisa), 0) AS total
          FROM credit_transactions
         WHERE kind = 'payment' AND payment_method = 'cash'
-          AND (created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${tillBranch}`,
+          AND ${shiftDateSql("created_at", shift)} = $1::date${tillBranch}`,
       tillVals,
     );
     const todaySupplierCashPaisa = num(tillSupRes.rows[0]?.total);

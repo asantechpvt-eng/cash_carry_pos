@@ -33,6 +33,7 @@ import {
   fetchReportScopeMeta,
   resolveReportScope,
 } from "@/lib/retail-counter-session";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 // Retail sales API (037, Retail POS C1 counter). Every route is
 // behind requireFeature("retail_counter"), whose check runs the
@@ -189,13 +190,13 @@ export async function GET(req: Request) {
       where.push(`branch_id = ${push(branchId)}`);
     }
     if (date) {
-      where.push(`(created_at AT TIME ZONE 'Asia/Karachi')::date = ${push(date)}::date`);
+      where.push(`${shiftDateSql("created_at")} = ${push(date)}::date`);
     }
     if (from) {
-      where.push(`(created_at AT TIME ZONE 'Asia/Karachi')::date >= ${push(from)}::date`);
+      where.push(`${shiftDateSql("created_at")} >= ${push(from)}::date`);
     }
     if (to) {
-      where.push(`(created_at AT TIME ZONE 'Asia/Karachi')::date <= ${push(to)}::date`);
+      where.push(`${shiftDateSql("created_at")} <= ${push(to)}::date`);
     }
     if (counterNo !== null) {
       where.push(`counter_no = ${push(counterNo)}`);

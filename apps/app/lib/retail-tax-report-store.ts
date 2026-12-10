@@ -21,6 +21,7 @@ import {
   type TaxReportTotals,
 } from "@/lib/retail-tax-report";
 import { billRefForSale } from "@/lib/retail-receipt";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -74,8 +75,8 @@ function buildWhere(filters: TaxReportFilters): {
 } {
   const params: unknown[] = [filters.authority, filters.from, filters.to];
   const clauses: string[] = [
-    `(created_at AT TIME ZONE 'Asia/Karachi')::date >= $2::date`,
-    `(created_at AT TIME ZONE 'Asia/Karachi')::date <= $3::date`,
+    `${shiftDateSql("created_at")} >= $2::date`,
+    `${shiftDateSql("created_at")} <= $3::date`,
   ];
   const push = (clause: string, value: unknown) => {
     params.push(value);
