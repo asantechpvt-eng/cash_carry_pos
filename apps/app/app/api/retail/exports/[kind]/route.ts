@@ -1543,7 +1543,11 @@ const branchRole = await sessionRole(session);
                               ? "Expense (out)"
                               : e.source === "expense_card_payment"
                                 ? "Card — expense (out)"
-                                : "Drawer deposit",
+                                : e.source === "receiving_bank"
+                                  ? "Receiving (in)"
+                                  : e.source === "receiving_card"
+                                    ? "Card — receiving (in)"
+                                    : "Drawer deposit",
           customer_name: e.customer_name,
           branch_name: e.branch_name,
           note: e.note,

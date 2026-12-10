@@ -76,10 +76,16 @@ export async function GET(req: Request) {
   if (new URL(req.url).searchParams.get("options") === "receiving") {
     const permDenied = await requirePermission(session, "expenses");
     if (permDenied) return permDenied;
-    const receiving_heads = await withTenant(session.tenantId, (client) =>
-      fetchReceivingHeads(client, session.tenantId),
-    );
-    return NextResponse.json({ receiving_heads });
+    const result = await withTenant(session.tenantId, async (client) => {
+      const receiving_heads = await fetchReceivingHeads(client, session.tenantId);
+      // (227) Bank select for Bank Transfer receiving — transfer
+      // banks only; Card money goes to the Card Bank on its own.
+      const banksRes = await client.query(
+        "SELECT id, name, is_card_bank FROM retail_banks WHERE is_active = true ORDER BY is_card_bank, name",
+      );
+      return { receiving_heads, banks: banksRes.rows };
+    });
+    return NextResponse.json(result);
   }
   const permDenied = await requirePermission(session, "day_close");
   if (permDenied) return permDenied;
@@ -232,6 +238,12 @@ export async function POST(req: Request) {
     if (outcome.error === "taken_by_required") {
       return error(400, "Cash Withdrawal — the name of the person who took the cash (Taken by) is required.");
     }
+    if (outcome.error === "bank_required") {
+      return error(400, "Select the bank this receiving came into");
+    }
+    if (outcome.error === "acc_type_needs_cash") {
+      return error(400, "ACC Account type is cash in the drawer — select Cash as the payment method, or pick another receiving type.");
+    }
     const cap = formatRs(outcome.capPaisa);
     return error(
       400,
@@ -266,9 +278,11 @@ export async function DELETE(req: Request) {
   const result = await withTenant(session.tenantId, async (client) => {
     const found = await client.query(
       `SELECT m.id, m.kind, m.branch_id, m.business_date::text AS business_date,
-              m.amount_paisa, m.note, m.party_name, a.code AS head_code, a.name AS head_name
+              m.amount_paisa, m.note, m.party_name, m.payment_method,
+              b.name AS bank_name, a.code AS head_code, a.name AS head_name
          FROM retail_cash_movements m
          LEFT JOIN accounts a ON a.id = m.account_head_id
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
         WHERE m.id = $1 AND m.kind IN ('receiving', 'owner_cash_out')`,
       [id],
     );
@@ -289,6 +303,8 @@ export async function DELETE(req: Request) {
         row.head_code === "3000"
           ? "ACC Account"
           : ((row.head_name as string | null) ?? null),
+      paymentMethod: ((row.payment_method as string | null) ?? "cash") as "cash" | "bank_transfer" | "card" | "owner_pocket",
+      bankName: (row.bank_name as string | null) ?? null,
     });
     if (isFailure(reversal)) throw new MoneyJournalError(reversal);
     await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [id]);

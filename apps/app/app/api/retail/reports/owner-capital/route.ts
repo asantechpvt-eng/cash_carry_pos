@@ -140,6 +140,21 @@ export async function GET(req: Request) {
             AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
             AND ($3::uuid IS NULL OR t.branch_id = $3)
          UNION ALL
+         -- (227) Receiving by ACC Account: bande ne pocket se rakha,
+         -- drawer/bank untouched — drawings side, naam ke saath.
+         SELECT m.business_date::text, m.created_at, 'drawings_out',
+                'Receiving',
+                CASE WHEN a.code = '3000' THEN 'ACC Account'
+                     ELSE COALESCE(a.name, 'Other Income') END,
+                m.note, m.party_name, m.amount_paisa, b.name, u.full_name
+           FROM retail_cash_movements m
+           LEFT JOIN accounts a ON a.id = m.account_head_id
+           LEFT JOIN branches b ON b.id = m.branch_id
+           LEFT JOIN users u ON u.id = m.created_by
+          WHERE m.kind = 'receiving' AND m.payment_method = 'owner_pocket'
+            AND m.business_date >= $1::date AND m.business_date <= $2::date
+            AND ($3::uuid IS NULL OR m.branch_id = $3)
+         UNION ALL
          SELECT m.business_date::text, m.created_at, 'drawings_out',
                 'Cash Withdrawal', 'Cash Withdrawal',
                 m.note, m.party_name, m.amount_paisa, b.name, u.full_name
