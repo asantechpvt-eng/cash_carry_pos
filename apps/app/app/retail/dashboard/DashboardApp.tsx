@@ -1490,7 +1490,7 @@ export default function DashboardApp() {
               </div>
             ) : null}
             <p className="mt-3 text-xs text-faint">
-              A single day in this report matches the Day Close figures for that day. Voided sales are excluded from every total.
+              A single day in this report matches the Shift Close figures for that day. Voided sales are excluded from every total.
             </p>
           </Card>
           </div>

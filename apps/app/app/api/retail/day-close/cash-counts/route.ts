@@ -106,7 +106,7 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
     return {
       counts: await fetchCashCounts(client, date, requestedBranchId),
       settings: await fetchRetailWave2Settings(client),
-      // Phase 2 (165): the default opening float the Day Close form
+      // Phase 2 (165): the default opening float the Shift Close form
       // prefills — the owner's configured float for the shop.
       cashSettings: await fetchRetailCashSettings(client),
     };

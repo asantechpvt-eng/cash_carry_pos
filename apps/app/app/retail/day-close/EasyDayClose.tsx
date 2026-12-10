@@ -5,15 +5,15 @@
 // close kasy krna", "D.Close ka button ap classic m b lga do
 // popup m ay ... or my today ka b".
 //
-// One plain summary used in three places: the Day Close page,
-// the Classic/Cards "Day Close" popup (with the 1-2-3 steps) and
+// One plain summary used in three places: the Shift Close page,
+// the Classic/Cards "Shift Close" popup (with the 1-2-3 steps) and
 // the "My Today" popup (view-only). Top→bottom, no mental
 // arithmetic, zero lines hidden, ONE final line: "Cash you
 // should have". The steps card says exactly how to close:
 //   1) Count the cash in the drawer
 //   2) Write the counted cash here
-//   3) Press the Day Close button
-// and after closing shows "Day closed ✓" with the difference in
+//   3) Press the Shift Close button
+// and after closing shows "Shift closed ✓" with the difference in
 // plain words (Short / Extra / matches).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -163,11 +163,14 @@ export function EasySummary({
   bucket,
   easy,
   compact,
+  hideCards,
   saleTitle = "Today's Sale",
 }: {
   bucket: EasyBucket;
   easy: EasyBlock;
   compact?: boolean;
+  /** Shift Close popup right column: sale as one line, no card row. */
+  hideCards?: boolean;
   /** Past-day settle (pending day closes): the date's sale, not today's. */
   saleTitle?: string;
 }) {
@@ -318,6 +321,14 @@ export function EasySummary({
     ];
     return (
       <div>
+        {hideCards ? (
+          <div>
+            <SectionTitle compact>{saleTitle}</SectionTitle>
+            <Row label="Total sale" value={formatPaisa(bucket.total_paisa)} strong compact />
+            <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} compact />
+            <Row label="Card + Bank" value={formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa)} compact />
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {cards.map((c) => (
             <div key={c.label} className="rounded-xl border border-line bg-panel2 px-3 py-2">
@@ -329,6 +340,7 @@ export function EasySummary({
             </div>
           ))}
         </div>
+        )}
         <div className="mt-1 grid gap-x-6 md:grid-cols-2">
           <div>
             {paidSection}
@@ -374,21 +386,21 @@ function DifferenceLine({ countedPaisa, shouldHavePaisa, recorded }: { countedPa
   const diff = cashDifference(countedPaisa, shouldHavePaisa);
   if (diff.kind === "match") {
     return (
-      <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-semibold text-emerald-600">
+      <p className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-600">
         Cash matches ✓ — counted cash is exactly right.
       </p>
     );
   }
   if (diff.kind === "short") {
     return (
-      <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-base font-semibold text-red-500">
+      <p className="mt-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-500">
         Cash is SHORT by {formatPaisa(diff.diffPaisa)} — counted cash is less than it should be.
         {recorded ? " Recorded as a Cash Shortage expense." : ""}
       </p>
     );
   }
   return (
-    <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-semibold text-emerald-600">
+    <p className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-600">
       Cash is EXTRA by {formatPaisa(diff.diffPaisa)} — counted cash is more than it should be.
       {recorded ? " Recorded as Cash Extra income." : ""}
     </p>
@@ -520,23 +532,23 @@ export function DayCloseSteps({
   const closed = closedNow ?? existingClose;
 
   return (
-    <Card title="Close the Day">
+    <Card title="Close the Shift">
       {showClosed && closed ? (
         <div>
-          <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-lg font-bold text-emerald-600">
-            Day closed ✓ — Counter {closed.counter_no}
+          <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-base font-bold text-emerald-600">
+            Shift closed ✓ — Counter {closed.counter_no}
             {closed.counted_by_name ? ` · closed by ${closed.counted_by_name}` : ""}
           </p>
-          <div className="mt-3">
-            <Row label="Cash counted" value={formatPaisa(closed.counted_cash_paisa)} strong />
+          <div className="mt-2">
+            <Row label="Cash counted" value={formatPaisa(closed.counted_cash_paisa)} strong compact />
             {closed.expected_cash_paisa !== null && (
-              <Row label="Cash you should have" value={formatPaisa(closed.expected_cash_paisa)} />
+              <Row label="Cash you should have" value={formatPaisa(closed.expected_cash_paisa)} compact />
             )}
             {(closed.deposit_paisa ?? 0) > 0 && (
-              <Row label="Bank deposit" value={formatPaisa(closed.deposit_paisa ?? 0)} />
+              <Row label="Bank deposit" value={formatPaisa(closed.deposit_paisa ?? 0)} compact />
             )}
             {closed.next_float_paisa !== null && closed.next_float_paisa !== undefined && (
-              <Row label="Tomorrow opening float" value={formatPaisa(closed.next_float_paisa)} />
+              <Row label="Tomorrow opening float" value={formatPaisa(closed.next_float_paisa)} compact />
             )}
           </div>
           {closed.expected_cash_paisa !== null && (
@@ -548,7 +560,7 @@ export function DayCloseSteps({
           )}
           <button
             type="button"
-            className={`${btnGhostCls} mt-4`}
+            className={`${btnGhostCls} mt-3`}
             onClick={() => {
               setAgain(true);
               setClosedNow(null);
@@ -559,7 +571,7 @@ export function DayCloseSteps({
         </div>
       ) : (
         <div>
-          <ol className="flex flex-col gap-4">
+          <ol className="flex flex-col gap-3">
             <li className="flex gap-3">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">1</span>
               <p className="pt-0.5 text-base text-ink">
@@ -658,9 +670,9 @@ export function DayCloseSteps({
                   disabled={busy}
                   onClick={() => void closeDay()}
                 >
-                  {busy ? "Closing…" : "Day Close"}
+                  {busy ? "Closing…" : "Shift Close"}
                 </button>
-                <p className="mt-1 text-sm text-muted">{isPastDay ? "Press this button — this day will be settled, deposit will go to bank, kept cash becomes the next day's float." : "Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow's float."}</p>
+                <p className="mt-1 text-sm text-muted">{isPastDay ? "Press this button — this shift will be settled, deposit will go to bank, kept cash becomes the next day's float." : "Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow's float."}</p>
               </div>
             </li>
           </ol>
@@ -702,10 +714,10 @@ function todayInTenantTz(): string {
 }
 
 /**
- * Counter popup (Classic + Cards): "Day Close" opens the easy
+ * Counter popup (Classic + Cards): "Shift Close" opens the easy
  * summary + 1-2-3 steps, completable inside the popup; "My
  * Today" opens the same summary view-only. The bill underneath
- * is untouched — the popup only reads (and, for Day Close,
+ * is untouched — the popup only reads (and, for Shift Close,
  * records the count).
  */
 export function DayClosePopup({
@@ -741,7 +753,7 @@ export function DayClosePopup({
 
   const load = useCallback(async () => {
     try {
-      // Day-level figures, exactly like the Day Close page's
+      // Day-level figures, exactly like the Shift Close page's
       // "All" view — NOT branch-scoped. A branch-scoped fetch
       // excludes manual (bill-less) return refunds (they carry
       // no branch), so the popup's "Cash you should have" would
@@ -773,24 +785,24 @@ export function DayClosePopup({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={mode === "close" ? "Day Close" : "My Today"}
+      aria-label={mode === "close" ? "Shift Close" : "My Today"}
       onClick={onClose}
     >
       <div
-        className={`max-h-[94vh] w-full overflow-y-auto rounded-2xl border border-line bg-panel shadow-2xl ${mode === "today" ? "max-w-5xl p-4" : "max-w-xl p-5"}`}
+        className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-line bg-panel p-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`${mode === "today" ? "mb-2" : "mb-3"} flex items-center justify-between`}>
           <h2 className="text-lg font-bold text-ink">
             {mode === "close"
               ? isPastDay
-                ? `Day Close — ${dateLabel}`
-                : "Day Close"
+                ? `Shift Close — ${dateLabel}`
+                : "Shift Close"
               : "My Today"}
           </h2>
           <DialogCloseButton
             onClose={onClose}
-            label={mode === "close" ? "Close day close" : "Close my today"}
+            label={mode === "close" ? "Close Shift Close" : "Close my today"}
           />
         </div>
         {error && (
@@ -799,9 +811,13 @@ export function DayClosePopup({
           </p>
         )}
         {!data && !error && <p className="text-sm text-muted">Loading today&apos;s figures…</p>}
-        {data && (
-          <div className="flex flex-col gap-4">
-            {mode === "close" && (
+        {data && (mode === "today" ? (
+          <EasySummary bucket={data.consolidated} easy={data.easy} compact />
+        ) : (
+          // Owner Dec 10 ~21:56: Shift Close popup wide one-screen
+          // like My Today — left Close the Shift, right summary.
+          <div className="grid items-start gap-4 lg:grid-cols-[360px_1fr] [&>div>section]:p-4 [&_.card-body]:mt-2">
+            <div>
               <DayCloseSteps
                 date={date}
                 branchId="all"
@@ -809,16 +825,14 @@ export function DayClosePopup({
                 easy={data.easy}
                 onClosed={() => void load()}
               />
-            )}
-            {mode === "today" ? (
-              <EasySummary bucket={data.consolidated} easy={data.easy} compact />
-            ) : (
+            </div>
+            <div>
               <Card title={isPastDay ? `${dateLabel} Summary` : "Today's Summary"}>
-                <EasySummary bucket={data.consolidated} easy={data.easy} saleTitle={isPastDay ? `${dateLabel} Sale` : undefined} />
+                <EasySummary bucket={data.consolidated} easy={data.easy} compact hideCards saleTitle={isPastDay ? `${dateLabel} Sale` : undefined} />
               </Card>
-            )}
+            </div>
           </div>
-        )}
+        ))}
       </div>
     </div>
   );
@@ -882,7 +896,7 @@ function fmtCountTime(iso: string): string {
  * Cash Drawer Note (owner Dec 8 ~05:17: "din ke end par kitna cash
  * hona chahiye vs kitna hai, farq ek nazar mein dikhe").
  *
- * One card on the Day Close page, per counter: the expected cash
+ * One card on the Shift Close page, per counter: the expected cash
  * breakdown (opening float + cash sale + money received − expenses
  * − safe drops = Cash you should have — the same figures the easy
  * close snapshots, so the live difference can never disagree with
@@ -1171,7 +1185,7 @@ export function CashDrawerNote({
                 )}
                 <button
                   type="button"
-                  className={`${btnGhostCls} mt-4`}
+                  className={`${btnGhostCls} mt-3`}
                   onClick={() => {
                     setAgain(true);
                     setReveal(null);

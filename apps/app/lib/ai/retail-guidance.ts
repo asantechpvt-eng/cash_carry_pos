@@ -1466,9 +1466,9 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "reports.hub",
     menu: { label: "Reports", href: "/retail/reports" },
     what: {
-      en: "Reports is the report hub — every report grouped (Account, Audit, Sales, Stock, Purchases, Day Close & Printer, Downloads), each with Nimbus-style filters.",
-      roman: "Reports report hub hai — har report grouped hai (Account, Audit, Sales, Stock, Purchases, Day Close & Printer, Downloads), har aik mein Nimbus-style filters hain.",
-      ur: "Reports رپورٹ ہب ہے — ہر رپورٹ گروپ شدہ ہے (Account، Audit، Sales، Stock، Purchases، Day Close & Printer، Downloads)، ہر ایک میں Nimbus-style فلٹرز ہیں۔",
+      en: "Reports is the report hub — every report grouped (Account, Audit, Sales, Stock, Purchases, Shift Close & Printer, Downloads), each with Nimbus-style filters.",
+      roman: "Reports report hub hai — har report grouped hai (Account, Audit, Sales, Stock, Purchases, Shift Close & Printer, Downloads), har aik mein Nimbus-style filters hain.",
+      ur: "Reports رپورٹ ہب ہے — ہر رپورٹ گروپ شدہ ہے (Account، Audit، Sales، Stock، Purchases، Shift Close & Printer، Downloads)، ہر ایک میں Nimbus-style فلٹرز ہیں۔",
     },
     steps: {
       en: [
@@ -1667,17 +1667,17 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Reports, then the F — Day Close & Printer group.",
+        "Open Reports, then the F — Shift Close & Printer group.",
         "Run the X report any time to check the day so far.",
         "Run the Z report at day end — it is the closing total.",
       ],
       roman: [
-        "Reports kholein, phir F — Day Close & Printer group.",
+        "Reports kholein, phir F — Shift Close & Printer group.",
         "X report din ke darmiyan kabhi bhi chala kar ab tak ka hisaab check karein.",
         "Z report din ke end par chaliyen — ye closing total hai.",
       ],
       ur: [
-        "Reports کھولیں، پھر F — Day Close & Printer گروپ۔",
+        "Reports کھولیں، پھر F — Shift Close & Printer گروپ۔",
         "X رپورٹ دن کے درمیان کبھی بھی چلا کر اب تک کا حساب چیک کریں۔",
         "Z رپورٹ دن کے آخر میں چلائیں — یہ اختتامی کل ہے۔",
       ],
@@ -2285,27 +2285,27 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "day_close",
-    menu: { label: "Day Close", href: "/retail/day-close" },
+    menu: { label: "Shift Close", href: "/retail/day-close" },
     what: {
-      en: "Day Close ends the day — it counts the drawer, checks the cash against what should be there, and closes the day's books.",
-      roman: "Day Close se din band hota hai — drawer gintee hoti hai, cash ko us se milaya jata hai jo hona chahiye, aur din ke books band hote hain.",
-      ur: "Day Close سے دن بند ہوتا ہے — دراز گنتی ہوتی ہے، نقدی کو اس سے ملایا جاتا ہے جو ہونی چاہیے، اور دن کی کتابیں بند ہوتی ہیں۔",
+      en: "Shift Close ends the day — it counts the drawer, checks the cash against what should be there, and closes the day's books.",
+      roman: "Shift Close se din band hota hai — drawer gintee hoti hai, cash ko us se milaya jata hai jo hona chahiye, aur din ke books band hote hain.",
+      ur: "Shift Close سے دن بند ہوتا ہے — دراز گنتی ہوتی ہے، نقدی کو اس سے ملایا جاتا ہے جو ہونی چاہیے، اور دن کی کتابیں بند ہوتی ہیں۔",
     },
     steps: {
       en: [
-        "Open Day Close from the sidebar (owner/supervisor).",
+        "Open Shift Close from the sidebar (owner/supervisor).",
         "The Cash Drawer Note card shows Expected cash (opening float + cash sale + money received − expenses − safe drops).",
         "Count the drawer by denominations (notes Rs 5000/1000/500/100/50/20/10 and coins Rs 5/2/1) — Enter walks the fields, Enter on the last one saves.",
         "The difference shows at once: SHORT in red, EXTRA in green, exact 0 is Balanced. Then close the day.",
       ],
       roman: [
-        "Sidebar se Day Close kholein (owner/supervisor).",
+        "Sidebar se Shift Close kholein (owner/supervisor).",
         "Cash Drawer Note card mein Expected cash nazar aata hai (opening float + cash sale + money received − expenses − safe drops).",
         "Drawer ko denominations se ginein (notes Rs 5000/1000/500/100/50/20/10 aur coins Rs 5/2/1) — Enter se fields badalte hain, aakhri par Enter se save hota hai.",
         "Farq foran nazar aata hai: SHORT laal mein, EXTRA hare mein, exact 0 Balanced hai. Phir din band karein.",
       ],
       ur: [
-        "سائیڈبار سے Day Close کھولیں (مالک/سپروائزر)۔",
+        "سائیڈبار سے Shift Close کھولیں (مالک/سپروائزر)۔",
         "Cash Drawer Note کارڈ میں Expected cash نظر آتا ہے (opening float + cash sale + money received − expenses − safe drops)۔",
         "دراز کو مالیتوں سے گنیں (نوٹ Rs 5000/1000/500/100/50/20/10 اور سکے Rs 5/2/1) — Enter سے فیلڈز بدلتے ہیں، آخری پر Enter سے محفوظ ہوتا ہے۔",
         "فرق فوراً نظر آتا ہے: SHORT سرخ میں، EXTRA سبز میں، بالکل 0 Balanced ہے۔ پھر دن بند کریں۔",

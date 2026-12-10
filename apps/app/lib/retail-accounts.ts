@@ -285,7 +285,7 @@ export function entryDisplay(
   let sourceLabel = SOURCE_LABELS[source] ?? source;
   if (/^supplier payment\b/i.test(m)) sourceLabel = "Supplier Ledger";
   else if (/^customer (payment received|receipt)\b/i.test(m)) sourceLabel = "Customer Ledger";
-  else if (/^cash (extra|shortage|short)\b/i.test(m)) sourceLabel = "Day Close";
+  else if (/^cash (extra|shortage|short)\b/i.test(m)) sourceLabel = "Shift Close";
   else if (/^bank deposit\b/i.test(m)) sourceLabel = "Bank Deposit";
   else if (source === "expense") sourceLabel = "Expense";
   else if (source === "payroll") sourceLabel = "Payroll";

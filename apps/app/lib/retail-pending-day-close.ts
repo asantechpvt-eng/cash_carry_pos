@@ -1,4 +1,4 @@
-// Pending Day Closes (owner Dec 10 ~14:00: "Kl to day close kia
+// Pending Shift Closes (owner Dec 10 ~14:00: "Kl to day close kia
 // ni mn iska but hmay lasy pta chly ga kitny din ka record jma ho
 // gya yaha or day kitny settle krny waly hn kr he day ka kya hisab
 // tha …is m confusion hai").
@@ -7,7 +7,7 @@
 // (sale / expense / receiving / payment), and no counted day-close
 // row exists for it in the branch scope. Days with no activity
 // (shop closed) are never pending, and today is never pending —
-// today is still running, its close is the normal Day Close flow.
+// today is still running, its close is the normal Shift Close flow.
 //
 // Pending days settle OLDEST FIRST, one by one: only the oldest
 // pending day's Settle button is live, so the drawer hisaab is
@@ -46,7 +46,7 @@ export function addDaysIso(iso: string, delta: number): string {
  * The pending list: activity days before today with no counted
  * close, oldest first. `activity` carries one row per day that
  * had money activity (figures already aggregated by the caller
- * with the same cores the Day Close screens use); `closedDates`
+ * with the same cores the Shift Close screens use); `closedDates`
  * is every date that already has a counted close in scope.
  */
 export function pendingDayCloses(input: {

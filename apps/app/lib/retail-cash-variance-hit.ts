@@ -1,7 +1,7 @@
 // Cash short/extra hits the books — pure plan (owner order Dec 8,
 // 2026 ~18:01 PKT: "Ye record hona chahye yrr hit krna chahye").
 //
-// A Day Close / Cash Drawer Note variance used to be display-only:
+// A Shift Close / Cash Drawer Note variance used to be display-only:
 // short cash reduced no profit and extra cash created no income.
 // Now the variance hits exactly once per counter/day/branch count:
 //   SHORT   -> one "Cash Shortage" expense (profit down by the short)

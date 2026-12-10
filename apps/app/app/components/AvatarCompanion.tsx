@@ -335,7 +335,7 @@ export default function AvatarCompanion({
 
   // Retail spoken announcements (Dec 8, 2026 — Asan for Cash &
   // Carry). The counter fires RETAIL_SALE_COMPLETED_EVENT with the
-  // bill's real figures right after a sale completes, and Day Close
+  // bill's real figures right after a sale completes, and Shift Close
   // fires RETAIL_DAY_CLOSE_COMPLETED_EVENT — NO notification row
   // (a row per bill would spam the bell). Same voice pref + mute
   // gate as the notification announcements above, same

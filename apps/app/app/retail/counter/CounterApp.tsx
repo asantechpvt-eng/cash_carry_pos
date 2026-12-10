@@ -2000,7 +2000,7 @@ export default function CounterApp() {
   // Cards view's own Product List popup (the toolbar button) —
   // the same shared popup Classic opens with Alt+L.
   const [cardsProductListOpen, setCardsProductListOpen] = useState(false);
-  // Day Close / My Today popups (Dec 3 ~18:42, owner: "D.Close ka
+  // Shift Close / My Today popups (Dec 3 ~18:42, owner: "D.Close ka
   // button ap classic m b lga do popup m ay ... or my today ka
   // b"): in-place popups over the counter — the open bill is
   // untouched. Classic opens them from its function bar, Cards
@@ -2119,7 +2119,7 @@ export default function CounterApp() {
       // waiting for its price). The popup's own input handlers
       // (Enter/Esc) are separate React listeners and still run.
       if (pendingFloatingRef.current) return;
-      // Day Close / My Today popup open (Dec 3 ~18:42): same
+      // Shift Close / My Today popup open (Dec 3 ~18:42): same
       // rule — no shortcut acts behind the popup.
       if (dayClosePopupRef.current) return;
       if (tillMoneyPopupRef.current) return;
@@ -2643,7 +2643,7 @@ export default function CounterApp() {
       // is NOT guarded: F9 still toggles it closed.
       // (Dec 10, 2026 full-sweep fix) Alt/Ctrl/Meta+F9 is never
       // hijacked, and the shared dialog guard covers the popups
-      // the state list missed: Day Close / My Today, Till Money,
+      // the state list missed: Shift Close / My Today, Till Money,
       // the negative-stock popups, session, batch/credit details.
       if (
         recentBillsF9Blocked({
@@ -7523,7 +7523,7 @@ export default function CounterApp() {
             Product List
           </button>
         )}
-        {/* Day Close / My Today (Dec 3 ~18:42, owner order):
+        {/* Shift Close / My Today (Dec 3 ~18:42, owner order):
             in-place popups over the counter — the open bill is
             untouched. Same popups Classic opens from its
             function bar. */}
@@ -7599,9 +7599,9 @@ export default function CounterApp() {
               className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
               onClick={() => setDayClosePopup("close")}
               aria-pressed={dayClosePopup === "close"}
-              title="Close the day — count the cash, write it, press Day Close"
+              title="Close the day — count the cash, write it, press Shift Close"
             >
-              Day Close
+              Shift Close
             </button>
           </>
         )}
@@ -9674,7 +9674,7 @@ export default function CounterApp() {
         <RetailReceipt receipt={lastReceipt} printBalance={printBalance} />
       )}
 
-      {/* Day Close / My Today popups (Dec 3 ~18:42): in place
+      {/* Shift Close / My Today popups (Dec 3 ~18:42): in place
           over the counter — the open bill is untouched. */}
       {sessionBlocking && (
           <div

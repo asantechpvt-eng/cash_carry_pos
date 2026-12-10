@@ -144,7 +144,7 @@ export async function submitCashCount(
   tenantId: string,
   userId: string,
   input: CashCountInput,
-  // (Day-close-easy) The easy Day Close button snapshots its own
+  // (Day-close-easy) The easy Shift Close button snapshots its own
   // expected figure ("Cash you should have" — float + cash sale +
   // money received − expenses − safe drops, computed by the close
   // route from the same figures the screen shows). When provided
@@ -489,7 +489,7 @@ export async function fetchCounterDrawerExpected(
 // The cash-count row IS the counter's session for the day:
 //   no row        -> session not opened
 //   float-only    -> session ON (opened with the opening float)
-//   counted row   -> session closed (Day Close done)
+//   counted row   -> session closed (Shift Close done)
 // One session per counter/branch/day. Opening records who/when and
 // the denomination breakdown; tomorrow's float carried from the
 // last close prefills the opening float. Re-opening a closed
@@ -597,7 +597,7 @@ export async function fetchCashSession(
  *  per counter/branch/day: opening again while open updates the
  *  float only before any sale is punched is NOT allowed — the
  *  float is the session's opening fact; a correction goes through
- *  re-open by owner/supervisor after close, or the Day Close float
+ *  re-open by owner/supervisor after close, or the Shift Close float
  *  field. Returns an error string when already open/closed. */
 export async function openCashSession(
   client: PoolClient,
@@ -625,7 +625,7 @@ export async function openCashSession(
   }
   if (existing.state === "closed") {
     return {
-      error: `Counter ${args.counterNo} session is already closed for today. Owner or supervisor can re-open it from Day Close.`,
+      error: `Counter ${args.counterNo} session is already closed for today. Owner or supervisor can re-open it from Shift Close.`,
       status: 409,
     };
   }

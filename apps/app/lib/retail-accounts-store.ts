@@ -341,7 +341,7 @@ export async function postManualVoucher(
   // 1040 / Cr Cash 1000, exact two lines) is a drawer bank
   // deposit, not journal-only: it writes the SAME bank_deposit
   // cash movement Till Money writes - named bank channel,
-  // drawer, Day Close / My Today / ACC and A-27 all tie - linked
+  // drawer, Shift Close / My Today / ACC and A-27 all tie - linked
   // to this voucher's journal, so no second journal double-counts.
   // (Till Money deposit journals the same Dr/Cr itself; doing
   // BOTH for one deposit would double it - the modal hint says
@@ -455,7 +455,7 @@ export async function reverseAccountTransaction(
   });
   if (isFailure(reversal)) return reversal;
   // (228) A bank-deposit voucher/deposit reversed here takes its
-  // drawer movement with it — named bank, drawer and Day Close
+  // drawer movement with it — named bank, drawer and Shift Close
   // come back exact with the journal.
   if (movementKind === "bank_deposit") {
     await client.query(

@@ -252,7 +252,7 @@ export function spokenGreeting(lang: AnnouncementLang): string {
 // Retail has no sale-paid notification kind (a row per bill would
 // spam the bell), so the counter speaks through window events
 // instead: the counter fires RETAIL_SALE_COMPLETED_EVENT with the
-// bill's real figures right after a sale completes, and Day Close
+// bill's real figures right after a sale completes, and Shift Close
 // fires RETAIL_DAY_CLOSE_COMPLETED_EVENT. AvatarCompanion listens
 // for both and speaks them under the same voice pref + mute gate
 // as the notification announcements above. No notification row is
@@ -318,11 +318,11 @@ export function retailSaleAnnouncement(
   return `${head} Rs ${amt} received.`;
 }
 
-/** "Day closed. The cash drawer has been counted..." */
+/** "Shift closed. The cash drawer has been counted..." */
 export function retailDayCloseAnnouncement(lang: AnnouncementLang): string {
   return lang === "ur"
     ? "دن بند ہو گیا ہے۔ کیش دراز گن لیا گیا ہے اور دن کے حسابات بند کر دیے گئے ہیں۔"
-    : "Day closed. The cash drawer has been counted and the day's books are closed.";
+    : "Shift closed. The cash drawer has been counted and the day's books are closed.";
 }
 
 /** The "Test voice" sample line, in the device's announcement

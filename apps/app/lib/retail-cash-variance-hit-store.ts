@@ -1,7 +1,7 @@
 // Cash short/extra hits the books — DB sync (207, owner order
 // Dec 8, 2026 ~18:01 PKT: "Ye record hona chahye yrr hit krna
 // chahye"). Called from submitCashCount (the one chokepoint both
-// Day Close save routes share) inside the caller's transaction,
+// Shift Close save routes share) inside the caller's transaction,
 // after the count row is written.
 //
 // The rule (lib/retail-cash-variance-hit.ts): the LATEST count for

@@ -33,7 +33,7 @@
 export const RETAIL_MODULES = [
   { key: "dashboard", label: "Dashboard", href: "/retail/dashboard" },
   { key: "counter", label: "Sale And Return", href: "/retail/counter" },
-  { key: "day_close", label: "Day Close", href: "/retail/day-close" },
+  { key: "day_close", label: "Shift Close", href: "/retail/day-close" },
   { key: "credit", label: "Customer Ledger", href: "/retail/credit" },
   { key: "expenses", label: "Expenses", href: "/retail/expenses" },
   { key: "sales", label: "Sales", href: "/retail/sales" },

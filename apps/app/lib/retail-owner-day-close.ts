@@ -1,8 +1,8 @@
-// Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
+// Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
 // owner k liye b bnana hai") — pure helpers: the date-range presets
 // the chips use and the CSV rows (screen = export, one definition).
 // No DB, no server imports; the API route aggregates with the SAME
-// summarizeDayClose core the cashier Day Close uses, so the two
+// summarizeDayClose core the cashier Shift Close uses, so the two
 // screens can never disagree on a figure.
 
 export type OwnerDayClosePreset =
@@ -125,7 +125,7 @@ export function ownerDayCloseCsvRows(
   d: OwnerDayCloseCsvInput,
 ): string[][] {
   const rows: string[][] = [
-    ["ACC Day Close", `${d.from} to ${d.to}`, d.branchLabel],
+    ["ACC Shift Close", `${d.from} to ${d.to}`, d.branchLabel],
     ["Section", "Item", "Amount (Rs)"],
     ["Sale", `Bills (${d.bills})`, rs(d.totalSalePaisa)],
     ["Sale", "Gross sale", rs(d.grossPaisa)],

@@ -72,7 +72,7 @@ const DEFAULT_ACCOUNTS: {
   { code: "5030", name: "Supplies Expense", type: "expense" },
   { code: "5040", name: "Marketing Expense", type: "expense" },
   { code: "5050", name: "Repairs & Maintenance", type: "expense" },
-  // Cash Shortage (207): a Day Close drawer shortfall journals here
+  // Cash Shortage (207): a Shift Close drawer shortfall journals here
   // (Dr Cash Shortage / Cr Cash) so the short amount hits profit
   // like any other expense. ensureChartOfAccounts inserts it for
   // existing tenants on their next accounting use.
@@ -89,7 +89,7 @@ const DEFAULT_CATEGORIES: { name: string; accountCode: string }[] = [
   { name: "Marketing", accountCode: "5040" },
   { name: "Repairs & Maintenance", accountCode: "5050" },
   { name: "Miscellaneous", accountCode: "5000" },
-  // Cash Shortage (207): system category for Day Close shortfalls.
+  // Cash Shortage (207): system category for Shift Close shortfalls.
   // Deliberately NOT an AUTO category (lib/expense-management-core)
   // — the short amount is real recorded money out, so it counts in
   // the manual expense totals, A-01 and Month Close like rent does.

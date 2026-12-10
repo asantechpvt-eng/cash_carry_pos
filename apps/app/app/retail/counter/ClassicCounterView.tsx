@@ -206,7 +206,7 @@ type PanelKind = "price" | "trx" | "held" | "printer" | "return" | null;
 interface ClassicCounterViewProps {
   /** (Dec 3 ~18:42, owner: "D.Close ka button ap classic m b lga
    *  do popup m ay ... or my today ka b") Function-bar buttons
-   *  opening the Day Close / My Today popups IN PLACE — the open
+   *  opening the Shift Close / My Today popups IN PLACE — the open
    *  bill is untouched. CounterApp owns the popups. */
   onOpenDayClose?: () => void;
   onOpenMyToday?: () => void;
@@ -2828,7 +2828,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
 
   const barBtn =
     // Laptop-responsive fix (Dec 5, owner screenshots): the
-    // function bar wrapped to two rows at 1280/1366 ("Day Close /
+    // function bar wrapped to two rows at 1280/1366 ("Shift Close /
     // Exit" dropped). Below 1400px the buttons step down to 11px
     // so the whole strip holds one line; 1400px+ is unchanged.
     // Bottom-bar fit (Dec 10 ~04:38, owner: "button 2nd line m
@@ -5337,8 +5337,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             </button>
           )}
           {onOpenDayClose && (
-            <button type="button" className={barBtn} onClick={onOpenDayClose} title="Close the day — count the cash, write it, press Day Close">
-              Day Close
+            <button type="button" className={barBtn} onClick={onOpenDayClose} title="Close the day — count the cash, write it, press Shift Close">
+              Shift Close
             </button>
           )}
           <button type="button" className={barBtn} onClick={() => guardLeave("/retail/dashboard", "the Dashboard")} title="Exit to the Dashboard">

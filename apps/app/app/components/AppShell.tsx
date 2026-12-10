@@ -163,12 +163,12 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/till", label: "POS Till", icon: IconTill },
   { href: "/retail/counter", label: "Sale And Return", icon: IconTill },
   { href: "/retail/dashboard", label: "Retail Dashboard", icon: IconOwner },
-  { href: "/retail/day-close", label: "Day Close", icon: IconReports },
-  // Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham
+  { href: "/retail/day-close", label: "Shift Close", icon: IconReports },
+  // Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham
   // ny owner k liye b bnana hai") — the whole shop's day on one
-  // screen, beside the cashier Day Close. Owner/supervisor only
+  // screen, beside the cashier Shift Close. Owner/supervisor only
   // (NAV_ROLES below; the API 403s a cashier).
-  { href: "/retail/owner-day-close", label: "ACC Day Close", icon: IconOwner },
+  { href: "/retail/owner-day-close", label: "ACC Shift Close", icon: IconOwner },
   // (DoE Train B, Nov 2026) Reports + Schemes were built with
   // their APIs, pages and retail-nav allowlist entries but no
   // sidebar entry, so no one could reach them from the shell.
@@ -475,7 +475,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // Retail Counter (037): counter selling — owner/supervisor/cashier,
   // the same roles its APIs allow.
   "/retail/counter": ["owner", "supervisor", "cashier"],
-  // Retail Day Close (C2): the end-of-day money view is
+  // Retail Shift Close (C2): the end-of-day money view is
   // owner/supervisor only, matching its API. Cashiers close from
   // the counter screen, as in the restaurant pattern — except a
   // bakery / department-store cashier, who sees their OWN day-close

@@ -29,17 +29,17 @@ import { fetchBillProfit } from "@/lib/retail-bill-profit-store";
 import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
-// — Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
+// — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
 // owner k liye b bnana hai"): the whole shop's day on one screen.
 // Owner/supervisor ONLY — a cashier never sees it (403 here, no menu
-// entry), even with the day_close tick; the cashier Day Close is
+// entry), even with the day_close tick; the cashier Shift Close is
 // untouched. Branch lock holds: the owner picks all/one branch, a
 // supervisor stays bound to their own (resolveReportScope, the same
 // scope rule every report uses).
 //
 // Every figure is the SAME figure its home screen shows, by
 // construction: sale/payment buckets come from summarizeDayClose
-// (the cashier Day Close core) over the range's rows; gross profit
+// (the cashier Shift Close core) over the range's rows; gross profit
 // is fetchBillProfit's totals (Bill Wise Gross Profit / A-01 rule);
 // bank balances are fetchBankBalances (A-21/A-27 rows, Card Bank and
 // bank channels apart); supplier payable is fetchTotalPayablePaisa
@@ -116,7 +116,7 @@ export async function GET(req: Request) {
       return ` AND ${col} = $${vals.length}`;
     };
 
-    // Sale rows for the range -> the Day Close core aggregation.
+    // Sale rows for the range -> the Shift Close core aggregation.
     const saleVals: unknown[] = [from, to];
     const saleRes = await client.query(
       `SELECT s.branch_id, b.name AS branch_name, s.counter_no,
@@ -156,7 +156,7 @@ export async function GET(req: Request) {
       split_legs: splitLegsFromStored(r.split_legs),
     }));
     // Manual (bill-less) returns: all-branch view only, exactly as
-    // the cashier Day Close attributes them.
+    // the cashier Shift Close attributes them.
     let manualReturns: DayCloseManualReturnRow[] = [];
     if (branchId === null) {
       const mrRes = await client.query(
@@ -255,7 +255,7 @@ export async function GET(req: Request) {
     );
     let safeDropsPaisa = 0;
     let bankDepositsPaisa = 0;
-    // (223, owner Dec 10) Till receiving in range — ACC Day Close
+    // (223, owner Dec 10) Till receiving in range — ACC Shift Close
     // shows it and the drawer adds it, same value as My Today.
     let receivingPaisa = 0;
     let ownerCashOutPaisa = 0;
@@ -265,7 +265,7 @@ export async function GET(req: Request) {
       if (r.kind === "receiving" && r.payment_method === "cash") receivingPaisa = num(r.total);
       if (r.kind === "owner_cash_out" && r.payment_method === "cash") ownerCashOutPaisa = num(r.total);
     }
-    // (225, owner Dec 10) Receiving by TYPE — ACC Day Close names
+    // (225, owner Dec 10) Receiving by TYPE — ACC Shift Close names
     // kis cheez ki receiving hai, same total as the drawer line.
     const recTypeVals: unknown[] = [from, to];
     const recTypeRes = await client.query(
@@ -330,7 +330,7 @@ export async function GET(req: Request) {
             AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
             AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("t.branch_id", entryVals)}
          UNION ALL
-         -- (228) Purchase return exact naam — ACC Day Close.
+         -- (228) Purchase return exact naam — ACC Shift Close.
          SELECT r.sent_at, 'purchase_return', 'Purchase Return', r.supplier_name, NULL,
                 r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa
            FROM retail_purchase_returns r

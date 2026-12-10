@@ -380,7 +380,7 @@ export function validateCheckoutCompletion(
 // "credit order hai cash paid mn kuch payment likhty hn to wo
 // cash hona chahye or baki credit m"). A credit order where the
 // cashier typed a Cash Paid amount settles SPLIT: the typed part
-// is cash in the drawer (My Today / Day Close / ACC Day Close /
+// is cash in the drawer (My Today / Shift Close / ACC Shift Close /
 // reports cash bucket), the remainder goes on the customer's
 // khata — the existing PARTIAL PAID sale, reached automatically
 // from the Credit mode instead of forcing the cashier to find

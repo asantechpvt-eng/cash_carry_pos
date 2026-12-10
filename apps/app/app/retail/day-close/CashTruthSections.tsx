@@ -1,6 +1,6 @@
 "use client";
 
-// Cash-truth sections on the Day Close screen (165, Phase 2):
+// Cash-truth sections on the Shift Close screen (165, Phase 2):
 // the Safe Drops & Bank Deposits card and the printed Z slip.
 // Both live on the day-close page because that is where the cash
 // is counted at the end of the day — the movements chain and the

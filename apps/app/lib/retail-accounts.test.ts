@@ -143,7 +143,7 @@ test("entry display: ledger source + method word, never bare Manual Voucher", ()
     entryDisplay("manual", "Customer payment received — Bilal (Cash)", [{ account_code: "1000" }, { account_code: "1100" }]),
     { sourceLabel: "Customer Ledger", methodLabel: "Cash" },
   );
-  assert.equal(entryDisplay("manual", "Cash Extra", []).sourceLabel, "Day Close");
+  assert.equal(entryDisplay("manual", "Cash Extra", []).sourceLabel, "Shift Close");
   assert.equal(entryDisplay("manual", "Rent paid", []).sourceLabel, "Manual Voucher");
 });
 

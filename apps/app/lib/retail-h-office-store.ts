@@ -2,7 +2,7 @@
 // Named head-office accounts, like a supplier ledger: money paid
 // out from the till and money received through Receiving both land
 // here as retail_cash_movements rows linked by h_office_account_id,
-// so the ledger balance, My Today, Day Close, ACC Day Close,
+// so the ledger balance, My Today, Shift Close, ACC Shift Close,
 // Account Transactions and the H-Office Report always agree.
 // Balance = opening + received - paid out. The journal moves
 // Owner's Equity (3000) — profit and loss never move.

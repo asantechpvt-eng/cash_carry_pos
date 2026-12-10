@@ -1,6 +1,6 @@
 "use client";
 
-// Retail Day Close screen (Retail POS C2) — one day, every counter.
+// Retail Shift Close screen (Retail POS C2) — one day, every counter.
 // Top: the easy close (owner Dec 3 ~18:40) — 1-2-3 steps card +
 // plain "Today's Summary" ending in "Cash you should have"
 // (./EasyDayClose.tsx). Below, unchanged: per-counter cards with
@@ -350,8 +350,8 @@ export default function DayCloseApp() {
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Day Close"
-        subtitle="Close the day in 3 easy steps: count the cash, write it, press Day Close. Today's full summary is below."
+        title="Shift Close"
+        subtitle="Close the day in 3 easy steps: count the cash, write it, press Shift Close. Today's full summary is below."
         back="sidebar"
         tone="light"
         actions={
@@ -402,7 +402,7 @@ export default function DayCloseApp() {
       />
 
       <div className="retail-scroll">
-      {/* Pending Day Closes (owner Dec 10 ~14:00): missed days
+      {/* Pending Shift Closes (owner Dec 10 ~14:00): missed days
           saaf upar, oldest first settle. Renders nothing when
           every past day is settled. */}
       <PendingDayCloses

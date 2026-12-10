@@ -14,7 +14,7 @@
 // Payment Status (145): paid → all paid, unpaid (credit) → all
 // pending, partial → received paid, the rest pending. Voided
 // bills are listed, struck through, and count in no total; void
-// is the same PIN void Day Close uses.
+// is the same PIN void Shift Close uses.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
@@ -91,7 +91,7 @@ export default function SalesApp() {
   const [item, setItem] = useState<PickerOption | null>(null);
   const productSearch = useRetailProductSearch();
 
-  // PIN void dialog (the same void Day Close uses).
+  // PIN void dialog (the same void Shift Close uses).
   const [voidSale, setVoidSale] = useState<RetailSaleSummaryRow | null>(null);
   const [pin, setPin] = useState("");
   // (173, Candela C5) Void reason — required by the API.

@@ -72,7 +72,7 @@ export async function GET(req: Request) {
   if (denied) return denied;
   // (225, owner Dec 10) Receiving type options for the counter
   // popup — governed by the Expenses & Receiving tick, like the
-  // receiving itself, not by Day Close.
+  // receiving itself, not by Shift Close.
   if (new URL(req.url).searchParams.get("options") === "receiving") {
     const permDenied = await requirePermission(session, "expenses");
     if (permDenied) return permDenied;
@@ -141,7 +141,7 @@ export async function GET(req: Request) {
     // (213) The drawer's live figure for the form is the true
     // drawer (float + cash sale + cash received − cash expenses
     // − cash supplier payments − safe drops − bank deposits) —
-    // the same figure Day Close shows.
+    // the same figure Shift Close shows.
     const drawer = await fetchCounterDrawerExpected(client, date, counterNo, listBranchId);
     return {
       movements,
@@ -171,7 +171,7 @@ export async function POST(req: Request) {
   if ("error" in parsed) return badRequest(parsed.error);
   const input = parsed.input;
   // (223) Receiving is counter money-in: the Expenses & Receiving
-  // tick governs it; safe drops / deposits stay on Day Close.
+  // tick governs it; safe drops / deposits stay on Shift Close.
   const permDenied = await requirePermission(
     session,
     input.kind === "receiving" || input.kind === "owner_cash_out" ? "expenses" : "day_close",

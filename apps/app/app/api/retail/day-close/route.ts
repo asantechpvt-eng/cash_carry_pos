@@ -427,7 +427,7 @@ export async function GET(req: Request) {
     // (226, owner Dec 10 ~04:02) Har entry exact naam ke saath —
     // generic Expense/Receiving row nahi: expense head + paid to,
     // receiving type + received from, H-Office taken by,
-    // customer/supplier naam. My Today + Day Close dono yahi list.
+    // customer/supplier naam. My Today + Shift Close dono yahi list.
     const entryVals: unknown[] = [date];
     const branchCondE = (col: string) => {
       if (scope.branchId === null) return "";
@@ -508,7 +508,7 @@ export async function GET(req: Request) {
     const expensesPaisa = num(expRes.rows[0]?.total);
     const moneyReceivedPaisa = num(recRes.rows[0]?.total);
     // The day's recorded closes (latest counted row per counter)
-    // — the screen shows "Day closed ✓" from these.
+    // — the screen shows "Shift closed ✓" from these.
     const countsRes = await client.query(
       `SELECT c.counter_no, c.counted_cash_paisa, c.expected_cash_paisa,
               c.variance_paisa, c.float_paisa, u.full_name AS counted_by_name,

@@ -1,10 +1,10 @@
 "use client";
 
-// Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
+// Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
 // owner k liye b bnana hai") — the whole shop's day on one screen,
 // owner/supervisor only. Every figure comes from
 // /api/retail/day-close/owner, which aggregates with the same core
-// as the cashier Day Close and the same sources as A-01/A-05/A-21/
+// as the cashier Shift Close and the same sources as A-01/A-05/A-21/
 // A-27, so this screen always ties to the reports. A minus figure
 // is always RED (owner Dec 9: "ye minus ku aya or red ku ni aya").
 
@@ -402,7 +402,7 @@ export default function OwnerDayCloseApp() {
       );
       setData(d);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load ACC Day Close.");
+      setError(e instanceof Error ? e.message : "Could not load ACC Shift Close.");
     } finally {
       setLoading(false);
     }
@@ -501,7 +501,7 @@ export default function OwnerDayCloseApp() {
         <MenuBackButtons />
         <div className="min-w-0 flex-1">
           <h1 className="text-[24px] font-bold leading-none tracking-tight text-ink">
-            ACC Day Close
+            ACC Shift Close
           </h1>
           <p className="mt-1.5 text-sm leading-snug text-muted lg:whitespace-nowrap">
             Sale, money in and out, drawer, banks and profit · Owner / supervisor only
@@ -513,7 +513,7 @@ export default function OwnerDayCloseApp() {
             className="inline-flex h-11 items-center rounded-xl bg-emerald-600 px-6 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
             onClick={() => setShowClose(true)}
           >
-            Day Close
+            Shift Close
           </button>
           <button
             type="button"
@@ -591,7 +591,7 @@ export default function OwnerDayCloseApp() {
         </span>
       </div>
 
-      {/* Pending Day Closes (owner Dec 10 ~14:00): kal close miss
+      {/* Pending Shift Closes (owner Dec 10 ~14:00): kal close miss
           ho to pending din + har din ka hisaab saaf yahin, oldest
           first settle. Nothing renders when all settled. */}
       <PendingDayCloses branch={branch} onSettled={() => void load()} />
@@ -613,7 +613,7 @@ export default function OwnerDayCloseApp() {
               {branchLabel}
             </span>
             <span className="text-xs text-muted">
-              Use the Day Close button above to count the cash and close the day.
+              Use the Shift Close button above to count the cash and close the day.
             </span>
           </div>
 

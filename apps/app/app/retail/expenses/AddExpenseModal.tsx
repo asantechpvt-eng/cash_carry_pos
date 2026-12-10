@@ -295,7 +295,7 @@ export default function AddExpenseModal({
             )}
             {paidFrom === "cash" && (
               <span className="mt-1 block text-xs text-muted">
-                Cash leaves the drawer — Day Close counts it.
+                Cash leaves the drawer — Shift Close counts it.
               </span>
             )}
             {paidFrom === "owner_pocket" && (

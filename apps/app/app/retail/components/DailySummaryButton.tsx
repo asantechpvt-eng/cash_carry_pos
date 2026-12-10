@@ -1,7 +1,7 @@
 "use client";
 
 // One-tap WhatsApp daily summary (T9 advanced, 3.5) — the button
-// the Dashboard and Day Close share. It reads
+// the Dashboard and Shift Close share. It reads
 // /api/retail/daily-summary (the dashboard's own figures) and,
 // on tap, opens WhatsApp with the summary ready for the OWNER's
 // number; the tapper sends it himself (owner decision Nov 30 —

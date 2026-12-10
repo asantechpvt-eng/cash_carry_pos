@@ -37,7 +37,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //
 // One session per counter/branch/day. The cashier opens the day
 // with the opening float (amount or denomination count) — session
-// ON — punches through the day, and Day Close closes the session
+// ON — punches through the day, and Shift Close closes the session
 // (count vs expected, short/extra hit, bank deposit, tomorrow's
 // float). Punching is never hard-blocked by the server (offline
 // tills, late bills); the counter shows the session state and

@@ -701,7 +701,7 @@ function Wave2Card() {
               <input type="checkbox" className="mt-0.5" checked={blindCloseEnabled} onChange={(e) => setBlindCloseEnabled(e.target.checked)} />
               <span>
                 Blind cash close
-                <span className="block text-xs text-muted">On the Day Close screen, the cashier enters the counted cash without seeing the expected figures; expected cash and variance are revealed only after the count is submitted.</span>
+                <span className="block text-xs text-muted">On the Shift Close screen, the cashier enters the counted cash without seeing the expected figures; expected cash and variance are revealed only after the count is submitted.</span>
               </span>
             </label>
             <label className="flex items-start gap-2 text-sm text-ink2">
@@ -1032,7 +1032,7 @@ function CashCard() {
             <Field label="Supervisor approval for stock counts (Rs)" hint="A stock count whose largest line difference is worth more than this needs a supervisor PIN before it can be finalized.">
               <input inputMode="numeric" value={thresholdRs} onChange={(e) => setThresholdRs(e.target.value)} className={inputCls} placeholder="1000" />
             </Field>
-            <Field label="Default opening float (Rs)" hint="The float prefilled on the Day Close count form each day. The cashier can still change it.">
+            <Field label="Default opening float (Rs)" hint="The float prefilled on the Shift Close count form each day. The cashier can still change it.">
               <input inputMode="numeric" value={defaultFloatRs} onChange={(e) => setDefaultFloatRs(e.target.value)} className={inputCls} placeholder="0" />
             </Field>
           </div>

@@ -236,7 +236,7 @@ export async function insertCreditEntry(
     createdBy: string;
     /** (Dec 7, Record Payment date) The entry's business date as an
      *  ISO timestamptz — noon Asia/Karachi on the chosen day, so the
-     *  PKT-date reads (ledger, Day Close money-received) land on
+     *  PKT-date reads (ledger, Shift Close money-received) land on
      *  that day. Absent = the row keeps created_at DEFAULT now(). */
     createdAt?: string | null;
     paymentMethod?: string | null;

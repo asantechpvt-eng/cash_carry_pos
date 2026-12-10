@@ -1,12 +1,12 @@
 "use client";
 
-// Pending Day Closes banner (owner Dec 10 ~14:00: kal day close
+// Pending Shift Closes banner (owner Dec 10 ~14:00: kal day close
 // miss ho gaya — kitne din pending hain, har din ka hisaab kya
-// tha, confusion khatam). Shown on ACC Day Close + Day Close
+// tha, confusion khatam). Shown on ACC Shift Close + Shift Close
 // whenever a past day with money activity has no counted close.
 // Each pending day lists its sale, cash expenses and the cash
 // that should be in the drawer; settle oldest first with the
-// normal Day Close popup for that date. No pending days = no
+// normal Shift Close popup for that date. No pending days = no
 // banner at all.
 
 import { useCallback, useEffect, useState } from "react";
@@ -91,7 +91,7 @@ export function PendingDayCloses({
           {data.pending_count === 1 ? "day" : "days"} pending
         </span>
         <h2 className="text-lg font-bold tracking-tight text-ink">
-          Pending Day Closes
+          Pending Shift Closes
         </h2>
         <span className="text-sm text-muted">
           These days were not closed. Settle the oldest day first, one by one.
@@ -130,7 +130,7 @@ export function PendingDayCloses({
                   onClick={() => setSettleDate(d.date)}
                   className="inline-flex h-10 items-center rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
                 >
-                  Settle this day
+                  Settle this shift
                 </button>
               ) : (
                 <span className="text-xs font-semibold text-muted">

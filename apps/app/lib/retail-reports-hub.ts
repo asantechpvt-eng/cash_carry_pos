@@ -403,7 +403,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
     ],
   },
   {
-    title: "F — Day Close & Printer",
+    title: "F — Shift Close & Printer",
     description: "End-of-day drawer slips (Z / X) from the receipt printer.",
     reports: [
       {

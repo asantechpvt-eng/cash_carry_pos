@@ -15,7 +15,7 @@
 //   Receiving — cash in without a bill or khata (owner cash in,
 //               misc receiving). Raises expected cash, journals
 //               Dr Cash / Cr Other Income, and shows in My
-//               Today, ACC Day Close, the A-06 report, Account
+//               Today, ACC Shift Close, the A-06 report, Account
 //               Transactions and Account Heads — same value.
 import { useEffect, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/client";
@@ -150,7 +150,7 @@ function TillExpensePopup({
       onClose={onClose}
       onSaved={() =>
         onSaved(
-          "Expense saved — a Cash expense reduces today's expected cash in My Today and Day Close.",
+          "Expense saved — a Cash expense reduces today's expected cash in My Today and Shift Close.",
         )
       }
     />

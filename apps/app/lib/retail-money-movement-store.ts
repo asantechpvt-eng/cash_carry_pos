@@ -5,7 +5,7 @@
 // Before 213 a supplier payment / customer receipt posted NO
 // journal and named NO bank — the method rode in the note. Bank
 // cash therefore never moved when a supplier was paid from the
-// bank, and Day Close counted bank money as drawer cash. Now:
+// bank, and Shift Close counted bank money as drawer cash. Now:
 //
 //   supplier payment  Dr Supplier Payable (2010)
 //                     Cr Cash / Bank / Card Clearing / Other Clearing

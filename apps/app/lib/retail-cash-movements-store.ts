@@ -194,7 +194,7 @@ export async function recordCashMovement(
   tenantId: string,
   userId: string,
   input: CashMovementInput,
-  // (213) Session claims for the deposit journal + the Day Close
+  // (213) Session claims for the deposit journal + the Shift Close
   // count this deposit belongs to (close disposition). A deposit
   // journals Dr Bank / Cr Cash so bank cash actually moves.
   opts?: { session?: SessionClaims; sourceCashCountId?: string | null },
@@ -216,7 +216,7 @@ export async function recordCashMovement(
   }
   // (213) The cap is the TRUE drawer (float + cash sale + cash
   // received − cash expenses − cash supplier payments − safe
-  // drops − deposits already taken), the same figure Day Close
+  // drops − deposits already taken), the same figure Shift Close
   // shows. A deposit after the count is capped by counted cash
   // minus deposits already recorded against it.
   const drawer = await fetchCounterDrawerExpected(
@@ -266,7 +266,7 @@ export async function recordCashMovement(
   // (229, owner Dec 10) H-Office account: resolve the selected
   // account, or create the new one named in the popup — same
   // transaction. The account name rides party_name so My Today /
-  // Day Close / ACC Day Close name the exact account, and a
+  // Shift Close / ACC Shift Close name the exact account, and a
   // Receiving of H-Office type credits Owner's Equity (3000):
   // head-office money is never income, profit never moves.
   let hOfficeId: string | null = null;

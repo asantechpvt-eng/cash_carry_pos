@@ -65,7 +65,7 @@ export async function POST(req: Request) {
   const parsed = parseCashCountBody(body);
   if ("error" in parsed) return badRequest(parsed.error);
   if (parsed.input.counted_cash_paisa === null) {
-    return badRequest("Write the counted cash amount first, then press Day Close.");
+    return badRequest("Write the counted cash amount first, then press Shift Close.");
   }
   const counted = parsed.input.counted_cash_paisa;
   const rawDeposit = body.depositPaisa ?? body.deposit_paisa ?? 0;
@@ -156,7 +156,7 @@ export async function POST(req: Request) {
             client,
             session,
             d.journal_entry_id,
-            { requirePin: false, memo: "Day Close deposit corrected — reversal" },
+            { requirePin: false, memo: "Shift Close deposit corrected — reversal" },
           );
           if (isFailure(reversal)) throw new MoneyJournalError(reversal);
         }
@@ -173,7 +173,7 @@ export async function POST(req: Request) {
             counter_no: counterNo,
             branch_id: effectiveBranchId,
             amount_paisa: disposition.deposit_paisa,
-            note: "Day Close deposit",
+            note: "Shift Close deposit",
             bank_id: depositBankId,
             account_head_id: null,
             new_head_name: null,
@@ -202,7 +202,7 @@ export async function POST(req: Request) {
         `INSERT INTO retail_cash_counts
            (tenant_id, branch_id, counter_no, business_date, float_paisa,
             counted_cash_paisa, counted_by, note)
-         SELECT $1,$2::uuid,$3::int,$4::date,$5::bigint,NULL,$6,'Opening float carried from Day Close'
+         SELECT $1,$2::uuid,$3::int,$4::date,$5::bigint,NULL,$6,'Opening float carried from Shift Close'
           WHERE NOT EXISTS (
             SELECT 1 FROM retail_cash_counts
              WHERE business_date = $4::date AND counter_no = $3::int

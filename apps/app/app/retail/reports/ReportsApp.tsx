@@ -1884,7 +1884,7 @@ function ExpensesSection() {
           </h3>
           <p className="mb-3 text-xs text-muted">
             Money received at the counter without a bill or khata — the same
-            entries that raise Day Close expected cash. Total{" "}
+            entries that raise Shift Close expected cash. Total{" "}
             {formatPaisa(report.receiving_total_paisa ?? 0)} · Expenses{" "}
             {formatPaisa(report.total_paisa)} · Net{" "}
             <span className={(report.receiving_total_paisa ?? 0) - report.total_paisa < 0 ? "font-semibold text-red-500" : "font-semibold text-emerald-600"}>

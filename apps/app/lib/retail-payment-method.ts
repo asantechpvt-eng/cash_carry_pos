@@ -97,7 +97,7 @@ export function methodNeedsBank(method: PaymentMethod): boolean {
   return method === "bank_transfer" || method === "cheque";
 }
 
-/** Drawer-cash test for Day Close / cash position: cash and legacy
+/** Drawer-cash test for Shift Close / cash position: cash and legacy
  *  NULL rows are drawer money; everything else never touches the
  *  drawer. SQL twin: (payment_method IS NULL OR payment_method='cash'). */
 export function isDrawerMethod(method: string | null | undefined): boolean {

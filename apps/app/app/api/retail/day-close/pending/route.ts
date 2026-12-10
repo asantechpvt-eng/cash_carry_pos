@@ -31,17 +31,17 @@ import {
 } from "@/lib/retail-pending-day-close";
 
 // GET /api/retail/day-close/pending?branch=<id|all>
-// — Pending Day Closes (owner Dec 10 ~14:00: kal day close miss ho
+// — Pending Shift Closes (owner Dec 10 ~14:00: kal day close miss ho
 // gaya, kitne din pending hain aur har din ka hisaab saaf dikhe,
 // confusion khatam). A day before today with money activity and
 // no counted day-close row is pending; settle oldest first via
-// the normal Day Close popup for that date.
+// the normal Shift Close popup for that date.
 //
-// Owner/supervisor only, branch lock like ACC Day Close (owner
+// Owner/supervisor only, branch lock like ACC Shift Close (owner
 // picks all/one branch, supervisor bound to their own). Figures
-// are the SAME cores the Day Close screens use: sale buckets from
+// are the SAME cores the Shift Close screens use: sale buckets from
 // summarizeDayClose, cash expected from cashYouShouldHavePaisa —
-// a pending day's figures tie to that day's Day Close page.
+// a pending day's figures tie to that day's Shift Close page.
 const ROLES = ["owner", "supervisor"] as const;
 
 function num(value: unknown): number {
@@ -148,7 +148,7 @@ export async function GET(req: Request) {
     const dateOf = (v: unknown) =>
       v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
 
-    // Sales rows in the window -> Day Close core per day.
+    // Sales rows in the window -> Shift Close core per day.
     const saleVals: unknown[] = [from, yesterday];
     const saleRes = await client.query(
       `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date AS sale_date,
@@ -197,7 +197,7 @@ export async function GET(req: Request) {
     }
 
     // Manual (bill-less) returns: whole-shop scope only, the same
-    // rule the Day Close page uses (they carry no branch).
+    // rule the Shift Close page uses (they carry no branch).
     if (branchId === null) {
       const mrRes = await client.query(
         `SELECT (r.created_at AT TIME ZONE 'Asia/Karachi')::date AS ret_date,
@@ -266,7 +266,7 @@ export async function GET(req: Request) {
 
     // Till movements: receiving / H-Office / safe drops /
     // bank deposits (close-linked deposits excluded, same rule
-    // as the Day Close page — the close records them itself).
+    // as the Shift Close page — the close records them itself).
     const movVals: unknown[] = [from, yesterday];
     const movRes = await client.query(
       `SELECT business_date, kind, payment_method,

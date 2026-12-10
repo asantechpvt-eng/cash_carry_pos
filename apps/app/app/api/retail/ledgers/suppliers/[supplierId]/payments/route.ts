@@ -69,7 +69,7 @@ function todayPkt(): string {
 // posted (Dr Supplier Payable / Cr Cash-or-Bank), so a bank
 // payment deducts the bank balance everywhere it is read (A-21,
 // A-27, bank balances) and a cash payment deducts the drawer in
-// Day Close. `date` is the payment's business date (past allowed,
+// Shift Close. `date` is the payment's business date (past allowed,
 // future refused; absent = today). A payment may not exceed the
 // payable. Staff are bound to their own branch (branch lock).
 export async function POST(req: Request, { params }: Ctx) {

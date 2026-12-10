@@ -321,7 +321,7 @@ export async function createRetailExpense(
     return fail(400, { error: "The default expense category is inactive" });
   }
 
-  // Payment method (219): Cash leaves the drawer (Day Close
+  // Payment method (219): Cash leaves the drawer (Shift Close
   // counts it), Card leaves the separate Card Bank, Bank Transfer
   // leaves the chosen bank — journal, A-21 and bank balances all
   // mention the same leg.

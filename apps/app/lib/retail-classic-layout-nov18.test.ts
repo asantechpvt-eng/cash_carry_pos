@@ -160,7 +160,7 @@ test("item 6 (drawer/popup buttons): bar + panel row buttons at 12px", () => {
     ),
     // Dec 5 responsive fix (owner laptop screenshots): the pin's
     // INTENT was "the strip stays one line at 1280", but at 12px
-    // the 16-button strip wrapped ("Day Close / Exit" dropped).
+    // the 16-button strip wrapped ("Shift Close / Exit" dropped).
     // barBtn steps to 11px below 1400px (12px kept at 1400px+)
     // so the strip holds one line at 1280/1366 again.
     "barBtn must be text-[11px] px-1 py-1 below 1400px, text-xs px-1.5 at 1400px+ (Dec 5: 11px below 1400 so the strip stays one line at 1280)",

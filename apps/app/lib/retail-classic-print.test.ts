@@ -1659,7 +1659,7 @@ test("popup guard: direct shortcuts stand down behind any popup", () => {
     "Stock is short",
     "Checkout",
     "Enter price",
-    "Day Close",
+    "Shift Close",
     "H-Office",
     "Add customer",
   ]) {
@@ -1703,7 +1703,7 @@ test("F9 guard: modifiers ignored, never behind a popup, Recent alone toggles", 
   for (const label of [
     "Checkout",
     "Enter price",
-    "Day Close",
+    "Shift Close",
     "My Today",
     "H-Office",
     "Add Expense",

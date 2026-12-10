@@ -91,7 +91,7 @@ test("popup close: Cards + day-close popups register Esc", () => {
   }
   assert.ok(
     easyDayClose.includes("useEscapeClose(true, onClose)"),
-    "My Today / Day Close popups must close on Esc",
+    "My Today / Shift Close popups must close on Esc",
   );
   assert.ok(
     classic.includes("useEscapeClose(columnsOpen,"),

@@ -447,7 +447,7 @@ export async function GET(req: Request) {
     // (223, owner Dec 10) Counter money in/out TODAY on the
     // dashboard too: cash expenses out, till receiving in, and the
     // drawer's expected cash — same branch scope + same figures as
-    // Day Close / My Today.
+    // Shift Close / My Today.
     const tillVals: unknown[] = [date];
     const tillBranch = scope.branchId !== null
       ? ` AND branch_id = $${tillVals.push(scope.branchId)}`

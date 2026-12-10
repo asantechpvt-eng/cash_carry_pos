@@ -149,7 +149,7 @@ export async function fetchZReport(
     const cashSales = await fetchCounterCashSalesPaisa(client, businessDate, k.counter_no, k.branch_id);
     const drops = await fetchCounterSafeDropsPaisa(client, businessDate, k.counter_no, k.branch_id);
     const deposits = await fetchCounterBankDepositsPaisa(client, businessDate, k.counter_no, k.branch_id);
-    // (213) Expected ties to Day Close: the stored close figure
+    // (213) Expected ties to Shift Close: the stored close figure
     // when counted, else the live drawer definition.
     const drawer = await fetchCounterDrawerExpected(client, businessDate, k.counter_no, k.branch_id);
     const storedExpected =

@@ -225,7 +225,7 @@ export function todayPktDate(now = new Date()): string {
  *  not a real calendar date or lies in the future — a future
  *  payment is refused, a payment is money already received/paid.
  *  `createdAt` is the timestamptz to store: noon Asia/Karachi on
- *  the chosen day, so every PKT-date read (ledger, Day Close
+ *  the chosen day, so every PKT-date read (ledger, Shift Close
  *  money-received) lands on that day. */
 export function parsePaymentDate(
   body: Record<string, unknown>,

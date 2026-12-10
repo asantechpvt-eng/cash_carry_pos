@@ -292,7 +292,7 @@ export function Card({
   return (
     <section className="panel-sheen rounded-2xl border border-line bg-panel p-6 shadow-lg transition-colors duration-200 hover:border-line2">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2.5 text-base font-semibold tracking-tight text-ink">
+        <h2 className="flex items-center gap-2.5 text-base font-extrabold tracking-tight text-ink">
           <span className="h-4 w-1 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
           {title}
         </h2>
