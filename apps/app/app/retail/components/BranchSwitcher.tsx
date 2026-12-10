@@ -151,7 +151,7 @@ export default function BranchSwitcher({
             ? `Current branch: ${currentName} — tap to switch`
             : `Current branch: ${currentName}`
         }
-        className="flex h-9 min-h-11 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-600 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+        className="flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-bold leading-none text-emerald-600 shadow-sm transition hover:bg-emerald-500/20 dark:text-emerald-300"
       >
         <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
         <span className="max-w-[110px] truncate">{currentName}</span>
