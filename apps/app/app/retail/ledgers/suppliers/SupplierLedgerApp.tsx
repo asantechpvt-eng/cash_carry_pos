@@ -832,10 +832,12 @@ export default function SupplierLedgerApp({
 
       {/* pb-28: bottom clearance so the last rows scroll clear of
           the fixed Asan avatar (owner Dec 10: avatar overlapped the
-          supplier rows). self-start on both panels: the detail card
-          no longer stretches into a huge empty panel beside a long
-          list (and vice versa). */}
-      <div className="flex flex-col gap-4 pb-28 lg:flex-row lg:pl-24">
+          supplier rows). No left gutter (owner Dec 10 ~11:55: space
+          on the left of the specific-supplier column looked empty —
+          pb-28 alone clears the avatar). self-start on both panels:
+          the detail card no longer stretches into a huge empty panel
+          beside a long list (and vice versa). */}
+      <div className="flex flex-col gap-4 pb-28 lg:flex-row">
         {/* Supplier list */}
         <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[420px]">
           {/* (Dec 7, owner order) Focus one specific supplier — the

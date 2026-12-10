@@ -437,11 +437,9 @@ function ReceivingPopup({
           <h2 className="text-xl font-bold text-ink">{isOut ? "Cash Withdrawal" : "Add Receiving"}</h2>
           <DialogCloseButton onClose={onClose} />
         </div>
-        <p className="mb-5 text-sm text-muted">
-          {isOut
-            ? "Cash Withdrawal — owner takes cash from this counter into his own pocket. It reduces today's expected cash in My Today, Day Close and ACC Day Close, and the owner account (Owner's Equity) shows the taking in Account Transactions."
-            : "Money received at this counter — for a customer, select Customer and the khata will reduce. Otherwise select the type. The payment method decides where the money goes: Cash to the drawer, Bank Transfer to the bank, Card to the Card Bank, ACC Account to the report with the person's name."}{" "}
-          Branch: {branchName} · Counter {counterNo}.
+        {/* Owner Dec 10 ~11:54: paragraph under the heading removed — popup saaf. */}
+        <p className="mb-4 text-xs text-muted">
+          Branch: {branchName} · Counter {counterNo}
         </p>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         {savedMsg ? (

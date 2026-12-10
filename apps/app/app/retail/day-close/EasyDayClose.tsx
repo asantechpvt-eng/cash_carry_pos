@@ -119,21 +119,23 @@ function Row({
   strong,
   red,
   sub,
+  compact,
 }: {
   label: string;
   value: string;
   strong?: boolean;
   red?: boolean;
   sub?: string;
+  compact?: boolean;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-1.5">
-      <span className={`text-sm ${strong ? "font-semibold text-ink" : "text-ink2"}`}>
+    <div className={`flex items-baseline justify-between gap-3 ${compact ? "py-[3px]" : "py-1.5"}`}>
+      <span className={`${compact ? "text-[13px] leading-snug" : "text-sm"} ${strong ? "font-semibold text-ink" : "text-ink2"}`}>
         {label}
         {sub ? <span className="block text-xs font-normal text-muted">{sub}</span> : null}
       </span>
       <span
-        className={`text-base tabular-nums ${strong ? "font-bold" : "font-semibold"} ${red || value.trim().startsWith("-") ? "text-red-500" : "text-ink"}`}
+        className={`${compact ? "shrink-0 text-sm" : "text-base"} tabular-nums ${strong ? "font-bold" : "font-semibold"} ${red || value.trim().startsWith("-") ? "text-red-500" : "text-ink"}`}
       >
         {value}
       </span>
@@ -141,9 +143,9 @@ function Row({
   );
 }
 
-function SectionTitle({ children }: { children: string }) {
+function SectionTitle({ children, compact }: { children: string; compact?: boolean }) {
   return (
-    <p className="mt-4 border-b border-line pb-1 text-xs font-bold uppercase tracking-wide text-muted first:mt-0">
+    <p className={`${compact ? "mt-2.5 pb-0.5 text-[11px]" : "mt-4 pb-1 text-xs"} border-b border-line font-bold uppercase tracking-wide text-muted first:mt-0`}>
       {children}
     </p>
   );
@@ -152,13 +154,19 @@ function SectionTitle({ children }: { children: string }) {
 /** The plain today summary — view only. Zero lines hidden. When
  * blind close is on, the drawer lines (float / safe drops / Cash
  * you should have) stay hidden: the cashier must count without
- * seeing the expected figure (the blind property). */
+ * seeing the expected figure (the blind property).
+ * compact (owner Dec 10 ~11:51, "My today mn ak e screen pr sb
+ * kuch nzr or agr scroll b krna pry to km sy km"): summary
+ * cards row + two tight columns so the whole day fits one
+ * 1366x768 screen with minimal scroll. Figures identical. */
 export function EasySummary({
   bucket,
   easy,
+  compact,
 }: {
   bucket: EasyBucket;
   easy: EasyBlock;
+  compact?: boolean;
 }) {
   const blind = easy.blind_close_enabled;
   const paidLines: Array<{ label: string; paisa: number }> = [
@@ -171,6 +179,167 @@ export function EasySummary({
     { label: "Credit given", paisa: bucket.credit_paisa },
     { label: "Split bills", paisa: bucket.split_paisa },
   ].filter((l) => l.paisa !== 0);
+  const entries = easy.money_entries ?? [];
+
+  const paidSection = paidLines.length > 0 && (
+    <>
+      <SectionTitle compact={compact}>How the sale was paid</SectionTitle>
+      {paidLines.map((l) => (
+        <Row key={l.label} label={l.label} value={formatPaisa(l.paisa)} compact={compact} />
+      ))}
+    </>
+  );
+  const returnsSection = bucket.returns_count > 0 && (
+    <>
+      <SectionTitle compact={compact}>Returns</SectionTitle>
+      <Row
+        label={`Items returned (${bucket.returns_count})`}
+        value={formatPaisa(bucket.returns_paisa)}
+        red
+        compact={compact}
+      />
+    </>
+  );
+  const entriesSection = entries.length > 0 && (
+    <>
+      <SectionTitle compact={compact}>Money in / out — every entry by name</SectionTitle>
+      <div className={compact ? "max-h-[300px] overflow-y-auto pr-1" : undefined}>
+        {entries.map((e, i) => (
+          <Row
+            key={`${e.kind}-${i}`}
+            label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
+            value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
+            red={e.amount_paisa < 0}
+            compact={compact}
+          />
+        ))}
+      </div>
+    </>
+  );
+  const voidsSection = bucket.voids_count > 0 && (
+    <>
+      <SectionTitle compact={compact}>Cancelled bills</SectionTitle>
+      <Row
+        label={`Void bills (${bucket.voids_count})`}
+        value={formatPaisa(bucket.voids_paisa)}
+        red
+        compact={compact}
+      />
+    </>
+  );
+  const drawerSection = !blind && (
+    <>
+      <SectionTitle compact={compact}>Cash in drawer</SectionTitle>
+      {easy.float_paisa > 0 && (
+        <Row label="Opening float" value={formatPaisa(easy.float_paisa)} compact={compact} />
+      )}
+      <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} compact={compact} />
+      {easy.money_received_paisa > 0 && (
+        <Row
+          label="Money received from customers (cash)"
+          value={formatPaisa(easy.money_received_paisa)}
+          compact={compact}
+        />
+      )}
+      {(easy.receiving_paisa ?? 0) > 0 && (
+        <Row
+          label="Add: Receiving (cash in at counter)"
+          value={formatPaisa(easy.receiving_paisa ?? 0)}
+          compact={compact}
+        />
+      )}
+      {(easy.owner_cash_out_paisa ?? 0) > 0 && (
+        <Row
+          label="Less: Cash Withdrawal"
+          value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
+          compact={compact}
+        />
+      )}
+      {easy.expenses_paisa > 0 && (
+        <Row label="Less: Expenses (cash)" value={`− ${formatPaisa(easy.expenses_paisa)}`} compact={compact} />
+      )}
+      {(easy.supplier_payments_paisa ?? 0) > 0 && (
+        <Row
+          label="Less: Supplier payments (cash)"
+          value={`− ${formatPaisa(easy.supplier_payments_paisa ?? 0)}`}
+          compact={compact}
+        />
+      )}
+      {easy.safe_drops_paisa > 0 && (
+        <Row label="Less: Safe drops" value={`− ${formatPaisa(easy.safe_drops_paisa)}`} compact={compact} />
+      )}
+      {easy.bank_deposits_paisa > 0 && (
+        <Row
+          label="Less: Bank deposit today"
+          value={`− ${formatPaisa(easy.bank_deposits_paisa)}`}
+          sub="Already taken to the bank — out of the drawer"
+          compact={compact}
+        />
+      )}
+      <div className={`${compact ? "mt-1.5 px-3 py-2" : "mt-2 px-4 py-3"} flex items-baseline justify-between gap-4 rounded-xl ${easy.cash_you_should_have_paisa < 0 ? "bg-red-500/10" : "bg-emerald-500/10"}`}>
+        <span className={`${compact ? "text-sm" : "text-base"} font-bold text-ink`}>Cash you should have</span>
+        <span className={`${compact ? "text-xl" : "text-2xl"} font-bold tabular-nums ${easy.cash_you_should_have_paisa < 0 ? "text-red-500" : "text-emerald-600"}`}>
+          {formatPaisa(easy.cash_you_should_have_paisa)}
+        </span>
+      </div>
+      {easy.cash_you_should_have_paisa < 0 && (
+        <p className={`${compact ? "mt-1 text-xs" : "mt-2 text-sm"} font-semibold text-red-500`}>
+          Negative because cash refunds/returns today are more than cash sales — money went out of the drawer.
+        </p>
+      )}
+    </>
+  );
+
+  if (compact) {
+    const cards: Array<{ label: string; value: string; sub: string; red?: boolean; green?: boolean }> = [
+      {
+        label: "Total sale",
+        value: formatPaisa(bucket.total_paisa),
+        sub: `${bucket.bills} bill${bucket.bills === 1 ? "" : "s"}${bucket.discount_paisa > 0 ? ` · Discount ${formatPaisa(bucket.discount_paisa)}` : ""}`,
+      },
+      { label: "Cash sale", value: formatPaisa(bucket.cash_paisa), sub: "Cash in the drawer" },
+      {
+        label: "Card + Bank",
+        value: formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa),
+        sub: `Card ${formatPaisa(bucket.card_paisa)} · Bank ${formatPaisa(bucket.bank_transfer_paisa)}`,
+      },
+      blind
+        ? { label: "Credit given", value: formatPaisa(bucket.credit_paisa), sub: "On customer khata" }
+        : {
+            label: "Cash you should have",
+            value: formatPaisa(easy.cash_you_should_have_paisa),
+            sub: "Should be in the drawer",
+            red: easy.cash_you_should_have_paisa < 0,
+            green: easy.cash_you_should_have_paisa >= 0,
+          },
+    ];
+    return (
+      <div>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {cards.map((c) => (
+            <div key={c.label} className="rounded-xl border border-line bg-panel2 px-3 py-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{c.label}</p>
+              <p className={`text-xl font-bold tabular-nums ${c.red ? "text-red-500" : c.green ? "text-emerald-600" : "text-ink"}`}>
+                {c.value}
+              </p>
+              <p className="truncate text-[11px] text-muted">{c.sub}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 grid gap-x-6 md:grid-cols-2">
+          <div>
+            {paidSection}
+            {returnsSection}
+            {voidsSection}
+          </div>
+          <div>
+            {entriesSection}
+            {drawerSection}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -189,109 +358,11 @@ export function EasySummary({
           {formatPaisa(bucket.total_paisa)}
         </span>
       </div>
-
-      {paidLines.length > 0 && (
-        <>
-          <SectionTitle>How the sale was paid</SectionTitle>
-          {paidLines.map((l) => (
-            <Row key={l.label} label={l.label} value={formatPaisa(l.paisa)} />
-          ))}
-        </>
-      )}
-
-      {bucket.returns_count > 0 && (
-        <>
-          <SectionTitle>Returns</SectionTitle>
-          <Row
-            label={`Items returned (${bucket.returns_count})`}
-            value={formatPaisa(bucket.returns_paisa)}
-            red
-          />
-        </>
-      )}
-
-      {(easy.money_entries ?? []).length > 0 && (
-        <>
-          <SectionTitle>Money in / out — every entry by name</SectionTitle>
-          {(easy.money_entries ?? []).map((e, i) => (
-            <Row
-              key={`${e.kind}-${i}`}
-              label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
-              value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
-              red={e.amount_paisa < 0}
-            />
-          ))}
-        </>
-      )}
-
-      {bucket.voids_count > 0 && (
-        <>
-          <SectionTitle>Cancelled bills</SectionTitle>
-          <Row
-            label={`Void bills (${bucket.voids_count})`}
-            value={formatPaisa(bucket.voids_paisa)}
-            red
-          />
-        </>
-      )}
-
-      {!blind && (
-        <>
-          <SectionTitle>Cash in drawer</SectionTitle>
-          {easy.float_paisa > 0 && (
-            <Row label="Opening float" value={formatPaisa(easy.float_paisa)} />
-          )}
-          <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} />
-          {easy.money_received_paisa > 0 && (
-            <Row
-              label="Money received from customers (cash)"
-              value={formatPaisa(easy.money_received_paisa)}
-            />
-          )}
-          {(easy.receiving_paisa ?? 0) > 0 && (
-            <Row
-              label="Add: Receiving (cash in at counter)"
-              value={formatPaisa(easy.receiving_paisa ?? 0)}
-            />
-          )}
-          {(easy.owner_cash_out_paisa ?? 0) > 0 && (
-            <Row
-              label="Less: Cash Withdrawal"
-              value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
-            />
-          )}
-          {easy.expenses_paisa > 0 && (
-            <Row label="Less: Expenses (cash)" value={`− ${formatPaisa(easy.expenses_paisa)}`} />
-          )}
-          {(easy.supplier_payments_paisa ?? 0) > 0 && (
-            <Row
-              label="Less: Supplier payments (cash)"
-              value={`− ${formatPaisa(easy.supplier_payments_paisa ?? 0)}`}
-            />
-          )}
-          {easy.safe_drops_paisa > 0 && (
-            <Row label="Less: Safe drops" value={`− ${formatPaisa(easy.safe_drops_paisa)}`} />
-          )}
-          {easy.bank_deposits_paisa > 0 && (
-            <Row
-              label="Less: Bank deposit today"
-              value={`− ${formatPaisa(easy.bank_deposits_paisa)}`}
-              sub="Already taken to the bank — out of the drawer"
-            />
-          )}
-          <div className={`mt-2 flex items-baseline justify-between gap-4 rounded-xl px-4 py-3 ${easy.cash_you_should_have_paisa < 0 ? "bg-red-500/10" : "bg-emerald-500/10"}`}>
-            <span className="text-base font-bold text-ink">Cash you should have</span>
-            <span className={`text-2xl font-bold tabular-nums ${easy.cash_you_should_have_paisa < 0 ? "text-red-500" : "text-emerald-600"}`}>
-              {formatPaisa(easy.cash_you_should_have_paisa)}
-            </span>
-          </div>
-          {easy.cash_you_should_have_paisa < 0 && (
-            <p className="mt-2 text-sm font-semibold text-red-500">
-              Negative because cash refunds/returns today are more than cash sales — money went out of the drawer.
-            </p>
-          )}
-        </>
-      )}
+      {paidSection}
+      {returnsSection}
+      {entriesSection}
+      {voidsSection}
+      {drawerSection}
     </div>
   );
 }
@@ -687,10 +758,10 @@ export function DayClosePopup({
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+        className={`max-h-[94vh] w-full overflow-y-auto rounded-2xl border border-line bg-panel shadow-2xl ${mode === "today" ? "max-w-5xl p-4" : "max-w-xl p-5"}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between">
+        <div className={`${mode === "today" ? "mb-2" : "mb-3"} flex items-center justify-between`}>
           <h2 className="text-lg font-bold text-ink">
             {mode === "close" ? "Day Close" : "My Today"}
           </h2>
@@ -716,9 +787,13 @@ export function DayClosePopup({
                 onClosed={() => void load()}
               />
             )}
-            <Card title="Today's Summary">
-              <EasySummary bucket={data.consolidated} easy={data.easy} />
-            </Card>
+            {mode === "today" ? (
+              <EasySummary bucket={data.consolidated} easy={data.easy} compact />
+            ) : (
+              <Card title="Today's Summary">
+                <EasySummary bucket={data.consolidated} easy={data.easy} />
+              </Card>
+            )}
           </div>
         )}
       </div>
