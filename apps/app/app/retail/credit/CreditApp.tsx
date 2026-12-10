@@ -886,7 +886,7 @@ export default function CreditApp({
 
       {/* pb-28: last rows scroll clear of the fixed Asan avatar
           (owner Dec 10); self-start panels never stretch empty. */}
-      <div className="flex flex-col gap-4 pb-28 lg:flex-row">
+      <div className="flex flex-col gap-4 pb-28 lg:flex-row lg:pl-24">
         {/* Customer list */}
         <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[400px]">
           <input

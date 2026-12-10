@@ -835,7 +835,7 @@ export default function SupplierLedgerApp({
           supplier rows). self-start on both panels: the detail card
           no longer stretches into a huge empty panel beside a long
           list (and vice versa). */}
-      <div className="flex flex-col gap-4 pb-28 lg:flex-row">
+      <div className="flex flex-col gap-4 pb-28 lg:flex-row lg:pl-24">
         {/* Supplier list */}
         <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[420px]">
           {/* (Dec 7, owner order) Focus one specific supplier — the

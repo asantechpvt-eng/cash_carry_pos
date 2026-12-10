@@ -490,15 +490,19 @@ export function PageHeader({
     if (linkedBack) rememberBackReturn(pathname, linkedBack.href);
   };
   const dark = tone === "dark";
+  // (Dec 10, owner design) Title and actions share ONE row (actions
+  // right, never floating under the subtitle); the subtitle sits
+  // tidy under the title. Before, a long subtitle pushed the action
+  // buttons below it on the left at laptop widths.
   const titleBlock = (
-    <div className="flex min-w-0 flex-1 flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h1 className={`text-[24px] font-bold leading-tight tracking-tight sm:text-[26px] ${dark ? "text-white" : "text-ink"}`}>{title}</h1>
-        {subtitle && (
-          <p className={`mt-1 max-w-2xl text-sm leading-relaxed ${dark ? "text-white/70" : "text-muted"}`}>{subtitle}</p>
-        )}
+        {actions && <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {subtitle && (
+        <p className={`mt-1 max-w-3xl text-sm leading-relaxed ${dark ? "text-white/70" : "text-muted"}`}>{subtitle}</p>
+      )}
     </div>
   );
   if (tone) {
