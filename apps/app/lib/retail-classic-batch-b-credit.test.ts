@@ -36,7 +36,7 @@ test("batch (b): no separate 'Put on credit' button — Pay carries credit", () 
   );
   assert.match(
     classic,
-    /Put this bill on the customer's credit account \(End\) — the full amount goes on credit, no cash taken/,
+    /Put this bill on the customer's credit account \(End\) — type Cash Paid to take part in cash/,
     "the Pay button's Credit-mode title explains the khata settlement",
   );
   assert.match(
@@ -80,7 +80,14 @@ test("batch (b): putOnCredit settles via completeCheckoutSale with an Udhaar/UNP
   assert.match(counterApp, /const putOnCredit = async \(\) => \{/);
   assert.match(
     counterApp,
-    /await completeCheckoutSale\(undefined, \{\s*method: "udhaar",\s*paymentStatus: "unpaid",\s*\}\);/,
+    // (Owner Dec 10) Credit + Cash Paid typed splits: partial
+    // override for the typed cash, Udhaar/UNPAID when nothing
+    // is typed — resolveCreditCashSplit decides.
+    /resolveCreditCashSplit\(\{/,
+  );
+  assert.match(
+    counterApp,
+    /split\.kind === "split"[\s\S]*?paymentStatus: "partial"[\s\S]*?: \{ method: "udhaar", paymentStatus: "unpaid" \}/,
   );
   const fnAt = counterApp.indexOf("const putOnCredit = async () => {");
   // (Dec 3) The guard now builds a creditArgs object first, so
@@ -130,10 +137,11 @@ test("batch (b): a 409 opens the checkout modal armed UNPAID with the supervisor
   assert.match(branch, /resumedCreditRef\.current = true;/);
   assert.match(branch, /setCreditApprovalNeeded\(true\);/);
   assert.match(branch, /setCheckoutOpen\(true\);/);
-  assert.ok(
-    !branch.includes("setCheckoutMethod"),
-    "the 409 branch must not move the rail tender either",
-  );
+  // (Owner Dec 10) A split credit order reopens PARTIAL PAID
+  // (method cash, typed amount kept); a plain credit order
+  // still arms UNPAID without moving the rail tender.
+  assert.match(branch, /split\.kind === "split"/);
+  assert.match(branch, /setCheckoutStatus\("partial"\);/);
 });
 
 // The completion path itself must honour the override end to end:

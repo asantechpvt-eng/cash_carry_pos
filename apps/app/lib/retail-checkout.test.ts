@@ -18,6 +18,7 @@ import {
   unitDiscountPaisaForLine,
   parseReceiptAdjustmentPaisa,
   parseLinePricePaisa,
+  resolveCreditCashSplit,
   validateCheckoutCompletion,
 } from "./retail-checkout.ts";
 
@@ -403,4 +404,39 @@ test("per-line maths: a negative qty is a return line (Dec 3)", () => {
   const sale = computeCheckoutLinePaisa({ unitPricePaisa: 38000, qty: 1 });
   const ret = computeCheckoutLinePaisa({ unitPricePaisa: 15000, qty: -1 });
   assert.equal(sale.totalPaisa + ret.totalPaisa, 23000);
+});
+
+// (Owner Dec 10, 2026) Credit order + Cash Paid typed = split:
+// cash part in the drawer, remainder on the khata.
+test("credit cash split: typed Cash Paid splits cash / credit (Dec 10)", () => {
+  // Nothing typed — full credit order, as before.
+  assert.deepEqual(
+    resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: null }),
+    { kind: "credit", cashPaisa: 0, creditPaisa: 100000 },
+  );
+  assert.deepEqual(
+    resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: 0 }),
+    { kind: "credit", cashPaisa: 0, creditPaisa: 100000 },
+  );
+  // Rs 400 cash on a Rs 1,000 credit order — Rs 400 cash,
+  // Rs 600 on the khata.
+  assert.deepEqual(
+    resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: 40000 }),
+    { kind: "split", cashPaisa: 40000, creditPaisa: 60000 },
+  );
+  // One paisa short still splits; the paisa goes on credit.
+  assert.deepEqual(
+    resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: 99999 }),
+    { kind: "split", cashPaisa: 99999, creditPaisa: 1 },
+  );
+  // Full amount typed — a cash sale, nothing on credit; over
+  // the total keeps the typed given so change is handed back.
+  assert.deepEqual(
+    resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: 100000 }),
+    { kind: "paid", cashPaisa: 100000, creditPaisa: 0 },
+  );
+  assert.deepEqual(
+    resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: 150000 }),
+    { kind: "paid", cashPaisa: 150000, creditPaisa: 0 },
+  );
 });

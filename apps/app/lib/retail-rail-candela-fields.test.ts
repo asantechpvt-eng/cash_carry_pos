@@ -276,8 +276,9 @@ test("CounterApp wiring: % Age gate, per-bill Allowed, print flag on every print
     "the credit paths must carry the Allowed-off notice",
   );
   assert.ok(
-    counterApp.includes('effStatus === "unpaid" && !creditAllowedRef.current'),
-    "the completion gate must refuse an UNPAID sale while Allowed is OFF",
+    counterApp.includes('(effStatus === "unpaid" || effStatus === "partial")') &&
+      counterApp.includes("!creditAllowedRef.current"),
+    "the completion gate must refuse an UNPAID/PARTIAL sale while Allowed is OFF",
   );
   // The Allowed tick rides the hold and resumes with its bill.
   assert.ok(

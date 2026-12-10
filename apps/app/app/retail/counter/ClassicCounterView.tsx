@@ -5042,13 +5042,24 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     : checkoutMethod === "cash"
                       ? "Complete the cash sale now (End) — no popup"
                       : checkoutMethod === "udhaar"
-                        ? "Put this bill on the customer's credit account (End) — the full amount goes on credit, no cash taken"
+                        ? receivedPaisa !== null &&
+                          receivedPaisa > 0 &&
+                          receivedPaisa < total
+                          ? "Split this credit order (End) — Cash Paid goes in the drawer, the balance goes on the customer's credit"
+                          : "Put this bill on the customer's credit account (End) — type Cash Paid to take part in cash and put only the balance on credit"
                         : "Open checkout (End)"
                 }
               >
                 {splitOpen
                   ? `Split — ${formatPaisa(total)}`
-                  : `${COUNTER_TENDER_LABELS[checkoutMethod]} — ${formatPaisa(total)}`}
+                  : checkoutMethod === "udhaar" &&
+                      receivedPaisa !== null &&
+                      receivedPaisa > 0 &&
+                      receivedPaisa < total
+                    ? // (Owner Dec 10) Credit order + Cash Paid =
+                      // split, and the button says the split.
+                      `Cash ${formatPaisa(receivedPaisa)} + Credit ${formatPaisa(total - receivedPaisa)}`
+                    : `${COUNTER_TENDER_LABELS[checkoutMethod]} — ${formatPaisa(total)}`}
               </button>
             </div>
             {/* (Nov 30, owner order) The separate "Put on credit"

@@ -376,6 +376,41 @@ export function validateCheckoutCompletion(
 }
 
 // ---------------------------------------------------------------------------
+// Credit order + Cash Paid split (owner Dec 10, 2026 ~04:42 PKT:
+// "credit order hai cash paid mn kuch payment likhty hn to wo
+// cash hona chahye or baki credit m"). A credit order where the
+// cashier typed a Cash Paid amount settles SPLIT: the typed part
+// is cash in the drawer (My Today / Day Close / ACC Day Close /
+// reports cash bucket), the remainder goes on the customer's
+// khata — the existing PARTIAL PAID sale, reached automatically
+// from the Credit mode instead of forcing the cashier to find
+// the PARTIAL PAID status. Nothing typed (or 0) stays a full
+// credit order; typed at/above the total is a full cash sale
+// (change handed back, nothing on credit).
+// ---------------------------------------------------------------------------
+
+export type CreditCashSplit =
+  | { kind: "credit"; cashPaisa: 0; creditPaisa: number }
+  | { kind: "split"; cashPaisa: number; creditPaisa: number }
+  | { kind: "paid"; cashPaisa: number; creditPaisa: 0 };
+
+export function resolveCreditCashSplit(args: {
+  totalPaisa: number;
+  /** Cash Paid typed by the cashier, null when the field is empty. */
+  cashPaidPaisa: number | null;
+}): CreditCashSplit {
+  const total = Math.max(args.totalPaisa, 0);
+  const cash = args.cashPaidPaisa;
+  if (cash === null || cash <= 0) {
+    return { kind: "credit", cashPaisa: 0, creditPaisa: total };
+  }
+  if (cash >= total) {
+    return { kind: "paid", cashPaisa: cash, creditPaisa: 0 };
+  }
+  return { kind: "split", cashPaisa: cash, creditPaisa: total - cash };
+}
+
+// ---------------------------------------------------------------------------
 // Split payment (Nov 18 2026, batch (a) — KKR `6b4b1596` in retail
 // form). Two methods cover the bill between them; change is always
 // 0. The server already accepts method "split"
