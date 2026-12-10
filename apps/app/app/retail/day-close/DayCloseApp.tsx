@@ -20,6 +20,7 @@ import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { discountPercent } from "@/lib/retail-day-close";
 import { CashMovementsCard, ZReportButton } from "./CashTruthSections";
 import { CashDrawerNote, DayCloseSteps, EasySummary, SessionCard, type EasyBlock } from "./EasyDayClose";
+import { PendingDayCloses } from "./PendingDayCloses";
 import DailySummaryButton from "../components/DailySummaryButton";
 import {
   Card,
@@ -401,6 +402,13 @@ export default function DayCloseApp() {
       />
 
       <div className="retail-scroll">
+      {/* Pending Day Closes (owner Dec 10 ~14:00): missed days
+          saaf upar, oldest first settle. Renders nothing when
+          every past day is settled. */}
+      <PendingDayCloses
+        branch={branch}
+        onSettled={() => setReloadKey((k) => k + 1)}
+      />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {data && data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">

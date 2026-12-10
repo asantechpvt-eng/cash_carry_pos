@@ -163,10 +163,13 @@ export function EasySummary({
   bucket,
   easy,
   compact,
+  saleTitle = "Today's Sale",
 }: {
   bucket: EasyBucket;
   easy: EasyBlock;
   compact?: boolean;
+  /** Past-day settle (pending day closes): the date's sale, not today's. */
+  saleTitle?: string;
 }) {
   const blind = easy.blind_close_enabled;
   const paidLines: Array<{ label: string; paisa: number }> = [
@@ -343,7 +346,7 @@ export function EasySummary({
 
   return (
     <div>
-      <SectionTitle>Today&apos;s Sale</SectionTitle>
+      <SectionTitle>{saleTitle}</SectionTitle>
       <div className="flex items-baseline justify-between gap-4 py-2">
         <span className="text-sm text-ink2">
           Total sale
@@ -414,6 +417,9 @@ export function DayCloseSteps({
   onClosed?: () => void;
 }) {
   const blind = easy.blind_close_enabled;
+  const isPastDay =
+    date !==
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
   const [counterNo, setCounterNo] = useState<number>(counters[0] ?? 1);
   const [countedRs, setCountedRs] = useState("");
   const [busy, setBusy] = useState(false);
@@ -633,7 +639,7 @@ export function DayCloseSteps({
                 )}
                 {countedPaisa !== null && countedPaisa >= 0 && (
                   <p className="pb-2 text-sm text-muted">
-                    Keep in drawer for tomorrow:{" "}
+                    {isPastDay ? "Kept in drawer (next day float):" : "Keep in drawer for tomorrow:"}{" "}
                     <strong className="text-ink">
                       {formatPaisa(
                         Math.max(countedPaisa - (rupeesToPaisa(depositRs) ?? 0), 0),
@@ -654,7 +660,7 @@ export function DayCloseSteps({
                 >
                   {busy ? "Closing…" : "Day Close"}
                 </button>
-                <p className="mt-1 text-sm text-muted">Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow&apos;s float.</p>
+                <p className="mt-1 text-sm text-muted">{isPastDay ? "Press this button — this day will be settled, deposit will go to bank, kept cash becomes the next day's float." : "Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow's float."}</p>
               </div>
             </li>
           </ol>
@@ -707,15 +713,28 @@ export function DayClosePopup({
   counterNo,
   branchId,
   onClose,
+  date: dateProp,
 }: {
   mode: "close" | "today";
   counterNo: number;
   branchId: string;
   onClose: () => void;
+  /** Pending day settle (owner Dec 10): close a past date with
+   *  the same flow. Defaults to today, exactly as before. */
+  date?: string;
 }) {
   const [data, setData] = useState<DayCloseFetch | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const date = todayInTenantTz();
+  const today = todayInTenantTz();
+  const date = dateProp ?? today;
+  const isPastDay = date !== today;
+  const dateLabel = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 
   // Esc closes the popup (owner Dec 6).
   useEscapeClose(true, onClose);
@@ -763,7 +782,11 @@ export function DayClosePopup({
       >
         <div className={`${mode === "today" ? "mb-2" : "mb-3"} flex items-center justify-between`}>
           <h2 className="text-lg font-bold text-ink">
-            {mode === "close" ? "Day Close" : "My Today"}
+            {mode === "close"
+              ? isPastDay
+                ? `Day Close — ${dateLabel}`
+                : "Day Close"
+              : "My Today"}
           </h2>
           <DialogCloseButton
             onClose={onClose}
@@ -790,8 +813,8 @@ export function DayClosePopup({
             {mode === "today" ? (
               <EasySummary bucket={data.consolidated} easy={data.easy} compact />
             ) : (
-              <Card title="Today's Summary">
-                <EasySummary bucket={data.consolidated} easy={data.easy} />
+              <Card title={isPastDay ? `${dateLabel} Summary` : "Today's Summary"}>
+                <EasySummary bucket={data.consolidated} easy={data.easy} saleTitle={isPastDay ? `${dateLabel} Sale` : undefined} />
               </Card>
             )}
           </div>

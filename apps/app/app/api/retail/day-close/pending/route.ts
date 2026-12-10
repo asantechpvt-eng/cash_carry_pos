@@ -1,0 +1,349 @@
+import { NextResponse } from "next/server";
+import { withTenant } from "@asantech/db";
+import {
+  badRequest,
+  forbidden,
+  requireFeature,
+  requireRole,
+  requireSession,
+  sessionRole,
+  unauthorized,
+} from "@/lib/api";
+import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  summarizeDayClose,
+  type DayCloseManualReturnRow,
+  type DayCloseSaleRow,
+} from "@/lib/retail-day-close";
+import {
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
+import { splitLegsFromStored } from "@/lib/retail-split";
+import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
+import {
+  PENDING_DAY_CLOSE_LOOKBACK_DAYS,
+  addDaysIso,
+  pendingDayCloses,
+  type PendingDayFigures,
+} from "@/lib/retail-pending-day-close";
+
+// GET /api/retail/day-close/pending?branch=<id|all>
+// — Pending Day Closes (owner Dec 10 ~14:00: kal day close miss ho
+// gaya, kitne din pending hain aur har din ka hisaab saaf dikhe,
+// confusion khatam). A day before today with money activity and
+// no counted day-close row is pending; settle oldest first via
+// the normal Day Close popup for that date.
+//
+// Owner/supervisor only, branch lock like ACC Day Close (owner
+// picks all/one branch, supervisor bound to their own). Figures
+// are the SAME cores the Day Close screens use: sale buckets from
+// summarizeDayClose, cash expected from cashYouShouldHavePaisa —
+// a pending day's figures tie to that day's Day Close page.
+const ROLES = ["owner", "supervisor"] as const;
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+function todayInTenantTz(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+interface DayAcc {
+  sales: DayCloseSaleRow[];
+  manualReturns: DayCloseManualReturnRow[];
+  expensesPaisa: number;
+  moneyReceivedPaisa: number;
+  supplierPaymentsPaisa: number;
+  receivingPaisa: number;
+  ownerCashOutPaisa: number;
+  safeDropsPaisa: number;
+  bankDepositsPaisa: number;
+  floatPaisa: number;
+  activity: boolean;
+}
+
+function emptyAcc(): DayAcc {
+  return {
+    sales: [],
+    manualReturns: [],
+    expensesPaisa: 0,
+    moneyReceivedPaisa: 0,
+    supplierPaymentsPaisa: 0,
+    receivingPaisa: 0,
+    ownerCashOutPaisa: 0,
+    safeDropsPaisa: 0,
+    bankDepositsPaisa: 0,
+    floatPaisa: 0,
+    activity: false,
+  };
+}
+
+export async function GET(req: Request) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "day_close");
+  if (moduleDenied) return moduleDenied;
+  const denied = await requireRole(session, [...ROLES]);
+  if (denied) return denied;
+  const permDenied = await requirePermission(session, "day_close");
+  if (permDenied) return permDenied;
+
+  const branchParam = new URL(req.url).searchParams.get("branch");
+  const today = todayInTenantTz();
+  const yesterday = addDaysIso(today, -1);
+  const from = addDaysIso(today, -PENDING_DAY_CLOSE_LOOKBACK_DAYS);
+
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  const parsedBranch = parseRetailBranchParam(branchParam);
+  if ("error" in parsedBranch) return badRequest(parsedBranch.error);
+  const requestedBranchId = parsedBranch.branchId;
+  if (
+    requestedBranchId !== null &&
+    !meta.branches.some((b) => b.id === requestedBranchId)
+  ) {
+    return badRequest("Unknown branch");
+  }
+  const role = await sessionRole(session);
+  const scoped = resolveReportScope({
+    role,
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
+    userId: session.userId,
+    requestedBranchId,
+    requestedAll: branchParam === "all" || branchParam === null,
+    requestedCounterNo: null,
+  });
+  if ("error" in scoped) return forbidden(scoped.error);
+  const branchId = scoped.scope.branchId;
+
+  const pending = await withTenant(session.tenantId, async (client) => {
+    const branchCond = (col: string, vals: unknown[]) => {
+      if (branchId === null) return "";
+      vals.push(branchId);
+      return ` AND ${col} = $${vals.length}`;
+    };
+    const days = new Map<string, DayAcc>();
+    const acc = (date: string) => {
+      let a = days.get(date);
+      if (!a) {
+        a = emptyAcc();
+        days.set(date, a);
+      }
+      return a;
+    };
+    const dateOf = (v: unknown) =>
+      v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+
+    // Sales rows in the window -> Day Close core per day.
+    const saleVals: unknown[] = [from, yesterday];
+    const saleRes = await client.query(
+      `SELECT (s.created_at AT TIME ZONE 'Asia/Karachi')::date AS sale_date,
+              s.branch_id, b.name AS branch_name, s.counter_no,
+              s.cashier_user_id, u.full_name AS cashier_name,
+              s.status, s.payment_method, s.subtotal_paisa,
+              s.discount_paisa, s.total_paisa, s.amount_received_paisa,
+              s.returned_paisa, s.returned_refund_paisa,
+              s.returned_credit_paisa, s.returned_gross_paisa,
+              s.returned_discount_paisa, s.return_offset_paisa,
+              s.split_legs
+         FROM retail_sales s
+         LEFT JOIN branches b ON b.id = s.branch_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE (s.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+          AND (s.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("s.branch_id", saleVals)}
+        ORDER BY s.created_at ASC, s.id ASC`,
+      saleVals,
+    );
+    for (const r of saleRes.rows) {
+      const a = acc(dateOf(r.sale_date));
+      // A void-only day has no hisaab to settle (owner sense:
+      // "Sale Rs 0" pending rows are confusion) — only a real
+      // bill makes the day pending.
+      if (r.status !== "void") a.activity = true;
+      a.sales.push({
+        branch_id: (r.branch_id as string | null) ?? null,
+        branch_name: (r.branch_name as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        status: r.status as string,
+        payment_method: r.payment_method as string,
+        subtotal_paisa: num(r.subtotal_paisa),
+        discount_paisa: num(r.discount_paisa),
+        total_paisa: num(r.total_paisa),
+        amount_received_paisa: num(r.amount_received_paisa),
+        returned_paisa: num(r.returned_paisa),
+        returned_refund_paisa: num(r.returned_refund_paisa),
+        returned_credit_paisa: num(r.returned_credit_paisa),
+        returned_gross_paisa: num(r.returned_gross_paisa),
+        returned_discount_paisa: num(r.returned_discount_paisa),
+        return_offset_paisa: num(r.return_offset_paisa),
+        split_legs: splitLegsFromStored(r.split_legs),
+      });
+    }
+
+    // Manual (bill-less) returns: whole-shop scope only, the same
+    // rule the Day Close page uses (they carry no branch).
+    if (branchId === null) {
+      const mrRes = await client.query(
+        `SELECT (r.created_at AT TIME ZONE 'Asia/Karachi')::date AS ret_date,
+                r.created_by AS cashier_user_id,
+                u.full_name AS cashier_name, r.total_paisa, r.refund_paisa
+           FROM retail_sale_returns r
+           LEFT JOIN users u ON u.id = r.created_by
+          WHERE r.sale_id IS NULL
+            AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (r.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+        [from, yesterday],
+      );
+      for (const r of mrRes.rows) {
+        const a = acc(dateOf(r.ret_date));
+        a.activity = true;
+        a.manualReturns.push({
+          cashier_user_id: r.cashier_user_id as string,
+          cashier_name: (r.cashier_name as string | null) ?? null,
+          total_paisa: num(r.total_paisa),
+          refund_paisa: num(r.refund_paisa),
+        });
+      }
+    }
+
+    // Cash expenses (drawer truth; Cash Shortage hits excluded —
+    // the variance is not an expense of the day it records).
+    const expVals: unknown[] = [from, yesterday];
+    const expRes = await client.query(
+      `SELECT expense_date, COALESCE(SUM(amount_paisa), 0) AS total
+         FROM expenses
+        WHERE expense_date >= $1::date AND expense_date <= $2::date
+          AND status = 'active' AND source_cash_count_id IS NULL
+          AND paid_from = 'cash'${branchCond("branch_id", expVals)}
+        GROUP BY expense_date`,
+      expVals,
+    );
+    for (const r of expRes.rows) {
+      const a = acc(dateOf(r.expense_date));
+      a.activity = true;
+      a.expensesPaisa = num(r.total);
+    }
+
+    // Cash customer receipts + cash supplier payments.
+    for (const [table, key] of [
+      ["credit_transactions", "moneyReceivedPaisa"],
+      ["supplier_transactions", "supplierPaymentsPaisa"],
+    ] as const) {
+      const vals: unknown[] = [from, yesterday];
+      const res = await client.query(
+        `SELECT (created_at AT TIME ZONE 'Asia/Karachi')::date AS d,
+                COALESCE(-SUM(amount_paisa), 0) AS total
+           FROM ${table}
+          WHERE kind = 'payment'
+            AND COALESCE(payment_method, 'cash') = 'cash'
+            AND (created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+            AND (created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date${branchCond("branch_id", vals)}
+          GROUP BY 1`,
+        vals,
+      );
+      for (const r of res.rows) {
+        const a = acc(dateOf(r.d));
+        a.activity = true;
+        a[key] = num(r.total);
+      }
+    }
+
+    // Till movements: receiving / Cash Withdrawal / safe drops /
+    // bank deposits (close-linked deposits excluded, same rule
+    // as the Day Close page — the close records them itself).
+    const movVals: unknown[] = [from, yesterday];
+    const movRes = await client.query(
+      `SELECT business_date, kind, payment_method,
+              COALESCE(SUM(amount_paisa), 0) AS total
+         FROM retail_cash_movements
+        WHERE business_date >= $1::date AND business_date <= $2::date
+          AND source_cash_count_id IS NULL${branchCond("branch_id", movVals)}
+        GROUP BY business_date, kind, payment_method`,
+      movVals,
+    );
+    for (const r of movRes.rows) {
+      const a = acc(dateOf(r.business_date));
+      if (r.kind === "safe_drop") a.safeDropsPaisa = num(r.total);
+      if (r.kind === "bank_deposit") a.bankDepositsPaisa = num(r.total);
+      if (r.kind === "receiving" && r.payment_method === "cash") {
+        a.receivingPaisa = num(r.total);
+        a.activity = true;
+      }
+      if (r.kind === "owner_cash_out") {
+        a.ownerCashOutPaisa = num(r.total);
+        a.activity = true;
+      }
+    }
+
+    // Opening float recorded for the day + which days already
+    // have a counted close in scope.
+    const floatVals: unknown[] = [from, yesterday];
+    const floatRes = await client.query(
+      `SELECT business_date, COALESCE(SUM(float_paisa), 0) AS total
+         FROM retail_cash_counts
+        WHERE business_date >= $1::date AND business_date <= $2::date${branchCond("branch_id", floatVals)}
+        GROUP BY business_date`,
+      floatVals,
+    );
+    for (const r of floatRes.rows) {
+      acc(dateOf(r.business_date)).floatPaisa = num(r.total);
+    }
+    const closedVals: unknown[] = [from, yesterday];
+    const closedRes = await client.query(
+      `SELECT DISTINCT business_date FROM retail_cash_counts
+        WHERE business_date >= $1::date AND business_date <= $2::date
+          AND counted_cash_paisa IS NOT NULL${branchId !== null ? ` AND (branch_id = $${closedVals.push(branchId)} OR branch_id IS NULL)` : ""}`,
+      closedVals,
+    );
+    const closedDates = closedRes.rows.map((r) => dateOf(r.business_date));
+
+    const activity: PendingDayFigures[] = [];
+    for (const [date, a] of days) {
+      if (!a.activity) continue;
+      const summary = summarizeDayClose(a.sales, a.manualReturns);
+      activity.push({
+        date,
+        bills: summary.consolidated.bills,
+        total_sale_paisa: summary.consolidated.total_paisa,
+        cash_sale_paisa: summary.consolidated.cash_paisa,
+        expenses_paisa: a.expensesPaisa,
+        float_paisa: a.floatPaisa,
+        cash_expected_paisa: cashYouShouldHavePaisa({
+          floatPaisa: a.floatPaisa,
+          cashSalePaisa: summary.consolidated.cash_paisa,
+          moneyReceivedPaisa: a.moneyReceivedPaisa,
+          receivingPaisa: a.receivingPaisa,
+          ownerCashOutPaisa: a.ownerCashOutPaisa,
+          expensesPaisa: a.expensesPaisa,
+          safeDropsPaisa: a.safeDropsPaisa,
+          supplierPaymentsPaisa: a.supplierPaymentsPaisa,
+          bankDepositsPaisa: a.bankDepositsPaisa,
+        }),
+      });
+    }
+    return pendingDayCloses({ today, activity, closedDates });
+  });
+
+  return NextResponse.json({
+    today,
+    pending_count: pending.length,
+    pending,
+    branch_filter: branchId ?? "all",
+  });
+}

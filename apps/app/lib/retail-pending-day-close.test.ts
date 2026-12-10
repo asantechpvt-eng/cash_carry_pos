@@ -1,0 +1,78 @@
+// Unit tests for pending day closes
+// (lib/retail-pending-day-close.ts, owner Dec 10 ~14:00: missed
+// day close ke pending din saaf dikhen, oldest first settle).
+// Run: node --test --import ./test-loader.mjs lib/retail-pending-day-close.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addDaysIso,
+  pendingDayCloses,
+  type PendingDayFigures,
+} from "./retail-pending-day-close.ts";
+
+function day(date: string, sale = 100000): PendingDayFigures {
+  return {
+    date,
+    bills: 3,
+    total_sale_paisa: sale,
+    cash_sale_paisa: sale,
+    expenses_paisa: 0,
+    float_paisa: 0,
+    cash_expected_paisa: sale,
+  };
+}
+
+test("missed yesterday is pending and settleable; today never is", () => {
+  const out = pendingDayCloses({
+    today: "2026-12-10",
+    activity: [day("2026-12-09"), day("2026-12-10")],
+    closedDates: ["2026-12-08"],
+  });
+  assert.deepEqual(out.map((d) => d.date), ["2026-12-09"]);
+  assert.equal(out[0].settleable, true);
+});
+
+test("closed days are never pending", () => {
+  const out = pendingDayCloses({
+    today: "2026-12-10",
+    activity: [day("2026-12-08"), day("2026-12-09"), day("2026-12-10")],
+    closedDates: ["2026-12-08", "2026-12-09"],
+  });
+  assert.deepEqual(out, []);
+});
+
+test("several missed days list oldest first, only oldest settleable", () => {
+  const out = pendingDayCloses({
+    today: "2026-12-10",
+    activity: [day("2026-12-09"), day("2026-12-07"), day("2026-12-08")],
+    closedDates: [],
+  });
+  assert.deepEqual(out.map((d) => d.date), [
+    "2026-12-07",
+    "2026-12-08",
+    "2026-12-09",
+  ]);
+  assert.deepEqual(out.map((d) => d.settleable), [true, false, false]);
+});
+
+test("figures ride through untouched and duplicates collapse", () => {
+  const d = {
+    ...day("2026-12-09", 250000),
+    expenses_paisa: 5000,
+    cash_expected_paisa: 245000,
+  };
+  const out = pendingDayCloses({
+    today: "2026-12-10",
+    activity: [d, d],
+    closedDates: new Set<string>(),
+  });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].total_sale_paisa, 250000);
+  assert.equal(out[0].expenses_paisa, 5000);
+  assert.equal(out[0].cash_expected_paisa, 245000);
+});
+
+test("addDaysIso crosses month and year", () => {
+  assert.equal(addDaysIso("2026-12-10", -31), "2026-11-09");
+  assert.equal(addDaysIso("2027-01-01", -1), "2026-12-31");
+});

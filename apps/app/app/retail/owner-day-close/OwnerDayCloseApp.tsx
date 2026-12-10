@@ -13,6 +13,7 @@ import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { csvEscape } from "@/lib/retail-csv";
 import { DayClosePopup } from "../day-close/EasyDayClose";
+import { PendingDayCloses } from "../day-close/PendingDayCloses";
 import {
   OWNER_DAY_CLOSE_PRESETS,
   ownerDayCloseCsvRows,
@@ -589,6 +590,11 @@ export default function OwnerDayCloseApp() {
           </select>
         </span>
       </div>
+
+      {/* Pending Day Closes (owner Dec 10 ~14:00): kal close miss
+          ho to pending din + har din ka hisaab saaf yahin, oldest
+          first settle. Nothing renders when all settled. */}
+      <PendingDayCloses branch={branch} onSettled={() => void load()} />
 
       {error ? <ErrorBox error={error} /> : null}
       {loading && !data ? (
