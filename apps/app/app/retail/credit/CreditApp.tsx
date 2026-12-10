@@ -1461,6 +1461,12 @@ export default function CreditApp({
               <p className="mt-1 text-sm text-muted">
                 {selected.name} — outstanding {formatPaisa(selected.outstanding_paisa)}
               </p>
+              {/* (Dec 10, owner) Small hint line: where each method's
+                  money lands. */}
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Cash goes into the drawer, Bank Transfer into the bank, ACC Account
+                into your own pocket (name required).
+              </p>
               {outstandingBills.length > 0 && (
                 <div className="mt-3 rounded-xl border border-line bg-raised/40 p-3 text-xs">
                   <p className="font-bold text-ink">Outstanding bills (oldest paid first)</p>

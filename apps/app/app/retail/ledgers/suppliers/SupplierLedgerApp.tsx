@@ -1245,6 +1245,12 @@ export default function SupplierLedgerApp({
               <p className="mt-1 text-sm text-muted">
                 {selected.name} — payable {formatPaisa(selected.remaining_balance_paisa)}
               </p>
+              {/* (Dec 10, owner) Small hint line: where each source's
+                  money leaves from. */}
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Cash leaves the drawer, Bank Transfer leaves the bank, ACC Account is
+                paid from your own pocket (name required).
+              </p>
               {(detail?.outstanding_purchases ?? []).length > 0 && (
                 <div className="mt-3 rounded-xl border border-line bg-raised/40 p-3 text-xs">
                   <p className="font-bold text-ink">Outstanding purchases (oldest paid first)</p>

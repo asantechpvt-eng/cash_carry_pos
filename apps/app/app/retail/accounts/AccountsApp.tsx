@@ -639,6 +639,13 @@ function VoucherModal({
   const balanced = dr > 0 && dr === cr;
   return (
     <Modal title="New Journal Voucher" onClose={onClose}>
+      {/* (Dec 10, owner) Small hint line so the voucher is never
+          confusing: what it is for, with the drawer-to-bank example. */}
+      <p className="mb-3 rounded-xl border border-line bg-raised/40 px-3 py-2 text-xs leading-relaxed text-muted">
+        For a money move that has no bill — e.g. cash from the drawer deposited in
+        the bank: <span className="font-semibold text-ink">Debit Bank, Credit Cash</span>.
+        Debit and Credit must match.
+      </p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date">
           <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
