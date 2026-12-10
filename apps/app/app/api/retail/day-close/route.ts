@@ -465,6 +465,22 @@ export async function GET(req: Request) {
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
           WHERE t.kind = 'payment'
             AND (t.created_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("t.branch_id")}
+         UNION ALL
+         -- (228, owner Dec 10 full-sweep) Purchase return exact
+         -- naam ke saath — cash par asar nahi (payable kam hota
+         -- hai), lekin din ki return activity My Today / Day
+         -- Close mein dikhni chahiye.
+         SELECT r.sent_at, 'purchase_return', 'Purchase Return', r.supplier_name, NULL,
+                r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa
+           FROM retail_purchase_returns r
+          WHERE r.status = 'sent' AND r.sent_at IS NOT NULL
+            AND (r.sent_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("r.branch_id")}
+         UNION ALL
+         SELECT r.cancelled_at, 'purchase_return_cancelled', 'Purchase Return cancelled', r.supplier_name, NULL,
+                r.return_no || COALESCE(' — ' || r.cancel_reason, ''), NULL, -r.total_claim_paisa
+           FROM retail_purchase_returns r
+          WHERE r.status = 'cancelled' AND r.cancelled_at IS NOT NULL
+            AND (r.cancelled_at AT TIME ZONE 'Asia/Karachi')::date = $1::date${branchCondE("r.branch_id")}
        ) entries ORDER BY created_at`,
       entryVals,
     );
@@ -541,6 +557,12 @@ export async function GET(req: Request) {
       receiving_paisa: receivingPaisa,
       receiving_count: num(receivingCountRes.rows[0]?.n),
       receiving_by_type: receivingByType,
+      purchase_returns_paisa: moneyEntries
+        .filter((e) => e.kind === "purchase_return")
+        .reduce((sum, e) => sum + e.amount_paisa, 0),
+      purchase_returns_count: moneyEntries.filter(
+        (e) => e.kind === "purchase_return",
+      ).length,
       money_entries: moneyEntries,
       owner_cash_out_paisa: ownerCashOutPaisa,
       supplier_payments_paisa: num(supRes.rows[0]?.total),

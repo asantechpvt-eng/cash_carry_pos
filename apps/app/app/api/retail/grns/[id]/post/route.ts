@@ -14,6 +14,7 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { postGrn } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 
 // POST /api/retail/grns/[id]/post — post a received GRN (180,
 // Candela final Goods Receipts Posting). In ONE transaction
@@ -64,6 +65,7 @@ export async function POST(req: Request, { params }: Ctx) {
     }
     return NextResponse.json({ grn: outcome.grn });
   } catch (err) {
+    if (err instanceof MoneyJournalError) return badRequest(err.message);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

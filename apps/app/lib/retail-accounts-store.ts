@@ -20,6 +20,8 @@ import {
   type ApiFailure,
 } from "@/lib/accounting";
 import { fail } from "@/lib/till";
+import { resolvePaymentBankId } from "@/lib/retail-money-movement-store";
+import type { ActorBranchLock } from "@/lib/branch-stock";
 import {
   headBalancePaisa,
   openingLineSides,
@@ -57,7 +59,7 @@ export async function fetchAccountHeads(
        FROM accounts a
        LEFT JOIN journal_lines l ON l.account_id = a.id
        LEFT JOIN journal_entries e ON e.id = l.entry_id
-            AND ($1::uuid IS NULL OR e.branch_id = $1 OR e.branch_id IS NULL)
+            AND ($1::uuid IS NULL OR e.branch_id = $1)
       WHERE a.tenant_id = $2
       GROUP BY a.id
       ORDER BY a.code`,
@@ -74,7 +76,7 @@ export async function fetchAccountHeads(
        FROM journal_lines l
        JOIN journal_entries e ON e.id = l.entry_id
       WHERE e.tenant_id = $2
-        AND ($1::uuid IS NULL OR e.branch_id = $1 OR e.branch_id IS NULL)
+        AND ($1::uuid IS NULL OR e.branch_id = $1)
       GROUP BY l.account_id`,
     [branchId, tenantId],
   );
@@ -228,7 +230,10 @@ export async function fetchAccountTransactions(
   if (f.from) where.push(`e.entry_date >= ${push(f.from)}::date`);
   if (f.to) where.push(`e.entry_date <= ${push(f.to)}::date`);
   if (f.branchId) {
-    where.push(`(e.branch_id = ${push(f.branchId)} OR e.branch_id IS NULL)`);
+    // (228) NULL-branch entries are head-office/All only — a
+    // branch register must never double-count them in both
+    // branches.
+    where.push(`e.branch_id = ${push(f.branchId)}`);
   }
   if (f.source) where.push(`e.source = ${push(f.source)}`);
   if (f.accountId) {
@@ -316,6 +321,7 @@ export async function postManualVoucher(
   );
   if (closed) return closed;
   // Every head must exist, belong to this tenant and be active.
+  const lineCodes: string[] = [];
   for (const l of voucher.lines) {
     const r = await client.query(
       "SELECT code, name, is_active FROM accounts WHERE id = $1 AND tenant_id = $2",
@@ -329,6 +335,34 @@ export async function postManualVoucher(
         error: `Account head ${r.rows[0].code} ${r.rows[0].name} is inactive`,
       });
     }
+    lineCodes.push(r.rows[0].code as string);
+  }
+  // (228, owner Dec 10 full-sweep) Cash-to-bank voucher (Dr Bank
+  // 1040 / Cr Cash 1000, exact two lines) is a drawer bank
+  // deposit, not journal-only: it writes the SAME bank_deposit
+  // cash movement Till Money writes - named bank channel,
+  // drawer, Day Close / My Today / ACC and A-27 all tie - linked
+  // to this voucher's journal, so no second journal double-counts.
+  // (Till Money deposit journals the same Dr/Cr itself; doing
+  // BOTH for one deposit would double it - the modal hint says
+  // use one way only.)
+  const isCashToBank =
+    voucher.lines.length === 2 &&
+    voucher.lines.some(
+      (l, i) => lineCodes[i] === ACCOUNT_CODES.bank && l.debitPaisa === voucher.totalPaisa,
+    ) &&
+    voucher.lines.some(
+      (l, i) => lineCodes[i] === ACCOUNT_CODES.cash && l.creditPaisa === voucher.totalPaisa,
+    );
+  let depositBankId: string | null = null;
+  if (isCashToBank) {
+    const resolved = await resolvePaymentBankId(
+      client,
+      "bank_transfer",
+      voucher.bankId ?? undefined,
+    );
+    if ("error" in resolved) return fail(400, { error: resolved.error });
+    depositBankId = resolved.bankId;
   }
   const entry = await insertJournalEntry(client, session, {
     branchId: voucher.branchId,
@@ -342,13 +376,31 @@ export async function postManualVoucher(
     })),
   });
   if (isFailure(entry)) return entry;
+  if (isCashToBank) {
+    await client.query(
+      `INSERT INTO retail_cash_movements
+         (tenant_id, branch_id, counter_no, business_date, kind, amount_paisa,
+          created_by, note, bank_id, journal_entry_id)
+       VALUES ($1,$2,1,$3::date,'bank_deposit',$4,$5,$6,$7,$8)`,
+      [
+        session.tenantId,
+        voucher.branchId,
+        voucher.entryDate,
+        voucher.totalPaisa,
+        session.userId,
+        voucher.memo ?? "Bank deposit from drawer (voucher)",
+        depositBankId,
+        entry.id as string,
+      ],
+    );
+  }
   await audit(
     client,
     session,
     "retail.accounts.voucher.create",
     "journal_entry",
     entry.id as string,
-    { total_paisa: voucher.totalPaisa, memo: voucher.memo },
+    { total_paisa: voucher.totalPaisa, memo: voucher.memo, branch_id: voucher.branchId, cash_to_bank: isCashToBank, bank_id: depositBankId },
   );
   return entry;
 }
@@ -357,15 +409,61 @@ export async function reverseAccountTransaction(
   client: PoolClient,
   session: SessionClaims,
   entryId: string,
+  lock?: ActorBranchLock,
 ): Promise<Record<string, unknown> | ApiFailure> {
   const original = await fetchJournalEntry(client, entryId);
   if (!original || original.tenant_id !== session.tenantId) {
     return fail(404, { error: "Transaction not found" });
   }
-  return reverseJournalEntry(client, session, entryId, {
+  // (228, owner Dec 10 full-sweep) Branch lock on reverse: a
+  // Branch 2 supervisor must not reverse a Branch 1 voucher.
+  // Non-owner = own branch only; NULL-branch (head office)
+  // entries are owner-only.
+  if (lock && !lock.isOwner) {
+    const entryBranch = (original.branch_id as string | null) ?? null;
+    if (entryBranch === null || entryBranch !== lock.boundBranchId) {
+      return fail(403, {
+        error: "Only the owner can switch branches — you can only reverse your own branch's transactions",
+      });
+    }
+  }
+  // (228) Entries owned by another flow reverse through that
+  // flow, never here, warna stock/payable/drawer journal se
+  // alag ho jata hai: GRN post + purchase return (cancel the
+  // return), till receiving / Cash Withdrawal (Till Money).
+  const linked = await client.query(
+    `SELECT
+       EXISTS (SELECT 1 FROM retail_grns WHERE journal_entry_id = $1) AS grn,
+       EXISTS (SELECT 1 FROM retail_purchase_returns WHERE journal_entry_id = $1) AS rtv,
+       (SELECT kind FROM retail_cash_movements WHERE journal_entry_id = $1 LIMIT 1) AS movement_kind`,
+    [entryId],
+  );
+  if (linked.rows[0]?.grn || linked.rows[0]?.rtv) {
+    return fail(400, {
+      error: "This entry belongs to a purchase / purchase return — cancel the purchase return instead of reversing the journal here",
+    });
+  }
+  const movementKind = (linked.rows[0]?.movement_kind as string | null) ?? null;
+  if (movementKind === "receiving" || movementKind === "owner_cash_out") {
+    return fail(400, {
+      error: "This entry belongs to Till Money — cancel it from Till Money so the drawer stays correct",
+    });
+  }
+  const reversal = await reverseJournalEntry(client, session, entryId, {
     requirePin: false,
     memo: `Reversal — ${original.memo ?? original.source}`,
   });
+  if (isFailure(reversal)) return reversal;
+  // (228) A bank-deposit voucher/deposit reversed here takes its
+  // drawer movement with it — named bank, drawer and Day Close
+  // come back exact with the journal.
+  if (movementKind === "bank_deposit") {
+    await client.query(
+      "DELETE FROM retail_cash_movements WHERE journal_entry_id = $1 AND kind = 'bank_deposit'",
+      [entryId],
+    );
+  }
+  return reversal;
 }
 
 export { ACCOUNT_CODES };

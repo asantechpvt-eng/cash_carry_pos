@@ -400,7 +400,7 @@ interface PurchaseGrn {
 
 export function PurchasesSection() {
   const [range, setRange] = useState(monthRangeDefaults);
-  const [report, setReport] = useState<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number } } | null>(null);
+  const [report, setReport] = useState<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number; posted_cost_paisa?: number; returns_claim_paisa?: number; net_posted_cost_paisa?: number } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [receiving, setReceiving] = useState<string | null>(null);
   const [receiveError, setReceiveError] = useState<string | null>(null);
@@ -435,7 +435,7 @@ export function PurchasesSection() {
     let live = true;
     (async () => {
       try {
-        const res = await apiGet<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number } }>(
+        const res = await apiGet<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number; posted_cost_paisa?: number; returns_claim_paisa?: number; net_posted_cost_paisa?: number } }>(
           `/api/retail/reports/purchases?from=${range.from}&to=${range.to}`,
         );
         if (live) {
@@ -490,7 +490,7 @@ export function PurchasesSection() {
         extra={
           <>
             <span className="text-xs text-muted">
-              {report ? `${report.totals.count} notes (${report.totals.posted_count} posted) · ${formatPaisa(report.totals.total_cost_paisa)} total cost` : ""}
+              {report ? `${report.totals.count} notes (${report.totals.posted_count} posted) · ${formatPaisa(report.totals.posted_cost_paisa ?? report.totals.total_cost_paisa)} posted${(report.totals.returns_claim_paisa ?? 0) > 0 ? ` − ${formatPaisa(report.totals.returns_claim_paisa ?? 0)} purchase returns = ${formatPaisa(report.totals.net_posted_cost_paisa ?? 0)} net purchases` : ""}` : ""}
             </span>
             <FilterSelect
               label="Status"

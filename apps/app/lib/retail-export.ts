@@ -1058,11 +1058,26 @@ export interface PurchaseExportRow {
   received_at: string | null;
 }
 
-export function purchasesExportTable(rows: readonly PurchaseExportRow[], from: string, to: string): ExportTable {
-  const total = rows.reduce((s, r) => s + r.total_cost_paisa, 0);
+export interface PurchaseReturnExportRow {
+  return_no: string;
+  sent_at: string;
+  supplier_name: string;
+  total_claim_paisa: number;
+  grn_no: string | null;
+}
+
+export function purchasesExportTable(
+  rows: readonly PurchaseExportRow[],
+  from: string,
+  to: string,
+  returns: readonly PurchaseReturnExportRow[] = [],
+): ExportTable {
+  const total =
+    rows.reduce((s, r) => s + r.total_cost_paisa, 0) -
+    returns.reduce((s, r) => s + r.total_claim_paisa, 0);
   return {
     title: "Purchases Report",
-    subtitle: `Goods received notes ${from} to ${to}. Draft notes are not yet stock — only received notes add stock.`,
+    subtitle: `Goods received notes ${from} to ${to}, net of sent purchase returns. Draft notes are not yet stock — only posted notes add stock.`,
     columns: [
       { key: "grn_no", header: "GRN No" },
       { key: "created_at", header: "Date" },
@@ -1072,10 +1087,18 @@ export function purchasesExportTable(rows: readonly PurchaseExportRow[], from: s
       { key: "total_cost_paisa", header: "Total Cost (Rs)", format: "money" },
       { key: "received_at", header: "Received At" },
     ],
-    rows: rows.map((r) => [
-      r.grn_no, r.created_at, r.supplier_name, r.status,
-      r.item_count, r.total_cost_paisa, r.received_at ?? "",
-    ]),
+    rows: [
+      ...rows.map((r) => [
+        r.grn_no, r.created_at, r.supplier_name, r.status,
+        r.item_count, r.total_cost_paisa, r.received_at ?? "",
+      ]),
+      // (228) Sent purchase returns net off the total.
+      ...returns.map((r) => [
+        r.return_no, r.sent_at, r.supplier_name,
+        `purchase return${r.grn_no ? ` (${r.grn_no})` : ""}`,
+        "", -r.total_claim_paisa, r.sent_at,
+      ]),
+    ],
     totals: ["Total", "", "", "", "", total, ""],
   };
 }

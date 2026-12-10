@@ -30,7 +30,10 @@ import {
   groupPurchasesByMonth,
   summarizePurchaseRows,
 } from "@/lib/retail-purchases";
-import type { PurchaseReportGrn } from "@/lib/retail-purchases-store";
+import type {
+  PurchaseReportGrn,
+  PurchaseReportReturn,
+} from "@/lib/retail-purchases-store";
 import {
   EmptyNote,
   ErrorBox,
@@ -45,6 +48,7 @@ import { PurchasesSection, ReportPrintShell } from "../components/ReportSections
 export default function PurchasesApp() {
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [grns, setGrns] = useState<PurchaseReportGrn[] | null>(null);
+  const [returns, setReturns] = useState<PurchaseReportReturn[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Branch (Dec 8, 2026 — Branch Switcher): the header switcher
   // owns the selection; this screen follows it. "" = server decides
@@ -70,10 +74,14 @@ export default function PurchasesApp() {
         branch !== "" && branch !== "all"
           ? `&branch=${encodeURIComponent(branch)}`
           : "";
-      const res = await apiGet<{ grns: PurchaseReportGrn[] }>(
+      const res = await apiGet<{
+        grns: PurchaseReportGrn[];
+        purchase_returns?: PurchaseReportReturn[];
+      }>(
         `/api/retail/reports/purchases?from=${y}-01-01&to=${y}-12-31${query}`,
       );
       setGrns(res.grns);
+      setReturns(res.purchase_returns ?? []);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -87,8 +95,8 @@ export default function PurchasesApp() {
   // Header refresh button: re-fetch purchases for the current year.
   useRetailRefresh(() => load(year));
 
-  const months = grns === null ? null : groupPurchasesByMonth(grns, year);
-  const totals = grns === null ? null : summarizePurchaseRows(grns);
+  const months = grns === null ? null : groupPurchasesByMonth(grns, year, returns);
+  const totals = grns === null ? null : summarizePurchaseRows(grns, returns);
 
   return (
     <div className="retail-neat retail-fit space-y-4">
@@ -144,10 +152,10 @@ export default function PurchasesApp() {
           <ErrorBox error={error} onDismiss={() => setError(null)} />
           {months === null && !error && <p className="text-sm text-muted">Loading purchases…</p>}
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <StatCard label={`Purchases posted ${year}`} value={formatPaisa(totals?.posted_cost_paisa ?? 0)} sub="Posted notes only — drafts and unposted receipts excluded" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label={`Net purchases ${year}`} value={formatPaisa(totals?.net_posted_cost_paisa ?? 0)} sub={`Posted ${formatPaisa(totals?.posted_cost_paisa ?? 0)} − purchase returns ${formatPaisa(totals?.returns_claim_paisa ?? 0)} (${totals?.returns_count ?? 0})`} icon={<span aria-hidden>Rs</span>} />
             <StatCard label="Notes" value={String(totals?.notes ?? 0)} sub={`${totals?.posted_notes ?? 0} posted · ${totals?.draft_notes ?? 0} drafts`} icon={<span aria-hidden>▤</span>} />
             <StatCard label="All notes cost" value={formatPaisa(totals?.all_cost_paisa ?? 0)} sub="Received + drafts in the year" icon={<span aria-hidden>Rs</span>} />
-            <StatCard label="Best month" value={months === null ? "—" : months.reduce((b, m) => (m.posted_cost_paisa > b.posted_cost_paisa ? m : b), months[0]).label} sub={months === null ? "" : formatPaisa(Math.max(...months.map((m) => m.posted_cost_paisa)))} icon={<span aria-hidden>◈</span>} />
+            <StatCard label="Best month" value={months === null ? "—" : months.reduce((b, m) => (m.net_posted_cost_paisa > b.net_posted_cost_paisa ? m : b), months[0]).label} sub={months === null ? "" : formatPaisa(Math.max(...months.map((m) => m.net_posted_cost_paisa)))} icon={<span aria-hidden>◈</span>} />
           </div>
           {months !== null && (totals?.notes ?? 0) === 0 && (
             <EmptyNote>No goods received notes in {year} yet.</EmptyNote>

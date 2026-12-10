@@ -106,7 +106,7 @@ export async function GET(req: Request) {
     scope: scoped.scope,
   });
 
-  const { grns, totals } = await withTenant(session.tenantId, async (client) => {
+  const { grns, purchase_returns, totals } = await withTenant(session.tenantId, async (client) => {
     const mainRow = await client.query(
       "SELECT id FROM branches WHERE is_active = true ORDER BY created_at LIMIT 1",
     );
@@ -118,6 +118,7 @@ export async function GET(req: Request) {
     from,
     to,
     grns,
+    purchase_returns,
     totals,
     branch_filter: branchId ?? "all",
     all_branches: meta.branches

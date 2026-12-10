@@ -146,3 +146,36 @@ test("entry display: ledger source + method word, never bare Manual Voucher", ()
   assert.equal(entryDisplay("manual", "Cash Extra", []).sourceLabel, "Day Close");
   assert.equal(entryDisplay("manual", "Rent paid", []).sourceLabel, "Manual Voucher");
 });
+
+test("voucher: branchId + bankId parse, bad bankId refused (228)", () => {
+  const v = parseVoucherBody(
+    {
+      branchId: A,
+      bankId: B,
+      lines: [
+        { accountId: A, debit: 7777 },
+        { accountId: B, credit: 7777 },
+      ],
+    },
+    TODAY,
+  );
+  assert.ok(!("error" in v));
+  if (!("error" in v)) {
+    assert.equal(v.branchId, A);
+    assert.equal(v.bankId, B);
+    assert.equal(v.totalPaisa, 777700);
+  }
+  assert.ok(
+    "error" in
+      parseVoucherBody(
+        {
+          bankId: "not-a-uuid",
+          lines: [
+            { accountId: A, debit: 1 },
+            { accountId: B, credit: 1 },
+          ],
+        },
+        TODAY,
+      ),
+  );
+});

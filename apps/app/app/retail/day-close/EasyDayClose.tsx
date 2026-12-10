@@ -101,6 +101,8 @@ export interface EasyBlock {
     amount_paisa: number;
   }[];
   owner_cash_out_paisa?: number;
+  purchase_returns_paisa?: number;
+  purchase_returns_count?: number;
   supplier_payments_paisa?: number;
   supplier_payments_count?: number;
   float_paisa: number;
@@ -214,7 +216,7 @@ export function EasySummary({
           {(easy.money_entries ?? []).map((e, i) => (
             <Row
               key={`${e.kind}-${i}`}
-              label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
+              label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : e.kind === "owner_cash_out" ? ` — taken by ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
               value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
               red={e.amount_paisa < 0}
             />

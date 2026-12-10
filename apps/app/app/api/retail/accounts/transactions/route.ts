@@ -92,13 +92,20 @@ export async function POST(req: Request): Promise<Response> {
       parsed.branchId ?? undefined,
     );
     if ("response" in branch) return { response: branch.response };
-    // Staff voucher always lands in their own branch.
-    const voucher = {
-      ...parsed,
-      branchId: gate.lock.isOwner
-        ? parsed.branchId
-        : gate.lock.boundBranchId,
-    };
+    // Staff voucher always lands in their own branch. (228)
+    // Owner voucher with no branch named lands in the Main
+    // Branch — never NULL, warna dono branch registers mein
+    // double-count hota tha.
+    const voucherBranchId = gate.lock.isOwner
+      ? (parsed.branchId ?? gate.lock.mainBranchId)
+      : gate.lock.boundBranchId;
+    if (
+      voucherBranchId !== null &&
+      !gate.lock.branches.some((b) => b.id === voucherBranchId && b.is_active)
+    ) {
+      return { error: "Unknown branch" };
+    }
+    const voucher = { ...parsed, branchId: voucherBranchId };
     return postManualVoucher(client, gate.session, voucher);
   });
   if ("response" in result) return result.response as Response;

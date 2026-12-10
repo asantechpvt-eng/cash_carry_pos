@@ -17,7 +17,10 @@
 // beside it, labelled as such, so a draft never inflates the
 // purchases figure.
 
-import type { PurchaseReportGrn } from "./retail-purchases-store.ts";
+import type {
+  PurchaseReportGrn,
+  PurchaseReportReturn,
+} from "./retail-purchases-store.ts";
 
 export interface PurchaseMonthBucket {
   /** "2026-01" */
@@ -28,6 +31,10 @@ export interface PurchaseMonthBucket {
   posted_notes: number;
   /** Cost of POSTED notes only. */
   posted_cost_paisa: number;
+  /** (228) Sent purchase-return claims in the month. */
+  returns_claim_paisa: number;
+  /** (228) Posted cost minus returns — the net purchases figure. */
+  net_posted_cost_paisa: number;
   /** Cost of all notes in the month, drafts included. */
   all_cost_paisa: number;
 }
@@ -55,6 +62,7 @@ const MONTH_LABELS = [
 export function groupPurchasesByMonth(
   grns: readonly PurchaseReportGrn[],
   year: number,
+  returns: readonly PurchaseReportReturn[] = [],
 ): PurchaseMonthBucket[] {
   const buckets: PurchaseMonthBucket[] = MONTH_LABELS.map((label, i) => ({
     month: `${year}-${String(i + 1).padStart(2, "0")}`,
@@ -62,6 +70,8 @@ export function groupPurchasesByMonth(
     notes: 0,
     posted_notes: 0,
     posted_cost_paisa: 0,
+    returns_claim_paisa: 0,
+    net_posted_cost_paisa: 0,
     all_cost_paisa: 0,
   }));
   for (const g of grns) {
@@ -77,6 +87,16 @@ export function groupPurchasesByMonth(
       b.posted_cost_paisa += g.total_cost_paisa;
     }
   }
+  for (const r of returns) {
+    const month = (r.sent_at ?? "").slice(0, 7);
+    if (!month.startsWith(`${year}-`)) continue;
+    const idx = Number(month.slice(5, 7)) - 1;
+    if (idx < 0 || idx > 11) continue;
+    buckets[idx].returns_claim_paisa += r.total_claim_paisa;
+  }
+  for (const b of buckets) {
+    b.net_posted_cost_paisa = b.posted_cost_paisa - b.returns_claim_paisa;
+  }
   return buckets;
 }
 
@@ -86,6 +106,11 @@ export interface PurchasePageTotals {
   draft_notes: number;
   /** Cost of posted notes only — the purchases figure. */
   posted_cost_paisa: number;
+  /** (228) Sent purchase returns in scope. */
+  returns_count: number;
+  returns_claim_paisa: number;
+  /** (228) Posted minus returns — net purchases. */
+  net_posted_cost_paisa: number;
   /** Cost of all notes, drafts included. */
   all_cost_paisa: number;
 }
@@ -93,6 +118,7 @@ export interface PurchasePageTotals {
 /** Totals for a set of GRN rows (the KPI cards on the page). */
 export function summarizePurchaseRows(
   grns: readonly PurchaseReportGrn[],
+  returns: readonly PurchaseReportReturn[] = [],
 ): PurchasePageTotals {
   let posted = 0;
   let postedCost = 0;
@@ -104,11 +130,15 @@ export function summarizePurchaseRows(
       postedCost += g.total_cost_paisa;
     }
   }
+  const returnsClaim = returns.reduce((sum, r) => sum + r.total_claim_paisa, 0);
   return {
     notes: grns.length,
     posted_notes: posted,
     draft_notes: grns.length - posted,
     posted_cost_paisa: postedCost,
+    returns_count: returns.length,
+    returns_claim_paisa: returnsClaim,
+    net_posted_cost_paisa: postedCost - returnsClaim,
     all_cost_paisa: allCost,
   };
 }

@@ -49,6 +49,7 @@ import {
   useEscapeClose,
 } from "../../components/ui";
 import { karachiMonthRange, karachiToday } from "../components/PremiumFilterBar";
+import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 
 export type AccountsTab = "transactions" | "heads";
 
@@ -96,6 +97,10 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   const [loading, setLoading] = useState(true);
 
   const [heads, setHeads] = useState<Head[]>([]);
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [boundBranchId, setBoundBranchId] = useState<string | null>(null);
+  const [mainBranchId, setMainBranchId] = useState<string | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
   const [banks, setBanks] = useState<Bank[]>([]);
   const [entries, setEntries] = useState<TxEntry[]>([]);
   const [txTotals, setTxTotals] = useState({ entries: 0, debit: 0, credit: 0 });
@@ -124,10 +129,20 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
     setLoading(true);
     try {
       const [h, b] = await Promise.all([
-        apiGet<{ heads: Head[] }>("/api/retail/accounts/heads"),
+        apiGet<{
+          heads: Head[];
+          branches?: { id: string; name: string }[];
+          bound_branch_id?: string | null;
+          main_branch_id?: string | null;
+          is_owner?: boolean;
+        }>("/api/retail/accounts/heads"),
         apiGet<{ banks: Bank[] }>("/api/retail/banks").catch(() => ({ banks: [] })),
       ]);
       setHeads(h.heads ?? []);
+      setBranches(h.branches ?? []);
+      setBoundBranchId(h.bound_branch_id ?? null);
+      setMainBranchId(h.main_branch_id ?? null);
+      setIsOwner(h.is_owner === true);
       setBanks((b.banks ?? []).filter((x) => x.is_active !== false));
       if (tab === "transactions") {
         const d = await apiGet<{
@@ -346,6 +361,11 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
       {voucherOpen && (
         <VoucherModal
           heads={heads.filter((h) => h.is_active)}
+          branches={branches}
+          banks={banks.filter((b) => !b.is_card_bank)}
+          boundBranchId={boundBranchId}
+          mainBranchId={mainBranchId}
+          isOwner={isOwner}
           busy={busy}
           onClose={() => setVoucherOpen(false)}
           onSave={(body) =>
@@ -621,18 +641,34 @@ function HeadsTable({
 }
 
 function VoucherModal({
-  heads, busy, onClose, onSave,
+  heads, branches, banks, boundBranchId, mainBranchId, isOwner, busy, onClose, onSave,
 }: {
   heads: Head[];
+  branches: { id: string; name: string }[];
+  banks: Bank[];
+  boundBranchId: string | null;
+  mainBranchId: string | null;
+  isOwner: boolean;
   busy: boolean;
   onClose: () => void;
   onSave: (body: Record<string, unknown>) => void;
 }) {
   const [date, setDate] = useState(karachiToday());
   const [memo, setMemo] = useState("");
+  // (228) Branch lazmi: default = header current branch (owner),
+  // staff apni bound branch. Voucher kabhi branch-less nahi jata.
+  const [branchId, setBranchId] = useState<string>(() => {
+    if (!isOwner && boundBranchId) return boundBranchId;
+    const stored = readStoredRetailBranch();
+    if (stored && branches.some((b) => b.id === stored)) return stored;
+    return mainBranchId ?? branches[0]?.id ?? "";
+  });
+  const [bankId, setBankId] = useState<string>(banks[0]?.id ?? "");
+  const bankHeadId = heads.find((h) => h.code === "1040")?.id ?? heads[0]?.id ?? "";
+  const cashHeadId = heads.find((h) => h.code === "1000")?.id ?? heads[1]?.id ?? "";
   const [lines, setLines] = useState([
-    { accountId: heads[0]?.id ?? "", debit: "", credit: "" },
-    { accountId: heads[1]?.id ?? "", debit: "", credit: "" },
+    { accountId: bankHeadId, debit: "", credit: "" },
+    { accountId: cashHeadId, debit: "", credit: "" },
   ]);
   const dr = lines.reduce((a, l) => a + (Number(l.debit) || 0), 0);
   const cr = lines.reduce((a, l) => a + (Number(l.credit) || 0), 0);
@@ -642,9 +678,13 @@ function VoucherModal({
       {/* (Dec 10, owner) Small hint line so the voucher is never
           confusing: what it is for, with the drawer-to-bank example. */}
       <p className="mb-3 rounded-xl border border-line bg-raised/40 px-3 py-2 text-xs leading-relaxed text-muted">
-        For a money move that has no bill — e.g. cash from the drawer deposited in
-        the bank: <span className="font-semibold text-ink">Debit Bank, Credit Cash</span>.
-        Debit and Credit must match.
+        For a money move that has no bill.{" "}
+        <span className="font-semibold text-ink">Debit = paisa gaya (jis head mein gaya), Credit = paisa aaya (jis head se aaya)</span>{" "}
+        — dono barabar honay chahiye. Drawer se bank deposit ka sahi tareeqa:{" "}
+        <span className="font-semibold text-ink">Debit Bank (1040), Credit Cash (1000)</span>,
+        bank select karo — drawer, named bank balance aur Day Close sab tie ho jayega.
+        Ek hi deposit <span className="font-semibold text-ink">ya voucher se ya Till Money → Bank Deposit se</span> karo,
+        dono se nahi, warna double ho jayega.
       </p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date">
@@ -653,6 +693,36 @@ function VoucherModal({
         <Field label="Narration">
           <input className={inputCls} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="e.g. Rent paid" autoFocus />
         </Field>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Field label="Branch">
+          <select
+            className={selectCls}
+            value={branchId}
+            disabled={!isOwner}
+            onChange={(e) => setBranchId(e.target.value)}
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </Field>
+        {lines.some((l) => l.accountId === bankHeadId && Number(l.debit) > 0) &&
+        lines.some((l) => l.accountId === cashHeadId && Number(l.credit) > 0) ? (
+          <Field label="Bank (deposit kis bank mein gaya)">
+            <select
+              className={selectCls}
+              value={bankId}
+              onChange={(e) => setBankId(e.target.value)}
+            >
+              {banks.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <div />
+        )}
       </div>
       <div className="mt-4 space-y-2">
         {lines.map((l, i) => (
@@ -691,6 +761,8 @@ function VoucherModal({
             onSave({
               date,
               memo,
+              branchId: branchId || undefined,
+              bankId: bankId || undefined,
               lines: lines.map((l) => ({
                 accountId: l.accountId,
                 debit: Number(l.debit) || 0,

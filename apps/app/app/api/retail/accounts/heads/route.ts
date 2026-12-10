@@ -43,7 +43,17 @@ export async function GET(req: Request): Promise<Response> {
       },
     );
   }
-  return NextResponse.json({ heads });
+  return NextResponse.json({
+    heads,
+    // (228) Voucher modal branch selector: branches + the
+    // actor's bound/default branch.
+    branches: gate.lock.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+    bound_branch_id: gate.lock.boundBranchId,
+    main_branch_id: gate.lock.mainBranchId,
+    is_owner: gate.lock.isOwner,
+  });
 }
 
 export async function POST(req: Request): Promise<Response> {

@@ -57,6 +57,8 @@ export interface ParsedVoucher {
   entryDate: string;
   memo: string | null;
   branchId: string | null;
+  /** (228) Named bank for a cash→bank voucher (Dr Bank / Cr Cash). */
+  bankId: string | null;
   lines: VoucherLineInput[];
   totalPaisa: number;
 }
@@ -103,6 +105,14 @@ export function parseVoucherBody(
     }
     branchId = branchRaw;
   }
+  const bankRaw = body.bankId ?? body.bank_id;
+  let bankId: string | null = null;
+  if (bankRaw !== undefined && bankRaw !== null && bankRaw !== "") {
+    if (typeof bankRaw !== "string" || !UUID_RE.test(bankRaw)) {
+      return { error: "bankId must be a valid id" };
+    }
+    bankId = bankRaw;
+  }
   if (!Array.isArray(body.lines) || body.lines.length < 2) {
     return { error: "A voucher needs at least two lines" };
   }
@@ -141,7 +151,7 @@ export function parseVoucherBody(
       error: `Voucher does not balance — debit Rs ${(dr / 100).toLocaleString("en-PK")} vs credit Rs ${(cr / 100).toLocaleString("en-PK")}. Both sides must be equal.`,
     };
   }
-  return { entryDate, memo, branchId, lines, totalPaisa: dr };
+  return { entryDate, memo, branchId, bankId, lines, totalPaisa: dr };
 }
 
 export interface ParsedHead {

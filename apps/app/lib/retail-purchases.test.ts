@@ -64,3 +64,30 @@ test("summarizePurchaseRows splits drafts from posted cost", () => {
   assert.equal(totals.posted_cost_paisa, 160000);
   assert.equal(totals.all_cost_paisa, 200000);
 });
+
+test("purchases net of sent purchase returns (228)", () => {
+  const returns = [
+    {
+      id: "r1",
+      return_no: "RTV-1",
+      sent_at: "2026-11-06T10:00:00Z",
+      supplier_name: "Supplier A",
+      total_claim_paisa: 114000,
+      grn_no: "GRN-1",
+    },
+  ];
+  const totals = summarizePurchaseRows(
+    [grn({ total_cost_paisa: 285000 })],
+    returns,
+  );
+  assert.equal(totals.posted_cost_paisa, 285000);
+  assert.equal(totals.returns_claim_paisa, 114000);
+  assert.equal(totals.net_posted_cost_paisa, 171000);
+  const months = groupPurchasesByMonth(
+    [grn({ created_at: "2026-11-05T10:00:00Z", total_cost_paisa: 285000 })],
+    2026,
+    returns,
+  );
+  assert.equal(months[10].returns_claim_paisa, 114000);
+  assert.equal(months[10].net_posted_cost_paisa, 171000);
+});

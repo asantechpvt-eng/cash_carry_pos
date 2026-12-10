@@ -878,6 +878,7 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
   // (211) Reason is required on every return, free-form or GRN.
   const [reason, setReason] = useState("");
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   // (211) Detail + printable slip for one return.
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
@@ -949,6 +950,27 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
       setErr((e as Error).message);
     } finally {
       setSendingId(null);
+    }
+  }
+
+  // (228, owner Dec 10 full-sweep) Cancel reversal — draft is
+  // marked cancelled; sent brings stock + payable back.
+  async function cancelReturn(r: ReturnRow) {
+    const msg =
+      r.status === "sent"
+        ? `Cancel ${r.return_no}? The stock will come back and the supplier payable will go back up by the claim amount.`
+        : `Cancel draft ${r.return_no}?`;
+    if (!confirm(msg)) return;
+    setCancellingId(r.id);
+    setErr(null);
+    try {
+      await apiPost(`/api/retail/purchase-returns/${r.id}/cancel`, {});
+      await load();
+      onStockChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setCancellingId(null);
     }
   }
 
@@ -1046,16 +1068,23 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
                   <td className={tdCls}>{r.supplier_name}</td>
                   <td className={tdCls}>{r.grn_no ?? "—"}</td>
                   <td className={tdCls}>{r.reason || "—"}</td>
-                  <td className={tdCls}><Pill tone={r.status === "sent" ? "green" : "amber"}>{r.status === "sent" ? "Sent" : "Draft"}</Pill></td>
+                  <td className={tdCls}><Pill tone={r.status === "sent" ? "green" : r.status === "cancelled" ? "red" : "amber"}>{r.status === "sent" ? "Sent" : r.status === "cancelled" ? "Cancelled" : "Draft"}</Pill></td>
                   <td className={tdNumCls}>{r.line_count}</td>
                   <td className={tdNumCls}>{formatPaisa(r.total_claim_paisa)}</td>
                   <td className={tdCls}>{new Date(r.created_at).toLocaleDateString("en-PK")}</td>
                   <td className={tdCls}>
-                    {r.status === "draft" && (
-                      <button type="button" className={btnGhostCls} disabled={sendingId === r.id} onClick={() => void send(r.id)}>
-                        {sendingId === r.id ? "Sending…" : "Send to supplier"}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-1">
+                      {r.status === "draft" && (
+                        <button type="button" className={btnGhostCls} disabled={sendingId === r.id} onClick={() => void send(r.id)}>
+                          {sendingId === r.id ? "Sending…" : "Send to supplier"}
+                        </button>
+                      )}
+                      {r.status !== "cancelled" && (
+                        <button type="button" className={btnGhostCls} disabled={cancellingId === r.id} onClick={() => void cancelReturn(r)}>
+                          {cancellingId === r.id ? "Cancelling…" : "Cancel"}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

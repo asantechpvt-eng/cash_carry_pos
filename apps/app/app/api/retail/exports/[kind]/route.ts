@@ -1254,11 +1254,11 @@ const branchRole = await sessionRole(session);
       return topSellingExportTable(report.rows, days);
     }
     if (kind === "purchases") {
-      const { grns } = await fetchPurchases(client, {
+      const { grns, purchase_returns } = await fetchPurchases(client, {
         ...(range as { from: string; to: string }),
         supplierId: premiumSupplierId ?? null,
       });
-      return purchasesExportTable(grns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
+      return purchasesExportTable(grns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to, purchase_returns);
     }
     if (kind === "expenses") {
       // manual=1 (the Expenses page footer): AUTO categories are

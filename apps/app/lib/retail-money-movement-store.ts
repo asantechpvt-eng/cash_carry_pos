@@ -482,6 +482,86 @@ export async function journalOwnerCashOutReversal(
   });
 }
 
+/** (228, owner Dec 10 full-sweep) GRN post: the stock lands and
+ *  the supplier payable moves — Dr Inventory / Cr Supplier
+ *  Payable, same total_cost_paisa the supplier ledger reads, so
+ *  Account Transactions ties to the payable exact. */
+export async function journalGrnPost(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    grnId: string;
+    grnNo: string;
+    supplierName: string;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string | null } | ApiFailure> {
+  if (args.amountPaisa <= 0) return { journalEntryId: null };
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.grnId,
+    memo: `Purchase — ${args.grnNo} — ${args.supplierName}`,
+    debitCode: ACCOUNT_CODES.inventory,
+    creditCode: ACCOUNT_CODES.supplierPayable,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
+/** (228) Purchase return sent: stock goes back, payable drops —
+ *  Dr Supplier Payable / Cr Inventory, claim exact. */
+export async function journalPurchaseReturn(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    returnId: string;
+    returnNo: string;
+    supplierName: string;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string | null } | ApiFailure> {
+  if (args.amountPaisa <= 0) return { journalEntryId: null };
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.returnId,
+    memo: `Purchase Return — ${args.returnNo} — ${args.supplierName}`,
+    debitCode: ACCOUNT_CODES.supplierPayable,
+    creditCode: ACCOUNT_CODES.inventory,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
+/** (228) Cancelling a sent purchase return posts the exact
+ *  reversal — stock and payable come back, books keep both. */
+export async function journalPurchaseReturnReversal(
+  client: PoolClient,
+  session: SessionClaims,
+  args: {
+    returnId: string;
+    returnNo: string;
+    supplierName: string;
+    amountPaisa: number;
+    entryDate: string;
+    branchId: string | null;
+  },
+): Promise<{ journalEntryId: string | null } | ApiFailure> {
+  if (args.amountPaisa <= 0) return { journalEntryId: null };
+  return postMoneyJournal(client, session, {
+    branchId: args.branchId,
+    entryDate: args.entryDate,
+    sourceRef: args.returnId,
+    memo: `Purchase Return cancelled — ${args.returnNo} — ${args.supplierName}`,
+    debitCode: ACCOUNT_CODES.inventory,
+    creditCode: ACCOUNT_CODES.supplierPayable,
+    amountPaisa: args.amountPaisa,
+  });
+}
+
 export { fail, isFailure };
 export type { ApiFailure };
 

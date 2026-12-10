@@ -47,6 +47,11 @@ import {
 import { fetchActiveSchemesForSlice } from "@/lib/retail-schemes-store";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { resolveDefaultDiscountByProduct } from "@/lib/retail-schemes";
+import {
+  MoneyJournalError,
+  isFailure,
+  journalGrnPost,
+} from "@/lib/retail-money-movement-store";
 
 /**
  * The tenant's low-stock alert level (migration 140). Falls back to
@@ -100,7 +105,7 @@ const GRN_COLS =
   "invoice_no, invoice_amount_paisa, bill_no, bill_date::text AS bill_date, due_date::text AS due_date, " +
   "payment_mode, comments, po_id, loading_expense_paisa, freight_expense_paisa, other_expense_paisa, " +
   "discount_total_paisa, purchase_tax_total_paisa, advance_tax_percent, advance_tax_paisa, adj_amount_paisa, " +
-  "grand_total_paisa, created_by, created_at, updated_at";
+  "grand_total_paisa, journal_entry_id, created_by, created_at, updated_at";
 const ITEM_COLS =
   "id, grn_id, product_id, product_name, qty, cost_paisa, batch_no, expiry_date::text AS expiry_date, " +
   "discount_percent, discount_paisa, purchase_tax_percent, purchase_tax_paisa, landed_cost_paisa, comment, " +
@@ -795,6 +800,7 @@ export async function postGrn(
   // belong to the GRN's branch (a GRN with no branch takes the
   // location's branch — the location carries the branch either way).
   let locationId: string | null = null;
+  let locationBranchId: string | null = null;
   const bt = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",
     [session.tenantId],
@@ -814,7 +820,7 @@ export async function postGrn(
     if (loc.rowCount === 0 || loc.rows[0].is_active !== true) {
       return { error: "Receiving location not found", missing: true };
     }
-    const locationBranchId = await branchOfLocation(client, session.tenantId, locationId);
+    locationBranchId = await branchOfLocation(client, session.tenantId, locationId);
     const grnBranchId = (head.rows[0].branch_id as string | null) ?? null;
     if (locationBranchId === null) {
       return { error: "Receiving location has no branch", missing: true };
@@ -941,16 +947,43 @@ export async function postGrn(
     }
   }
 
+  // (228, owner Dec 10 full-sweep) Branch stamp lazmi: a GRN with
+  // no branch posted into a Branch 2 location must carry Branch 2,
+  // warna payable Branch 1 mein jata tha aur return Branch 2 se
+  // kat kar dono branch ka hisaab ulta kar deta tha.
+  const effectiveBranchId =
+    ((head.rows[0].branch_id as string | null) ?? null) ?? locationBranchId;
   await client.query(
     `UPDATE retail_grns
-        SET status = 'posted', posted_by = $1, posted_at = now(), updated_at = now()
+        SET status = 'posted', posted_by = $1, posted_at = now(), updated_at = now(),
+            branch_id = COALESCE(branch_id, $3)
       WHERE id = $2`,
-    [session.userId, grnId],
+    [session.userId, grnId, locationBranchId],
   );
+  // (228) Journal: Dr Inventory / Cr Supplier Payable — Account
+  // Transactions ab supplier payable se tie karta hai. Journal
+  // fail = poora post rollback (stock bina books ke nahi).
+  const journal = await journalGrnPost(client, session, {
+    grnId,
+    grnNo: head.rows[0].grn_no as string,
+    supplierName: head.rows[0].supplier_name as string,
+    amountPaisa: Number(head.rows[0].total_cost_paisa),
+    entryDate: todayInKarachi(),
+    branchId: effectiveBranchId,
+  });
+  if (isFailure(journal)) throw new MoneyJournalError(journal);
+  if (journal.journalEntryId) {
+    await client.query(
+      "UPDATE retail_grns SET journal_entry_id = $2 WHERE id = $1",
+      [grnId, journal.journalEntryId],
+    );
+  }
   await audit(client, session, "retail.grn.post", "retail_grn", grnId, {
     grn_no: head.rows[0].grn_no,
     total_cost_paisa: Number(head.rows[0].total_cost_paisa),
     items: items.length,
+    branch_id: effectiveBranchId,
+    journal_entry_id: journal.journalEntryId,
   });
   return { grn: await fetchGrnDetail(client, grnId) };
 }

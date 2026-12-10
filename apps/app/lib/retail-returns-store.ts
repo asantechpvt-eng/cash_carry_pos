@@ -34,6 +34,14 @@ import {
   type ReturnBranchLine,
 } from "@/lib/retail-returns";
 import { applyStockDelta } from "@/lib/retail-stock-counts-store";
+import {
+  MoneyJournalError,
+  isFailure,
+  journalPurchaseReturn,
+  journalPurchaseReturnReversal,
+} from "@/lib/retail-money-movement-store";
+import { todayInKarachi } from "@/lib/customers";
+import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -49,7 +57,7 @@ function moneyRow<T extends Record<string, unknown>>(row: T): T {
 }
 
 const HEAD_COLS =
-  "id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, sent_by, sent_at, created_at, updated_at, reason, grn_id";
+  "id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, sent_by, sent_at, created_at, updated_at, reason, grn_id, branch_id, journal_entry_id, cancelled_by, cancelled_at, cancel_reason";
 const LINE_COLS = "id, return_id, product_id, batch_id, qty, cost_paisa, claim_paisa, created_at, updated_at, grn_item_id";
 // JOINed reads must qualify every column: products, stock_batches and
 // stock_locations all carry id/created_at/updated_at, so the bare
@@ -102,6 +110,10 @@ async function deriveReturnBranch(
   head: Record<string, unknown>,
   lineRows: Record<string, unknown>[],
 ): Promise<string | null> {
+  // (228) Stored branch (GRN branch at create, send branch at
+  // send) is the truth — derivation is only the legacy fallback.
+  const stored = (head.branch_id as string | null) ?? null;
+  if (stored !== null) return stored;
   const main = await client.query<{ id: string }>(
     "SELECT id FROM branches ORDER BY created_at, name LIMIT 1",
   );
@@ -171,6 +183,7 @@ export async function fetchReturns(
     );
     if (attributed.mixed) return false;
     const derived =
+      ((r.branch_id as string | null) ?? null) ??
       attributed.branchId ??
       creatorBranch.get((r.created_by as string | null) ?? "") ??
       null;
@@ -412,9 +425,9 @@ export async function createPurchaseReturn(
   const total = returnTotalClaimPaisa(resolved);
   const head = await client.query(
     `INSERT INTO retail_purchase_returns
-       (tenant_id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, reason, grn_id)
-     VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8) RETURNING id`,
-    [session.tenantId, input.supplier_id, input.supplier_name, returnNo, total, session.userId, input.reason, input.grn_id],
+       (tenant_id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, reason, grn_id, branch_id)
+     VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9) RETURNING id`,
+    [session.tenantId, input.supplier_id, input.supplier_name, returnNo, total, session.userId, input.reason, input.grn_id, grnBranchId],
   );
   const returnId = head.rows[0].id as string;
   for (const line of resolved) {
@@ -543,6 +556,24 @@ export async function sendPurchaseReturn(
     }
     scope = await resolveBranchStockScope(client, session.tenantId, effective);
   }
+  // (228, owner Dec 10 full-sweep) Return payable usi branch mein
+  // katega jis branch ki GRN thi — send branch GRN branch se alag
+  // ho to refuse, warna B2 payable negative / B1 positive ho jata tha.
+  let grnBranchId: string | null = null;
+  if (head.rows[0].grn_id) {
+    const g = await client.query(
+      "SELECT branch_id FROM retail_grns WHERE id = $1",
+      [head.rows[0].grn_id],
+    );
+    grnBranchId = (g.rows[0]?.branch_id as string | null) ?? null;
+  }
+  if (grnBranchId !== null && scope?.branchId && scope.branchId !== grnBranchId) {
+    return {
+      error: "This return belongs to the GRN's branch — send it from that branch so the supplier payable stays in the same branch",
+    };
+  }
+  const effectiveBranchId =
+    scope?.branchId ?? grnBranchId ?? ((head.rows[0].branch_id as string | null) ?? null);
   for (const raw of lines.rows) {
     const line = moneyRow(raw);
     // (211) GRN-linked lines are re-capped at send time: another
@@ -588,15 +619,137 @@ export async function sendPurchaseReturn(
             -- branch as well.)
             branch_id = $3
       WHERE id = $2`,
-    [session.userId, returnId, scope?.branchId ?? null],
+    [session.userId, returnId, effectiveBranchId],
   );
+  // (228) Journal: Dr Supplier Payable / Cr Inventory — Account
+  // Transactions mein Purchase Return entry, claim exact.
+  const journal = await journalPurchaseReturn(client, session, {
+    returnId,
+    returnNo: head.rows[0].return_no as string,
+    supplierName: head.rows[0].supplier_name as string,
+    amountPaisa: num(head.rows[0].total_claim_paisa),
+    entryDate: todayInKarachi(),
+    branchId: effectiveBranchId,
+  });
+  if (isFailure(journal)) throw new MoneyJournalError(journal);
+  if (journal.journalEntryId) {
+    await client.query(
+      "UPDATE retail_purchase_returns SET journal_entry_id = $2 WHERE id = $1",
+      [returnId, journal.journalEntryId],
+    );
+  }
   await audit(client, session, "retail.purchase_return.send", "retail_purchase_return", returnId, {
     return_no: head.rows[0].return_no,
     total_claim_paisa: num(head.rows[0].total_claim_paisa),
     lines: lines.rows.length,
-    branch_id: scope?.branchId ?? null,
+    branch_id: effectiveBranchId,
+    journal_entry_id: journal.journalEntryId,
     reason: head.rows[0].reason,
     grn_id: head.rows[0].grn_id,
+  });
+  return { purchaseReturn: await fetchReturnDetail(client, returnId) };
+}
+
+/**
+ * (228, owner Dec 10 full-sweep) Cancel a purchase return —
+ * owner/supervisor audit reversal (route enforces the role).
+ * Draft: nothing moved yet, the row is marked cancelled. Sent:
+ * stock comes back into the same branch, the claim stops
+ * reducing the supplier payable (status is no longer 'sent'),
+ * and the journal reverses exact. The row stays — who/when/why
+ * on it — instead of a silent delete.
+ */
+export async function cancelPurchaseReturn(
+  client: PoolClient,
+  session: SessionClaims,
+  returnId: string,
+  opts?: { reason?: string | null },
+): Promise<{ purchaseReturn: Awaited<ReturnType<typeof fetchReturnDetail>> } | { error: string; missing?: boolean }> {
+  const head = await client.query(
+    `SELECT ${HEAD_COLS} FROM retail_purchase_returns WHERE id = $1 FOR UPDATE`,
+    [returnId],
+  );
+  if (head.rowCount === 0) return { error: "Purchase return not found", missing: true };
+  const row = head.rows[0];
+  if (row.status === "cancelled") {
+    return { error: "This purchase return is already cancelled" };
+  }
+  const wasSent = row.status === "sent";
+  const detail = await fetchReturnDetail(client, returnId);
+  const branchId = (detail?.branch_id as string | null) ?? null;
+  // Branch lock: branch-bound staff may only cancel their own
+  // branch's return (owner/head office any).
+  const actor = await client.query<{
+    branch_id: string | null;
+    role_name: string | null;
+  }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1`,
+    [session.userId],
+  );
+  const actorBranchId = effectiveActorBranchId(
+    actor.rows[0]?.role_name ?? null,
+    actor.rows[0]?.branch_id ?? null,
+    await fetchMainBranchId(client, session.tenantId),
+  );
+  if (actorBranchId !== null && branchId !== null && actorBranchId !== branchId) {
+    return {
+      error: "This return belongs to another branch — branch staff can only cancel their own branch's returns",
+    };
+  }
+  if (wasSent) {
+    const monthClosed = await assertRetailMonthOpen(client, todayInKarachi());
+    if (monthClosed) return { error: monthClosed };
+    const lines = await client.query(
+      `SELECT ${LINE_COLS} FROM retail_purchase_return_lines WHERE return_id = $1 ORDER BY created_at, id`,
+      [returnId],
+    );
+    const scope = branchId
+      ? await resolveBranchStockScope(client, session.tenantId, branchId)
+      : undefined;
+    for (const raw of lines.rows) {
+      const line = moneyRow(raw);
+      const applied = await applyStockDelta(client, session.tenantId, {
+        productId: line.product_id as string,
+        batchId: (line.batch_id as string | null) ?? null,
+        locationId: scope?.locationIds[0] ?? null,
+        delta: num(line.qty),
+      }, { scope });
+      if ("error" in applied) {
+        return { error: `Stock could not be restored for this return: ${applied.error}` };
+      }
+    }
+    // Journal reversal only when the send journalled (pre-228
+    // sends have no journal to mirror; payable still restores
+    // via the status flip below).
+    if (row.journal_entry_id) {
+      const journal = await journalPurchaseReturnReversal(client, session, {
+        returnId,
+        returnNo: row.return_no as string,
+        supplierName: row.supplier_name as string,
+        amountPaisa: num(row.total_claim_paisa),
+        entryDate: todayInKarachi(),
+        branchId,
+      });
+      if (isFailure(journal)) throw new MoneyJournalError(journal);
+    }
+  }
+  const reason = opts?.reason?.trim() ? opts.reason.trim().slice(0, 200) : null;
+  await client.query(
+    `UPDATE retail_purchase_returns
+        SET status = 'cancelled', cancelled_by = $1, cancelled_at = now(),
+            cancel_reason = $2, updated_at = now()
+      WHERE id = $3`,
+    [session.userId, reason, returnId],
+  );
+  await audit(client, session, "retail.purchase_return.cancel", "retail_purchase_return", returnId, {
+    return_no: row.return_no,
+    total_claim_paisa: num(row.total_claim_paisa),
+    was_sent: wasSent,
+    branch_id: branchId,
+    cancel_reason: reason,
+    grn_id: row.grn_id,
   });
   return { purchaseReturn: await fetchReturnDetail(client, returnId) };
 }

@@ -14,6 +14,7 @@ import { requirePermission } from "@/lib/retail-permissions";
 import { parseGrnBody } from "@/lib/retail-stock";
 import { createGrn, postGrn, receiveGrn } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 
 // POST /api/retail/stock/direct-purchase — direct purchase from
 // the Stock screen (owner Dec 7, 2026), the KKR inventory
@@ -82,6 +83,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ grn: outcome.grn }, { status: 201 });
   } catch (err) {
     if (err instanceof DirectPurchaseError) return badRequest(err.message);
+    if (err instanceof MoneyJournalError) return badRequest(err.message);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

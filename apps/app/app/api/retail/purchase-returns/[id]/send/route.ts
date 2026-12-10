@@ -14,6 +14,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { sendPurchaseReturn } from "@/lib/retail-returns-store";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 
 // POST /api/retail/purchase-returns/[id]/send (059, Wave 1 d3) —
 // deducts the returned stock and marks the return sent; the total
@@ -48,9 +49,15 @@ export async function POST(req: Request, { params }: Ctx) {
       ? rawBranch.trim()
       : null;
   if (branchId && !isUuid(branchId)) return badRequest("branchId must be a valid id");
-  const outcome = await withTenant(session.tenantId, (client) =>
-    sendPurchaseReturn(client, session, id, { branchId }),
-  );
+  let outcome;
+  try {
+    outcome = await withTenant(session.tenantId, (client) =>
+      sendPurchaseReturn(client, session, id, { branchId }),
+    );
+  } catch (err) {
+    if (err instanceof MoneyJournalError) return error(err.status, err.message);
+    throw err;
+  }
   if ("error" in outcome) {
     return outcome.missing ? notFound(outcome.error) : error(400, outcome.error);
   }
