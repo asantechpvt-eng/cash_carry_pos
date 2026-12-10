@@ -67,7 +67,11 @@ interface ProductRow {
     | { type: "flat_off"; amount_paisa: number }
     | { type: "percent_off"; percent: number }
     | null;
-  units?: { barcode: string | null }[];
+  units?: {
+    barcode: string | null;
+    unit_name?: string;
+    retail_price_paisa?: number;
+  }[];
   /** (171, Candela C3) Alternate barcodes — printable codes too. */
   alt_barcodes?: { barcode: string }[];
   /** (speed round 3) Distinct bin codes from the product's
@@ -78,13 +82,28 @@ interface ProductRow {
 /** (owner Dec 6) The price a shelf label prints: net of the
  *  item's Default Discount (a Not For Discount item never nets —
  *  schemes never see its lines at sale time). */
-function labelPricePaisa(p: ProductRow): number {
+function labelPricePaisa(p: ProductRow, code?: string): number {
+  // (228, owner Dec 10 barcode test) Carton/pack label par usi
+  // level ki price — piece wali nahi. Code nested unit ka ho to
+  // unit retail price, warna product price.
+  const unit = code
+    ? (p.units ?? []).find((u) => u.barcode === code)
+    : undefined;
+  const gross =
+    unit && typeof unit.retail_price_paisa === "number"
+      ? unit.retail_price_paisa
+      : p.retail_price_paisa;
   return p.not_for_discount === true
-    ? p.retail_price_paisa
+    ? gross
     : netUnitPriceAfterDefaultDiscount(
-        p.retail_price_paisa,
+        gross,
         defaultDiscountValueFromPayload(p.default_discount),
       );
+}
+
+function labelUnitName(p: ProductRow, code: string): string | null {
+  const unit = (p.units ?? []).find((u) => u.barcode === code);
+  return unit?.unit_name ?? null;
 }
 
 /** Every code a label can print for this product: the primary
@@ -142,8 +161,8 @@ function Label({ product, code, binCodes }: { product: ProductRow; code: string;
       className="retail-label flex flex-col items-center justify-between rounded-md border border-line bg-white px-2 py-2 text-center text-black"
       style={{ width: "52mm", height: "34mm" }}
     >
-      <p className="w-full truncate text-[11px] font-semibold leading-tight">{product.name}</p>
-      <p className="text-[15px] font-bold leading-tight">{formatPaisa(labelPricePaisa(product))}</p>
+      <p className="w-full truncate text-[11px] font-semibold leading-tight">{product.name}{labelUnitName(product, code) ? ` — ${labelUnitName(product, code)}` : ""}</p>
+      <p className="text-[15px] font-bold leading-tight">{formatPaisa(labelPricePaisa(product, code))}</p>
       {binCodes && binCodes.length > 0 && (
         <p className="w-full truncate text-[9px] leading-tight text-neutral-600">Bin {binCodes.join(", ")}</p>
       )}
@@ -348,7 +367,11 @@ export default function LabelsApp() {
                     >
                       {printableCodes(p).map((c) => (
                         <option key={c} value={c}>
-                          {c === (p.barcode || p.sku) ? `${c} (main)` : c}
+                          {c === (p.barcode || p.sku)
+                            ? `${c} (main)`
+                            : labelUnitName(p, c)
+                              ? `${c} (${labelUnitName(p, c)} — ${formatPaisa(labelPricePaisa(p, c))})`
+                              : c}
                         </option>
                       ))}
                     </select>

@@ -51,3 +51,12 @@ test("voucher reverse branch lock + cash-to-bank movement + NULL branch All-only
   assert.match(ui, /branchId: branchId \|\| undefined/);
   assert.match(ui, /bankId: bankId \|\| undefined/);
 });
+
+test("nested carton/pack barcode resolves fresh at counter + label unit price", () => {
+  const store = read("./retail-sale-store.ts");
+  assert.match(store, /SELECT product_id FROM product_units WHERE barcode = \$\{p\}/);
+  assert.match(store, /SELECT product_id FROM product_units WHERE barcode ILIKE \$\{p\}/);
+  const labels = read("../app/retail/stock/labels/LabelsApp.tsx");
+  assert.match(labels, /labelPricePaisa\(product, code\)/);
+  assert.match(labels, /unit\.retail_price_paisa/);
+});

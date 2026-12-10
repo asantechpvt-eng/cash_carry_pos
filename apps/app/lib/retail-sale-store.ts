@@ -167,12 +167,15 @@ export async function fetchCounterCatalog(
   if (opts?.barcode) {
     values.push(opts.barcode);
     const p = `$${values.length}`;
-    where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}))`;
+    // (228, owner Dec 10 barcode test) Nested carton/pack barcode
+    // bhi fresh scan par resolve ho — product_units missing tha,
+    // is liye carton pehli scan mein fail hota tha.
+    where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
     limitSql = ` LIMIT 1`;
   } else if (opts?.q) {
     values.push(`%${opts.q}%`);
     const p = `$${values.length}`;
-    where += ` AND (name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p}))`;
+    where += ` AND (name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${p}))`;
     const n = Math.min(Math.max(opts.limit ?? 50, 1), 500);
     limitSql = ` LIMIT ${n}`;
   } else if (opts?.limit) {
