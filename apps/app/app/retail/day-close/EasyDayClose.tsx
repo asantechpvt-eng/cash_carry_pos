@@ -1471,6 +1471,7 @@ export function SessionCard({
                 inputMode="decimal"
                 placeholder={suggested > 0 ? String(suggested / 100) : "0"}
                 value={floatRs}
+                autoFocus
                 onChange={(e) => setFloatRs(e.target.value)}
                 aria-label="Opening float in rupees"
               />

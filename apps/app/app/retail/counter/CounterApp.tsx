@@ -194,8 +194,7 @@ import ClassicCounterView from "./ClassicCounterView";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import TillMoneyPopup, { type TillMoneyMode } from "./TillMoneyPopup";
 import {
-  sessionPromptDismissedKey,
-  shouldAutoOpenSessionPrompt,
+  sessionBlocksPunching,
   shouldOpenSessionPopupFromPill,
 } from "@/lib/retail-session-prompt";
 import AddCustomerPopup from "./AddCustomerPopup";
@@ -2011,24 +2010,20 @@ export default function CounterApp() {
   // counter — counter money in/out recorded without leaving the
   // till; the open bill is untouched.
   const [tillMoneyPopup, setTillMoneyPopup] = useState<TillMoneyMode | null>(null);
-  // (213, owner Dec 9) Session open/close: opening float first,
-  // then session ON for the day. The counter shows the session
-  // state in the header and prompts to open when today has no
-  // session yet — punching is never hard-blocked (offline tills,
-  // late bills), the prompt never traps the cashier.
+  // (213, owner Dec 9; Dec 10 gate) Session open/close:
+  // opening float first, then session ON for the day. Owner
+  // Dec 10: no "Later" — punching does not start until the
+  // session is open (float or Rs 0). While the server says
+  // not_open / closed, the session popup blocks the counter
+  // (Classic + Cards, mouse and shortcuts alike). Session ON
+  // never pops up — the header pill is enough.
   const [sessionState, setSessionState] = useState<
     "not_open" | "open" | "closed" | null
   >(null);
   const [sessionFloatPaisa, setSessionFloatPaisa] = useState(0);
-  const [sessionPopupOpen, setSessionPopupOpen] = useState(false);
-  // Prompted guard is per counter: the device counter number
-  // restores async after mount, so a plain boolean could be
-  // consumed by the default counter before the real one loads.
-  const sessionPromptedForRef = useRef<number | null>(null);
-  // (Dec 9, owner: "ye br br ku araha h") The float popup asks
-  // ONCE per counter/day: session ON never pops up, and
-  // "Later" is remembered in localStorage so refresh /
-  // reconnect / tab switch never re-prompt. Next day = new key.
+  const sessionBlocking = sessionBlocksPunching(sessionState);
+  const sessionBlockingRef = useRef(false);
+  sessionBlockingRef.current = sessionBlocking;
   const sessionBusinessDate = useCallback(
     () =>
       new Intl.DateTimeFormat("en-CA", {
@@ -2039,20 +2034,6 @@ export default function CounterApp() {
       }).format(new Date()),
     [],
   );
-  const sessionDismissedKey = useCallback(
-    () =>
-      sessionPromptDismissedKey(sessionBusinessDate(), counterNo, branchId),
-    [sessionBusinessDate, counterNo, branchId],
-  );
-  const dismissSessionPopup = useCallback(() => {
-    try {
-      window.localStorage.setItem(sessionDismissedKey(), "1");
-    } catch {
-      /* private mode — the mount guard still prevents repeats */
-    }
-    sessionPromptedForRef.current = counterNo;
-    setSessionPopupOpen(false);
-  }, [sessionDismissedKey, counterNo]);
   const loadSession = useCallback(async () => {
     try {
       const query = new URLSearchParams({ counter: String(counterNo) });
@@ -2062,39 +2043,10 @@ export default function CounterApp() {
       }>(`/api/retail/day-close/session?${query.toString()}`);
       setSessionState(res.session.state);
       setSessionFloatPaisa(res.session.float_paisa);
-      if (res.session.state === "open") {
-        // Session ON: header pill is enough, popup never shows.
-        setSessionPopupOpen(false);
-        return;
-      }
-      let dismissed = false;
-      try {
-        dismissed =
-          window.localStorage.getItem(sessionDismissedKey()) === "1";
-      } catch {
-        /* ignore */
-      }
-      if (dismissed) {
-        // "Later" was pressed for this counter/day — never
-        // show again, even if an earlier async load (counter /
-        // branch still resolving) already opened it.
-        setSessionPopupOpen(false);
-        return;
-      }
-      if (
-        shouldAutoOpenSessionPrompt({
-          state: res.session.state,
-          dismissed,
-          promptedThisMount: sessionPromptedForRef.current === counterNo,
-        })
-      ) {
-        sessionPromptedForRef.current = counterNo;
-        setSessionPopupOpen(true);
-      }
     } catch {
-      /* session state is best-effort on the counter */
+      /* session state unknown (offline) — do not trap the till */
     }
-  }, [counterNo, branchId, sessionDismissedKey]);
+  }, [counterNo, branchId]);
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
@@ -2171,6 +2123,10 @@ export default function CounterApp() {
       // rule — no shortcut acts behind the popup.
       if (dayClosePopupRef.current) return;
       if (tillMoneyPopupRef.current) return;
+      // Session gate (owner Dec 10): no shortcut fires behind
+      // the blocking session popup — punching starts only
+      // after the session is open.
+      if (sessionBlockingRef.current) return;
       // (Dec 6, arrow-key selection) An open dropdown owns the
       // arrows first: the Classic entry name-match list, the
       // customer search list and the Product List popup move
@@ -7582,8 +7538,10 @@ export default function CounterApp() {
           }`}
           onClick={() => {
             // Session ON: pill is information only, no popup.
+            // Not open / closed: the blocking popup is already
+            // up; unknown: retry loading the session state.
             if (shouldOpenSessionPopupFromPill(sessionState)) {
-              setSessionPopupOpen(true);
+              void loadSession();
             }
           }}
           title={
@@ -9718,36 +9676,28 @@ export default function CounterApp() {
 
       {/* Day Close / My Today popups (Dec 3 ~18:42): in place
           over the counter — the open bill is untouched. */}
-      {sessionPopupOpen && (
+      {sessionBlocking && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
             role="dialog"
             aria-modal="true"
             aria-label="Session"
-            onClick={dismissSessionPopup}
           >
-            <div
-              className="w-full max-w-xl rounded-2xl border border-line bg-panel p-5 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
+            <div className="w-full max-w-xl rounded-2xl border border-line bg-panel p-5 shadow-2xl">
               <SessionCard
                 date={sessionBusinessDate()}
                 counterNo={counterNo}
                 branchId={branchId || "all"}
                 onChanged={() => {
-                  // Float written, session ON — never prompt
-                  // again today; header pill shows the float.
-                  dismissSessionPopup();
+                  // Session opened / re-opened — punching
+                  // starts; header pill shows the float.
+                  setSessionState("open");
                   void loadSession();
                 }}
               />
-              <button
-                type="button"
-                className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-sm font-semibold text-muted transition hover:text-ink"
-                onClick={dismissSessionPopup}
-              >
-                Later — continue punching
-              </button>
+              <p className="mt-3 text-center text-sm font-semibold text-muted">
+                Punching starts after the session is open.
+              </p>
             </div>
           </div>
         )}
@@ -9756,7 +9706,10 @@ export default function CounterApp() {
           mode={dayClosePopup}
           counterNo={counterNo}
           branchId={branchId}
-          onClose={() => setDayClosePopup(null)}
+          onClose={() => {
+            setDayClosePopup(null);
+            void loadSession();
+          }}
         />
       )}
       {tillMoneyPopup && (
