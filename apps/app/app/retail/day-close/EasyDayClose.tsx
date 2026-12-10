@@ -209,7 +209,7 @@ export function EasySummary({
   const entriesSection = entries.length > 0 && (
     <>
       <SectionTitle compact={compact}>Cash in / out — every entry by name</SectionTitle>
-      <div className={compact ? "max-h-[clamp(150px,34vh,300px)] overflow-y-auto pr-1" : undefined}>
+      <div className={compact ? `${hideCards ? "max-h-[clamp(110px,22vh,200px)]" : "max-h-[clamp(150px,34vh,300px)]"} overflow-y-auto pr-1` : undefined}>
         {entries.map((e, i) => (
           <Row
             key={`${e.kind}-${i}`}
@@ -824,7 +824,7 @@ export function DayClosePopup({
             <div>
               <DayCloseSteps
                 date={date}
-                branchId="all"
+                branchId={branchId || "all"}
                 counters={counters}
                 easy={data.easy}
                 onClosed={() => {

@@ -529,8 +529,8 @@ export async function fetchCashSession(
        FROM retail_cash_counts c
        LEFT JOIN users u ON u.id = c.opened_by
       WHERE c.business_date = $1::date AND c.counter_no = $2
-        AND c.branch_id IS NOT DISTINCT FROM $3
-      ORDER BY c.created_at DESC LIMIT 1`,
+        AND (c.branch_id IS NOT DISTINCT FROM $3 OR c.branch_id IS NULL)
+      ORDER BY (c.branch_id IS NOT DISTINCT FROM $3) DESC, c.created_at DESC LIMIT 1`,
     [businessDate, counterNo, branchId],
   );
   const prev = await client.query<{ next_float_paisa: string | null; counted_cash_paisa: string | null; deposit_paisa: string }>(
