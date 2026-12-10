@@ -185,6 +185,12 @@ export async function POST(req: Request) {
 
   let floatPaisa = 0;
   let denominations: Record<string, number> | null = null;
+  if (action === "reopen" && body.floatPaisa !== undefined && body.floatPaisa !== null) {
+    if (typeof body.floatPaisa !== "number" || !Number.isInteger(body.floatPaisa) || body.floatPaisa < 0) {
+      return badRequest("floatPaisa must be a non-negative whole amount in paisa");
+    }
+    floatPaisa = body.floatPaisa;
+  }
   if (action === "open") {
     if (body.denominations !== undefined && body.denominations !== null) {
       const parsed = parseDenominations(body.denominations);
@@ -246,7 +252,7 @@ export async function POST(req: Request) {
           await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [d.id]);
         }
       }
-      const reopened = await reopenCashSession(client, date, counter, branchId);
+      const reopened = await reopenCashSession(client, date, counter, branchId, body.floatPaisa !== undefined && body.floatPaisa !== null ? floatPaisa : undefined);
       if ("error" in reopened) return reopened;
       await audit(client, session, "retail.session.reopen", "retail_cash_count", reopened.countId, {
         counter_no: counter,

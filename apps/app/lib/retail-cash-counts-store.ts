@@ -664,6 +664,7 @@ export async function reopenCashSession(
   businessDate: string,
   counterNo: number,
   branchId: string | null,
+  floatPaisa?: number,
 ): Promise<{ session: CashSession; countId: string } | { error: string; status: number }> {
   const existing = await fetchCashSession(client, businessDate, counterNo, branchId);
   if (existing.state !== "closed" || !existing.count_id) {
@@ -674,9 +675,10 @@ export async function reopenCashSession(
         SET counted_cash_paisa = NULL, expected_cash_paisa = NULL,
             variance_paisa = NULL, denominations_paisa = NULL,
             closed_at = NULL, deposit_paisa = 0, deposit_bank_id = NULL,
-            next_float_paisa = NULL, updated_at = now()
+            next_float_paisa = NULL, updated_at = now(),
+            float_paisa = COALESCE($2, float_paisa)
       WHERE id = $1`,
-    [existing.count_id],
+    [existing.count_id, floatPaisa ?? null],
   );
   return {
     countId: existing.count_id,

@@ -9710,6 +9710,13 @@ export default function CounterApp() {
             setDayClosePopup(null);
             void loadSession();
           }}
+          onShiftClosed={() => {
+            // Owner Dec 10 ~21:57: shift close ke baad punching
+            // screen band, opening float gate foran.
+            setDayClosePopup(null);
+            setSessionState("closed");
+            void loadSession();
+          }}
         />
       )}
       {tillMoneyPopup && (

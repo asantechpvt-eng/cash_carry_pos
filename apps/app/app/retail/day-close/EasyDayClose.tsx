@@ -725,12 +725,16 @@ export function DayClosePopup({
   counterNo,
   branchId,
   onClose,
+  onShiftClosed,
   date: dateProp,
 }: {
   mode: "close" | "today";
   counterNo: number;
   branchId: string;
   onClose: () => void;
+  /** Today shift closed: counter shows the blocking opening-float
+   *  gate immediately (owner Dec 10 ~21:57). */
+  onShiftClosed?: () => void;
   /** Pending day settle (owner Dec 10): close a past date with
    *  the same flow. Defaults to today, exactly as before. */
   date?: string;
@@ -823,7 +827,10 @@ export function DayClosePopup({
                 branchId="all"
                 counters={counters}
                 easy={data.easy}
-                onClosed={() => void load()}
+                onClosed={() => {
+                  void load();
+                  if (!isPastDay) onShiftClosed?.();
+                }}
               />
             </div>
             <div>
@@ -1426,8 +1433,7 @@ export function SessionCard({
     }
   }
 
-  async function reopenSession() {
-    if (!window.confirm("Re-open this session? The close count will clear and the day can continue.")) return;
+  async function reopenSession(floatPaisa?: number) {
     setBusy(true);
     setErr(null);
     try {
@@ -1436,7 +1442,9 @@ export function SessionCard({
         businessDate: date,
         counterNo,
         ...(branchId !== "all" ? { branchId } : {}),
+        ...(floatPaisa !== undefined ? { floatPaisa } : {}),
       });
+      setFloatRs("");
       await load();
       onChanged?.();
     } catch (e) {
@@ -1475,14 +1483,65 @@ export function SessionCard({
               ? ` · Tomorrow float ${formatPaisa(session.next_float_paisa)}`
               : ""}
           </p>
-          <button
-            type="button"
-            className={`${btnGhostCls} mt-3`}
-            disabled={busy}
-            onClick={() => void reopenSession()}
+          <p className="mt-3 text-base text-ink">
+            <strong>Open the next session</strong> — write the opening float
+            (cash already in the drawer), then punching starts.
+          </p>
+          <div
+            className="mt-3 flex flex-wrap items-end gap-3"
+            onKeyDown={(e) =>
+              handleEnterToNextField(e, () => {
+                const paisa = rupeesToPaisa(floatRs);
+                if (paisa !== null && paisa >= 0) void reopenSession(paisa);
+              })
+            }
           >
-            Re-open session (owner / supervisor)
-          </button>
+            <label className="text-sm text-muted">
+              Opening float (Rs)
+              <input
+                className={inputCls}
+                type="text"
+                inputMode="decimal"
+                placeholder={session.next_float_paisa ? String(session.next_float_paisa / 100) : "0"}
+                value={floatRs}
+                autoFocus
+                onChange={(e) => setFloatRs(e.target.value)}
+                aria-label="Opening float in rupees"
+              />
+            </label>
+            <button
+              type="button"
+              className={btnCls}
+              disabled={busy}
+              onClick={() => {
+                const paisa =
+                  floatRs.trim() === ""
+                    ? (session.next_float_paisa ?? 0)
+                    : rupeesToPaisa(floatRs);
+                if (paisa === null || paisa < 0) {
+                  setErr("Write the opening float amount first.");
+                  return;
+                }
+                void reopenSession(paisa);
+              }}
+            >
+              {busy ? "Opening…" : "Open Session"}
+            </button>
+            <button
+              type="button"
+              className={btnGhostCls}
+              disabled={busy}
+              onClick={() => void reopenSession(0)}
+            >
+              Open with Rs 0
+            </button>
+          </div>
+          {session.next_float_paisa !== null && session.next_float_paisa > 0 && (
+            <p className="mt-2 text-sm text-muted">
+              Float kept from the shift close: {formatPaisa(session.next_float_paisa)} — press
+              Open Session to use it, or write a different amount.
+            </p>
+          )}
         </div>
       )}
       {session.state === "not_open" && (
