@@ -674,7 +674,7 @@ function ReceivingPopup({
               )}
               {hOfficeSelected && (
                 <p className="text-xs text-muted">
-                  This money goes into the H-Office ledger of {hOfficeName}. It does not change profit.
+                  Cash received from the H-Office account {hOfficeName} — it leaves the H-Office ledger (Paid Out) and comes into the drawer. It does not change profit.
                 </p>
               )}
               <CompactField label="Payment method *">
@@ -739,7 +739,7 @@ function ReceivingPopup({
                 </CompactField>
               </div>
               <p className="text-xs text-muted">
-                Cash paid out from the drawer to this H-Office account. It does not change profit.
+                Cash paid out from the drawer to this H-Office account. H-Office shows it as Received and the balance goes up. It does not change profit.
               </p>
             </>
           )}

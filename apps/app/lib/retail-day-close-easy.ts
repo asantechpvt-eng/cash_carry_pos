@@ -48,7 +48,9 @@ export interface EasyCashInputs {
    * (owner cash in, misc receiving) — raises expected cash. */
   receivingPaisa?: number;
   /** (223) H-Office paid out today: cash paid to the H-Office
-   * account — lowers expected cash, Dr Owner's Equity. */
+   * account — lowers expected cash, Dr Owner's Equity. Drawer
+   * view: cash left the drawer. The H-Office ledger shows the
+   * same money as Received (balance up) — two views, one entry. */
   ownerCashOutPaisa?: number;
   /** Expenses recorded today paid from the drawer (cash). */
   expensesPaisa: number;

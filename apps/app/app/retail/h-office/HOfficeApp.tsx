@@ -276,10 +276,10 @@ export default function HOfficeApp() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnCls} onClick={() => setMoneyModal("receive")}>
-                    Receive Cash
+                    Receive Cash (into H-Office)
                   </button>
                   <button type="button" className={btnGhostCls} onClick={() => setMoneyModal("pay")}>
-                    Pay Cash
+                    Pay Cash (from H-Office)
                   </button>
                   <button type="button" className={btnGhostCls} onClick={() => setAccountModal(selected)}>
                     Edit Account
@@ -294,9 +294,9 @@ export default function HOfficeApp() {
               </div>
               <p className="mt-3 text-xs leading-relaxed text-muted">
                 H-Office is a separate head-office ledger — not the owner&apos;s pocket.
-                Receive Cash = cash received from this account into the drawer or bank
-                (ledger Received). Pay Cash = cash paid to this account out of the
-                drawer or bank (ledger Paid Out).
+                Receive Cash = cash received into this account from the drawer or bank
+                (ledger Received, balance goes up). Pay Cash = cash paid out of this
+                account into the drawer or bank (ledger Paid Out, balance goes down).
               </p>
               <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Date range">
                 {RANGES.map((r) => (
@@ -596,7 +596,12 @@ function MoneyModal({
     setError(null);
     try {
       await apiPost("/api/retail/cash/movements", {
-        kind: mode === "receive" ? "receiving" : "owner_cash_out",
+        // (Dec 11, owner correction) Receive Cash = cash INTO the
+        // H-Office account (drawer down) — kind owner_cash_out.
+        // Pay Cash = cash OUT of the H-Office account into the
+        // drawer/bank — kind receiving. The success messages
+        // below already said this; the kinds were backwards.
+        kind: mode === "receive" ? "owner_cash_out" : "receiving",
         businessDate: date,
         counterNo: 1,
         branchId: branchId || undefined,
@@ -622,7 +627,7 @@ function MoneyModal({
 
   return (
     <ModalShell
-      title={mode === "receive" ? `Receive Cash — ${account.name}` : `Pay Cash — ${account.name}`}
+      title={mode === "receive" ? `Receive Cash (into H-Office) — ${account.name}` : `Pay Cash (from H-Office) — ${account.name}`}
       onClose={onClose}
     >
       <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -715,13 +720,13 @@ function MoneyModal({
         </label>
         <p className="text-xs text-muted">
           {mode === "receive"
-            ? `Cash received from ${account.name} into the drawer or bank. Cash goes into the drawer, Bank Transfer into the bank, Card into the Card Bank.`
-            : `Cash paid to ${account.name} out of the drawer or bank. Cash leaves the drawer, Bank Transfer leaves the bank, Card leaves the Card Bank.`}{" "}
+            ? `Cash received into ${account.name} from the drawer or bank. Cash leaves the drawer, Bank Transfer leaves the bank, Card leaves the Card Bank.`
+            : `Cash paid out of ${account.name} into the drawer or bank. Cash goes into the drawer, Bank Transfer into the bank, Card into the Card Bank.`}{" "}
           This cash does not change profit.
         </p>
         <div className="flex gap-2">
           <button type="submit" className={`${btnCls} h-10 flex-1`} disabled={!complete || busy}>
-            {busy ? "Saving…" : mode === "receive" ? "Save Receiving" : "Save Payment"}
+            {busy ? "Saving…" : mode === "receive" ? "Save Receive Cash" : "Save Pay Cash"}
           </button>
           <button type="button" className={`${btnGhostCls} h-10`} onClick={onClose}>
             Cancel

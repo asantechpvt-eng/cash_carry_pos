@@ -470,9 +470,11 @@ export async function journalReceivingReversal(
   });
 }
 
-/** (223, owner Dec 10) H-Office paid out: cash paid to the
+/** (223, owner Dec 10) H-Office received: cash paid to the
  * H-Office account. Dr Owner's Equity / Cr Cash — the drawer
- * drops, the H-Office ledger shows the Paid Out. */
+ * drops, the H-Office ledger shows it as Received (balance up).
+ * (Dec 11, owner correction) It was labelled "paid out" in the
+ * ledger; paying TO H-Office is a deposit INTO H-Office. */
 export async function journalOwnerCashOut(
   client: PoolClient,
   session: SessionClaims,

@@ -276,6 +276,9 @@ export async function recordCashMovement(
   // Shift Close / Day Close name the exact account, and a
   // Receiving of H-Office type credits Owner's Equity (3000):
   // head-office money is never income, profit never moves.
+  // (Dec 11, owner correction) That receiving is money OUT of
+  // the H-Office account — the ledger shows it as Paid Out and
+  // the balance goes down; the drawer goes up.
   let hOfficeId: string | null = null;
   let hOfficeName: string | null = null;
   if (input.h_office_account_id || input.new_h_office_name) {

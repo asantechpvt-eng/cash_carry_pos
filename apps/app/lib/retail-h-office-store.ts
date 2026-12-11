@@ -4,8 +4,24 @@
 // here as retail_cash_movements rows linked by h_office_account_id,
 // so the ledger balance, My Today, Shift Close, Day Close,
 // Account Transactions and the H-Office Report always agree.
-// Balance = opening + received - paid out. The journal moves
-// Owner's Equity (3000) — profit and loss never move.
+// DIRECTION (Dec 11, owner correction — till pay to H-Office was
+// shown as Paid Out, balance fell; it must rise): the ledger is
+// read from the H-Office account's view, NOT the drawer's.
+//   Received  = money paid INTO the H-Office account (till
+//               H-Office pay, H-Office page Receive Cash) —
+//               kind 'owner_cash_out'. Balance goes UP.
+//   Paid Out  = money taken OUT of the H-Office account
+//               (Receiving via H-Office type, H-Office page
+//               Pay Cash) — kind 'receiving'. Balance goes DOWN.
+// Balance = opening + received - paid out. The journal still
+// moves Owner's Equity (3000): paying H-Office is Dr 3000 /
+// Cr Cash (drawer down, equity down — head office took the
+// shop's cash), receiving from H-Office is Dr Cash / Cr 3000
+// (drawer up, equity up — head office put cash in). So the
+// ledger balance is the MIRROR of the equity sub-balance, and
+// the ACC Account Report (equity view) shows the same rows
+// the other way round: receiving = capital in, owner_cash_out
+// = drawings out. Profit and loss never move.
 import type { PoolClient } from "pg";
 
 function num(v: unknown): number {
@@ -29,8 +45,8 @@ export async function fetchHOfficeAccounts(
 ): Promise<HOfficeAccountRow[]> {
   const res = await client.query(
     `SELECT a.id, a.name, a.phone, a.note, a.opening_balance_paisa,
-            COALESCE(SUM(CASE WHEN m.kind = 'receiving' THEN m.amount_paisa ELSE 0 END), 0) AS received_paisa,
-            COALESCE(SUM(CASE WHEN m.kind = 'owner_cash_out' THEN m.amount_paisa ELSE 0 END), 0) AS paid_out_paisa
+            COALESCE(SUM(CASE WHEN m.kind = 'owner_cash_out' THEN m.amount_paisa ELSE 0 END), 0) AS received_paisa,
+            COALESCE(SUM(CASE WHEN m.kind = 'receiving' THEN m.amount_paisa ELSE 0 END), 0) AS paid_out_paisa
        FROM h_office_accounts a
        LEFT JOIN retail_cash_movements m
          ON m.h_office_account_id = a.id
@@ -82,7 +98,7 @@ export async function fetchHOfficeEntries(
   branchId: string | null,
 ): Promise<{ entries: HOfficeEntryRow[]; received_paisa: number; paid_out_paisa: number }> {
   const before = await client.query(
-    `SELECT COALESCE(SUM(CASE WHEN kind = 'receiving' THEN amount_paisa ELSE -amount_paisa END), 0) AS total
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'owner_cash_out' THEN amount_paisa ELSE -amount_paisa END), 0) AS total
        FROM retail_cash_movements
       WHERE h_office_account_id = $1 AND business_date < $2::date
         AND ($3::uuid IS NULL OR branch_id = $3)`,
@@ -112,7 +128,10 @@ export async function fetchHOfficeEntries(
   let paidOut = 0;
   const entries = res.rows.map((r) => {
     const amount = num(r.amount_paisa);
-    const isIn = r.kind === "receiving";
+    // (Dec 11, owner correction) owner_cash_out = money INTO the
+    // H-Office account (Received, balance up); receiving = money
+    // OUT of the H-Office account (Paid Out, balance down).
+    const isIn = r.kind === "owner_cash_out";
     if (isIn) { received += amount; running += amount; }
     else { paidOut += amount; running -= amount; }
     return {
@@ -120,7 +139,7 @@ export async function fetchHOfficeEntries(
       date: r.date as string,
       created_at: new Date(r.created_at as string).toISOString(),
       type: isIn ? ("received" as const) : ("paid_out" as const),
-      source: isIn ? "Receiving" : "Till",
+      source: r.kind === "owner_cash_out" ? "Till" : "Receiving",
       method: (r.payment_method as string) ?? "cash",
       bank_name: (r.bank_name as string | null) ?? null,
       amount_paisa: amount,
