@@ -900,7 +900,7 @@ export default function DashboardApp() {
             <StatCard
               label="Payable"
               value={formatPaisa(data.business.balances.suppliers_to_give_paisa)}
-              sub="Supplier ledger — received purchases minus payments and returns"
+              sub="Supplier — received purchases minus payments and returns"
               icon={<IconCustomers className="h-[18px] w-[18px]" />}
             />
             <StatCard

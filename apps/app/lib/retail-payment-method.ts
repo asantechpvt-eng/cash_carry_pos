@@ -26,9 +26,12 @@ export const PAYMENT_METHODS = [
   "cheque",
   "jazzcash",
   "easypaisa",
-  // (223, owner Dec 10) Owner Pocket: the owner pays from his own
-  // pocket / receives into his own pocket. Drawer + bank untouched;
-  // the journal moves Owner's Equity (3000) instead.
+  // (Dec 11, owner) ACC Account is GONE as a payment method — the
+  // owner pays/receives through Cash, Bank Transfer or Card, and
+  // owner money goes through a named H-Office ledger account.
+  // "owner_pocket" stays in this list ONLY so old rows (written
+  // before Dec 11) still parse and display: every create path
+  // refuses it now (see the routes + parseCashMovementBody).
   "owner_pocket",
 ] as const;
 
@@ -52,8 +55,9 @@ export function parsePaymentMethod(raw: unknown): PaymentMethod | null {
   if (typeof raw !== "string") return null;
   const v = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (v === "bank" || v === "banktransfer") return "bank_transfer";
-  // Professional label (owner Dec 10 ~01:36): "ACC Account" is
-  // the stored owner_pocket source; drawings is the way out.
+  // Legacy label (owner Dec 10 ~01:36, removed as a method Dec 11):
+  // "ACC Account" still parses to owner_pocket so old rows, notes
+  // and slips keep reading — the create paths refuse it.
   if (
     v === "acc_account" ||
     v === "capital_account" ||

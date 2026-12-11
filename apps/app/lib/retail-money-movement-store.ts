@@ -470,9 +470,9 @@ export async function journalReceivingReversal(
   });
 }
 
-/** (223, owner Dec 10) Owner cash out: the owner took drawer
- * cash into his own pocket. Dr Owner's Equity / Cr Cash — the
- * drawer drops, the owner account shows the taking. */
+/** (223, owner Dec 10) H-Office paid out: cash paid to the
+ * H-Office account. Dr Owner's Equity / Cr Cash — the drawer
+ * drops, the H-Office ledger shows the Paid Out. */
 export async function journalOwnerCashOut(
   client: PoolClient,
   session: SessionClaims,

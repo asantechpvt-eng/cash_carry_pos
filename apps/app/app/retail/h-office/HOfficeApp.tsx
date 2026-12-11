@@ -183,7 +183,7 @@ export default function HOfficeApp() {
     <div className="mx-auto max-w-[1400px] p-4">
       <PageHeader
         title="H-Office"
-        subtitle="Head Office money ledger · This money does not change profit"
+        subtitle="Head Office cash ledger · This cash does not change profit"
         actions={
           <button type="button" className={btnCls} onClick={() => setAccountModal("new")}>
             + Add H-Office Account
@@ -276,10 +276,10 @@ export default function HOfficeApp() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnCls} onClick={() => setMoneyModal("receive")}>
-                    Receive Money
+                    Receive Cash
                   </button>
                   <button type="button" className={btnGhostCls} onClick={() => setMoneyModal("pay")}>
-                    Pay Money
+                    Pay Cash
                   </button>
                   <button type="button" className={btnGhostCls} onClick={() => setAccountModal(selected)}>
                     Edit Account
@@ -292,6 +292,12 @@ export default function HOfficeApp() {
                   </button>
                 </div>
               </div>
+              <p className="mt-3 text-xs leading-relaxed text-muted">
+                H-Office is a separate head-office ledger — not the owner&apos;s pocket.
+                Receive Cash = cash received from this account into the drawer or bank
+                (ledger Received). Pay Cash = cash paid to this account out of the
+                drawer or bank (ledger Paid Out).
+              </p>
               <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Date range">
                 {RANGES.map((r) => (
                   <button
@@ -616,7 +622,7 @@ function MoneyModal({
 
   return (
     <ModalShell
-      title={mode === "receive" ? `Receive Money — ${account.name}` : `Pay Money — ${account.name}`}
+      title={mode === "receive" ? `Receive Cash — ${account.name}` : `Pay Cash — ${account.name}`}
       onClose={onClose}
     >
       <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -709,9 +715,9 @@ function MoneyModal({
         </label>
         <p className="text-xs text-muted">
           {mode === "receive"
-            ? "Cash goes into the drawer, Bank Transfer into the bank, Card into the Card Bank."
-            : "Cash leaves the drawer, Bank Transfer leaves the bank, Card leaves the Card Bank."}{" "}
-          This money does not change profit.
+            ? `Cash received from ${account.name} into the drawer or bank. Cash goes into the drawer, Bank Transfer into the bank, Card into the Card Bank.`
+            : `Cash paid to ${account.name} out of the drawer or bank. Cash leaves the drawer, Bank Transfer leaves the bank, Card leaves the Card Bank.`}{" "}
+          This cash does not change profit.
         </p>
         <div className="flex gap-2">
           <button type="submit" className={`${btnCls} h-10 flex-1`} disabled={!complete || busy}>

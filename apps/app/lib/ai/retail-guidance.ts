@@ -796,19 +796,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
         "Open Goods Received Note from the sidebar and start a new GRN.",
         "Pick the supplier, then add items with quantity and cost. Expiry is optional.",
         "Save as draft to check it later, or receive it — received stock adds to the shop stock at once.",
-        "The supplier's payable grows by the GRN total; pay it from the Supplier Ledger.",
+        "The supplier's payable grows by the GRN total; pay it from Supplier/Vendor.",
       ],
       roman: [
         "Sidebar se Goods Received Note kholein aur naya GRN shuru karein.",
         "Supplier chunein, phir items quantity aur cost ke sath add karein. Expiry optional hai.",
         "Draft save karein taake baad mein check ho, ya receive karein — received stock foran shop stock mein add ho jata hai.",
-        "Supplier ka payable GRN total se barhta hai; Supplier Ledger se pay karein.",
+        "Supplier ka payable GRN total se barhta hai; Supplier/Vendor se pay karein.",
       ],
       ur: [
         "سائیڈبار سے Goods Received Note کھولیں اور نیا GRN شروع کریں۔",
         "سپلائر چنیں، پھر آئٹمز مقدار اور قیمتِ خرید کے ساتھ شامل کریں۔ ایکسپائری اختیاری ہے۔",
         "ڈرافٹ محفوظ کریں تاکہ بعد میں چیک ہو، یا وصول کریں — موصول اسٹاک فوراً دکان کے اسٹاک میں شامل ہو جاتا ہے۔",
-        "سپلائر کا واجب الادا GRN کل سے بڑھتا ہے؛ Supplier Ledger سے ادا کریں۔",
+        "سپلائر کا واجب الادا GRN کل سے بڑھتا ہے؛ Supplier/Vendor سے ادا کریں۔",
       ],
     },
     keywords: [
@@ -918,13 +918,13 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open Purchase Return from the sidebar, beside Goods Received Note.",
         "Pick the GRN (purchase) to return from, then the item and quantity — never more than received.",
-        "Give the reason and save — the stock drops and the supplier ledger updates.",
+        "Give the reason and save — the stock drops and Supplier/Vendor updates.",
         "A batch row also has its own Return button for a quick return.",
       ],
       roman: [
         "Sidebar se Purchase Return kholein, Goods Received Note ke saath hai.",
         "Woh GRN (purchase) chunein jis se return karna hai, phir item aur quantity — received se zyada kabhi nahi.",
-        "Wajah likhein aur save karein — stock kam ho jayega aur supplier ledger update ho jayega.",
+        "Wajah likhein aur save karein — stock kam ho jayega aur Supplier/Vendor update ho jayega.",
         "Batch row par apna Return button bhi hai, foran return ke liye.",
       ],
       ur: [
@@ -1298,7 +1298,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.khata",
-    menu: { label: "Customer Ledger", href: "/retail/credit" },
+    menu: { label: "Customer", href: "/retail/credit" },
     what: {
       en: "Khata (udhaar) is a customer's credit balance — sales on credit add to it, payments bring it down.",
       roman: "Khata (udhaar) customer ka credit balance hai — credit par sale se barhta hai, payment se kam hota hai.",
@@ -1306,19 +1306,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Customer Ledger from the sidebar to see every owing customer.",
+        "Open Customer from the sidebar to see every owing customer.",
         "Open a customer to see their entries. Receive Payment takes money against the khata — set the Payment Date (past dates allowed, future refused).",
         "On the counter, a credit sale needs the customer attached and Allowed ON.",
         "A customer's khata never mixes with another customer's — each balance is separate.",
       ],
       roman: [
-        "Sidebar se Customer Ledger khol kar har udhaar wala customer dekhein.",
+        "Sidebar se Customer khol kar har udhaar wala customer dekhein.",
         "Customer khol kar us ki entries dekhein. Receive Payment se khata ke against paisa jama karein — Payment Date set karein (past dates allowed, future refused).",
         "Counter par credit sale ke liye customer attach aur Allowed ON lazmi hai.",
         "Aik customer ka khata doosre se kabhi mix nahi hota — har balance alag hai.",
       ],
       ur: [
-        "سائیڈبار سے Customer Ledger کھول کر ہر ادھار والا کسٹمر دیکھیں۔",
+        "سائیڈبار سے Customer کھول کر ہر ادھار والا کسٹمر دیکھیں۔",
         "کسٹمر کھول کر اس کی اندراجات دیکھیں۔ Receive Payment سے کھاتے کے خلاف رقم جمع کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
         "کاؤنٹر پر کریڈٹ سیل کے لیے کسٹمر منسلک اور Allowed ON لازمی ہے۔",
         "ایک کسٹمر کا کھاتہ دوسرے سے کبھی ملتا نہیں — ہر بیلنس الگ ہے۔",
@@ -1331,27 +1331,27 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.ledger",
-    menu: { label: "Customer Ledger", href: "/retail/ledgers/customers" },
+    menu: { label: "Customer Report (A-03)", href: "/retail/ledgers/customers" },
     what: {
-      en: "The Customer Ledger report is one customer's full money trail — every sale, payment and balance, with a running balance.",
-      roman: "Customer Ledger report aik customer ka mukammal money trail hai — har sale, payment aur balance, running balance ke sath.",
-      ur: "Customer Ledger رپورٹ ایک کسٹمر کا مکمل مالی ریکارڈ ہے — ہر سیل، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
+      en: "The Customer Report (A-03) is one customer's full money trail — every sale, payment and balance, with a running balance.",
+      roman: "Customer Report (A-03) aik customer ka mukammal money trail hai — har sale, payment aur balance, running balance ke sath.",
+      ur: "Customer Report (A-03) ایک کسٹمر کا مکمل مالی ریکارڈ ہے — ہر سیل، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
     },
     steps: {
       en: [
-        "Open the Customer Ledger report from Reports (or the Customer Ledger screen).",
+        "Open the Customer Report (A-03) from Reports (or the Customer screen).",
         "Pick the customer and a From/To range — or use Custom range.",
         "Every entry has a Report shortcut to its own bill report.",
         "Download gives the same rows as the screen (CSV, PDF or Excel).",
       ],
       roman: [
-        "Reports (ya Customer Ledger screen) se Customer Ledger report kholein.",
+        "Reports (ya Customer screen) se Customer Report (A-03) kholein.",
         "Customer aur From/To range chunein — ya Custom range use karein.",
         "Har entry par Report shortcut hai, us ke apne bill report ke liye.",
         "Download se wohi rows milti hain jo screen par hain (CSV, PDF ya Excel).",
       ],
       ur: [
-        "Reports (یا Customer Ledger اسکرین) سے Customer Ledger رپورٹ کھولیں۔",
+        "Reports (یا Customer اسکرین) سے Customer Report (A-03) کھولیں۔",
         "کسٹمر اور From/To حد چنیں — یا Custom range استعمال کریں۔",
         "ہر اندراج پر Report شارٹ کٹ ہے، اس کے اپنے بل رپورٹ کے لیے۔",
         "ڈاؤن لوڈ سے وہی قطاریں ملتی ہیں جو اسکرین پر ہیں (CSV، PDF یا Excel)۔",
@@ -1431,27 +1431,27 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "suppliers.ledger",
-    menu: { label: "Supplier Ledger", href: "/retail/ledgers/suppliers" },
+    menu: { label: "Supplier/Vendor", href: "/retail/ledgers/suppliers" },
     what: {
-      en: "The Supplier Ledger report is one supplier's full money trail — every GRN, payment and balance, with a running balance.",
-      roman: "Supplier Ledger report aik supplier ka mukammal money trail hai — har GRN, payment aur balance, running balance ke sath.",
-      ur: "Supplier Ledger رپورٹ ایک سپلائر کا مکمل مالی ریکارڈ ہے — ہر GRN، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
+      en: "The Supplier/Vendor page is one supplier's full money trail — every GRN, payment and balance, with a running balance.",
+      roman: "Supplier/Vendor page aik supplier ka mukammal money trail hai — har GRN, payment aur balance, running balance ke sath.",
+      ur: "Supplier/Vendor صفحہ ایک سپلائر کا مکمل مالی ریکارڈ ہے — ہر GRN، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
     },
     steps: {
       en: [
-        "Open the Supplier Ledger report from Reports (or the Supplier Ledger screen).",
+        "Open Supplier/Vendor from the sidebar (or the Supplier Report (A-04) in Reports).",
         "Pick the supplier and a From/To range — or use Custom range.",
         "Pay Supplier pays the supplier against the payable — set the Payment Date (past dates allowed, future refused).",
         "Download gives the same rows as the screen (CSV, PDF or Excel).",
       ],
       roman: [
-        "Reports (ya Supplier Ledger screen) se Supplier Ledger report kholein.",
+        "Sidebar (ya Reports mein Supplier Report (A-04)) se Supplier/Vendor kholein.",
         "Supplier aur From/To range chunein — ya Custom range use karein.",
         "Pay Supplier se supplier ko payable ke against pay karein — Payment Date set karein (past dates allowed, future refused).",
         "Download se wohi rows milti hain jo screen par hain (CSV, PDF ya Excel).",
       ],
       ur: [
-        "Reports (یا Supplier Ledger اسکرین) سے Supplier Ledger رپورٹ کھولیں۔",
+        "سائیڈبار (یا Reports میں Supplier Report (A-04)) سے Supplier/Vendor کھولیں۔",
         "سپلائر اور From/To حد چنیں — یا Custom range استعمال کریں۔",
         "Pay Supplier سے سپلائر کو واجب الادا کے خلاف ادا کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
         "ڈاؤن لوڈ سے وہی قطاریں ملتی ہیں جو اسکرین پر ہیں (CSV، PDF یا Excel)۔",
@@ -1579,17 +1579,17 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     steps: {
       en: [
         "Open Reports, then the A — Account Reports group.",
-        "Pick the report: Shop Income Statement (A-01), Customer Ledger, Supplier Ledger, Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), or Consolidated.",
+        "Pick the report: Shop Income Statement (A-01), Customer Report (A-03), Supplier Report (A-04), Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), or Consolidated.",
         "Set From/To and the filters, then GENERATE REPORT.",
       ],
       roman: [
         "Reports kholein, phir A — Account Reports group.",
-        "Report chunein: Shop Income Statement (A-01), Customer Ledger, Supplier Ledger, Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), ya Consolidated.",
+        "Report chunein: Shop Income Statement (A-01), Customer Report (A-03), Supplier Report (A-04), Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), ya Consolidated.",
         "From/To aur filters set karein, phir GENERATE REPORT dabayein.",
       ],
       ur: [
         "Reports کھولیں، پھر A — Account Reports گروپ۔",
-        "رپورٹ چنیں: Shop Income Statement (A-01)، Customer Ledger، Supplier Ledger، Day Wise Bank Summary (A-27)، Account Ledger، Receivable and Payable (A-05)، Shop Accounting Transaction / Expense (A-06)، Ageing Receivable (A-25)، Date Wise Customer Receipt/Payment (A-09)، Date Wise Supplier Payments (A-10)، Daily Cash Position (A-23)، Bank Deposit Summary (A-21)، یا Consolidated۔",
+        "رپورٹ چنیں: Shop Income Statement (A-01)، Customer Report (A-03)، Supplier Report (A-04)، Day Wise Bank Summary (A-27)، Account Ledger، Receivable and Payable (A-05)، Shop Accounting Transaction / Expense (A-06)، Ageing Receivable (A-25)، Date Wise Customer Receipt/Payment (A-09)، Date Wise Supplier Payments (A-10)، Daily Cash Position (A-23)، Bank Deposit Summary (A-21)، یا Consolidated۔",
         "From/To اور فلٹرز سیٹ کریں، پھر GENERATE REPORT دبائیں۔",
       ],
     },

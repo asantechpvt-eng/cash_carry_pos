@@ -43,7 +43,7 @@ import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 // no counted day-close row is pending; settle oldest first via
 // the normal Shift Close popup for that date.
 //
-// Owner/supervisor only, branch lock like ACC Shift Close (owner
+// Owner/supervisor only, branch lock like Day Close (owner
 // picks all/one branch, supervisor bound to their own). Figures
 // are the SAME cores the Shift Close screens use: sale buckets from
 // summarizeDayClose, cash expected from cashYouShouldHavePaisa —

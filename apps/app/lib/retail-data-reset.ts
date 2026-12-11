@@ -94,7 +94,7 @@ export const RESET_CATEGORIES: ResetCategory[] = [
   },
   {
     key: "supplier",
-    label: "Supplier Ledgers & Payments",
+    label: "Supplier & Payments",
     hint: "Supplier payments, openings and adjustments (GRN purchases stay unless Purchases is also selected).",
     tables: [
       { table: "supplier_transactions", dateColumn: "created_at", dateKind: "timestamptz" },

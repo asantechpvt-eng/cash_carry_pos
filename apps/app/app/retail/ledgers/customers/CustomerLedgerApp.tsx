@@ -113,7 +113,7 @@ export default function CustomerLedgerApp() {
       setBusinessName(data.business_name ?? null);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The customer ledger could not be loaded.");
+      setError(e instanceof Error ? e.message : "Customer could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -193,7 +193,7 @@ export default function CustomerLedgerApp() {
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Customer Ledger Report (A-03)"
+        title="Customer Report (A-03)"
         subtitle="Customer credit position for the selected period. Remaining Balance is the all-time outstanding."
         back="sidebar"
         tone="light"
@@ -288,7 +288,7 @@ export default function CustomerLedgerApp() {
           {focusId ? " · focused on one customer" : ""}
         </p>
         {loading ? (
-          <p className="mt-4 text-sm text-muted">Loading the customer ledger…</p>
+          <p className="mt-4 text-sm text-muted">Loading customers…</p>
         ) : visible.length === 0 ? (
           <div className="mt-4">
             <EmptyNote>

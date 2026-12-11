@@ -339,7 +339,7 @@ export function putOnCreditDisabledReason(
   if (!args.hasCustomer)
     return "Attach a customer to put this bill on credit.";
   if (args.creditLimitPaisa <= 0)
-    return "This customer has no credit limit set. Set a credit limit in the Customer Ledger before selling on credit.";
+    return "This customer has no credit limit set. Set a credit limit in Customer before selling on credit.";
   return null;
 }
 

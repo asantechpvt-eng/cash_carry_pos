@@ -281,7 +281,7 @@ export default function SuppliersApp() {
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
         <StatCard label="Suppliers" value={String(rows?.length ?? 0)} sub="Active supplier records" icon={<span aria-hidden>▦</span>} />
-        <StatCard label="Payable" value={formatPaisa(totalToGive)} sub="Live from the supplier ledger" icon={<span aria-hidden>Rs</span>} />
+        <StatCard label="Payable" value={formatPaisa(totalToGive)} sub="Live from Supplier" icon={<span aria-hidden>Rs</span>} />
         <StatCard label="On purchase notes only" value={String(unlinked.length)} sub="Names with no supplier record yet" icon={<span aria-hidden>◷</span>} />
       </div>
 

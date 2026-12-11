@@ -15,7 +15,7 @@
 //   Receiving — cash in without a bill or khata (owner cash in,
 //               misc receiving). Raises expected cash, journals
 //               Dr Cash / Cr Other Income, and shows in My
-//               Today, ACC Shift Close, the A-06 report, Account
+//               Today, Day Close, the A-06 report, Account
 //               Transactions and Account Heads — same value.
 import { useEffect, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/client";
@@ -150,13 +150,12 @@ function TillExpensePopup({
   );
 }
 
-type ReceivingMethod = "cash" | "bank_transfer" | "card" | "owner_pocket";
+type ReceivingMethod = "cash" | "bank_transfer" | "card";
 
 const METHOD_LABELS: Record<ReceivingMethod, string> = {
   cash: "Cash",
   bank_transfer: "Bank Transfer",
   card: "Card",
-  owner_pocket: "ACC Account",
 };
 
 // Owner Dec 10 ~13:56: "general or customer wala button chota kro
@@ -213,16 +212,19 @@ function ReceivingPopup({
   const [error, setError] = useState<string | null>(null);
   // (225, owner Dec 10 ~03:45) Receiving type — kis cheez ki
   // receiving hai, select karna lazmi hai (Expense head jaisi
-  // sense). ACC Account pehle, phir income heads; naya type
-  // yahin se banta hai aur agli dafa dropdown mein khud aata hai.
+  // sense). (Dec 11, owner) ACC Account type is gone — owner
+  // cash-in goes through a named H-Office account in this list;
+  // naya type yahin se banta hai aur agli dafa dropdown mein khud
+  // aata hai.
   const [heads, setHeads] = useState<
     { id: string; code: string; name: string; label: string }[]
   >([]);
   const [headId, setHeadId] = useState("");
   const [newHead, setNewHead] = useState("");
   // (227, owner Dec 10 ~04:54) Payment method — paisa kahan gaya:
-  // Cash drawer, Bank Transfer bank, Card Card Bank, ACC Account
-  // bande ke naam ke saath report mein.
+  // Cash drawer, Bank Transfer bank, Card Card Bank. (Dec 11)
+  // ACC Account method is gone — owner money goes through a
+  // named H-Office account instead.
   const [method, setMethod] = useState<ReceivingMethod>("cash");
   const [banks, setBanks] = useState<
     { id: string; name: string; is_card_bank: boolean }[]
@@ -307,9 +309,6 @@ function ReceivingPopup({
     : newHead.trim() ||
       heads.find((h) => h.id === headId)?.label ||
       "Other Income";
-  const isCapitalType =
-    !isOut && !hOfficeSelected && heads.find((h) => h.id === headId)?.code === "3000";
-  const isAcc = !isOut && method === "owner_pocket";
   const transferBanks = banks.filter((b) => !b.is_card_bank);
   const bankName = banks.find((b) => b.id === bankId)?.name ?? null;
   const complete =
@@ -319,30 +318,14 @@ function ReceivingPopup({
       ? hOfficeSelected
       : source === "customer"
         ? customer !== null &&
-          (method !== "bank_transfer" || bankId !== "") &&
-          (!isAcc || party.trim() !== "")
+          (method !== "bank_transfer" || bankId !== "")
         : (hNewMode
             ? newHAccount.trim() !== ""
             : hOfficeSelected || headId !== "" || newHead.trim() !== "") &&
-          (method !== "bank_transfer" || bankId !== "") &&
-          (!isAcc || party.trim() !== "") &&
-          (!isCapitalType || party.trim() !== ""));
+          (method !== "bank_transfer" || bankId !== ""));
 
   const pickMethod = (m: ReceivingMethod) => {
     setMethod(m);
-    // ACC Account method H-Office type ke saath nahi chalti (server
-    // bhi mana karta hai) — method chunte hi H-Office type hat jati hai.
-    if (m === "owner_pocket" && (hOfficeSelected || hNewMode)) {
-      setHAccountId("");
-      setNewHAccount("");
-      setHNewMode(false);
-    }
-    // ACC Account type owner cash-in hai, sirf Cash method ke
-    // saath — doosra method chuna to type Other Income par jata hai.
-    if (m !== "cash" && isCapitalType) {
-      const other = heads.find((h) => h.code === "4040");
-      if (other) setHeadId(other.id);
-    }
   };
 
   const saveCustomer = async () => {
@@ -357,7 +340,6 @@ function ReceivingPopup({
       bankId: method === "bank_transfer" ? bankId : undefined,
       branchId,
       note: note.trim() || undefined,
-      capitalPerson: isAcc ? party.trim() : undefined,
       date: currentShiftDate(),
     });
     let shopName = "AsanTech Retail POS";
@@ -378,7 +360,7 @@ function ReceivingPopup({
       partyPhone: customer.phone || null,
       date: new Date().toISOString(),
       amountPaisa,
-      methodLabel: isAcc ? `ACC Account — ${party.trim()}` : METHOD_LABELS[method],
+      methodLabel: METHOD_LABELS[method],
       bankName: result.bank_name ?? (method === "bank_transfer" ? bankName : null),
       balanceAfterPaisa: balanceAfter,
       note: note.trim() || null,
@@ -433,9 +415,7 @@ function ReceivingPopup({
           ? `added to the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)}`
           : method === "bank_transfer"
             ? `added to ${bankName ?? "the bank"}, drawer unchanged`
-            : method === "card"
-              ? `added to the Card Bank, drawer unchanged`
-              : `recorded in ACC Account under ${party.trim()}, drawer and bank unchanged`;
+            : `added to the Card Bank, drawer unchanged`;
       onSaved(
         isOut
           ? `H-Office saved — ${formatPaisa(amountPaisa)} paid to ${hOfficeName} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
@@ -630,19 +610,15 @@ function ReceivingPopup({
                         if (v === "h:new") {
                           setHAccountId("");
                           setHNewMode(true);
-                          if (method === "owner_pocket") setMethod("cash");
                         } else if (v.startsWith("h:")) {
                           setNewHAccount("");
                           setHNewMode(false);
                           setHAccountId(v.slice(2));
-                          if (method === "owner_pocket") setMethod("cash");
                         } else {
                           setNewHAccount("");
                           setHNewMode(false);
                           setHAccountId("");
                           setHeadId(v);
-                          const h = heads.find((x) => x.id === v);
-                          if (h?.code === "3000") setMethod("cash");
                         }
                       }}
                       aria-label="Receiving type"
@@ -706,7 +682,6 @@ function ReceivingPopup({
                   {methodBtn("cash", "Cash")}
                   {methodBtn("bank_transfer", "Bank Transfer")}
                   {methodBtn("card", "Card")}
-                  {methodBtn("owner_pocket", "ACC Account")}
                 </div>
               </CompactField>
               {method === "bank_transfer" && (
@@ -768,19 +743,19 @@ function ReceivingPopup({
               </p>
             </>
           )}
-          {isOut || source === "general" || isAcc ? (
+          {isOut || source === "general" ? (
             <>
               <div className="flex gap-3">
                 {!isOut && !hOfficeSelected && !hNewMode && (
                 <CompactField
                   className="min-w-0 flex-1"
-                  label={isAcc || isCapitalType ? "Received from * (ACC Account)" : "Received from"}
+                  label="Received from"
                 >
                   <input
                     className={compactInputCls}
                     value={party}
                     onChange={(e) => setParty(e.target.value)}
-                    placeholder={isAcc || isCapitalType ? "Who gave the money" : "Who gave the cash (optional)"}
+                    placeholder="Who gave the cash (optional)"
                     maxLength={120}
                     aria-label="Received from"
                   />

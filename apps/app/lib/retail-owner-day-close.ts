@@ -125,7 +125,7 @@ export function ownerDayCloseCsvRows(
   d: OwnerDayCloseCsvInput,
 ): string[][] {
   const rows: string[][] = [
-    ["ACC Shift Close", `${d.from} to ${d.to}`, d.branchLabel],
+    ["Day Close", `${d.from} to ${d.to}`, d.branchLabel],
     ["Section", "Item", "Amount (Rs)"],
     ["Sale", `Bills (${d.bills})`, rs(d.totalSalePaisa)],
     ["Sale", "Gross sale", rs(d.grossPaisa)],

@@ -1983,7 +1983,7 @@ function LedgersSection() {
   const totalOutstanding = customers?.reduce((s, c) => s + c.outstanding_paisa, 0) ?? 0;
 
   return (
-    <Card title="Customer Ledger Report (A-03)">
+    <Card title="Customer Report (A-03)">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <ExportButtons base="/api/retail/exports/ledgers" />
         <span className="text-xs text-muted">
@@ -1997,7 +1997,7 @@ function LedgersSection() {
             value={query}
             placeholder="Search by customer name or phone"
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search customer ledgers"
+            aria-label="Search customers"
           />
         </label>
         {customers && query.trim() !== "" && (
@@ -2007,7 +2007,7 @@ function LedgersSection() {
         )}
       </div>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {customers === null && !error && <p className="text-sm text-muted">Loading ledgers…</p>}
+      {customers === null && !error && <p className="text-sm text-muted">Loading customers…</p>}
       {customers && (
         customers.length === 0 ? (
           <EmptyNote>No customers yet.</EmptyNote>
@@ -6405,10 +6405,10 @@ function SupplierLedgersSection() {
   }, [rows, query]);
 
   return (
-    <Card title="Supplier Ledger Report (A-04)">
+    <Card title="Supplier Report (A-04)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
-        full ledger for openings, adjustments and pay runs.
+        full record for openings, adjustments and pay runs.
       </p>
       <PremiumFilterBar
         title="Filter"
@@ -6438,7 +6438,7 @@ function SupplierLedgersSection() {
         </label>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {rows === null && !error && <p className="mt-4 text-sm text-muted">Loading supplier ledger…</p>}
+      {rows === null && !error && <p className="mt-4 text-sm text-muted">Loading suppliers…</p>}
       {rows !== null && visible.length === 0 && (
         <div className="mt-4">
           <EmptyNote>No suppliers found.</EmptyNote>

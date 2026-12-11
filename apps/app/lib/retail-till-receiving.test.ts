@@ -80,7 +80,7 @@ test("cashier can record till expense/receiving by default", () => {
   );
 });
 
-test("owner pocket: method parses, journals to Owner's Equity, never drawer", () => {
+test("owner pocket (legacy): old label still parses for old rows, journals to Owner's Equity, never drawer", () => {
   assert.equal(parsePaymentMethod("Owner Pocket"), "owner_pocket");
   assert.equal(parsePaymentMethod("owner_pocket"), "owner_pocket");
   assert.equal(paymentMethodAccountCode("owner_pocket"), "3000");
@@ -144,13 +144,12 @@ test("cash withdrawal Taken By: owner_cash_out without a name is rejected", () =
   assert.ok("input" in receiving);
 });
 
-test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
+test("receiving payment method: Cash/Bank/Card parse exact, ACC refused (227)", () => {
   const bankId = "123e4567-e89b-12d3-a456-426614174000";
   for (const [raw, want] of [
     ["Cash", "cash"],
     ["Bank Transfer", "bank_transfer"],
     ["Card", "card"],
-    ["ACC Account", "owner_pocket"],
   ] as const) {
     const ok = parseCashMovementBody({
       kind: "receiving",
@@ -158,10 +157,23 @@ test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
       amountPaisa: 12300,
       paymentMethod: raw,
       bankId: raw === "Bank Transfer" ? bankId : undefined,
-      partyName: raw === "ACC Account" ? "Ali" : undefined,
     });
     assert.ok("input" in ok, raw);
     if ("input" in ok) assert.equal(ok.input.payment_method, want);
+  }
+  // (Dec 11, owner) ACC Account is no longer a payment method —
+  // the parser refuses it and points at Cash / Bank / Card /
+  // H-Office instead.
+  for (const raw of ["ACC Account", "owner_pocket", "acc_account"]) {
+    const refused = parseCashMovementBody({
+      kind: "receiving",
+      businessDate: "2026-12-10",
+      amountPaisa: 12300,
+      paymentMethod: raw,
+      partyName: "Ali",
+    });
+    assert.ok("error" in refused, raw);
+    if ("error" in refused) assert.match(refused.error, /no longer a payment method/);
   }
   // Bank named on a Cash receiving is refused; unknown method refused.
   assert.ok("error" in parseCashMovementBody({
@@ -179,13 +191,12 @@ test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
   }));
 });
 
-test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
+test("receiving payment method: Cash/Bank/Card parse exact, ACC refused (227)", () => {
   const bankId = "123e4567-e89b-12d3-a456-426614174000";
   for (const [raw, want] of [
     ["Cash", "cash"],
     ["Bank Transfer", "bank_transfer"],
     ["Card", "card"],
-    ["ACC Account", "owner_pocket"],
   ] as const) {
     const ok = parseCashMovementBody({
       kind: "receiving",
@@ -193,10 +204,23 @@ test("receiving payment method: Cash/Bank/Card/ACC parse exact (227)", () => {
       amountPaisa: 12300,
       paymentMethod: raw,
       bankId: raw === "Bank Transfer" ? bankId : undefined,
-      partyName: raw === "ACC Account" ? "Ali" : undefined,
     });
     assert.ok("input" in ok, raw);
     if ("input" in ok) assert.equal(ok.input.payment_method, want);
+  }
+  // (Dec 11, owner) ACC Account is no longer a payment method —
+  // the parser refuses it and points at Cash / Bank / Card /
+  // H-Office instead.
+  for (const raw of ["ACC Account", "owner_pocket", "acc_account"]) {
+    const refused = parseCashMovementBody({
+      kind: "receiving",
+      businessDate: "2026-12-10",
+      amountPaisa: 12300,
+      paymentMethod: raw,
+      partyName: "Ali",
+    });
+    assert.ok("error" in refused, raw);
+    if ("error" in refused) assert.match(refused.error, /no longer a payment method/);
   }
   // Bank named on a Cash receiving is refused; unknown method refused.
   assert.ok("error" in parseCashMovementBody({
@@ -253,10 +277,12 @@ test("h-office: account select, new account, bank paid out parse exact (229)", (
     amountPaisa: 70000, hOfficeAccountId: accId, accountHeadId: bankId,
   });
   assert.ok("error" in both);
-  // ACC Account method never mixes with H-Office.
+  // (Dec 11, owner) ACC Account method is refused outright —
+  // with H-Office or without it.
   const acc = parseCashMovementBody({
     kind: "receiving", businessDate: "2026-12-10",
     amountPaisa: 70000, hOfficeAccountId: accId, paymentMethod: "ACC Account",
   });
   assert.ok("error" in acc);
+  if ("error" in acc) assert.match(acc.error, /no longer a payment method/);
 });

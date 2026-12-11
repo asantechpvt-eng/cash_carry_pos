@@ -164,11 +164,12 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/counter", label: "Sale And Return", icon: IconTill },
   { href: "/retail/dashboard", label: "Retail Dashboard", icon: IconOwner },
   { href: "/retail/day-close", label: "Shift Close", icon: IconReports },
-  // Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham
-  // ny owner k liye b bnana hai") — the whole shop's day on one
-  // screen, beside the cashier Shift Close. Owner/supervisor only
-  // (NAV_ROLES below; the API 403s a cashier).
-  { href: "/retail/owner-day-close", label: "ACC Shift Close", icon: IconOwner },
+  // Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham
+  // ny owner k liye b bnana hai" — owner Dec 11 ~10:11: sidebar
+  // name "Day Close", beside the cashier Shift Close) — the whole
+  // shop's day on one screen. Owner/supervisor only (NAV_ROLES
+  // below; the API 403s a cashier).
+  { href: "/retail/owner-day-close", label: "Day Close", icon: IconOwner },
   // (DoE Train B, Nov 2026) Reports + Schemes were built with
   // their APIs, pages and retail-nav allowlist entries but no
   // sidebar entry, so no one could reach them from the shell.
@@ -178,12 +179,12 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // only adds the entries + their role/feature gates below.
   { href: "/retail/reports", label: "Reports", icon: IconReports },
   { href: "/retail/schemes", label: "Promotion", icon: IconPromotions },
-  // No Customer Ledger entry here (owner Dec 9, 2026 ~19:22:
+  // No Customer entry here (owner Dec 9, 2026 ~19:22:
   // "ye customer ledger ka 2 dfa ku hai name menu m?") — the one
-  // Customer Ledger entry is the asal ledger /retail/credit
-  // below, beside Supplier Ledger. The A-03 report page
+  // Customer entry is the asal page /retail/credit
+  // below, beside Supplier/Vendor. The A-03 report page
   // (/retail/ledgers/customers) has no menu entry; it lives in
-  // Reports as "Customer Ledger Report (A-03)".
+  // Reports as "Customer Report (A-03)".
   // Udhaar Reminders (owner Dec 8, 2026): khata customers who owe,
   // with due dates + one-click WhatsApp reminders.
   { href: "/retail/credit/reminders", label: "Udhaar Reminders", icon: IconAccounting },
@@ -195,18 +196,18 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/manual-profits", label: "Manual Profits", icon: IconAccounting },
   // Accounts: Account Transactions / Account Heads only
   // (owner Dec 9, 2026 — receipt/payment tabs removed, they
-  // doubled the Customer/Supplier Ledgers). Owner/supervisor.
+  // doubled the Customer/Supplier pages). Owner/supervisor.
   { href: "/retail/accounts/transactions", label: "Account Transactions", icon: IconAccounting },
   { href: "/retail/accounts/heads", label: "Account Heads", icon: IconAccounting },
   { href: "/retail/customers", label: "Customers", icon: IconCustomers },
-  // The two asal ledgers together (owner Dec 9, 2026): payment
-  // is recorded here. The A-03/A-04 ledger REPORTS live in the
+  // The two asal pages together (owner Dec 9, 2026): payment
+  // is recorded here. The A-03/A-04 reports live in the
   // Reports hub under their report names, never as a second
   // menu entry with the same name.
-  { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
-  { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
+  { href: "/retail/credit", label: "Customer", icon: IconAccounting },
+  { href: "/retail/ledgers/suppliers", label: "Supplier/Vendor", icon: IconAccounting },
   // H-Office (owner Dec 10, 2026): head-office money ledger beside
-  // the Customer/Supplier Ledger. Owner/supervisor only.
+  // the Customer/Supplier pages. Owner/supervisor only.
   { href: "/retail/h-office", label: "H-Office", icon: IconAccounting },
   { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },

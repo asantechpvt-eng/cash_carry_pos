@@ -47,8 +47,8 @@ export interface EasyCashInputs {
   /** (223) Till receiving today: cash in without a bill/khata
    * (owner cash in, misc receiving) — raises expected cash. */
   receivingPaisa?: number;
-  /** (223) Owner cash out today: owner took drawer cash into his
-   * pocket — lowers expected cash, Dr Owner's Equity. */
+  /** (223) H-Office paid out today: cash paid to the H-Office
+   * account — lowers expected cash, Dr Owner's Equity. */
   ownerCashOutPaisa?: number;
   /** Expenses recorded today paid from the drawer (cash). */
   expensesPaisa: number;

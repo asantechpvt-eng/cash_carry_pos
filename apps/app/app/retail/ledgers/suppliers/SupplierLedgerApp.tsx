@@ -211,7 +211,6 @@ export default function SupplierLedgerApp({
     };
   }, [payOpen]);
   const [payNote, setPayNote] = useState("");
-  const [capitalPerson, setCapitalPerson] = useState("");
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
@@ -269,7 +268,7 @@ export default function SupplierLedgerApp({
       setTotals(data.totals ?? null);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The supplier ledger could not be loaded.");
+      setError(e instanceof Error ? e.message : "Supplier/Vendor could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -287,7 +286,7 @@ export default function SupplierLedgerApp({
       );
       setDetail(data.supplier ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The supplier ledger could not be loaded.");
+      setError(e instanceof Error ? e.message : "Supplier/Vendor could not be loaded.");
     } finally {
       setDetailLoading(false);
     }
@@ -428,7 +427,7 @@ export default function SupplierLedgerApp({
       setNotice(
         openingFailed
           ? `“${created.name}” added. The opening balance could not be saved — use Add Opening Balance on their ledger.`
-          : `“${created.name}” added to the Supplier Ledger.`,
+          : `“${created.name}” added to Supplier/Vendor.`,
       );
       setRange("all-time");
       await loadList("all-time");
@@ -612,10 +611,6 @@ export default function SupplierLedgerApp({
       setError("Select a payment date.");
       return;
     }
-    if (payMethod === "ACC Account" && !capitalPerson.trim()) {
-      setError("ACC Account — the name of the person who gave the money is required.");
-      return;
-    }
     if (payDate > todayPkt()) {
       setError("Payment date cannot be in the future.");
       return;
@@ -635,7 +630,6 @@ export default function SupplierLedgerApp({
         bankId: needsBank && payBankId ? payBankId : undefined,
         branchId: readStoredRetailBranch() ?? undefined,
         note: payNote.trim() || undefined,
-        capitalPerson: payMethod === "ACC Account" ? capitalPerson.trim() : undefined,
         date: payDate,
       });
       const bankLine = result.bank_balances
@@ -657,7 +651,7 @@ export default function SupplierLedgerApp({
         partyPhone: detail?.phone ?? null,
         date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod === "ACC Account" && capitalPerson.trim() ? `ACC Account — ${capitalPerson.trim()}` : payMethod,
+        methodLabel: payMethod,
         paidByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(
@@ -707,14 +701,14 @@ export default function SupplierLedgerApp({
 
   return (
     <div className="retail-neat retail-fit">
-      {/* (Dec 10, owner design complaint) This IS the asal Supplier
-          Ledger (Pay Supplier lives here) — titled "Supplier Ledger"
+      {/* (Dec 10, owner design complaint) This IS the asal Supplier/
+          Vendor page (Pay Supplier lives here) — titled "Supplier/Vendor"
           like the menu, one tidy subtitle line, header buttons one
-          line right. "Supplier Ledger Report (A-04)" stays the
+          line right. "Supplier Report (A-04)" stays the
           Reports-hub report name only, so the page never reads as a
           duplicate report. */}
       <PageHeader
-        title="Supplier Ledger"
+        title="Supplier/Vendor"
         subtitle="Supplier payable, purchases and payments. Remaining Balance is the all-time amount still owed."
         back="sidebar"
         tone="light"
@@ -860,7 +854,7 @@ export default function SupplierLedgerApp({
             Showing {visible.length} of {rows.length} suppliers · {rangeLabel}
           </p>
           {loading ? (
-            <p className="mt-4 text-sm text-muted">Loading the supplier ledger…</p>
+            <p className="mt-4 text-sm text-muted">Loading Supplier/Vendor…</p>
           ) : visible.length === 0 ? (
             <p className="mt-4 text-sm text-muted">
               No suppliers found. Suppliers are managed on the Warehouse screen; purchases
@@ -932,7 +926,7 @@ export default function SupplierLedgerApp({
               </p>
             </div>
           ) : detailLoading || !detail ? (
-            <p className="text-sm text-muted">Loading the supplier ledger…</p>
+            <p className="text-sm text-muted">Loading Supplier/Vendor…</p>
           ) : (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1250,8 +1244,7 @@ export default function SupplierLedgerApp({
               {/* (Dec 10, owner) Small hint line: where each source's
                   money leaves from. */}
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                Cash leaves the drawer, Bank Transfer leaves the bank, ACC Account is
-                paid from your own pocket (name required).
+                Cash leaves the drawer, Bank Transfer leaves the bank, Card leaves the Card Bank.
               </p>
               {(detail?.outstanding_purchases ?? []).length > 0 && (
                 <div className="mt-3 rounded-xl border border-line bg-raised/40 p-3 text-xs">
@@ -1296,7 +1289,6 @@ export default function SupplierLedgerApp({
                   <option>Card</option>
                   <option>Bank Transfer</option>
                   <option>Cheque</option>
-                  <option>ACC Account</option>
                 </select>
               </label>
               {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
@@ -1323,19 +1315,6 @@ export default function SupplierLedgerApp({
                       stays unassigned.
                     </span>
                   )}
-                </label>
-              )}
-              {payMethod === "ACC Account" && (
-                <label className="mt-3 block text-sm text-muted">
-                  Paid by * (who gave the money)
-                  <input
-                    className={inputCls}
-                    type="text"
-                    value={capitalPerson}
-                    maxLength={120}
-                    placeholder="Name — owner 1 / owner 2 / …"
-                    onChange={(e) => setCapitalPerson(e.target.value)}
-                  />
                 </label>
               )}
               <label className="mt-3 block text-sm text-muted">

@@ -267,7 +267,7 @@ export function accountsRangeBounds(
 
 export interface EntryDisplayLine { account_code: string }
 export interface EntryDisplay {
-  /** Plain source the owner recognises: Supplier Ledger, etc. */
+  /** Plain source the owner recognises: Supplier/Vendor, etc. */
   sourceLabel: string;
   /** Payment method word when the entry moves money, else null. */
   methodLabel: string | null;
@@ -283,19 +283,19 @@ export function entryDisplay(
 ): EntryDisplay {
   const m = (memo ?? "").trim();
   let sourceLabel = SOURCE_LABELS[source] ?? source;
-  if (/^supplier payment\b/i.test(m)) sourceLabel = "Supplier Ledger";
-  else if (/^customer (payment received|receipt)\b/i.test(m)) sourceLabel = "Customer Ledger";
+  if (/^supplier payment\b/i.test(m)) sourceLabel = "Supplier/Vendor";
+  else if (/^customer (payment received|receipt)\b/i.test(m)) sourceLabel = "Customer";
   else if (/^cash (extra|shortage|short)\b/i.test(m)) sourceLabel = "Shift Close";
   else if (/^bank deposit\b/i.test(m)) sourceLabel = "Bank Deposit";
   else if (source === "expense") sourceLabel = "Expense";
   else if (source === "payroll") sourceLabel = "Payroll";
-  else if (source === "khata") sourceLabel = "Customer Ledger";
+  else if (source === "khata") sourceLabel = "Customer";
 
   let methodLabel: string | null = null;
   const suffix = m.match(/\((Card|Bank Transfer|Cheque|JazzCash|EasyPaisa|Cash)(?:\s*—\s*([^)]+))?\)\s*$/);
   if (suffix) {
     methodLabel = suffix[2] ? `${suffix[1]} — ${suffix[2]}` : suffix[1];
-  } else if (sourceLabel === "Supplier Ledger" || sourceLabel === "Customer Ledger") {
+  } else if (sourceLabel === "Supplier/Vendor" || sourceLabel === "Customer") {
     const codes = lines.map((l) => l.account_code);
     if (codes.includes("1010")) methodLabel = "Card";
     else if (codes.includes("1040")) methodLabel = "Bank Transfer";

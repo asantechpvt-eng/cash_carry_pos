@@ -225,7 +225,6 @@ export default function CreditApp({
     };
   }, [payOpen]);
   const [payNote, setPayNote] = useState("");
-  const [capitalPerson, setCapitalPerson] = useState("");
   const [payDate, setPayDate] = useState(todayPkt);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
@@ -288,7 +287,7 @@ export default function CreditApp({
       setCustomers(data.customers ?? []);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The credit ledger could not be loaded.");
+      setError(e instanceof Error ? e.message : "Customer could not be loaded.");
     }
   }, []);
 
@@ -361,7 +360,7 @@ export default function CreditApp({
         .then((d) => setLoyalty(d))
         .catch(() => setLoyalty(null));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The customer ledger could not be loaded.");
+      setError(e instanceof Error ? e.message : "Customer could not be loaded.");
     } finally {
       setDetailLoading(false);
     }
@@ -463,7 +462,7 @@ export default function CreditApp({
       setNotice(
         failed.length > 0
           ? `“${created.name}” added. The ${failed.join(" and ")} could not be saved — set it below in Credit Settings.`
-          : `“${created.name}” added to the Customer Ledger.`,
+          : `“${created.name}” added as a customer.`,
       );
       await loadList();
       setSelectedId(created.id);
@@ -495,10 +494,6 @@ export default function CreditApp({
       setError("Select a payment date.");
       return;
     }
-    if (payMethod === "ACC Account" && !capitalPerson.trim()) {
-      setError("ACC Account — the name of the person who gave the money is required.");
-      return;
-    }
     if (payDate > todayPkt()) {
       setError("Payment date cannot be in the future.");
       return;
@@ -518,7 +513,6 @@ export default function CreditApp({
         bankId: needsBank && payBankId ? payBankId : undefined,
         branchId: readStoredRetailBranch() ?? undefined,
         note: payNote.trim() || undefined,
-        capitalPerson: payMethod === "ACC Account" ? capitalPerson.trim() : undefined,
         date: payDate,
       });
       const bankLine = result.bank_balances
@@ -539,7 +533,7 @@ export default function CreditApp({
         partyName: selected.name,
         date: new Date().toISOString(),
         amountPaisa: paisa,
-        methodLabel: payMethod === "ACC Account" && capitalPerson.trim() ? `ACC Account — ${capitalPerson.trim()}` : payMethod,
+        methodLabel: payMethod,
         paidByName: receivedByName,
         bankName: result.bank_name ?? null,
         balanceAfterPaisa: Math.max(
@@ -797,7 +791,7 @@ export default function CreditApp({
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Customer Ledger"
+        title="Customer"
         subtitle="Customer credit — outstanding balances, limits, aging and payments."
         back="sidebar"
         tone="light"
@@ -821,10 +815,10 @@ export default function CreditApp({
               + Add Customer
             </button>
             <a href="/retail/ledgers/customers" className={btnGhostCls}>
-              Customer Ledger Report (A-03)
+              Customer Report (A-03)
             </a>
             <a href="/retail/ledgers/suppliers" className={btnGhostCls}>
-              Supplier Ledger
+              Supplier/Vendor
             </a>
             <a href="/api/retail/exports/credit" className={btnGhostCls}>
               Export CSV
@@ -948,8 +942,8 @@ export default function CreditApp({
         {/* Ledger card */}
         <section className="min-w-0 flex-1 self-start">
           {!selected ? (
-            <Card title="Customer Ledger">
-              <EmptyNote>Select a customer to see their credit ledger.</EmptyNote>
+            <Card title="Customer">
+              <EmptyNote>Select a customer to see their credit.</EmptyNote>
             </Card>
           ) : (
             <div className="space-y-4">
@@ -1078,7 +1072,7 @@ export default function CreditApp({
 
               <Card title="Transactions">
                 {detailLoading ? (
-                  <p className="text-sm text-muted">Loading the ledger…</p>
+                  <p className="text-sm text-muted">Loading Customer…</p>
                 ) : entries.length === 0 ? (
                   <EmptyNote>No credit transactions yet for this customer.</EmptyNote>
                 ) : (
@@ -1464,8 +1458,7 @@ export default function CreditApp({
               {/* (Dec 10, owner) Small hint line: where each method's
                   money lands. */}
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                Cash goes into the drawer, Bank Transfer into the bank, ACC Account
-                into your own pocket (name required).
+                Cash goes into the drawer, Bank Transfer into the bank, Card into the Card Bank.
               </p>
               {outstandingBills.length > 0 && (
                 <div className="mt-3 rounded-xl border border-line bg-raised/40 p-3 text-xs">
@@ -1506,7 +1499,6 @@ export default function CreditApp({
                   <option>Card</option>
                   <option>Bank Transfer</option>
                   <option>Cheque</option>
-                  <option>ACC Account</option>
                 </select>
               </label>
               {(payMethod === "Bank Transfer" || payMethod === "Cheque") && (
@@ -1527,19 +1519,6 @@ export default function CreditApp({
                       </option>
                     ))}
                   </select>
-                </label>
-              )}
-              {payMethod === "ACC Account" && (
-                <label className="mt-3 block text-sm text-muted">
-                  Paid by * (who gave the money)
-                  <input
-                    className={inputCls}
-                    type="text"
-                    value={capitalPerson}
-                    maxLength={120}
-                    placeholder="Name — owner 1 / owner 2 / …"
-                    onChange={(e) => setCapitalPerson(e.target.value)}
-                  />
                 </label>
               )}
               <label className="mt-3 block text-sm text-muted">

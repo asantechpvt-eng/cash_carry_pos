@@ -683,7 +683,7 @@ function VoucherModal({
         — dono barabar honay chahiye. Drawer se bank deposit ka sahi tareeqa:{" "}
         <span className="font-semibold text-ink">Debit Bank (1040), Credit Cash (1000)</span>,
         bank select karo — drawer, named bank balance aur Shift Close sab tie ho jayega.
-        Ek hi deposit <span className="font-semibold text-ink">ya voucher se ya Till Money → Bank Deposit se</span> karo,
+        Ek hi deposit <span className="font-semibold text-ink">ya voucher se ya Till Cash → Bank Deposit se</span> karo,
         dono se nahi, warna double ho jayega.
       </p>
       <div className="grid grid-cols-2 gap-3">

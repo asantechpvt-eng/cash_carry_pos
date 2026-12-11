@@ -109,7 +109,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   staff_self_orders: "Staff Self Orders",
   retail_counter: "Sale And Return",
   retail_catalog: "Product Definition",
-  udhaar: "Credit (Customer Ledger)",
+  udhaar: "Credit (Customer)",
   wholesale: "Wholesale",
   desi_kitchen_sections: "Desi Kitchen Sections",
   desi_signature: "Desi Signature Items",

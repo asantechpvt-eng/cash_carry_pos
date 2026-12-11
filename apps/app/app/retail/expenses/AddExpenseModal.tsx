@@ -83,8 +83,7 @@ export default function AddExpenseModal({
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
   const [paidTo, setPaidTo] = useState("");
-  const [paidBy, setPaidBy] = useState("");
-  const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank" | "owner_pocket">("cash");
+  const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank">("cash");
   const [bankId, setBankId] = useState("");
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -110,8 +109,7 @@ export default function AddExpenseModal({
     amountOk &&
     date !== "" &&
     date <= today &&
-    (paidFrom !== "bank" || bankId !== "") &&
-    (paidFrom !== "owner_pocket" || paidBy.trim() !== "");
+    (paidFrom !== "bank" || bankId !== "");
 
   const createHead = async () => {
     const name = newHead.trim();
@@ -151,7 +149,6 @@ export default function AddExpenseModal({
       await apiPost("/api/retail/expenses", {
         name: note.trim(),
         paidTo: paidTo.trim() || undefined,
-        paidBy: paidFrom === "owner_pocket" ? paidBy.trim() : undefined,
         amount: Number(amount),
         expenseDate: date,
         accountHeadId: headId,
@@ -167,7 +164,7 @@ export default function AddExpenseModal({
     }
   };
 
-  const methodBtn = (value: "cash" | "card" | "bank" | "owner_pocket", label: string) => (
+  const methodBtn = (value: "cash" | "card" | "bank", label: string) => (
     <button
       type="button"
       onClick={() => setPaidFrom(value)}
@@ -279,7 +276,6 @@ export default function AddExpenseModal({
               {methodBtn("cash", "Cash")}
               {methodBtn("card", "Card")}
               {methodBtn("bank", "Bank Transfer")}
-              {methodBtn("owner_pocket", "ACC Account")}
             </div>
             {paidFrom === "card" && (
               <span className="mt-1 block text-xs text-muted">
@@ -289,13 +285,6 @@ export default function AddExpenseModal({
             {paidFrom === "cash" && (
               <span className="mt-1 block text-xs text-muted">
                 Cash leaves the drawer — Shift Close counts it.
-              </span>
-            )}
-            {paidFrom === "owner_pocket" && (
-              <span className="mt-1 block text-xs text-muted">
-                ACC Account — owner paid from his own pocket; drawer and bank stay
-                untouched; the owner account (Owner&apos;s Equity) is
-                credited.
               </span>
             )}
           </CompactField>
@@ -332,20 +321,6 @@ export default function AddExpenseModal({
                   </option>
                 ))}
               </select>
-            </CompactField>
-          )}
-
-          {paidFrom === "owner_pocket" && (
-            <CompactField label="Paid by * (ACC Account — who gave the money)">
-              <input
-                className={compactInputCls}
-                type="text"
-                value={paidBy}
-                maxLength={120}
-                placeholder="Name — owner 1 / owner 2 / …"
-                onChange={(e) => setPaidBy(e.target.value)}
-                aria-label="Paid by"
-              />
             </CompactField>
           )}
 

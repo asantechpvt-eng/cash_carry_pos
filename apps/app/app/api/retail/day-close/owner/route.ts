@@ -255,7 +255,7 @@ export async function GET(req: Request) {
     );
     let safeDropsPaisa = 0;
     let bankDepositsPaisa = 0;
-    // (223, owner Dec 10) Till receiving in range — ACC Shift Close
+    // (223, owner Dec 10) Till receiving in range — Day Close
     // shows it and the drawer adds it, same value as My Today.
     let receivingPaisa = 0;
     let ownerCashOutPaisa = 0;
@@ -265,7 +265,7 @@ export async function GET(req: Request) {
       if (r.kind === "receiving" && r.payment_method === "cash") receivingPaisa = num(r.total);
       if (r.kind === "owner_cash_out" && r.payment_method === "cash") ownerCashOutPaisa = num(r.total);
     }
-    // (225, owner Dec 10) Receiving by TYPE — ACC Shift Close names
+    // (225, owner Dec 10) Receiving by TYPE — Day Close names
     // kis cheez ki receiving hai, same total as the drawer line.
     const recTypeVals: unknown[] = [from, to];
     const recTypeRes = await client.query(
@@ -330,7 +330,7 @@ export async function GET(req: Request) {
             AND ${shiftDateSql("t.created_at", shift)} >= $1::date
             AND ${shiftDateSql("t.created_at", shift)} <= $2::date${branchCond("t.branch_id", entryVals)}
          UNION ALL
-         -- (228) Purchase return exact naam — ACC Shift Close.
+         -- (228) Purchase return exact naam — Day Close.
          SELECT r.sent_at, 'purchase_return', 'Purchase Return', r.supplier_name, NULL,
                 r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa
            FROM retail_purchase_returns r

@@ -165,17 +165,14 @@ export async function POST(req: Request) {
     return badRequest("amount must be a positive amount");
   }
 
-  const paidBy =
-    typeof body.paidBy === "string" && body.paidBy.trim()
-      ? body.paidBy.trim().slice(0, 120)
-      : null;
-  if (body.paidFrom === "owner_pocket" && !paidBy) {
-    return badRequest("ACC Account — the name of the person who gave the money is required.");
+  // (Dec 11, owner) ACC Account is no longer a payment method —
+  // owner money goes through a named H-Office account.
+  if (body.paidFrom === "owner_pocket") {
+    return badRequest("ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in an H-Office account.");
   }
 
   const result = await withTenant(session.tenantId, (client) =>
     createRetailExpense(client, session, {
-      paidBy,
       name: typeof body.name === "string" ? body.name.trim() : "",
       paidTo:
         typeof body.paidTo === "string" && body.paidTo.trim()
@@ -185,9 +182,7 @@ export async function POST(req: Request) {
       expenseDate: body.expenseDate as string,
       accountHeadId,
       paidFrom:
-        body.paidFrom === "card" ||
-        body.paidFrom === "bank" ||
-        body.paidFrom === "owner_pocket"
+        body.paidFrom === "card" || body.paidFrom === "bank"
           ? body.paidFrom
           : "cash",
       bankId:

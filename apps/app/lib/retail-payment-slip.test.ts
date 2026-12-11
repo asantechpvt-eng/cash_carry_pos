@@ -3,14 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { amountInWords, parseReceiptDesign, retailPaymentSlipHtml, DEFAULT_RECEIPT_DESIGN } from "./retail-payment-slip.ts";
 
-test("supplier payment slip: shop, supplier, amount, ACC Account, balance, paid by", () => {
+test("supplier payment slip: shop, supplier, amount, Card, balance, paid by", () => {
   const html = retailPaymentSlipHtml({
     kind: "supplier_payment",
     shopName: "Alkareem Cash and Carry",
     partyName: "ZZ Supplier",
     date: "2026-12-10",
     amountPaisa: 6100,
-    methodLabel: "ACC Account",
+    methodLabel: "Card",
     balanceAfterPaisa: 93900,
     paidByName: "Owner",
   });
@@ -19,7 +19,7 @@ test("supplier payment slip: shop, supplier, amount, ACC Account, balance, paid 
     "SUPPLIER PAYMENT RECEIPT",
     "ZZ Supplier",
     "2026-12-10",
-    "ACC Account",
+    "Card",
     "Balance payable",
     "Paid by",
     "Received By",
@@ -27,6 +27,7 @@ test("supplier payment slip: shop, supplier, amount, ACC Account, balance, paid 
     assert.ok(html.includes(s), `slip has ${s}`);
   }
   assert.ok(!html.includes("Owner Pocket"));
+  assert.ok(!html.includes("ACC Account"));
 });
 
 test("customer receipt slip: received + balance remaining, bank named", () => {

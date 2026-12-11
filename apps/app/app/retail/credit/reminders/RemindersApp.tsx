@@ -201,7 +201,7 @@ export default function RemindersApp() {
         tone="light"
         actions={
           <a href="/retail/credit" className={btnGhostCls}>
-            Customer Ledger
+            Customer
           </a>
         }
       />

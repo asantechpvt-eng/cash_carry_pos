@@ -7581,7 +7581,7 @@ export default function CounterApp() {
               className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("owner_out")}
               aria-pressed={tillMoneyPopup === "owner_out"}
-              title="Owner takes cash from this counter into his pocket — reduces today's expected cash"
+              title="Cash paid to the H-Office account from this counter — reduces today's expected cash"
             >
               H-Office
             </button>

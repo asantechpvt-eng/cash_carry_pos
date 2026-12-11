@@ -1,6 +1,6 @@
 "use client";
 
-// Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
+// Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
 // owner k liye b bnana hai") — the whole shop's day on one screen,
 // owner/supervisor only. Every figure comes from
 // /api/retail/day-close/owner, which aggregates with the same core
@@ -395,7 +395,7 @@ export default function OwnerDayCloseApp() {
       );
       setData(d);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load ACC Shift Close.");
+      setError(e instanceof Error ? e.message : "Could not load Day Close.");
     } finally {
       setLoading(false);
     }
@@ -494,10 +494,10 @@ export default function OwnerDayCloseApp() {
         <MenuBackButtons />
         <div className="min-w-0 flex-1">
           <h1 className="text-[24px] font-bold leading-none tracking-tight text-ink">
-            ACC Shift Close
+            Day Close
           </h1>
           <p className="mt-1.5 text-sm leading-snug text-muted lg:whitespace-nowrap">
-            Sale, money in and out, drawer, banks and profit · Owner / supervisor only
+            Sale, cash in and out, drawer, banks and profit · Owner / supervisor only
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -506,7 +506,7 @@ export default function OwnerDayCloseApp() {
             className="inline-flex h-11 items-center rounded-xl bg-emerald-600 px-6 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700"
             onClick={() => setShowClose(true)}
           >
-            Shift Close
+            Day Close
           </button>
           <button
             type="button"
@@ -584,10 +584,10 @@ export default function OwnerDayCloseApp() {
         </span>
       </div>
 
-      {/* Pending Shift Closes (owner Dec 10 ~14:00): kal close miss
+      {/* Pending Day Closes (owner Dec 10 ~14:00): kal close miss
           ho to pending din + har din ka hisaab saaf yahin, oldest
           first settle. Nothing renders when all settled. */}
-      <PendingDayCloses branch={branch} onSettled={() => void load()} />
+      <PendingDayCloses branch={branch} title="Pending Day Closes" onSettled={() => void load()} />
 
       {error ? <ErrorBox error={error} /> : null}
       {loading && !data ? (
@@ -606,7 +606,7 @@ export default function OwnerDayCloseApp() {
               {branchLabel}
             </span>
             <span className="text-xs text-muted">
-              Use the Shift Close button above to count the cash and close the day.
+              Use the Day Close button above to count the cash and close the day.
             </span>
           </div>
 
@@ -778,7 +778,7 @@ export default function OwnerDayCloseApp() {
             </Section>
 
             <Section
-              title="Money in / out (ledgers)"
+              title="Cash in / out (ledgers)"
               subtitle="Customer receipts, supplier payments, expenses"
               icon={<IconAccounting className="h-5 w-5" />}
               chipCls="bg-gradient-to-br from-violet-500 to-purple-600"
@@ -819,12 +819,12 @@ export default function OwnerDayCloseApp() {
                   </div>
                 ))}
               <Line
-                label="Total money in (receipts)"
+                label="Total cash in (receipts)"
                 paisa={data.customer_receipts.total}
                 strong
               />
               <Line
-                label="Total money out (supplier + expenses)"
+                label="Total cash out (supplier + expenses)"
                 paisa={data.supplier_payments.total + data.expenses.total_paisa}
                 strong
               />

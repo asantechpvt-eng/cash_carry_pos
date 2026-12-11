@@ -92,13 +92,17 @@ export async function POST(req: Request, { params }: Ctx) {
   }
   const method = parsePaymentMethod(body.method);
   if (method === null) return badRequest("Unknown payment method");
+  // (Dec 11, owner) ACC Account is no longer a payment method —
+  // owner money goes through a named H-Office account. The
+  // parse still recognises the old label so old rows read, but
+  // no NEW receipt may use it.
+  if (method === "owner_pocket") {
+    return badRequest("ACC Account is no longer a payment method — use Cash, Bank Transfer, Card or Cheque, or record it in an H-Office account.");
+  }
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");
   const capitalPerson = optString(body.capitalPerson, 120);
   if (capitalPerson === undefined) return badRequest("capitalPerson must be a string");
-  if (method === "owner_pocket" && !capitalPerson?.trim()) {
-    return badRequest("ACC Account — the name of the person who gave the money is required.");
-  }
   const parsedDate = parsePaymentDate(body);
   if ("error" in parsedDate) return badRequest(parsedDate.error);
   const entryDate = parsedDate.date ?? todayPkt();
@@ -175,7 +179,7 @@ export async function POST(req: Request, { params }: Ctx) {
       );
       const entryNote =
         [
-          `Payment by ${PAYMENT_METHOD_LABELS[method]}${method === "owner_pocket" && capitalPerson ? ` — ${capitalPerson.trim()}` : bank.bankName ? ` — ${bank.bankName}` : ""}`,
+          `Payment by ${PAYMENT_METHOD_LABELS[method]}${bank.bankName ? ` — ${bank.bankName}` : ""}`,
           allocationNoteSuffix(allocations) || null,
           note,
         ]
@@ -191,7 +195,7 @@ export async function POST(req: Request, { params }: Ctx) {
         branchId: branch.branchId,
         createdAt: parsedDate.createdAt,
         paymentMethod: method,
-        capitalPerson: method === "owner_pocket" ? capitalPerson?.trim() ?? null : null,
+        capitalPerson: null,
         bankId: bank.bankId,
       });
       const journal = await journalCustomerReceipt(client, session, {
@@ -199,7 +203,7 @@ export async function POST(req: Request, { params }: Ctx) {
         customerName: sup.rows[0].name,
         method,
         bankName: bank.bankName,
-        capitalPerson: method === "owner_pocket" ? capitalPerson?.trim() ?? null : null,
+        capitalPerson: null,
         amountPaisa,
         entryDate,
         branchId: branch.branchId,

@@ -47,7 +47,7 @@ test("one party's ledger export: totals Balance is the final running balance, no
     ],
     "All Time",
   );
-  assert.equal(table.title, "Customer Ledger — Bilal Kiryana Store");
+  assert.equal(table.title, "Customer — Bilal Kiryana Store");
   assert.match(table.subtitle ?? "", /Bilal Kiryana Store/);
   assert.deepEqual(table.totals, ["", "Period total", "", 1254000, 1254000]);
   const csv = renderCsv(table);

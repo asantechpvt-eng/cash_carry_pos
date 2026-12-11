@@ -189,7 +189,7 @@ interface DetailResponse {
 }
 
 const RELATED_OPS: { label: string; href: string; note: string }[] = [
-  { label: "Supplier", href: "/retail/suppliers", note: "Supplier ledger & records" },
+  { label: "Supplier", href: "/retail/suppliers", note: "Supplier & records" },
   { label: "PO", href: "/retail/purchase-orders", note: "Draft / approve / receive POs" },
   { label: "Purchase Return", href: "/retail/stock/movement", note: "Returns are listed in the movement log" },
   { label: "Goods Receipts", href: "/retail/stock", note: "Stock screen & GRN Hold" },

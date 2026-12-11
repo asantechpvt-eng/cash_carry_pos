@@ -86,12 +86,15 @@ export interface ReceivingHeadOption {
  * (225, owner Dec 10 ~03:45) The receiving types for the popup
  * dropdown: every active income head the owner can mean (Sales
  * Revenue and the Discounts Given contra stay out — a counter
- * receiving is neither) plus ACC Account (Owner's Equity),
- * first, because owner cash in is the common case. A new type
- * made in the popup lands here on its own next time.
+ * receiving is neither). A new type made in the popup lands here
+ * on its own next time.
  * (230, owner Dec 10 ~21:33) Service Charge Income (4020) is NOT
  * a receiving type — "service charges to koi h e nai" — cash and
  * carry has no service charges, so it never shows in this list.
+ * (Dec 11, owner) ACC Account (Owner's Equity, code 3000) is NOT
+ * a receiving type any more either — owner cash-in goes through
+ * a named H-Office account in the same list. Old rows keep head
+ * 3000 and still read "ACC Account" in history and reports.
  */
 export async function fetchReceivingHeads(
   client: PoolClient,
@@ -101,13 +104,12 @@ export async function fetchReceivingHeads(
   const res = await client.query<{ id: string; code: string; name: string }>(
     `SELECT id, code, name FROM accounts
       WHERE is_active = true
-        AND ((type = 'income' AND code NOT IN ('4000', '4030', '4020'))
-             OR code = '3000')
-      ORDER BY (code = '3000') DESC, name`,
+        AND type = 'income' AND code NOT IN ('4000', '4030', '4020')
+      ORDER BY name`,
   );
   return res.rows.map((r) => ({
     ...r,
-    label: r.code === "3000" ? "ACC Account" : r.name,
+    label: r.name,
   }));
 }
 
@@ -271,7 +273,7 @@ export async function recordCashMovement(
   // (229, owner Dec 10) H-Office account: resolve the selected
   // account, or create the new one named in the popup — same
   // transaction. The account name rides party_name so My Today /
-  // Shift Close / ACC Shift Close name the exact account, and a
+  // Shift Close / Day Close name the exact account, and a
   // Receiving of H-Office type credits Owner's Equity (3000):
   // head-office money is never income, profit never moves.
   let hOfficeId: string | null = null;
@@ -326,14 +328,14 @@ export async function recordCashMovement(
       const existing = await client.query<{ id: string; code: string; name: string }>(
         `SELECT id, code, name FROM accounts
           WHERE lower(name) = lower($1) AND is_active = true
-            AND ((type = 'income' AND code NOT IN ('4000', '4030', '4020')) OR code = '3000')
+            AND type = 'income' AND code NOT IN ('4000', '4030', '4020')
           LIMIT 1`,
         [input.new_head_name],
       );
       if (existing.rows[0]) {
         headId = existing.rows[0].id;
         headCode = existing.rows[0].code;
-        headLabel = headCode === "3000" ? "ACC Account" : existing.rows[0].name;
+        headLabel = existing.rows[0].name;
       } else {
         const maxRes = await client.query<{ max_code: string | null }>(
           `SELECT MAX(code::int)::text AS max_code FROM accounts
@@ -353,7 +355,7 @@ export async function recordCashMovement(
       const head = await client.query<{ id: string; code: string; name: string }>(
         `SELECT id, code, name FROM accounts
           WHERE id = $1 AND is_active = true
-            AND ((type = 'income' AND code NOT IN ('4000', '4030', '4020')) OR code = '3000')`,
+            AND type = 'income' AND code NOT IN ('4000', '4030', '4020')`,
         [input.account_head_id],
       );
       if (!head.rows[0]) {
@@ -361,11 +363,13 @@ export async function recordCashMovement(
       }
       headId = head.rows[0].id;
       headCode = head.rows[0].code;
-      headLabel = headCode === "3000" ? "ACC Account" : head.rows[0].name;
+      headLabel = head.rows[0].name;
     }
   }
-  // (226, owner Dec 10 ~04:22) ACC Account ke saath bande ka
-  // naam lazmi — kis ne paisa diya.
+  // (Dec 11, owner) Defence-in-depth only: a non-H-Office
+  // head-3000 receiving can no longer be created (the type list
+  // and the head lookup above both exclude 3000), but if one ever
+  // reached here it still needs the giver's name.
   if (input.kind === "receiving" && headCode === "3000" && !hOfficeId && !input.party_name?.trim()) {
     return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
   }
@@ -377,9 +381,8 @@ export async function recordCashMovement(
   }
   // (227, owner Dec 10 ~04:54) Receiving payment method: paisa
   // kahan gaya. Cash drawer mein, Bank Transfer named bank mein,
-  // Card Card Bank mein, ACC Account bande ke naam ke saath
-  // (drawer/bank untouched). ACC Account TYPE (owner cash in)
-  // sirf Cash method ke saath hai — wo paisa drawer mein aata hai.
+  // Card Card Bank mein. (Dec 11) ACC Account method/type are
+  // gone — the checks below are defence-in-depth only.
   let receivingBankId: string | null = input.bank_id;
   let receivingBankName: string | null = null;
   if (input.kind === "receiving" || input.kind === "owner_cash_out") {

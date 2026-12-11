@@ -1056,7 +1056,7 @@ function CashCard() {
 /** Shift Time (231, owner Dec 10, 2026: 07:00 AM to 03:00 AM) —
  *  GET/PATCH /api/retail/settings/shift. Sales after midnight up
  *  to the shift end time stay in the same shift everywhere:
- *  My Today, Shift Close, ACC Shift Close, dashboard, reports. */
+ *  My Today, Shift Close, Day Close, dashboard, reports. */
 function ShiftTimeCard() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);

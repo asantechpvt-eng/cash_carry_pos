@@ -21,9 +21,9 @@ export interface CashMovementInput {
    *  (retail_banks id) — null for safe drops, which have no bank. */
   bank_id: string | null;
   /** (225, owner Dec 10) Receiving type/head (accounts id): an
-   *  income head, or Owner's Equity for ACC Account. Null on
-   *  other kinds and on receiving recorded before types existed
-   *  (those journalled to Other Income). */
+   *  income head, or Owner's Equity (3000) for an H-Office
+   *  receiving. Null on other kinds and on receiving recorded
+   *  before types existed (those journalled to Other Income). */
   account_head_id: string | null;
   /** (225) A new receiving type made in the popup itself — the
    *  store creates the income head in the same transaction. */
@@ -31,10 +31,11 @@ export interface CashMovementInput {
   /** (226, owner Dec 10) Who the money came from (receiving) or
    *  who took it (H-Office) — "name b ay na k kis ny liye". */
   party_name: string | null;
-  /** (227, owner Dec 10 ~04:54) How a receiving came: Cash
-   *  (drawer), Bank Transfer (named bank), Card (Card Bank) or
-   *  ACC Account (owner_pocket — bande ka naam lazmi, drawer and
-   *  bank untouched). Other kinds are always cash. */
+  /** (227, owner Dec 10) How a receiving came: Cash (drawer),
+   *  Bank Transfer (named bank) or Card (Card Bank). (Dec 11)
+   *  ACC Account (owner_pocket) is no longer a method — the parser
+   *  refuses it; old rows still carry the value for display.
+   *  Other kinds are always cash. */
   payment_method: "cash" | "bank_transfer" | "card" | "owner_pocket";
   /** (229, owner Dec 10) H-Office account this entry belongs to:
    *  till H-Office paid out, or a Receiving of H-Office type.
@@ -104,8 +105,9 @@ export function parseCashMovementBody(
     note = body.note;
   }
   // (227, owner Dec 10 ~04:54) Receiving payment method — paisa
-  // kahan gaya: Cash drawer, Bank Transfer bank, Card Card Bank,
-  // ACC Account bande ke naam ke saath report mein.
+  // kahan gaya: Cash drawer, Bank Transfer bank, Card Card Bank.
+  // (Dec 11, owner) ACC Account is NO LONGER a payment method —
+  // owner money goes through a named H-Office account instead.
   let paymentMethod: CashMovementInput["payment_method"] = "cash";
   const rawMethodRaw = body.paymentMethod ?? body.payment_method;
   if (rawMethodRaw !== undefined && rawMethodRaw !== null && rawMethodRaw !== "") {
@@ -117,11 +119,11 @@ export function parseCashMovementBody(
       : "";
     const norm = v === "bank" ? "bank_transfer"
       : v === "acc_account" ? "owner_pocket" : v;
-    if (norm !== "cash" && norm !== "bank_transfer" && norm !== "card" && norm !== "owner_pocket") {
-      return { error: "paymentMethod must be Cash, Bank Transfer, Card or ACC Account" };
+    if (norm === "owner_pocket") {
+      return { error: "ACC Account is no longer a payment method — use Cash, Bank Transfer or Card, or record it in an H-Office account." };
     }
-    if (kind === "owner_cash_out" && norm === "owner_pocket") {
-      return { error: "H-Office is paid by Cash, Bank Transfer or Card" };
+    if (norm !== "cash" && norm !== "bank_transfer" && norm !== "card") {
+      return { error: "paymentMethod must be Cash, Bank Transfer or Card" };
     }
     paymentMethod = norm;
   }
@@ -165,6 +167,12 @@ export function parseCashMovementBody(
     if (accountHeadId) {
       return { error: "Select a receiving type or make a new one, not both" };
     }
+    // (Dec 11, owner) ACC Account as a TYPE is gone too — owner
+    // cash-in goes through a named H-Office account, never an
+    // unnamed ACC Account head.
+    if (rawNewHead.trim().toLowerCase() === "acc account") {
+      return { error: "ACC Account is replaced by H-Office — pick an H-Office account in the receiving type list." };
+    }
     newHeadName = rawNewHead.trim();
   }
   // (229, owner Dec 10) H-Office account: select an existing
@@ -197,9 +205,6 @@ export function parseCashMovementBody(
   }
   if ((hOfficeAccountId || newHOfficeName) && (accountHeadId || newHeadName)) {
     return { error: "An H-Office receiving has no other type — pick one" };
-  }
-  if ((hOfficeAccountId || newHOfficeName) && paymentMethod === "owner_pocket") {
-    return { error: "H-Office money comes by Cash, Bank Transfer or Card — not ACC Account" };
   }
   let partyName: string | null = null;
   const rawParty = body.partyName ?? body.party_name;

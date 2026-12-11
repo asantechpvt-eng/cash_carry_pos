@@ -282,24 +282,24 @@ test("AppShell wires the inner entries into Find (source markers)", () => {
   assert.ok(shell.includes("parentShort"));
 });
 
-test("Customer Ledger once in menu (asal ledger); A-03/A-04 are report names only (owner Dec 9, 2026)", () => {
+test("Customer once in menu (asal ledger); A-03/A-04 are report names only (owner Dec 11, 2026)", () => {
   const shell = readFileSync(
     new URL("../app/components/AppShell.tsx", import.meta.url),
     "utf8",
   );
   const nav = shell.split("const BARE_PREFIXES")[0];
   assert.equal(
-    (nav.match(/label: "Customer Ledger"/g) ?? []).length,
+    (nav.match(/label: "Customer"/g) ?? []).length,
     1,
-    "exactly one Customer Ledger sidebar entry",
+    "exactly one Customer sidebar entry",
   );
   assert.equal(
-    (nav.match(/label: "Supplier Ledger"/g) ?? []).length,
+    (nav.match(/label: "Supplier\/Vendor"/g) ?? []).length,
     1,
-    "exactly one Supplier Ledger sidebar entry",
+    "exactly one Supplier/Vendor sidebar entry",
   );
   assert.ok(
-    nav.includes('{ href: "/retail/credit", label: "Customer Ledger"'),
+    nav.includes('{ href: "/retail/credit", label: "Customer"'),
     "the one entry is the asal ledger where payment is recorded",
   );
   assert.ok(
@@ -310,6 +310,6 @@ test("Customer Ledger once in menu (asal ledger); A-03/A-04 are report names onl
     new URL("./retail-reports-hub.ts", import.meta.url),
     "utf8",
   );
-  assert.ok(hub.includes('title: "Customer Ledger Report (A-03)"'));
-  assert.ok(hub.includes('title: "Supplier Ledger Report (A-04)"'));
+  assert.ok(hub.includes('title: "Customer Report (A-03)"'));
+  assert.ok(hub.includes('title: "Supplier Report (A-04)"'));
 });

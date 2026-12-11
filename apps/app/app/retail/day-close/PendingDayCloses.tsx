@@ -1,13 +1,15 @@
 "use client";
 
-// Pending Shift Closes banner (owner Dec 10 ~14:00: kal day close
-// miss ho gaya — kitne din pending hain, har din ka hisaab kya
-// tha, confusion khatam). Shown on ACC Shift Close + Shift Close
-// whenever a past day with money activity has no counted close.
-// Each pending day lists its sale, cash expenses and the cash
-// that should be in the drawer; settle oldest first with the
-// normal Shift Close popup for that date. No pending days = no
-// banner at all.
+// Pending Day Closes / Pending Shift Closes banner (owner Dec 10
+// ~14:00: kal day close miss ho gaya — kitne din pending hain, har
+// din ka hisaab kya tha, confusion khatam). Shown on Day Close +
+// Shift Close whenever a past day with money activity has no
+// counted close. Each pending day lists its sale, cash expenses
+// and the cash that should be in the drawer; settle oldest first
+// with the normal Shift Close popup for that date. No pending days
+// = no banner at all. The title is a prop: the cashier screen
+// says "Pending Shift Closes", the owner Day Close screen says
+// "Pending Day Closes" (owner Dec 11 ~10:11).
 
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "@/lib/client";
@@ -56,10 +58,13 @@ function Money({ paisa, strong }: { paisa: number; strong?: boolean }) {
 export function PendingDayCloses({
   branch,
   onSettled,
+  title = "Pending Shift Closes",
 }: {
   /** Branch id or "all" (page picker value). */
   branch: string;
   onSettled?: () => void;
+  /** Banner title — cashier "Pending Shift Closes", owner "Pending Day Closes". */
+  title?: string;
 }) {
   const [data, setData] = useState<PendingData | null>(null);
   const [settleDate, setSettleDate] = useState<string | null>(null);
@@ -91,7 +96,7 @@ export function PendingDayCloses({
           {data.pending_count === 1 ? "day" : "days"} pending
         </span>
         <h2 className="text-lg font-bold tracking-tight text-ink">
-          Pending Shift Closes
+          {title}
         </h2>
         <span className="text-sm text-muted">
           These days were not closed. Settle the oldest day first, one by one.

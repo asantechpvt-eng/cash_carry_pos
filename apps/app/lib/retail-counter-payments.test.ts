@@ -238,7 +238,7 @@ test("put on credit: enabled for a credit-ready customer, disabled with a plain 
   // PIN cannot override it — the button never offers the tap.
   assert.equal(
     putOnCreditDisabledReason({ ...ready, creditLimitPaisa: 0 }),
-    "This customer has no credit limit set. Set a credit limit in the Customer Ledger before selling on credit.",
+    "This customer has no credit limit set. Set a credit limit in Customer before selling on credit.",
   );
   assert.equal(
     canPutOnCredit({ ...ready, creditLimitPaisa: 0 }),

@@ -582,7 +582,7 @@ export default function CustomersApp() {
                     <td className={tdCls}>
                       <span className="flex flex-wrap gap-2">
                         <Link href="/retail/credit" className={btnGhostCls}>
-                          Customer Ledger
+                          Customer
                         </Link>
                         <Link href="/retail/ledgers/customers" className={btnGhostCls}>
                           Report (A-03)

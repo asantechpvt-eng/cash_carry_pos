@@ -152,16 +152,16 @@ export interface CreateRetailExpenseInput {
    * old default "Other" category, so older callers keep working.
    */
   accountHeadId?: string | null;
-  /** Cash drawer, Card (Card Bank) or Bank Transfer (219). */
-  paidFrom?: "cash" | "card" | "bank" | "owner_pocket";
+  /** Cash drawer, Card (Card Bank) or Bank Transfer (219).
+   *  (Dec 11, owner) owner_pocket (ACC Account) is gone — the
+   *  route refuses it; the store refuses it too. */
+  paidFrom?: "cash" | "card" | "bank";
   /** Chosen bank for Bank Transfer; Card resolves Card Bank. */
   bankId?: string | null;
   /** Owner may pick a branch; staff stay on their own branch. */
   branchId?: string | null;
   /** (226, owner Dec 10) Paid to — kis ko diye. */
   paidTo?: string | null;
-  /** (226, owner Dec 10 ~04:22) ACC Account paid by — bande ka naam lazmi. */
-  paidBy?: string | null;
 }
 
 export interface ExpenseHeadOption {
@@ -348,14 +348,18 @@ export async function createRetailExpense(
     bankId = bank.rows[0].id;
     bankName = bank.rows[0].name;
   }
+  // (Dec 11, owner) Defence-in-depth: the route refuses
+  // owner_pocket (ACC Account) before this runs; a direct caller
+  // passing it anyway is refused here, never journalled.
+  if ((paidFrom as string) === "owner_pocket") {
+    return fail(400, { error: "ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in an H-Office account." });
+  }
   const methodLabel =
     paidFrom === "card"
       ? `Card — ${bankName}`
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
-        : paidFrom === "owner_pocket"
-          ? `ACC Account${input.paidBy?.trim() ? ` — ${input.paidBy.trim()}` : ""}`
-          : "Cash";
+        : "Cash";
 
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {
@@ -364,11 +368,9 @@ export async function createRetailExpense(
     account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,
     expense_date: input.expenseDate,
-    paid_from: paidFrom === "bank" ? "bank" : paidFrom === "owner_pocket" ? "owner_pocket" : "cash",
+    paid_from: paidFrom === "bank" ? "bank" : "cash",
     credit_code:
-      // (223) Owner Pocket credits Owner's Equity (3000): the
-      // owner put his own money in — drawer and bank untouched.
-      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : paidFrom === "owner_pocket" ? "3000" : "1000",
+      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : "1000",
     memo: `Expense — ${headName}${input.paidTo?.trim() ? ` to ${input.paidTo.trim()}` : ""}${name ? ` (${name})` : ""} (${methodLabel})`,
   });
   if (isFailure(entry)) return entry;
@@ -391,7 +393,7 @@ export async function createRetailExpense(
       entry.id,
       session.userId,
       input.paidTo?.trim() || null,
-      paidFrom === "owner_pocket" ? input.paidBy?.trim() || null : null,
+      null,
     ],
   );
   await audit(client, session, "retail.expense.create", "expense", id, {

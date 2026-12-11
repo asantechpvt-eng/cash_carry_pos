@@ -624,7 +624,7 @@ export function customerLedgerListExportTable(
   rangeLabel: string,
 ): ExportTable {
   return {
-    title: "Customer Ledger Report (A-03)",
+    title: "Customer Report (A-03)",
     subtitle: `Every customer's credit position — ${rangeLabel}. Remaining Balance is the all-time outstanding.`,
     columns: [
       { key: "name", header: "Customer" },
@@ -661,7 +661,7 @@ export function supplierLedgerListExportTable(
   rangeLabel: string,
 ): ExportTable {
   return {
-    title: "Supplier Ledger Report (A-04)",
+    title: "Supplier Report (A-04)",
     subtitle: `Every supplier's payable position — ${rangeLabel}. Remaining Balance is the all-time amount still owed.`,
     columns: [
       { key: "name", header: "Supplier" },
@@ -751,7 +751,7 @@ export function customerLedgerExportTable(
   rangeLabel: string,
 ): ExportTable {
   return partyLedgerExportTable(
-    `Customer Ledger — ${party.name}`,
+    `Customer — ${party.name}`,
     party.name,
     party.phone,
     summary,
@@ -767,7 +767,7 @@ export function supplierLedgerExportTable(
   rangeLabel: string,
 ): ExportTable {
   return partyLedgerExportTable(
-    `Supplier Ledger — ${party.name}`,
+    `Supplier/Vendor — ${party.name}`,
     party.name,
     party.phone,
     summary,
@@ -778,7 +778,7 @@ export function supplierLedgerExportTable(
 
 export function creditExportTable(rows: readonly CreditExportRow[]): ExportTable {
   return {
-    title: "Customer Ledgers — Credit",
+    title: "Customers — Credit",
     columns: [
       { key: "name", header: "Customer" },
       { key: "phone", header: "Phone" },
