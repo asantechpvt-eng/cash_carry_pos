@@ -102,10 +102,15 @@ export default function AddExpenseModal({
         .catch(() => undefined);
     }
     // (Dec 11, owner ~11:07) H-Office accounts for Paid From —
-    // the same list the till H-Office popup uses; a cashier with
-    // the Expenses & Receiving permission can load it too.
-    apiGet<{ accounts: { id: string; name: string }[] }>("/api/retail/h-office")
-      .then((d) => setHAccounts(d.accounts ?? []))
+    // from the till movements options (the same list the till
+    // H-Office popup uses). /api/retail/h-office is
+    // owner/supervisor-only, so a cashier gets 403 there — the
+    // movements endpoint is open to cashiers with the Expenses &
+    // Receiving permission, the same gate as saving the expense.
+    apiGet<{ h_office_accounts: { id: string; name: string }[] }>(
+      "/api/retail/cash/movements?options=receiving",
+    )
+      .then((d) => setHAccounts(d.h_office_accounts ?? []))
       .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
