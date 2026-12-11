@@ -814,7 +814,15 @@ export default function OwnerDayCloseApp() {
                 .map(([k, v]) => (
                   <div key={`exp-${k}`} className="pl-4">
                     <Line
-                      label={k === "bank" ? "Paid from bank" : "Paid from cash"}
+                      label={
+                        k === "bank"
+                          ? "Paid from bank"
+                          : k === "h_office"
+                            ? "Paid from H-Office"
+                            : k === "card"
+                              ? "Paid from card"
+                              : "Paid from cash"
+                      }
                       paisa={v}
                     />
                   </div>
