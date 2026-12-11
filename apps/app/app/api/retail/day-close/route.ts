@@ -78,9 +78,16 @@ import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 // not cash in hand. (DoE money train A) That remainder counts in
 // the credit bucket instead (net of returns) — it is no longer
 // counted nowhere. The UI labels match these names exactly.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier"] as const;
 // (D2) Bakery / department-store cashiers may read their own
-// day-close; retail keeps the owner/supervisor-only rule.
+// day-close. Retail cashiers may too since Dec 11, 2026: the
+// counter's My Today + Shift Close popups fetch this endpoint, and
+// a retail cashier opening either saw only "Not allowed for your
+// role" — the close POST already allowed cashiers, so the popups
+// could never load. A cashier still sees ONLY their own slice:
+// resolveReportScope binds them to their own branch + own sales
+// and every query below enforces it in SQL. The /retail/day-close
+// PAGE nav for retail cashiers stays hidden (D2 nav pin, untouched).
 const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SALES_LIST_LIMIT = 200;
