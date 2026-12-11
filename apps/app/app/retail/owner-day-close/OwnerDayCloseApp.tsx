@@ -117,6 +117,7 @@ interface OwnerDayCloseData {
       paid_by?: string | null;
       note: string | null;
       method: string | null;
+      h_office_name?: string | null;
       amount_paisa: number;
     }[];
     owner_cash_out_paisa?: number;
@@ -885,7 +886,7 @@ export default function OwnerDayCloseApp() {
               {(data.drawer.money_entries ?? []).map((e, i) => (
                 <Line
                   key={`${e.kind}-${i}`}
-                  label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "H-Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
+                  label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.kind === "expense" && e.h_office_name ? ` (H-Office — ${e.h_office_name})` : ""}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "H-Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
                   paisa={e.amount_paisa}
                 />
               ))}

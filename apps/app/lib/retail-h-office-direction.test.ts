@@ -71,10 +71,95 @@ test("accounts: opening balance stays on the Received side", async () => {
   assert.equal(acc.balance_paisa, 700000);
 });
 
+test("entries: an expense paid from H-Office is Paid Out, source Expense", async () => {
+  const client = fakeClient([
+    {
+      match: (sql) => sql.includes("business_date < $2"),
+      rows: [{ total: "0" }],
+    },
+    {
+      // An expense before the range lowers the running total.
+      match: (sql) => sql.includes("expense_date < $2"),
+      rows: [{ total: "50000" }],
+    },
+    {
+      match: (sql) => sql.includes("opening_balance_paisa FROM h_office_accounts"),
+      rows: [{ opening_balance_paisa: "0" }],
+    },
+    {
+      match: () => true,
+      rows: [
+        {
+          id: "m-1",
+          date: "2026-12-11",
+          created_at: "2026-12-11T09:00:00.000Z",
+          kind: "owner_cash_out",
+          payment_method: "cash",
+          amount_paisa: "700000",
+          note: null,
+          bank_name: null,
+          branch_name: "Branch 1",
+          recorded_by: "Cashier",
+          head_name: null,
+        },
+        {
+          id: "e-1",
+          date: "2026-12-11",
+          created_at: "2026-12-11T10:00:00.000Z",
+          kind: "expense",
+          payment_method: "h_office",
+          amount_paisa: "150000",
+          note: "Diesel for generator",
+          bank_name: null,
+          branch_name: "Branch 1",
+          recorded_by: "Owner",
+          head_name: "Diesel",
+        },
+        {
+          id: "m-2",
+          date: "2026-12-11",
+          created_at: "2026-12-11T11:00:00.000Z",
+          kind: "receiving",
+          payment_method: "cash",
+          amount_paisa: "200000",
+          note: null,
+          bank_name: null,
+          branch_name: "Branch 1",
+          recorded_by: "Owner",
+          head_name: null,
+        },
+      ],
+    },
+  ]);
+  const { entries, received_paisa, paid_out_paisa } = await fetchHOfficeEntries(
+    client,
+    "acc-1",
+    "2026-12-11",
+    "2026-12-11",
+    null,
+  );
+  assert.equal(received_paisa, 700000);
+  assert.equal(paid_out_paisa, 350000);
+  // Running starts at -50,000 (the earlier expense), then
+  // +700,000 till pay, -150,000 expense, -200,000 receiving.
+  assert.equal(entries[0].balance_paisa, 650000);
+  assert.equal(entries[1].type, "paid_out");
+  assert.equal(entries[1].source, "Expense");
+  assert.equal(entries[1].method, "h_office");
+  assert.equal(entries[1].note, "Expense — Diesel (Diesel for generator)");
+  assert.equal(entries[1].balance_paisa, 500000);
+  assert.equal(entries[2].type, "paid_out");
+  assert.equal(entries[2].balance_paisa, 300000);
+});
+
 test("entries: receiving is Paid Out, owner_cash_out is Received, running balance flips", async () => {
   const client = fakeClient([
     {
       match: (sql) => sql.includes("business_date < $2"),
+      rows: [{ total: "0" }],
+    },
+    {
+      match: (sql) => sql.includes("expense_date < $2"),
       rows: [{ total: "0" }],
     },
     {

@@ -56,6 +56,8 @@ export interface RetailExpenseRow {
   amount_paisa: number;
   paid_from: string;
   bank_name: string | null;
+  h_office_account_id?: string | null;
+  h_office_account_name?: string | null;
   note: string | null;
   status: string;
   created_by_name: string | null;
@@ -65,15 +67,17 @@ export interface RetailExpenseRow {
 const LIST_COLS = `e.id, e.tenant_id, e.branch_id, e.category_id, e.account_id,
   e.amount_paisa, e.expense_date::text AS expense_date, e.note, e.status,
   e.paid_from, e.paid_to, e.bank_id, e.journal_entry_id, e.created_by, e.created_at, e.updated_at,
+  e.h_office_account_id,
   b.name AS branch_name, c.name AS category_name,
   a.code AS account_code, a.name AS account_name, u.full_name AS created_by_name,
-  rb.name AS bank_name`;
+  rb.name AS bank_name, h.name AS h_office_account_name`;
 const LIST_JOINS = `
   JOIN branches b ON b.id = e.branch_id
   JOIN expense_categories c ON c.id = e.category_id
   JOIN accounts a ON a.id = e.account_id
   JOIN users u ON u.id = e.created_by
-  LEFT JOIN retail_banks rb ON rb.id = e.bank_id`;
+  LEFT JOIN retail_banks rb ON rb.id = e.bank_id
+  LEFT JOIN h_office_accounts h ON h.id = e.h_office_account_id`;
 
 export async function fetchRetailExpenses(
   client: PoolClient,
@@ -108,6 +112,8 @@ export async function fetchRetailExpenses(
     paid_from: r.paid_from as string,
     paid_to: (r.paid_to as string | null) ?? null,
     bank_name: (r.bank_name as string | null) ?? null,
+    h_office_account_id: (r.h_office_account_id as string | null) ?? null,
+    h_office_account_name: (r.h_office_account_name as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     status: r.status as string,
     created_by_name: (r.created_by_name as string | null) ?? null,
@@ -154,8 +160,13 @@ export interface CreateRetailExpenseInput {
   accountHeadId?: string | null;
   /** Cash drawer, Card (Card Bank) or Bank Transfer (219).
    *  (Dec 11, owner) owner_pocket (ACC Account) is gone — the
-   *  route refuses it; the store refuses it too. */
-  paidFrom?: "cash" | "card" | "bank";
+   *  route refuses it; the store refuses it too.
+   *  (Dec 11, owner ~11:07) "h_office": paid FROM a named
+   *  H-Office ledger account — balance goes down, drawer and
+   *  bank untouched; needs hOfficeAccountId. */
+  paidFrom?: "cash" | "card" | "bank" | "h_office";
+  /** H-Office account the expense is paid from (paidFrom h_office only). */
+  hOfficeAccountId?: string | null;
   /** Chosen bank for Bank Transfer; Card resolves Card Bank. */
   bankId?: string | null;
   /** Owner may pick a branch; staff stay on their own branch. */
@@ -239,6 +250,12 @@ export async function createRetailExpense(
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expenseDate)) {
     return fail(400, { error: "expenseDate must be YYYY-MM-DD" });
+  }
+  // (Dec 11, owner ~11:07) H-Office is a real source: the server
+  // requires the account when it is chosen — checked here, before
+  // any query, so a missing account is a cheap plain 400.
+  if (input.paidFrom === "h_office" && !input.hOfficeAccountId) {
+    return fail(400, { error: "Select the H-Office account this expense is paid from" });
   }
 
   // Branch: the user's own branch, else the first active branch
@@ -354,12 +371,32 @@ export async function createRetailExpense(
   if ((paidFrom as string) === "owner_pocket") {
     return fail(400, { error: "ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in an H-Office account." });
   }
+  // (Dec 11, owner ~11:07) H-Office source: resolve the named
+  // account — it must exist and be active. The balance goes down
+  // in the H-Office ledger (Paid Out); drawer and bank are
+  // untouched, and the journal credits Owner's Equity (3000).
+  let hOfficeId: string | null = null;
+  let hOfficeName: string | null = null;
+  if (paidFrom === "h_office") {
+    const acc = await client.query<{ id: string; name: string }>(
+      `SELECT id, name FROM h_office_accounts
+        WHERE id = $1 AND is_active = true LIMIT 1`,
+      [input.hOfficeAccountId],
+    );
+    if (!acc.rows[0]) {
+      return fail(400, { error: "Select a valid H-Office account" });
+    }
+    hOfficeId = acc.rows[0].id;
+    hOfficeName = acc.rows[0].name;
+  }
   const methodLabel =
     paidFrom === "card"
       ? `Card — ${bankName}`
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
-        : "Cash";
+        : paidFrom === "h_office"
+          ? `H-Office — ${hOfficeName}`
+          : "Cash";
 
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {
@@ -370,15 +407,16 @@ export async function createRetailExpense(
     expense_date: input.expenseDate,
     paid_from: paidFrom === "bank" ? "bank" : "cash",
     credit_code:
-      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : "1000",
+      paidFrom === "card" ? "1010" : paidFrom === "bank" ? "1040" : paidFrom === "h_office" ? "3000" : "1000",
     memo: `Expense — ${headName}${input.paidTo?.trim() ? ` to ${input.paidTo.trim()}` : ""}${name ? ` (${name})` : ""} (${methodLabel})`,
   });
   if (isFailure(entry)) return entry;
   await client.query(
     `INSERT INTO expenses
        (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
-        expense_date, note, paid_from, bank_id, journal_entry_id, created_by, paid_to, paid_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        expense_date, note, paid_from, bank_id, journal_entry_id, created_by, paid_to, paid_by,
+        h_office_account_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
     [
       id,
       session.tenantId,
@@ -394,6 +432,7 @@ export async function createRetailExpense(
       session.userId,
       input.paidTo?.trim() || null,
       null,
+      hOfficeId,
     ],
   );
   await audit(client, session, "retail.expense.create", "expense", id, {
@@ -404,6 +443,7 @@ export async function createRetailExpense(
     expense_date: input.expenseDate,
     paid_from: paidFrom,
     bank_id: bankId,
+    h_office_account_id: hOfficeId,
   });
   const full = await client.query(
     `SELECT ${LIST_COLS}
@@ -422,6 +462,8 @@ export async function createRetailExpense(
       amount_paisa: num(r.amount_paisa),
       paid_from: r.paid_from as string,
       bank_name: (r.bank_name as string | null) ?? null,
+      h_office_account_id: (r.h_office_account_id as string | null) ?? null,
+      h_office_account_name: (r.h_office_account_name as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       status: r.status as string,
       created_by_name: (r.created_by_name as string | null) ?? null,

@@ -12,7 +12,9 @@
 //               kind 'owner_cash_out'. Balance goes UP.
 //   Paid Out  = money taken OUT of the H-Office account
 //               (Receiving via H-Office type, H-Office page
-//               Pay Cash) — kind 'receiving'. Balance goes DOWN.
+//               Pay Cash, and expenses paid FROM the account) —
+//               kind 'receiving' or an expense with paid_from
+//               'h_office'. Balance goes DOWN.
 // Balance = opening + received - paid out. The journal still
 // moves Owner's Equity (3000): paying H-Office is Dr 3000 /
 // Cr Cash (drawer down, equity down — head office took the
@@ -46,11 +48,19 @@ export async function fetchHOfficeAccounts(
   const res = await client.query(
     `SELECT a.id, a.name, a.phone, a.note, a.opening_balance_paisa,
             COALESCE(SUM(CASE WHEN m.kind = 'owner_cash_out' THEN m.amount_paisa ELSE 0 END), 0) AS received_paisa,
-            COALESCE(SUM(CASE WHEN m.kind = 'receiving' THEN m.amount_paisa ELSE 0 END), 0) AS paid_out_paisa
+            COALESCE(SUM(CASE WHEN m.kind = 'receiving' THEN m.amount_paisa ELSE 0 END), 0)
+              + COALESCE(MAX(e.total), 0) AS paid_out_paisa
        FROM h_office_accounts a
        LEFT JOIN retail_cash_movements m
          ON m.h_office_account_id = a.id
         AND ($1::uuid IS NULL OR m.branch_id = $1)
+       LEFT JOIN (SELECT h_office_account_id, SUM(amount_paisa) AS total
+                    FROM expenses
+                   WHERE status = 'active' AND paid_from = 'h_office'
+                     AND h_office_account_id IS NOT NULL
+                     AND ($1::uuid IS NULL OR branch_id = $1)
+                   GROUP BY h_office_account_id) e
+         ON e.h_office_account_id = a.id
       WHERE a.is_active = true
       GROUP BY a.id
       ORDER BY a.name`,
@@ -104,24 +114,48 @@ export async function fetchHOfficeEntries(
         AND ($3::uuid IS NULL OR branch_id = $3)`,
     [accountId, from, branchId],
   );
+  // (Dec 11, owner ~11:07) Expenses paid from this H-Office
+  // account before the range also lower the opening running total.
+  const beforeExp = await client.query(
+    `SELECT COALESCE(SUM(amount_paisa), 0) AS total
+       FROM expenses
+      WHERE h_office_account_id = $1 AND status = 'active'
+        AND expense_date < $2::date
+        AND ($3::uuid IS NULL OR branch_id = $3)`,
+    [accountId, from, branchId],
+  );
   const acc = await client.query(
     "SELECT opening_balance_paisa FROM h_office_accounts WHERE id = $1",
     [accountId],
   );
-  let running = num(acc.rows[0]?.opening_balance_paisa ?? 0) + num(before.rows[0]?.total ?? 0);
+  let running = num(acc.rows[0]?.opening_balance_paisa ?? 0) + num(before.rows[0]?.total ?? 0) - num(beforeExp.rows[0]?.total ?? 0);
   const res = await client.query(
-    `SELECT m.id, m.business_date::text AS date, m.created_at, m.kind,
-            m.payment_method, m.amount_paisa, m.note,
-            b.name AS bank_name, br.name AS branch_name,
-            u.full_name AS recorded_by
-       FROM retail_cash_movements m
-       LEFT JOIN retail_banks b ON b.id = m.bank_id
-       LEFT JOIN branches br ON br.id = m.branch_id
-       LEFT JOIN users u ON u.id = m.created_by
-      WHERE m.h_office_account_id = $1
-        AND m.business_date >= $2::date AND m.business_date <= $3::date
-        AND ($4::uuid IS NULL OR m.branch_id = $4)
-      ORDER BY m.business_date, m.created_at`,
+    `SELECT * FROM (
+       SELECT m.id, m.business_date::text AS date, m.created_at, m.kind,
+              m.payment_method, m.amount_paisa, m.note,
+              b.name AS bank_name, br.name AS branch_name,
+              u.full_name AS recorded_by, NULL::text AS head_name
+         FROM retail_cash_movements m
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN branches br ON br.id = m.branch_id
+         LEFT JOIN users u ON u.id = m.created_by
+        WHERE m.h_office_account_id = $1
+          AND m.business_date >= $2::date AND m.business_date <= $3::date
+          AND ($4::uuid IS NULL OR m.branch_id = $4)
+       UNION ALL
+       SELECT e.id, e.expense_date::text AS date, e.created_at, 'expense' AS kind,
+              'h_office' AS payment_method, e.amount_paisa, e.note,
+              NULL AS bank_name, br.name AS branch_name,
+              u.full_name AS recorded_by, a.name AS head_name
+         FROM expenses e
+         JOIN accounts a ON a.id = e.account_id
+         LEFT JOIN branches br ON br.id = e.branch_id
+         LEFT JOIN users u ON u.id = e.created_by
+        WHERE e.h_office_account_id = $1 AND e.status = 'active'
+          AND e.expense_date >= $2::date AND e.expense_date <= $3::date
+          AND ($4::uuid IS NULL OR e.branch_id = $4)
+     ) rows
+     ORDER BY date, created_at`,
     [accountId, from, to, branchId],
   );
   let received = 0;
@@ -131,7 +165,10 @@ export async function fetchHOfficeEntries(
     // (Dec 11, owner correction) owner_cash_out = money INTO the
     // H-Office account (Received, balance up); receiving = money
     // OUT of the H-Office account (Paid Out, balance down).
+    // (Dec 11, owner ~11:07) An expense paid FROM the account is
+    // money OUT too — Paid Out, balance down, source Expense.
     const isIn = r.kind === "owner_cash_out";
+    const isExpense = r.kind === "expense";
     if (isIn) { received += amount; running += amount; }
     else { paidOut += amount; running -= amount; }
     return {
@@ -139,12 +176,14 @@ export async function fetchHOfficeEntries(
       date: r.date as string,
       created_at: new Date(r.created_at as string).toISOString(),
       type: isIn ? ("received" as const) : ("paid_out" as const),
-      source: r.kind === "owner_cash_out" ? "Till" : "Receiving",
+      source: r.kind === "owner_cash_out" ? "Till" : isExpense ? "Expense" : "Receiving",
       method: (r.payment_method as string) ?? "cash",
       bank_name: (r.bank_name as string | null) ?? null,
       amount_paisa: amount,
       balance_paisa: running,
-      note: (r.note as string | null) ?? null,
+      note: isExpense
+        ? `Expense — ${(r.head_name as string) ?? ""}${r.note ? ` (${r.note as string})` : ""}`
+        : (r.note as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       recorded_by: (r.recorded_by as string | null) ?? null,
     };

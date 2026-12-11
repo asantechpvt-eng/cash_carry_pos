@@ -92,7 +92,7 @@ function rangeBounds(range: RangeId): { from: string; to: string } {
 }
 
 function methodWord(m: string): string {
-  return m === "bank_transfer" ? "Bank Transfer" : m === "card" ? "Card" : "Cash";
+  return m === "bank_transfer" ? "Bank Transfer" : m === "card" ? "Card" : m === "h_office" ? "H-Office" : "Cash";
 }
 
 function moneyCls(paisa: number): string {

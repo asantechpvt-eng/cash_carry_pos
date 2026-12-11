@@ -438,8 +438,10 @@ export async function GET(req: Request) {
       `SELECT * FROM (
          SELECT e.created_at, 'expense' AS kind,
                 a.name AS title, e.paid_to AS party, e.paid_by, e.note,
-                e.paid_from AS method, -e.amount_paisa AS amount_paisa
+                e.paid_from AS method, -e.amount_paisa AS amount_paisa,
+                h.name AS h_office_name
            FROM expenses e JOIN accounts a ON a.id = e.account_id
+           LEFT JOIN h_office_accounts h ON h.id = e.h_office_account_id
           WHERE e.expense_date = $1::date AND e.status = 'active'
             AND e.source_cash_count_id IS NULL${branchCondE("e.branch_id")}
          UNION ALL
@@ -450,7 +452,8 @@ export async function GET(req: Request) {
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, NULL AS paid_by, m.note, m.payment_method,
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa
-                     ELSE m.amount_paisa END
+                     ELSE m.amount_paisa END,
+                NULL AS h_office_name
            FROM retail_cash_movements m
            LEFT JOIN accounts a ON a.id = m.account_head_id
           WHERE ${businessShiftDateSql("m.business_date", "m.created_at", shift)} = $1::date
@@ -458,13 +461,13 @@ export async function GET(req: Request) {
             AND m.source_cash_count_id IS NULL${branchCondE("m.branch_id")}
          UNION ALL
          SELECT t.created_at, 'customer_receipt', c.name, t.capital_person, NULL, t.note,
-                COALESCE(t.payment_method, 'cash'), -t.amount_paisa
+                COALESCE(t.payment_method, 'cash'), -t.amount_paisa, NULL AS h_office_name
            FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
           WHERE t.kind = 'payment'
             AND ${shiftDateSql("t.created_at", shift)} = $1::date${branchCondE("t.branch_id")}
          UNION ALL
          SELECT t.created_at, 'supplier_payment', sup.name, t.capital_person, NULL, t.note,
-                COALESCE(t.payment_method, 'cash'), t.amount_paisa
+                COALESCE(t.payment_method, 'cash'), t.amount_paisa, NULL AS h_office_name
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
           WHERE t.kind = 'payment'
             AND ${shiftDateSql("t.created_at", shift)} = $1::date${branchCondE("t.branch_id")}
@@ -474,13 +477,13 @@ export async function GET(req: Request) {
          -- hai), lekin din ki return activity My Today / Day
          -- Close mein dikhni chahiye.
          SELECT r.sent_at, 'purchase_return', 'Purchase Return', r.supplier_name, NULL,
-                r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa
+                r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa, NULL AS h_office_name
            FROM retail_purchase_returns r
           WHERE r.status = 'sent' AND r.sent_at IS NOT NULL
             AND ${shiftDateSql("r.sent_at", shift)} = $1::date${branchCondE("r.branch_id")}
          UNION ALL
          SELECT r.cancelled_at, 'purchase_return_cancelled', 'Purchase Return cancelled', r.supplier_name, NULL,
-                r.return_no || COALESCE(' — ' || r.cancel_reason, ''), NULL, -r.total_claim_paisa
+                r.return_no || COALESCE(' — ' || r.cancel_reason, ''), NULL, -r.total_claim_paisa, NULL AS h_office_name
            FROM retail_purchase_returns r
           WHERE r.status = 'cancelled' AND r.cancelled_at IS NOT NULL
             AND ${shiftDateSql("r.cancelled_at", shift)} = $1::date${branchCondE("r.branch_id")}
@@ -494,6 +497,7 @@ export async function GET(req: Request) {
       paid_by: (r.paid_by as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       method: (r.method as string | null) ?? null,
+      h_office_name: (r.h_office_name as string | null) ?? null,
       amount_paisa: num(r.amount_paisa),
     }));
     const floatQ = easyConditions(true, false);

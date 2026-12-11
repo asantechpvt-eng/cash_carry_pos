@@ -123,6 +123,24 @@ export async function GET(req: Request) {
             AND m.business_date >= $1::date AND m.business_date <= $2::date
             AND ($3::uuid IS NULL OR m.branch_id = $3)
          UNION ALL
+         -- (Dec 11, owner ~11:07) Expense paid FROM an H-Office
+         -- account: the journal credits Owner's Equity (3000), so
+         -- the equity view reads it as capital in — against
+         -- 'Expense', name 'head (H-Office — account)'. The
+         -- H-Office ledger shows the same row as Paid Out.
+         SELECT e.expense_date::text, e.created_at, 'capital_in',
+                'Expense',
+                a.name || ' (H-Office — ' || h.name || ')',
+                e.note, e.paid_to, e.amount_paisa, b.name, u.full_name
+           FROM expenses e
+           JOIN accounts a ON a.id = e.account_id
+           JOIN h_office_accounts h ON h.id = e.h_office_account_id
+           LEFT JOIN branches b ON b.id = e.branch_id
+           LEFT JOIN users u ON u.id = e.created_by
+          WHERE e.status = 'active' AND e.paid_from = 'h_office'
+            AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+            AND ($3::uuid IS NULL OR e.branch_id = $3)
+         UNION ALL
          SELECT ${shiftDateSql("t.created_at")}::text,
                 t.created_at, 'drawings_out', 'Customer receipt',
                 c.name, t.note, t.capital_person, -t.amount_paisa, b.name, u.full_name

@@ -182,11 +182,15 @@ export async function POST(req: Request) {
       expenseDate: body.expenseDate as string,
       accountHeadId,
       paidFrom:
-        body.paidFrom === "card" || body.paidFrom === "bank"
+        body.paidFrom === "card" || body.paidFrom === "bank" || body.paidFrom === "h_office"
           ? body.paidFrom
           : "cash",
       bankId:
         typeof body.bankId === "string" && body.bankId ? body.bankId : null,
+      hOfficeAccountId:
+        typeof body.hOfficeAccountId === "string" && body.hOfficeAccountId
+          ? body.hOfficeAccountId
+          : null,
       branchId:
         typeof body.branchId === "string" && body.branchId
           ? body.branchId

@@ -392,7 +392,9 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                             ? "bg-violet-500/12 text-violet-600"
                             : e.paid_from === "owner_pocket"
                               ? "bg-rose-500/12 text-rose-600"
-                              : "bg-amber-500/12 text-amber-600"
+                              : e.paid_from === "h_office"
+                                ? "bg-teal-500/12 text-teal-600"
+                                : "bg-amber-500/12 text-amber-600"
                       }`}
                     >
                       {e.paid_from === "card"
@@ -401,7 +403,9 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                           ? `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`
                           : e.paid_from === "owner_pocket"
                             ? "ACC Account"
-                            : "Cash"}
+                            : e.paid_from === "h_office"
+                              ? `H-Office — ${e.h_office_account_name ?? ""}`
+                              : "Cash"}
                     </span>
                   </span>
                   <span className="block text-xs text-faint">

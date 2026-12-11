@@ -120,6 +120,10 @@ export async function updateExpense(
       amount_paisa: next.amount_paisa,
       expense_date: next.expense_date,
       paid_from: next.paid_from,
+      // (Dec 11, owner ~11:07) An H-Office-paid expense reposts
+      // against Owner's Equity (3000), never Cash — the shared
+      // paidFromAccountCode only knows cash/bank.
+      credit_code: (next.paid_from as string) === "h_office" ? "3000" : undefined,
     });
     if (isFailure(entry)) return entry;
     journalEntryId = entry.id as string;

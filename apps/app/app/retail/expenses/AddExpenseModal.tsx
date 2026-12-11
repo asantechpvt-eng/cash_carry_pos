@@ -6,9 +6,10 @@
 // (Transport, Diesel, Rent…) and selected here; a new head can
 // also be created right here and appears in the dropdown at
 // once. Payment by Cash / Card (Card Bank) / Bank Transfer
-// (chosen bank), branch, detail note — every expense journals
-// and is mentioned in Account Transactions, A-21/A-27, Day
-// Close (cash), A-01 and the dashboard.
+// (chosen bank) / H-Office (named ledger account — balance goes
+// down, drawer untouched), branch, detail note — every expense
+// journals and is mentioned in Account Transactions, A-21/A-27,
+// Day Close (cash), A-01 and the dashboard.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
@@ -83,8 +84,10 @@ export default function AddExpenseModal({
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
   const [paidTo, setPaidTo] = useState("");
-  const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank">("cash");
+  const [paidFrom, setPaidFrom] = useState<"cash" | "card" | "bank" | "h_office">("cash");
   const [bankId, setBankId] = useState("");
+  const [hAccounts, setHAccounts] = useState<{ id: string; name: string }[]>([]);
+  const [hOfficeAccountId, setHOfficeAccountId] = useState("");
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +101,12 @@ export default function AddExpenseModal({
         .then((d) => setHeads(d.expense_heads ?? []))
         .catch(() => undefined);
     }
+    // (Dec 11, owner ~11:07) H-Office accounts for Paid From —
+    // the same list the till H-Office popup uses; a cashier with
+    // the Expenses & Receiving permission can load it too.
+    apiGet<{ accounts: { id: string; name: string }[] }>("/api/retail/h-office")
+      .then((d) => setHAccounts(d.accounts ?? []))
+      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -109,7 +118,8 @@ export default function AddExpenseModal({
     amountOk &&
     date !== "" &&
     date <= today &&
-    (paidFrom !== "bank" || bankId !== "");
+    (paidFrom !== "bank" || bankId !== "") &&
+    (paidFrom !== "h_office" || hOfficeAccountId !== "");
 
   const createHead = async () => {
     const name = newHead.trim();
@@ -154,6 +164,7 @@ export default function AddExpenseModal({
         accountHeadId: headId,
         paidFrom,
         bankId: paidFrom === "bank" ? bankId : null,
+        hOfficeAccountId: paidFrom === "h_office" ? hOfficeAccountId : null,
         branchId: branchId || null,
       });
       onSaved();
@@ -164,7 +175,7 @@ export default function AddExpenseModal({
     }
   };
 
-  const methodBtn = (value: "cash" | "card" | "bank", label: string) => (
+  const methodBtn = (value: "cash" | "card" | "bank" | "h_office", label: string) => (
     <button
       type="button"
       onClick={() => setPaidFrom(value)}
@@ -188,7 +199,7 @@ export default function AddExpenseModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+        className="max-h-[94vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-0.5 flex items-center justify-between">
@@ -197,7 +208,8 @@ export default function AddExpenseModal({
         </div>
         <p className="mb-3 text-xs text-muted">
           Cash reduces today&apos;s expected cash · Card / Bank Transfer
-          deducts that bank · Heads in{" "}
+          deducts that bank · H-Office deducts the H-Office ledger,
+          drawer untouched · Heads in{" "}
           <Link href="/retail/accounts/heads" className="font-semibold underline">
             Account Heads
           </Link>
@@ -211,26 +223,67 @@ export default function AddExpenseModal({
             void save();
           }}
         >
-          <CompactField label="Expense Head *">
-            <select
-              className={compactInputCls}
-              value={headId}
-              onChange={(e) => setHeadId(e.target.value)}
-              autoFocus
-              aria-label="Expense head"
-            >
-              <option value="">Select expense head…</option>
-              {heads.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-            </select>
-          </CompactField>
+          <div className={branches.length > 1 ? "grid grid-cols-4 gap-3" : "grid grid-cols-3 gap-3"}>
+            <CompactField label="Expense Head *">
+              <select
+                className={compactInputCls}
+                value={headId}
+                onChange={(e) => setHeadId(e.target.value)}
+                autoFocus
+                aria-label="Expense head"
+              >
+                <option value="">Select expense head…</option>
+                {heads.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                  </option>
+                ))}
+              </select>
+            </CompactField>
+
+            <CompactField label="Amount (Rs) *">
+              <input
+                className={compactInputCls}
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                value={amount}
+                placeholder="e.g. 5000"
+                onChange={(e) => setAmount(e.target.value)}
+                aria-label="Amount in rupees"
+              />
+            </CompactField>
+            <CompactField label="Date *">
+              <input
+                className={compactInputCls}
+                type="date"
+                value={date}
+                max={today}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </CompactField>
+            {branches.length > 1 && (
+              <CompactField label="Branch">
+                <select
+                  className={compactInputCls}
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  aria-label="Branch"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </CompactField>
+            )}
+          </div>
 
           <div className="flex gap-2">
             <input
-              className={`${compactInputCls} mt-0`}
+              className={`${compactInputCls} mt-0 flex-1`}
               type="text"
               value={newHead}
               placeholder="New head — e.g. Transport, Diesel, Rent"
@@ -247,35 +300,12 @@ export default function AddExpenseModal({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <CompactField label="Amount (Rs) *">
-              <input
-                className={compactInputCls}
-                type="number"
-                min={0}
-                step="any"
-                inputMode="decimal"
-                value={amount}
-                placeholder="e.g. 5000"
-                onChange={(e) => setAmount(e.target.value)}
-              />
-            </CompactField>
-            <CompactField label="Date *">
-              <input
-                className={compactInputCls}
-                type="date"
-                value={date}
-                max={today}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </CompactField>
-          </div>
-
           <CompactField label="Paid From *">
             <div className="mt-1 flex gap-1.5">
               {methodBtn("cash", "Cash")}
               {methodBtn("card", "Card")}
               {methodBtn("bank", "Bank Transfer")}
+              {methodBtn("h_office", "H-Office")}
             </div>
             {paidFrom === "card" && (
               <span className="mt-1 block text-xs text-muted">
@@ -287,66 +317,70 @@ export default function AddExpenseModal({
                 Cash leaves the drawer — Shift Close counts it.
               </span>
             )}
+            {paidFrom === "h_office" && (
+              <span className="mt-1 block text-xs text-muted">
+                H-Office balance goes down — the drawer and bank are untouched.
+              </span>
+            )}
           </CompactField>
 
-          {paidFrom === "bank" && (
-            <CompactField label="Bank *">
-              <select
+          <div className={paidFrom === "bank" || paidFrom === "h_office" ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
+            {paidFrom === "bank" && (
+              <CompactField label="Bank *">
+                <select
+                  className={compactInputCls}
+                  value={bankId}
+                  onChange={(e) => setBankId(e.target.value)}
+                  aria-label="Bank"
+                >
+                  <option value="">Select bank…</option>
+                  {transferBanks.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </CompactField>
+            )}
+            {paidFrom === "h_office" && (
+              <CompactField label="H-Office account *">
+                <select
+                  className={compactInputCls}
+                  value={hOfficeAccountId}
+                  onChange={(e) => setHOfficeAccountId(e.target.value)}
+                  aria-label="H-Office account"
+                >
+                  <option value="">Select H-Office account…</option>
+                  {hAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      H-Office — {a.name}
+                    </option>
+                  ))}
+                </select>
+              </CompactField>
+            )}
+            <CompactField label="Paid to">
+              <input
                 className={compactInputCls}
-                value={bankId}
-                onChange={(e) => setBankId(e.target.value)}
-                aria-label="Bank"
-              >
-                <option value="">Select bank…</option>
-                {transferBanks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+                type="text"
+                value={paidTo}
+                maxLength={120}
+                placeholder="Who was paid (optional)"
+                onChange={(e) => setPaidTo(e.target.value)}
+                aria-label="Paid to"
+              />
             </CompactField>
-          )}
 
-          {branches.length > 1 && (
-            <CompactField label="Branch">
-              <select
+            <CompactField label="Note (optional)">
+              <input
                 className={compactInputCls}
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-                aria-label="Branch"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+                type="text"
+                value={note}
+                maxLength={EXPENSE_NAME_MAX}
+                placeholder="e.g. Diesel for generator"
+                onChange={(e) => setNote(e.target.value)}
+              />
             </CompactField>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-          <CompactField label="Paid to">
-            <input
-              className={compactInputCls}
-              type="text"
-              value={paidTo}
-              maxLength={120}
-              placeholder="Who was paid (optional)"
-              onChange={(e) => setPaidTo(e.target.value)}
-              aria-label="Paid to"
-            />
-          </CompactField>
-
-          <CompactField label="Note (optional)">
-            <input
-              className={compactInputCls}
-              type="text"
-              value={note}
-              maxLength={EXPENSE_NAME_MAX}
-              placeholder="e.g. Diesel for generator"
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </CompactField>
           </div>
 
           <ErrorBox error={error} onDismiss={() => setError(null)} />
