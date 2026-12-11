@@ -1431,7 +1431,7 @@ export async function createRetailSale(
     if (verdict.decision === "no_credit_line") {
       return {
         error:
-          "This customer has no credit limit set. Set a credit limit in the Credit Ledger before selling on credit.",
+          "This customer has no credit limit set. Set a credit limit in Customer before selling on credit.",
         status: 409,
       };
     }

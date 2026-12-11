@@ -715,7 +715,7 @@ function Wave2Card() {
               <input type="checkbox" className="mt-0.5" checked={recoveryEnabled} onChange={(e) => setRecoveryEnabled(e.target.checked)} />
               <span>
                 Salesman recovery follow-up
-                <span className="block text-xs text-muted">Shows the Recovery Follow-up view on the Credit Ledger screen: outstanding balances grouped by the salesman assigned to each customer.</span>
+                <span className="block text-xs text-muted">Shows the Recovery Follow-up view on the Customer screen: outstanding balances grouped by the salesman assigned to each customer.</span>
               </span>
             </label>
             <label className="flex items-start gap-2 text-sm text-ink2">

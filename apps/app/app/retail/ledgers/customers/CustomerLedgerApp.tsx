@@ -200,7 +200,7 @@ export default function CustomerLedgerApp() {
         actions={
           <>
             <a href="/retail/credit" className={btnGhostCls}>
-              Open Credit Ledger
+              Open Customer
             </a>
             <ReportFormatMenu label="Generate Report" onPick={generateReport} />
           </>
@@ -293,7 +293,7 @@ export default function CustomerLedgerApp() {
           <div className="mt-4">
             <EmptyNote>
               No customers found. Customers are managed on the Customers screen; credit
-              sales, payments and limits live on the Credit Ledger.
+              sales, payments and limits live on the Customer page.
             </EmptyNote>
           </div>
         ) : (
