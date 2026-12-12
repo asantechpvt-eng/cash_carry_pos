@@ -24,6 +24,7 @@ import { resolvePaymentBankId } from "@/lib/retail-money-movement-store";
 import type { ActorBranchLock } from "@/lib/branch-stock";
 import {
   headBalancePaisa,
+  nextFreeExpenseHeadCode,
   openingLineSides,
   type AccountHeadType,
   type ParsedHead,
@@ -108,17 +109,58 @@ export async function createAccountHead(
   branchId: string | null,
 ): Promise<AccountHeadRow | ApiFailure> {
   await ensureChartOfAccounts(client, session.tenantId);
+  let code = input.code;
+  if (input.type === "expense") {
+    // (Dec 12, 2026) An expense head with this name already exists:
+    // creating a second one would silently re-point the expense
+    // category of that name (ON CONFLICT DO UPDATE below) at the
+    // new account — refuse plainly instead, the head is already
+    // in the dropdown.
+    const dupName = await client.query(
+      `SELECT id FROM accounts WHERE tenant_id = $1 AND type = 'expense'
+        AND lower(name) = lower($2)`,
+      [session.tenantId, input.name],
+    );
+    if (dupName.rowCount) {
+      return fail(409, {
+        error: `An expense head named "${input.name}" already exists — pick it from the list.`,
+      });
+    }
+    // (Dec 12, 2026) Till/Expenses popup code bug: the client only
+    // sees expense heads, so it asks for max(expense 6000s)+1 —
+    // live that is 6100, taken by a liability head, and every
+    // create failed 409. Allocate here against ALL account codes
+    // instead: first free code from the requested one up.
+    const wanted = Number(input.code);
+    if (Number.isInteger(wanted) && wanted >= 6000 && wanted <= 6999) {
+      const taken = await client.query<{ code: string }>(
+        "SELECT code FROM accounts WHERE tenant_id = $1",
+        [session.tenantId],
+      );
+      const free = nextFreeExpenseHeadCode(
+        input.code,
+        taken.rows.map((r) => r.code),
+      );
+      if (!free) {
+        return fail(409, {
+          error:
+            "No free expense head code left between 6000 and 6999 — ask the owner to free one in Account Heads.",
+        });
+      }
+      code = free;
+    }
+  }
   const dup = await client.query(
     "SELECT id FROM accounts WHERE tenant_id = $1 AND code = $2",
-    [session.tenantId, input.code],
+    [session.tenantId, code],
   );
   if (dup.rowCount) {
-    return fail(409, { error: `Account code ${input.code} already exists` });
+    return fail(409, { error: `Account code ${code} already exists` });
   }
   const ins = await client.query(
     `INSERT INTO accounts (tenant_id, code, name, type, is_system)
      VALUES ($1,$2,$3,$4,false) RETURNING id`,
-    [session.tenantId, input.code, input.name, input.type],
+    [session.tenantId, code, input.name, input.type],
   );
   const headId = ins.rows[0].id as string;
   if (input.type === "expense") {
@@ -143,8 +185,8 @@ export async function createAccountHead(
       branchId,
       entryDate: today,
       source: "manual",
-      sourceRef: `opening:${input.code}`,
-      memo: `Opening balance — ${input.code} ${input.name}`,
+      sourceRef: `opening:${code}`,
+      memo: `Opening balance — ${code} ${input.name}`,
       lines: [
         {
           accountId: headId,
@@ -161,7 +203,7 @@ export async function createAccountHead(
     if (isFailure(entry)) return entry;
   }
   await audit(client, session, "retail.accounts.head.create", "account", headId, {
-    code: input.code,
+    code,
     name: input.name,
     type: input.type,
     opening_paisa: input.openingPaisa,

@@ -6,6 +6,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -67,6 +68,11 @@ export async function GET(req: Request) {
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
+  // (Dec 12, 2026) Head creation is owner/supervisor-only
+  // (accounts gate) — a cashier on the till must not be offered a
+  // "+ Create Head" button that can only fail 403.
+  const role = await sessionRole(session);
+  const can_create_head = role === "owner" || role === "supervisor";
   // (223) Till Expense popup needs only the form options (heads /
   // banks / branches) — not the whole expense list.
   if (params.get("options") === "1") {
@@ -75,7 +81,7 @@ export async function GET(req: Request) {
       const form = await fetchExpenseFormOptions(client);
       return { expense_heads, ...form };
     });
-    return NextResponse.json(options);
+    return NextResponse.json({ ...options, can_create_head });
   }
   const rawFilter = params.get("filter") ?? "all";
   if (!isExpenseFilter(rawFilter)) {
@@ -115,6 +121,7 @@ export async function GET(req: Request) {
     expense_heads,
     banks,
     branches,
+    can_create_head,
     total_paisa,
     count: expenses.length,
   });
