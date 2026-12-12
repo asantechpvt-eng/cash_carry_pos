@@ -30,10 +30,16 @@ import {
   LABEL_GROUPS,
   LABEL_TEMPLATES,
   a4Margins,
+  checkStickerFit,
+  columnsOfDesign,
   customTemplate,
   defaultFields,
+  moveField,
+  newStickerDesign,
   previewScale,
   printPlan,
+  setColumnCount,
+  setColumnWidth,
   templateById,
   designToTemplate,
   fillRange,
@@ -44,10 +50,13 @@ import {
   parseStickerDesign,
   sheetLine,
   sizeLine,
+  type FieldAlign,
+  type FieldStyle,
   type LabelFields,
   type LabelLayout,
   type LabelTemplate,
   type StickerDesign,
+  type StickerFitTexts,
 } from "@/lib/retail-label-templates";
 import BarcodeSvg from "../../../components/BarcodeSvg";
 import {
@@ -170,8 +179,34 @@ interface OwnTemplate {
   design: StickerDesign;
 }
 
+/** Drag-and-drop handlers for the designer canvas: the sticker
+ *  itself is the canvas — a field is dragged by its wrapper and
+ *  dropped on another field (insert before it) or on a column
+ *  (append at the end). The print area never passes `drag`, so
+ *  what prints is the same sticker with no handles. */
+export interface StickerDragHandlers {
+  selectedKey: keyof LabelFields | null;
+  dropTarget: { col: number; index: number } | null;
+  onSelectField: (key: keyof LabelFields) => void;
+  onFieldDragStart: (key: keyof LabelFields) => void;
+  onFieldDragOver: (col: number, index: number) => void;
+  onFieldDrop: (col: number, index: number) => void;
+  onColumnDragOver: (col: number) => void;
+  onColumnDrop: (col: number) => void;
+  onDragEnd: () => void;
+}
+
 /** One sticker at exact mm size. Font sizes ride the sticker
- *  height so a 25×32 and a 100×75 both read correctly. */
+ *  height so a 25×32 and a 100×75 both read correctly.
+ *
+ *  Every field is a node in a list: the list is ordered by the
+ *  design's order (single column) or grouped into the design's
+ *  columns (2–3 columns), so the designer canvas, the page
+ *  preview and the printed sticker are the same render — what
+ *  you see is what prints. Per-field style (size / bold /
+ *  alignment / space above / below) rides on the node; the
+ *  wrapper only carries the spacing so print and preview stay
+ *  identical. */
 function Sticker({
   t,
   data,
@@ -179,6 +214,7 @@ function Sticker({
   shopName,
   extras,
   design,
+  drag,
 }: {
   t: LabelTemplate;
   data: StickerData;
@@ -186,6 +222,7 @@ function Sticker({
   shopName: string;
   extras?: PrintExtras;
   design?: StickerDesign | null;
+  drag?: StickerDragHandlers;
 }) {
   const h = t.heightMm;
   const fs = design?.fontScale ?? 1;
@@ -205,30 +242,40 @@ function Sticker({
   } catch {
     encodable = false;
   }
-  const ord = (k: keyof LabelFields) =>
-    design ? design.order.indexOf(k) : undefined;
   const save =
     data.oldPricePaisa !== null && data.oldPricePaisa > data.pricePaisa
       ? data.oldPricePaisa - data.pricePaisa
       : null;
-  return (
-    <div
-      className="retail-sticker flex flex-col items-center justify-between overflow-hidden bg-white text-center text-black"
-      style={{
-        width: `${t.widthMm}mm`,
-        height: `${t.heightMm}mm`,
-        padding: `${Math.max(0.8, h * 0.035)}mm ${Math.max(1, t.widthMm * 0.04)}mm`,
-        border: "0.25mm solid #bbb",
-        borderRadius: "1.2mm",
-        boxSizing: "border-box",
-      }}
-    >
-      {fields.shopName && shopName && (
+  // Per-field style (owner Dec 12, 2026 — fully customizable):
+  // size multiplies the field's base size, bold overrides the
+  // class weight, alignment moves the text (or the row).
+  const styleFor = (k: keyof LabelFields): FieldStyle | undefined =>
+    design?.fieldStyle?.[k];
+  const sizeFor = (k: keyof LabelFields, baseMm: number) =>
+    baseMm * (styleFor(k)?.fontScale ?? 1);
+  const boldFor = (k: keyof LabelFields): number | undefined => {
+    const b = styleFor(k)?.bold;
+    return b === true ? 800 : b === false ? 400 : undefined;
+  };
+  const alignFor = (k: keyof LabelFields): FieldAlign | undefined =>
+    styleFor(k)?.align;
+  const padMm = design?.paddingMm ?? 0;
+
+  interface FieldNode {
+    key: keyof LabelFields;
+    node: React.ReactNode;
+  }
+  const nodes: FieldNode[] = [];
+  if (fields.shopName && shopName) {
+    nodes.push({
+      key: "shopName",
+      node: (
         <p
           className="w-full font-black uppercase leading-tight tracking-wide"
           style={{
-            order: ord("shopName"),
-            fontSize: `${t.layout === "shop" ? Math.max(4, h * 0.24) * fs : smallMm}mm`,
+            fontSize: `${sizeFor("shopName", t.layout === "shop" ? Math.max(4, h * 0.24) * fs : smallMm)}mm`,
+            fontWeight: boldFor("shopName"),
+            textAlign: alignFor("shopName"),
             display: "-webkit-box",
             WebkitLineClamp: 2,
             WebkitBoxOrient: "vertical",
@@ -237,21 +284,19 @@ function Sticker({
         >
           {shopName}
         </p>
-      )}
-      {t.layout === "offer" && (
-        <p
-          className="rounded-sm bg-red-600 px-1 font-black uppercase leading-tight text-white"
-          style={{ fontSize: `${Math.max(2.2, h * 0.1)}mm` }}
-        >
-          Offer
-        </p>
-      )}
-      {fields.name && (
+      ),
+    });
+  }
+  if (fields.name) {
+    nodes.push({
+      key: "name",
+      node: (
         <p
           className="w-full font-semibold leading-tight"
           style={{
-            order: ord("name"),
-            fontSize: `${nameMm}mm`,
+            fontSize: `${sizeFor("name", nameMm)}mm`,
+            fontWeight: boldFor("name"),
+            textAlign: alignFor("name"),
             display: "-webkit-box",
             WebkitLineClamp: 2,
             WebkitBoxOrient: "vertical",
@@ -260,55 +305,135 @@ function Sticker({
         >
           {data.name}
         </p>
-      )}
-      {fields.price && (
-        <p className="font-black leading-none" style={{ order: ord("price"), fontSize: `${priceMm}mm` }}>
+      ),
+    });
+  }
+  if (fields.price) {
+    nodes.push({
+      key: "price",
+      node: (
+        <p
+          className="font-black leading-none"
+          style={{ fontSize: `${sizeFor("price", priceMm)}mm`, fontWeight: boldFor("price"), textAlign: alignFor("price") }}
+        >
           {formatPaisa(data.pricePaisa)}
         </p>
-      )}
-      {fields.oldPrice && data.oldPricePaisa !== null && (
-        <p className="leading-none" style={{ order: ord("oldPrice"), fontSize: `${Math.max(2, h * 0.085)}mm` }}>
+      ),
+    });
+  }
+  if (fields.oldPrice && data.oldPricePaisa !== null) {
+    nodes.push({
+      key: "oldPrice",
+      node: (
+        <p
+          className="leading-none"
+          style={{ fontSize: `${sizeFor("oldPrice", Math.max(2, h * 0.085))}mm`, fontWeight: boldFor("oldPrice"), textAlign: alignFor("oldPrice") }}
+        >
           <span className="line-through">{formatPaisa(data.oldPricePaisa)}</span>
           {save !== null && (
             <span className="ml-1 font-bold text-red-600">SAVE {formatPaisa(save)}</span>
           )}
         </p>
-      )}
-      {fields.mrp && (
-        <p className="font-black leading-none" style={{ order: ord("mrp"), fontSize: `${priceMm}mm` }}>
+      ),
+    });
+  }
+  if (fields.mrp) {
+    nodes.push({
+      key: "mrp",
+      node: (
+        <p
+          className="font-black leading-none"
+          style={{ fontSize: `${sizeFor("mrp", priceMm)}mm`, fontWeight: boldFor("mrp"), textAlign: alignFor("mrp") }}
+        >
           <span style={{ fontSize: `${smallMm * 1.2}mm` }}>MRP </span>
           {formatPaisa(data.mrpPaisa)}
         </p>
-      )}
-      {fields.weight && (extras?.weight?.trim() || design?.weight?.trim()) && (
-        <p className={`leading-none ${boldCls || "font-bold"}`} style={{ order: ord("weight"), fontSize: `${Math.max(2.6, h * 0.14) * fs}mm` }}>
+      ),
+    });
+  }
+  if (fields.weight && (extras?.weight?.trim() || design?.weight?.trim())) {
+    nodes.push({
+      key: "weight",
+      node: (
+        <p
+          className={`leading-none ${boldCls || "font-bold"}`}
+          style={{ fontSize: `${sizeFor("weight", Math.max(2.6, h * 0.14) * fs)}mm`, fontWeight: boldFor("weight"), textAlign: alignFor("weight") }}
+        >
           {extras?.weight?.trim() || design?.weight?.trim()}
         </p>
-      )}
-      {fields.mfg && (data.mfg || extras?.mfg || design?.mfg) && (
-        <p className="rounded-sm border border-black px-1 font-black uppercase leading-tight" style={{ order: ord("mfg"), fontSize: `${Math.max(2.4, h * 0.12) * fs}mm` }}>
+      ),
+    });
+  }
+  if (fields.mfg && (data.mfg || extras?.mfg || design?.mfg)) {
+    nodes.push({
+      key: "mfg",
+      node: (
+        <p
+          className="rounded-sm border border-black px-1 font-black uppercase leading-tight"
+          style={{ fontSize: `${sizeFor("mfg", Math.max(2.4, h * 0.12) * fs)}mm`, fontWeight: boldFor("mfg"), textAlign: alignFor("mfg") }}
+        >
           MFG {data.mfg || formatLabelExpiry(extras?.mfg || design?.mfg)}
         </p>
-      )}
-      {fields.expiry && (data.expiry || extras?.expiry || design?.expiry) && (
-        <p className="rounded-sm border border-black px-1 font-black uppercase leading-tight" style={{ order: ord("expiry"), fontSize: `${Math.max(2.4, h * 0.12) * fs}mm` }}>
+      ),
+    });
+  }
+  if (fields.expiry && (data.expiry || extras?.expiry || design?.expiry)) {
+    nodes.push({
+      key: "expiry",
+      node: (
+        <p
+          className="rounded-sm border border-black px-1 font-black uppercase leading-tight"
+          style={{ fontSize: `${sizeFor("expiry", Math.max(2.4, h * 0.12) * fs)}mm`, fontWeight: boldFor("expiry"), textAlign: alignFor("expiry") }}
+        >
           EXP {data.expiry || formatLabelExpiry(extras?.expiry || design?.expiry)}
         </p>
-      )}
-      {fields.customText && (design?.customText || extras?.customText) && (
-        <p className={`leading-tight ${boldCls}`} style={{ order: ord("customText"), fontSize: `${Math.max(2, h * 0.09) * fs}mm` }}>
+      ),
+    });
+  }
+  if (fields.customText && (design?.customText || extras?.customText)) {
+    nodes.push({
+      key: "customText",
+      node: (
+        <p
+          className={`leading-tight ${boldCls}`}
+          style={{ fontSize: `${sizeFor("customText", Math.max(2, h * 0.09) * fs)}mm`, fontWeight: boldFor("customText"), textAlign: alignFor("customText") }}
+        >
           {design?.customText || extras?.customText}
         </p>
-      )}
-      {fields.sku && (
-        <p className="leading-none text-neutral-600" style={{ order: ord("sku"), fontSize: `${smallMm}mm` }}>
+      ),
+    });
+  }
+  if (fields.sku) {
+    nodes.push({
+      key: "sku",
+      node: (
+        <p
+          className="leading-none text-neutral-600"
+          style={{ fontSize: `${sizeFor("sku", smallMm)}mm`, fontWeight: boldFor("sku"), textAlign: alignFor("sku") }}
+        >
           SKU {data.sku}
         </p>
-      )}
-      {(fields.color && (extras?.color?.trim() || design?.color?.trim())) || (fields.attribute && (data.attribute || extras?.attribute?.trim() || design?.attribute?.trim())) ? (
+      ),
+    });
+  }
+  if (
+    (fields.color && (extras?.color?.trim() || design?.color?.trim())) ||
+    (fields.attribute && (data.attribute || extras?.attribute?.trim() || design?.attribute?.trim()))
+  ) {
+    // Color and Product Attribute share one row (attribute left,
+    // color right) — they drag as one field, keyed "color".
+    const al = alignFor("color");
+    nodes.push({
+      key: "color",
+      node: (
         <p
-          className="flex w-full items-baseline justify-between gap-1 leading-tight"
-          style={{ order: ord("color"), fontSize: `${smallMm}mm` }}
+          className="flex w-full items-baseline gap-1 leading-tight"
+          style={{
+            fontSize: `${sizeFor("color", smallMm)}mm`,
+            fontWeight: boldFor("color"),
+            justifyContent:
+              al === "center" ? "center" : al === "right" ? "flex-end" : "space-between",
+          }}
         >
           <span className="min-w-0 truncate text-left">
             {fields.attribute ? data.attribute || extras?.attribute?.trim() || design?.attribute?.trim() || "" : ""}
@@ -317,9 +442,14 @@ function Sticker({
             <span className="shrink-0 font-bold">{extras?.color?.trim() || design?.color?.trim()}</span>
           ) : null}
         </p>
-      ) : null}
-      {fields.barcode && (
-        <div aria-hidden="true" className="flex w-full items-stretch" style={{ order: ord("barcode"), height: `${barsMm}mm` }}>
+      ),
+    });
+  }
+  if (fields.barcode) {
+    nodes.push({
+      key: "barcode",
+      node: (
+        <div aria-hidden="true" className="flex w-full items-stretch" style={{ height: `${barsMm}mm` }}>
           {encodable ? (
             <BarcodeSvg value={data.code} height={28} moduleWidth={1} showValue={false} fluid />
           ) : (
@@ -328,18 +458,208 @@ function Sticker({
             </span>
           )}
         </div>
-      )}
-      {fields.codeNumber && (
-        <p className="leading-none" style={{ order: ord("codeNumber"), fontSize: `${smallMm}mm`, letterSpacing: "0.12em" }}>
+      ),
+    });
+  }
+  if (fields.codeNumber) {
+    nodes.push({
+      key: "codeNumber",
+      node: (
+        <p
+          className="leading-none"
+          style={{ fontSize: `${sizeFor("codeNumber", smallMm)}mm`, fontWeight: boldFor("codeNumber"), textAlign: alignFor("codeNumber"), letterSpacing: "0.12em" }}
+        >
           {data.code}
         </p>
+      ),
+    });
+  }
+
+  // Order the nodes by the design, then group into columns.
+  // Built-ins (no design) keep their fixed order.
+  const ordered = design
+    ? [...nodes].sort(
+        (a, b) => design.order.indexOf(a.key) - design.order.indexOf(b.key),
+      )
+    : nodes;
+  const multiCol = !!design && (design.columns ?? 1) > 1;
+  const colKeys: (keyof LabelFields)[][] = multiCol
+    ? columnsOfDesign(design)
+    : [ordered.map((n) => n.key)];
+  const byKey = new Map(ordered.map((n) => [n.key, n.node]));
+  // The Offer badge is not a field — it stays pinned at the top
+  // of the first column.
+  const offerBadge =
+    t.layout === "offer" ? (
+      <p
+        className="rounded-sm bg-red-600 px-1 font-black uppercase leading-tight text-white"
+        style={{ fontSize: `${Math.max(2.2, h * 0.1)}mm` }}
+      >
+        Offer
+      </p>
+    ) : null;
+
+  const wrapField = (key: keyof LabelFields, col: number, index: number) => {
+    const st = styleFor(key);
+    const isDrop =
+      drag?.dropTarget?.col === col && drag?.dropTarget?.index === index;
+    const isSelected = drag?.selectedKey === key;
+    return (
+      <div key={key} style={{ width: "100%" }}>
+        {isDrop && (
+          <div
+            aria-hidden="true"
+            style={{ height: "1mm", background: "#10b981", borderRadius: "0.5mm", marginBottom: "0.5mm" }}
+          />
+        )}
+        <div
+          data-field-key={key}
+          data-drop-col={drag ? col : undefined}
+          data-drop-index={drag ? index : undefined}
+          draggable={!!drag}
+          onDragStart={
+            drag
+              ? (e) => {
+                  e.dataTransfer.setData("text/plain", key);
+                  e.dataTransfer.effectAllowed = "move";
+                  drag.onFieldDragStart(key);
+                }
+              : undefined
+          }
+          onDragOver={
+            drag
+              ? (e) => {
+                  e.preventDefault();
+                  // Do not let the event bubble to the column: the
+                  // column would overwrite this field target with
+                  // "append at the end of the column".
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "move";
+                  drag.onFieldDragOver(col, index);
+                }
+              : undefined
+          }
+          onDrop={
+            drag
+              ? (e) => {
+                  e.preventDefault();
+                  // Same: the column's drop would re-move the field
+                  // to the end of the column after this drop lands.
+                  e.stopPropagation();
+                  drag.onFieldDrop(col, index);
+                }
+              : undefined
+          }
+          onDragEnd={drag?.onDragEnd}
+          onClick={drag ? () => drag.onSelectField(key) : undefined}
+          role={drag ? "button" : undefined}
+          aria-label={drag ? `Drag ${key} to move it` : undefined}
+          style={{
+            width: "100%",
+            marginTop: st?.gapAboveMm ? `${st.gapAboveMm}mm` : undefined,
+            marginBottom: st?.gapBelowMm ? `${st.gapBelowMm}mm` : undefined,
+            cursor: drag ? "grab" : undefined,
+            outline: isSelected
+              ? "0.5mm solid #10b981"
+              : isDrop
+                ? "0.5mm dashed #10b981"
+                : undefined,
+            outlineOffset: "0.3mm",
+            borderRadius: "0.5mm",
+          }}
+        >
+          {byKey.get(key)}
+        </div>
+      </div>
+    );
+  };
+
+  const colCount = colKeys.length;
+  return (
+    <div
+      className="retail-sticker flex flex-col items-center justify-between overflow-hidden bg-white text-center text-black"
+      style={{
+        width: `${t.widthMm}mm`,
+        height: `${t.heightMm}mm`,
+        padding: `${Math.max(0.8, h * 0.035) + padMm}mm ${Math.max(1, t.widthMm * 0.04) + padMm}mm`,
+        border: "0.25mm solid #bbb",
+        borderRadius: "1.2mm",
+        boxSizing: "border-box",
+      }}
+    >
+      {multiCol ? (
+        <div
+          className="flex w-full flex-1 items-stretch"
+          style={{ columnGap: "1.5mm", minHeight: 0 }}
+        >
+          {colKeys.map((keys, ci) => {
+            const isColDrop =
+              drag?.dropTarget?.col === ci && drag.dropTarget.index === keys.length;
+            return (
+              <div
+                key={ci}
+                data-column={ci}
+                onDragOver={
+                  drag
+                    ? (e) => {
+                        e.preventDefault();
+                        drag.onColumnDragOver(ci);
+                      }
+                    : undefined
+                }
+                onDrop={
+                  drag
+                    ? (e) => {
+                        e.preventDefault();
+                        drag.onColumnDrop(ci);
+                      }
+                    : undefined
+                }
+                className="flex min-w-0 flex-col justify-between"
+                style={{
+                  flexGrow: design!.colWidths[ci] ?? Math.round(100 / colCount),
+                  flexShrink: 1,
+                  flexBasis: 0,
+                  outline: isColDrop ? "0.5mm dashed #10b981" : undefined,
+                  outlineOffset: "0.3mm",
+                  borderRadius: "0.5mm",
+                }}
+              >
+                {ci === 0 && offerBadge}
+                {keys.map((key, i) => wrapField(key, ci, i))}
+                {keys.length === 0 && drag && (
+                  <p className="text-center text-neutral-400" style={{ fontSize: `${smallMm}mm` }}>
+                    Drop a field here
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          {offerBadge}
+          {ordered.map((n) => wrapField(n.key, 0, ordered.findIndex((x) => x.key === n.key)))}
+        </>
       )}
     </div>
   );
 }
 
-/** Gallery card preview: true proportions, scaled to the card. */
-function TemplatePreview({ t, shopName }: { t: LabelTemplate; shopName: string }) {
+/** Gallery card preview: true proportions, scaled to the card.
+ *  An own template passes its design so the gallery shows the
+ *  custom layout, not the built-in default. */
+function TemplatePreview({
+  t,
+  shopName,
+  fields,
+  design,
+}: {
+  t: LabelTemplate;
+  shopName: string;
+  fields?: LabelFields;
+  design?: StickerDesign | null;
+}) {
   const scale = previewScale(t, 190, 118);
   const MM_PX = 96 / 25.4;
   return (
@@ -357,7 +677,7 @@ function TemplatePreview({ t, shopName }: { t: LabelTemplate; shopName: string }
         }}
       >
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", position: "absolute" }}>
-          <Sticker t={t} data={SAMPLE} fields={defaultFields(t)} shopName={shopName} extras={{ mfg: "", expiry: "", weight: "1 kg", customText: "Thank you for shopping", color: "Red", attribute: "" }} />
+          <Sticker t={t} data={SAMPLE} fields={fields ?? defaultFields(t)} shopName={shopName} extras={{ expiry: "", mfg: "", weight: "1 kg", customText: "Thank you for shopping", color: "Red", attribute: "" }} design={design ?? null} />
         </div>
       </div>
     </div>
@@ -411,22 +731,110 @@ export default function StickerTemplatesApp() {
   const [activeDesign, setActiveDesign] = useState<StickerDesign | null>(null);
   const [designerOpen, setDesignerOpen] = useState(false);
   const [designName, setDesignName] = useState("");
-  const [design, setDesign] = useState<StickerDesign>(() => ({
-    widthMm: 50,
-    heightMm: 30,
-    layout: "barcode",
-    fields: defaultFields(templateById("roll-50x30")!),
-    order: ["shopName", "name", "mrp", "price", "oldPrice", "weight", "mfg", "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber"],
-    fontScale: 1,
-    bold: false,
-    customText: "",
-    expiry: "",
-    mfg: "",
-    weight: "",
-    color: "",
-    attribute: "",
-  }));
+  const [design, setDesign] = useState<StickerDesign>(() =>
+    newStickerDesign(templateById("roll-50x30")!),
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Drag-and-drop designer (owner Dec 12, 2026 — fully
+  // customizable): dragKey is the field being dragged, dropTarget
+  // is where it would land (column + position), selectedField is
+  // the field whose size / bold / alignment / spacing is edited.
+  const [dragKey, setDragKey] = useState<keyof LabelFields | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ col: number; index: number } | null>(null);
+  const [selectedField, setSelectedField] = useState<keyof LabelFields | null>(null);
+
+  /** Where a field sits in the design's columns (for the field
+   *  list rows and the canvas drop targets). */
+  const designCols = useMemo(() => columnsOfDesign(design), [design]);
+  const fieldPlace = useMemo(() => {
+    const map = new Map<keyof LabelFields, { col: number; index: number }>();
+    designCols.forEach((list, col) => {
+      list.forEach((key, index) => map.set(key, { col, index }));
+    });
+    return map;
+  }, [designCols]);
+
+  /** Sample text the fit check measures against (the preview's
+   *  own sample values, so the warning matches the canvas). */
+  const fitTexts: StickerFitTexts = useMemo(
+    () => ({
+      shopName: shopName || "Alkareem Cash and Carry",
+      name: SAMPLE.name,
+      code: SAMPLE.code,
+      weight: design.weight || "1 kg",
+      customText: design.customText || "Thank you for shopping",
+      color: design.color || "Red",
+      attribute: design.attribute || SAMPLE.attribute,
+    }),
+    [shopName, design.weight, design.customText, design.color, design.attribute],
+  );
+  const designFit = useMemo(() => checkStickerFit(design, fitTexts), [design, fitTexts]);
+
+  function dropField(col: number, index: number) {
+    if (!dragKey) return;
+    const key = dragKey;
+    setDesign((d) => {
+      // Dropping a field that is ticked off turns it on — it
+      // lands on the sticker, so it must show.
+      const ticked =
+        d.fields[key] || (key === "attribute" ? d.fields.color : false)
+          ? d
+          : { ...d, fields: { ...d.fields, [key]: true } };
+      return moveField(ticked, key, col, index);
+    });
+    setDragKey(null);
+    setDropTarget(null);
+  }
+
+  const dragHandlers: StickerDragHandlers = {
+    selectedKey: selectedField,
+    dropTarget,
+    onSelectField: (key) => setSelectedField(key),
+    onFieldDragStart: (key) => {
+      setDragKey(key);
+      setSelectedField(key);
+    },
+    onFieldDragOver: (col, index) => setDropTarget({ col, index }),
+    onFieldDrop: (col, index) => dropField(col, index),
+    onColumnDragOver: (col) => {
+      const len = designCols[col]?.length ?? 0;
+      setDropTarget({ col, index: len });
+    },
+    onColumnDrop: (col) => {
+      const len = designCols[col]?.length ?? 0;
+      dropField(col, len);
+    },
+    onDragEnd: () => {
+      setDragKey(null);
+      setDropTarget(null);
+    },
+  };
+
+  function setFieldStyle(key: keyof LabelFields, patch: Partial<FieldStyle>) {
+    setDesign((d) => {
+      const next = { ...(d.fieldStyle[key] ?? {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) delete next[k as keyof FieldStyle];
+        else (next as Record<string, unknown>)[k] = v;
+      }
+      const fieldStyle = { ...d.fieldStyle };
+      if (Object.keys(next).length === 0) delete fieldStyle[key];
+      else fieldStyle[key] = next;
+      return { ...d, fieldStyle };
+    });
+  }
+
+  /** Start the designer from the selected template (built-in or
+   *  own): its size, style and default fields, one column — the
+   *  built-in itself is never changed, the copy is saved as a
+   *  new My Template. */
+  function customizeSelectedTemplate() {
+    setDesign(newStickerDesign(template));
+    setDesignName("");
+    setEditingId(null);
+    setSelectedField(null);
+    setDesignerOpen(true);
+  }
   // Candela printing options (owner Dec 9 screenshot): Label's
   // Range vs No. of Labels, No. of Copies, Print Preview tick.
   const [printMode, setPrintMode] = useState<"labels" | "range">("labels");
@@ -638,12 +1046,13 @@ export default function StickerTemplatesApp() {
 
   function moveOrder(key: keyof LabelFields, dir: -1 | 1) {
     setDesign((d) => {
-      const order = [...d.order];
-      const i = order.indexOf(key);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= order.length) return d;
-      [order[i], order[j]] = [order[j], order[i]];
-      return { ...d, order };
+      const cols = columnsOfDesign(d);
+      for (let ci = 0; ci < cols.length; ci++) {
+        const i = cols[ci].indexOf(key === "attribute" ? "color" : key);
+        if (i < 0) continue;
+        return moveField(d, key, ci, i + dir);
+      }
+      return d;
     });
   }
 
@@ -1048,7 +1457,7 @@ export default function StickerTemplatesApp() {
                     className={`rounded-2xl border p-2.5 ${active ? "border-emerald-400 bg-emerald-500/10 ring-2 ring-emerald-400/40" : "border-line bg-inset/30"}`}
                   >
                     <button type="button" onClick={() => pickOwnTemplate(own)} aria-pressed={active} className="block w-full text-left">
-                      <TemplatePreview t={t} shopName={shopName} />
+                      <TemplatePreview t={t} shopName={shopName} fields={own.design.fields} design={own.design} />
                       <span className="mt-2 flex items-center justify-between gap-2">
                         <span className="font-semibold text-ink">{own.name}</span>
                         <span className="shrink-0 rounded-full bg-inset px-2 py-0.5 text-[11px] font-bold text-muted">
@@ -1083,16 +1492,26 @@ export default function StickerTemplatesApp() {
               })}
             </div>
           )}
-          <button
-            type="button"
-            className={`${btnCls} mt-4`}
-            onClick={() => {
-              setDesignerOpen((o) => !o);
-              setEditingId(null);
-            }}
-          >
-            {designerOpen ? "Close Designer" : "＋ Design My Own Sticker"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={`${btnCls} mt-4`}
+              onClick={() => {
+                setDesignerOpen((o) => !o);
+                setEditingId(null);
+              }}
+            >
+              {designerOpen ? "Close Designer" : "＋ Design My Own Sticker"}
+            </button>
+            <button
+              type="button"
+              className={`${btnGhostCls} mt-4`}
+              onClick={customizeSelectedTemplate}
+              title="Start from the selected template — its size, style and fields — then change it and save it as your own"
+            >
+              Customize Selected Template
+            </button>
+          </div>
 
           {designerOpen && (
             <div className="mt-4 grid gap-4 rounded-2xl border border-line bg-inset/30 p-4 lg:grid-cols-[1fr_340px]">
@@ -1125,28 +1544,221 @@ export default function StickerTemplatesApp() {
                   </label>
                 </div>
                 <div>
-                  <p className="mb-2 text-sm font-medium text-ink">Fields — tick what prints, arrows set the order</p>
+                  <p className="mb-2 text-sm font-medium text-ink">Fields — tick what prints, drag a field onto the sticker or into a column, arrows set the order</p>
                   <div className="space-y-1.5">
                     {design.order.map((key) => {
                       const meta = LABEL_FIELD_LABELS.find((f) => f.key === key);
                       if (!meta) return null;
+                      const place = fieldPlace.get(key === "attribute" ? "color" : key);
+                      const isSelected = selectedField === key;
                       return (
-                        <div key={key} className="flex items-center gap-2 rounded-lg border border-line bg-inset/40 px-3 py-1.5">
+                        <div
+                          key={key}
+                          data-field-row={key}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData("text/plain", key);
+                            e.dataTransfer.effectAllowed = "move";
+                            setDragKey(key);
+                            setSelectedField(key);
+                          }}
+                          onDragOver={
+                            place
+                              ? (e) => {
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = "move";
+                                  setDropTarget({ col: place.col, index: place.index });
+                                }
+                              : undefined
+                          }
+                          onDrop={
+                            place
+                              ? (e) => {
+                                  e.preventDefault();
+                                  dropField(place.col, place.index);
+                                }
+                              : undefined
+                          }
+                          onDragEnd={() => {
+                            setDragKey(null);
+                            setDropTarget(null);
+                          }}
+                          onClick={() => setSelectedField(key)}
+                          className={`flex cursor-grab items-center gap-2 rounded-lg border px-3 py-1.5 active:cursor-grabbing ${
+                            isSelected
+                              ? "border-emerald-400 bg-emerald-500/10"
+                              : "border-line bg-inset/40"
+                          }`}
+                        >
+                          <span className="cursor-grab text-muted" aria-hidden="true" title="Drag to move">⠿</span>
                           <input
                             type="checkbox"
                             checked={design.fields[key]}
                             onChange={(e) => setDesign((d) => ({ ...d, fields: { ...d.fields, [key]: e.target.checked } }))}
+                            onClick={(e) => e.stopPropagation()}
                             className="h-4 w-4"
                             aria-label={`Designer field ${meta.label}`}
                           />
                           <span className="flex-1 text-sm text-ink">{meta.label}</span>
-                          <button type="button" onClick={() => moveOrder(key, -1)} aria-label={`Move ${meta.label} up`} className="rounded px-1.5 text-muted transition hover:text-ink">↑</button>
-                          <button type="button" onClick={() => moveOrder(key, 1)} aria-label={`Move ${meta.label} down`} className="rounded px-1.5 text-muted transition hover:text-ink">↓</button>
+                          {design.columns > 1 && place && (
+                            <span className="rounded-full bg-inset px-2 py-0.5 text-[11px] font-bold text-muted">
+                              Column {place.col + 1}
+                            </span>
+                          )}
+                          <button type="button" onClick={(e) => { e.stopPropagation(); moveOrder(key, -1); }} aria-label={`Move ${meta.label} up`} className="rounded px-1.5 text-muted transition hover:text-ink">↑</button>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); moveOrder(key, 1); }} aria-label={`Move ${meta.label} down`} className="rounded px-1.5 text-muted transition hover:text-ink">↓</button>
                         </div>
                       );
                     })}
                   </div>
+                  <p className="mt-2 text-xs text-muted">
+                    Drag a field onto the sticker to place it, or drag it here to reorder.
+                    Dropping a field that is ticked off turns it on.
+                  </p>
                 </div>
+                <div className="rounded-xl border border-line bg-inset/40 p-3">
+                  <p className="text-sm font-medium text-ink">Columns</p>
+                  <div className="mt-2 flex gap-2" role="group" aria-label="Number of columns">
+                    {[1, 2, 3].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={design.columns === n}
+                        onClick={() => setDesign((d) => setColumnCount(d, n))}
+                        className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
+                          design.columns === n
+                            ? "border-emerald-400 bg-emerald-500/15 text-emerald-200"
+                            : "border-line bg-inset/40 text-muted hover:text-ink"
+                        }`}
+                      >
+                        {n} {n === 1 ? "column" : "columns"}
+                      </button>
+                    ))}
+                  </div>
+                  {design.columns > 1 && (
+                    <div className="mt-3 space-y-2">
+                      {design.colWidths.map((w, ci) => (
+                        <label key={ci} className="block text-sm text-muted">
+                          Column {ci + 1} width — {w}%
+                          <input
+                            type="range"
+                            min="10"
+                            max="80"
+                            step="1"
+                            value={w}
+                            onChange={(e) => setDesign((d) => setColumnWidth(d, ci, Number(e.target.value)))}
+                            className="mt-1 block w-full"
+                            aria-label={`Column ${ci + 1} width percent`}
+                          />
+                        </label>
+                      ))}
+                      <p className="text-xs text-muted">Drag any field into a column on the sticker — the widths always add up to 100%.</p>
+                    </div>
+                  )}
+                  <label className="mt-3 block text-sm text-muted">
+                    Space inside the edges — {design.paddingMm} mm
+                    <input
+                      type="range"
+                      min="0"
+                      max="5"
+                      step="0.5"
+                      value={design.paddingMm}
+                      onChange={(e) => setDesign((d) => ({ ...d, paddingMm: Number(e.target.value) }))}
+                      className="mt-1 block w-full"
+                      aria-label="Space inside the sticker edges in millimetres"
+                    />
+                  </label>
+                </div>
+                {selectedField && (() => {
+                  const meta = LABEL_FIELD_LABELS.find((f) => f.key === selectedField);
+                  const st = design.fieldStyle[selectedField] ?? {};
+                  const step = (delta: number, which: "gapAboveMm" | "gapBelowMm") => {
+                    const cur = st[which] ?? 0;
+                    const next = Math.min(6, Math.max(0, Math.round((cur + delta) * 10) / 10));
+                    setFieldStyle(selectedField, { [which]: next === 0 ? undefined : next });
+                  };
+                  return (
+                    <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/10 p-3">
+                      <p className="text-sm font-medium text-ink">
+                        Selected field: {meta?.label ?? selectedField}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-end gap-4">
+                        <label className="text-sm text-muted">
+                          Text size — {Math.round((st.fontScale ?? 1) * 100)}%
+                          <input
+                            type="range"
+                            min="0.7"
+                            max="1.6"
+                            step="0.05"
+                            value={st.fontScale ?? 1}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setFieldStyle(selectedField, { fontScale: v === 1 ? undefined : v });
+                            }}
+                            className="mt-1 block w-44"
+                            aria-label={`Text size for ${meta?.label ?? selectedField}`}
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-ink">
+                          <input
+                            type="checkbox"
+                            checked={st.bold === true}
+                            onChange={(e) => setFieldStyle(selectedField, { bold: e.target.checked ? true : undefined })}
+                            className="h-4 w-4"
+                          />
+                          Bold
+                        </label>
+                        <span className="text-sm text-muted">
+                          Align
+                          <span className="mt-1 flex gap-1" role="group" aria-label="Alignment">
+                            {(["left", "center", "right"] as const).map((a) => (
+                              <button
+                                key={a}
+                                type="button"
+                                aria-pressed={st.align === a}
+                                onClick={() => setFieldStyle(selectedField, { align: st.align === a ? undefined : a })}
+                                className={`rounded-lg border px-2.5 py-1 text-xs font-medium capitalize transition ${
+                                  st.align === a
+                                    ? "border-emerald-400 bg-emerald-500/15 text-emerald-200"
+                                    : "border-line bg-inset/40 text-muted hover:text-ink"
+                                }`}
+                              >
+                                {a}
+                              </button>
+                            ))}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-end gap-4">
+                        <span className="text-sm text-muted">
+                          Space above — {st.gapAboveMm ?? 0} mm
+                          <span className="mt-1 flex gap-1">
+                            <button type="button" onClick={() => step(-0.5, "gapAboveMm")} aria-label="Less space above" className="rounded-lg border border-line px-2.5 py-1 text-sm text-ink">−</button>
+                            <button type="button" onClick={() => step(0.5, "gapAboveMm")} aria-label="More space above" className="rounded-lg border border-line px-2.5 py-1 text-sm text-ink">＋</button>
+                          </span>
+                        </span>
+                        <span className="text-sm text-muted">
+                          Space below — {st.gapBelowMm ?? 0} mm
+                          <span className="mt-1 flex gap-1">
+                            <button type="button" onClick={() => step(-0.5, "gapBelowMm")} aria-label="Less space below" className="rounded-lg border border-line px-2.5 py-1 text-sm text-ink">−</button>
+                            <button type="button" onClick={() => step(0.5, "gapBelowMm")} aria-label="More space below" className="rounded-lg border border-line px-2.5 py-1 text-sm text-ink">＋</button>
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className="rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-muted transition hover:text-ink"
+                          onClick={() => setDesign((d) => {
+                            const fieldStyle = { ...d.fieldStyle };
+                            delete fieldStyle[selectedField];
+                            return { ...d, fieldStyle };
+                          })}
+                        >
+                          Reset this field
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="flex flex-wrap items-end gap-4">
                   <label className="text-sm text-muted">
                     Text size
@@ -1208,7 +1820,7 @@ export default function StickerTemplatesApp() {
                 </button>
               </div>
               <div>
-                <p className="mb-2 text-sm font-medium text-ink">Live preview — {design.widthMm} × {design.heightMm} mm</p>
+                <p className="mb-2 text-sm font-medium text-ink">Live preview — drag a field to move it, click a field to change it — {design.widthMm} × {design.heightMm} mm</p>
                 <div className="flex items-center justify-center rounded-lg bg-inset/50 py-5">
                   {customTemplate(design.widthMm, design.heightMm, design.layout) ? (
                     <div
@@ -1219,13 +1831,30 @@ export default function StickerTemplatesApp() {
                       }}
                     >
                       <div style={{ transform: `scale(${previewScale(designToTemplate("preview", "Preview", design), 290, 230)})`, transformOrigin: "top left", position: "absolute" }}>
-                        <Sticker t={designToTemplate("preview", "Preview", design)} data={{ ...SAMPLE, mfg: design.mfg ? formatLabelExpiry(design.mfg) : SAMPLE.mfg, expiry: design.expiry ? formatLabelExpiry(design.expiry) : SAMPLE.expiry }} fields={design.fields} shopName={shopName} extras={{ ...extras, mfg: "", expiry: "", weight: design.weight ? "" : "1 kg", color: design.color ? "" : "Red", attribute: "" }} design={design} />
+                        <Sticker t={designToTemplate("preview", "Preview", design)} data={{ ...SAMPLE, mfg: design.mfg ? formatLabelExpiry(design.mfg) : SAMPLE.mfg, expiry: design.expiry ? formatLabelExpiry(design.expiry) : SAMPLE.expiry }} fields={design.fields} shopName={shopName} extras={{ ...extras, mfg: "", expiry: "", weight: design.weight ? "" : "1 kg", color: design.color ? "" : "Red", attribute: "" }} design={design} drag={dragHandlers} />
                       </div>
                     </div>
                   ) : (
                     <p className="text-sm text-amber-200">Width 15–110 mm, height 10–150 mm.</p>
                   )}
                 </div>
+                {design.columns > 1 && (
+                  <p className="mt-2 text-center text-xs text-muted">
+                    {design.colWidths.map((w, ci) => `Column ${ci + 1} — ${w}%`).join(" · ")}
+                  </p>
+                )}
+                {designFit.fits ? (
+                  <p className="mt-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                    Fits this sticker size — nothing is cut off.
+                  </p>
+                ) : (
+                  <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200" role="alert">
+                    {designFit.hint}
+                  </p>
+                )}
+                <p className="mt-2 text-xs text-muted">
+                  What you see here is what prints — the print preview and the printed sticker use this same layout.
+                </p>
               </div>
             </div>
           )}
