@@ -181,6 +181,111 @@ test("label range: row from/to blanks + labels, invalid rejected, fill repeats",
   assert.deepEqual(fillRange(["a"], 0), []);
 });
 
+test("drag-and-drop design: old designs parse with 1 column, new fields clamp", async () => {
+  const { parseStickerDesign, newStickerDesign, templateById } = await import(
+    "./retail-label-templates.ts"
+  );
+  // A design saved before drag-and-drop has none of the new keys.
+  const old = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "barcode",
+    fields: { name: true, price: true },
+    order: ["price", "name"], fontScale: 1, bold: false,
+  });
+  assert.ok(old);
+  assert.equal(old.columns, 1);
+  assert.deepEqual(old.colWidths, []);
+  assert.deepEqual(old.placement, {});
+  assert.deepEqual(old.fieldStyle, {});
+  assert.equal(old.paddingMm, 0);
+  // New fields: out-of-range values clamp, bad values drop.
+  const fresh = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "barcode",
+    fields: { name: true, price: true, barcode: true },
+    order: ["name", "price", "barcode"],
+    columns: 9, colWidths: [10, 10],
+    placement: { price: 5, name: -2, barcode: "x" },
+    fieldStyle: {
+      name: { fontScale: 9, bold: true, align: "middle", gapAboveMm: 99, gapBelowMm: -1 },
+      price: { align: "right", gapBelowMm: 2 },
+      barcode: "not an object",
+    },
+    paddingMm: 99,
+  });
+  assert.ok(fresh);
+  assert.equal(fresh.columns, 3);
+  assert.deepEqual(fresh.colWidths, [34, 33, 33]);
+  assert.deepEqual(fresh.placement, { price: 2 });
+  assert.deepEqual(fresh.fieldStyle.name, { fontScale: 1.6, bold: true, gapAboveMm: 6, gapBelowMm: 0 });
+  assert.deepEqual(fresh.fieldStyle.price, { align: "right", gapBelowMm: 2 });
+  assert.equal(fresh.fieldStyle.barcode, undefined);
+  assert.equal(fresh.paddingMm, 5);
+  // Fresh design from a template: defaults, one column.
+  const t = newStickerDesign(templateById("roll-50x30")!);
+  assert.equal(t.widthMm, 50);
+  assert.equal(t.columns, 1);
+  assert.equal(t.fields.price, true);
+});
+
+test("columns: move a field between columns, resize keeps sum 100", async () => {
+  const {
+    columnsOfDesign, moveField, newStickerDesign, setColumnCount, setColumnWidth, templateById,
+  } = await import("./retail-label-templates.ts");
+  let d = newStickerDesign(templateById("roll-50x30")!);
+  d = setColumnCount(d, 2);
+  assert.equal(d.columns, 2);
+  assert.deepEqual(d.colWidths, [50, 50]);
+  // Drag Price into column 2, first in that column.
+  d = moveField(d, "price", 1, 0);
+  const cols = columnsOfDesign(d);
+  assert.equal(cols[1][0], "price");
+  assert.ok(!cols[0].includes("price"));
+  assert.equal(d.placement.price, 1);
+  // Widen column 1 to 70% — column 2 takes the rest.
+  d = setColumnWidth(d, 0, 70);
+  assert.equal(d.colWidths[0], 70);
+  assert.equal(d.colWidths[1], 30);
+  assert.equal(d.colWidths.reduce((a, b) => a + b, 0), 100);
+  // Dropping back to one column returns every field to column 1.
+  d = setColumnCount(d, 1);
+  assert.deepEqual(d.placement, {});
+  assert.deepEqual(columnsOfDesign(d).length, 1);
+  // Moving the attribute moves the color row it rides on.
+  d = setColumnCount(newStickerDesign(templateById("roll-50x30")!), 2);
+  d = moveField(d, "attribute", 1, 0);
+  assert.equal(columnsOfDesign(d)[1][0], "color");
+});
+
+test("fit check: default 50x30 fits, huge text on 25x32 warns, wide price flags", async () => {
+  const { checkStickerFit, newStickerDesign, templateById } = await import(
+    "./retail-label-templates.ts"
+  );
+  const texts = {
+    shopName: "Alkareem Cash and Carry",
+    name: "Tapal Danedar 950g",
+    code: "8961103602015",
+    weight: "1 kg",
+    customText: "Thank you for shopping",
+    color: "Red",
+    attribute: "Halal certified",
+  };
+  const fit = checkStickerFit(newStickerDesign(templateById("roll-50x30")!), texts);
+  assert.equal(fit.fits, true);
+  assert.equal(fit.hint, "");
+  // Blow the text up 1.6x on the smallest sticker with every field on.
+  const small = newStickerDesign(templateById("roll-25x32")!);
+  small.fontScale = 1.6;
+  small.fields = {
+    shopName: true, name: true, price: true, oldPrice: true, mrp: true,
+    weight: true, mfg: true, expiry: true, customText: true, sku: true, color: true,
+    attribute: true, barcode: true, codeNumber: true,
+  };
+  const over = checkStickerFit(small, { ...texts, name: "Tapal Danedar Tea Leaves Family Pack 950g" });
+  assert.equal(over.fits, false);
+  assert.ok(over.overByMm > 0, "tall column reported");
+  assert.ok(over.hint.length > 0);
+  assert.ok(over.tooWide.includes("name"), "long name on a 25 mm sticker flags too wide");
+});
+
 test("grn labels: copies = received qty, batch/expiry split, order kept", async () => {
   const { grnLabelPlan, labelCopiesForReceivedQty, formatLabelExpiry, MAX_LABEL_COPIES } =
     await import("./retail-label-templates.ts");
