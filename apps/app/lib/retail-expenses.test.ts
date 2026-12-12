@@ -12,10 +12,12 @@ import {
   MANUAL_EXPENSE_CATEGORY_SQL,
   buildManualExpenseTotalQuery,
   buildRetailExpensesListQuery,
+  expenseReportHref,
   formatPKR,
   isExpenseFilter,
   isExpenseFormComplete,
   resolveExpenseFilterRange,
+  summarizePaidFrom,
   summarizeRetailExpenseRows,
   validateExpenseForm,
 } from "./retail-expenses.ts";
@@ -294,4 +296,45 @@ test("row totals exclude voided rows but keep them listed", () => {
     { category: "Other", total_paisa: 200000, count: 1 },
     { category: "Rent", total_paisa: 100000, count: 1 },
   ]);
+});
+
+// Premium page (owner Dec 12, 2026): totals by Paid From.
+test("paid-from totals split cash/bank/card/h-office, voided excluded", () => {
+  const totals = summarizePaidFrom([
+    { amount_paisa: 111100, status: "active", paid_from: "cash" },
+    { amount_paisa: 222200, status: "active", paid_from: "bank" },
+    { amount_paisa: 333300, status: "active", paid_from: "card" },
+    { amount_paisa: 444400, status: "active", paid_from: "h_office" },
+    { amount_paisa: 99900, status: "voided", paid_from: "cash" },
+    { amount_paisa: 5000, status: "active", paid_from: "owner_pocket" },
+  ]);
+  assert.equal(totals.cash, 111100);
+  assert.equal(totals.bank, 222200);
+  assert.equal(totals.card, 333300);
+  assert.equal(totals.h_office, 444400);
+  // A legacy ACC Account row is money out too — it lands in
+  // `other`, never in a live method's bucket.
+  assert.equal(totals.other, 5000);
+  assert.equal(totals.total, 111100 + 222200 + 333300 + 444400 + 5000);
+  assert.equal(totals.count, 5);
+});
+
+test("paid-from totals are zero with no rows", () => {
+  assert.deepEqual(summarizePaidFrom([]), {
+    cash: 0,
+    bank: 0,
+    card: 0,
+    h_office: 0,
+    other: 0,
+    total: 0,
+    count: 0,
+  });
+});
+
+// Premium page (owner Dec 12, 2026): the Reports shortcut.
+test("reports shortcut lands on A-06 with the page range, manual-only", () => {
+  assert.equal(
+    expenseReportHref("2026-12-01", "2026-12-12"),
+    "/retail/reports?report=expenses&from=2026-12-01&to=2026-12-12&manual=1",
+  );
 });

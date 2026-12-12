@@ -1757,7 +1757,22 @@ function HOfficeSection() {
 }
 
 function ExpensesSection() {
-  const [range, setRange] = useState(monthRangeDefaults);
+  // (Dec 12, owner: Reports shortcut) the Expenses page links
+  // here with its own range + manual=1, so the report opens on
+  // the SAME figures as the page. A plain visit (hub card, no
+  // params) keeps the current-month, all-rows defaults.
+  const searchParams = useSearchParams();
+  const [range, setRange] = useState(() => {
+    const from = searchParams.get("from");
+    const to = searchParams.get("to");
+    const ok = (s: string | null): s is string =>
+      !!s &&
+      /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+      !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime());
+    if (ok(from) && ok(to) && from <= to) return { from, to };
+    return monthRangeDefaults();
+  });
+  const [manualOnly] = useState(() => searchParams.get("manual") === "1");
   const [report, setReport] = useState<{
     expenses: ExpenseRow[];
     by_category: { category: string; total_paisa: number; count: number }[];
@@ -1784,7 +1799,7 @@ function ExpensesSection() {
           receiving?: ReceivingRow[];
           receiving_total_paisa?: number;
           owner_cash_out_total_paisa?: number;
-        }>(`/api/retail/reports/expenses?from=${range.from}&to=${range.to}`);
+        }>(`/api/retail/reports/expenses?from=${range.from}&to=${range.to}${manualOnly ? "&manual=1" : ""}`);
         if (live) {
           setReport(res);
           setError(null);
@@ -1800,9 +1815,10 @@ function ExpensesSection() {
     <Card title="Shop Accounting Transaction / Expense Report (A-06)">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/expenses" query={`from=${range.from}&to=${range.to}`} />
+        <ExportButtons base="/api/retail/exports/expenses" query={`from=${range.from}&to=${range.to}${manualOnly ? "&manual=1" : ""}`} />
         <span className="text-xs text-muted">
           {report ? `Total ${formatPaisa(report.total_paisa)} (active only; voided rows excluded)` : ""}
+          {manualOnly ? " · Manual expenses only — same figures as the Expenses page for this range" : ""}
         </span>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />

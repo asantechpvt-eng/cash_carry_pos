@@ -2,22 +2,32 @@
 
 // Retail Expenses (Xona full-parity, Nov 2026) — /retail/expenses:
 // the shop's MANUAL expenses over the shared expenses table.
-// Layout follows Xona's live /expenses page (9 Nov 2026): light
-// header with a hard-link back arrow, 3 KPI cards, the full-width
-// "+ Add New Expense" row, the Expense Overview filter chips, the
-// Expenses List, and the footer total + PDF export. Colours stay
-// AsanTech dark/green; Xona's purple/blue accents are not copied.
+// Premium redesign (owner Dec 12, 2026: "premium design ho ...
+// pura functional ho hr chez clearly smj lgy with reports
+// shortcut button"):
+//   - header with a prominent Reports button (one tap to the A-06
+//     expense report with the SAME figures — see expenseReportHref)
+//     + Refresh;
+//   - 4 stat cards: Total (current filter), This Month (same
+//     definition as the dashboard TOTAL EXPENSE KPI), Records,
+//     and Paid From (Cash / Bank Transfer / Card / H-Office);
+//   - filters in one tidy bar: date chips, then From/To + Expense
+//     Head + Paid From + Search in one row;
+//   - Expense Heads as proper cards (click = filter the list);
+//   - the list as a real table — Date / Head (exact name) / Paid
+//     From / Paid To / Amount (Cash amounts red) / Recorded By /
+//     Edit + Delete (void, with reversal) — with a totals row at
+//     the bottom.
 //
 // One definition everywhere: the list, the KPI total and the
 // footer total all come from GET /api/retail/expenses for the
 // CURRENT filter (manual expenses only — AUTO categories
 // excluded), so the This Month total equals the dashboard TOTAL
-// EXPENSE KPI for the same month. The row layout is ours —
-// Xona's row layout was not verifiable with its empty data, so
-// rows show date + name + amount, newest first.
+// EXPENSE KPI for the same month. Voided rows stay listed for
+// the audit trail but never count in any total.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { apiGet } from "@/lib/client";
+import { apiDelete, apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { filterExpenses } from "@/lib/retail-list-search";
 import { formatPaisa } from "@/lib/money";
@@ -25,6 +35,9 @@ import {
   EXPENSE_FILTERS,
   EXPENSE_FILTER_FOOTER_LABELS,
   EXPENSE_FILTER_LABELS,
+  PAID_FROM_LABELS,
+  expenseReportHref,
+  summarizePaidFrom,
   type ExpenseFilter,
 } from "@/lib/retail-expenses";
 import type { RetailExpenseRow } from "@/lib/retail-expenses-store";
@@ -39,6 +52,7 @@ import {
   inputCls,
 } from "../../components/ui";
 import AddExpenseModal from "./AddExpenseModal";
+import EditExpenseModal from "./EditExpenseModal";
 import {
   FilterDateRange,
   FilterSelect,
@@ -56,7 +70,39 @@ interface ExpensesResponse {
   branches?: { id: string; name: string }[];
   can_create_head?: boolean;
   total_paisa: number;
+  this_month_total_paisa?: number;
   count: number;
+}
+
+type PaidFromFilter = "all" | "cash" | "card" | "bank" | "h_office";
+
+const PAID_FROM_OPTIONS: { value: PaidFromFilter; label: string }[] = [
+  { value: "all", label: "All methods" },
+  { value: "cash", label: "Cash" },
+  { value: "bank", label: "Bank Transfer" },
+  { value: "card", label: "Card" },
+  { value: "h_office", label: "H-Office" },
+];
+
+function paidFromBadge(e: RetailExpenseRow): { label: string; cls: string } {
+  if (e.paid_from === "card")
+    return {
+      label: `Card${e.bank_name ? ` · ${e.bank_name}` : ""}`,
+      cls: "bg-blue-500/12 text-blue-600",
+    };
+  if (e.paid_from === "bank")
+    return {
+      label: `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`,
+      cls: "bg-violet-500/12 text-violet-600",
+    };
+  if (e.paid_from === "owner_pocket")
+    return { label: "ACC Account", cls: "bg-rose-500/12 text-rose-600" };
+  if (e.paid_from === "h_office")
+    return {
+      label: `H-Office — ${e.h_office_account_name ?? ""}`,
+      cls: "bg-teal-500/12 text-teal-600",
+    };
+  return { label: "Cash", cls: "bg-amber-500/12 text-amber-600" };
 }
 
 export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boolean } = {}) {
@@ -73,7 +119,11 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
   // the screen.
   const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
   const [category, setCategory] = useState("all");
+  const [method, setMethod] = useState<PaidFromFilter>("all");
   const [addOpen, setAddOpen] = useState(autoOpenAdd);
+  const [editing, setEditing] = useState<RetailExpenseRow | null>(null);
+  const [deleteArmed, setDeleteArmed] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = useCallback(async (f: ExpenseFilter) => {
     setLoading(true);
@@ -111,9 +161,9 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
       ).sort(),
     [data, expenses],
   );
-  // Rows after the effective date/head filter (the search box
-  // narrows further, below). Without a custom range the server's
-  // preset already filtered the dates.
+  // Rows after the effective date/head filter (the search box and
+  // the method filter narrow further, below). Without a custom
+  // range the server's preset already filtered the dates.
   const effectiveRows = useMemo(
     () =>
       expenses.filter(
@@ -125,20 +175,31 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
       ),
     [expenses, customRange, category],
   );
-  const visible = useMemo(
-    () => filterExpenses(effectiveRows, query),
-    [effectiveRows, query],
+  // Totals for the CURRENT filter (date + head) — active rows
+  // only, one definition for the KPI card, the Paid From card,
+  // the head cards and the footer.
+  const totals = useMemo(() => summarizePaidFrom(effectiveRows), [effectiveRows]);
+  const methodRows = useMemo(
+    () =>
+      method === "all"
+        ? effectiveRows
+        : effectiveRows.filter((e) => e.paid_from === method),
+    [effectiveRows, method],
   );
-  const narrowed = customRange !== null || category !== "all";
-  const totalPaisa = narrowed
-    ? effectiveRows.reduce((s, e) => s + e.amount_paisa, 0)
-    : (data?.total_paisa ?? 0);
-  const count = narrowed ? effectiveRows.length : (data?.count ?? expenses.length);
+  const visible = useMemo(
+    () => filterExpenses(methodRows, query),
+    [methodRows, query],
+  );
+  // Totals for exactly the rows on screen (method + search
+  // applied) — the totals row at the bottom of the list.
+  const shownTotals = useMemo(() => summarizePaidFrom(visible), [visible]);
   // Head-wise totals for the current filter — click a head to
-  // filter the list to it.
+  // filter the list to it. Active rows only, so the cards tie to
+  // the Total card above.
   const headTotals = useMemo(() => {
     const by = new Map<string, { total: number; count: number }>();
     for (const e of expenses) {
+      if (e.status !== "active") continue;
       if (
         customRange &&
         (e.expense_date < customRange.from || e.expense_date > customRange.to)
@@ -157,6 +218,28 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
   const exportHref = data
     ? `/api/retail/exports/expenses?format=pdf&manual=1&from=${customRange ? customRange.from : data.from}&to=${customRange ? customRange.to : data.to}`
     : undefined;
+  // The Reports shortcut lands on the A-06 expense report with
+  // this page's range and manual=1 — the SAME figures as here.
+  const reportRange = customRange ?? (data ? { from: data.from, to: data.to } : karachiMonthRange());
+  const reportHref = expenseReportHref(reportRange.from, reportRange.to);
+
+  const voidExpense = async (e: RetailExpenseRow) => {
+    if (deleteArmed !== e.id) {
+      setDeleteArmed(e.id);
+      return;
+    }
+    setDeleteArmed(null);
+    setDeletingId(e.id);
+    setError(null);
+    try {
+      await apiDelete(`/api/retail/expenses/${e.id}`);
+      await load(customRange ? "all" : filter);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div className="retail-neat retail-fit mx-auto w-full max-w-[1210px] space-y-4">
@@ -166,51 +249,77 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
         back="sidebar"
         tone="light"
         actions={
-          <button
-            type="button"
-            className={`${btnGhostCls} inline-flex min-h-12 items-center gap-1.5`}
-            onClick={() => void load(customRange ? "all" : filter)}
-            disabled={loading}
-          >
-            ↻ {loading ? "Refreshing…" : "Refresh"}
-          </button>
+          <>
+            <Link href={reportHref} className={`${btnCls} inline-flex min-h-12 items-center gap-1.5`}>
+              Reports →
+            </Link>
+            <button
+              type="button"
+              className={`${btnGhostCls} inline-flex min-h-12 items-center gap-1.5`}
+              onClick={() => void load(customRange ? "all" : filter)}
+              disabled={loading}
+            >
+              ↻ {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          </>
         }
       />
 
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
-      {/* KPI cards ~390×130px: total for the CURRENT filter,
-          record count, and the filter itself. */}
-      <div className="grid gap-[15px] sm:grid-cols-3">
+      {/* KPI cards: total for the CURRENT filter, this month (the
+          dashboard's figure, whatever the filter is), record count,
+          and the Paid From split. */}
+      <div className="grid gap-[15px] sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total Expenses"
-          value={formatPaisa(totalPaisa)}
-          sub={`Manual expenses · ${EXPENSE_FILTER_LABELS[filter]}`}
+          value={formatPaisa(totals.total)}
+          sub={`Manual expenses · ${customRange ? "Custom range" : EXPENSE_FILTER_LABELS[filter]}`}
           tone="text-blue-300 bg-blue-500/15"
           icon={<span className="text-base font-extrabold">$</span>}
         />
         <StatCard
+          label="This Month"
+          value={formatPaisa(data?.this_month_total_paisa ?? 0)}
+          sub="Manual expenses · This Month — same as dashboard"
+          tone="text-emerald-300 bg-emerald-500/15"
+          icon={<span className="text-base font-extrabold">✓</span>}
+        />
+        <StatCard
           label="Expense Records"
-          value={String(count)}
+          value={String(totals.count)}
           sub="Manual expense records in this filter"
           tone="text-violet-300 bg-violet-500/15"
           icon={<span className="text-base font-extrabold">#</span>}
         />
-        <StatCard
-          label="Current Filter"
-          value={customRange ? `${customRange.from} to ${customRange.to}` : EXPENSE_FILTER_LABELS[filter]}
-          sub="Date filter in effect"
-          tone="text-emerald-300 bg-emerald-500/15"
-          icon={<span className="text-base font-extrabold">✓</span>}
-        />
+        <div className="stat-card am-card-in rounded-2xl border border-line bg-panel p-5 shadow-lg transition duration-200 hover:-translate-y-0.5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-faint">
+            Paid From
+          </p>
+          <div className="mt-3 space-y-1.5">
+            {(["cash", "bank", "card", "h_office"] as const).map((m) => (
+              <div key={m} className="flex items-center justify-between gap-2 text-[13px]">
+                <span className="text-muted">{PAID_FROM_LABELS[m]}</span>
+                <span
+                  className={`font-bold tabular-nums ${m === "cash" ? "text-red-500" : "text-ink"}`}
+                >
+                  {formatPaisa(totals[m])}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2.5 text-[13px] text-muted">
+            Money out by payment method in this filter
+          </p>
+        </div>
       </div>
 
-      {/* Add row: full-width white row ~80px to the add form. */}
+      {/* Add row: full-width white row to the add form. */}
       <button
         type="button"
         onClick={() => setAddOpen(true)}
-        className="flex min-h-[80px] w-full items-center gap-4 rounded-2xl border border-line bg-panel px-6 text-left shadow-lg transition hover:border-line2"
+        className="flex min-h-[64px] w-full items-center gap-4 rounded-2xl border border-line bg-panel px-6 text-left shadow-lg transition hover:border-line2"
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-xl font-extrabold text-violet-300 ring-1 ring-inset ring-white/10">
           +
@@ -228,27 +337,30 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
         </span>
       </button>
 
-      {/* Expense Overview: the 8 date-filter chips, plus a custom
-          From/To range and a category filter on the same premium
-          bar. Clicking a chip changes the KPI card, the list and
-          the footer; picking a custom range clears the chip. */}
+      {/* Expense Overview: the 8 date-filter chips on one row,
+          then From/To + Expense Head + Paid From + Search in one
+          tidy row. Picking a chip changes the KPI cards, the head
+          cards, the list and the footer; picking a custom range
+          clears the chip. */}
       <PremiumFilterBar
         title="Filter expenses"
-        hasActiveFilters={customRange !== null || category !== "all" || query.trim() !== ""}
+        hasActiveFilters={customRange !== null || category !== "all" || method !== "all" || query.trim() !== ""}
         onClear={() => {
           setCustomRange(null);
           setCategory("all");
+          setMethod("all");
           setQuery("");
           setFilter("all");
         }}
-        resultText={`${count} ${count === 1 ? "expense" : "expenses"}`}
+        resultText={`${totals.count} ${totals.count === 1 ? "expense" : "expenses"}`}
         activeChips={[
           ...(customRange ? [{ key: "range", label: `Range: ${customRange.from} to ${customRange.to}`, onRemove: () => setCustomRange(null) }] : []),
           ...(category !== "all" ? [{ key: "category", label: `Expense Head: ${category}`, onRemove: () => setCategory("all") }] : []),
+          ...(method !== "all" ? [{ key: "method", label: `Paid From: ${PAID_FROM_LABELS[method] ?? method}`, onRemove: () => setMethod("all") }] : []),
         ]}
       >
         <div
-          className="flex flex-nowrap gap-2 overflow-x-auto pb-1"
+          className="flex w-full flex-nowrap gap-2 overflow-x-auto pb-1"
           role="group"
           aria-label="Date filter"
         >
@@ -274,69 +386,90 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
             );
           })}
         </div>
-        <FilterDateRange
-          range={customRange ?? karachiMonthRange()}
-          onChange={(r) => setCustomRange(r)}
-        />
-        {categories.length > 0 && (
+        <div className="grid w-full grid-cols-2 gap-3 lg:grid-cols-4">
+          <FilterDateRange
+            range={customRange ?? karachiMonthRange()}
+            onChange={(r) => setCustomRange(r)}
+            showQuick={false}
+          />
+          {categories.length > 0 && (
+            <FilterSelect
+              label="Expense Head"
+              value={category}
+              onChange={setCategory}
+              options={[{ value: "all", label: "All expense heads" }, ...categories.map((c) => ({ value: c, label: c }))]}
+            />
+          )}
           <FilterSelect
-            label="Expense Head"
-            value={category}
-            onChange={setCategory}
-            options={[{ value: "all", label: "All expense heads" }, ...categories.map((c) => ({ value: c, label: c }))]}
+            label="Paid From"
+            value={method}
+            onChange={(v) => setMethod(v as PaidFromFilter)}
+            options={PAID_FROM_OPTIONS}
           />
-        )}
-        <label className="text-sm text-muted">
-          Search
-          <input
-            type="text"
-            className={inputCls}
-            value={query}
-            placeholder="Search by detail or expense head"
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search expenses"
-          />
-        </label>
+          <label className="text-sm text-muted">
+            Search
+            <input
+              type="text"
+              className={inputCls}
+              value={query}
+              placeholder="Search by detail or expense head"
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search expenses"
+            />
+          </label>
+        </div>
       </PremiumFilterBar>
 
       {/* Head-wise totals: what each expense head cost in this
-          filter. Click a head to filter the list to it. */}
+          filter, as proper cards. Click a head to filter the list
+          to it; click again to clear. */}
       {headTotals.length > 0 && (
         <Card title="Expense Heads — totals for this filter">
-          <div className="flex flex-wrap gap-2">
-            {headTotals.map((h) => (
-              <button
-                key={h.name}
-                type="button"
-                onClick={() =>
-                  setCategory(category === h.name ? "all" : h.name)
-                }
-                aria-pressed={category === h.name}
-                className={`rounded-xl px-4 py-2.5 text-left transition active:scale-[0.98] ${
-                  category === h.name
-                    ? "bg-grad-primary text-white shadow"
-                    : "border border-line bg-inset hover:text-ink"
-                }`}
-              >
-                <span className="block text-sm font-bold">{h.name}</span>
-                <span className="block text-xs opacity-80">
-                  {formatPaisa(h.total)} · {h.count}{" "}
-                  {h.count === 1 ? "expense" : "expenses"}
-                </span>
-              </button>
-            ))}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {headTotals.map((h) => {
+              const active = category === h.name;
+              return (
+                <button
+                  key={h.name}
+                  type="button"
+                  onClick={() =>
+                    setCategory(category === h.name ? "all" : h.name)
+                  }
+                  aria-pressed={active}
+                  className={`rounded-2xl px-4 py-3.5 text-left shadow-sm transition active:scale-[0.98] ${
+                    active
+                      ? "bg-grad-primary text-white shadow ring-1 ring-inset ring-white/15"
+                      : "border border-line bg-inset hover:border-line2"
+                  }`}
+                >
+                  <span className={`block text-sm font-bold ${active ? "text-white" : "text-ink"}`}>
+                    {h.name}
+                  </span>
+                  <span className={`mt-1 block text-xl font-bold tabular-nums ${active ? "text-white" : "text-ink"}`}>
+                    {formatPaisa(h.total)}
+                  </span>
+                  <span className={`mt-0.5 block text-xs ${active ? "text-white/80" : "text-muted"}`}>
+                    {h.count} {h.count === 1 ? "expense" : "expenses"}
+                    {active ? " · Click to clear" : " · Click to filter"}
+                  </span>
+                </button>
+              );
+            })}
           </div>
           <p className="mt-3 text-xs text-muted">
             Need a new head — Transport, Diesel, Rent? Create it in{" "}
             <Link href="/retail/accounts/heads" className="font-bold underline">
               Account Heads
             </Link>{" "}
-            and it will appear here and in the Add Expense dropdown.
+            and it will appear here and in the Add Expense dropdown — or
+            create it right inside Add Expense.
           </p>
         </Card>
       )}
 
-      {/* Expenses List: head + detail + date + amount, newest first. */}
+      {/* Expenses List: Date / Head / Paid From / Paid To / Amount
+          (Cash amounts red) / Recorded By / Edit + Delete. The
+          totals row at the bottom sums exactly the rows shown. */}
       <Card
         title="Expenses List"
         action={
@@ -348,8 +481,8 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
       >
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <span className="text-xs text-muted">
-            {count} {count === 1 ? "expense" : "expenses"} found
-            {query.trim() !== "" && ` · ${visible.length} shown`}
+            {totals.count} {totals.count === 1 ? "expense" : "expenses"} in this filter
+            {query.trim() !== "" || method !== "all" ? ` · ${visible.length} shown` : ""}
           </span>
         </div>
         {effectiveRows.length === 0 ? (
@@ -371,55 +504,117 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
         ) : visible.length === 0 ? (
           <EmptyNote>No expenses match this search.</EmptyNote>
         ) : (
-          <ul className="divide-y divide-line">
-            {visible.map((e) => (
-              <li
-                key={e.id}
-                className="flex items-center justify-between gap-4 py-3"
-              >
-                <span className="min-w-0">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-bold text-emerald-600">
-                      {e.account_name}
-                    </span>
-                    <span className="truncate text-[15px] font-semibold text-ink">
-                      {e.note?.trim() ? e.note : e.account_name}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                        e.paid_from === "card"
-                          ? "bg-blue-500/12 text-blue-600"
-                          : e.paid_from === "bank"
-                            ? "bg-violet-500/12 text-violet-600"
-                            : e.paid_from === "owner_pocket"
-                              ? "bg-rose-500/12 text-rose-600"
-                              : e.paid_from === "h_office"
-                                ? "bg-teal-500/12 text-teal-600"
-                                : "bg-amber-500/12 text-amber-600"
-                      }`}
-                    >
-                      {e.paid_from === "card"
-                        ? `Card${e.bank_name ? ` · ${e.bank_name}` : ""}`
-                        : e.paid_from === "bank"
-                          ? `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`
-                          : e.paid_from === "owner_pocket"
-                            ? "ACC Account"
-                            : e.paid_from === "h_office"
-                              ? `H-Office — ${e.h_office_account_name ?? ""}`
-                              : "Cash"}
-                    </span>
-                  </span>
-                  <span className="block text-xs text-faint">
-                    {e.expense_date}
-                    {e.status === "voided" ? " · Voided" : ""}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">
-                  {formatPaisa(e.amount_paisa)}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-line text-left text-xs font-semibold uppercase tracking-wider text-faint">
+                  <th className="py-2 pr-3">Date</th>
+                  <th className="py-2 pr-3">Expense Head</th>
+                  <th className="py-2 pr-3">Paid From</th>
+                  <th className="py-2 pr-3">Paid To</th>
+                  <th className="py-2 pr-3 text-right">Amount</th>
+                  <th className="py-2 pr-3">Recorded By</th>
+                  <th className="py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((e) => {
+                  const badge = paidFromBadge(e);
+                  const voided = e.status === "voided";
+                  return (
+                    <tr key={e.id} className="border-t border-line align-top">
+                      <td className="whitespace-nowrap py-3 pr-3 text-ink2">
+                        {e.expense_date}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-bold text-emerald-600">
+                          {e.account_name}
+                        </span>
+                        {voided && (
+                          <span className="ml-1.5 inline-flex items-center rounded-full bg-line px-2.5 py-0.5 text-xs font-bold text-muted">
+                            Voided
+                          </span>
+                        )}
+                        {e.note?.trim() && (
+                          <span className="block max-w-[220px] truncate pt-1 text-xs text-muted" title={e.note}>
+                            {e.note}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span
+                          className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-3 text-ink2">
+                        {e.paid_to?.trim() ? e.paid_to : "—"}
+                      </td>
+                      <td
+                        className={`whitespace-nowrap py-3 pr-3 text-right text-[15px] font-bold tabular-nums ${
+                          e.paid_from === "cash" ? "text-red-500" : "text-ink"
+                        }`}
+                      >
+                        {formatPaisa(e.amount_paisa)}
+                      </td>
+                      <td className="py-3 pr-3 text-ink2">
+                        {e.created_by_name ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap py-3 text-right">
+                        {voided ? (
+                          <span className="text-xs text-faint">Voided</span>
+                        ) : (
+                          <span className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditing(e)}
+                              className={`${btnGhostCls} px-2.5 py-1 text-xs`}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void voidExpense(e)}
+                              disabled={deletingId === e.id}
+                              className={`rounded-xl border px-2.5 py-1 text-xs font-medium transition active:scale-[0.98] min-h-8 ${
+                                deleteArmed === e.id
+                                  ? "border-red-500/50 bg-red-500/15 font-bold text-red-400"
+                                  : "border-red-500/30 bg-red-500/[0.04] text-red-300 hover:bg-red-500/10"
+                              }`}
+                            >
+                              {deletingId === e.id
+                                ? "Deleting…"
+                                : deleteArmed === e.id
+                                  ? "Confirm delete?"
+                                  : "Delete"}
+                            </button>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-line font-bold">
+                  <td colSpan={4} className="py-3 pr-3 text-ink">
+                    Total — {shownTotals.count} {shownTotals.count === 1 ? "expense" : "expenses"} shown
+                  </td>
+                  <td className="whitespace-nowrap py-3 pr-3 text-right text-[15px] tabular-nums text-ink">
+                    {formatPaisa(shownTotals.total)}
+                  </td>
+                  <td colSpan={2} />
+                </tr>
+                <tr className="text-xs text-muted">
+                  <td colSpan={7} className="pb-1 pt-0">
+                    Cash {formatPaisa(shownTotals.cash)} · Bank Transfer {formatPaisa(shownTotals.bank)} · Card {formatPaisa(shownTotals.card)} · H-Office {formatPaisa(shownTotals.h_office)}
+                    {shownTotals.other > 0 ? ` · Other ${formatPaisa(shownTotals.other)}` : ""}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         )}
       </Card>
 
@@ -432,7 +627,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
             {customRange ? "Custom range" : EXPENSE_FILTER_FOOTER_LABELS[filter]}
           </span>{" "}
           <span className="ml-2 text-[15px] font-bold text-ink">
-            {formatPaisa(totalPaisa)}
+            {formatPaisa(totals.total)}
           </span>
         </p>
         {exportHref && (
@@ -452,6 +647,14 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
           branches={data?.branches ?? []}
           canCreateHead={data?.can_create_head ?? true}
           onClose={() => setAddOpen(false)}
+          onSaved={() => void load(customRange ? "all" : filter)}
+        />
+      )}
+      {editing && (
+        <EditExpenseModal
+          expense={editing}
+          heads={data?.expense_heads ?? []}
+          onClose={() => setEditing(null)}
           onSaved={() => void load(customRange ? "all" : filter)}
         />
       )}

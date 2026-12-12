@@ -17,6 +17,7 @@ import {
   createRetailExpense,
   fetchExpenseFormOptions,
   fetchExpenseHeads,
+  fetchManualExpenseTotalPaisa,
   fetchRetailExpenses,
 } from "@/lib/retail-expenses-store";
 import {
@@ -108,7 +109,14 @@ export async function GET(req: Request) {
         session.tenantId,
       );
       const options = await fetchExpenseFormOptions(client);
-      return { ...list, expense_heads, ...options };
+      // (Dec 12, owner: premium page) the This Month card must
+      // hold the dashboard TOTAL EXPENSE KPI's figure whatever
+      // the current filter is — one direct SUM, same definition.
+      const this_month_total_paisa = await fetchManualExpenseTotalPaisa(
+        client,
+        { from: today.slice(0, 8) + "01", to: today },
+      );
+      return { ...list, expense_heads, ...options, this_month_total_paisa };
     });
 
   return NextResponse.json({
@@ -123,6 +131,7 @@ export async function GET(req: Request) {
     branches,
     can_create_head,
     total_paisa,
+    this_month_total_paisa,
     count: expenses.length,
   });
 }

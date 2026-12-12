@@ -35,6 +35,23 @@ export function paidFromAccountCode(paidFrom: PaidFrom): string {
   return paidFrom === "bank" ? ACCOUNT_CODES.bank : ACCOUNT_CODES.cash;
 }
 
+/**
+ * The journal account an expense paid this way is credited from
+ * on a REPOST (edit): Cash 1000 / Card Clearing 1010 / Bank 1040 /
+ * Owner's Equity 3000 (H-Office) — the same four codes the create
+ * path posts (lib/retail-expenses-store.ts). The old
+ * paidFromAccountCode only knew cash/bank, so a card expense
+ * edited on the Expenses page reposted against Cash and the Card
+ * Bank never got its money back. (Dec 12, 2026: expense page
+ * premium — Edit with reversal.)
+ */
+export function expenseCreditCode(paidFrom: string): string {
+  if (paidFrom === "card") return "1010";
+  if (paidFrom === "bank") return ACCOUNT_CODES.bank;
+  if (paidFrom === "h_office") return "3000";
+  return ACCOUNT_CODES.cash;
+}
+
 export interface ExpenseRow {
   id: string;
   branch_id: string;
@@ -120,10 +137,10 @@ export async function updateExpense(
       amount_paisa: next.amount_paisa,
       expense_date: next.expense_date,
       paid_from: next.paid_from,
-      // (Dec 11, owner ~11:07) An H-Office-paid expense reposts
-      // against Owner's Equity (3000), never Cash — the shared
-      // paidFromAccountCode only knows cash/bank.
-      credit_code: (next.paid_from as string) === "h_office" ? "3000" : undefined,
+      // Repost credits the method's own account — Cash 1000 /
+      // Card Clearing 1010 / Bank 1040 / Owner's Equity 3000
+      // (H-Office). Never Cash for a card expense.
+      credit_code: expenseCreditCode(next.paid_from as string),
     });
     if (isFailure(entry)) return entry;
     journalEntryId = entry.id as string;

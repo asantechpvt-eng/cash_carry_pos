@@ -204,6 +204,69 @@ export interface ExpenseTotalRow {
   category_name: string;
 }
 
+/** Paid From, as the Expenses page shows it (exact labels). */
+export const PAID_FROM_LABELS: Record<string, string> = {
+  cash: "Cash",
+  bank: "Bank Transfer",
+  card: "Card",
+  h_office: "H-Office",
+  owner_pocket: "ACC Account",
+};
+
+export interface PaidFromTotals {
+  cash: number;
+  bank: number;
+  card: number;
+  h_office: number;
+  other: number;
+  total: number;
+  count: number;
+}
+
+/**
+ * Totals by Paid From over fetched rows (owner Dec 12, 2026:
+ * the premium Expenses page shows what Cash / Bank Transfer /
+ * Card / H-Office each paid). Active rows only — a voided row
+ * stays listed for the audit trail but never counts, the same
+ * rule as summarizeRetailExpenseRows. Legacy owner_pocket rows
+ * land in `other` (the method no longer exists, but old rows do).
+ */
+export function summarizePaidFrom(
+  rows: { amount_paisa: number; status: string; paid_from: string }[],
+): PaidFromTotals {
+  const out: PaidFromTotals = {
+    cash: 0,
+    bank: 0,
+    card: 0,
+    h_office: 0,
+    other: 0,
+    total: 0,
+    count: 0,
+  };
+  for (const e of rows) {
+    if (e.status !== "active") continue;
+    out.total += e.amount_paisa;
+    out.count += 1;
+    if (e.paid_from === "cash") out.cash += e.amount_paisa;
+    else if (e.paid_from === "bank") out.bank += e.amount_paisa;
+    else if (e.paid_from === "card") out.card += e.amount_paisa;
+    else if (e.paid_from === "h_office") out.h_office += e.amount_paisa;
+    else out.other += e.amount_paisa;
+  }
+  return out;
+}
+
+/**
+ * The Reports shortcut from the Expenses page: the A-06 Shop
+ * Accounting Transaction / Expense Report, deep-linked with the
+ * page's current range and manual=1 — so the report lands on the
+ * SAME figures as the page (manual-only, AUTO categories
+ * excluded), never the all-rows view.
+ */
+export function expenseReportHref(from: string, to: string): string {
+  return `/retail/reports?report=expenses&from=${from}&to=${to}&manual=1`;
+}
+
 export interface ExpenseCategoryTotal {
   category: string;
   total_paisa: number;

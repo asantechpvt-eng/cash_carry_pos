@@ -55,8 +55,15 @@ export async function GET(req: Request) {
   }
   if (from > to) return badRequest("from must be on or before to");
 
+  // (Dec 12, owner: Reports shortcut) manual=1 keeps the
+  // Expenses page's definition — AUTO categories (Salaries, Stock
+  // Purchases) excluded — so the report the button lands on shows
+  // the SAME figures as the page for the same range. Without it
+  // the report keeps its all-rows view, unchanged.
+  const manualOnly = params.get("manual") === "1";
+
   const result = await withTenant(session.tenantId, async (client) => {
-    const list = await fetchRetailExpenses(client, { from, to });
+    const list = await fetchRetailExpenses(client, { from, to, manualOnly });
     // (223, owner Dec 10) Till Receiving in the same report: cash
     // in at the counter without a bill/khata, same rows the drawer
     // and My Today read — one value everywhere.
