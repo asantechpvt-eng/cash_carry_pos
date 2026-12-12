@@ -29,13 +29,14 @@ test("parseGrnBody accepts rupees cost and normalises fields", () => {
   const parsed = parseGrnBody({
     supplierName: "  Metro  ",
     items: [{ productId: P1, qty: 12, cost: "250.50", batchNo: "B1", expiryDate: "2030-01-31" }],
-  });
+  }, "2026-12-12");
   assert.ok(!("error" in parsed));
   if ("error" in parsed) return;
   assert.equal(parsed.supplier_name, "Metro");
   assert.equal(parsed.supplier_id, null);
   // (172, Candela C4) Items now also carry the optional discount /
   // purchase-tax % and comment — null when not given.
+  // (234, owner Dec 12 MFG) A blank MFG defaults to the GRN date.
   assert.deepEqual(parsed.items, [
     {
       product_id: P1,
@@ -43,6 +44,7 @@ test("parseGrnBody accepts rupees cost and normalises fields", () => {
       cost_paisa: 25050,
       batch_no: "B1",
       expiry_date: "2030-01-31",
+      mfg_date: "2026-12-12",
       discount_percent: null,
       purchase_tax_percent: null,
       comment: null,
@@ -62,9 +64,12 @@ test("parseGrnBody: expiry is optional; a given date must be today or later", ()
   const missing = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1 }] }, today);
   assert.ok(!("error" in missing));
   if (!("error" in missing)) assert.equal(missing.items[0].expiry_date, null);
+  // (234, owner Dec 12 MFG) A blank MFG defaults to the GRN date.
+  if (!("error" in missing)) assert.equal(missing.items[0].mfg_date, today);
   const blank = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "" }] }, today);
   assert.ok(!("error" in blank));
   if (!("error" in blank)) assert.equal(blank.items[0].expiry_date, null);
+  if (!("error" in blank)) assert.equal(blank.items[0].mfg_date, today);
   // Past expiry.
   const past = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "2026-11-08" }] }, today);
   assert.ok("error" in past);
@@ -73,6 +78,25 @@ test("parseGrnBody: expiry is optional; a given date must be today or later", ()
   assert.ok(!("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "2026-11-09" }] }, today)));
   assert.ok(!("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "2026-11-10" }] }, today)));
   assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "09-11-2026" }] }, today));
+});
+
+test("parseGrnBody: MFG defaults to the GRN date; a given date must be today or earlier and on or before expiry", () => {
+  const today = "2026-11-09";
+  // A given MFG in the past is kept as-is.
+  const given = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, mfgDate: "2026-11-01", expiryDate: "2027-11-09" }] }, today);
+  assert.ok(!("error" in given));
+  if (!("error" in given)) assert.equal(given.items[0].mfg_date, "2026-11-01");
+  // Today is fine; a future MFG is refused; a malformed one is refused.
+  assert.ok(!("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, mfgDate: "2026-11-09" }] }, today)));
+  assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, mfgDate: "2026-11-10" }] }, today));
+  assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, mfgDate: "2026-02-31" }] }, today));
+  assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, mfgDate: "last week" }] }, today));
+  // An MFG after the expiry is refused too (here the past expiry
+  // fires first — the MFG rule is the backstop when the expiry
+  // rule is ever relaxed; mfg <= today and expiry >= today already
+  // force mfg <= expiry on every valid line).
+  const afterExpiry = parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, mfgDate: "2026-11-09", expiryDate: "2026-11-08" }] }, today);
+  assert.ok("error" in afterExpiry);
 });
 
 test("parseGrnBody rejects missing supplier, empty items, bad qty, both cost spellings, bad expiry", () => {
@@ -91,25 +115,32 @@ test("GRN totals round qty x cost to integer paisa", () => {
 });
 
 test("batchKeyOf defaults a missing batch to NO-BATCH and trims", () => {
-  assert.equal(batchKeyOf({ product_id: P1, batch_no: null, expiry_date: null }).batch_no, NO_BATCH);
-  assert.equal(batchKeyOf({ product_id: P1, batch_no: "  B9 ", expiry_date: null }).batch_no, "B9");
+  assert.equal(batchKeyOf({ product_id: P1, batch_no: null, expiry_date: null, mfg_date: null }).batch_no, NO_BATCH);
+  assert.equal(batchKeyOf({ product_id: P1, batch_no: "  B9 ", expiry_date: null, mfg_date: "2026-01-01" }).batch_no, "B9");
+  assert.equal(batchKeyOf({ product_id: P1, batch_no: "B9", expiry_date: null, mfg_date: "2026-01-01" }).mfg_date, "2026-01-01");
 });
 
-test("planBatchMerges merges same product+batch+expiry and sums qty, weighted-average cost (DoE money A)", () => {
+test("planBatchMerges merges same product+batch+expiry+MFG and sums qty, weighted-average cost (DoE money A)", () => {
   const plans = planBatchMerges([
-    { product_id: P1, qty: 5, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01" },
-    { product_id: P1, qty: 7, cost_paisa: 120, batch_no: "B1", expiry_date: "2027-01-01" },
-    { product_id: P1, qty: 3, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-06-01" },
-    { product_id: P1, qty: 2, cost_paisa: 100, batch_no: "B2", expiry_date: "2027-01-01" },
-    { product_id: P2, qty: 4, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01" },
-    { product_id: P2, qty: 1.5, cost_paisa: 100, batch_no: null, expiry_date: null },
-    { product_id: P2, qty: 2.25, cost_paisa: 100, batch_no: "", expiry_date: null },
+    { product_id: P1, qty: 5, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
+    { product_id: P1, qty: 7, cost_paisa: 120, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
+    { product_id: P1, qty: 3, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-06-01", mfg_date: "2026-01-01" },
+    { product_id: P1, qty: 2, cost_paisa: 100, batch_no: "B2", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
+    { product_id: P2, qty: 4, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
+    { product_id: P2, qty: 1.5, cost_paisa: 100, batch_no: null, expiry_date: null, mfg_date: null },
+    { product_id: P2, qty: 2.25, cost_paisa: 100, batch_no: "", expiry_date: null, mfg_date: null },
+    // Same product + batch + expiry but a different MFG stays a
+    // separate pile (owner Dec 12, 2026 — each sticker shows its
+    // own MFG).
+    { product_id: P1, qty: 2, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-06-01" },
   ]);
-  assert.equal(plans.length, 5);
-  const merged = plans.find((p) => p.product_id === P1 && p.batch_no === "B1" && p.expiry_date === "2027-01-01");
+  assert.equal(plans.length, 6);
+  const merged = plans.find((p) => p.product_id === P1 && p.batch_no === "B1" && p.expiry_date === "2027-01-01" && p.mfg_date === "2026-01-01");
   assert.equal(merged?.qty, 12);
   // (5×100 + 7×120) / 12 = 111.67 → 112 — NOT the latest cost 120.
   assert.equal(merged?.cost_paisa, 112);
+  const otherMfg = plans.find((p) => p.product_id === P1 && p.batch_no === "B1" && p.expiry_date === "2027-01-01" && p.mfg_date === "2026-06-01");
+  assert.equal(otherMfg?.qty, 2);
   const noBatch = plans.find((p) => p.product_id === P2 && p.batch_no === NO_BATCH);
   assert.equal(noBatch?.qty, 3.75);
 });
@@ -133,9 +164,9 @@ test("weightedAverageCostPaisa: 10 @ Rs 100 + 10 @ Rs 120 → Rs 110, not Rs 120
 
 test("planBatchMerges weighted-averages three lines with one rounding, not a rounded chain", () => {
   const plans = planBatchMerges([
-    { product_id: P1, qty: 1, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01" },
-    { product_id: P1, qty: 1, cost_paisa: 101, batch_no: "B1", expiry_date: "2027-01-01" },
-    { product_id: P1, qty: 1, cost_paisa: 102, batch_no: "B1", expiry_date: "2027-01-01" },
+    { product_id: P1, qty: 1, cost_paisa: 100, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
+    { product_id: P1, qty: 1, cost_paisa: 101, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
+    { product_id: P1, qty: 1, cost_paisa: 102, batch_no: "B1", expiry_date: "2027-01-01", mfg_date: "2026-01-01" },
   ]);
   assert.equal(plans.length, 1);
   assert.equal(plans[0].qty, 3);

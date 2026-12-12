@@ -266,6 +266,9 @@ export interface BatchEditInput {
   cost_paisa?: number;
   /** Present = set the expiry (YYYY-MM-DD, today or later) or clear it (null). */
   expiry_date?: string | null;
+  /** Present = set the manufacturing date (YYYY-MM-DD, today or
+   *  earlier — owner Dec 12, 2026 sticker MFG) or clear it (null). */
+  mfg_date?: string | null;
 }
 
 /**
@@ -274,9 +277,11 @@ export interface BatchEditInput {
  * metadata edits on the batch itself (the quantity on hand is NOT
  * edited here — that is a stock movement and goes through the
  * adjustment ledger with a reason). At least one of binCode /
- * costPaisa / expiryDate must be present; expiry, when given,
+ * costPaisa / expiryDate / mfgDate must be present; expiry, when given,
  * must be today or later (blank/null clears it — a batch with no
- * expiry is legitimate, same as a GRN line without one). `today`
+ * expiry is legitimate, same as a GRN line without one). MFG, when
+ * given (owner Dec 12, 2026 sticker MFG), must be today or earlier
+ * (blank/null clears it). `today`
  * is injectable (YYYY-MM-DD) so tests can pin the boundary.
  */
 export function parseBatchEditBody(
@@ -324,8 +329,28 @@ export function parseBatchEditBody(
       changed = true;
     }
   }
+  if ("mfgDate" in body || "mfg_date" in body) {
+    const rawMfg = "mfgDate" in body ? body.mfgDate : body.mfg_date;
+    if (rawMfg === null || rawMfg === "") {
+      out.mfg_date = null;
+      changed = true;
+    } else {
+      if (typeof rawMfg !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawMfg.trim())) {
+        return { error: "mfgDate must be a YYYY-MM-DD date" };
+      }
+      const d = new Date(`${rawMfg.trim()}T00:00:00Z`);
+      if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== rawMfg.trim()) {
+        return { error: "mfgDate must be a YYYY-MM-DD date" };
+      }
+      if (rawMfg.trim() > today) {
+        return { error: "mfgDate must be today or earlier — a future manufacturing date cannot be set" };
+      }
+      out.mfg_date = rawMfg.trim();
+      changed = true;
+    }
+  }
   if (!changed) {
-    return { error: "Nothing to change — send binCode, costPaisa or expiryDate" };
+    return { error: "Nothing to change — send binCode, costPaisa, expiryDate or mfgDate" };
   }
   return out;
 }

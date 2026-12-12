@@ -71,7 +71,7 @@ const branchLock = await withTenant(session.tenantId, (client) =>
     const scope = await resolveBranchStockScope(client, session.tenantId, effectiveBranchId);
     const clause = branchBatchWhereClause(scope, 2);
     const batches = await client.query(
-      `SELECT id, batch_no, expiry_date::text AS expiry_date,
+      `SELECT id, batch_no, expiry_date::text AS expiry_date, mfg_date::text AS mfg_date,
               qty_on_hand, cost_paisa, received_at
          FROM stock_batches
         WHERE product_id = $1 AND qty_on_hand <> 0${clause.sql}
@@ -88,6 +88,7 @@ const branchLock = await withTenant(session.tenantId, (client) =>
         id: b.id as string,
         batch_no: (b.batch_no as string | null) ?? null,
         expiry_date: (b.expiry_date as string | null) ?? null,
+        mfg_date: (b.mfg_date as string | null) ?? null,
         qty_on_hand: num(b.qty_on_hand),
         cost_paisa: canViewCost ? num(b.cost_paisa) : null,
         received_at: b.received_at ? new Date(b.received_at as string).toISOString() : null,

@@ -108,6 +108,7 @@ const GRN_COLS =
   "grand_total_paisa, journal_entry_id, created_by, created_at, updated_at";
 const ITEM_COLS =
   "id, grn_id, product_id, product_name, qty, cost_paisa, batch_no, expiry_date::text AS expiry_date, " +
+  "mfg_date::text AS mfg_date, " +
   "discount_percent, discount_paisa, purchase_tax_percent, purchase_tax_paisa, landed_cost_paisa, comment, " +
   "created_at, updated_at";
 
@@ -675,11 +676,12 @@ export async function createGrn(
   for (const item of enriched) {
     await client.query(
       `INSERT INTO retail_grn_items
-         (tenant_id, grn_id, product_id, qty, cost_paisa, batch_no, expiry_date,
+         (tenant_id, grn_id, product_id, qty, cost_paisa, batch_no, expiry_date, mfg_date,
           discount_percent, discount_paisa, purchase_tax_percent, purchase_tax_paisa, landed_cost_paisa, comment)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         session.tenantId, grnId, item.product_id, item.qty, item.cost_paisa, item.batch_no, item.expiry_date,
+        item.mfg_date,
         item.discount_percent ?? null, item.discount_paisa, item.purchase_tax_percent ?? null,
         item.purchase_tax_paisa, item.landed_cost_paisa, item.comment ?? null,
       ],
@@ -759,7 +761,7 @@ export async function receiveGrn(
  * one transaction: lock the GRN, require status 'received' (a draft
  * must be received first; a posted GRN is refused, so a retry can
  * never double the stock), merge each planned batch into
- * stock_batches (same product + batch_no + expiry, NULL-safe, sums
+ * stock_batches (same product + batch_no + expiry + MFG, NULL-safe, sums
  * quantities and takes the WEIGHTED-AVERAGE cost — DoE money train
  * A; the old rule repriced the whole pile to the newest receive —
  * otherwise insert), then flip the GRN to posted (posted_by /
@@ -870,12 +872,14 @@ export async function postGrn(
   );
   // expiry_date is selected ::text above, so it is a YYYY-MM-DD string
   // (or null) — exactly what the NULL-safe expiry match below compares.
+  // mfg_date likewise (::text, owner Dec 12 sticker MFG).
   const items = itemsRes.rows.map((r) => ({
     product_id: r.product_id as string,
     qty: Number(r.qty),
     cost_paisa: Number(r.cost_paisa),
     batch_no: (r.batch_no as string | null) ?? null,
     expiry_date: (r.expiry_date as string | null) ?? null,
+    mfg_date: (r.mfg_date as string | null) ?? null,
     discount_paisa: Number(r.discount_paisa ?? 0),
     landed_cost_paisa: Number(r.landed_cost_paisa ?? 0),
   }));
@@ -897,7 +901,7 @@ export async function postGrn(
 
   // Merge each planned batch. (157) When a receiving location is
   // set, the merge matches within that location only — the same
-  // product/batch/expiry sitting at another branch is a different
+  // product/batch/expiry/MFG sitting at another branch is a different
   // pile of stock. (DoE combined (e)) A retail post lands in
   // the main store (NULL location) and merges only with the
   // main-store pile — the same batch at another location is a
@@ -911,16 +915,18 @@ export async function postGrn(
       ? await client.query(
           `SELECT id, qty_on_hand, cost_paisa FROM stock_batches
             WHERE product_id = $1 AND batch_no = $2 AND expiry_date IS NOT DISTINCT FROM $3::date
-              AND location_id = $4
+              AND mfg_date IS NOT DISTINCT FROM $4::date
+              AND location_id = $5
             FOR UPDATE`,
-          [plan.product_id, plan.batch_no, plan.expiry_date, locationId],
+          [plan.product_id, plan.batch_no, plan.expiry_date, plan.mfg_date, locationId],
         )
       : await client.query(
           `SELECT id, qty_on_hand, cost_paisa FROM stock_batches
             WHERE product_id = $1 AND batch_no = $2 AND expiry_date IS NOT DISTINCT FROM $3::date
+              AND mfg_date IS NOT DISTINCT FROM $4::date
               AND location_id IS NULL
             FOR UPDATE`,
-          [plan.product_id, plan.batch_no, plan.expiry_date],
+          [plan.product_id, plan.batch_no, plan.expiry_date, plan.mfg_date],
         );
     if (existing.rowCount) {
       const oldQty = Number(existing.rows[0].qty_on_hand);
@@ -940,9 +946,9 @@ export async function postGrn(
     } else {
       await client.query(
         `INSERT INTO stock_batches
-           (tenant_id, product_id, batch_no, expiry_date, qty_on_hand, cost_paisa, location_id)
-         VALUES ($1,$2,$3,$4::date,$5,$6,$7)`,
-        [session.tenantId, plan.product_id, plan.batch_no, plan.expiry_date, plan.qty, plan.cost_paisa, locationId],
+           (tenant_id, product_id, batch_no, expiry_date, mfg_date, qty_on_hand, cost_paisa, location_id)
+         VALUES ($1,$2,$3,$4::date,$5::date,$6,$7,$8)`,
+        [session.tenantId, plan.product_id, plan.batch_no, plan.expiry_date, plan.mfg_date, plan.qty, plan.cost_paisa, locationId],
       );
     }
   }
@@ -1131,7 +1137,7 @@ async function fetchBatchesByProduct(
   }
   const batches = await client.query(
     `SELECT id, product_id, batch_no,
-            expiry_date::text AS expiry_date,
+            expiry_date::text AS expiry_date, mfg_date::text AS mfg_date,
             qty_on_hand, cost_paisa, received_at, location_id, bin_code
        FROM stock_batches ${where}
       ORDER BY expiry_date NULLS LAST, received_at`,

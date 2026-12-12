@@ -139,6 +139,9 @@ export interface LabelFields {
   mrp: boolean;
   weight: boolean;
   expiry: boolean;
+  /** Manufacturing date (owner Dec 12, 2026 — stickers must show
+   *  MFG): same tick pattern as expiry, prints "MFG <date>". */
+  mfg: boolean;
   customText: boolean;
   barcode: boolean;
   codeNumber: boolean;
@@ -158,6 +161,7 @@ export const LABEL_FIELD_LABELS: readonly { key: keyof LabelFields; label: strin
   { key: "mrp", label: "MRP" },
   { key: "weight", label: "Weight" },
   { key: "expiry", label: "Expiry date" },
+  { key: "mfg", label: "Manufacturing date" },
   { key: "customText", label: "Custom text" },
   { key: "barcode", label: "Barcode bars" },
   { key: "codeNumber", label: "Code number" },
@@ -173,24 +177,27 @@ export function defaultFields(t: LabelTemplate): LabelFields {
   const tiny = t.widthMm * t.heightMm < 1200;
   switch (t.layout) {
     case "shelf":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, mfg: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "tag":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, mfg: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "offer":
-      return { shopName: !tiny, name: true, price: true, oldPrice: true, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: true, mrp: false, weight: false, expiry: false, mfg: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "expiry":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: true, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
+      // Expiry stickers carry MFG too (owner Dec 12, 2026 — the
+      // pack prints MFG + EXP together); the MFG renders only when
+      // the batch / print run / design has a date.
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: true, mfg: true, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "weight":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: true, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: true, expiry: false, mfg: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "mrp":
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: true, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: true, weight: false, expiry: false, mfg: false, customText: false, barcode: true, codeNumber: true, sku: false, color: false, attribute: false };
     case "shop":
-      return { shopName: true, name: false, price: false, oldPrice: false, mrp: false, weight: false, expiry: false, customText: true, barcode: false, codeNumber: false, sku: false, color: false, attribute: false };
+      return { shopName: true, name: false, price: false, oldPrice: false, mrp: false, weight: false, expiry: false, mfg: false, customText: true, barcode: false, codeNumber: false, sku: false, color: false, attribute: false };
     default:
       // Candela barcode-label sense: code + price on top, name,
       // color and attribute under the bars — on by default, they
       // print only when the product / print run has the text.
-      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, customText: false, barcode: true, codeNumber: true, sku: false, color: true, attribute: true };
+      return { shopName: !tiny, name: true, price: true, oldPrice: false, mrp: false, weight: false, expiry: false, mfg: false, customText: false, barcode: true, codeNumber: true, sku: false, color: true, attribute: true };
   }
 }
 
@@ -327,8 +334,10 @@ export interface StickerDesign {
   customText: string;
   /** Print-run values saved with the design (owner Dec 9: expiry
    *  tick in the designer showed nothing — the tick had no date
-   *  behind it). Expiry is an ISO date (YYYY-MM-DD) or "". */
+   *  behind it). Expiry is an ISO date (YYYY-MM-DD) or "". MFG is
+   *  the same (owner Dec 12, 2026 — the MFG tick had no date). */
   expiry: string;
+  mfg: string;
   weight: string;
   color: string;
   attribute: string;
@@ -336,7 +345,7 @@ export interface StickerDesign {
 
 export const ALL_FIELD_KEYS: readonly (keyof LabelFields)[] = [
   "shopName", "name", "mrp", "price", "oldPrice", "weight",
-  "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber",
+  "mfg", "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber",
 ];
 
 export function parseStickerDesign(raw: unknown): StickerDesign | null {
@@ -368,6 +377,10 @@ export function parseStickerDesign(raw: unknown): StickerDesign | null {
       typeof d.expiry === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.expiry.trim())
         ? d.expiry.trim()
         : "",
+    mfg:
+      typeof d.mfg === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.mfg.trim())
+        ? d.mfg.trim()
+        : "",
     weight: typeof d.weight === "string" ? d.weight.slice(0, 30) : "",
     color: typeof d.color === "string" ? d.color.slice(0, 30) : "",
     attribute: typeof d.attribute === "string" ? d.attribute.slice(0, 60) : "",
@@ -390,9 +403,10 @@ export function designToTemplate(id: string, name: string, d: StickerDesign): La
 // --- GRN label printing (owner Dec 9, Nimbus copy) ----------------
 // Print Labels straight from a GRN: every received line becomes a
 // label entry with copies = received qty (editable on the page),
-// in GRN line order, carrying that batch's expiry. Same product +
-// same batch + same expiry lines merge; different batches stay
-// separate so each sticker shows its own expiry.
+// in GRN line order, carrying that batch's expiry + MFG (owner
+// Dec 12, 2026 — stickers must show MFG). Same product + same
+// batch + same expiry + same MFG lines merge; different batches
+// stay separate so each sticker shows its own expiry and MFG.
 
 export const MAX_LABEL_COPIES = 5000;
 
@@ -401,6 +415,7 @@ export interface GrnLabelLine {
   qty: number;
   batch_no?: string | null;
   expiry_date?: string | null;
+  mfg_date?: string | null;
 }
 
 export interface GrnLabelEntry {
@@ -409,6 +424,7 @@ export interface GrnLabelEntry {
   receivedQty: number;
   batchNo: string | null;
   expiryDate: string | null;
+  mfgDate: string | null;
 }
 
 /** Labels for a received qty: whole stickers, at least one for any
@@ -426,7 +442,8 @@ export function grnLabelPlan(lines: readonly GrnLabelLine[]): GrnLabelEntry[] {
     if (!line.product_id || !(line.qty > 0)) continue;
     const batchNo = line.batch_no?.trim() ? line.batch_no.trim() : null;
     const expiryDate = line.expiry_date?.trim() ? line.expiry_date.trim().slice(0, 10) : null;
-    const key = `${line.product_id}|${batchNo ?? ""}|${expiryDate ?? ""}`;
+    const mfgDate = line.mfg_date?.trim() ? line.mfg_date.trim().slice(0, 10) : null;
+    const key = `${line.product_id}|${batchNo ?? ""}|${expiryDate ?? ""}|${mfgDate ?? ""}`;
     const existing = byKey.get(key);
     if (existing) {
       existing.receivedQty += line.qty;
@@ -438,6 +455,7 @@ export function grnLabelPlan(lines: readonly GrnLabelLine[]): GrnLabelEntry[] {
         receivedQty: line.qty,
         batchNo,
         expiryDate,
+        mfgDate,
       };
       byKey.set(key, entry);
       out.push(entry);

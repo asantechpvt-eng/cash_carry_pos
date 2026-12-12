@@ -181,6 +181,13 @@ export interface GrnItemInput {
    *  today or later, enforced by parseGrnBody). Expiry is
    *  per-batch — never a product-level date. */
   expiry_date: string | null;
+  /** Manufacturing date, YYYY-MM-DD (owner Dec 12, 2026 — stickers
+   *  must show MFG). OPTIONAL on the line: blank defaults to the
+   *  GRN date (the `today` parse day) at parseGrnBody, so a batch
+   *  always has an MFG to print unless the pack says otherwise.
+   *  A given date must be today or earlier, and on or before the
+   *  expiry when both are given. Per-batch, like expiry. */
+  mfg_date: string | null;
   /** (172, Candela C4) In-GRN discount % on this line (0–100); the
    *  line discount total is derived from it at create time. */
   discount_percent?: number | null;
@@ -279,7 +286,7 @@ function parseOptionalDate(value: unknown): string | null | undefined {
 /**
  * Parse a POST /api/retail/grns body:
  *   { supplierName (or supplier_name), supplierId?, branchId?,
- *     items: [{ productId, qty, costPaisa | cost, batchNo?, expiryDate }] }
+ *     items: [{ productId, qty, costPaisa | cost, batchNo?, expiryDate, mfgDate }] }
  * Cost follows the house convention: rupees (`cost`) or integer paisa
  * (`costPaisa`), never both; absent cost defaults to 0 (a free / bonus
  * delivery is legitimate, a malformed one is not).
@@ -291,6 +298,11 @@ function parseOptionalDate(value: unknown): string | null | undefined {
  * arrival is refused with a plain message. `today` is injectable
  * (YYYY-MM-DD) so tests can pin the boundary; it defaults to the
  * current UTC calendar day.
+ * MFG is OPTIONAL on every line (owner Dec 12, 2026 — stickers
+ * must show MFG): a blank line defaults to the GRN date (`today`),
+ * so every new batch has an MFG to print. A given date must be a
+ * real YYYY-MM-DD date, today or earlier, and on or before the
+ * expiry when both are given.
  */
 export function parseGrnBody(
   body: Record<string, unknown>,
@@ -428,6 +440,25 @@ export function parseGrnBody(
     if (expiry_date !== null && expiry_date < today) {
       return { error: `Line ${i + 1}: expiryDate must be today or later — expired stock cannot be received` };
     }
+    // MFG is optional (owner Dec 12, 2026): blank defaults to the
+    // GRN date so the batch always has an MFG for the sticker. A
+    // given date must be real, today or earlier, and on or before
+    // the expiry when both are given.
+    const rawMfg = raw.mfgDate ?? raw.mfg_date;
+    let mfg_date = parseExpiryDate(rawMfg);
+    if (mfg_date === undefined) {
+      return { error: `Line ${i + 1}: mfgDate must be a YYYY-MM-DD date` };
+    }
+    if (mfg_date === null) {
+      mfg_date = today;
+    } else {
+      if (mfg_date > today) {
+        return { error: `Line ${i + 1}: mfgDate must be today or earlier — a future manufacturing date cannot be received` };
+      }
+      if (expiry_date !== null && mfg_date > expiry_date) {
+        return { error: `Line ${i + 1}: mfgDate must be on or before expiryDate` };
+      }
+    }
     // (172, Candela C4) In-GRN discount % and purchase-tax % on the
     // line; per-line comment. Discount/tax totals are derived from
     // these at create time, never typed as money directly.
@@ -445,7 +476,7 @@ export function parseGrnBody(
     if (comment === undefined) {
       return { error: `Line ${i + 1}: comment must be a string (max 200 characters)` };
     }
-    items.push({ product_id, qty, cost_paisa, batch_no, expiry_date, discount_percent, purchase_tax_percent, comment });
+    items.push({ product_id, qty, cost_paisa, batch_no, expiry_date, mfg_date, discount_percent, purchase_tax_percent, comment });
   }
   return {
     supplier_name,
@@ -848,15 +879,20 @@ export interface BatchKey {
   product_id: string;
   batch_no: string;
   expiry_date: string | null;
+  /** Manufacturing date — part of the batch identity (owner Dec 12,
+   *  2026): same product + batch + expiry but a different MFG is a
+   *  different pile, so each sticker shows its own MFG. */
+  mfg_date: string | null;
 }
 
 /** The identity a received quantity merges under: same product +
- *  same batch number + same expiry (NULL expiry matches NULL). */
-export function batchKeyOf(item: Pick<GrnItemInput, "product_id" | "batch_no" | "expiry_date">): BatchKey {
+ *  same batch number + same expiry + same MFG (NULL matches NULL). */
+export function batchKeyOf(item: Pick<GrnItemInput, "product_id" | "batch_no" | "expiry_date" | "mfg_date">): BatchKey {
   return {
     product_id: item.product_id,
     batch_no: item.batch_no?.trim() ? item.batch_no.trim() : NO_BATCH,
     expiry_date: item.expiry_date,
+    mfg_date: item.mfg_date ?? null,
   };
 }
 
@@ -864,7 +900,8 @@ export function sameBatch(a: BatchKey, b: BatchKey): boolean {
   return (
     a.product_id === b.product_id &&
     a.batch_no === b.batch_no &&
-    a.expiry_date === b.expiry_date
+    a.expiry_date === b.expiry_date &&
+    a.mfg_date === b.mfg_date
   );
 }
 
@@ -900,7 +937,7 @@ export function weightedAverageCostPaisa(
 
 /**
  * Collapse GRN lines into one planned stock addition per batch key.
- * Two lines for the same product + batch + expiry merge into a single
+ * Two lines for the same product + batch + expiry + MFG merge into a single
  * addition (their quantities sum) instead of creating two batches;
  * the merged cost is the WEIGHTED AVERAGE of the lines' costs (DoE
  * money train A — the old "latest cost wins" repriced the whole
@@ -1123,6 +1160,8 @@ export interface HistoryBatch {
   qty_on_hand: number;
   cost_paisa: number;
   expiry_date: string | null;
+  /** Manufacturing date (owner Dec 12, 2026 sticker MFG). */
+  mfg_date: string | null;
   bin_code: string | null;
   markdown_percent: number | null;
   received_at: string | null;

@@ -86,6 +86,9 @@ interface ProductRow {
 interface StickerData {
   /** Batch expiry from the GRN line (already formatted). */
   expiry?: string;
+  /** Batch manufacturing date from the GRN line (already
+   *  formatted; owner Dec 12, 2026 — stickers must show MFG). */
+  mfg?: string;
   name: string;
   sku: string;
   code: string;
@@ -104,10 +107,11 @@ function netPricePaisa(p: ProductRow): number {
       );
 }
 
-function stickerData(p: ProductRow, code: string, expiryDate?: string | null): StickerData {
+function stickerData(p: ProductRow, code: string, expiryDate?: string | null, mfgDate?: string | null): StickerData {
   const net = netPricePaisa(p);
   return {
     expiry: expiryDate ? formatLabelExpiry(expiryDate) : undefined,
+    mfg: mfgDate ? formatLabelExpiry(mfgDate) : undefined,
     name: p.name,
     sku: p.sku,
     code,
@@ -134,6 +138,9 @@ const SAMPLE: StickerData = {
   // Sample expiry so ticking Expiry date in the designer/gallery
   // shows the EXP line at once (owner Dec 9: tick showed nothing).
   expiry: "31 Dec 2027",
+  // Sample MFG the same way (owner Dec 12: the MFG tick showed
+  // nothing) — ticking Manufacturing date shows MFG at once.
+  mfg: "12 Dec 2026",
   name: "Tapal Danedar 950g",
   sku: "8961103602015",
   code: "8961103602015",
@@ -145,6 +152,9 @@ const SAMPLE: StickerData = {
 
 interface PrintExtras {
   expiry: string;
+  /** Manufacturing date typed once per print run (owner Dec 12,
+   *  2026 — same pattern as the expiry print input). */
+  mfg: string;
   weight: string;
   customText: string;
   /** Candela Color field — typed once per print run (the product
@@ -275,6 +285,11 @@ function Sticker({
           {extras?.weight?.trim() || design?.weight?.trim()}
         </p>
       )}
+      {fields.mfg && (data.mfg || extras?.mfg || design?.mfg) && (
+        <p className="rounded-sm border border-black px-1 font-black uppercase leading-tight" style={{ order: ord("mfg"), fontSize: `${Math.max(2.4, h * 0.12) * fs}mm` }}>
+          MFG {data.mfg || formatLabelExpiry(extras?.mfg || design?.mfg)}
+        </p>
+      )}
       {fields.expiry && (data.expiry || extras?.expiry || design?.expiry) && (
         <p className="rounded-sm border border-black px-1 font-black uppercase leading-tight" style={{ order: ord("expiry"), fontSize: `${Math.max(2.4, h * 0.12) * fs}mm` }}>
           EXP {data.expiry || formatLabelExpiry(extras?.expiry || design?.expiry)}
@@ -372,6 +387,8 @@ export default function StickerTemplatesApp() {
     copies: number;
     /** GRN batch facts when loaded from a GRN (owner Dec 9). */
     expiryDate?: string | null;
+    /** GRN batch MFG (owner Dec 12, 2026). */
+    mfgDate?: string | null;
     batchNo?: string | null;
     receivedQty?: number;
   }
@@ -384,6 +401,7 @@ export default function StickerTemplatesApp() {
   const [minting, setMinting] = useState<string | null>(null);
   const [extras, setExtras] = useState<PrintExtras>({
     expiry: "",
+    mfg: "",
     weight: "1 kg",
     customText: "Thank you for shopping",
     color: "",
@@ -398,11 +416,12 @@ export default function StickerTemplatesApp() {
     heightMm: 30,
     layout: "barcode",
     fields: defaultFields(templateById("roll-50x30")!),
-    order: ["shopName", "name", "mrp", "price", "oldPrice", "weight", "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber"],
+    order: ["shopName", "name", "mrp", "price", "oldPrice", "weight", "mfg", "expiry", "customText", "sku", "color", "attribute", "barcode", "codeNumber"],
     fontScale: 1,
     bold: false,
     customText: "",
     expiry: "",
+    mfg: "",
     weight: "",
     color: "",
     attribute: "",
@@ -484,7 +503,8 @@ export default function StickerTemplatesApp() {
     // GRN entry (owner Dec 9, Nimbus copy): ?grn=<id> pre-loads
     // every received line, copies = received qty, batch expiry on
     // the sticker, GRN line order. Template/fields stay the last
-    // used ones, so it is Print Labels -> Print.
+    // used ones, so it is Print Labels -> Print. MFG loads the
+    // same way (owner Dec 12, 2026).
     try {
       const gid = new URLSearchParams(window.location.search).get("grn");
       if (gid) {
@@ -492,7 +512,7 @@ export default function StickerTemplatesApp() {
         apiGet<{
           grn: {
             id: string; grn_no: string; supplier_name: string; status: string;
-            items: { product_id: string | null; qty: number; batch_no: string | null; expiry_date: string | null }[];
+            items: { product_id: string | null; qty: number; batch_no: string | null; expiry_date: string | null; mfg_date: string | null }[];
           };
         }>(`/api/retail/grns/${encodeURIComponent(gid)}`)
           .then(async (res) => {
@@ -503,14 +523,17 @@ export default function StickerTemplatesApp() {
             const byId = new Map(prods.map((pr) => [pr.id, pr]));
             const next = new Map<string, SelEntry>();
             let anyExpiry = false;
+            let anyMfg = false;
             plan.forEach((e, i) => {
               const product = byId.get(e.productId);
               if (!product) return;
               if (e.expiryDate) anyExpiry = true;
+              if (e.mfgDate) anyMfg = true;
               next.set(`grn-${i}-${e.productId}`, {
                 product,
                 copies: e.copies,
                 expiryDate: e.expiryDate,
+                mfgDate: e.mfgDate,
                 batchNo: e.batchNo,
                 receivedQty: e.receivedQty,
               });
@@ -521,6 +544,7 @@ export default function StickerTemplatesApp() {
               supplier_name: res.grn.supplier_name, status: res.grn.status,
             });
             if (anyExpiry) setFields((f) => ({ ...f, expiry: true }));
+            if (anyMfg) setFields((f) => ({ ...f, mfg: true }));
             if (next.size === 0) {
               setError("This GRN has no items to print labels for — select products below.");
             }
@@ -553,11 +577,12 @@ export default function StickerTemplatesApp() {
     setFields(own.design.fields);
     setActiveDesign(own.design);
     // Saved design values fill the print inputs, so what was
-    // designed (expiry/weight/color) is what prints.
+    // designed (expiry/MFG/weight/color) is what prints.
     setExtras((e) => ({
       ...e,
       customText: own.design.customText || e.customText,
       expiry: own.design.expiry || e.expiry,
+      mfg: own.design.mfg || e.mfg,
       weight: own.design.weight || e.weight,
       color: own.design.color || e.color,
       attribute: own.design.attribute || e.attribute,
@@ -685,12 +710,12 @@ export default function StickerTemplatesApp() {
     if (!grnInfo) {
       entries.sort((a, b) => a[1].product.name.localeCompare(b[1].product.name));
     }
-    for (const [entryKey, { product, copies, expiryDate }] of entries) {
+    for (const [entryKey, { product, copies, expiryDate, mfgDate }] of entries) {
       if (product.no_barcode_print === true) continue;
       const codes = printableCodes(product);
       const code = codeByProduct.get(product.id) ?? codes[0] ?? product.sku;
       for (let i = 0; i < copies; i++) {
-        out.push({ key: `${entryKey}-${i}`, data: stickerData(product, code, expiryDate) });
+        out.push({ key: `${entryKey}-${i}`, data: stickerData(product, code, expiryDate, mfgDate) });
       }
     }
     return out;
@@ -802,8 +827,8 @@ export default function StickerTemplatesApp() {
               </p>
               <p className="text-muted">
                 Labels are set to the received quantity of each item — change any quantity below,
-                pick a template, then Print. Batch expiry prints on the sticker when the Expiry
-                field is on.
+                pick a template, then Print. Batch expiry and manufacturing date print on the
+                sticker when the Expiry and Manufacturing fields are on.
               </p>
               <Link
                 href={`/retail/stock/grn-detail?id=${grnInfo.id}`}
@@ -841,6 +866,7 @@ export default function StickerTemplatesApp() {
                         <span className="block text-xs text-muted">
                           Received {entry.receivedQty}
                           {entry.batchNo ? ` · Batch ${entry.batchNo}` : ""}
+                          {entry.mfgDate ? ` · MFG ${formatLabelExpiry(entry.mfgDate)}` : ""}
                           {entry.expiryDate ? ` · Expiry ${formatLabelExpiry(entry.expiryDate)}` : ""}
                           {" · "}
                           {codes.length > 0 ? `Barcode ${codeByProduct.get(p.id) ?? codes[0]}` : "Generate a barcode so it scans at the counter"}
@@ -1098,6 +1124,12 @@ export default function StickerTemplatesApp() {
                     Custom text
                     <input value={design.customText} onChange={(e) => setDesign((d) => ({ ...d, customText: e.target.value }))} placeholder="e.g. Fresh Stock" className={`${inputCls} mt-1 w-52`} aria-label="Designer custom text" />
                   </label>
+                  {design.fields.mfg && (
+                    <label className="text-sm text-muted">
+                      Manufacturing date
+                      <input type="date" value={design.mfg} onChange={(e) => setDesign((d) => ({ ...d, mfg: e.target.value }))} className={`${inputCls} mt-1 w-44`} aria-label="Designer manufacturing date" />
+                    </label>
+                  )}
                   {design.fields.expiry && (
                     <label className="text-sm text-muted">
                       Expiry date
@@ -1123,6 +1155,12 @@ export default function StickerTemplatesApp() {
                     </label>
                   )}
                 </div>
+                {design.fields.mfg && !design.mfg && (
+                  <p className="text-xs text-muted">
+                    Manufacturing date is ticked — pick the date above and it prints on every sticker.
+                    A batch MFG from a GRN still wins for that batch.
+                  </p>
+                )}
                 {design.fields.expiry && !design.expiry && (
                   <p className="text-xs text-muted">
                     Expiry date is ticked — pick the date above and it prints on every sticker.
@@ -1145,7 +1183,7 @@ export default function StickerTemplatesApp() {
                       }}
                     >
                       <div style={{ transform: `scale(${previewScale(designToTemplate("preview", "Preview", design), 290, 230)})`, transformOrigin: "top left", position: "absolute" }}>
-                        <Sticker t={designToTemplate("preview", "Preview", design)} data={{ ...SAMPLE, expiry: design.expiry ? formatLabelExpiry(design.expiry) : SAMPLE.expiry }} fields={design.fields} shopName={shopName} extras={{ ...extras, expiry: "", weight: design.weight ? "" : "1 kg", color: design.color ? "" : "Red", attribute: "" }} design={design} />
+                        <Sticker t={designToTemplate("preview", "Preview", design)} data={{ ...SAMPLE, mfg: design.mfg ? formatLabelExpiry(design.mfg) : SAMPLE.mfg, expiry: design.expiry ? formatLabelExpiry(design.expiry) : SAMPLE.expiry }} fields={design.fields} shopName={shopName} extras={{ ...extras, mfg: "", expiry: "", weight: design.weight ? "" : "1 kg", color: design.color ? "" : "Red", attribute: "" }} design={design} />
                       </div>
                     </div>
                   ) : (
@@ -1238,6 +1276,12 @@ export default function StickerTemplatesApp() {
                 })}
               </div>
               <div className="mt-4 space-y-2">
+                {fields.mfg && (
+                  <label className="block text-sm text-muted">
+                    Manufacturing date (prints on every sticker)
+                    <input type="date" value={extras.mfg} onChange={(e) => setExtras((x) => ({ ...x, mfg: e.target.value }))} className={`${inputCls} mt-1`} aria-label="Manufacturing date to print" />
+                  </label>
+                )}
                 {fields.expiry && (
                   <label className="block text-sm text-muted">
                     Expiry date (prints on every sticker)

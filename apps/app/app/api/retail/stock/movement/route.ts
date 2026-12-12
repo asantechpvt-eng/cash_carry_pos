@@ -138,6 +138,7 @@ export async function GET(req: Request) {
       // branch's batches or receipts.
       const batches = await client.query(
         `SELECT id, batch_no, qty_on_hand, cost_paisa, expiry_date,
+                mfg_date::text AS mfg_date,
                 bin_code, markdown_percent, received_at
            FROM stock_batches
           WHERE product_id = $1 AND qty_on_hand > 0${clause ? clause.sql : ""}
@@ -172,6 +173,7 @@ export async function GET(req: Request) {
           qty_on_hand: Number(b.qty_on_hand),
           cost_paisa: Number(b.cost_paisa),
           expiry_date: b.expiry_date,
+          mfg_date: (b.mfg_date as string | null) ?? null,
           bin_code: b.bin_code,
           markdown_percent:
             b.markdown_percent === null ? null : Number(b.markdown_percent),
