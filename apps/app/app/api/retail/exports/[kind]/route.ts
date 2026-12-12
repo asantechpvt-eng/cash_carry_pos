@@ -716,12 +716,17 @@ const branchRole = await sessionRole(session);
   // range, so the downloaded file identifies itself; every other
   // kind keeps the generic kind filename.
   let exportName: string = kind;
+  // (Dec 12, 2026) The tenant name, for the premium PDF header
+  // band — captured here so EVERY kind gets it, not only the arms
+  // that call withShopName below.
+  let shopName: string | null = null;
   const table: ExportTable | null = await withTenant(session.tenantId, async (client) => {
     // (175, Candela C6) The formal A-suite files carry the shop
-    // name in their subtitle — same header as the screen.
+    // name in their header — same header as the screen.
     const businessName = await fetchTenantName(client, session.tenantId);
+    shopName = businessName;
     const withShopName = (t: ExportTable): ExportTable =>
-      businessName ? { ...t, subtitle: `${businessName} — ${t.subtitle ?? ""}`.trim() } : t;
+      businessName ? { ...t, shopName: businessName } : t;
     if (kind === "products") {
       // Category filter (owner Dec 8, 2026): the Products list
       // Export CSV carries the active category, so the file is the
@@ -2210,5 +2215,8 @@ const branchRole = await sessionRole(session);
     if (ledgerPartyMissing) return notFound("Customer or supplier not found");
     return badRequest("from/to must be in YYYY-MM-DD format");
   }
-  return exportFileResponse(table, exportName, format);
+  // Every kind leaves with the shop name for the PDF header band,
+  // even arms that never call withShopName.
+  const withShop = shopName && !table.shopName ? { ...table, shopName } : table;
+  return exportFileResponse(withShop, exportName, format);
 }

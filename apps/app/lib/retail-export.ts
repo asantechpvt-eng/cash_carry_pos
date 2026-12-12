@@ -58,6 +58,13 @@ export interface ExportColumn {
 export interface ExportTable {
   title: string;
   subtitle?: string;
+  /** Shop name for the PDF header band — the export route fills
+   *  this from the tenant name. Never invented: no address/phone
+   *  is stored for the shop, so no shopLines are filled today. */
+  shopName?: string;
+  /** Shop address / phone lines under the name, when a source
+   *  for them exists. Empty today — do not fill with guesses. */
+  shopLines?: string[];
   columns: ExportColumn[];
   /** One value per column; money columns hold integer paisa. */
   rows: unknown[][];
@@ -147,48 +154,139 @@ export function renderCsv(table: ExportTable): string {
 // PDF — jspdf, hand-drawn table (no autotable dependency).
 // ---------------------------------------------------------------------------
 
-const PDF_MARGIN_MM = 12;
-const PDF_ROW_H_MM = 7;
+// ---------------------------------------------------------------------------
+// PDF — jspdf, hand-drawn table (no autotable dependency).
+//
+// Layout rules (owner Dec 12, 2026 — downloaded PDFs were unreadable:
+// columns overlapped, headers collided, amounts cut to "Rs ..."):
+//  * Orientation follows the table: portrait up to 7 columns,
+//    landscape A4 above that, so a 13-column report gets 273mm
+//    of content width instead of 186mm.
+//  * Font size adapts (9pt, then 8pt, then 7pt) until every column's
+//    widest value fits on one line.
+//  * Cells NEVER truncate: long text wraps onto more lines and the
+//    row grows taller. A money figure is never cut — if it cannot
+//    fit even at 7pt the font step above has already shrunk it
+//    into range, and numeric columns keep their full natural width.
+//  * Headers wrap the same way, the table header repeats on every
+//    page, and the totals row is always drawn complete.
+// CSV / Excel are untouched by this section.
+// ---------------------------------------------------------------------------
+
+const PDF_MARGIN_MM = 10;
 const PDF_HEADER_FILL = "#14532d"; // AsanTech dark green
 const PDF_TITLE = "#14532d";
+const PDF_FONT_SIZES = [9, 8, 7] as const;
 
-function truncateToWidth(doc: jsPDF, text: string, maxWidth: number): string {
-  if (doc.getTextWidth(text) <= maxWidth) return text;
-  let t = text;
-  while (t.length > 1 && doc.getTextWidth(`${t}…`) > maxWidth) t = t.slice(0, -1);
-  return `${t}…`;
+/** Lines of `text` wrapped to `maxWidth` — never truncated. */
+function wrapPdfText(doc: jsPDF, text: string, maxWidth: number): string[] {
+  if (text === "") return [""];
+  const lines = doc.splitTextToSize(text, Math.max(maxWidth, 4)) as string[];
+  return lines.length > 0 ? lines : [text];
+}
+
+/** Natural + minimum widths (mm) of every column at `fontSize`:
+ *  numeric columns need their full widest value on one line;
+ *  text columns only need their longest single word (they wrap). */
+function pdfColumnWidths(
+  doc: jsPDF,
+  table: ExportTable,
+  fontSize: number,
+): { min: number[]; natural: number[] } {
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(fontSize);
+  const allRows = [...table.rows, ...(table.totals ? [table.totals] : [])];
+  const min = table.columns.map((col, i) => {
+    let w = 0;
+    const words = col.header.split(/\s+/);
+    for (const word of words) w = Math.max(w, doc.getTextWidth(word));
+    for (const row of allRows) {
+      if (isNumericFormat(col)) {
+        w = Math.max(w, doc.getTextWidth(pdfCellText(row[i], col)));
+      } else {
+        // Text columns wrap — but a single unbreakable word (a date,
+        // an ID, a code) must still fit whole on one line.
+        for (const word of String(pdfCellText(row[i], col)).split(/\s+/)) {
+          w = Math.max(w, doc.getTextWidth(word));
+        }
+      }
+    }
+    // +6 (not +4): splitTextToSize rounds a hair wider than
+    // getTextWidth, and a money figure must never wrap at its space.
+    return Math.max(w + 6, 12);
+  });
+  const natural = table.columns.map((col, i) => {
+    let w = doc.getTextWidth(col.header);
+    for (const row of allRows) {
+      w = Math.max(w, doc.getTextWidth(pdfCellText(row[i], col)));
+    }
+    // +6 (not +4): splitTextToSize rounds a hair wider than
+    // getTextWidth, and a money figure must never wrap at its space.
+    return Math.min(Math.max(w + 6, 12), 64);
+  });
+  return { min, natural };
 }
 
 export function renderPdf(table: ExportTable): Buffer {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const wide = table.columns.length > 7;
+  const doc = new jsPDF({
+    orientation: wide ? "landscape" : "portrait",
+    unit: "mm",
+    format: "a4",
+  });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const contentW = pageW - PDF_MARGIN_MM * 2;
   const generated = `Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`;
 
-  // Column widths: proportional to the widest formatted cell
-  // (header or any row, capped), numeric columns right-aligned.
-  // The table ALWAYS fills the full content width: columns are
-  // scaled up when the content is narrow (a 2–3 column table
-  // used to sit at half the page) as well as down when it is
-  // wide, so no PDF ships a half-width table.
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  const widths = table.columns.map((col, i) => {
-    let w = doc.getTextWidth(col.header);
-    for (const row of [...table.rows, ...(table.totals ? [table.totals] : [])]) {
-      w = Math.max(w, doc.getTextWidth(truncateToWidth(doc, pdfCellText(row[i], col), 90)));
+  // Pick the largest font size whose minimum column widths fit.
+  let fontSize = PDF_FONT_SIZES[PDF_FONT_SIZES.length - 1];
+  let colW: number[] = [];
+  for (const size of PDF_FONT_SIZES) {
+    const { min, natural } = pdfColumnWidths(doc, table, size);
+    const minTotal = min.reduce((a, b) => a + b, 0);
+    if (minTotal <= contentW) {
+      fontSize = size;
+      // Start from natural widths; shrink only the text columns
+      // (they wrap) until the table fits.
+      colW = [...natural];
+      let total = colW.reduce((a, b) => a + b, 0);
+      if (total > contentW) {
+        let over = total - contentW;
+        const shrinkable = colW.map((w, i) => w - min[i]);
+        const shrinkTotal = shrinkable.reduce((a, b) => a + b, 0);
+        if (shrinkTotal > 0) {
+          colW = colW.map((w, i) => w - (over * shrinkable[i]) / shrinkTotal);
+          total = colW.reduce((a, b) => a + b, 0);
+          over = total - contentW;
+        }
+        if (over > 0) {
+          // Last resort: scale everything down proportionally;
+          // at this point every column is at its minimum, so this
+          // only fires for pathological values.
+          const scale = contentW / total;
+          colW = colW.map((w) => w * scale);
+        }
+      }
+      break;
     }
-    return Math.min(Math.max(w + 4, isNumericFormat(col) ? 16 : 14), 72);
-  });
-  const totalW = widths.reduce((a, b) => a + b, 0);
-  const scale = totalW > 0 ? contentW / totalW : 1;
-  const colW = widths.map((w) => w * scale);
+    colW = min;
+  }
   const colX: number[] = [];
+  // Full width: stretch the table to the content width, so a
+  // 2-column statement does not sit in half the page (owner
+  // Dec 12, 2026, A-01 screenshot).
+  const colTotal = colW.reduce((a, b) => a + b, 0);
+  if (colTotal < contentW) {
+    const expand = contentW / colTotal;
+    colW = colW.map((w) => w * expand);
+  }
   colW.reduce((x, w, i) => {
     colX[i] = x;
     return x + w;
   }, PDF_MARGIN_MM);
+  const lineH = fontSize * 0.48;
+  const cellPad = 2;
 
   let page = 1;
   const footer = () => {
@@ -199,88 +297,172 @@ export function renderPdf(table: ExportTable): Buffer {
     doc.text("AsanTech Retail POS", PDF_MARGIN_MM, pageH - 8);
     doc.setTextColor("#000000");
   };
+  // Premium header band (owner Dec 12, 2026 — Nimbus-style or
+  // better): centred shop name, thin green rule, centred report
+  // title, centred subtitle (wrapped, never cut) and generated
+  // line. Everything centred, like the Nimbus invoice header.
   const header = (y: number): number => {
+    let ny = y;
+    if (table.shopName) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+      doc.setTextColor(PDF_TITLE);
+      for (const line of wrapPdfText(doc, table.shopName, contentW)) {
+        doc.text(line, pageW / 2, ny, { align: "center" });
+        ny += 7;
+      }
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor("#4b5563");
+      for (const shopLine of table.shopLines ?? []) {
+        for (const line of wrapPdfText(doc, shopLine, contentW)) {
+          doc.text(line, pageW / 2, ny, { align: "center" });
+          ny += 5;
+        }
+      }
+      doc.setDrawColor(PDF_TITLE);
+      doc.setLineWidth(0.4);
+      doc.line(PDF_MARGIN_MM, ny + 1, pageW - PDF_MARGIN_MM, ny + 1);
+      doc.setLineWidth(0.2);
+      ny += 7;
+    }
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(15);
+    doc.setFontSize(14);
     doc.setTextColor(PDF_TITLE);
-    doc.text(table.title, PDF_MARGIN_MM, y);
+    for (const line of wrapPdfText(doc, table.title, contentW)) {
+      doc.text(line, pageW / 2, ny, { align: "center" });
+      ny += 7;
+    }
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.setTextColor("#4b5563");
-    let ny = y + 6;
     if (table.subtitle) {
-      // Wrap the subtitle to the content width — a long subtitle
-      // used to run off the right edge of the page ("net of re…").
-      for (const line of doc.splitTextToSize(table.subtitle, contentW)) {
-        doc.text(line, PDF_MARGIN_MM, ny);
+      for (const line of wrapPdfText(doc, table.subtitle, contentW)) {
+        doc.text(line, pageW / 2, ny, { align: "center" });
         ny += 5;
       }
     }
-    doc.text(generated, PDF_MARGIN_MM, ny);
+    doc.setFontSize(8);
+    doc.text(generated, pageW / 2, ny, { align: "center" });
     doc.setTextColor("#000000");
     return ny + 6;
   };
   const drawTableHeader = (y: number): number => {
-    doc.setFillColor(PDF_HEADER_FILL);
-    doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
+    doc.setFontSize(fontSize);
+    const headerLines = table.columns.map((col, i) =>
+      wrapPdfText(doc, col.header, colW[i] - cellPad * 2),
+    );
+    const lines = Math.max(...headerLines.map((l) => l.length), 1);
+    const h = lines * lineH + cellPad;
+    doc.setFillColor(PDF_HEADER_FILL);
+    doc.rect(PDF_MARGIN_MM, y, contentW, h, "F");
     doc.setTextColor("#ffffff");
     table.columns.forEach((col, i) => {
-      const x = colX[i] + (isNumericFormat(col) ? colW[i] - 2 : 2);
-      doc.text(col.header, x, y + 4.8, { align: isNumericFormat(col) ? "right" : "left" });
+      const x = colX[i] + (isNumericFormat(col) ? colW[i] - cellPad : cellPad);
+      headerLines[i].forEach((line, li) => {
+        doc.text(line, x, y + cellPad + lineH * (li + 0.72), {
+          align: isNumericFormat(col) ? "right" : "left",
+        });
+      });
     });
     doc.setTextColor("#000000");
-    return y + PDF_ROW_H_MM;
+    return y + h;
+  };
+
+  // Continuation pages repeat a compact centred title plus the
+  // shaded table header, so every page reads as the same report.
+  const continuationHeader = (): number => {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(PDF_TITLE);
+    doc.text(table.title, pageW / 2, 12, { align: "center" });
+    doc.setTextColor("#000000");
+    return drawTableHeader(16);
   };
 
   let y = header(16);
   y = drawTableHeader(y);
+  /** Money sign colour (owner Dec 12, 2026 — Cash+ green /
+   *  Cash- red, whole software): plus/in green, minus/out red
+   *  with its minus sign, zero muted. */
+  const moneyTone = (value: unknown, col: ExportColumn): string | null => {
+    if (col.format !== "money" || typeof value !== "number") return null;
+    if (value < 0) return "#dc2626";
+    if (value > 0) return "#15803d";
+    return "#6b7280";
+  };
   const drawRow = (
     row: unknown[],
     flags: { bold?: boolean; highlight?: boolean; moneyTone?: "green" | "red" },
-    fill: boolean,
+    stripe: boolean,
   ) => {
-    if (y + PDF_ROW_H_MM > pageH - 14) {
+    const kind: "body" | "subtotal" | "total" = flags.highlight
+      ? "total"
+      : flags.bold
+        ? "subtotal"
+        : "body";
+    const bold = kind !== "body";
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(fontSize);
+    const cellLines = table.columns.map((col, i) =>
+      wrapPdfText(doc, pdfCellText(row[i], col), colW[i] - cellPad * 2),
+    );
+    const lines = Math.max(...cellLines.map((l) => l.length), 1);
+    const h = lines * lineH + cellPad;
+    if (y + h > pageH - 14) {
       footer();
       doc.addPage();
       page += 1;
-      y = drawTableHeader(14);
+      y = continuationHeader();
     }
-    // Highlight (e.g. Net income) wins over the zebra stripe.
-    if (flags.highlight) {
+    // Totals band: prominent light-green fill + rules top and
+    // bottom. Subtotal lines (A-01 Net revenue / Gross profit /
+    // Net income): lighter green fill + top rule. Plain rows keep
+    // the zebra stripe.
+    if (kind === "total") {
       doc.setFillColor("#dcfce7");
-      doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
-    } else if (fill) {
+      doc.rect(PDF_MARGIN_MM, y, contentW, h, "F");
+    } else if (kind === "subtotal") {
+      doc.setFillColor("#f0fdf4");
+      doc.rect(PDF_MARGIN_MM, y, contentW, h, "F");
+    } else if (stripe) {
       doc.setFillColor("#f3f4f6");
-      doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
+      doc.rect(PDF_MARGIN_MM, y, contentW, h, "F");
     }
-    const bold = flags.bold === true;
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(9);
-    table.columns.forEach((col, i) => {
-      const text = truncateToWidth(doc, pdfCellText(row[i], col), colW[i] - 4);
-      const x = colX[i] + (isNumericFormat(col) ? colW[i] - 2 : 2);
-      // Money follows the app's Cash rule: minus is red, a flagged
-      // gain (e.g. Cash Extra) is green; everything else is ink.
-      let color = "#111827";
-      if (col.format === "money") {
-        const v = numValue(row[i]);
-        if (flags.moneyTone === "green" && v > 0) color = "#15803d";
-        else if (flags.moneyTone === "red" || v < 0) color = "#dc2626";
-      }
-      doc.setTextColor(color);
-      doc.text(text, x, y + 4.8, { align: isNumericFormat(col) ? "right" : "left" });
-    });
-    if (bold) {
+    if (kind !== "body") {
       doc.setDrawColor("#14532d");
       doc.line(PDF_MARGIN_MM, y, pageW - PDF_MARGIN_MM, y);
+      if (kind === "total") {
+        doc.line(PDF_MARGIN_MM, y + h, pageW - PDF_MARGIN_MM, y + h);
+      }
     }
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(fontSize);
+    table.columns.forEach((col, i) => {
+      // A row flag overrides the automatic sign colour (e.g. a
+      // positive Cash Extra is green); otherwise money follows
+      // its sign — plus green, minus red, zero muted.
+      let tone = moneyTone(row[i], col);
+      if (col.format === "money" && typeof row[i] === "number") {
+        if (flags.moneyTone === "green" && row[i] > 0) tone = "#15803d";
+        else if (flags.moneyTone === "red") tone = "#dc2626";
+      }
+      doc.setTextColor(tone ?? "#111827");
+      const x = colX[i] + (isNumericFormat(col) ? colW[i] - cellPad : cellPad);
+      cellLines[i].forEach((line, li) => {
+        doc.text(line, x, y + cellPad + lineH * (li + 0.72), {
+          align: isNumericFormat(col) ? "right" : "left",
+        });
+      });
+    });
     doc.setTextColor("#000000");
-    y += PDF_ROW_H_MM;
+    y += h;
   };
-  table.rows.forEach((row, i) => drawRow(row, table.rowFlags?.[i] ?? {}, i % 2 === 1));
-  if (table.totals) drawRow(table.totals, { bold: true }, false);
+  table.rows.forEach((row, i) =>
+    drawRow(row, table.rowFlags?.[i] ?? {}, i % 2 === 1),
+  );
+  if (table.totals) drawRow(table.totals, { bold: true, highlight: true }, false);
   if (table.rows.length === 0) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
@@ -299,6 +481,7 @@ export function renderPdf(table: ExportTable): Buffer {
 
 export function renderXlsx(table: ExportTable): Buffer {
   const rows: (string | number)[][] = [];
+  if (table.shopName) rows.push([table.shopName]);
   rows.push([table.title]);
   if (table.subtitle) rows.push([table.subtitle]);
   rows.push([`Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`]);
@@ -310,7 +493,7 @@ export function renderXlsx(table: ExportTable): Buffer {
     rows.push(table.totals.map((value, i) => xlsxCellValue(value, table.columns[i])));
   }
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  const headerRowIdx = table.subtitle ? 3 : 2; // 0-based row of headers
+  const headerRowIdx = (table.shopName ? 1 : 0) + (table.subtitle ? 3 : 2); // 0-based row of headers
   // Money columns get a 2dp number format (data + totals rows).
   for (let r = headerRowIdx + 1; r < rows.length; r++) {
     table.columns.forEach((col, c) => {
@@ -1444,6 +1627,7 @@ export interface IncomeStatementExportLine {
   label: string;
   amount_paisa: number;
   record_type: string;
+  /** A subtotal / total line (bold in the formal layout). */
   bold?: boolean;
 }
 
@@ -1460,7 +1644,16 @@ export function incomeStatementExportTable(
       { key: "record_type", header: "Record Type" },
       { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
     ],
-    rows: lines.map((l) => [l.label, l.record_type, l.amount_paisa]),
+    // Owner Dec 12, 2026: "Manual Profit" is renamed "Other
+    // Income" (separate rename train owns the screen label in
+    // buildIncomeStatement — this maps the old label so the PDF
+    // already carries the new name, and is a no-op once that
+    // train lands).
+    rows: lines.map((l) => [
+      l.label === "Add: Manual profits" ? "Add: Other Income" : l.label,
+      l.record_type,
+      l.amount_paisa,
+    ]),
     // PDF: subtotals bold, Net income highlighted green, a positive
     // Cash Extra amount green (its shortage twin is red by the
     // negative-money rule). CSV/Excel ignore these flags.
