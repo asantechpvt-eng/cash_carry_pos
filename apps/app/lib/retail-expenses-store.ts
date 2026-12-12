@@ -196,7 +196,7 @@ export async function fetchExpenseHeads(
   const res = await client.query<ExpenseHeadOption>(
     `SELECT id, code, name FROM accounts
       WHERE type = 'expense' AND is_active = true
-        AND code NOT IN ('5060')
+        AND code NOT IN ('5060', '5100', '5200')
       ORDER BY name`,
   );
   return res.rows;

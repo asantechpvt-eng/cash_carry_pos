@@ -72,6 +72,11 @@ const DEFAULT_ACCOUNTS: {
   { code: "5030", name: "Supplies Expense", type: "expense" },
   { code: "5040", name: "Marketing Expense", type: "expense" },
   { code: "5050", name: "Repairs & Maintenance", type: "expense" },
+  // Ready expense categories (owner Dec 13, 2026: head banane ki
+  // field kahin bhi nahi — categories fixed ready list hi hai).
+  { code: "5051", name: "Gas Expense", type: "expense" },
+  { code: "5052", name: "Transport Expense", type: "expense" },
+  { code: "5053", name: "Diesel Expense", type: "expense" },
   // Cash Shortage (207): a Shift Close drawer shortfall journals here
   // (Dr Cash Shortage / Cr Cash) so the short amount hits profit
   // like any other expense. ensureChartOfAccounts inserts it for
@@ -88,6 +93,9 @@ const DEFAULT_CATEGORIES: { name: string; accountCode: string }[] = [
   { name: "Supplies", accountCode: "5030" },
   { name: "Marketing", accountCode: "5040" },
   { name: "Repairs & Maintenance", accountCode: "5050" },
+  { name: "Gas Expense", accountCode: "5051" },
+  { name: "Transport Expense", accountCode: "5052" },
+  { name: "Diesel Expense", accountCode: "5053" },
   { name: "Miscellaneous", accountCode: "5000" },
   // Cash Shortage (207): system category for Shift Close shortfalls.
   // Deliberately NOT an AUTO category (lib/expense-management-core)

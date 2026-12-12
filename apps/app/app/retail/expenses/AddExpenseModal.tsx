@@ -2,10 +2,10 @@
 
 // Add Expense popup (owner Dec 9, 2026): no separate page, no
 // side info panel — Add Expense opens this premium popup on the
-// Expenses page. Owner Dec 13, 2026: expense type/category
-// sirf yahin se banta hai — "+ Create Head" right here, saves
-// and selects at once (Transport, Diesel, Rent…). Account
-// Heads page par head banane ka option nahi hai. Payment by Cash / Card (Card Bank) / Bank Transfer
+// Expenses page. Owner Dec 13, 2026: head banane ki field
+// kahin bhi nahi — expense categories fixed ready list hain
+// (Operating, Rent, Utilities, Supplies, Marketing, Repairs,
+// Gas, Transport, Diesel, Salary), sirf select karna hai. Payment by Cash / Card (Card Bank) / Bank Transfer
 // (chosen bank) / H-Office (named ledger account — balance goes
 // down, drawer untouched), branch, detail note — every expense
 // journals and is mentioned in Account Transactions, A-21/A-27,
@@ -65,26 +65,18 @@ export default function AddExpenseModal({
   heads: initialHeads,
   banks,
   branches,
-  canCreateHead = true,
   onClose,
   onSaved,
 }: {
   heads: ExpenseHeadOption[];
   banks: ExpenseBankOption[];
   branches: ExpenseBranchOption[];
-  // (Dec 13, 2026) Till par head create bilkul nahi — new
-  // expense category sirf Expense tab page se banti hai. Till
-  // popup mein sirf existing category select hoti hai, koi
-  // create button, koi hint line nahi.
-  canCreateHead?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const today = useMemo(() => currentShiftDate(), []);
   const [heads, setHeads] = useState(initialHeads);
   const [headId, setHeadId] = useState("");
-  const [newHead, setNewHead] = useState("");
-  const [creatingHead, setCreatingHead] = useState(false);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
@@ -130,41 +122,6 @@ export default function AddExpenseModal({
     date <= today &&
     (paidFrom !== "bank" || bankId !== "") &&
     (paidFrom !== "h_office" || hOfficeAccountId !== "");
-
-  const createHead = async () => {
-    const name = newHead.trim();
-    if (!name || creatingHead) return;
-    setCreatingHead(true);
-    setError(null);
-    try {
-      const code = String(
-        Math.max(
-          6099,
-          ...heads
-            .map((h) => Number(h.code))
-            .filter((n) => Number.isInteger(n) && n >= 6000 && n < 7000),
-        ) + 1,
-      );
-      const res = await apiPost<{ head: ExpenseHeadOption }>(
-        "/api/retail/accounts/heads",
-        { code, name, type: "expense", opening: 0 },
-      );
-      setHeads((prev) =>
-        [...prev, res.head].sort((a, b) => a.name.localeCompare(b.name)),
-      );
-      setHeadId(res.head.id);
-      setNewHead("");
-    } catch (e) {
-      const msg = (e as Error).message;
-      setError(
-        /not allowed|403/.test(msg)
-          ? "Only the owner or supervisor can add a head — ask them to add it from the Expense tab."
-          : msg,
-      );
-    } finally {
-      setCreatingHead(false);
-    }
-  };
 
   const save = async () => {
     if (!complete || busy) return;
@@ -224,7 +181,7 @@ export default function AddExpenseModal({
         <p className="mb-3 text-xs text-muted">
           Cash (Cash-) reduces today&apos;s expected cash · Card / Bank Transfer
           deducts that bank · H-Office deducts the H-Office ledger,
-          drawer untouched · New expense type? Create it below.
+          drawer untouched · Select a category from the ready list.
         </p>
 
         <form
@@ -236,15 +193,15 @@ export default function AddExpenseModal({
           }}
         >
           <div className={branches.length > 1 ? "grid grid-cols-4 gap-3" : "grid grid-cols-3 gap-3"}>
-            <CompactField label="Expense Head *">
+            <CompactField label="Expense Category *">
               <select
                 className={compactInputCls}
                 value={headId}
                 onChange={(e) => setHeadId(e.target.value)}
                 autoFocus
-                aria-label="Expense head"
+                aria-label="Expense category"
               >
-                <option value="">Select expense head…</option>
+                <option value="">Select category…</option>
                 {heads.map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.name}
@@ -293,26 +250,6 @@ export default function AddExpenseModal({
             )}
           </div>
 
-          {canCreateHead ? (
-            <div className="flex gap-2">
-              <input
-                className={`${compactInputCls} mt-0 flex-1`}
-                type="text"
-                value={newHead}
-                placeholder="New head — e.g. Transport, Diesel, Rent"
-                onChange={(e) => setNewHead(e.target.value)}
-                aria-label="New expense head name"
-              />
-              <button
-                type="button"
-                className={`${btnGhostCls} h-[38px] shrink-0`}
-                disabled={!newHead.trim() || creatingHead}
-                onClick={() => void createHead()}
-              >
-                {creatingHead ? "Creating…" : "+ Create Head"}
-              </button>
-            </div>
-          ) : null}
 
           <CompactField label="Paid From *">
             <div className="mt-1 flex gap-1.5">

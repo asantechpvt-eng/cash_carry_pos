@@ -147,9 +147,9 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
   useRetailRefresh(() => load(customRange ? "all" : filter));
 
   const expenses = data?.expenses ?? [];
-  // Expense categories (owner Dec 13, 2026): created only from
-  // this Expense tab (Add Expense "+ Create Head") — the filter
-  // and category totals read the same name off every row.
+  // Expense categories (owner Dec 13, 2026): fixed ready list,
+  // head banane ki field kahin nahi — the filter and category
+  // totals read the same name off every row.
   const categories = useMemo(
     () =>
       Array.from(
@@ -660,7 +660,6 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
           heads={data?.expense_heads ?? []}
           banks={data?.banks ?? []}
           branches={data?.branches ?? []}
-          canCreateHead={data?.can_create_head ?? true}
           onClose={() => setAddOpen(false)}
           onSaved={() => void load(customRange ? "all" : filter)}
         />

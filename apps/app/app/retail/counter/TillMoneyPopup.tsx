@@ -143,7 +143,6 @@ function TillExpensePopup({
       heads={options.expense_heads ?? []}
       banks={options.banks ?? []}
       branches={[{ id: branchId, name: branchName }]}
-      canCreateHead={false}
       onClose={onClose}
       onSaved={() =>
         onSaved(
