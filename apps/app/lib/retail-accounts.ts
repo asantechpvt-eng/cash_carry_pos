@@ -34,6 +34,34 @@ export function isAccountHeadType(v: unknown): v is AccountHeadType {
   );
 }
 
+/**
+ * Next free expense-head code (owner Dec 12, 2026 — till Expense
+ * popup head-create error): the popup only sees expense heads, so
+ * it picks max(expense 6000s)+1 — on live that is 6100, already
+ * taken by a liability head (XYZ), so every create failed 409
+ * "Account code 6100 already exists". The server must allocate
+ * against ALL account codes: the first free code from `wanted`
+ * up to 6999, or null when the whole 6000–6999 range is full.
+ */
+export function nextFreeExpenseHeadCode(
+  wantedCode: string,
+  takenCodes: string[],
+): string | null {
+  const wanted = Number(wantedCode);
+  if (!Number.isInteger(wanted) || wanted < 6000 || wanted > 6999) {
+    return null;
+  }
+  const taken = new Set(
+    takenCodes
+      .map((c) => Number(c))
+      .filter((n) => Number.isInteger(n)),
+  );
+  for (let code = wanted; code <= 6999; code++) {
+    if (!taken.has(code)) return String(code);
+  }
+  return null;
+}
+
 /** Normal balance side: assets/expenses grow on debit, the rest on
  *  credit. Balance shown = movement in the normal direction. */
 export function headBalancePaisa(
