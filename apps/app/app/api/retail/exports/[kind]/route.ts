@@ -1769,6 +1769,8 @@ const branchRole = await sessionRole(session);
           counted_qty: r.counted_qty,
           variance_qty: r.variance_qty,
           value_paisa: r.value_paisa,
+          count_type: r.count_type,
+          applied: r.applied,
         })),
         from,
         to,

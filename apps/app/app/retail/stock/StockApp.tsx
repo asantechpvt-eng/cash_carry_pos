@@ -264,8 +264,9 @@ export default function StockApp({
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
   // Stock page redesign (owner Dec 7, 2026): one tab visible at a
   // time — no more scroll-upon-scroll. "Stock" is the main tab;
-  // the rest (GRNs, adjustments, returns, counts, vendor schemes)
-  // live behind their own tabs. KPI boxes sit collapsed behind one
+  // the rest (GRNs, adjustments, returns, vendor schemes) live
+  // behind their own tabs — counts live inside Audit Stock (owner
+  // Dec 12, 2026: one count-and-adjust flow, no Stock Counts tab).
   // summary line (KKR-style) so they stop eating the page.
   const [tab, setTab] = useState<"stock" | "grns" | "audit" | StockWave1Section | "transfers">(initialTab ?? "stock");
   // Sidebar Find deep link (owner order, 7 Dec 2026: inner tabs
@@ -275,8 +276,12 @@ export default function StockApp({
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   useEffect(() => {
-    const known = ["stock", "grns", "adjustments", "returns", "counts", "audit", "vendor", "transfers"];
-    if (tabParam && known.includes(tabParam)) {
+    // "counts" deep links open Audit Stock now (owner Dec 12,
+    // 2026 — Stock Counts folded into Audit Stock).
+    const known = ["stock", "grns", "adjustments", "returns", "audit", "vendor", "transfers"];
+    if (tabParam === "counts") {
+      setTab("audit");
+    } else if (tabParam && known.includes(tabParam)) {
       setTab(tabParam as typeof tab);
     }
   }, [tabParam]);
@@ -528,7 +533,10 @@ export default function StockApp({
             { key: "grns", label: `GRNs${grns.filter((g) => g.status === "received" || g.status === "draft").length > 0 ? ` (${grns.filter((g) => g.status === "received" || g.status === "draft").length})` : ""}` },
             { key: "adjustments", label: "Adjustments" },
             { key: "returns", label: "Purchase Returns" },
-            { key: "counts", label: "Stock Counts" },
+            // No "Stock Counts" tab (owner Dec 12, 2026 — one
+            // count-and-adjust flow): counts live inside Audit
+            // Stock, which lists audits + full/cycle counts
+            // together and opens each in place.
             { key: "audit", label: "Audit Stock" },
             { key: "vendor", label: "Vendor Schemes" },
             // Dec 8, 2026, owner order: branch transfers inside

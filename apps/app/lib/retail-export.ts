@@ -2579,6 +2579,10 @@ export interface AuditExportRow {
   counted_qty: number;
   variance_qty: number;
   value_paisa: number;
+  /** 'audit' | 'full' | 'cycle' (owner Dec 12, 2026 — one report). */
+  count_type: string;
+  /** True when this line's variance was applied to stock. */
+  applied: boolean;
 }
 
 export function auditExportTable(
@@ -2595,23 +2599,27 @@ export function auditExportTable(
       { key: "audit_date", header: "Audit Date" },
       { key: "counted_by", header: "Counted By" },
       { key: "branch_name", header: "Branch" },
+      { key: "count_type", header: "Type" },
       { key: "sku", header: "Barcode / SKU" },
       { key: "product_name", header: "Item" },
       { key: "expected_qty", header: "System Stock", format: "qty" },
       { key: "counted_qty", header: "Physical Count", format: "qty" },
       { key: "variance_qty", header: "Variance Qty", format: "qty" },
       { key: "value_paisa", header: "Variance Amount (Rs)", format: "money" },
+      { key: "applied", header: "Status" },
     ],
     rows: rows.map((r) => [
       r.audit_date,
       r.counted_by,
       r.branch_name,
+      r.count_type === "audit" ? "Audit" : r.count_type === "cycle" ? "Cycle count" : "Full count",
       r.sku,
       r.product_name,
       r.expected_qty,
       r.counted_qty,
       r.variance_qty,
       r.value_paisa,
+      r.applied ? "Applied" : "Pending",
     ]),
     totals: [
       "",
@@ -2619,10 +2627,12 @@ export function auditExportTable(
       "",
       "",
       "",
+      "",
       rows.reduce((s, r) => s + r.expected_qty, 0),
       rows.reduce((s, r) => s + r.counted_qty, 0),
       rows.reduce((s, r) => s + r.variance_qty, 0),
       rows.reduce((s, r) => s + (r.variance_qty < 0 ? -r.value_paisa : r.value_paisa), 0),
+      "",
     ],
   };
 }

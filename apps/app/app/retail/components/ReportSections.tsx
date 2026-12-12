@@ -1863,6 +1863,8 @@ interface AuditReportRow {
   counted_qty: number;
   variance_qty: number;
   value_paisa: number;
+  count_type: string;
+  applied: boolean;
 }
 
 interface AuditReportTotals {
@@ -1982,8 +1984,9 @@ export function AuditReportSection() {
             />
           </label>
           <span className="text-xs text-muted">
-            Physical stock audits in this period — counted vs system stock. Negative variance is
-            stock missing (loss, red); positive variance is stock found (gain, green).
+            Physical stock audits and counts in this period — counted vs system stock. Negative variance is
+            stock missing (loss, red); positive variance is stock found (gain, green). Applied lines have
+            already changed the stock; Pending lines are counted but not yet applied.
             {totals !== null &&
               ` ${totals.lines} counted lines · loss ${fmtQty(totals.loss_qty)} items ${formatPaisa(totals.loss_value_paisa)} · gain ${fmtQty(totals.gain_qty)} items ${formatPaisa(totals.gain_value_paisa)}.`}
           </span>
@@ -2003,11 +2006,13 @@ export function AuditReportSection() {
                   <th className={thCls}>Audit Date</th>
                   <th className={thCls}>Counted By</th>
                   <th className={thCls}>Branch</th>
+                  <th className={thCls}>Type</th>
                   <th className={thCls}>Item</th>
                   <th className={thNumCls}>System Stock</th>
                   <th className={thNumCls}>Physical Count</th>
                   <th className={thNumCls}>Variance</th>
                   <th className={thNumCls}>Variance Amount</th>
+                  <th className={thCls}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -2019,6 +2024,9 @@ export function AuditReportSection() {
                     <td className={tdCls}>{r.audit_date ?? "—"}</td>
                     <td className={tdCls}>{r.counted_by ?? "—"}</td>
                     <td className={tdCls}>{r.branch_name ?? "Whole shop"}</td>
+                    <td className={tdCls}>
+                      {r.count_type === "audit" ? "Audit" : r.count_type === "cycle" ? "Cycle count" : "Full count"}
+                    </td>
                     <td className={tdCls}>
                       {r.name}
                       <span className="text-faint"> · {r.sku}</span>
@@ -2035,10 +2043,12 @@ export function AuditReportSection() {
                     >
                       {formatPaisa(r.value_paisa)}
                     </td>
+                    <td className={tdCls}>{r.applied ? "Applied" : "Pending"}</td>
                   </tr>
                 ))}
                 <tr className={`border-t border-line ${trCls} font-semibold`}>
                   <td className={tdCls}>Total</td>
+                  <td className={tdCls} />
                   <td className={tdCls} />
                   <td className={tdCls} />
                   <td className={tdCls} />
@@ -2050,6 +2060,7 @@ export function AuditReportSection() {
                   >
                     {formatPaisa(totals.net_value_paisa)}
                   </td>
+                  <td className={tdCls} />
                 </tr>
               </tbody>
             </table>

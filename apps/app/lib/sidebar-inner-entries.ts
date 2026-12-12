@@ -145,8 +145,7 @@ export const STOCK_TABS: readonly {
   // No "returns" inner entry: Purchase Return is a top-level
   // sidebar entry now (owner Dec 10, 2026) — Find must show it
   // once, not twice.
-  { id: "counts", label: "Stock Counts", keywords: "stock counts counting physical count" },
-  { id: "audit", label: "Audit Stock", keywords: "audit stock count variance checking" },
+  { id: "audit", label: "Audit Stock", keywords: "audit stock count counts counting physical count variance checking" },
   { id: "vendor", label: "Vendor Schemes", keywords: "vendor schemes supplier schemes" },
   { id: "transfers", label: "Transfers", keywords: "branch transfers stock transfer" },
 ];

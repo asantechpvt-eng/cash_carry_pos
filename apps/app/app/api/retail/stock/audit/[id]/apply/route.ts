@@ -15,9 +15,11 @@ import { parseApplyAuditBody } from "@/lib/retail-audit";
 import { applyAuditLine, applyAuditRemaining } from "@/lib/retail-audit-store";
 
 // POST /api/retail/stock/audit/[id]/apply — apply one line's
-// variance ({lineId}) or every counted pending line ({all:true}).
-// Applying a line twice is a no-op (alreadyApplied), never a
-// double count. No reason or remark is required to adjust.
+// variance ({lineId}), a chosen set of lines ({lineIds}), or every
+// counted pending line ({all:true}). Applying a line twice is a
+// no-op (alreadyApplied), never a double count. A reason is
+// required for every apply (owner Dec 12, 2026) — it is stored on
+// the adjustment note.
 const ROLES = ["owner", "supervisor"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -40,13 +42,20 @@ export async function POST(req: Request, { params }: Ctx) {
   if ("error" in parsed) return badRequest(parsed.error);
   if ("all" in parsed) {
     const outcome = await withTenant(session.tenantId, (client) =>
-      applyAuditRemaining(client, session, id),
+      applyAuditRemaining(client, session, id, { reason: parsed.reason }),
+    );
+    if ("error" in outcome) return error(400, outcome.error);
+    return NextResponse.json({ audit: outcome.audit, applied: outcome.applied });
+  }
+  if ("line_ids" in parsed) {
+    const outcome = await withTenant(session.tenantId, (client) =>
+      applyAuditRemaining(client, session, id, { reason: parsed.reason, lineIds: parsed.line_ids }),
     );
     if ("error" in outcome) return error(400, outcome.error);
     return NextResponse.json({ audit: outcome.audit, applied: outcome.applied });
   }
   const outcome = await withTenant(session.tenantId, (client) =>
-    applyAuditLine(client, session, id, parsed.line_id),
+    applyAuditLine(client, session, id, parsed.line_id, { reason: parsed.reason }),
   );
   if ("error" in outcome) return error(400, outcome.error);
   return NextResponse.json({ audit: outcome.audit, alreadyApplied: outcome.alreadyApplied });
