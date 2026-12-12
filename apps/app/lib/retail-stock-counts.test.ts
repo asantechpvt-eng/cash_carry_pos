@@ -102,6 +102,23 @@ test("parseBatchEditBody: cost / expiry / bin edits, expiry clear, rejects junk"
     batch_id: B1,
     bin_code: null,
   });
+  // MFG (owner Dec 12, 2026 sticker MFG): set, clear, rejects a
+  // future date and a malformed one.
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, mfgDate: "2026-11-01" }, today), {
+    batch_id: B1,
+    mfg_date: "2026-11-01",
+  });
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, mfgDate: null }, today), {
+    batch_id: B1,
+    mfg_date: null,
+  });
+  assert.deepEqual(parseBatchEditBody({ batchId: B1, mfgDate: "" }, today), {
+    batch_id: B1,
+    mfg_date: null,
+  });
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, mfgDate: "2026-12-08" }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, mfgDate: "2026-02-31" }, today));
+  assert.ok("error" in parseBatchEditBody({ batchId: B1, mfgDate: "last week" }, today));
   assert.ok("error" in parseBatchEditBody({ batchId: B1 }, today));
   assert.ok("error" in parseBatchEditBody({ batchId: "nope", costPaisa: 100 }, today));
   assert.ok("error" in parseBatchEditBody({ batchId: B1, costPaisa: -5 }, today));

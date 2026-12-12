@@ -90,6 +90,8 @@ interface GrnItem {
   cost_paisa: number;
   batch_no: string | null;
   expiry_date: string | null;
+  /** Manufacturing date (owner Dec 12, 2026 sticker MFG). */
+  mfg_date: string | null;
   discount_percent: number | null;
   discount_paisa: number;
   purchase_tax_percent: number | null;
@@ -502,11 +504,12 @@ export default function GrnDetailApp() {
       ["Due Date", grn.due_date ?? ""],
       ["Payment Mode", grn.payment_mode ?? ""],
       [],
-      ["Product", "Product Code", "Batch", "Expiry", "Unit Qty", "Cost (Rs)", "Discount (Rs)", "Purchase Tax (Rs)", "Effective Cost (Rs)", "Total Amt (Rs)", "Comments"],
+      ["Product", "Product Code", "Batch", "MFG", "Expiry", "Unit Qty", "Cost (Rs)", "Discount (Rs)", "Purchase Tax (Rs)", "Effective Cost (Rs)", "Total Amt (Rs)", "Comments"],
       ...lineRows.map((r) => [
         r.info?.name ?? r.item.product_name ?? r.item.product_id ?? "Deleted product",
         r.info?.sku ?? "",
         r.item.batch_no ?? "",
+        r.item.mfg_date ?? "",
         r.item.expiry_date ?? "",
         String(r.item.qty),
         String(r.item.cost_paisa / 100),
@@ -674,6 +677,7 @@ export default function GrnDetailApp() {
               <tr>
                 <th className={thCls}>Product</th>
                 <th className={thCls}>Batch</th>
+                <th className={thCls}>MFG</th>
                 <th className={thCls}>Expiry</th>
                 <th className={thNumCls}>Unit Qty</th>
                 <th className={thCls}>Pack</th>
@@ -697,6 +701,7 @@ export default function GrnDetailApp() {
                     {r.lastCost && <span className="block text-xs text-muted">Last posted cost {formatPaisa(r.lastCost.cost_paisa)} ({r.lastCost.grn_no})</span>}
                   </td>
                   <td className={tdCls}>{r.item.batch_no?.trim() || "No batch"}</td>
+                  <td className={tdCls}>{r.item.mfg_date ?? "—"}</td>
                   <td className={tdCls}>{r.item.expiry_date ?? "—"}</td>
                   <td className={tdNumCls}>{r.item.qty} {r.info?.base_unit ?? ""}</td>
                   <td className={tdCls}>{r.info ? formatPacks(r.info.packs) : "—"}</td>

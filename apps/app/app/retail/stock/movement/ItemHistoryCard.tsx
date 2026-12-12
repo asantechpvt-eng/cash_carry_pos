@@ -224,6 +224,7 @@ export default function ItemHistoryCard({
                       <th className={thCls}>Batch</th>
                       <th className={thNumCls}>Qty</th>
                       <th className={thNumCls}>Cost</th>
+                      <th className={thCls}>MFG</th>
                       <th className={thCls}>Expiry</th>
                       <th className={thCls}>Bin</th>
                       <th className={thCls}>Markdown</th>
@@ -239,6 +240,7 @@ export default function ItemHistoryCard({
                           {b.qty_on_hand} {product.base_unit}
                         </td>
                         <td className={tdNumCls}>{formatPaisa(b.cost_paisa)}</td>
+                        <td className={tdCls}>{(b.mfg_date ?? "").slice(0, 10) || "—"}</td>
                         <td className={tdCls}>{b.expiry_date ?? "—"}</td>
                         <td className={tdCls}>{b.bin_code ?? "—"}</td>
                         <td className={tdCls}>{b.markdown_percent != null ? `${b.markdown_percent}% off` : "—"}</td>
