@@ -127,6 +127,29 @@ test("A-27: bank summary splits card / transfer / deposit per day and bank", () 
   assert.equal(unassigned?.bank_transfer_paisa, 25_000);
 });
 
+test("A-27: receiving by bank transfer / card counts in its own column and channel", () => {
+  const summary = summarizeBankDays([
+    { date: "2026-12-12", bank_id: "b1", bank_name: "HBL", kind: "card", amount_paisa: 100_000 },
+    { date: "2026-12-12", bank_id: "b1", bank_name: "HBL", kind: "receiving_bank_transfer", amount_paisa: 22_200 },
+    { date: "2026-12-12", bank_id: null, bank_name: null, kind: "receiving_card", amount_paisa: 33_300 },
+    { date: "2026-12-12", bank_id: "b1", bank_name: "HBL", kind: "deposit", amount_paisa: 40_000 },
+  ]);
+  // Receiving was invisible before Dec 12 (owner: "receiving amount
+  // not count in report") — now it is its own leg, in the right
+  // channel, and the day/bank totals tie to the bank balances.
+  assert.equal(summary.totals.receiving_bank_transfer_paisa, 22_200);
+  assert.equal(summary.totals.receiving_card_paisa, 33_300);
+  assert.equal(summary.totals.bank_total_paisa, 22_200 + 40_000);
+  assert.equal(summary.totals.card_total_paisa, 100_000 + 33_300);
+  assert.equal(summary.totals.total_paisa, 100_000 + 22_200 + 33_300 + 40_000);
+  const hbl = summary.by_day[0].banks.find((b) => b.bank_name === "HBL");
+  assert.equal(hbl?.receiving_bank_transfer_paisa, 22_200);
+  assert.equal(hbl?.bank_total_paisa, 62_200);
+  const unassigned = summary.by_day[0].banks.find((b) => b.bank_name === UNASSIGNED_BANK_LABEL);
+  assert.equal(unassigned?.receiving_card_paisa, 33_300);
+  assert.equal(unassigned?.card_total_paisa, 33_300);
+});
+
 test("A-01: income statement lines tie to net income", () => {
   const stmt = buildIncomeStatement({
     bills: 10,
@@ -160,6 +183,39 @@ test("A-01: income statement lines tie to net income", () => {
   assert.equal(stmt.net_income_paisa, 224_000);
   const netLine = stmt.lines.find((l) => l.label === "Net income");
   assert.equal(netLine?.amount_paisa, 224_000);
+});
+
+test("A-01: receiving income typed to an income head adds to net income (H-Office excluded at the store)", () => {
+  const stmt = buildIncomeStatement({
+    bills: 1,
+    gross_paisa: 100_000,
+    discount_paisa: 0,
+    scheme_discount_paisa: 0,
+    loyalty_redeem_paisa: 0,
+    returns_paisa: 0,
+    tax_paisa: 0,
+    adjustments_paisa: 0,
+    cogs_paisa: 60_000,
+    cogs_returned_paisa: 0,
+    expenses_by_category: [],
+    manual_profits_paisa: 0,
+    stock_audit_variance_paisa: 0,
+    stock_audit_shortage_paisa: 0,
+    stock_audit_surplus_paisa: 0,
+    cash_shortage_paisa: 0,
+    cash_extra_paisa: 0,
+    // Scrap Rs 111 + Delivery Rs 222 + Other Income Rs 333, as in
+    // the Dec 12 staging repro — before the fix A-01 read 0 here
+    // while Account Heads already showed Rs 666 of income.
+    receiving_income_paisa: 66_600,
+  });
+  assert.equal(stmt.gross_profit_paisa, 40_000);
+  assert.equal(stmt.net_income_paisa, 40_000 + 66_600);
+  const line = stmt.lines.find((l) => l.label === "Add: Receiving income");
+  assert.equal(line?.amount_paisa, 66_600);
+  // Gross profit itself is sales-only — receiving never touches it.
+  const grossLine = stmt.lines.find((l) => l.label === "Gross profit");
+  assert.equal(grossLine?.amount_paisa, 40_000);
 });
 
 test("A-01: scheme + loyalty are breakdown lines, never double-subtracted", () => {

@@ -273,6 +273,32 @@ export async function fetchBankSummary(
         AND leg->>'method' IN ('card', 'bank_transfer')
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
       UNION ALL
+     -- (Dec 12, owner: "receiving amount not count in report")
+     -- Receiving by Bank Transfer: IN to the named bank. Was
+     -- missing entirely — the bank balance included it (A-21 did
+     -- too) but this summary showed nothing for it.
+     SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
+            m.bank_id AS bank_id,
+            b.name AS bank_name,
+            'receiving_bank_transfer' AS kind,
+            m.amount_paisa AS amount_paisa
+       FROM retail_cash_movements m
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+      WHERE m.kind = 'receiving' AND m.payment_method = 'bank_transfer'
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+      UNION ALL
+     -- (Dec 12) Receiving by Card: IN to the Card Bank, same
+     -- channel split as card sales — never merged into bank money.
+     SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
+            COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) AS bank_id,
+            COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+            'receiving_card' AS kind,
+            m.amount_paisa AS amount_paisa
+       FROM retail_cash_movements m
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+      WHERE m.kind = 'receiving' AND m.payment_method = 'card'
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+      UNION ALL
      SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
             m.bank_id AS bank_id,
             b.name AS bank_name,
@@ -437,6 +463,28 @@ export async function fetchIncomeStatement(
         AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
     [from, to],
   );
+  // (Dec 12, owner: "receiving amount not count in report") Till
+  // receiving credited to an INCOME head is income on A-01 — the
+  // journal already credits the head and Account Heads already show
+  // it, but the statement never read it, so net income understated
+  // it. H-Office receiving credits Owner's Equity (code 3000, type
+  // equity) and is excluded by the type filter; a NULL head is the
+  // pre-225 default Other Income (4040), also income. Cancelled
+  // receivings are gone from retail_cash_movements (DELETE posts a
+  // reversal journal and removes the row), so they net to zero here
+  // exactly like they do in Account Heads. Same head exclusion as
+  // the receiving-type list (4000/4030/4020 are never receiving
+  // types). Business (shift) date, like Day Close.
+  const receivingIncome = await client.query(
+    `SELECT COALESCE(SUM(m.amount_paisa), 0) AS receiving_income_paisa
+       FROM retail_cash_movements m
+       LEFT JOIN accounts a ON a.id = m.account_head_id
+      WHERE m.kind = 'receiving'
+        AND m.source_cash_count_id IS NULL
+        AND (a.id IS NULL OR (a.type = 'income' AND a.code NOT IN ('4000', '4030', '4020')))
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date`,
+    [from, to],
+  );
   const s = sales.rows[0];
   const figures: IncomeStatementFigures = {
     bills: num(s.bills),
@@ -468,6 +516,7 @@ export async function fetchIncomeStatement(
     cash_extra_paisa: manualProfits
       .filter((m) => m.source.startsWith(CASH_EXTRA_SOURCE_PREFIX))
       .reduce((sum, m) => sum + m.amount_paisa, 0),
+    receiving_income_paisa: num(receivingIncome.rows[0]?.receiving_income_paisa),
   };
   return { figures, statement: buildIncomeStatement(figures) };
 }

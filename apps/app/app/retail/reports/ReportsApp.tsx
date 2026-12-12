@@ -2493,6 +2493,8 @@ interface BankDaySummary {
   card_customer_receipt_paisa?: number;
   expense_payment_paisa?: number;
   card_expense_payment_paisa?: number;
+  receiving_bank_transfer_paisa?: number;
+  receiving_card_paisa?: number;
   card_total_paisa?: number;
   bank_total_paisa?: number;
   total_paisa: number;
@@ -2503,7 +2505,7 @@ function BankSummarySection() {
   const [report, setReport] = useState<{
     business_name: string | null;
     by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; expense_payment_paisa?: number; card_expense_payment_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
+    totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; expense_payment_paisa?: number; card_expense_payment_paisa?: number; receiving_bank_transfer_paisa?: number; receiving_card_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2514,7 +2516,7 @@ function BankSummarySection() {
         const res = await apiGet<{
           business_name: string | null;
           by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; expense_payment_paisa?: number; card_expense_payment_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
+          totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa?: number; customer_receipt_paisa?: number; card_supplier_payment_paisa?: number; card_customer_receipt_paisa?: number; expense_payment_paisa?: number; card_expense_payment_paisa?: number; receiving_bank_transfer_paisa?: number; receiving_card_paisa?: number; card_total_paisa?: number; bank_total_paisa?: number; total_paisa: number };
         }>(`/api/retail/reports/bank-summary?from=${range.from}&to=${range.to}`);
         if (live) {
           setReport(res);
@@ -2534,8 +2536,10 @@ function BankSummarySection() {
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately each day — card sales land in the
         separate Card Bank; bank transfers, deposits, customer receipts and supplier
-        payments (negative) belong to the bank account. A deposit
-        or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
+        payments (negative) belong to the bank account. Till receivings by Bank Transfer
+        and by Card count here too — a receiving that landed in a bank shows under
+        Receiving in its bank&apos;s row, so the bank totals tie to the bank balances.
+        A deposit or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
         recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
@@ -2550,7 +2554,7 @@ function BankSummarySection() {
             {report.business_name ?? "Day Wise Bank Summary Report"} — {range.from} to {range.to}
           </p>
           {report.by_day.length === 0 ? (
-            <EmptyNote>No card, bank-transfer or deposit money in this range.</EmptyNote>
+            <EmptyNote>No card, bank-transfer, deposit or receiving money in this range.</EmptyNote>
           ) : (
             <>
               <p className="mb-2 text-sm font-semibold text-ink">Card — separate Card Bank</p>
@@ -2562,6 +2566,7 @@ function BankSummarySection() {
                       <th className={thCls}>Card Bank</th>
                       <th className={thNumCls}>Card Sales</th>
                       <th className={thNumCls}>Card Receipts</th>
+                      <th className={thNumCls}>Card Receiving</th>
                       <th className={thNumCls}>Card Supplier Payments</th>
                       <th className={thNumCls}>Card Expenses</th>
                       <th className={thNumCls}>Card Total</th>
@@ -2577,6 +2582,7 @@ function BankSummarySection() {
                             <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
                             <td className={tdNumCls}>{formatPaisa(b.card_paisa)}</td>
                             <td className={tdNumCls}>{formatPaisa(b.card_customer_receipt_paisa ?? 0)}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.receiving_card_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} ${(b.card_supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_supplier_payment_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} ${(b.card_expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_expense_payment_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.card_total_paisa ?? b.card_paisa)}</td>
@@ -2589,6 +2595,7 @@ function BankSummarySection() {
                       <td className={tdCls} colSpan={2}>Card total</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_customer_receipt_paisa ?? 0)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.receiving_card_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_supplier_payment_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_expense_payment_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.card_total_paisa ?? report.totals.card_paisa)}</td>
@@ -2605,6 +2612,7 @@ function BankSummarySection() {
                       <th className={thCls}>Bank</th>
                       <th className={thNumCls}>Bank Transfer</th>
                       <th className={thNumCls}>Deposits</th>
+                      <th className={thNumCls}>Receiving</th>
                       <th className={thNumCls}>Customer Receipts</th>
                       <th className={thNumCls}>Supplier Payments</th>
                       <th className={thNumCls}>Expenses</th>
@@ -2621,6 +2629,7 @@ function BankSummarySection() {
                             <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
                             <td className={tdNumCls}>{formatPaisa(b.bank_transfer_paisa)}</td>
                             <td className={tdNumCls}>{formatPaisa(b.deposit_paisa)}</td>
+                            <td className={tdNumCls}>{formatPaisa(b.receiving_bank_transfer_paisa ?? 0)}</td>
                             <td className={tdNumCls}>{formatPaisa(b.customer_receipt_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.supplier_payment_paisa ?? 0)}</td>
                             <td className={`${tdNumCls} ${(b.expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.expense_payment_paisa ?? 0)}</td>
@@ -2634,6 +2643,7 @@ function BankSummarySection() {
                       <td className={tdCls} colSpan={2}>Bank total</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.deposit_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.totals.receiving_bank_transfer_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipt_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payment_paisa ?? 0)}</td>
                       <td className={tdNumCls}>{formatPaisa(report.totals.expense_payment_paisa ?? 0)}</td>
@@ -2694,9 +2704,9 @@ function IncomeStatementSection() {
         revenue, cost of goods sold at actual batch cost (net of returns), gross profit, stock audit
         variance from finalized stock counts (a shortage lowers net income, a surplus raises it),
         expenses by category with Cash Shortage on its own line, Cash Extra on its own line, manual
-        profits and net income. Scheme and loyalty discounts are
+        profits, receiving income and net income. Scheme and loyalty discounts are
         breakdown lines only — already inside Discounts, never subtracted twice. Every line shows
-        its Record Type (Sale, Return, Expense, Cash Shortage, Cash Extra, Stock Audit, Manual Profit or Total).
+        its Record Type (Sale, Return, Expense, Cash Shortage, Cash Extra, Stock Audit, Manual Profit, Receiving or Total).
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
@@ -3768,9 +3778,11 @@ interface CashPositionRow {
   cash_sales_paisa: number;
   split_cash_paisa: number;
   customer_receipts_paisa: number;
+  receiving_cash_paisa?: number;
   cash_refunds_paisa: number;
   supplier_payments_paisa: number;
   expenses_paisa: number;
+  owner_cash_out_paisa?: number;
   safe_drops_paisa: number;
   bank_deposits_paisa: number;
   expected_closing_paisa: number;
@@ -3793,8 +3805,8 @@ function CashPositionSection() {
     days: CashPositionRow[];
     totals: {
       float_paisa: number; cash_sales_paisa: number; split_cash_paisa: number;
-      customer_receipts_paisa: number; cash_refunds_paisa: number; supplier_payments_paisa: number;
-      expenses_paisa: number; safe_drops_paisa: number; bank_deposits_paisa: number;
+      customer_receipts_paisa: number; receiving_cash_paisa?: number; cash_refunds_paisa: number; supplier_payments_paisa: number;
+      expenses_paisa: number; owner_cash_out_paisa?: number; safe_drops_paisa: number; bank_deposits_paisa: number;
       expected_closing_paisa: number; counted_cash_paisa: number | null; variance_paisa: number | null;
       card_paisa: number; bank_transfer_paisa: number; credit_paisa: number; cod_paisa: number;
       voids_count: number; voids_paisa: number;
@@ -3811,8 +3823,8 @@ function CashPositionSection() {
           days: CashPositionRow[];
           totals: {
             float_paisa: number; cash_sales_paisa: number; split_cash_paisa: number;
-            customer_receipts_paisa: number; cash_refunds_paisa: number; supplier_payments_paisa: number;
-            expenses_paisa: number; safe_drops_paisa: number; bank_deposits_paisa: number;
+            customer_receipts_paisa: number; receiving_cash_paisa?: number; cash_refunds_paisa: number; supplier_payments_paisa: number;
+            expenses_paisa: number; owner_cash_out_paisa?: number; safe_drops_paisa: number; bank_deposits_paisa: number;
             expected_closing_paisa: number; counted_cash_paisa: number | null; variance_paisa: number | null;
             card_paisa: number; bank_transfer_paisa: number; credit_paisa: number; cod_paisa: number;
             voids_count: number; voids_paisa: number;
@@ -3835,8 +3847,8 @@ function CashPositionSection() {
     <Card title="Daily Cash Position Report (A-23)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The cash that should be in the drawer at the end of each day — float + cash sales +
-        split cash legs + customer receipts, less cash refunds, supplier payments, expenses,
-        safe drops and bank deposits — against the physically counted cash and the variance.
+        split cash legs + customer receipts + cash receiving, less cash refunds, supplier payments, expenses,
+        cash paid to H-Office, safe drops and bank deposits — against the physically counted cash and the variance.
         Card, bank-transfer, credit and Cash on Delivery sales are money that is not in the
         drawer, so they are shown separately below. Receipts, supplier payments and expenses
         are counted as cash here because those ledgers record no payment method.
@@ -3861,9 +3873,11 @@ function CashPositionSection() {
                   <th className={thNumCls}>Cash Sales</th>
                   <th className={thNumCls}>Split Cash</th>
                   <th className={thNumCls}>Receipts</th>
+                  <th className={thNumCls}>Receiving</th>
                   <th className={thNumCls}>Refunds</th>
                   <th className={thNumCls}>Suppl. Paid</th>
                   <th className={thNumCls}>Expenses</th>
+                  <th className={thNumCls}>H-Office Paid</th>
                   <th className={thNumCls}>Safe Drops</th>
                   <th className={thNumCls}>Deposits</th>
                   <th className={thNumCls}>Expected</th>
@@ -3879,9 +3893,11 @@ function CashPositionSection() {
                     <td className={tdNumCls}>{formatPaisa(d.cash_sales_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.split_cash_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.customer_receipts_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(d.receiving_cash_paisa ?? 0)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.cash_refunds_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.supplier_payments_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.expenses_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(d.owner_cash_out_paisa ?? 0)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.safe_drops_paisa)}</td>
                     <td className={tdNumCls}>{formatPaisa(d.bank_deposits_paisa)}</td>
                     <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(d.expected_closing_paisa)}</td>
@@ -3897,9 +3913,11 @@ function CashPositionSection() {
                   <td className={tdNumCls}>{formatPaisa(report.totals.cash_sales_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.split_cash_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipts_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(report.totals.receiving_cash_paisa ?? 0)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.cash_refunds_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payments_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.expenses_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(report.totals.owner_cash_out_paisa ?? 0)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.safe_drops_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.bank_deposits_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.expected_closing_paisa)}</td>

@@ -137,6 +137,38 @@ test("A-23 cash position: expected closing is float + inflows − outflows; vari
   assert.equal(s.totals.voids_count, 1);
 });
 
+test("A-23 cash position: cash receiving in, cash paid to H-Office out — expected ties to Day Close", () => {
+  const s = buildCashPosition([
+    {
+      date: "2026-12-12", float_paisa: 0, cash_sales_paisa: 0, split_cash_paisa: 0,
+      customer_receipts_paisa: 44_400, receiving_cash_paisa: 66_600,
+      cash_refunds_paisa: 0, supplier_payments_paisa: 0,
+      expenses_paisa: 0, owner_cash_out_paisa: 0, safe_drops_paisa: 0, bank_deposits_paisa: 0,
+      counted_cash_paisa: null, card_paisa: 0, bank_transfer_paisa: 0, credit_paisa: 0,
+      cod_paisa: 0, voids_count: 0, voids_paisa: 0,
+    },
+  ]);
+  // Dec 12 staging repro: customer cash Rs 444 + receiving cash
+  // Rs 666 (Rs 111 Scrap + Rs 555 H-Office) = Rs 1,110 expected;
+  // before the fix A-23 read only Rs 444 (the receiving was missing).
+  assert.equal(s.days[0].expected_closing_paisa, 111_000);
+  assert.equal(s.totals.receiving_cash_paisa, 66_600);
+  const s2 = buildCashPosition([
+    {
+      date: "2026-12-12", float_paisa: 100_000, cash_sales_paisa: 0, split_cash_paisa: 0,
+      customer_receipts_paisa: 0, receiving_cash_paisa: 0,
+      cash_refunds_paisa: 0, supplier_payments_paisa: 0,
+      expenses_paisa: 0, owner_cash_out_paisa: 100_000, safe_drops_paisa: 0, bank_deposits_paisa: 0,
+      counted_cash_paisa: 0, card_paisa: 0, bank_transfer_paisa: 0, credit_paisa: 0,
+      cod_paisa: 0, voids_count: 0, voids_paisa: 0,
+    },
+  ]);
+  // Till pay Rs 1,000 TO H-Office leaves the drawer — the mirror
+  // leg of receiving, or Expected overstates by the payment.
+  assert.equal(s2.days[0].expected_closing_paisa, 0);
+  assert.equal(s2.totals.owner_cash_out_paisa, 100_000);
+});
+
 test("G product profit: net revenue, profit and margin; totals tie to the rows", () => {
   const s = summarizeProductProfit([
     { product_id: "p1", name: "Sugar", sku: "S1", unit: "kg", qty_sold: 10, gross_paisa: 150_000, discount_paisa: 15_000, returns_paisa: 0, cogs_paisa: 100_000, cogs_returned_paisa: 0 },

@@ -374,6 +374,14 @@ export interface CashPositionDayInput {
   safe_drops_paisa: number;
   /** Bank deposits made. */
   bank_deposits_paisa: number;
+  /** (Dec 12, owner: receiving was missing) Till receiving taken
+   *  in Cash — drawer money in, same figure as Day Close. Absent
+   *  on old callers = 0. Bank/Card receiving is not drawer money
+   *  and never lands here (A-21/A-27 cover it). */
+  receiving_cash_paisa?: number;
+  /** (Dec 12) Cash paid TO the H-Office ledger from the till —
+   *  drawer money out, same figure as Day Close. Absent = 0. */
+  owner_cash_out_paisa?: number;
   /** Physically counted cash (latest count per counter, summed),
    *  or null when the day was never counted. */
   counted_cash_paisa: number | null;
@@ -389,8 +397,8 @@ export interface CashPositionDayInput {
 export interface CashPositionDay extends CashPositionDayInput {
   /** Expected cash in the drawer at the end of the day:
    *  float + cash sales + split cash legs + customer receipts
-   *  − cash refunds − supplier payments − expenses − safe drops
-   *  − bank deposits. */
+   *  + cash receiving − cash refunds − supplier payments − expenses
+   *  − safe drops − bank deposits − cash paid to H-Office. */
   expected_closing_paisa: number;
   /** counted − expected; null when the day was never counted. */
   variance_paisa: number | null;
@@ -408,6 +416,8 @@ export interface CashPositionSummary {
     expenses_paisa: number;
     safe_drops_paisa: number;
     bank_deposits_paisa: number;
+    receiving_cash_paisa: number;
+    owner_cash_out_paisa: number;
     expected_closing_paisa: number;
     counted_cash_paisa: number | null;
     variance_paisa: number | null;
@@ -436,12 +446,14 @@ export function buildCashPosition(
       d.float_paisa +
       d.cash_sales_paisa +
       d.split_cash_paisa +
-      d.customer_receipts_paisa -
+      d.customer_receipts_paisa +
+      (d.receiving_cash_paisa ?? 0) -
       d.cash_refunds_paisa -
       d.supplier_payments_paisa -
       d.expenses_paisa -
       d.safe_drops_paisa -
-      d.bank_deposits_paisa;
+      d.bank_deposits_paisa -
+      (d.owner_cash_out_paisa ?? 0);
     return {
       ...d,
       expected_closing_paisa: expected,
@@ -462,6 +474,8 @@ export function buildCashPosition(
       expenses_paisa: sum((d) => d.expenses_paisa),
       safe_drops_paisa: sum((d) => d.safe_drops_paisa),
       bank_deposits_paisa: sum((d) => d.bank_deposits_paisa),
+      receiving_cash_paisa: sum((d) => d.receiving_cash_paisa ?? 0),
+      owner_cash_out_paisa: sum((d) => d.owner_cash_out_paisa ?? 0),
       expected_closing_paisa: last?.expected_closing_paisa ?? 0,
       counted_cash_paisa: last?.counted_cash_paisa ?? null,
       variance_paisa: last?.variance_paisa ?? null,

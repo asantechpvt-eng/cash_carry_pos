@@ -1494,6 +1494,8 @@ const branchRole = await sessionRole(session);
           card_supplier_payment_paisa: b.card_supplier_payment_paisa,
           expense_payment_paisa: b.expense_payment_paisa,
           card_expense_payment_paisa: b.card_expense_payment_paisa,
+          receiving_bank_transfer_paisa: b.receiving_bank_transfer_paisa,
+          receiving_card_paisa: b.receiving_card_paisa,
           card_total_paisa: b.card_total_paisa,
           bank_total_paisa: b.bank_total_paisa,
           total_paisa: b.total_paisa,
