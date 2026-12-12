@@ -279,6 +279,90 @@ test("A-01 PDF: subtitle wraps whole, table carries Record Type + variance, Net 
   assert.match(text, /0\.86\d* 0\.14\d* 0\.14\d* rg/, "negative money must use the red text colour");
 });
 
+// Owner Dec 12, 2026: the downloaded Sales Report by Day PDF showed
+// overlapping headers and amounts cut to "Rs ...". A 13-column table
+// must go landscape, keep every money figure whole, and never
+// truncate a cell with an ellipsis.
+test("PDF wide table goes landscape and keeps full money figures", () => {
+  const bucket = (over: Record<string, number>) => ({
+    bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
+    cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
+    jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, ...over,
+  });
+  const table = salesReportExportTable({
+    rows: [{
+      key: "2026-12-12",
+      ...bucket({
+        bills: 31, gross_paisa: 1234567890, discount_paisa: 16000, total_paisa: 1234401890,
+        cash_paisa: 532000, card_paisa: 342000, credit_paisa: 0,
+        bank_transfer_paisa: 532000, cash_on_delivery_paisa: 28000, split_paisa: 0,
+      }),
+    }],
+    totals: bucket({
+      bills: 31, gross_paisa: 1234567890, discount_paisa: 16000, total_paisa: 1234401890,
+      cash_paisa: 532000, card_paisa: 342000, bank_transfer_paisa: 532000,
+      cash_on_delivery_paisa: 28000,
+    }),
+  });
+  const pdf = renderPdf(table);
+  const text = pdf.toString("latin1");
+  assert.ok(text.includes("MediaBox [0 0 841.88"), "13-column report must be landscape A4");
+  assert.ok(text.includes("12,345,678.90"), "largest gross figure must be whole, never cut to Rs ...");
+  assert.ok(text.includes("5,320"), "cash figure must be whole");
+  assert.ok(text.includes("280"), "cash-on-delivery figure must be whole");
+  assert.ok(!text.includes("\u2026"), "no cell may be truncated with an ellipsis");
+  assert.ok(!text.includes("Rs ..."), "no amount may render as Rs ...");
+});
+
+test("PDF narrow table stays portrait", () => {
+  const pdf = renderPdf(monthlyExportTable([
+    { month: "2026-01", label: "Jan", revenue_paisa: 150000, cost_paisa: 70000, profit_paisa: 80000, bills: 2 },
+  ], 2026));
+  const text = pdf.toString("latin1");
+  assert.ok(text.includes("MediaBox [0 0 595.27"), "5-column report must stay portrait A4");
+});
+
+// Owner Dec 12, 2026: the A-01 PDF was "fzoll" — subtitle cut,
+// table half-width, minus amounts black, Net income not
+// highlighted, and the old "Manual profits" name.
+test("A-01 PDF carries Other Income, bold subtotal rows, whole subtitle", () => {
+  const table = incomeStatementExportTable([
+    { label: "Gross sales", amount_paisa: 25437100, record_type: "Sale" },
+    { label: "Less: Discounts", amount_paisa: -144350, record_type: "Sale" },
+    { label: "Net revenue", amount_paisa: 25144750, bold: true, record_type: "Total" },
+    { label: "Less: Cost of goods sold", amount_paisa: -20548960, record_type: "Sale" },
+    { label: "Gross profit", amount_paisa: 4595790, bold: true, record_type: "Total" },
+    { label: "Less: Marketing", amount_paisa: -500000, record_type: "Expense" },
+    { label: "Total expenses", amount_paisa: -506000, bold: true, record_type: "Total" },
+    { label: "Add: Manual profits", amount_paisa: 1000, record_type: "Manual Profit" },
+    { label: "Net income", amount_paisa: 4090790, bold: true, record_type: "Total" },
+  ], "2026-12-01", "2026-12-12");
+  assert.deepEqual(
+    table.rows.map((r) => r[0]),
+    ["Gross sales", "Less: Discounts", "Net revenue", "Less: Cost of goods sold",
+      "Gross profit", "Less: Marketing", "Total expenses", "Add: Other Income", "Net income"],
+    "PDF uses the new Other Income name, never Manual profits",
+  );
+  assert.deepEqual(
+    table.rowFlags?.map((f) => f.bold === true),
+    [false, false, true, false, true, false, true, false, true],
+    "subtotal lines are flagged for the shaded bold band",
+  );
+  assert.equal(table.rowFlags?.[8]?.highlight, true, "Net income row is highlighted");
+  assert.equal(table.rows[3][1], "Sale", "Record Type column carries the line kind");
+  const pdf = renderPdf({ ...table, shopName: "Alkareem Cash and Carry" });
+  const text = pdf.toString("latin1");
+  assert.ok(text.includes("Alkareem Cash and Carry"), "shop name heads the PDF");
+  assert.ok(text.includes("Add: Other Income"), "PDF shows Other Income");
+  assert.ok(!text.includes("Manual profits"), "old name must not appear anywhere in the PDF");
+  assert.ok(text.includes("Revenue is ex-tax"), "subtitle start present");
+  assert.ok(text.includes("net of returns."), "subtitle end present — nothing cut off");
+  assert.ok(text.includes("-Rs 1,443.50"), "minus amount keeps its minus sign, whole");
+  assert.ok(text.includes("Rs 40,907.90"), "net income figure whole");
+  assert.ok(!text.includes("\u2026"), "no cell truncated with an ellipsis");
+});
+
 test("Excel renders a real .xlsx whose cells hold the same figures as numbers", () => {
   const xlsx = renderXlsx(topSellingExportTable([
     { rank: 1, product_id: "p1", product_name: "Rice 1kg", category: "Grocery", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000, stock_qty: 3, daily_rate: 0.17, days_cover: 18, reorder_status: "ok" },
