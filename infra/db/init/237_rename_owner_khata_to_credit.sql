@@ -1,4 +1,4 @@
--- AsanTech POS — 235: Rename Owner Khata display names to Owner Credit (owner Dec 12, 2026)
+-- AsanTech POS — 237: Rename Owner Khata display names to Owner Credit (owner Dec 12, 2026)
 -- ============================================================================
 -- Standing rule (owner Dec 5, restated Dec 12): no Roman Urdu anywhere in
 -- the Cash & Carry software — simple English only. The "Owner Khata"
@@ -31,5 +31,5 @@ UPDATE customers
  WHERE is_owner_khata = true AND name = 'Owner (Personal Khata)';
 
 INSERT INTO _meta.schema_version (version, description)
-VALUES (235, 'Rename Owner Khata tender + reserved customer to Owner Credit (owner Dec 12 Roman Urdu sweep); historical payment snapshots untouched')
+VALUES (237, 'Rename Owner Khata tender + reserved customer to Owner Credit (owner Dec 12 Roman Urdu sweep); historical payment snapshots untouched')
 ON CONFLICT (version) DO NOTHING;
