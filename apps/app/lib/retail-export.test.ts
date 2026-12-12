@@ -326,6 +326,10 @@ test("PDF wide table goes landscape and keeps full money figures", () => {
   const table = salesReportExportTable({
     rows: [{
       key: "2026-12-12",
+      date: "2026-12-12",
+      branch_id: null,
+      branch_name: "Branch 1",
+      counter_no: 1,
       ...bucket({
         bills: 31, gross_paisa: 1234567890, discount_paisa: 16000, total_paisa: 1234401890,
         cash_paisa: 532000, card_paisa: 342000, credit_paisa: 0,
