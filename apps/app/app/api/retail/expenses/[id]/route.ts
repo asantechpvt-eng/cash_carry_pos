@@ -7,12 +7,12 @@ import {
   optString,
   readJson,
   requireFeature,
-  requirePermission,
   requireRole,
   requireSession,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { requirePermission } from "@/lib/retail-permissions";
 import { DATE_RE, isFailure } from "@/lib/accounting";
 import {
   updateExpense,

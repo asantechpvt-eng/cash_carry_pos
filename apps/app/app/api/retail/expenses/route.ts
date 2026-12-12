@@ -97,7 +97,7 @@ export async function GET(req: Request) {
   const from = range.from ?? "2000-01-01";
   const to = range.to ?? today;
 
-  const { expenses, by_category, total_paisa, expense_heads, banks, branches } =
+  const { expenses, by_category, total_paisa, this_month_total_paisa, expense_heads, banks, branches } =
     await withTenant(session.tenantId, async (client) => {
       const list = await fetchRetailExpenses(client, {
         from,
