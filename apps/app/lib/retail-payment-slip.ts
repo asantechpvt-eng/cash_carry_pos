@@ -184,6 +184,7 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   ${d.signature ? `<div style="margin-top:22px;font-size:12px;color:#222;">
     Received By: ____________________
   </div>` : ""}
+  <div style="text-align:center;font-size:12px;margin-top:12px;">Thank you.</div>
   <div style="border-top:1px dotted #999;margin:14px 24px 0;"></div>
   <div style="text-align:center;margin-top:4px;font-size:10px;letter-spacing:1.5px;color:#555;">Powered by <span style="font-weight:700;color:#333;">asanaipos.com</span></div>
 </div></body></html>`;

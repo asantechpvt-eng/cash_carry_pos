@@ -22,6 +22,10 @@
 // `node --test`, which cannot resolve the "@/..." alias.
 import type { ReceiptData } from "./client.ts";
 import { formatPaisa } from "./money.ts";
+import {
+  premiumSlipFooterHtml,
+  premiumSlipHeaderHtml,
+} from "./retail-premium-slip.ts";
 import { billRefForSale } from "./retail-receipt.ts";
 import {
   retailReceiptBodyHtml,
@@ -112,18 +116,6 @@ function esc(value: string): string {
 
 const RULE = `<div style="border-top:1px dashed #111;margin:8px 0;"></div>`;
 
-/** (193) Brand footer — every retail slip closes with it, the
- *  ledger statement slips included: a light dotted rule (inset,
- *  so it reads as a footer and not another section divider)
- *  over small letter-spaced text. */
-const POWERED_BY =
-  `<div style="border-top:1px dotted #999;margin:10px 24px 0;"></div>` +
-  `<div style="text-align:center;margin-top:4px;font-size:10px;letter-spacing:1.5px;color:#555;">Powered by <span style="font-weight:700;color:#333;">asanaipos.com</span></div>`;
-
-function centered(extra = ""): string {
-  return `style="text-align:center;${extra}"`;
-}
-
 function row(label: string, value: string, style = ""): string {
   return (
     `<table style="width:100%;border-collapse:collapse;${style}"><tr>` +
@@ -171,17 +163,16 @@ export function retailLedgerSlipHtml(input: LedgerSlipInput): string {
   const totals = ledgerSlipTotals(input.entries);
   const parts: string[] = [];
 
+  // Premium slip language (Dec 12, 2026): shop header + the
+  // CUSTOMER LEDGER title band, same as every other slip.
   parts.push(
-    `<div ${centered()}>` +
-      `<div style="font-size:${input.shopNameSmall ? 13 : 17}px;font-weight:800;">${esc(input.shopName)}</div>` +
-      (input.branchName
-        ? `<div style="font-size:12px;">${esc(input.branchName)}</div>`
-        : "") +
-      (input.branchPhone
-        ? `<div style="font-size:12px;">MOB: ${esc(input.branchPhone)}</div>`
-        : "") +
-      `<div style="margin-top:2px;font-size:13px;font-weight:800;">CUSTOMER LEDGER</div>` +
-      `</div>`,
+    premiumSlipHeaderHtml({
+      shopName: input.shopName,
+      shopNameSmall: input.shopNameSmall,
+      branchName: input.branchName,
+      branchPhone: input.branchPhone,
+      title: "CUSTOMER LEDGER",
+    }),
   );
   parts.push(RULE);
   parts.push(
@@ -195,7 +186,7 @@ export function retailLedgerSlipHtml(input: LedgerSlipInput): string {
 
   parts.push(
     `<table style="width:100%;border-collapse:collapse;font-size:12px;">` +
-      `<tr style="font-weight:700;">` +
+      `<tr style="font-weight:700;border-top:1px solid #111;border-bottom:1px solid #111;">` +
       `<td style="text-align:left;">DATE</td>` +
       `<td style="text-align:left;">BILL #</td>` +
       `<td style="text-align:right;">AMOUNT</td></tr>` +
@@ -250,11 +241,8 @@ export function retailLedgerSlipHtml(input: LedgerSlipInput): string {
         `<strong style="font-size:15px;">${money(input.outstandingPaisa)}</strong>`,
       ),
   );
-  parts.push(RULE);
-  parts.push(
-    `<div ${centered("font-size:12px;")}>PLEASE VISIT AGAIN ...... THANKS</div>`,
-  );
-  parts.push(POWERED_BY);
+  // Premium close: Thank you + the AsanTech brand footer only.
+  parts.push(premiumSlipFooterHtml());
 
   return docWrap(input.paperWidthMm === 58 ? 260 : 340, parts.join(""));
 }
@@ -332,11 +320,14 @@ export function retailSupplierLedgerSlipHtml(
   );
   const parts: string[] = [];
 
+  // Premium slip language (Dec 12, 2026): shop header + the
+  // SUPPLIER LEDGER title band, same as every other slip.
   parts.push(
-    `<div ${centered()}>` +
-      `<div style="font-size:${input.shopNameSmall ? 13 : 17}px;font-weight:800;">${esc(input.shopName)}</div>` +
-      `<div style="margin-top:2px;font-size:13px;font-weight:800;">SUPPLIER LEDGER</div>` +
-      `</div>`,
+    premiumSlipHeaderHtml({
+      shopName: input.shopName,
+      shopNameSmall: input.shopNameSmall,
+      title: "SUPPLIER LEDGER",
+    }),
   );
   parts.push(RULE);
   parts.push(
@@ -350,7 +341,7 @@ export function retailSupplierLedgerSlipHtml(
 
   parts.push(
     `<table style="width:100%;border-collapse:collapse;font-size:12px;">` +
-      `<tr style="font-weight:700;">` +
+      `<tr style="font-weight:700;border-top:1px solid #111;border-bottom:1px solid #111;">` +
       `<td style="text-align:left;">DATE</td>` +
       `<td style="text-align:left;">GRN #</td>` +
       `<td style="text-align:right;">AMOUNT</td></tr>` +
@@ -395,11 +386,8 @@ export function retailSupplierLedgerSlipHtml(
         `<strong style="font-size:15px;">${money(input.outstandingPaisa)}</strong>`,
       ),
   );
-  parts.push(RULE);
-  parts.push(
-    `<div ${centered("font-size:12px;")}>PLEASE VISIT AGAIN ...... THANKS</div>`,
-  );
-  parts.push(POWERED_BY);
+  // Premium close: Thank you + the AsanTech brand footer only.
+  parts.push(premiumSlipFooterHtml());
 
   return docWrap(input.paperWidthMm === 58 ? 260 : 340, parts.join(""));
 }

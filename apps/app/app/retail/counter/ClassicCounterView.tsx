@@ -534,6 +534,14 @@ interface ClassicCounterViewProps {
   onDiscardHeld: (bill: HeldBill) => void;
   recentSales: SaleRow[];
   onReprintSale: (saleId: string) => void;
+  /** (Dec 12, 2026) A4 Sales Invoice (Nimbus-style): open the
+   *  bill's A4 preview modal — the parent fetches the detail
+   *  and shapes the invoice, like onReprintSale. */
+  onA4Sale: (saleId: string) => void;
+  /** (Dec 12, 2026) A4 for the last bill (the Print Last
+   *  button's A4 twin): the parent opens the A4 preview for
+   *  the armed receipt, else the newest recent bill. */
+  onA4Last: () => void;
   /** (173, Candela C5) Open the line-return form for a completed
    *  bill (the Sales Return panel's Return button + the entry
    *  row's Return button) — the parent fetches the detail and
@@ -1086,6 +1094,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onDiscardHeld,
     recentSales,
     onReprintSale,
+    onA4Sale,
+    onA4Last,
     onReturnSale,
     onAddReturnToBill,
     onOpenManualReturn,
@@ -5261,6 +5271,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               Alt+P
             </kbd>
           </button>
+          {/* A4 Sales Invoice (owner Dec 12, 2026 — Nimbus-style
+              A4): the last bill as an office invoice. */}
+          <button type="button" className={barBtn} disabled={!canPrintLast} onClick={onA4Last} title="Preview the last bill as an A4 Sales Invoice">
+            A4 Invoice
+          </button>
           <button type="button" className={barBtn} onClick={() => togglePanel("price")} aria-pressed={openPanel === "price"} title="Look up an item's price and stock">
             Check Price
           </button>
@@ -5516,13 +5531,23 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               Counter {s.counter_no} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
                               {formatPaisa(s.total_paisa)}
                             </span>
-                            <button
-                              type="button"
-                              className={panelBtn}
-                              onClick={() => void onReprintSale(s.id)}
-                            >
-                              Print
-                            </button>
+                            <span className="flex shrink-0 gap-1.5">
+                              <button
+                                type="button"
+                                className={panelBtn}
+                                onClick={() => void onReprintSale(s.id)}
+                              >
+                                Print
+                              </button>
+                              <button
+                                type="button"
+                                className={panelBtn}
+                                onClick={() => void onA4Sale(s.id)}
+                                title="Preview this bill as an A4 Sales Invoice"
+                              >
+                                A4
+                              </button>
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -5562,6 +5587,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                           onClick={() => void onReprintSale(s.id)}
                         >
                           Print
+                        </button>
+                        <button
+                          type="button"
+                          className={panelBtn}
+                          onClick={() => void onA4Sale(s.id)}
+                          title="Preview this bill as an A4 Sales Invoice"
+                        >
+                          A4
                         </button>
                       </span>
                     </li>
@@ -5991,6 +6024,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         <RecentBillsScreen
           onClose={() => setRecentBillsOpen(false)}
           onReprintSale={onReprintSale}
+          onA4Sale={onA4Sale}
           onReturnSale={(row) => {
             setRecentBillsOpen(false);
             onReturnSale(row);

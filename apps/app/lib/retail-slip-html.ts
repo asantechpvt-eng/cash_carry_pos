@@ -24,6 +24,10 @@
 // `node --test`, which cannot resolve the "@/..." alias.
 import type { ReceiptData } from "./client.ts";
 import { formatPaisa } from "./money.ts";
+import {
+  premiumSlipFooterHtml,
+  premiumSlipHeaderHtml,
+} from "./retail-premium-slip.ts";
 
 function esc(value: string): string {
   return value
@@ -119,37 +123,38 @@ export function retailReceiptBodyHtml(
   const money = (p: number) => esc(formatPaisa(p, "").trim());
   const parts: string[] = [];
 
-  // --- Header: shop, branch, address, phone -------------------
-  // (193) The slip's own shop-name setting prints SMALL at the
-  // top (owner: "chota kr k"); the Business Name keeps today's
-  // large size.
-  const nameSize = receipt.tenant_name_small ? 13 : 17;
+  // --- Header: shop, branch, address, phone + title band -----
+  // Premium slip language (Dec 12, 2026): the title band reads
+  // SALES INVOICE on a paid receipt, SALES RETURN on a return
+  // (same as the on-screen slip and the A4 invoice), and
+  // BILL — NOT A PAID RECEIPT on an in-progress bill; return /
+  // void / duplicate keep their pinned markers below it.
   parts.push(
-    `<div ${centered()}>` +
-      `<div style="font-size:${nameSize}px;font-weight:800;">${esc(receipt.tenant_name)}</div>` +
-      (receipt.branch_name
-        ? `<div style="font-size:12px;">${esc(receipt.branch_name)}</div>`
-        : "") +
-      (receipt.branch_address
-        ? `<div style="font-size:12px;">${esc(receipt.branch_address)}</div>`
-        : "") +
-      (receipt.branch_phone
-        ? `<div style="font-size:12px;">MOB: ${esc(receipt.branch_phone)}</div>`
-        : "") +
-      `<div style="margin-top:2px;font-size:12px;font-weight:700;">NO RETURN OR EXCHANGE WITHOUT BILL</div>` +
+    premiumSlipHeaderHtml({
+      shopName: receipt.tenant_name,
+      shopNameSmall: receipt.tenant_name_small,
+      branchName: receipt.branch_name,
+      branchAddress: receipt.branch_address,
+      branchPhone: receipt.branch_phone,
+      title: opts.bill
+        ? "BILL — NOT A PAID RECEIPT"
+        : receipt.is_return
+          ? "SALES RETURN"
+          : "SALES INVOICE",
+    }),
+  );
+  parts.push(
+    `<div ${centered("margin-top:6px;font-size:12px;font-weight:700;")}>NO RETURN OR EXCHANGE WITHOUT BILL</div>` +
       (receipt.header
-        ? `<div style="margin-top:4px;font-size:12px;white-space:pre-line;">${esc(receipt.header)}</div>`
-        : "") +
-      `</div>`,
+        ? `<div ${centered("margin-top:4px;font-size:12px;white-space:pre-line;")}>${esc(receipt.header)}</div>`
+        : ""),
   );
 
   // --- Markers -------------------------------------------------
-  if (opts.bill) {
-    parts.push(
-      `<div style="border-top:2px solid #111;border-bottom:2px solid #111;margin-top:10px;` +
-        `padding:6px 0;text-align:center;font-size:14px;font-weight:800;">BILL — NOT A PAID RECEIPT</div>`,
-    );
-  } else if (receipt.is_return) {
+  // The bill's title band above already says BILL — NOT A PAID
+  // RECEIPT, so no second band here (a paid receipt's title is
+  // SALES INVOICE and the test pins it absent there).
+  if (receipt.is_return) {
     parts.push(
       `<div ${centered("margin-top:8px;font-size:14px;font-weight:800;")}>*** RETURN ***</div>` +
         (receipt.return_no
@@ -176,9 +181,18 @@ export function retailReceiptBodyHtml(
   }
 
   // --- Info box: invoice / date / customer / reference ---------
+  // Premium language: the MOP (mode of payment) reads in the
+  // box, like the A4 invoice's top-left "Mop:" line.
   const custName = receipt.customer?.name?.trim()
     ? receipt.customer.name
     : "Walking Customer";
+  const mopLabel = receipt.is_return
+    ? "Return"
+    : receipt.payments.length > 1
+      ? "Split"
+      : receipt.payments.length === 1
+        ? (receipt.payments[0].method ?? receipt.payments[0].type ?? "Cash")
+        : "Credit";
   const infoRows: string[] = [
     row(
       `<span>INVOICE # <strong>${esc(receipt.order_label ?? "—")}</strong></span>`,
@@ -190,6 +204,7 @@ export function retailReceiptBodyHtml(
         ? `<span>COUNTER ${receipt.order_number}</span>`
         : "",
     ),
+    `<div>MOP&nbsp;&nbsp;${esc(mopLabel)}</div>`,
     `<div>REFERENCE${receipt.note ? `&nbsp;&nbsp;${esc(receipt.note)}` : ""}</div>`,
   ];
   if (receipt.salesperson_name) {
@@ -488,23 +503,19 @@ export function retailReceiptBodyHtml(
   }
 
   // --- Footer ---------------------------------------------------
-  parts.push(RULE);
+  // Premium slip language: Thank you, then the AsanTech brand
+  // footer only. A bill keeps its "not a paid receipt" line.
   if (receipt.additional_note) {
     parts.push(
       `<div style="font-size:12px;">Additional comments: ${esc(receipt.additional_note)}</div>`,
     );
   }
   parts.push(
-    opts.bill
-      ? `<div ${centered("font-size:12px;color:#444;")}>Please pay at the counter. This bill is not a paid receipt.</div>`
-      : `<div ${centered("font-size:12px;")}>${esc(receipt.footer ?? "PLEASE VISIT AGAIN ...... THANKS")}</div>`,
-  );
-  // (193) Brand footer — every retail slip closes with it: a
-  // light dotted rule (inset, so it reads as a footer and not
-  // another section divider) over small letter-spaced text.
-  parts.push(
-    `<div style="border-top:1px dotted #999;margin:10px 24px 0;"></div>` +
-      `<div style="text-align:center;margin-top:4px;font-size:10px;letter-spacing:1.5px;color:#555;">Powered by <span style="font-weight:700;color:#333;">asanaipos.com</span></div>`,
+    premiumSlipFooterHtml(
+      opts.bill
+        ? "Please pay at the counter. This bill is not a paid receipt."
+        : (receipt.footer ?? undefined),
+    ),
   );
   return parts.join("");
 }

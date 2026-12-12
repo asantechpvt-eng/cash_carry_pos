@@ -177,7 +177,7 @@ test("item 6 (drawer/popup buttons): bar + panel row buttons at 12px", () => {
   const panelUses = classic.match(/className=\{panelBtn\}/g) ?? [];
   assert.equal(
     panelUses.length,
-    10,
-    `exactly 10 panel row buttons must use panelBtn (Tr. Search Print x2, held View, Resume, Discard, return Print, return Return, return Add to bill (189), return Void, void-form Cancel), got ${panelUses.length}`,
+    12,
+    `exactly 12 panel row buttons must use panelBtn (Tr. Search Print x2, held View, Resume, Discard, return Print, return Return, return Add to bill (189), return Void, void-form Cancel, Recent Bills A4 + Bill Search A4 (Dec 12, owner A4 Sales Invoice)), got ${panelUses.length}`,
   );
 });

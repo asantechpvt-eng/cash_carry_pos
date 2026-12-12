@@ -130,6 +130,9 @@ export function RecentBillsScreen(props: {
   onClose: () => void;
   /** The counter's reprint handler — always a DUPLICATE copy. */
   onReprintSale: (saleId: string) => void;
+  /** (Dec 12, 2026) A4 Sales Invoice (Nimbus-style): open the
+   *  bill's A4 preview modal. Optional — absent hides the button. */
+  onA4Sale?: (saleId: string) => void;
   /** Opens the line-level return form for this bill. */
   onReturnSale: (sale: RetailSaleSummaryRow) => void;
   /** (189, Candela completion T6) Opens the same form in mixed
@@ -523,6 +526,16 @@ export function RecentBillsScreen(props: {
                     >
                       Print
                     </button>
+                    {props.onA4Sale && (
+                      <button
+                        type="button"
+                        className={rowBtn}
+                        onClick={() => props.onA4Sale!(selected.id)}
+                        title="Preview this bill as an A4 Sales Invoice"
+                      >
+                        A4 Invoice
+                      </button>
+                    )}
                     {selected.status !== "void" && (
                       <>
                         <button

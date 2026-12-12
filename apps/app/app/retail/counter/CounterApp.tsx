@@ -208,6 +208,7 @@ import type { SalespersonOption } from "./SalespersonPicker";
 import type { BankOption } from "./BankPicker";
 import { RecentBillsScreen } from "./RecentBillsScreen";
 import { RetailReceipt } from "../components/RetailReceipt";
+import { RetailA4Invoice } from "../components/RetailA4Invoice";
 import {
   shapeManualReturnReceipt,
   shapeRetailReceipt,
@@ -1035,6 +1036,11 @@ export default function CounterApp() {
   const [shopName, setShopName] = useState<string | null>(null);
   const [cashierName, setCashierName] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<RetailReceiptData | null>(null);
+  // A4 Sales Invoice preview (owner Dec 12, 2026 — Nimbus-style
+  // A4): the receipt the preview modal shows + prints. Null =
+  // no preview open; opening it never disturbs the armed thermal
+  // receipt above.
+  const [a4Receipt, setA4Receipt] = useState<RetailReceiptData | null>(null);
   const printArmedRef = useRef(false);
   // Receipt customisation (092, Xona parity Phase 6): the tenant's
   // logo / thank-you note / "Scan to Pay" QR, loaded once with the
@@ -6734,6 +6740,46 @@ export default function CounterApp() {
     }
   };
 
+  // A4 Sales Invoice (owner Dec 12, 2026 — Nimbus-style A4):
+  // the same detail GET + shaping as reprintSale, but instead
+  // of sending the thermal slip it opens the A4 preview modal
+  // (the cashier prints from there). Always a DUPLICATE copy,
+  // like every reprint.
+  const openA4ForSale = async (saleId: string) => {
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/retail/sales/${saleId}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.sale) {
+        setErrorMsg(data.error ?? "That bill could not be loaded for the A4 invoice.");
+        return;
+      }
+      setA4Receipt(
+        shapeRetailReceipt(data.sale as RawRetailSale, {
+          receiptSettings,
+          forceDuplicate: true,
+        }),
+      );
+    } catch {
+      setErrorMsg(
+        "That bill could not be loaded for the A4 invoice. Please check the connection and try again.",
+      );
+    }
+  };
+
+  // A4 for the last bill: the armed receipt when there is one,
+  // else the newest recent bill — the same source printLast
+  // reprints, so the A4 preview always matches the Print Last
+  // bill.
+  const openA4ForLast = () => {
+    if (lastReceipt) {
+      setA4Receipt(lastReceipt);
+      return;
+    }
+    const latest = recentSales[0];
+    if (latest) void openA4ForSale(latest.id);
+  };
+
   /** (173, Candela C5) Line return — open the return form for a
    *  completed bill. Loads the bill detail (its lines) + the
    *  bill's earlier returns, so each line offers only its
@@ -8021,6 +8067,8 @@ export default function CounterApp() {
           onDiscardHeld={discardHeld}
           recentSales={recentSales}
           onReprintSale={reprintSale}
+          onA4Sale={openA4ForSale}
+          onA4Last={openA4ForLast}
           onPrintLast={printLast}
           canPrintLast={lastReceipt !== null || recentSales.length > 0}
           invoicePrinter={invoicePrinter}
@@ -9331,13 +9379,26 @@ export default function CounterApp() {
             </div>
           )}
           {notice && lastReceipt && (
-            <button
-              type="button"
-              className={`${btnCls} mt-3 w-full`}
-              onClick={() => window.print()}
-            >
-              Print Receipt
-            </button>
+            <>
+              <button
+                type="button"
+                className={`${btnCls} mt-3 w-full`}
+                onClick={() => window.print()}
+              >
+                Print Receipt
+              </button>
+              {/* A4 Sales Invoice (owner Dec 12, 2026 — Nimbus-style
+                  A4): preview the last bill as an office invoice
+                  and print it on A4. */}
+              <button
+                type="button"
+                className={`${btnGhostCls} mt-2 w-full`}
+                onClick={() => setA4Receipt(lastReceipt)}
+                title="Preview this bill as an A4 Sales Invoice and print it"
+              >
+                A4 Invoice
+              </button>
+            </>
           )}
 
           {/* (Dec 3, rail split — Cards parity) The split amounts
@@ -9455,14 +9516,25 @@ export default function CounterApp() {
                     <span className="tnum font-semibold text-ink2">
                       {formatPaisa(s.total_paisa)}
                     </span>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink"
-                      onClick={() => void reprintSale(s.id)}
-                      aria-label={`Print receipt for the ${formatPaisa(s.total_paisa)} bill`}
-                    >
-                      Print
-                    </button>
+                    <span className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink"
+                        onClick={() => void reprintSale(s.id)}
+                        aria-label={`Print receipt for the ${formatPaisa(s.total_paisa)} bill`}
+                      >
+                        Print
+                      </button>
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink"
+                        onClick={() => void openA4ForSale(s.id)}
+                        aria-label={`A4 invoice for the ${formatPaisa(s.total_paisa)} bill`}
+                        title="Preview this bill as an A4 Sales Invoice"
+                      >
+                        A4
+                      </button>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -9672,6 +9744,50 @@ export default function CounterApp() {
           RetailReceipt); globals.css isolates it at 80mm in print. */}
       {lastReceipt && (
         <RetailReceipt receipt={lastReceipt} printBalance={printBalance} />
+      )}
+
+      {/* A4 Sales Invoice preview (owner Dec 12, 2026 —
+          Nimbus-style A4): the modal shows the invoice on screen
+          at A4 width; Print sends ONLY it (it carries
+          .print-top, so the thermal slip behind it stays out of
+          the job) on a named A4 page. Closing leaves the armed
+          thermal receipt exactly as it was. */}
+      {a4Receipt && (
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/60 p-4 am-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="A4 Sales Invoice preview"
+        >
+          <div className="w-full max-w-[880px]">
+            <div className="no-print mb-3 flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-white">
+                A4 Sales Invoice — {a4Receipt.billRef}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-neutral-900 shadow hover:bg-neutral-100"
+                  onClick={() => window.print()}
+                >
+                  Print A4 Invoice
+                </button>
+                <button
+                  type="button"
+                  className="rounded-xl border border-white/40 px-4 py-2 text-sm font-bold text-white hover:bg-white/10"
+                  onClick={() => setA4Receipt(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <RetailA4Invoice
+              receipt={a4Receipt}
+              printBalance={printBalance}
+              preview
+            />
+          </div>
+        </div>
       )}
 
       {/* Shift Close / My Today popups (Dec 3 ~18:42): in place
@@ -9925,6 +10041,7 @@ export default function CounterApp() {
         <RecentBillsScreen
           onClose={() => setCardsRecentBillsOpen(false)}
           onReprintSale={reprintSale}
+          onA4Sale={openA4ForSale}
           onReturnSale={(row) => {
             setCardsRecentBillsOpen(false);
             void openReturnSale(row);

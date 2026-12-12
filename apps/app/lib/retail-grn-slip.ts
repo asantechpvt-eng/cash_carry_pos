@@ -16,6 +16,10 @@
 // Relative imports, deliberately: unit-tested with plain
 // `node --test`, which cannot resolve the "@/..." alias.
 import { formatPaisa } from "./money.ts";
+import {
+  premiumSlipFooterHtml,
+  premiumSlipHeaderHtml,
+} from "./retail-premium-slip.ts";
 import { retailSlipDate, retailSlipQty } from "./retail-slip-html.ts";
 
 export interface GrnSlipItem {
@@ -58,18 +62,6 @@ function esc(value: string): string {
 
 const RULE = `<div style="border-top:1px dashed #111;margin:8px 0;"></div>`;
 
-/** (193) Brand footer — every retail slip closes with it, the
- *  GRN slip included: a light dotted rule (inset, so it reads
- *  as a footer and not another section divider) over small
- *  letter-spaced text. */
-const POWERED_BY =
-  `<div style="border-top:1px dotted #999;margin:10px 24px 0;"></div>` +
-  `<div style="text-align:center;margin-top:4px;font-size:10px;letter-spacing:1.5px;color:#555;">Powered by <span style="font-weight:700;color:#333;">asanaipos.com</span></div>`;
-
-function centered(extra = ""): string {
-  return `style="text-align:center;${extra}"`;
-}
-
 function row(label: string, value: string, style = ""): string {
   return (
     `<table style="width:100%;border-collapse:collapse;${style}"><tr>` +
@@ -108,11 +100,14 @@ export function retailGrnSlipBodyHtml(input: {
   const lineInfo = input.lineInfo ?? {};
   const parts: string[] = [];
 
+  // Premium slip language (Dec 12, 2026): shop header + the
+  // GOODS RECEIVED NOTE title band, same as every other slip.
   parts.push(
-    `<div ${centered()}>` +
-      `<div style="font-size:${input.shopNameSmall ? 13 : 17}px;font-weight:800;">${esc(input.shopName)}</div>` +
-      `<div style="margin-top:2px;font-size:13px;font-weight:800;">GOODS RECEIVED NOTE</div>` +
-      `</div>`,
+    premiumSlipHeaderHtml({
+      shopName: input.shopName,
+      shopNameSmall: input.shopNameSmall,
+      title: "GOODS RECEIVED NOTE",
+    }),
   );
   parts.push(RULE);
   parts.push(
@@ -125,7 +120,7 @@ export function retailGrnSlipBodyHtml(input: {
 
   parts.push(
     `<table style="width:100%;border-collapse:collapse;font-size:12px;">` +
-      `<tr style="font-weight:700;">` +
+      `<tr style="font-weight:700;border-top:1px solid #111;border-bottom:1px solid #111;">` +
       `<td style="text-align:left;">ITEM</td>` +
       `<td style="text-align:right;">QTY</td>` +
       `<td style="text-align:right;">RATE</td>` +
@@ -173,11 +168,8 @@ export function retailGrnSlipBodyHtml(input: {
       ),
     );
   }
-  parts.push(RULE);
-  parts.push(
-    `<div ${centered("font-size:12px;")}>PLEASE VISIT AGAIN ...... THANKS</div>`,
-  );
-  parts.push(POWERED_BY);
+  // Premium close: Thank you + the AsanTech brand footer only.
+  parts.push(premiumSlipFooterHtml());
   return parts.join("");
 }
 

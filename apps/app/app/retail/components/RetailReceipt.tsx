@@ -23,6 +23,7 @@
 import type { ReactNode } from "react";
 import { formatPaisa } from "@/lib/money";
 import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
+import { a4InvoiceMopLabel } from "@/lib/retail-a4-invoice";
 import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
@@ -107,6 +108,12 @@ export function RetailReceipt({
             NO RETURN OR EXCHANGE WITHOUT BILL
           </p>
         </div>
+        {/* Premium slip language (Dec 12, 2026): the document
+            title band under the shop header, same as the A4
+            invoice and every other slip. */}
+        <p className="mt-2 border-y-2 border-neutral-900 py-1 text-center text-sm font-extrabold tracking-[0.15em]">
+          {receipt.isReturn ? "SALES RETURN" : "SALES INVOICE"}
+        </p>
         {receipt.isVoid && (
           <p className="mt-2 text-center text-sm font-bold tracking-widest">
             *** VOID ***
@@ -158,6 +165,7 @@ export function RetailReceipt({
             label={`CUST NAME  ${receipt.customerName ?? "Walking Customer"}`}
             value={`COUNTER ${receipt.counterNo}`}
           />
+          <Row label="MOP" value={a4InvoiceMopLabel(receipt)} />
           <p>REFERENCE{receipt.note ? `  ${receipt.note}` : ""}</p>
           {receipt.salespersonName && (
             <Row label="SALES PERSON" value={receipt.salespersonName} />

@@ -778,10 +778,12 @@ export default function GrnDetailApp() {
       {/* Print preview — the sheet that window.print() prints. */}
       <Card title={`Print Preview — ${template === "standard" ? "Standard" : "Custom Templates"}`}>
         <div className="retail-grn-print">
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>{shopName}</h2>
-          <p style={{ margin: "2px 0 0" }}>Goods Receipt Note — {grn.grn_no}</p>
-          <p style={{ margin: "2px 0 12px", fontSize: 12 }}>
-            Supplier: {grn.supplier_name} · Date: {fmtDate(grn.created_at)} · Status: {grn.status}
+          <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, textAlign: "center" }}>{shopName}</h2>
+          <p style={{ margin: "6px 0 0", textAlign: "center", fontSize: 15, fontWeight: 800, letterSpacing: 1.5, borderTop: "2px solid #111", borderBottom: "2px solid #111", padding: "5px 0" }}>
+            GOODS RECEIVED NOTE
+          </p>
+          <p style={{ margin: "8px 0 0", textAlign: "center", fontSize: 12 }}>
+            GRN No.: {grn.grn_no} · Supplier: {grn.supplier_name} · Date: {fmtDate(grn.created_at)} · Status: {grn.status}
             {grn.invoice_no ? ` · Invoice: ${grn.invoice_no}` : ""}
             {grn.due_date ? ` · Due: ${fmtDate(grn.due_date)}` : ""}
             {grn.payment_mode ? ` · Payment: ${grn.payment_mode}` : ""}
@@ -814,17 +816,21 @@ export default function GrnDetailApp() {
               ))}
             </tbody>
           </table>
-          <div style={{ marginTop: 12, fontSize: 13, textAlign: "right" }}>
+          <div style={{ marginTop: 12, fontSize: 13, textAlign: "right", borderTop: "3px double #111", paddingTop: 6 }}>
             <p style={{ margin: "2px 0" }}>Goods total: {formatPaisa(grn.total_cost_paisa)}</p>
             {grn.discount_total_paisa > 0 && <p style={{ margin: "2px 0" }}>Discount: − {formatPaisa(grn.discount_total_paisa)}</p>}
             {landedTotal > 0 && <p style={{ margin: "2px 0" }}>Landed cost: + {formatPaisa(landedTotal)}</p>}
             {grn.purchase_tax_total_paisa > 0 && <p style={{ margin: "2px 0" }}>Purchase tax: + {formatPaisa(grn.purchase_tax_total_paisa)}</p>}
             {grn.advance_tax_paisa > 0 && <p style={{ margin: "2px 0" }}>Advance tax: + {formatPaisa(grn.advance_tax_paisa)}</p>}
             {grn.adj_amount_paisa !== 0 && <p style={{ margin: "2px 0" }}>Adjustment: {grn.adj_amount_paisa > 0 ? "+ " : "− "}{formatPaisa(Math.abs(grn.adj_amount_paisa))}</p>}
-            <p style={{ margin: "6px 0 0", fontWeight: 700, fontSize: 15 }}>Grand total: {formatPaisa(grn.grand_total_paisa)}</p>
+            <p style={{ margin: "6px 0 0", fontWeight: 800, fontSize: 16 }}>Grand total: {formatPaisa(grn.grand_total_paisa)}</p>
             {grn.invoice_amount_paisa !== null && <p style={{ margin: "2px 0" }}>Invoice amount: {formatPaisa(grn.invoice_amount_paisa)}</p>}
           </div>
           {grn.comments && <p style={{ marginTop: 10, fontSize: 12 }}>Comments: {grn.comments}</p>}
+          <p style={{ marginTop: 14, fontSize: 12, textAlign: "center" }}>Thank you.</p>
+          <p style={{ marginTop: 4, fontSize: 10, letterSpacing: 1.5, color: "#555", textAlign: "center" }}>
+            Powered by <span style={{ fontWeight: 700, color: "#333" }}>asanaipos.com</span>
+          </p>
           <p style={{ marginTop: 14, fontSize: 11, color: "#555" }}>
             {shopName} · Goods Receipt Note {grn.grn_no} · Printed {new Date().toLocaleDateString("en-PK")}
           </p>
