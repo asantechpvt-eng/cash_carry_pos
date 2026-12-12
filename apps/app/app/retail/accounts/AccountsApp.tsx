@@ -1,19 +1,20 @@
 "use client";
 
-// Retail Accounts — Account Transactions / Account Heads only.
+// Retail Accounts — Account Transactions only (owner Dec 13,
+// 2026: Account Heads tab removed).
 // Owner Dec 9, 2026: Customer Receipt / Supplier Payment tabs were
 // a double feature (the Customer/Supplier Ledgers already record
 // payments and are exactly right), so they were removed here.
 // Ledger payments still show in Account Transactions (journal).
-// Owner Dec 9, 2026: expense heads are created HERE (Transport,
-// Diesel, Rent…), then the expense is recorded in Expenses where
-// the same head is selected — a new expense head appears in that
-// dropdown on its own. Supplier/customer accounts are automatic
-// from their ledgers and are never created here.
+// Owner Dec 13, 2026: expense type/category sirf Expense tab se
+// banta hai (Add Expense popup ka "+ Create Head") — yahan head
+// banane ka option nahi hai, heads confuse karte the. Page par
+// sirf kaam ke heads dikhte hain; system heads collapsed group
+// mein, fazool heads hidden (display-only, posting waisi hi).
+// Supplier/customer accounts are automatic from their ledgers.
 // Branch lock respected server-side, owner/supervisor only.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { apiGet, apiPatch, apiPost, errorText } from "@/lib/client";
+import { apiGet, apiPost, errorText } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
 import { cashFlowOfJournalLine } from "@/lib/cash-flow-label";
@@ -34,7 +35,6 @@ import {
   ErrorBox,
   Field,
   PageHeader,
-  Pill,
   StatCard,
   btnCls,
   btnDangerCls,
@@ -53,12 +53,7 @@ import {
 import { karachiMonthRange, shiftToday } from "../components/PremiumFilterBar";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 
-export type AccountsTab = "transactions" | "heads";
-
-const TABS: { key: AccountsTab; label: string; href: string }[] = [
-  { key: "transactions", label: "Account Transactions", href: "/retail/accounts/transactions" },
-  { key: "heads", label: "Account Heads", href: "/retail/accounts/heads" },
-];
+export type AccountsTab = "transactions";
 
 interface Head {
   id: string; code: string; name: string; type: string;
@@ -109,7 +104,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   const [page, setPage] = useState(1);
 
   const [voucherOpen, setVoucherOpen] = useState(false);
-  const [headOpen, setHeadOpen] = useState(false);
   const [detail, setDetail] = useState<TxEntry | null>(null);
   const [confirm, setConfirm] = useState<{
     title: string; body: string; action: () => Promise<void>;
@@ -146,7 +140,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
       setMainBranchId(h.main_branch_id ?? null);
       setIsOwner(h.is_owner === true);
       setBanks((b.banks ?? []).filter((x) => x.is_active !== false));
-      if (tab === "transactions") {
+      {
         const d = await apiGet<{
           entries: TxEntry[]; total_entries: number;
           total_debit_paisa: number; total_credit_paisa: number;
@@ -164,7 +158,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
     } finally {
       setLoading(false);
     }
-  }, [tab, qs, page]);
+  }, [qs, page]);
 
   useEffect(() => {
     void load();
@@ -185,62 +179,22 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
     }
   };
 
-  const title = TABS.find((t) => t.key === tab)?.label ?? "Accounts";
-  const cashHead = heads.find((h) => h.code === "1000");
-  const bankHead = heads.find((h) => h.code === "1040");
-  const cardHead = heads.find((h) => h.code === "1010");
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-6">
       <PageHeader
         title="Accounts"
-        subtitle={`${title} — every posting in one place`}
+        subtitle="Account Transactions — every posting in one place"
         back="sidebar"
         tone="light"
         actions={
           <div className="flex flex-wrap gap-2">
-            {tab === "transactions" && (
-              <button className={btnCls} onClick={() => setVoucherOpen(true)}>
-                + New Voucher
-              </button>
-            )}
-            {tab === "heads" && (
-              <button className={btnCls} onClick={() => setHeadOpen(true)}>
-                + Add Account Head
-              </button>
-            )}
+            <button className={btnCls} onClick={() => setVoucherOpen(true)}>
+              + New Voucher
+            </button>
           </div>
         }
       />
-
-      <nav aria-label="Accounts" className="mb-5 flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <Link
-            key={t.key}
-            href={t.href}
-            className={
-              t.key === tab
-                ? "rounded-xl bg-grad-primary px-4 py-2.5 font-medium text-white shadow-glow"
-                : "rounded-xl border border-line bg-panel px-4 py-2.5 font-medium text-ink2 transition hover:bg-raised hover:text-ink"
-            }
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-
-      {tab === "heads" && (
-        <div className="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-emerald-700">
-          <strong>Create expense heads here</strong> — for example
-          Transport, Diesel or Rent. Then record the expense in{" "}
-          <Link href="/retail/expenses/add" className="font-bold underline">
-            Expenses
-          </Link>{" "}
-          and select the same head there, so you always know what the
-          expense was for. Supplier and customer accounts work
-          automatically from their ledgers — you do not create them here.
-        </div>
-      )}
 
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {notice && (
@@ -250,16 +204,12 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
       )}
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="Cash (Journal)" value={formatPaisa(cashHead?.balance_paisa ?? 0)} sub="Account 1000 balance" icon={<span>Rs</span>} />
-        <StatCard label="Card Clearing (Journal)" value={formatPaisa(cardHead?.balance_paisa ?? 0)} sub="Account 1010 — card money, separate" icon={<span>Rs</span>} />
-        <StatCard label="Bank (Journal)" value={formatPaisa(bankHead?.balance_paisa ?? 0)} sub="Account 1040 — bank money, separate" icon={<span>Rs</span>} />
-        <StatCard
-          label={`Entries (${LEDGER_RANGE_LABELS[range as LedgerRange]})`}
-          value={String(txTotals.entries)}
-          sub={from && to ? `${from} to ${to}` : "All dates"}
-          icon={<span>Rs</span>}
-        />
-        <StatCard label="Account Heads" value={String(heads.filter((h) => h.is_active).length)} sub="Active heads in chart" icon={<span>#</span>} />
+          <StatCard
+            label={`Entries (${LEDGER_RANGE_LABELS[range as LedgerRange]})`}
+            value={String(txTotals.entries)}
+            sub={from && to ? `${from} to ${to}` : "All dates"}
+            icon={<span>Rs</span>}
+          />
       </div>
 
       {banks.length > 0 && (
@@ -298,11 +248,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
           </div>
           <a
             className={btnGhostCls}
-            href={
-              tab === "transactions"
-                ? `/api/retail/accounts/transactions?${qs({ format: "csv" })}`
-                : "/api/retail/accounts/heads?format=csv"
-            }
+            href={`/api/retail/accounts/transactions?${qs({ format: "csv" })}`}
           >
             Download CSV
           </a>
@@ -311,7 +257,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
 
       {loading ? (
         <EmptyNote>Loading…</EmptyNote>
-      ) : tab === "transactions" ? (
+      ) : (
         <TransactionsTable
           entries={entries}
           totals={txTotals}
@@ -328,28 +274,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
                   "Transaction reversed.",
                 ),
             })
-          }
-        />
-      ) : (
-        <HeadsTable
-          heads={heads}
-          search={search}
-          onToggle={(h) =>
-            setConfirm({
-              title: h.is_active ? "Deactivate this head?" : "Activate this head?",
-              body: `${h.code} ${h.name}${h.is_system ? " (system head)" : ""}`,
-              action: () =>
-                act(
-                  async () => { await apiPatch(`/api/retail/accounts/heads/${h.id}`, { isActive: !h.is_active }); },
-                  h.is_active ? "Head deactivated." : "Head activated.",
-                ),
-            })
-          }
-          onRename={(h, name) =>
-            act(
-              async () => { await apiPatch(`/api/retail/accounts/heads/${h.id}`, { name }); },
-              "Head renamed.",
-            )
           }
         />
       )}
@@ -375,26 +299,6 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
               await apiPost("/api/retail/accounts/transactions", body);
               setVoucherOpen(false);
             }, "Voucher posted.")
-          }
-        />
-      )}
-      {headOpen && (
-        <HeadModal
-          busy={busy}
-          suggestedCode={String(
-            Math.max(
-              6099,
-              ...heads
-                .map((h) => Number(h.code))
-                .filter((n) => Number.isInteger(n) && n >= 6000 && n < 7000),
-            ) + 1,
-          )}
-          onClose={() => setHeadOpen(false)}
-          onSave={(body) =>
-            act(async () => {
-              await apiPost("/api/retail/accounts/heads", body);
-              setHeadOpen(false);
-            }, "Account head added — it now appears in the Expenses dropdown.")
           }
         />
       )}
@@ -560,89 +464,6 @@ function TransactionsTable({
   );
 }
 
-function HeadsTable({
-  heads, search, onToggle, onRename,
-}: {
-  heads: Head[];
-  search: string;
-  onToggle: (h: Head) => void;
-  onRename: (h: Head, name: string) => void;
-}) {
-  const [type, setType] = useState("all");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const rows = heads.filter(
-    (h) =>
-      (type === "all" || h.type === type) &&
-      (!search.trim() ||
-        `${h.code} ${h.name}`.toLowerCase().includes(search.trim().toLowerCase())),
-  );
-  return (
-    <section className="panel-sheen overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
-      <div className="flex flex-wrap gap-2 p-4">
-        {["all", ...ACCOUNT_HEAD_TYPES].map((t) => (
-          <button
-            key={t}
-            onClick={() => setType(t)}
-            className={type === t ? "rounded-xl bg-grad-primary px-3 py-2 font-medium text-white" : btnGhostCls}
-          >
-            {t === "all" ? "All Heads" : ACCOUNT_HEAD_TYPE_LABELS[t as keyof typeof ACCOUNT_HEAD_TYPE_LABELS]}
-          </button>
-        ))}
-      </div>
-      <div className={tableWrapCls}>
-        <table className="w-full">
-          <thead className={theadCls}>
-            <tr>
-              <th className={thCls}>Code</th>
-              <th className={thCls}>Account Head</th>
-              <th className={thCls}>Type</th>
-              <th className={thNumCls}>Debit</th>
-              <th className={thNumCls}>Credit</th>
-              <th className={thNumCls}>Balance</th>
-              <th className={thCls}>Status</th>
-              <th className={thCls}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((h) => (
-              <tr key={h.id} className={trCls}>
-                <td className={tdCls}>{h.code}</td>
-                <td className={tdCls}>
-                  {editing === h.id ? (
-                    <span className="flex gap-1">
-                      <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-                      <button className={btnCls} onClick={() => { onRename(h, name); setEditing(null); }}>Save</button>
-                    </span>
-                  ) : (
-                    <span className="font-medium text-ink">{h.name}{h.is_system ? " · System" : ""}</span>
-                  )}
-                </td>
-                <td className={tdCls}>{ACCOUNT_HEAD_TYPE_LABELS[h.type as keyof typeof ACCOUNT_HEAD_TYPE_LABELS] ?? h.type}</td>
-                <td className={tdNumCls}>{formatPaisa(h.debit_paisa)}</td>
-                <td className={tdNumCls}>{formatPaisa(h.credit_paisa)}</td>
-                <td className={tdNumCls}><strong>{formatPaisa(h.balance_paisa)}</strong></td>
-                <td className={tdCls}>{h.is_active ? <Pill>Active</Pill> : <Pill>Inactive</Pill>}</td>
-                <td className={tdCls}>
-                  <div className="flex gap-1">
-                    <button className={btnGhostCls} onClick={() => { setEditing(h.id); setName(h.name); }}>Rename</button>
-                    {!h.is_system && (
-                      <button className={h.is_active ? btnDangerCls : btnGhostCls} onClick={() => onToggle(h)}>
-                        {h.is_active ? "Deactivate" : "Activate"}
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!rows.length && <EmptyNote>No account heads match.</EmptyNote>}
-    </section>
-  );
-}
-
 function VoucherModal({
   heads, branches, banks, boundBranchId, mainBranchId, isOwner, busy, onClose, onSave,
 }: {
@@ -781,50 +602,3 @@ function VoucherModal({
   );
 }
 
-function HeadModal({
-  busy, suggestedCode, onClose, onSave,
-}: {
-  busy: boolean;
-  suggestedCode: string;
-  onClose: () => void;
-  onSave: (body: Record<string, unknown>) => void;
-}) {
-  const [code, setCode] = useState(suggestedCode);
-  const [name, setName] = useState("");
-  const [type, setType] = useState<string>("expense");
-  const [opening, setOpening] = useState("");
-  return (
-    <Modal title="Add Account Head" onClose={onClose}>
-      <p className="mb-4 text-sm text-muted">
-        For an expense head, keep Type as Expense and write the name —
-        for example Transport, Diesel or Rent. It will appear in the
-        Expenses dropdown on its own.
-      </p>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Name">
-          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Transport" autoFocus />
-        </Field>
-        <Field label="Type">
-          <select className={selectCls} value={type} onChange={(e) => setType(e.target.value)}>
-            {ACCOUNT_HEAD_TYPES.map((t) => (
-              <option key={t} value={t}>{ACCOUNT_HEAD_TYPE_LABELS[t]}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Code">
-          <input className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. 6100" />
-        </Field>
-        <Field label="Opening Balance (Rs)">
-          <input className={inputCls} inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" />
-        </Field>
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <button className={btnGhostCls} onClick={onClose}>Cancel</button>
-        <button className={btnCls} disabled={busy || !code.trim() || !name.trim()}
-          onClick={() => onSave({ code, name, type, opening: Number(opening) || 0 })}>
-          Add Head
-        </button>
-      </div>
-    </Modal>
-  );
-}

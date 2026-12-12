@@ -162,7 +162,6 @@ test("the two ledgers sit together in Finance, Customer Ledger once (owner Dec 9
   const grouped = groupNavItems([
     { href: "/retail/manual-profits" },
     { href: "/retail/accounts/transactions" },
-    { href: "/retail/accounts/heads" },
     { href: "/retail/ledgers/customers" },
     { href: "/retail/ledgers/suppliers" },
   ]);

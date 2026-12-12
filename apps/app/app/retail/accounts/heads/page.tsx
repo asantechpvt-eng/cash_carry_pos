@@ -1,10 +1,8 @@
-import { requireAdminSession } from "@/lib/guard";
-import AccountsApp from "../AccountsApp";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-// Retail Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu).
-export default async function AccountsPage() {
-  await requireAdminSession();
-  return <AccountsApp tab="heads" />;
+// Owner Dec 13, 2026: Account Heads tab removed (heads confuse
+// karte the; expense type/category sirf Expense tab se banta
+// hai). Purana bookmark/link Account Transactions par jaye.
+export default function AccountsHeadsPage() {
+  redirect("/retail/accounts/transactions");
 }

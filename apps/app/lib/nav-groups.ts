@@ -100,11 +100,9 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/accounting": "finance",
   "/expenses": "finance",
   "/retail/manual-profits": "finance",
-  // Account Transactions / Heads sit in Finance with Manual
-  // Profits (owner Dec 9, 2026 — no separate Accounts group at
-  // the end; it looked like a new separate feature).
+  // Account Transactions sits in Finance with Other Income
+  // (owner Dec 13, 2026 — Account Heads tab removed).
   "/retail/accounts/transactions": "finance",
-  "/retail/accounts/heads": "finance",
   // The two ledgers sit together in Finance (owner Dec 9, 2026:
   // Customer Ledger once, beside Supplier Ledger — they used to
   // fall back to General at the top, away from the money views).

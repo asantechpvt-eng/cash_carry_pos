@@ -194,11 +194,10 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/sales", label: "Sales", icon: IconReports },
   { href: "/retail/top-selling", label: "Top Selling", icon: IconProducts },
   { href: "/retail/manual-profits", label: "Other Income", icon: IconAccounting },
-  // Accounts: Account Transactions / Account Heads only
-  // (owner Dec 9, 2026 — receipt/payment tabs removed, they
-  // doubled the Customer/Supplier pages). Owner/supervisor.
+  // Accounts: Account Transactions only (owner Dec 13, 2026 —
+  // Account Heads tab removed, heads confuse karte the; expense
+  // type/category sirf Expense tab se banta hai). Owner/supervisor.
   { href: "/retail/accounts/transactions", label: "Account Transactions", icon: IconAccounting },
-  { href: "/retail/accounts/heads", label: "Account Heads", icon: IconAccounting },
   { href: "/retail/customers", label: "Customers", icon: IconCustomers },
   // The two asal pages together (owner Dec 9, 2026): payment
   // is recorded here. The A-03/A-04 reports live in the
@@ -525,7 +524,6 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // owner/supervisor only, matching the manual-profits API.
   "/retail/manual-profits": ["owner", "supervisor"],
   "/retail/accounts/transactions": ["owner", "supervisor"],
-  "/retail/accounts/heads": ["owner", "supervisor"],
   // Retail Customers directory (Xona full-parity, Nov 2026):
   // owner/supervisor/cashier — the same roles the shared
   // customers API allows; the directory shows profiles and the
@@ -612,7 +610,6 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/top-selling",
   "/retail/manual-profits",
   "/retail/accounts/transactions",
-  "/retail/accounts/heads",
   "/retail/customers",
   "/retail/suppliers",
   "/retail/expenses",
@@ -695,7 +692,6 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/top-selling": "retail_counter",
   "/retail/manual-profits": "retail_counter",
   "/retail/accounts/transactions": "retail_counter",
-  "/retail/accounts/heads": "retail_counter",
   "/retail/purchases": "retail_counter",
   // Purchase Return API is behind retail_catalog, like Stock.
   "/retail/purchase-returns": "retail_catalog",
@@ -781,7 +777,6 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/roles": ["users_manage"],
 };
 NAV_MODULES["/retail/expenses/add"] = "expenses";
-NAV_MODULES["/retail/accounts/heads"] = "accounts";
 
 function navVisible(
   href: string,

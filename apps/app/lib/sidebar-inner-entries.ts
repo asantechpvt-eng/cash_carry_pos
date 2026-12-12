@@ -270,14 +270,13 @@ export function buildSidebarInnerEntries(opts: {
     }
   }
 
-  // Accounts tabs: Transactions + Heads only (owner Dec 9, 2026).
+  // Accounts: Transactions only (owner Dec 13, 2026 — Heads tab removed).
   if (
     parentVisible("/retail/accounts/transactions") &&
     (role === "owner" || role === "supervisor")
   ) {
     for (const view of [
       { href: "/retail/accounts/transactions", label: "Account Transactions", keywords: "accounts journal voucher debit credit transactions" },
-      { href: "/retail/accounts/heads", label: "Account Heads", keywords: "accounts chart of accounts heads balance" },
     ]) {
       out.push({
         href: view.href,

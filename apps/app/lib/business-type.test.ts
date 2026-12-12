@@ -518,7 +518,6 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/manual-profits",
     // Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu).
     "/retail/accounts/transactions",
-    "/retail/accounts/heads",
     "/retail/expenses",
     "/retail/expenses/add",
     "/retail/counter/display",

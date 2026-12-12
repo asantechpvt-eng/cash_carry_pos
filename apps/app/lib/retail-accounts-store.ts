@@ -144,7 +144,7 @@ export async function createAccountHead(
       if (!free) {
         return fail(409, {
           error:
-            "No free expense head code left between 6000 and 6999 — ask the owner to free one in Account Heads.",
+            "No free expense head code left between 6000 and 6999 — ask the owner to free one.",
         });
       }
       code = free;

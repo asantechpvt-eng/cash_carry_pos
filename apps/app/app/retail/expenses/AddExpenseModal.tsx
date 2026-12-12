@@ -2,16 +2,15 @@
 
 // Add Expense popup (owner Dec 9, 2026): no separate page, no
 // side info panel — Add Expense opens this premium popup on the
-// Expenses page. The expense head is created in Account Heads
-// (Transport, Diesel, Rent…) and selected here; a new head can
-// also be created right here and appears in the dropdown at
-// once. Payment by Cash / Card (Card Bank) / Bank Transfer
+// Expenses page. Owner Dec 13, 2026: expense type/category
+// sirf yahin se banta hai — "+ Create Head" right here, saves
+// and selects at once (Transport, Diesel, Rent…). Account
+// Heads page par head banane ka option nahi hai. Payment by Cash / Card (Card Bank) / Bank Transfer
 // (chosen bank) / H-Office (named ledger account — balance goes
 // down, drawer untouched), branch, detail note — every expense
 // journals and is mentioned in Account Transactions, A-21/A-27,
 // Day Close (cash), A-01 and the dashboard.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { EXPENSE_NAME_MAX } from "@/lib/retail-expenses";
@@ -158,7 +157,7 @@ export default function AddExpenseModal({
       const msg = (e as Error).message;
       setError(
         /not allowed|403/.test(msg)
-          ? "Only the owner or supervisor can add a head — ask them to add it in Account Heads."
+          ? "Only the owner or supervisor can add a head — ask them to add it from the Expense tab."
           : msg,
       );
     } finally {
@@ -224,10 +223,7 @@ export default function AddExpenseModal({
         <p className="mb-3 text-xs text-muted">
           Cash (Cash-) reduces today&apos;s expected cash · Card / Bank Transfer
           deducts that bank · H-Office deducts the H-Office ledger,
-          drawer untouched · Heads in{" "}
-          <Link href="/retail/accounts/heads" className="font-semibold underline">
-            Account Heads
-          </Link>
+          drawer untouched · New expense type? Create it below.
         </p>
 
         <form
@@ -317,8 +313,8 @@ export default function AddExpenseModal({
             </div>
           ) : (
             <p className="text-xs text-muted">
-              New heads are added by the owner or supervisor in Account
-              Heads.
+              New heads are added by the owner or supervisor from
+              the Expense tab.
             </p>
           )}
 
