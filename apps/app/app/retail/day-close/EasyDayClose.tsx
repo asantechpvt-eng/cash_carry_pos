@@ -20,6 +20,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfAmount, isCashMethod, type CashFlowDirection } from "@/lib/cash-flow-label";
 import { cashDifference, cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import {
   denominationsTotalPaisa,
@@ -122,6 +124,7 @@ function Row({
   red,
   sub,
   compact,
+  cashFlow,
 }: {
   label: string;
   value: string;
@@ -129,6 +132,9 @@ function Row({
   red?: boolean;
   sub?: string;
   compact?: boolean;
+  /** Cash+/Cash- badge (owner Dec 12, 2026): cash in/out only —
+   * balances and non-cash lines pass nothing. */
+  cashFlow?: CashFlowDirection | null;
 }) {
   return (
     <div className={`flex items-baseline justify-between gap-3 ${compact ? "py-[3px]" : "py-1.5"}`}>
@@ -140,6 +146,7 @@ function Row({
         className={`${compact ? "shrink-0 text-sm" : "text-base"} tabular-nums ${strong ? "font-bold" : "font-semibold"} ${red || value.trim().startsWith("-") || value.trim().startsWith("−") ? "text-red-500" : "text-ink"}`}
       >
         {value}
+        <CashFlowBadge direction={cashFlow ?? null} />
       </span>
     </div>
   );
@@ -177,8 +184,8 @@ export function EasySummary({
   saleTitle?: string;
 }) {
   const blind = easy.blind_close_enabled;
-  const paidLines: Array<{ label: string; paisa: number }> = [
-    { label: "Cash", paisa: bucket.cash_paisa },
+  const paidLines: Array<{ label: string; paisa: number; cashFlow?: CashFlowDirection }> = [
+    { label: "Cash", paisa: bucket.cash_paisa, cashFlow: "in" as const },
     { label: "Card", paisa: bucket.card_paisa },
     { label: "Bank Transfer", paisa: bucket.bank_transfer_paisa },
     { label: "JazzCash", paisa: bucket.jazzcash_paisa },
@@ -193,7 +200,7 @@ export function EasySummary({
     <>
       <SectionTitle compact={compact}>How the sale was paid</SectionTitle>
       {paidLines.map((l) => (
-        <Row key={l.label} label={l.label} value={formatPaisa(l.paisa)} compact={compact} />
+        <Row key={l.label} label={l.label} value={formatPaisa(l.paisa)} cashFlow={l.cashFlow ?? null} compact={compact} />
       ))}
     </>
   );
@@ -218,6 +225,7 @@ export function EasySummary({
             label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.kind === "expense" && e.h_office_name ? ` (H-Office — ${e.h_office_name})` : ""}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "H-Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
             value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
             red={e.amount_paisa < 0}
+            cashFlow={isCashMethod(e.method) ? cashFlowOfAmount(e.amount_paisa) : null}
             compact={compact}
           />
         ))}
@@ -241,11 +249,12 @@ export function EasySummary({
       {easy.float_paisa > 0 && (
         <Row label="Opening float" value={formatPaisa(easy.float_paisa)} compact={compact} />
       )}
-      <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} compact={compact} />
+      <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} cashFlow="in" compact={compact} />
       {easy.money_received_paisa > 0 && (
         <Row
           label="Cash received from customers"
           value={formatPaisa(easy.money_received_paisa)}
+          cashFlow="in"
           compact={compact}
         />
       )}
@@ -253,6 +262,7 @@ export function EasySummary({
         <Row
           label="Add: Receiving (cash in at counter)"
           value={formatPaisa(easy.receiving_paisa ?? 0)}
+          cashFlow="in"
           compact={compact}
         />
       )}
@@ -260,27 +270,30 @@ export function EasySummary({
         <Row
           label="Less: H-Office" red
           value={`− ${formatPaisa(easy.owner_cash_out_paisa ?? 0)}`}
+          cashFlow="out"
           compact={compact}
         />
       )}
       {easy.expenses_paisa > 0 && (
-        <Row label="Less: Expenses (cash)" red value={`− ${formatPaisa(easy.expenses_paisa)}`} compact={compact} />
+        <Row label="Less: Expenses (cash)" red value={`− ${formatPaisa(easy.expenses_paisa)}`} cashFlow="out" compact={compact} />
       )}
       {(easy.supplier_payments_paisa ?? 0) > 0 && (
         <Row
           label="Less: Supplier payments (cash)" red
           value={`− ${formatPaisa(easy.supplier_payments_paisa ?? 0)}`}
+          cashFlow="out"
           compact={compact}
         />
       )}
       {easy.safe_drops_paisa > 0 && (
-        <Row label="Less: Safe drops" red value={`− ${formatPaisa(easy.safe_drops_paisa)}`} compact={compact} />
+        <Row label="Less: Safe drops" red value={`− ${formatPaisa(easy.safe_drops_paisa)}`} cashFlow="out" compact={compact} />
       )}
       {easy.bank_deposits_paisa > 0 && (
         <Row
           label="Less: Bank deposit today" red
           value={`− ${formatPaisa(easy.bank_deposits_paisa)}`}
           sub="Already taken to the bank — out of the drawer"
+          cashFlow="out"
           compact={compact}
         />
       )}
@@ -299,13 +312,13 @@ export function EasySummary({
   );
 
   if (compact) {
-    const cards: Array<{ label: string; value: string; sub: string; red?: boolean; green?: boolean }> = [
+    const cards: Array<{ label: string; value: string; sub: string; red?: boolean; green?: boolean; cashFlow?: CashFlowDirection }> = [
       {
         label: "Total sale",
         value: formatPaisa(bucket.total_paisa),
         sub: `${bucket.bills} bill${bucket.bills === 1 ? "" : "s"}${bucket.discount_paisa > 0 ? ` · Discount ${formatPaisa(bucket.discount_paisa)}` : ""}`,
       },
-      { label: "Cash sale", value: formatPaisa(bucket.cash_paisa), sub: "Cash in the drawer" },
+      { label: "Cash sale", value: formatPaisa(bucket.cash_paisa), sub: "Cash in the drawer", cashFlow: "in" },
       {
         label: "Card + Bank",
         value: formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa),
@@ -327,7 +340,7 @@ export function EasySummary({
           <div>
             <SectionTitle compact>{saleTitle}</SectionTitle>
             <Row label="Total sale" value={formatPaisa(bucket.total_paisa)} strong compact />
-            <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} compact />
+            <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} cashFlow="in" compact />
             <Row label="Card + Bank" value={formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa)} compact />
           </div>
         ) : (
@@ -337,6 +350,7 @@ export function EasySummary({
               <p className="text-[11px] font-extrabold uppercase tracking-wide text-ink">{c.label}</p>
               <p className={`text-xl font-bold tabular-nums ${c.red || c.value.trim().startsWith("-") ? "text-red-500" : c.green ? "text-emerald-600" : "text-ink"}`}>
                 {c.value}
+                <CashFlowBadge direction={c.cashFlow ?? null} />
               </p>
               <p className="truncate text-[11px] text-muted">{c.sub}</p>
             </div>

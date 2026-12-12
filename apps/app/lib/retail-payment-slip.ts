@@ -135,9 +135,14 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   const title = isSupplier ? "SUPPLIER PAYMENT RECEIPT" : "CUSTOMER RECEIPT";
   const partyLabel = isSupplier ? "Supplier" : "Customer";
   const balanceLabel = isSupplier ? "Balance payable" : "Balance remaining";
+  // (owner Dec 12, 2026) Cash+/Cash- on the slip too: a cash
+  // supplier payment is money out (Cash-), a cash customer
+  // receipt is money in (Cash+). Bank/card keep their own label.
+  const cashFlowSuffix =
+    input.methodLabel === "Cash" ? (isSupplier ? " (Cash-)" : " (Cash+)") : "";
   const method = input.bankName
     ? `${input.methodLabel} — ${input.bankName}`
-    : input.methodLabel;
+    : `${input.methodLabel}${cashFlowSuffix}`;
   const dateText = input.date.length > 10
     ? new Date(input.date).toLocaleString("en-PK", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" })
     : input.date;

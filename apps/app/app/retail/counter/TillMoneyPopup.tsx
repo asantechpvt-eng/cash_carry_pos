@@ -371,7 +371,7 @@ function ReceivingPopup({
       allocations: result.allocations,
     });
     setSavedMsg(
-      `Receiving saved — ${customer.name} khata was ${formatPaisa(customer.outstanding_paisa)}, now ${formatPaisa(balanceAfter)} remains (${METHOD_LABELS[method]}). Press Print Receipt for the slip.`,
+      `Receiving saved — ${customer.name} khata was ${formatPaisa(customer.outstanding_paisa)}, now ${formatPaisa(balanceAfter)} remains (${METHOD_LABELS[method]}${method === "cash" ? " · Cash+" : ""}). Press Print Receipt for the slip.`,
     );
   };
 
@@ -422,8 +422,8 @@ function ReceivingPopup({
             : `added to the Card Bank, drawer unchanged`;
       onSaved(
         isOut
-          ? `H-Office saved — ${formatPaisa(amountPaisa)} paid to ${hOfficeName} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
-          : `Receiving saved — ${typeName}${party.trim() ? ` from ${party.trim()}` : ""} ${formatPaisa(amountPaisa)} (${METHOD_LABELS[method]}) ${landing} (see My Today).`,
+          ? `H-Office saved — ${formatPaisa(amountPaisa)} (Cash-) paid to ${hOfficeName} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
+          : `Receiving saved — ${typeName}${party.trim() ? ` from ${party.trim()}` : ""} ${formatPaisa(amountPaisa)} (${METHOD_LABELS[method]}${method === "cash" ? " · Cash+" : ""}) ${landing} (see My Today).`,
       );
       onClose();
     } catch (e) {

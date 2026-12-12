@@ -17,6 +17,7 @@ import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
 import { formatPaisa } from "./money.ts";
+import { cashFlowLabel, cashFlowOfAmount } from "./cash-flow-label.ts";
 import { saleMethodDisplay } from "./retail-sales-page.ts";
 import type { SplitLeg } from "./retail-sale.ts";
 import type { MonthlyRow } from "./retail-monthly.ts";
@@ -1432,15 +1433,19 @@ export function expensesExportTable(
       { key: "branch_name", header: "Branch" },
       { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
       { key: "paid_from", header: "Paid From" },
+      // (owner Dec 12, 2026) Cash+/Cash- in the file too: a cash
+      // expense is money out, so it is Cash-; bank/card rows are
+      // not cash and show —.
+      { key: "cash_flow", header: "Cash Flow" },
       { key: "note", header: "Note" },
       { key: "status", header: "Status" },
       { key: "created_by_name", header: "Recorded By" },
     ],
     rows: rows.map((r) => [
       r.expense_date, r.category_name, r.account_name, r.branch_name,
-      r.amount_paisa, r.paid_from, r.note ?? "", r.status, r.created_by_name ?? "",
+      r.amount_paisa, r.paid_from, r.paid_from === "cash" ? "Cash-" : "—", r.note ?? "", r.status, r.created_by_name ?? "",
     ]),
-    totals: ["Total (active)", "", "", "", total, "", "", "", ""],
+    totals: ["Total (active)", "", "", "", total, "", "", "", "", ""],
   };
 }
 
@@ -1458,14 +1463,21 @@ export function manualProfitsExportTable(
       { key: "source", header: "Source" },
       { key: "note", header: "Note" },
       { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      // (owner Dec 12, 2026) Cash+/Cash- in the file too: a manual
+      // profit is money in (Cash+); a negative reversal is Cash-.
+      { key: "cash_flow", header: "Cash Flow" },
       { key: "created_by_name", header: "Recorded By" },
       { key: "created_at", header: "Recorded At" },
     ],
-    rows: records.map((r) => [
-      r.profit_date, r.source, r.note ?? "", r.amount_paisa,
-      r.created_by_name ?? "", r.created_at,
-    ]),
-    totals: ["Total", "", "", total, "", ""],
+    rows: records.map((r) => {
+      const flow = cashFlowOfAmount(r.amount_paisa);
+      return [
+        r.profit_date, r.source, r.note ?? "", r.amount_paisa,
+        flow === null ? "—" : cashFlowLabel(flow),
+        r.created_by_name ?? "", r.created_at,
+      ];
+    }),
+    totals: ["Total", "", "", total, "", "", ""],
   };
 }
 
@@ -1907,16 +1919,16 @@ export function cashPositionExportTable(
     columns: [
       { key: "date", header: "Day" },
       { key: "float_paisa", header: "Float (Rs)", format: "money" },
-      { key: "cash_sales_paisa", header: "Cash Sales (Rs)", format: "money" },
-      { key: "split_cash_paisa", header: "Split Cash Legs (Rs)", format: "money" },
-      { key: "customer_receipts_paisa", header: "Customer Receipts (Rs)", format: "money" },
-      { key: "receiving_cash_paisa", header: "Receiving (Rs)", format: "money" },
-      { key: "cash_refunds_paisa", header: "Cash Refunds (Rs)", format: "money" },
-      { key: "supplier_payments_paisa", header: "Supplier Payments (Rs)", format: "money" },
-      { key: "expenses_paisa", header: "Expenses (Rs)", format: "money" },
-      { key: "owner_cash_out_paisa", header: "H-Office Paid (Rs)", format: "money" },
-      { key: "safe_drops_paisa", header: "Safe Drops (Rs)", format: "money" },
-      { key: "bank_deposits_paisa", header: "Bank Deposits (Rs)", format: "money" },
+      { key: "cash_sales_paisa", header: "Cash Sales — Cash+ (Rs)", format: "money" },
+      { key: "split_cash_paisa", header: "Split Cash Legs — Cash+ (Rs)", format: "money" },
+      { key: "customer_receipts_paisa", header: "Customer Receipts — Cash+ (Rs)", format: "money" },
+      { key: "receiving_cash_paisa", header: "Receiving — Cash+ (Rs)", format: "money" },
+      { key: "cash_refunds_paisa", header: "Cash Refunds — Cash- (Rs)", format: "money" },
+      { key: "supplier_payments_paisa", header: "Supplier Payments — Cash- (Rs)", format: "money" },
+      { key: "expenses_paisa", header: "Expenses — Cash- (Rs)", format: "money" },
+      { key: "owner_cash_out_paisa", header: "H-Office Paid — Cash- (Rs)", format: "money" },
+      { key: "safe_drops_paisa", header: "Safe Drops — Cash- (Rs)", format: "money" },
+      { key: "bank_deposits_paisa", header: "Bank Deposits — Cash- (Rs)", format: "money" },
       { key: "expected_closing_paisa", header: "Expected Closing (Rs)", format: "money" },
       { key: "counted_cash_paisa", header: "Counted (Rs)", format: "money" },
       { key: "variance_paisa", header: "Variance (Rs)", format: "money" },

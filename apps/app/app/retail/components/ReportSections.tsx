@@ -17,6 +17,8 @@ import {
 } from "@/lib/retail-branch-selection";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfAmount } from "@/lib/cash-flow-label";
 import {
   reportPrintGeneratedAt,
   reportPrintPeriod,
@@ -1162,7 +1164,7 @@ export function ManualProfitsSection() {
         <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}`} />
         <span className="text-xs text-muted">
-          Hand-recorded profit, not from sales — {totals ? `${totals.count} records · ${formatPaisa(totals.total_paisa)} total` : ""}
+          Hand-recorded profit, not from sales — {totals ? <>{totals.count} records · {formatPaisa(totals.total_paisa)} total<CashFlowBadge direction={cashFlowOfAmount(totals.total_paisa)} /></> : ""}
         </span>
         <label className="text-sm text-muted">
           Search
@@ -1193,6 +1195,7 @@ export function ManualProfitsSection() {
         <label className="text-sm text-muted">
           Amount (Rs)
           <input type="text" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1250.50" inputMode="decimal" required />
+          <span className="block text-xs text-muted">Positive is <span className="font-bold text-emerald-600">Cash+</span> (money in) — use − for a reversal, which shows <span className="font-bold text-red-500">Cash-</span>.</span>
         </label>
         <label className="text-sm text-muted">
           Note
@@ -1226,7 +1229,7 @@ export function ManualProfitsSection() {
                     <td className={tdCls}>{r.profit_date}</td>
                     <td className={tdCls}>{r.source}</td>
                     <td className={tdCls}>{r.note ?? "—"}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.amount_paisa)}</td>
+                    <td className={`${tdNumCls} font-semibold ${r.amount_paisa < 0 ? "text-red-500" : "text-emerald-600"}`}>{formatPaisa(r.amount_paisa)}<CashFlowBadge direction={cashFlowOfAmount(r.amount_paisa)} /></td>
                     <td className={tdCls}>{r.created_by_name ?? "—"}</td>
                   </tr>
                 ))}
@@ -1234,7 +1237,7 @@ export function ManualProfitsSection() {
                   <td className={tdCls}>Total</td>
                   <td className={tdCls}>{totals?.count} records</td>
                   <td className={tdCls} />
-                  <td className={tdNumCls}>{formatPaisa(totals?.total_paisa ?? 0)}</td>
+                  <td className={`${tdNumCls} font-semibold ${(totals?.total_paisa ?? 0) < 0 ? "text-red-500" : "text-emerald-600"}`}>{formatPaisa(totals?.total_paisa ?? 0)}<CashFlowBadge direction={cashFlowOfAmount(totals?.total_paisa ?? 0)} /></td>
                   <td className={tdCls} />
                 </tr>
               </tbody>

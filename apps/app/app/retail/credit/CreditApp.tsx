@@ -22,6 +22,8 @@ import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { isCashMethod } from "@/lib/cash-flow-label";
 import { splitBreakdownText } from "@/lib/retail-split";
 import { PaymentMethodBadge, paymentMethodWord } from "../components/PaymentMethodBadge";
 import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
@@ -1119,6 +1121,7 @@ export default function CreditApp({
                                 {e.amount_paisa < 0 ? "−" : "+"}
                                 {formatPaisa(Math.abs(e.amount_paisa))}
                               </span>
+                              {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "in" : null} /> : null}
                             </td>
                             <td className={tdNumCls}>{formatPaisa(e.balance_after_paisa)}</td>
                             <td className={tdCls}>
@@ -1636,6 +1639,7 @@ export default function CreditApp({
                       <td className="py-1 text-right">
                         {e.amount_paisa < 0 ? "−" : "+"}
                         {formatPaisa(Math.abs(e.amount_paisa))}
+                        {e.kind === "payment" && isCashMethod(e.payment_method) ? " Cash+" : ""}
                       </td>
                       <td className="py-1 text-right">{formatPaisa(e.balance_after_paisa)}</td>
                     </tr>

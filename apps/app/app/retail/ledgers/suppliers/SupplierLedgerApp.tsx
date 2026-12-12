@@ -20,6 +20,8 @@ import { ReceiptDesignerModal, useReceiptDesign } from "../../components/Receipt
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { isCashMethod } from "@/lib/cash-flow-label";
 import Modal from "../../../components/Modal";
 import {
   ErrorBox,
@@ -1057,6 +1059,7 @@ export default function SupplierLedgerApp({
                               {e.amount_paisa < 0 ? "−" : "+"}
                               {formatPaisa(Math.abs(e.amount_paisa))}
                             </span>
+                            {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "out" : null} /> : null}
                           </td>
                           <td className={tdNumCls}>{formatPaisa(e.balance_after_paisa)}</td>
                           <td className={tdCls}>

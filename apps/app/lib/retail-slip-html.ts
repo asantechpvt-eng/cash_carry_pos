@@ -418,7 +418,9 @@ export function retailReceiptBodyHtml(
           p.type === "credit"
             ? "ON CREDIT"
             : isCash
-              ? "CASH PAID"
+              // (owner Dec 12, 2026) Cash+/Cash- everywhere cash
+              // moves — a cash tender is money in (Cash+).
+              ? "CASH PAID (Cash+)"
               : `${esc(p.method)} PAID`;
         parts.push(
           row(
@@ -462,7 +464,7 @@ export function retailReceiptBodyHtml(
       if ((receipt.cash_refund_paisa ?? 0) > 0) {
         parts.push(
           row(
-            `<span>Cash refund</span>`,
+            `<span>Cash refund (Cash-)</span>`,
             `<span>${money(receipt.cash_refund_paisa ?? 0)}</span>`,
           ),
         );

@@ -15,6 +15,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPatch, apiPost, errorText } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfJournalLine } from "@/lib/cash-flow-label";
 import {
   ACCOUNT_HEAD_TYPE_LABELS,
   ACCOUNT_HEAD_TYPES,
@@ -416,8 +418,8 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
               {detail.lines.map((l, i) => (
                 <tr key={i} className={trCls}>
                   <td className={tdCls}>{l.account_code} — {l.account_name}</td>
-                  <td className={tdNumCls}>{l.debit_paisa ? formatPaisa(l.debit_paisa) : "—"}</td>
-                  <td className={tdNumCls}>{l.credit_paisa ? formatPaisa(l.credit_paisa) : "—"}</td>
+                  <td className={tdNumCls}>{l.debit_paisa ? formatPaisa(l.debit_paisa) : "—"}<CashFlowBadge direction={cashFlowOfJournalLine(l.account_code, l.debit_paisa, l.credit_paisa) === "in" ? "in" : null} /></td>
+                  <td className={tdNumCls}>{l.credit_paisa ? formatPaisa(l.credit_paisa) : "—"}<CashFlowBadge direction={cashFlowOfJournalLine(l.account_code, l.debit_paisa, l.credit_paisa) === "out" ? "out" : null} /></td>
                 </tr>
               ))}
             </tbody>
@@ -520,6 +522,7 @@ function TransactionsTable({
                   {e.lines.map((l, i) => (
                     <div key={i} className="text-sm">
                       {l.debit_paisa ? "Dr" : "Cr"} {l.account_code} {l.account_name}
+                      <CashFlowBadge direction={cashFlowOfJournalLine(l.account_code, l.debit_paisa, l.credit_paisa)} />
                     </div>
                   ))}
                 </td>

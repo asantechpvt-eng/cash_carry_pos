@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { isCashMethod } from "@/lib/cash-flow-label";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import {
@@ -154,13 +156,14 @@ export default function HOfficeApp() {
     if (!selected) return;
     const lines = [
       `H-Office Ledger — ${selected.name}`,
-      "Date,Type,Source,Method,Received (Rs),Paid Out (Rs),Balance (Rs),Note,Branch",
+      "Date,Type,Source,Method,Cash Flow,Received (Rs),Paid Out (Rs),Balance (Rs),Note,Branch",
       ...entries.map((e) =>
         [
           e.date,
           e.type === "received" ? "Received" : "Paid Out",
           e.source,
           methodWord(e.method) + (e.bank_name ? ` — ${e.bank_name}` : ""),
+          isCashMethod(e.method) ? (e.type === "received" ? "Cash+" : "Cash-") : "—",
           e.type === "received" ? (e.amount_paisa / 100).toFixed(2) : "",
           e.type === "paid_out" ? (e.amount_paisa / 100).toFixed(2) : "",
           (e.balance_paisa / 100).toFixed(2),
@@ -358,9 +361,11 @@ export default function HOfficeApp() {
                         </td>
                         <td className={`${tdNumCls} whitespace-nowrap font-semibold text-emerald-600`}>
                           {e.type === "received" ? formatPaisa(e.amount_paisa) : "—"}
+                          {e.type === "received" ? <CashFlowBadge direction={isCashMethod(e.method) ? "in" : null} /> : null}
                         </td>
                         <td className={`${tdNumCls} whitespace-nowrap font-semibold text-red-500`}>
                           {e.type === "paid_out" ? formatPaisa(e.amount_paisa) : "—"}
+                          {e.type === "paid_out" ? <CashFlowBadge direction={isCashMethod(e.method) ? "out" : null} /> : null}
                         </td>
                         <td className={`${tdNumCls} whitespace-nowrap font-bold ${moneyCls(e.balance_paisa)}`}>
                           {formatPaisa(e.balance_paisa)}

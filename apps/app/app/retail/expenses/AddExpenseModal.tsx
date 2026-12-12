@@ -222,7 +222,7 @@ export default function AddExpenseModal({
           <DialogCloseButton onClose={onClose} />
         </div>
         <p className="mb-3 text-xs text-muted">
-          Cash reduces today&apos;s expected cash · Card / Bank Transfer
+          Cash (Cash-) reduces today&apos;s expected cash · Card / Bank Transfer
           deducts that bank · H-Office deducts the H-Office ledger,
           drawer untouched · Heads in{" "}
           <Link href="/retail/accounts/heads" className="font-semibold underline">
@@ -336,7 +336,7 @@ export default function AddExpenseModal({
             )}
             {paidFrom === "cash" && (
               <span className="mt-1 block text-xs text-muted">
-                Cash leaves the drawer — Shift Close counts it.
+                Cash leaves the drawer — Shift Close counts it as <span className="font-bold text-red-500">Cash-</span>.
               </span>
             )}
             {paidFrom === "h_office" && (

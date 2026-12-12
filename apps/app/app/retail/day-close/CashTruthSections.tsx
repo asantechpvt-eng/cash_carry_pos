@@ -172,7 +172,7 @@ export function CashMovementsCard({
       {data && (
         <p className="mt-3 text-sm text-ink2">
           Counter {data.counterNo} · Opening float <strong>{formatPaisa(data.floatPaisa)}</strong>{" "}
-          + Cash sales <strong className={data.cashSalesPaisa<0?"text-red-500":""}>{formatPaisa(data.cashSalesPaisa)}</strong> − Safe drops{" "}
+          + Cash sales (Cash+) <strong className={data.cashSalesPaisa<0?"text-red-500":""}>{formatPaisa(data.cashSalesPaisa)}</strong> − Safe drops (Cash-){" "}
           <strong>{formatPaisa(data.safeDropsPaisa)}</strong> = Cash in drawer{" "}
           <strong className={data.expectedDrawerPaisa<0?"text-red-500":""}>{formatPaisa(data.expectedDrawerPaisa)}</strong>
         </p>
@@ -406,7 +406,7 @@ export function ZReportButton({
           )}
           <SlipRow label="Net sale" value={formatPaisa(c.total_paisa)} bold />
           <hr className="my-2 border-dashed border-line" />
-          {c.cash_paisa !== 0 && <SlipRow label="Cash" value={formatPaisa(c.cash_paisa)} />}
+          {c.cash_paisa !== 0 && <SlipRow label="Cash (Cash+)" value={formatPaisa(c.cash_paisa)} />}
           {c.card_paisa !== 0 && <SlipRow label="Card" value={formatPaisa(c.card_paisa)} />}
           {c.jazzcash_paisa !== 0 && <SlipRow label="JazzCash" value={formatPaisa(c.jazzcash_paisa)} />}
           {c.easypaisa_paisa !== 0 && <SlipRow label="EasyPaisa" value={formatPaisa(c.easypaisa_paisa)} />}
@@ -430,9 +430,9 @@ export function ZReportButton({
               {ctr.float_paisa > 0 && (
                 <SlipRow label="Opening float" value={formatPaisa(ctr.float_paisa)} />
               )}
-              <SlipRow label="Cash sale" value={formatPaisa(ctr.cash_sales_paisa)} />
+              <SlipRow label="Cash sale (Cash+)" value={formatPaisa(ctr.cash_sales_paisa)} />
               {ctr.safe_drops_paisa > 0 && (
-                <SlipRow label="Safe drops" value={formatPaisa(ctr.safe_drops_paisa)} />
+                <SlipRow label="Safe drops (Cash-)" value={formatPaisa(ctr.safe_drops_paisa)} />
               )}
               <SlipRow label="Cash you should have" value={formatPaisa(ctr.expected_paisa)} bold />
               <SlipRow
@@ -452,7 +452,7 @@ export function ZReportButton({
                 }
               />
               {ctr.bank_deposits_paisa > 0 && (
-                <SlipRow label="Bank deposit" value={formatPaisa(ctr.bank_deposits_paisa)} />
+                <SlipRow label="Bank deposit (Cash-)" value={formatPaisa(ctr.bank_deposits_paisa)} />
               )}
               <SlipRow
                 label="Cash left in drawer"

@@ -604,7 +604,7 @@ function MoneyCells({ row }: { row: GroupRow }) {
       <td className={tdNumCls}>{formatPaisa(row.gross_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.discount_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.total_paisa)}</td>
-      <td className={tdNumCls}>{formatPaisa(row.cash_paisa)}</td>
+      <td className={`${tdNumCls} text-emerald-600`}>{formatPaisa(row.cash_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.card_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.credit_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.split_paisa)}</td>
@@ -612,7 +612,7 @@ function MoneyCells({ row }: { row: GroupRow }) {
   );
 }
 
-const MONEY_HEADS = ["Bills", "Gross", "Discount", "Total", "Cash", "Card", "Credit", "Split"];
+const MONEY_HEADS = ["Bills", "Gross", "Discount", "Total", "Cash (Cash+)", "Card", "Credit", "Split"];
 
 export default function DashboardApp() {
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -1196,7 +1196,7 @@ export default function DashboardApp() {
               icon={<IconCustomers className="h-[18px] w-[18px]" />}
               alert={data.credit.customers_over_limit > 0}
             />
-            <StatCard label="Cash Today" value={formatPaisa(data.today.cash_paisa)} sub={`Cash sale − Expenses ${formatPaisa(data.today.cash_expenses_paisa ?? 0)} + Receiving ${formatPaisa(data.today.receiving_paisa ?? 0)} − H-Office ${formatPaisa(data.today.owner_cash_out_paisa ?? 0)} = Expected in drawer ${formatPaisa(data.today.expected_cash_paisa ?? data.today.cash_paisa)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
+            <StatCard label="Cash Today" value={formatPaisa(data.today.cash_paisa)} sub={`Cash sale (Cash+) − Expenses (Cash-) ${formatPaisa(data.today.cash_expenses_paisa ?? 0)} + Receiving (Cash+) ${formatPaisa(data.today.receiving_paisa ?? 0)} − H-Office (Cash-) ${formatPaisa(data.today.owner_cash_out_paisa ?? 0)} = Expected in drawer ${formatPaisa(data.today.expected_cash_paisa ?? data.today.cash_paisa)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
             <StatCard label="Card Today" value={formatPaisa(data.today.card_paisa)} sub="Card payments" icon={<IconAccounting className="h-[18px] w-[18px]" />} />
             <StatCard label="Credit Sales Today" value={formatPaisa(data.today.credit_paisa)} sub="Booked to the credit ledger" icon={<IconCustomers className="h-[18px] w-[18px]" />} />
             <StatCard label="Split Today" value={formatPaisa(data.today.split_paisa)} sub="Split bills total (counted in the methods above)" icon={<IconOrders className="h-[18px] w-[18px]" />} />
@@ -1238,7 +1238,7 @@ export default function DashboardApp() {
                     key={row.branch_id ?? "branch"}
                     label={row.branch_name ?? "Unknown branch"}
                     value={formatPaisa(row.total_paisa)}
-                    sub={`${row.bills} bill${row.bills === 1 ? "" : "s"} · Cash ${formatPaisa(row.cash_paisa)}`}
+                    sub={`${row.bills} bill${row.bills === 1 ? "" : "s"} · Cash (Cash+) ${formatPaisa(row.cash_paisa)}`}
                     icon={<IconBanknote className="h-[18px] w-[18px]" />}
                   />
                 ))}

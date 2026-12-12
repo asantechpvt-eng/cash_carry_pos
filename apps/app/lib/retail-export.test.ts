@@ -10,6 +10,8 @@ import {
   customerLedgerExportTable,
   customerSalesExportTable,
   customersExportTable,
+  cashPositionExportTable,
+  expensesExportTable,
   salespersonSalesExportTable,
   dashboardExportTable,
   exportFilename,
@@ -213,7 +215,38 @@ test("manual-profits table totals only the listed records", () => {
   const table = manualProfitsExportTable([
     { id: "1", profit_date: "2026-11-01", source: "Side sale", note: null, amount_paisa: 10000, created_by_name: "Owner", created_at: "2026-11-01T00:00:00Z" },
   ], "2026-11-01", "2026-11-30");
-  assert.deepEqual(table.totals, ["Total", "", "", 10000, "", ""]);
+  assert.deepEqual(table.totals, ["Total", "", "", 10000, "", "", ""]);
+});
+
+test("manual-profits export: Cash Flow column is Cash+ for profit, Cash- for a negative reversal (owner Dec 12, 2026)", () => {
+  const table = manualProfitsExportTable([
+    { id: "1", profit_date: "2026-11-01", source: "Side sale", note: null, amount_paisa: 10000, created_by_name: "Owner", created_at: "2026-11-01T00:00:00Z" },
+    { id: "2", profit_date: "2026-11-02", source: "Correction", note: null, amount_paisa: -2500, created_by_name: "Owner", created_at: "2026-11-02T00:00:00Z" },
+  ], "2026-11-01", "2026-11-30");
+  assert.equal(table.columns[4].header, "Cash Flow");
+  assert.equal(table.rows[0][4], "Cash+");
+  assert.equal(table.rows[1][4], "Cash-");
+});
+
+test("expenses export: Cash Flow column is Cash- for a cash expense, — for bank/card (owner Dec 12, 2026)", () => {
+  const table = expensesExportTable([
+    { expense_date: "2026-11-01", category_name: "Marketing", account_name: "Marketing Expense", branch_name: "Branch 1", amount_paisa: 50000, paid_from: "cash", note: null, status: "active", created_by_name: "Owner" },
+    { expense_date: "2026-11-01", category_name: "Rent", account_name: "Rent", branch_name: "Branch 1", amount_paisa: 100000, paid_from: "bank", note: null, status: "active", created_by_name: "Owner" },
+  ], "2026-11-01", "2026-11-30");
+  assert.equal(table.columns[6].header, "Cash Flow");
+  assert.equal(table.rows[0][6], "Cash-");
+  assert.equal(table.rows[1][6], "—");
+  assert.equal(table.totals!.length, table.columns.length);
+});
+
+test("cash-position export: in/out column headers carry Cash+/Cash- (owner Dec 12, 2026)", () => {
+  const table = cashPositionExportTable([
+    { date: "2026-11-01", float_paisa: 10000, cash_sales_paisa: 50000, split_cash_paisa: 0, customer_receipts_paisa: 0, cash_refunds_paisa: 0, supplier_payments_paisa: 0, expenses_paisa: 0, safe_drops_paisa: 0, bank_deposits_paisa: 0, expected_closing_paisa: 60000, counted_cash_paisa: 60000, variance_paisa: 0 },
+  ], "2026-11-01", "2026-11-30");
+  const headers = table.columns.map((c) => c.header);
+  assert.ok(headers.some((h) => h.includes("Cash Sales — Cash+")));
+  assert.ok(headers.some((h) => h.includes("Cash Refunds — Cash-")));
+  assert.ok(headers.some((h) => h.includes("Bank Deposits — Cash-")));
 });
 
 test("PDF renders a real %PDF file carrying the title and a money figure", () => {

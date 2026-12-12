@@ -23,6 +23,8 @@ import {
   toggleReportGroup,
 } from "@/lib/retail-reports-hub";
 import { formatPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfAmount, isCashMethod } from "@/lib/cash-flow-label";
 import {
   netUnitPriceAfterDefaultDiscount,
   type DefaultDiscountValue,
@@ -1393,6 +1395,9 @@ interface ReceivingRow {
   note: string | null;
   branch_name: string | null;
   created_by_name: string | null;
+  /** How the receiving came — the API already returns it (cash /
+   * bank_transfer / card). Only cash legs get a Cash+/Cash- badge. */
+  payment_method?: string | null;
 }
 
 interface ExpenseRow {
@@ -1745,7 +1750,7 @@ function HOfficeSection() {
                   <td className={tdCls}>{e.type === "received" ? "Received" : "Paid Out"}</td>
                   <td className={tdCls}>{e.source}</td>
                   <td className={tdCls}>{e.method === "bank_transfer" ? "Bank Transfer" : e.method === "card" ? "Card" : "Cash"}{e.bank_name ? ` — ${e.bank_name}` : ""}</td>
-                  <td className={`${tdNumCls} font-semibold ${e.type === "received" ? "text-emerald-600" : "text-red-500"}`}>{formatPaisa(e.amount_paisa)}</td>
+                  <td className={`${tdNumCls} font-semibold ${e.type === "received" ? "text-emerald-600" : "text-red-500"}`}>{formatPaisa(e.amount_paisa)}<CashFlowBadge direction={isCashMethod(e.method) ? (e.type === "received" ? "in" : "out") : null} /></td>
                   <td className={tdNumCls}><ReportMoney paisa={e.balance_paisa} mode="auto" /></td>
                   <td className={tdCls}>{e.note ?? "—"}</td>
                 </tr>
@@ -1895,7 +1900,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.expense_date}</td>
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
-                      <td className={tdNumCls}><ReportMoney paisa={e.amount_paisa} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={e.amount_paisa} mode="out" /><CashFlowBadge direction={e.paid_from === "cash" ? "out" : null} /></td>
                       <td className={tdCls}>{e.paid_from === "h_office" || e.paid_from === "owner_pocket" ? `H-Office${e.h_office_account_name ? ` — ${e.h_office_account_name}` : ""}` : e.paid_from === "bank" ? `Bank Transfer${e.bank_name ? ` — ${e.bank_name}` : ""}` : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
@@ -1943,7 +1948,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{r.branch_name ?? "—"}</td>
                       <td className={tdCls}>{r.counter_no}</td>
                       <td className={tdCls}>{r.created_by_name ?? "—"}</td>
-                      <td className={r.kind === "owner_cash_out" ? `${tdNumCls} text-red-500` : tdNumCls}>{r.kind === "owner_cash_out" ? `− ${formatPaisa(r.amount_paisa)}` : formatPaisa(r.amount_paisa)}</td>
+                      <td className={r.kind === "owner_cash_out" ? `${tdNumCls} text-red-500` : tdNumCls}>{r.kind === "owner_cash_out" ? `− ${formatPaisa(r.amount_paisa)}` : formatPaisa(r.amount_paisa)}<CashFlowBadge direction={isCashMethod(r.payment_method) ? (r.kind === "owner_cash_out" ? "out" : "in") : null} /></td>
                     </tr>
                   ))}
                   <tr className={`border-t border-line ${trCls} font-semibold`}>
@@ -3899,16 +3904,16 @@ function CashPositionSection() {
                 <tr>
                   <th className={reportThCls}>Day</th>
                   <th className={reportThNumCls}>Float</th>
-                  <th className={reportThNumCls}>Cash Sales</th>
-                  <th className={reportThNumCls}>Split Cash</th>
-                  <th className={reportThNumCls}>Receipts</th>
-                  <th className={reportThNumCls}>Receiving</th>
-                  <th className={reportThNumCls}>Refunds</th>
-                  <th className={reportThNumCls}>Suppl. Paid</th>
-                  <th className={reportThNumCls}>Expenses</th>
-                  <th className={reportThNumCls}>H-Office Paid</th>
-                  <th className={reportThNumCls}>Safe Drops</th>
-                  <th className={reportThNumCls}>Deposits</th>
+                  <th className={reportThNumCls}>Cash Sales <span className="text-emerald-600">Cash+</span></th>
+                  <th className={reportThNumCls}>Split Cash <span className="text-emerald-600">Cash+</span></th>
+                  <th className={reportThNumCls}>Receipts <span className="text-emerald-600">Cash+</span></th>
+                  <th className={reportThNumCls}>Receiving <span className="text-emerald-600">Cash+</span></th>
+                  <th className={reportThNumCls}>Refunds <span className="text-red-500">Cash-</span></th>
+                  <th className={reportThNumCls}>Suppl. Paid <span className="text-red-500">Cash-</span></th>
+                  <th className={reportThNumCls}>Expenses <span className="text-red-500">Cash-</span></th>
+                  <th className={reportThNumCls}>H-Office Paid <span className="text-red-500">Cash-</span></th>
+                  <th className={reportThNumCls}>Safe Drops <span className="text-red-500">Cash-</span></th>
+                  <th className={reportThNumCls}>Deposits <span className="text-red-500">Cash-</span></th>
                   <th className={reportThNumCls}>Expected</th>
                   <th className={reportThNumCls}>Counted</th>
                   <th className={reportThNumCls}>Variance</th>

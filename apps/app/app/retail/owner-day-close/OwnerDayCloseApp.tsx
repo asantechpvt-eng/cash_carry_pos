@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
+import { CashFlowBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfAmount, isCashMethod, type CashFlowDirection } from "@/lib/cash-flow-label";
 import { csvEscape } from "@/lib/retail-csv";
 import { DayClosePopup } from "../day-close/EasyDayClose";
 import { PendingDayCloses } from "../day-close/PendingDayCloses";
@@ -310,11 +312,15 @@ function Line({
   paisa,
   strong,
   sub,
+  cashFlow,
 }: {
   label: string;
   paisa: number;
   strong?: boolean;
   sub?: string;
+  /** Cash+/Cash- badge (owner Dec 12, 2026): cash in/out only —
+   * balances, totals across methods and profit lines pass nothing. */
+  cashFlow?: CashFlowDirection | null;
 }) {
   if (strong) {
     return (
@@ -331,6 +337,7 @@ function Line({
         </div>
         <div className="text-lg font-extrabold tabular-nums">
           <Money paisa={paisa} />
+          <CashFlowBadge direction={cashFlow ?? null} />
         </div>
       </div>
     );
@@ -343,6 +350,7 @@ function Line({
       </div>
       <div className="font-semibold tabular-nums text-ink">
         <Money paisa={paisa} />
+        <CashFlowBadge direction={cashFlow ?? null} />
       </div>
     </div>
   );
@@ -791,7 +799,7 @@ export default function OwnerDayCloseApp() {
               />
               {methodLines(data.customer_receipts.byMethod).map((l) => (
                 <div key={`cr-${l.label}`} className="pl-4">
-                  <Line label={l.label} paisa={l.paisa} />
+                  <Line label={l.label} paisa={l.paisa} cashFlow={l.label === "Cash" ? "in" : null} />
                 </div>
               ))}
               <Line
@@ -801,7 +809,7 @@ export default function OwnerDayCloseApp() {
               />
               {methodLines(data.supplier_payments.byMethod).map((l) => (
                 <div key={`sp-${l.label}`} className="pl-4">
-                  <Line label={l.label} paisa={l.paisa} />
+                  <Line label={l.label} paisa={l.paisa} cashFlow={l.label === "Cash" ? "out" : null} />
                 </div>
               ))}
               <Line
@@ -824,6 +832,7 @@ export default function OwnerDayCloseApp() {
                               : "Paid from cash"
                       }
                       paisa={v}
+                      cashFlow={k === "cash" ? "out" : null}
                     />
                   </div>
                 ))}
@@ -846,10 +855,11 @@ export default function OwnerDayCloseApp() {
               chipCls="bg-gradient-to-br from-amber-500 to-orange-600"
             >
               <Line label="Opening float" paisa={data.drawer.float_paisa} />
-              <Line label="Cash sale" paisa={data.drawer.cash_sale_paisa} />
+              <Line label="Cash sale" paisa={data.drawer.cash_sale_paisa} cashFlow="in" />
               <Line
                 label="Cash received (khata)"
                 paisa={data.drawer.money_received_paisa}
+                cashFlow="in"
               />
               {(data.drawer.receiving_by_type ?? []).length > 0 ? (
                 (data.drawer.receiving_by_type ?? []).map((t) => (
@@ -857,33 +867,39 @@ export default function OwnerDayCloseApp() {
                     key={t.type_name}
                     label={`Receiving — ${t.type_name}${t.count > 1 ? ` (${t.count})` : ""}`}
                     paisa={t.total_paisa}
+                    cashFlow="in"
                   />
                 ))
               ) : (
                 <Line
                   label="Receiving (cash in at counter)"
                   paisa={data.drawer.receiving_paisa ?? 0}
+                  cashFlow="in"
                 />
               )}
               <Line
                 label="H-Office"
                 paisa={-(data.drawer.owner_cash_out_paisa ?? 0)}
+                cashFlow="out"
               />
               <Line
                 label="Cash expenses"
                 paisa={-data.drawer.cash_expenses_paisa}
+                cashFlow="out"
               />
               <Line
                 label="Cash supplier payments"
                 paisa={-data.drawer.cash_supplier_payments_paisa}
+                cashFlow="out"
               />
               {data.drawer.safe_drops_paisa !== 0 ? (
-                <Line label="Safe drops" paisa={-data.drawer.safe_drops_paisa} />
+                <Line label="Safe drops" paisa={-data.drawer.safe_drops_paisa} cashFlow="out" />
               ) : null}
               {data.drawer.bank_deposits_paisa !== 0 ? (
                 <Line
                   label="Deposited to bank"
                   paisa={-data.drawer.bank_deposits_paisa}
+                  cashFlow="out"
                 />
               ) : null}
               <Line
@@ -896,12 +912,14 @@ export default function OwnerDayCloseApp() {
                   key={`${e.kind}-${i}`}
                   label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.kind === "expense" && e.h_office_name ? ` (H-Office — ${e.h_office_name})` : ""}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "H-Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
                   paisa={e.amount_paisa}
+                  cashFlow={isCashMethod(e.method) ? cashFlowOfAmount(e.amount_paisa) : null}
                 />
               ))}
               {data.drawer.cash_shortage_paisa > 0 ? (
                 <Line
                   label="Cash Shortage"
                   paisa={-data.drawer.cash_shortage_paisa}
+                  cashFlow="out"
                   strong
                 />
               ) : data.drawer.variance_paisa !== null &&
@@ -909,14 +927,15 @@ export default function OwnerDayCloseApp() {
                 <Line
                   label="Cash Shortage"
                   paisa={data.drawer.variance_paisa}
+                  cashFlow="out"
                   strong
                 />
               ) : null}
               {data.cash_extra_paisa > 0 ? (
-                <Line label="Cash Extra" paisa={data.cash_extra_paisa} strong />
+                <Line label="Cash Extra" paisa={data.cash_extra_paisa} cashFlow="in" strong />
               ) : data.drawer.variance_paisa !== null &&
                 data.drawer.variance_paisa > 0 ? (
-                <Line label="Cash Extra" paisa={data.drawer.variance_paisa} strong />
+                <Line label="Cash Extra" paisa={data.drawer.variance_paisa} cashFlow="in" strong />
               ) : null}
               {data.drawer.counted_paisa !== null ? (
                 <Line label="Counted cash" paisa={data.drawer.counted_paisa} />
