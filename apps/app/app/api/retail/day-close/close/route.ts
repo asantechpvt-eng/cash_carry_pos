@@ -20,6 +20,7 @@ import {
 import { parseCashCountBody } from "@/lib/retail-cash-counts";
 import {
   fetchCounterDrawerExpected,
+  resolveCloseBranchId,
   submitCashCount,
 } from "@/lib/retail-cash-counts-store";
 import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
@@ -101,11 +102,22 @@ export async function POST(req: Request) {
     const counterNo = parsed.input.counter_no;
 
     const outcome = await withTenant(session.tenantId, async (client) => {
+      // (Dec 12) Resolve the branch FIRST — before the drawer
+      // figures. An owner close with "All branches" resolves to
+      // the branch whose session is actually open (main first),
+      // so the float + expected come from THAT session's drawer.
+      // Resolving only at the row write left expected at 0 (the
+      // NULL-scope drawer has no float row) and counted cash
+      // showed up as phantom Cash Extra — Rs 100 counted against
+      // Rs 0 expected on a no-sale day.
+      const branchId =
+        effectiveBranchId ??
+        (await resolveCloseBranchId(client, session.tenantId, date, counterNo));
       const drawer = await fetchCounterDrawerExpected(
         client,
         date,
         counterNo,
-        effectiveBranchId,
+        branchId,
       );
       const floatPaisa =
         parsed.input.float_paisa > 0 ? parsed.input.float_paisa : drawer.float_paisa;
@@ -130,7 +142,7 @@ export async function POST(req: Request) {
         client,
         session.tenantId,
         session.userId,
-        { ...parsed.input, branch_id: effectiveBranchId, float_paisa: floatPaisa },
+        { ...parsed.input, branch_id: branchId, float_paisa: floatPaisa },
         expected,
         {
           depositPaisa: disposition.deposit_paisa,
@@ -139,6 +151,11 @@ export async function POST(req: Request) {
         },
       );
       const countId = count.id as string;
+      // (Dec 12) The close lands on the branch whose session was
+      // open — the linked deposit, tomorrow's pre-open and the
+      // audit follow that branch, never the unscoped NULL.
+      const closedBranchId =
+        (count.branch_id as string | null) ?? branchId;
 
       // Linked close deposit: remove any previous one (re-close)
       // with its journal reversed, then record the new one.
@@ -171,7 +188,7 @@ export async function POST(req: Request) {
             kind: "bank_deposit",
             business_date: date,
             counter_no: counterNo,
-            branch_id: effectiveBranchId,
+            branch_id: closedBranchId,
             amount_paisa: disposition.deposit_paisa,
             note: "Shift Close deposit",
             bank_id: depositBankId,
@@ -232,7 +249,7 @@ export async function POST(req: Request) {
           )`,
         [
           session.tenantId,
-          effectiveBranchId,
+          closedBranchId,
           counterNo,
           tomorrowDate,
           disposition.next_float_paisa,
@@ -243,7 +260,7 @@ export async function POST(req: Request) {
       await audit(client, session, "retail.day_close.close", "retail_cash_count", countId, {
         counter_no: counterNo,
         business_date: date,
-        branch_id: effectiveBranchId,
+        branch_id: closedBranchId,
         counted_cash_paisa: counted,
         expected_cash_paisa: expected,
         deposit_paisa: disposition.deposit_paisa,

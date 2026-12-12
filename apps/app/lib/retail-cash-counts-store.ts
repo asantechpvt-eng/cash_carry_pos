@@ -146,6 +146,56 @@ async function fetchSafeDropsPaisa(
  * branch A's float-only row when both used counter 1. Expected
  * cash is the branch's own cash sales minus its own safe drops.
  */
+/**
+ * (Dec 12, 2026 — owner: after Day Close the punching screen
+ * stays open) The branch a branch-less close belongs to. The
+ * owner Day Close page closes with branch "all", so the close
+ * route resolves no branch (NULL) — but the session that must
+ * close is the one actually open today for this counter. A
+ * NULL-branch counted row leaves the morning's Branch-1 open
+ * row untouched, and fetchCashSession prefers the exact-branch
+ * row, so the counter still reads "open" and the opening-float
+ * gate never appears. Resolve to the latest row for this
+ * (date, counter): an open row first (the live session), else
+ * the latest counted row (a re-close lands on the same row,
+ * never a second counted row). NULL when no row exists at all
+ * — the old behaviour, unchanged. When several branches share
+ * the counter, the MAIN branch's open session wins (the owner's
+ * own till is Branch 1; the counter's header defaults there) —
+ * else the latest open row.
+ */
+export async function resolveCloseBranchId(
+  client: PoolClient,
+  tenantId: string,
+  businessDate: string,
+  counterNo: number,
+): Promise<string | null> {
+  // Tenant filter on BOTH queries, like every other main-branch
+  // lookup (branch-stock.ts): the staging drive caught the
+  // unfiltered version resolving "main" to another tenant's
+  // branch, so the close landed on a NULL-branch row instead of
+  // the Branch-1 session and the counter stayed open.
+  const main = await client.query<{ id: string }>(
+    `SELECT id FROM branches WHERE tenant_id = $1
+       ORDER BY created_at, name LIMIT 1`,
+    [tenantId],
+  );
+  const mainBranchId = main.rows[0]?.id ?? null;
+  const res = await client.query<{ branch_id: string | null }>(
+    // IS NOT DISTINCT FROM, never plain =: for a NULL-branch row
+    // (branch_id = main) is NULL, and Postgres sorts NULL first
+    // in DESC order — the staging drive caught the close landing
+    // on the NULL row instead of the Branch-1 session that way.
+    `SELECT branch_id FROM retail_cash_counts
+       WHERE tenant_id = $1 AND business_date = $2::date AND counter_no = $3
+       ORDER BY (counted_cash_paisa IS NULL) DESC,
+                (branch_id IS NOT DISTINCT FROM $4) DESC, created_at DESC
+       LIMIT 1`,
+    [tenantId, businessDate, counterNo, mainBranchId],
+  );
+  return res.rows[0]?.branch_id ?? null;
+}
+
 export async function submitCashCount(
   client: PoolClient,
   tenantId: string,
@@ -166,6 +216,18 @@ export async function submitCashCount(
     nextFloatPaisa: number;
   } | null,
 ): Promise<Record<string, unknown>> {
+  // (Dec 12) A branch-less close (owner Day Close, "All
+  // branches") lands on the branch whose session is actually
+  // open today for this counter — see resolveCloseBranchId.
+  // The close route resolves the same way BEFORE computing the
+  // drawer figures, so the expected figure comes from that
+  // session's drawer; this backstop covers direct callers
+  // (blind close) the same way. Float-only opens (counted null)
+  // keep the old behaviour.
+  const branchId =
+    input.counted_cash_paisa !== null && input.branch_id === null
+      ? await resolveCloseBranchId(client, tenantId, input.business_date, input.counter_no)
+      : input.branch_id;
   // (213) The session row is updated in place — float-only (open)
   // or already counted (re-close). Inserting a second counted row
   // on re-close double-counted the close deposit.
@@ -174,7 +236,7 @@ export async function submitCashCount(
       WHERE business_date = $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
       ORDER BY created_at DESC LIMIT 1`,
-    [input.business_date, input.counter_no, input.branch_id],
+    [input.business_date, input.counter_no, branchId],
   );
   const floatPaisa = input.float_paisa > 0
     ? input.float_paisa
@@ -196,7 +258,7 @@ export async function submitCashCount(
         client,
         input.business_date,
         input.counter_no,
-        input.branch_id,
+        branchId,
       );
       expected = drawer.expected_paisa + (floatPaisa - drawer.float_paisa);
     }
@@ -215,7 +277,7 @@ export async function submitCashCount(
               deposit_paisa = $10, deposit_bank_id = $11,
               next_float_paisa = $12
         WHERE id = $1 RETURNING *`,
-      [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, input.branch_id, input.denominations_paisa,
+      [existing.rows[0].id, floatPaisa, input.counted_cash_paisa, expected, variance, userId, input.note, branchId, input.denominations_paisa,
        disposition?.depositPaisa ?? 0, disposition?.depositBankId ?? null,
        disposition?.nextFloatPaisa ?? null],
     );
@@ -230,7 +292,7 @@ export async function submitCashCount(
        VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,
                CASE WHEN $6::bigint IS NULL THEN NULL ELSE now() END,$12,$13,$14)
        RETURNING *`,
-      [tenantId, input.branch_id, input.counter_no, input.business_date, floatPaisa,
+      [tenantId, branchId, input.counter_no, input.business_date, floatPaisa,
        input.counted_cash_paisa, expected, variance, userId, input.note,
        input.denominations_paisa, disposition?.depositPaisa ?? 0,
        disposition?.depositBankId ?? null, disposition?.nextFloatPaisa ?? null],

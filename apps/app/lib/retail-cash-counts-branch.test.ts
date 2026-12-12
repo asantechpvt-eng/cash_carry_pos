@@ -89,6 +89,41 @@ class FakeDb {
       this.counts.push(row);
       return this.q([{ ...row, counted_by_name: null }]);
     }
+    // (Dec 12) Close-branch resolve: the latest row for this
+    // (date, counter) — an open row first, the main branch's
+    // session first, else the latest counted row — so a
+    // branch-less close lands on the session that is actually
+    // open, and a re-close on the same row.
+    if (s.includes("FROM branches")) {
+      // Tenant filter is load-bearing: unfiltered, the first
+      // branch in the shared table belongs to another tenant and
+      // "main" never matches (staging drive, Dec 12) — simulate
+      // that foreign row so dropping the filter fails this test.
+      return this.q([{ id: s.includes("tenant_id") ? MAIN : "foreign-tenant-branch" }]);
+    }
+    if (s.includes("counted_cash_paisa IS NULL) DESC")) {
+      const [tenantId, date, counterNo, mainBranchId] = p as [string, string, number, string | null];
+      // Faithful Postgres semantics: plain (branch_id = main) is
+      // NULL for a NULL-branch row and NULL sorts FIRST in DESC —
+      // the staging drive caught the close landing on the NULL
+      // row that way. IS NOT DISTINCT FROM never yields NULL.
+      const match = (c: Row): boolean | null =>
+        s.includes("IS NOT DISTINCT FROM")
+          ? (c.branch_id ?? null) === (mainBranchId ?? null)
+          : c.branch_id == null || mainBranchId == null
+            ? null
+            : c.branch_id === mainBranchId;
+      const rank = (v: boolean | null) => (v === null ? 2 : v ? 1 : 0); // DESC, nulls first
+      const rows = this.counts
+        .filter((c) => c.business_date === date && c.counter_no === counterNo && (c.tenant_id === undefined || c.tenant_id === tenantId))
+        .sort(
+          (a, b) =>
+            Number(b.counted_cash_paisa === null) - Number(a.counted_cash_paisa === null) ||
+            rank(match(b)) - rank(match(a)) ||
+            String(b.created_at).localeCompare(String(a.created_at)),
+        );
+      return this.q(rows.length ? [{ branch_id: rows[0].branch_id ?? null }] : []);
+    }
     if (s.includes("FROM retail_cash_counts") && s.includes("IS NOT DISTINCT FROM")) {
       const [date, counterNo, branchId] = p as [string, number, string | null];
       const found = this.counts
@@ -320,6 +355,64 @@ test("the count list filters by branch", async () => {
   assert.equal(br2Only.length, 1);
   assert.equal(br2Only[0].branch_id, BR2);
   assert.equal((await fetchCashCounts(client, DATE)).length, 2);
+});
+
+test("a branch-less close lands on the open session's branch (Dec 12)", async () => {
+  const db = new FakeDb();
+  const client = db.asClient();
+  // Morning: Branch 1 session opened (float Rs 500), Branch 2
+  // session opened too — both counters share counter 1.
+  const mainOpen = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: MAIN,
+    float_paisa: 50000, counted_cash_paisa: null, note: null,
+  });
+  await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: BR2,
+    float_paisa: 70000, counted_cash_paisa: null, note: null,
+  });
+  // A legacy NULL-branch session opened later the same day (the
+  // exact staging shape, Dec 12): it must NOT win the close over
+  // the main branch's session.
+  await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: null,
+    float_paisa: 500000, counted_cash_paisa: null, note: null,
+  });
+  // Owner Day Close with "All branches" (branch null): the close
+  // must land on the open session's row — the MAIN branch's, the
+  // owner's own till — NOT a new NULL-branch row — so that
+  // branch's session actually closes and its counter gate appears.
+  const closed = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: null,
+    float_paisa: 0, counted_cash_paisa: 140000, note: null,
+  });
+  assert.equal(closed.branch_id, MAIN);
+  assert.equal(closed.id, mainOpen.id);
+  assert.equal(closed.counted_cash_paisa, 140000);
+  assert.equal(db.counts.length, 3);
+  // Branch 2's session is still open (untouched) — only the
+  // closed branch's row carries a count.
+  const br2Row = db.counts.find((c) => c.branch_id === BR2)!;
+  assert.equal(br2Row.counted_cash_paisa, null);
+  // Re-close ("Count again") names the branch the first close
+  // landed on (the Day Close card remembers it) — same row, never
+  // a second counted row for the day.
+  const again = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: MAIN,
+    float_paisa: 0, counted_cash_paisa: 140000, note: null,
+  });
+  assert.equal(again.id, closed.id);
+  assert.equal(db.counts.length, 3);
+  // A fresh branch-less close targets the latest session still
+  // open — open rows win over counted ones (here the legacy
+  // NULL-branch row, opened last; Branch 2's own cashier closes
+  // theirs branch-scoped from their counter).
+  const nextClose = await submitCashCount(client, "tenant-1", "user-1", {
+    counter_no: 1, business_date: DATE, branch_id: null,
+    float_paisa: 0, counted_cash_paisa: 500000, note: null,
+  });
+  assert.equal(nextClose.branch_id, null);
+  assert.equal(db.counts.length, 3);
+  assert.equal(db.counts.find((c) => c.branch_id === BR2)!.counted_cash_paisa, null);
 });
 
 test("a legacy NULL-branch float row is updated in place, not claimed by a branch", async () => {
