@@ -91,15 +91,18 @@ function TillExpensePopup({
   const [options, setOptions] = useState<{
     expense_heads: ExpenseHeadOption[];
     banks: ExpenseBankOption[];
+    can_create_head?: boolean;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEscapeClose(true, onClose);
 
   useEffect(() => {
     let live = true;
-    apiGet<{ expense_heads: ExpenseHeadOption[]; banks: ExpenseBankOption[] }>(
-      "/api/retail/expenses?options=1",
-    )
+    apiGet<{
+      expense_heads: ExpenseHeadOption[];
+      banks: ExpenseBankOption[];
+      can_create_head?: boolean;
+    }>("/api/retail/expenses?options=1")
       .then((d) => {
         if (live) setOptions(d);
       })
@@ -140,6 +143,7 @@ function TillExpensePopup({
       heads={options.expense_heads ?? []}
       banks={options.banks ?? []}
       branches={[{ id: branchId, name: branchName }]}
+      canCreateHead={options.can_create_head ?? true}
       onClose={onClose}
       onSaved={() =>
         onSaved(

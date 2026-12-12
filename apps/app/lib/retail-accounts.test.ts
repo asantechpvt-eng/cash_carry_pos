@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   headBalancePaisa,
+  nextFreeExpenseHeadCode,
   openingLineSides,
   parseHeadBody,
   parseVoucherBody,
@@ -86,8 +87,7 @@ test("head balance sign: asset/expense debit-normal, contra flips", () => {
   assert.equal(headBalancePaisa("income", 1000, 300, true), 700);
 });
 
-test("head parse + opening sides", () => {
-  const h = parseHeadBody({
+test("head parse + opening sides", () => {  const h = parseHeadBody({
     code: "6100",
     name: "Transport",
     type: "expense",
@@ -178,4 +178,20 @@ test("voucher: branchId + bankId parse, bad bankId refused (228)", () => {
         TODAY,
       ),
   );
+});
+
+// (owner Dec 12, 2026) Till Expense popup head-create failed 409:
+// the popup only sees expense heads, so it asked for 6100 — taken
+// on live by a liability head. Allocation must scan ALL codes.
+test("next free expense head code skips taken codes of any type", () => {
+  assert.equal(nextFreeExpenseHeadCode("6100", ["6100", "6101"]), "6102");
+  assert.equal(nextFreeExpenseHeadCode("6100", []), "6100");
+  assert.equal(
+    nextFreeExpenseHeadCode("6100", ["5000", "6100", "612867"]),
+    "6101",
+  );
+  assert.equal(nextFreeExpenseHeadCode("6100", ["6100", "6101", "6102"]), "6103");
+  assert.equal(nextFreeExpenseHeadCode("5000", []), null);
+  assert.equal(nextFreeExpenseHeadCode("7000", []), null);
+  assert.equal(nextFreeExpenseHeadCode("abc", []), null);
 });

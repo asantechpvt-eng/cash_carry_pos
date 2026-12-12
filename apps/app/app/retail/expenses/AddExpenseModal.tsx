@@ -66,12 +66,17 @@ export default function AddExpenseModal({
   heads: initialHeads,
   banks,
   branches,
+  canCreateHead = true,
   onClose,
   onSaved,
 }: {
   heads: ExpenseHeadOption[];
   banks: ExpenseBankOption[];
   branches: ExpenseBranchOption[];
+  // (Dec 12, 2026) Head creation is owner/supervisor-only — a
+  // cashier on the till gets no "+ Create Head" button (it could
+  // only fail 403), just a plain line saying who adds heads.
+  canCreateHead?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -150,7 +155,12 @@ export default function AddExpenseModal({
       setHeadId(res.head.id);
       setNewHead("");
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(
+        /not allowed|403/.test(msg)
+          ? "Only the owner or supervisor can add a head — ask them to add it in Account Heads."
+          : msg,
+      );
     } finally {
       setCreatingHead(false);
     }
@@ -286,24 +296,31 @@ export default function AddExpenseModal({
             )}
           </div>
 
-          <div className="flex gap-2">
-            <input
-              className={`${compactInputCls} mt-0 flex-1`}
-              type="text"
-              value={newHead}
-              placeholder="New head — e.g. Transport, Diesel, Rent"
-              onChange={(e) => setNewHead(e.target.value)}
-              aria-label="New expense head name"
-            />
-            <button
-              type="button"
-              className={`${btnGhostCls} h-[38px] shrink-0`}
-              disabled={!newHead.trim() || creatingHead}
-              onClick={() => void createHead()}
-            >
-              {creatingHead ? "Creating…" : "+ Create Head"}
-            </button>
-          </div>
+          {canCreateHead ? (
+            <div className="flex gap-2">
+              <input
+                className={`${compactInputCls} mt-0 flex-1`}
+                type="text"
+                value={newHead}
+                placeholder="New head — e.g. Transport, Diesel, Rent"
+                onChange={(e) => setNewHead(e.target.value)}
+                aria-label="New expense head name"
+              />
+              <button
+                type="button"
+                className={`${btnGhostCls} h-[38px] shrink-0`}
+                disabled={!newHead.trim() || creatingHead}
+                onClick={() => void createHead()}
+              >
+                {creatingHead ? "Creating…" : "+ Create Head"}
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-muted">
+              New heads are added by the owner or supervisor in Account
+              Heads.
+            </p>
+          )}
 
           <CompactField label="Paid From *">
             <div className="mt-1 flex gap-1.5">

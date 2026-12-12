@@ -54,6 +54,7 @@ interface ExpensesResponse {
   expense_heads?: { id: string; code: string; name: string }[];
   banks?: { id: string; name: string; is_card_bank: boolean }[];
   branches?: { id: string; name: string }[];
+  can_create_head?: boolean;
   total_paisa: number;
   count: number;
 }
@@ -449,6 +450,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
           heads={data?.expense_heads ?? []}
           banks={data?.banks ?? []}
           branches={data?.branches ?? []}
+          canCreateHead={data?.can_create_head ?? true}
           onClose={() => setAddOpen(false)}
           onSaved={() => void load(customRange ? "all" : filter)}
         />
