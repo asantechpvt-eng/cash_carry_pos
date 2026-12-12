@@ -107,6 +107,9 @@ interface Line {
   costRupees: string;
   batchNo: string;
   expiryDate: string;
+  /** Manufacturing date (owner Dec 12, 2026 — stickers must show
+   *  MFG): defaults to the GRN date (today), editable per line. */
+  mfgDate: string;
   /** (172, Candela C4) In-GRN discount % on this line. */
   discountPercent: string;
   /** (172, Candela C4) Purchase-tax % on this line (defaults to the
@@ -277,13 +280,16 @@ export default function ReceiveApp() {
       // Expiry is OPTIONAL (owner Dec 7, 2026) — a new line starts
       // with no expiry date; the cashier may add one, and a given
       // date must be today or later. Expiry stays per-batch — the
-      // product form has no single expiry date.
+      // product form has no single expiry date. MFG (owner Dec 12,
+      // 2026) starts at the GRN date (today) — the pack date is
+      // editable, and the server defaults a blank MFG the same way.
       return [...cur, {
         product: p,
         qty: 1,
         costRupees: paisaToRupeesInput(p.cost_paisa),
         batchNo: "",
         expiryDate: "",
+        mfgDate: new Date().toISOString().slice(0, 10),
         // (172, Candela C4) Discount starts at 0; purchase tax starts
         // at the product's C2 purchase-tax % (0 when the product has
         // none) — both editable per line on the Quantities step.
@@ -361,6 +367,10 @@ export default function ReceiveApp() {
         // Expiry is optional (owner Dec 7, 2026) — only a given
         // date is checked, and it must be today or later.
         if (l.expiryDate && l.expiryDate < today) return `Expiry Date for ${l.product.name} must be today or later — expired stock cannot be received`;
+        // MFG (owner Dec 12, 2026) — a given date must be today or
+        // earlier, and on or before the expiry when both are given.
+        if (l.mfgDate && l.mfgDate > today) return `MFG Date for ${l.product.name} must be today or earlier — a future manufacturing date cannot be received`;
+        if (l.mfgDate && l.expiryDate && l.mfgDate > l.expiryDate) return `MFG Date for ${l.product.name} must be on or before the Expiry Date`;
         const disc = Number(l.discountPercent);
         if (l.discountPercent.trim() !== "" && (!Number.isFinite(disc) || disc < 0 || disc > 100)) {
           return `Discount for ${l.product.name} must be a percentage between 0 and 100`;
@@ -431,6 +441,7 @@ export default function ReceiveApp() {
         costPaisa: rupeesToPaisa(l.costRupees) ?? 0,
         batchNo: l.batchNo.trim() || null,
         expiryDate: l.expiryDate || null,
+        mfgDate: l.mfgDate || null,
         discountPercent: l.discountPercent.trim() === "" ? null : Number(l.discountPercent),
         purchaseTaxPercent: l.purchaseTaxPercent.trim() === "" ? null : Number(l.purchaseTaxPercent),
         comment: l.comment.trim() || null,
@@ -822,6 +833,9 @@ export default function ReceiveApp() {
                   <Field label="Expiry Date (optional)">
                     <input className={inputCls} type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} />
                   </Field>
+                  <Field label="MFG Date">
+                    <input className={inputCls} type="date" value={l.mfgDate} onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })} />
+                  </Field>
                 </div>
                 {/* (172, Candela C4) In-GRN discount + purchase tax +
                     line comment (this wizard is owner/supervisor only). */}
@@ -875,6 +889,7 @@ export default function ReceiveApp() {
                 <tr>
                   <th className={thCls}>Product</th>
                   <th className={thCls}>Batch</th>
+                  <th className={thCls}>MFG</th>
                   <th className={thCls}>Expiry</th>
                   <th className={thNumCls}>Unit Qty</th>
                   <th className={thCls}>Pack</th>
@@ -890,6 +905,7 @@ export default function ReceiveApp() {
                   <tr key={l.product.id} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}><span className="font-medium text-ink">{l.product.name}</span> <span className="text-xs text-muted">{l.product.sku}</span>{formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && <span className="block text-xs text-muted">{formatConversions(l.product.units ?? [], l.product.base_unit).join(", ")}</span>}{l.comment.trim() && <span className="block text-xs text-muted">{l.comment.trim()}</span>}</td>
                     <td className={tdCls}>{l.batchNo.trim() || "No batch"}</td>
+                    <td className={tdCls}>{l.mfgDate || "—"}</td>
                     <td className={tdCls}>{l.expiryDate || "—"}</td>
                     <td className={tdNumCls}>{l.qty} {l.product.base_unit}</td>
                     <td className={tdCls}>{formatPacks(l.product.units ?? [])}</td>

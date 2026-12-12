@@ -63,12 +63,15 @@ interface Line {
   costRupees: string;
   batchNo: string;
   expiryDate: string;
+  /** Manufacturing date (owner Dec 12, 2026 — stickers must show
+   *  MFG): defaults to the GRN date (today), editable per line. */
+  mfgDate: string;
 }
 
 /** Grid column template shared by the header row and every line
- *  row: # | Item | Qty | Cost | Batch | Expiry | Line Total | ✕. */
+ *  row: # | Item | Qty | Cost | Batch | MFG | Expiry | Line Total | ✕. */
 const GRID_COLS =
-  "grid-cols-[2rem_minmax(170px,1fr)_148px_104px_128px_148px_104px_2.25rem]";
+  "grid-cols-[2rem_minmax(170px,1fr)_148px_104px_128px_148px_148px_104px_2.25rem]";
 
 /** Compact cell input for grid rows (the shared inputCls at a
  *  tighter padding/size so rows stay short). */
@@ -188,6 +191,7 @@ export default function PurchaseCounterApp() {
           costRupees: paisaToRupeesInput(p.cost_paisa),
           batchNo: "",
           expiryDate: "",
+          mfgDate: new Date().toISOString().slice(0, 10),
         },
       ];
     });
@@ -264,6 +268,16 @@ export default function PurchaseCounterApp() {
         setError(`Expiry date for ${l.product.name} must be today or later — expired stock cannot be received`);
         return;
       }
+      // MFG (owner Dec 12, 2026) — a given date must be today or
+      // earlier, and on or before the expiry when both are given.
+      if (l.mfgDate && l.mfgDate > today) {
+        setError(`MFG date for ${l.product.name} must be today or earlier — a future manufacturing date cannot be received`);
+        return;
+      }
+      if (l.mfgDate && l.expiryDate && l.mfgDate > l.expiryDate) {
+        setError(`MFG date for ${l.product.name} must be on or before the Expiry Date`);
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -284,6 +298,7 @@ export default function PurchaseCounterApp() {
           costPaisa: rupeesToPaisa(l.costRupees) ?? 0,
           batchNo: l.batchNo.trim() || null,
           expiryDate: l.expiryDate || null,
+          mfgDate: l.mfgDate || null,
         })),
       });
       try {
@@ -540,7 +555,7 @@ export default function PurchaseCounterApp() {
           className="mt-2 max-h-[55vh] min-h-0 flex-1 overflow-x-auto px-2 pb-2 lg:max-h-none"
           onKeyDown={(e) => handleEnterToNextField(e, () => {})}
         >
-          <div className="min-w-[820px]">
+          <div className="min-w-[980px]">
             {/* Header row — sticky so column names stay visible
                 while the rows scroll. */}
             <div
@@ -551,6 +566,7 @@ export default function PurchaseCounterApp() {
               <span>Qty</span>
               <span>Cost (Rs)</span>
               <span>Batch No.</span>
+              <span>MFG Date</span>
               <span>Expiry Date (optional)</span>
               <span className="text-right">Line Total</span>
               <span aria-hidden />
@@ -633,6 +649,13 @@ export default function PurchaseCounterApp() {
                     onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })}
                     placeholder="e.g. B-2026-10"
                     aria-label="Batch number (optional)"
+                  />
+                  <input
+                    className={cellInputCls}
+                    type="date"
+                    value={l.mfgDate}
+                    onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })}
+                    aria-label="MFG date"
                   />
                   <input
                     className={cellInputCls}

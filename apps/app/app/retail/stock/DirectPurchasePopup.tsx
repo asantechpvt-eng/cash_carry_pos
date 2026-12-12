@@ -64,6 +64,9 @@ interface Line {
   costRs: string;
   batchNo: string;
   expiryDate: string;
+  /** Manufacturing date (owner Dec 12, 2026 — stickers must show
+   *  MFG): defaults to today, editable per line. */
+  mfgDate: string;
   bin: string;
 }
 
@@ -175,6 +178,9 @@ export default function DirectPurchasePopup({
           // Expiry is optional (owner Dec 7, 2026) — blank stays
           // blank; the server saves the batch with no expiry.
           expiryDate: "",
+          // MFG (owner Dec 12, 2026) starts at today — the pack
+          // date is editable, the server defaults a blank the same way.
+          mfgDate: new Date().toISOString().slice(0, 10),
           bin: "",
         },
       ];
@@ -202,6 +208,8 @@ export default function DirectPurchasePopup({
       if (parseQty(l.qty) === null) return `Quantity for ${l.product.name} must be above 0 (up to 3 decimals, in ${l.product.base_unit})`;
       if (rupeesToPaisa(l.costRs) === null) return `Cost for ${l.product.name} must be a valid amount`;
       if (l.expiryDate !== "" && l.expiryDate < today) return `Expiry Date for ${l.product.name} must be today or later — expired stock cannot be received`;
+      if (l.mfgDate !== "" && l.mfgDate > today) return `MFG Date for ${l.product.name} must be today or earlier — a future manufacturing date cannot be received`;
+      if (l.mfgDate !== "" && l.expiryDate !== "" && l.mfgDate > l.expiryDate) return `MFG Date for ${l.product.name} must be on or before the Expiry Date`;
     }
     return null;
   }
@@ -252,6 +260,7 @@ export default function DirectPurchasePopup({
             costPaisa: rupeesToPaisa(l.costRs) ?? 0,
             batchNo: l.batchNo.trim() || null,
             expiryDate: l.expiryDate || null,
+            mfgDate: l.mfgDate || null,
           })),
         },
       );
@@ -413,6 +422,7 @@ export default function DirectPurchasePopup({
                       <th className="px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Qty</th>
                       <th className="px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Cost Rs</th>
                       <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Batch</th>
+                      <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">MFG</th>
                       <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Expiry (optional)</th>
                       <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Bin</th>
                       <th className="px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Total</th>
@@ -438,6 +448,9 @@ export default function DirectPurchasePopup({
                           </td>
                           <td className="px-3 py-2">
                             <input className="w-28 rounded-lg border border-line bg-inset px-2 py-1 text-sm text-ink" value={l.batchNo} onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })} placeholder="e.g. B-2026-10" aria-label={`Batch number for ${l.product.name}`} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input className="w-36 rounded-lg border border-line bg-inset px-2 py-1 text-sm text-ink" type="date" value={l.mfgDate} onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })} aria-label={`MFG date for ${l.product.name}`} />
                           </td>
                           <td className="px-3 py-2">
                             <input className="w-36 rounded-lg border border-line bg-inset px-2 py-1 text-sm text-ink" type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} aria-label={`Expiry date for ${l.product.name}`} />

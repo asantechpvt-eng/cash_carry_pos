@@ -482,11 +482,11 @@ export async function updateBatchBinCode(
 }
 
 const BATCH_EDIT_COLS =
-  "id, product_id, batch_no, bin_code, qty_on_hand, cost_paisa, expiry_date::text AS expiry_date";
+  "id, product_id, batch_no, bin_code, qty_on_hand, cost_paisa, expiry_date::text AS expiry_date, mfg_date::text AS mfg_date";
 
 /**
- * Edit one batch's cost / expiry / bin (Stock direct purchase,
- * owner Dec 7, 2026) — the Stock screen's per-batch Edit. Only
+ * Edit one batch's cost / expiry / MFG / bin (Stock direct purchase,
+ * owner Dec 7, 2026; MFG owner Dec 12, 2026) — the Stock screen's per-batch Edit. Only
  * the fields present in `input` change; the quantity on hand is
  * NEVER touched here (that is a stock movement, recorded through
  * the adjustment ledger with a reason). Repricing revalues the
@@ -522,6 +522,11 @@ export async function updateBatchDetails(
     sets.push(`expiry_date = $${sets.length + 1}::date`);
     values.push(input.expiry_date);
     changes.expiry_date = { from: before.rows[0].expiry_date ?? null, to: input.expiry_date };
+  }
+  if (input.mfg_date !== undefined) {
+    sets.push(`mfg_date = $${sets.length + 1}::date`);
+    values.push(input.mfg_date);
+    changes.mfg_date = { from: before.rows[0].mfg_date ?? null, to: input.mfg_date };
   }
   if (sets.length === 0) return { error: "Nothing to change" };
   sets.push("updated_at = now()");

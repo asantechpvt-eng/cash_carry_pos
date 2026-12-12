@@ -122,6 +122,24 @@ test("own design parse: valid, clamped, rejected", async () => {
     widthMm: 50, heightMm: 30, layout: "barcode", expiry: "next year",
   });
   assert.equal(badExpiry?.expiry, "");
+  // Owner Dec 12: MFG tick in the designer must carry a date too.
+  const withMfg = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "expiry",
+    fields: { mfg: true, expiry: true },
+    mfg: "2026-12-01", expiry: "2027-12-01",
+  });
+  assert.ok(withMfg);
+  assert.equal(withMfg.mfg, "2026-12-01");
+  assert.equal(withMfg.expiry, "2027-12-01");
+  assert.equal(withMfg.fields.mfg, true);
+  const badMfg = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "barcode", mfg: "last week",
+  });
+  assert.equal(badMfg?.mfg, "");
+  const noMfg = parseStickerDesign({
+    widthMm: 50, heightMm: 30, layout: "barcode",
+  });
+  assert.equal(noMfg?.mfg, "");
   assert.equal(parseStickerDesign({ widthMm: 5, heightMm: 30, layout: "shelf" }), null);
   assert.equal(parseStickerDesign({ widthMm: 50, heightMm: 30, layout: "nope" }), null);
   assert.equal(parseStickerDesign(null), null);
@@ -139,6 +157,12 @@ test("candela sense: 2.2x1.1 inch template, inches + sheet line, color/attribute
   assert.equal(defaultFields(t).color, true);
   assert.equal(defaultFields(t).attribute, true);
   assert.equal(defaultFields(templateById("shelf-70x40")!).color, false);
+  // Owner Dec 12: expiry stickers carry MFG too (the pack prints
+  // MFG + EXP together); other layouts leave MFG off by default.
+  assert.equal(defaultFields(templateById("expiry-50x30")!).mfg, true);
+  assert.equal(defaultFields(templateById("expiry-50x30")!).expiry, true);
+  assert.equal(defaultFields(t).mfg, false);
+  assert.equal(defaultFields(templateById("shelf-70x40")!).mfg, false);
 });
 
 test("label range: row from/to blanks + labels, invalid rejected, fill repeats", async () => {
@@ -166,19 +190,23 @@ test("grn labels: copies = received qty, batch/expiry split, order kept", async 
   assert.equal(labelCopiesForReceivedQty(0), 0);
   assert.equal(labelCopiesForReceivedQty(99999), MAX_LABEL_COPIES);
   const plan = grnLabelPlan([
-    { product_id: "a", qty: 12, batch_no: "B1", expiry_date: "2027-12-31" },
+    { product_id: "a", qty: 12, batch_no: "B1", expiry_date: "2027-12-31", mfg_date: "2026-12-01" },
     { product_id: "b", qty: 5 },
-    { product_id: "a", qty: 3, batch_no: "B1", expiry_date: "2027-12-31" },
-    { product_id: "a", qty: 4, batch_no: "B2", expiry_date: "2028-06-30" },
+    { product_id: "a", qty: 3, batch_no: "B1", expiry_date: "2027-12-31", mfg_date: "2026-12-01" },
+    { product_id: "a", qty: 4, batch_no: "B2", expiry_date: "2028-06-30", mfg_date: "2027-01-01" },
+    // Same product + batch + expiry but a different MFG stays
+    // separate, so each sticker shows its own MFG.
+    { product_id: "a", qty: 2, batch_no: "B1", expiry_date: "2027-12-31", mfg_date: "2026-06-01" },
     { product_id: null, qty: 9 },
     { product_id: "c", qty: 0 },
   ]);
   assert.deepEqual(
-    plan.map((e) => [e.productId, e.copies, e.batchNo, e.expiryDate]),
+    plan.map((e) => [e.productId, e.copies, e.batchNo, e.expiryDate, e.mfgDate]),
     [
-      ["a", 15, "B1", "2027-12-31"],
-      ["b", 5, null, null],
-      ["a", 4, "B2", "2028-06-30"],
+      ["a", 15, "B1", "2027-12-31", "2026-12-01"],
+      ["b", 5, null, null, null],
+      ["a", 4, "B2", "2028-06-30", "2027-01-01"],
+      ["a", 2, "B1", "2027-12-31", "2026-06-01"],
     ],
   );
   assert.equal(formatLabelExpiry("2027-12-31"), "31 Dec 2027");

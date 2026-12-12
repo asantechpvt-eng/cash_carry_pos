@@ -20,7 +20,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 // Candela final Goods Receipts Posting). In ONE transaction
 // (withTenant): the GRN flips received -> posted (posted_by /
 // posted_at set) and every line merges into stock_batches — same
-// product + batch_no + expiry sums quantities (see planBatchMerges
+// product + batch_no + expiry + MFG sums quantities (see planBatchMerges
 // in lib/retail-stock.ts), otherwise a new batch row is inserted.
 // The supplier payable moves here, not at receive: the ledger
 // reads 'posted' GRNs. Posting an already-posted GRN (or a draft)

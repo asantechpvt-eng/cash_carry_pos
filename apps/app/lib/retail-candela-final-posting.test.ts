@@ -129,6 +129,9 @@ class FakeDb {
       cost_paisa: costPaisa,
       batch_no: batchNo,
       expiry_date: "2027-06-01",
+      // (234, owner Dec 12 sticker MFG) The seeded line carries an
+      // MFG, like a real GRN line parsed by parseGrnBody.
+      mfg_date: "2026-11-01",
       discount_paisa: 0,
       landed_cost_paisa: 0,
       created_at: this.stamp(),
@@ -145,6 +148,7 @@ class FakeDb {
       product_id: P1,
       batch_no: "BN-1",
       expiry_date: "2027-06-01",
+      mfg_date: "2026-11-01",
       qty_on_hand: qty,
       cost_paisa: costPaisa,
       location_id: locationId,
@@ -226,20 +230,24 @@ class FakeDb {
       if (g) { g.status = "posted"; g.posted_by = p[0]; g.posted_at = this.stamp(); }
       return this.q([]);
     }
-    // GRN merge lookup: same product + batch_no + expiry (+ location).
+    // GRN merge lookup: same product + batch_no + expiry + MFG (+ location).
+    // (234, owner Dec 12 MFG) The merge now matches the MFG too —
+    // param $4 is the MFG, so the location moved to $5.
     if (
       s.includes("FROM stock_batches") &&
       s.includes("batch_no = $2") &&
-      s.includes("expiry_date IS NOT DISTINCT FROM $3::date")
+      s.includes("expiry_date IS NOT DISTINCT FROM $3::date") &&
+      s.includes("mfg_date IS NOT DISTINCT FROM $4::date")
     ) {
-      const exactLocation = s.includes("AND location_id = $4");
+      const exactLocation = s.includes("AND location_id = $5");
       const nullLocation = s.includes("AND location_id IS NULL");
       const found = this.batches.find(
         (b) =>
           b.product_id === p[0] &&
           b.batch_no === p[1] &&
           (b.expiry_date ?? null) === (p[2] ?? null) &&
-          (!exactLocation || b.location_id === p[3]) &&
+          (b.mfg_date ?? null) === (p[3] ?? null) &&
+          (!exactLocation || b.location_id === p[4]) &&
           (!nullLocation || (b.location_id ?? null) === null),
       );
       return this.q(
@@ -253,9 +261,10 @@ class FakeDb {
         product_id: p[1],
         batch_no: p[2],
         expiry_date: p[3],
-        qty_on_hand: p[4],
-        cost_paisa: p[5],
-        location_id: p[6],
+        mfg_date: p[4],
+        qty_on_hand: p[5],
+        cost_paisa: p[6],
+        location_id: p[7],
         created_at: this.stamp(),
         updated_at: this.stamp(),
       };

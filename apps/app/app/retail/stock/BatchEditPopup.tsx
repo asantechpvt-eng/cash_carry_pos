@@ -39,6 +39,9 @@ export interface BatchEditBatch {
   id: string;
   batch_no: string;
   expiry_date: string | null;
+  /** Manufacturing date (owner Dec 12, 2026 sticker MFG) —
+   *  optional: older callers may pass a batch without it. */
+  mfg_date?: string | null;
   qty_on_hand: string | number;
   cost_paisa: number;
   bin_code?: string | null;
@@ -69,6 +72,9 @@ export default function BatchEditPopup({
   const [qtyStr, setQtyStr] = useState(String(Number.isInteger(oldQty) ? oldQty : Math.round(oldQty * 1000) / 1000));
   const [costRs, setCostRs] = useState(paisaToRupeesInput(batch.cost_paisa));
   const [expiryDate, setExpiryDate] = useState(batch.expiry_date ?? "");
+  // MFG (owner Dec 12, 2026): slice(0, 10) in case an older caller
+  // hands over a full ISO timestamp instead of a YYYY-MM-DD date.
+  const [mfgDate, setMfgDate] = useState(String(batch.mfg_date ?? "").slice(0, 10));
   const [bin, setBin] = useState(batch.bin_code ?? "");
   const [reasonCode, setReasonCode] = useState<string>("correction");
   const [note, setNote] = useState("");
@@ -103,6 +109,14 @@ export default function BatchEditPopup({
       setError("Expiry Date must be today or later — an expired batch cannot be set.");
       return;
     }
+    if (mfgDate !== "" && mfgDate > today) {
+      setError("MFG Date must be today or earlier — a future manufacturing date cannot be set.");
+      return;
+    }
+    if (mfgDate !== "" && expiryDate !== "" && mfgDate > expiryDate) {
+      setError("MFG Date must be on or before the Expiry Date.");
+      return;
+    }
     const qtyDelta = roundQty3(newQty - oldQty);
     // A cost change never saves silently (owner Dec 7): show the
     // confirmation first — old cost → new cost, difference per
@@ -116,6 +130,7 @@ export default function BatchEditPopup({
     const patchBody: Record<string, unknown> = { batchId: batch.id };
     if (newCost !== batch.cost_paisa) patchBody.costPaisa = newCost;
     if (expiryDate !== (batch.expiry_date ?? "")) patchBody.expiryDate = expiryDate === "" ? null : expiryDate;
+    if (mfgDate !== String(batch.mfg_date ?? "").slice(0, 10)) patchBody.mfgDate = mfgDate === "" ? null : mfgDate;
     if (bin.trim() !== (batch.bin_code ?? "")) patchBody.binCode = bin.trim();
     const detailsChanged = Object.keys(patchBody).length > 1;
     if (qtyDelta === 0 && !detailsChanged) {
@@ -152,7 +167,7 @@ export default function BatchEditPopup({
         } catch (err) {
           throw new Error(
             detailsChanged
-              ? `Cost / expiry / bin saved, but the quantity could not be adjusted: ${err instanceof Error ? err.message : "adjustment failed"}`
+              ? `Cost / expiry / MFG / bin saved, but the quantity could not be adjusted: ${err instanceof Error ? err.message : "adjustment failed"}`
               : err instanceof Error ? err.message : "Quantity could not be adjusted.",
           );
         }
@@ -223,6 +238,9 @@ export default function BatchEditPopup({
               </Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="MFG date" hint="Blank clears the MFG — the sticker then shows no MFG.">
+                <input className={inputCls} type="date" value={mfgDate} onChange={(e) => setMfgDate(e.target.value)} aria-label="MFG date" />
+              </Field>
               <Field label="Expiry date" hint="Blank clears the expiry — a batch with no expiry is fine.">
                 <input className={inputCls} type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} aria-label="Expiry date" />
               </Field>

@@ -19,10 +19,10 @@ import { updateBatchBinCode, updateBatchDetails } from "@/lib/retail-stock-count
 // PATCH /api/retail/stock/batches — set or clear one batch's bin
 // code (058, Wave 1 c5): { batchId, binCode }. Owner + supervisor.
 //
-// Batch edit (Stock direct purchase, owner Dec 7, 2026): the same
-// route also takes { batchId, costPaisa, expiryDate, binCode } —
-// cost / expiry / bin metadata on the batch, audit-logged with
-// before/after values. Quantity is NOT editable here: changing
+// Batch edit (Stock direct purchase, owner Dec 7, 2026; MFG owner
+// Dec 12, 2026): the same route also takes { batchId, costPaisa,
+// expiryDate, mfgDate, binCode } — cost / expiry / MFG / bin
+// metadata on the batch, audit-logged with before/after values. Quantity is NOT editable here: changing
 // the quantity on hand is a stock movement and goes through the
 // adjustment ledger (POST /api/retail/stock/adjustments) with a
 // reason, so it is never a silent rewrite.
@@ -43,11 +43,12 @@ export async function PATCH(req: Request) {
   if (!body) return badRequest("Invalid JSON body");
   const batchId = body.batchId ?? body.batch_id;
   if (!isUuid(batchId)) return badRequest("batchId must be a valid id");
-  // A body carrying cost / expiry is a batch edit; a body with
+  // A body carrying cost / expiry / MFG is a batch edit; a body with
   // only a bin code keeps the original bin-only path exactly.
   const isBatchEdit =
     "costPaisa" in body || "cost_paisa" in body ||
-    "expiryDate" in body || "expiry_date" in body;
+    "expiryDate" in body || "expiry_date" in body ||
+    "mfgDate" in body || "mfg_date" in body;
   if (isBatchEdit) {
     const parsed = parseBatchEditBody(body as Record<string, unknown>);
     if ("error" in parsed) return badRequest(parsed.error);

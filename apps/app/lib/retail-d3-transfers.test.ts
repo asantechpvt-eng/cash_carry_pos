@@ -336,13 +336,21 @@ class FakeDb {
       return this.q(rows.map((b) => ({ id: b.id, qty_on_hand: b.qty_on_hand })));
     }
     // Receive / GRN merge lookup: same product + batch_no + expiry (+ location).
+    // (234, owner Dec 12 MFG) The GRN post now matches the MFG too:
+    // its SQL carries `mfg_date IS NOT DISTINCT FROM $4::date` and
+    // the location moved to $5. The opening-stock / transfer shapes
+    // have no MFG and keep the old positions.
     if (
       s.includes("FROM stock_batches") &&
       s.includes("batch_no = $2") &&
       s.includes("expiry_date IS NOT DISTINCT FROM $3::date")
     ) {
-      const withLocation = s.includes("location_id IS NOT DISTINCT FROM $4");
-      const exactLocation = s.includes("AND location_id = $4");
+      const isMfg = s.includes("mfg_date IS NOT DISTINCT FROM $4::date");
+      const locParam = isMfg ? p[4] : p[3];
+      const withLocation = s.includes(
+        isMfg ? "location_id IS NOT DISTINCT FROM $5" : "location_id IS NOT DISTINCT FROM $4",
+      );
+      const exactLocation = s.includes(isMfg ? "AND location_id = $5" : "AND location_id = $4");
       // (DoE combined (e)) A retail receive merges only with the
       // main-store (NULL-location) pile.
       const nullLocation = s.includes("AND location_id IS NULL");
@@ -351,8 +359,9 @@ class FakeDb {
           b.product_id === p[0] &&
           b.batch_no === p[1] &&
           (b.expiry_date ?? null) === (p[2] ?? null) &&
-          (!withLocation || (b.location_id ?? null) === (p[3] ?? null)) &&
-          (!exactLocation || b.location_id === p[3]) &&
+          (!isMfg || (b.mfg_date ?? null) === (p[3] ?? null)) &&
+          (!withLocation || (b.location_id ?? null) === (locParam ?? null)) &&
+          (!exactLocation || b.location_id === locParam) &&
           (!nullLocation || (b.location_id ?? null) === null),
       );
       return this.q(
@@ -362,15 +371,19 @@ class FakeDb {
 
     // -- stock_batches: writes --------------------------------------
     if (s.includes("INSERT INTO stock_batches")) {
+      // (234) The GRN post insert carries mfg_date ($5); the
+      // opening-stock / transfer inserts keep the old 7-param shape.
+      const isMfg = s.includes("mfg_date");
       const row: Row = {
         id: this.nextId("batch"),
         tenant_id: p[0],
         product_id: p[1],
         batch_no: p[2],
         expiry_date: p[3],
-        qty_on_hand: p[4],
-        cost_paisa: p[5],
-        location_id: p[6],
+        ...(isMfg ? { mfg_date: p[4] } : {}),
+        qty_on_hand: isMfg ? p[5] : p[4],
+        cost_paisa: isMfg ? p[6] : p[5],
+        location_id: isMfg ? p[7] : p[6],
         received_at: this.stamp(),
         created_at: this.stamp(),
         updated_at: this.stamp(),
@@ -629,6 +642,8 @@ class FakeDb {
         cost_paisa: p[4],
         batch_no: p[5],
         expiry_date: p[6],
+        // (234, owner Dec 12 MFG) createGrn now stores the MFG at $8.
+        mfg_date: p[7] ?? null,
         created_at: this.stamp(),
         updated_at: this.stamp(),
       });
