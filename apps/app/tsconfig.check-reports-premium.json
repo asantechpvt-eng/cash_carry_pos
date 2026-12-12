@@ -1,0 +1,1 @@
+{"compilerOptions":{"noEmit":true},"extends":"./tsconfig.json","files":["lib/retail-report-design.ts","lib/retail-report-design-components.tsx","lib/retail-report-design.test.ts","lib/money.ts","app/components/ui.tsx","app/retail/reports/ReportsApp.tsx","app/retail/components/ReportSections.tsx"],"include":[]}

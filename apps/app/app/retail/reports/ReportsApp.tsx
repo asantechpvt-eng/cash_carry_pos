@@ -65,7 +65,7 @@ import {
   reportTotalsRowCls,
   trCls,
 } from "../../components/ui";
-import { ReportMoney, ReportHeaderBand } from "@/lib/retail-report-design";
+import { ReportMoney, ReportHeaderBand } from "@/lib/retail-report-design-components";
 import {
   ExceptionsSection,
   ExportButtons,
