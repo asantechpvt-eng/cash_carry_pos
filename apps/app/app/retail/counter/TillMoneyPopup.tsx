@@ -371,7 +371,7 @@ function ReceivingPopup({
       allocations: result.allocations,
     });
     setSavedMsg(
-      `Receiving saved — ${customer.name} khata was ${formatPaisa(customer.outstanding_paisa)}, now ${formatPaisa(balanceAfter)} remains (${METHOD_LABELS[method]}${method === "cash" ? " · Cash+" : ""}). Press Print Receipt for the slip.`,
+      `Receiving saved — ${customer.name}'s credit balance was ${formatPaisa(customer.outstanding_paisa)}, now ${formatPaisa(balanceAfter)} remains (${METHOD_LABELS[method]}${method === "cash" ? " · Cash+" : ""}). Press Print Receipt for the slip.`,
     );
   };
 
@@ -554,7 +554,7 @@ function ReceivingPopup({
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
                       <span className="text-sm font-semibold text-emerald-900">
                         {customer.name}
-                        {customer.phone ? ` · ${customer.phone}` : ""} · Khata{" "}
+                        {customer.phone ? ` · ${customer.phone}` : ""} · Credit{" "}
                         {formatPaisa(customer.outstanding_paisa)}
                       </span>
                       <button

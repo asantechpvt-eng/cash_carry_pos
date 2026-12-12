@@ -77,7 +77,7 @@ export async function ensureOwnerKhataAccount(
         tenantId,
         OWNER_KHATA_CUSTOMER_NAME,
         phone,
-        "The owner's personal khata — bills the owner charges to himself land here. Managed from Staff Self Orders → Owner Khata.",
+        "The owner's personal credit — bills the owner charges to himself land here. Managed from Staff Self Orders → Owner Credit.",
       ],
     );
     customerId = ins.rows[0]?.id ?? (await client.query<{ id: string }>(
@@ -249,7 +249,7 @@ export async function settleOwnerKhata(
   const balance = await khataBalance(client, account.customer_id);
   if (amountPaisa > balance) {
     return fail(400, {
-      error: `That is more than the outstanding khata balance (${balance} paisa).`,
+      error: `That is more than the outstanding credit balance (${balance} paisa).`,
       code: "OWNER_KHATA_OVERPAY",
     });
   }
@@ -262,7 +262,7 @@ export async function settleOwnerKhata(
     entryDate: today,
     source: "khata",
     sourceRef: account.customer_id,
-    memo: "Owner khata — settle (repayment into till)",
+    memo: "Owner credit — settle (repayment into till)",
     lines: [
       { code: ACCOUNT_CODES.cash, debit: amountPaisa, credit: 0 },
       { code: ACCOUNT_CODES.khataReceivable, debit: 0, credit: amountPaisa },
@@ -277,7 +277,7 @@ export async function settleOwnerKhata(
       session.tenantId,
       account.customer_id,
       amountPaisa,
-      note ?? "Owner khata settle",
+      note ?? "Owner credit settle",
       (entry as { id: string }).id,
       session.userId,
     ],

@@ -20,7 +20,7 @@ export interface ReportEntry {
   title: string;
   /** One plain-English line: what the report shows. */
   description: string;
-  /** Extra search words (A-codes, khata/udhaar, plain synonyms). */
+  /** Extra search words (A-codes, plain synonyms). */
   keywords: string;
   /** Roles whose APIs will answer for this report. */
   roles: readonly ReportRole[];
@@ -65,14 +65,14 @@ export const REPORT_GROUPS: ReportGroup[] = [
         id: "customer-ledgers",
         title: "Customer Report (A-03)",
         description: "Credit customers with their limit, outstanding balance and ledger.",
-        keywords: "ledger khata udhaar credit customers balance a-03",
+        keywords: "ledger credit customers balance a-03",
         roles: ALL_STAFF,
       },
       {
         id: "supplier-ledgers",
         title: "Supplier Report (A-04)",
         description: "What the shop owes each supplier — purchases, payments and balance.",
-        keywords: "ledger supplier khata owed balance a-04",
+        keywords: "ledger supplier owed balance a-04",
         roles: MANAGERS,
       },
       {
@@ -100,14 +100,14 @@ export const REPORT_GROUPS: ReportGroup[] = [
         id: "expenses",
         title: "Shop Accounting Transaction / Expense Report (A-06)",
         description: "All shop expenses and accounting transactions.",
-        keywords: "expenses kharcha accounting a-06",
+        keywords: "expenses accounting a-06",
         roles: MANAGERS,
       },
       {
         id: "owner-capital",
         title: "ACC Account Report",
         description: "ACC Account in and H-Office out, date-wise with running total.",
-        keywords: "owner capital drawings owner account equity paisa dala nikala",
+        keywords: "owner capital drawings owner account equity",
         roles: MANAGERS,
       },
       {
@@ -121,7 +121,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
         id: "customer-ageing",
         title: "Ageing Receivable Report (A-25)",
         description: "How old each customer's outstanding balance is.",
-        keywords: "ageing receivable outstanding a-25 khata udhaar",
+        keywords: "ageing receivable outstanding a-25 credit",
         roles: MANAGERS,
       },
       {
@@ -273,7 +273,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
         id: "return-items",
         title: "Return Items Report",
         description: "Every item customers returned — item, qty, amount, customer and reason.",
-        keywords: "return returns returned refund wapas exchange items",
+        keywords: "return returns returned refund exchange items",
         roles: MANAGERS,
       },
       {

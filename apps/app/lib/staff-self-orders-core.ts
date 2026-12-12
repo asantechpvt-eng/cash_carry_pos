@@ -162,7 +162,7 @@ export function selfOrderConversionRefusal(
     return {
       status: 409,
       code: "OWNER_KHATA_ORDER",
-      error: "This bill is on the Owner Khata — it cannot also be a staff self order.",
+      error: "This bill is on Owner Credit — it cannot also be a staff self order.",
     };
   }
   if (facts.status === "held") {

@@ -268,7 +268,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   card: "Card",
   bank_transfer: "Bank",
   split: "Split",
-  credit: "Credit (udhaar)",
+  credit: "Credit",
   jazzcash: "JazzCash",
   easypaisa: "Easypaisa",
   cash_on_delivery: "Cash on Delivery",

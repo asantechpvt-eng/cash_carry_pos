@@ -160,7 +160,7 @@ export default async function HomePage() {
     { href: "/reservations", title: "Reservations", desc: "The booking book — phone and walk-in reservations, seat parties straight into table service", icon: IconReservations, tile: "bg-emerald-500/12 text-emerald-300" },
     { href: "/reports", title: "Reports", desc: "Z-report, daily sales, payment modes, items, cashiers", icon: IconReports, tile: "bg-emerald-500/12 text-emerald-300" },
     { href: "/customers", title: "Customers", desc: "One customer database — phone search that works at the till too", icon: IconCustomers, tile: "bg-emerald-500/12 text-emerald-300" },
-    { href: "/accounting", title: "Accounting", desc: "Day postings, P&L, expenses, journal, khata and month close — FBR register in Reports", icon: IconAccounting, tile: "bg-emerald-500/12 text-emerald-300" },
+    { href: "/accounting", title: "Accounting", desc: "Day postings, P&L, expenses, journal, credit and month close — FBR register in Reports", icon: IconAccounting, tile: "bg-emerald-500/12 text-emerald-300" },
     { href: "/inventory", title: "Inventory", desc: "Recipes deduct stock on every sale — coverage, counts, food cost", icon: IconInventory, tile: "bg-emerald-500/12 text-emerald-300", badge: lowStockCount },
     { href: "/payroll", title: "Payroll & HR", desc: "Employees, attendance, leaves, advances & fines, salary sheets that post to the books", icon: IconPayroll, tile: "bg-emerald-500/12 text-emerald-300" },
     { href: "/loyalty", title: "Loyalty & Coupons", desc: "Points customers earn and redeem at the till, coupon codes with hard limits", icon: IconLoyalty, tile: "bg-emerald-500/12 text-emerald-300" },

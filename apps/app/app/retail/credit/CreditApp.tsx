@@ -1469,7 +1469,7 @@ export default function CreditApp({
                   {outstandingBills.map((b) => (
                     <div key={`${b.ref}-${b.date}`} className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-muted">
                       <span className="font-semibold text-ink">{b.ref}</span>
-                      <span>Bill {formatPaisa(b.total_paisa)} · Paid {formatPaisa(b.paid_paisa)} · <strong className="text-red-500">Baaki {formatPaisa(b.remaining_paisa)}</strong></span>
+                      <span>Bill {formatPaisa(b.total_paisa)} · Paid {formatPaisa(b.paid_paisa)} · <strong className="text-red-500">Balance {formatPaisa(b.remaining_paisa)}</strong></span>
                     </div>
                   ))}
                 </div>

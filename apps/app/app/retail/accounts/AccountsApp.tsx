@@ -682,12 +682,12 @@ function VoucherModal({
           confusing: what it is for, with the drawer-to-bank example. */}
       <p className="mb-3 rounded-xl border border-line bg-raised/40 px-3 py-2 text-xs leading-relaxed text-muted">
         For a money move that has no bill.{" "}
-        <span className="font-semibold text-ink">Debit = paisa gaya (jis head mein gaya), Credit = paisa aaya (jis head se aaya)</span>{" "}
-        — dono barabar honay chahiye. Drawer se bank deposit ka sahi tareeqa:{" "}
+        <span className="font-semibold text-ink">Debit = money out (to the head it went to), Credit = money in (from the head it came from)</span>{" "}
+        — both sides must be equal. The right way to deposit drawer cash to the bank:{" "}
         <span className="font-semibold text-ink">Debit Bank (1040), Credit Cash (1000)</span>,
-        bank select karo — drawer, named bank balance aur Shift Close sab tie ho jayega.
-        Ek hi deposit <span className="font-semibold text-ink">ya voucher se ya Till Cash → Bank Deposit se</span> karo,
-        dono se nahi, warna double ho jayega.
+        then select the bank — drawer, bank balance and Shift Close will all tie.
+        Record one deposit only once — <span className="font-semibold text-ink">either by voucher or by Till Cash → Bank Deposit</span>,
+        never both, or it will count twice.
       </p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date">
@@ -712,7 +712,7 @@ function VoucherModal({
         </Field>
         {lines.some((l) => l.accountId === bankHeadId && Number(l.debit) > 0) &&
         lines.some((l) => l.accountId === cashHeadId && Number(l.credit) > 0) ? (
-          <Field label="Bank (deposit kis bank mein gaya)">
+          <Field label="Bank (which bank received the deposit)">
             <select
               className={selectCls}
               value={bankId}

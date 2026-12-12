@@ -155,9 +155,10 @@ test("keyword search finds inner entries by code and synonym", () => {
     filterSidebarItems(entries, "c-11").map((e) => e.href),
     ["/retail/reports?report=salesperson-sales"],
   );
-  // "khata" is the customer ledgers' synonym.
+  // "credit" is the customer ledgers' synonym (owner Dec 12, 2026
+  // Roman Urdu sweep — "khata" was removed from the keywords).
   assert.ok(
-    filterSidebarItems(entries, "khata").some(
+    filterSidebarItems(entries, "credit").some(
       (e) => e.href === "/retail/reports?report=customer-ledgers",
     ),
   );

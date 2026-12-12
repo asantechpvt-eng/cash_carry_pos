@@ -1255,7 +1255,7 @@ export default function SupplierLedgerApp({
                   {(detail?.outstanding_purchases ?? []).map((p) => (
                     <div key={`${p.ref}-${p.date}`} className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-muted">
                       <span className="font-semibold text-ink">{p.ref} · {p.date}</span>
-                      <span>Maal {formatPaisa(p.total_paisa)} · Paid {formatPaisa(p.paid_paisa)} · <strong className="text-red-500">Baaki {formatPaisa(p.remaining_paisa)}</strong></span>
+                      <span>Total {formatPaisa(p.total_paisa)} · Paid {formatPaisa(p.paid_paisa)} · <strong className="text-red-500">Balance {formatPaisa(p.remaining_paisa)}</strong></span>
                     </div>
                   ))}
                 </div>

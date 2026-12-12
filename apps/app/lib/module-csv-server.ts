@@ -1066,7 +1066,7 @@ async function planCustomers(
     if (match && match.is_owner_khata === true) {
       result.skipped += 1;
       result.details.push(
-        `Row ${d.row}: the Owner Khata customer is protected and was not changed`,
+        `Row ${d.row}: the Owner Credit customer is protected and was not changed`,
       );
       continue;
     }

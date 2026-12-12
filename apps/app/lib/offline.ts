@@ -610,7 +610,7 @@ async function applyOfflinePayments(
   }
   if (parsed.some((p) => p.isSystemTender)) {
     return fail(400, {
-      error: "Offline sale used a system tender (Staff Self Order / Owner Khata) — those settle online only. Re-ring the bill online with a regular tender.",
+      error: "Offline sale used a system tender (Staff Self Order / Owner Credit) — those settle online only. Re-ring the bill online with a regular tender.",
       code: "SYSTEM_TENDER_OFFLINE",
       retryable: false,
     });
@@ -682,7 +682,7 @@ async function applyOfflinePayments(
             session.tenantId,
             customerId,
             p.amountPaisa,
-            `Order #${orderRow.rows[0]?.order_number} — paid on khata (${p.name}, offline sale)`,
+            `Order #${orderRow.rows[0]?.order_number} — paid on credit (${p.name}, offline sale)`,
             order.id,
             session.userId,
           ],

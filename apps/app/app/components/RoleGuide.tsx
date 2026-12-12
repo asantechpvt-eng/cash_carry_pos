@@ -30,30 +30,30 @@ import { useEffect, useState } from "react";
 
 const GUIDES: Record<string, { title: string; steps: string[] }> = {
   cashier: {
-    title: "Cashier guide — aap ka kaam",
+    title: "Cashier guide — your job",
     steps: [
-      "Session kholein",
-      "Items add karke sale karein",
-      "Pay dabakar payment lein",
-      "Din ke akhir mein blind close karein",
+      "Open a session",
+      "Add items and make the sale",
+      "Tap Pay and take the payment",
+      "Close blind at the end of the day",
     ],
   },
   waiter: {
-    title: "Waiter guide — aap ka kaam",
+    title: "Waiter guide — your job",
     steps: [
-      "Table select karke order lein",
-      "Kitchen ko bhejein",
-      "Ready ho to serve karein",
-      "Bill cashier se clear karwayein",
+      "Select a table and take the order",
+      "Send it to the kitchen",
+      "Serve it when it is ready",
+      "Clear the bill with the cashier",
     ],
   },
   kitchen: {
-    title: "Kitchen guide — aap ka kaam",
+    title: "Kitchen guide — your job",
     steps: [
-      "Naye tickets dekhein",
-      "Banayein — Start dabayein",
-      "Ready karein",
-      "Serve hone par ticket hatayein",
+      "Check new tickets",
+      "Cook it — tap Start",
+      "Mark it ready",
+      "Clear the ticket when it is served",
     ],
   },
   // Paper-mode variant (owner order, Oct 23 2026): a paper kitchen
@@ -62,21 +62,21 @@ const GUIDES: Record<string, { title: string; steps: string[] }> = {
   // paper panel under it. Selected by the KDS page (the only
   // kitchen-guide mount) when its board reads as paper mode.
   "kitchen:paper": {
-    title: "Kitchen guide — aap ka kaam",
+    title: "Kitchen guide — your job",
     steps: [
-      "Kitchen slips till se print hoti hain",
-      "Slip parh kar khana banayein",
-      "Aaj ki slips yahan dekhein",
-      "Payment ke liye slip tap karke Till mein kholein",
+      "Kitchen slips print at the till",
+      "Read the slip and cook the food",
+      "See today's slips here",
+      "Tap a slip to open it in the Till for payment",
     ],
   },
   rider: {
-    title: "Rider guide — aap ka kaam",
+    title: "Rider guide — your job",
     steps: [
-      "Assigned delivery lein",
-      "Pickup karein",
-      "Navigate se customer tak pahunchein",
-      "Deliver karein — cash settle karein",
+      "Take the assigned delivery",
+      "Pick it up",
+      "Navigate to the customer",
+      "Deliver it — settle the cash",
     ],
   },
 };

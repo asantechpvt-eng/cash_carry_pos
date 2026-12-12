@@ -103,9 +103,11 @@ test("search: empty query returns the full visible catalog", () => {
 test("search: matches title, description and keywords, case-insensitive", () => {
   const byCode = searchReportGroups("a-01", "owner").flatMap((g) => g.reports.map((r) => r.id));
   assert.deepEqual(byCode, ["income-statement"]);
-  const byKhata = searchReportGroups("KHATA", "owner").flatMap((g) => g.reports.map((r) => r.id));
-  assert.ok(byKhata.includes("customer-ledgers"));
-  assert.ok(byKhata.includes("customer-ageing"));
+  // Owner Dec 12, 2026 (Roman Urdu sweep): the ledgers' synonym is
+  // "credit" now — "khata"/"udhaar" were removed from the keywords.
+  const byCredit = searchReportGroups("CREDIT", "owner").flatMap((g) => g.reports.map((r) => r.id));
+  assert.ok(byCredit.includes("customer-ledgers"));
+  assert.ok(byCredit.includes("customer-ageing"));
   const byDesc = searchReportGroups("dead stock", "owner").flatMap((g) => g.reports.map((r) => r.id));
   assert.deepEqual(byDesc, ["stock-health"]);
 });
@@ -113,7 +115,7 @@ test("search: matches title, description and keywords, case-insensitive", () => 
 test("search: every query word must match (AND), role filter applies first", () => {
   const none = searchReportGroups("bank zzz", "owner");
   assert.deepEqual(none, []);
-  const cashier = searchReportGroups("khata", "cashier").flatMap((g) => g.reports.map((r) => r.id));
+  const cashier = searchReportGroups("credit", "cashier").flatMap((g) => g.reports.map((r) => r.id));
   assert.deepEqual(cashier, ["customer-ledgers"]);
 });
 
@@ -158,8 +160,10 @@ test("catalog: Return Items Report is in Sales and searchable as 'return'", () =
   assert.ok(sales?.reports.some((r) => r.id === "return-items"), "return-items must sit in C — Sales Reports");
   const found = searchReportGroups("return", "owner").flatMap((g) => g.reports.map((r) => r.id));
   assert.ok(found.includes("return-items"), "searching 'return' must find the Return Items Report");
+  // Owner Dec 12, 2026 (Roman Urdu sweep): "wapas" is gone from the
+  // keywords — searching it must find nothing now.
   const wapas = searchReportGroups("wapas", "owner").flatMap((g) => g.reports.map((r) => r.id));
-  assert.ok(wapas.includes("return-items"), "searching 'wapas' must find the Return Items Report");
+  assert.deepEqual(wapas, [], "searching 'wapas' must find nothing after the Roman Urdu sweep");
 });
 
 test("collapsible groups: searching auto-expands every matching group", () => {

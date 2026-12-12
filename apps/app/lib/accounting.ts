@@ -52,7 +52,7 @@ const DEFAULT_ACCOUNTS: {
   // bank instead of the drawer. ensureChartOfAccounts inserts it for
   // existing tenants on their next accounting read.
   { code: "1040", name: "Bank", type: "asset" },
-  { code: "1100", name: "Khata Receivable", type: "asset" },
+  { code: "1100", name: "Credit Receivable", type: "asset" },
   { code: "1200", name: "Inventory", type: "asset" },
   { code: "2000", name: "Tax Payable", type: "liability" },
   // Supplier Payable (213): ensureChartOfAccounts inserts it for

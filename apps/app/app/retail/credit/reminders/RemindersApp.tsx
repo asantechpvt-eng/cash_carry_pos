@@ -195,8 +195,8 @@ export default function RemindersApp() {
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Udhaar Reminders"
-        subtitle="Khata customers who owe, with their due date. Due date = oldest unpaid bill date + due days. Overdue customers are on top — tap Send Reminder and WhatsApp opens with the message ready."
+        title="Credit Reminders"
+        subtitle="Customers who owe, with their due date. Due date = oldest unpaid bill date + due days. Overdue customers are on top — tap Send Reminder and WhatsApp opens with the message ready."
         back="sidebar"
         tone="light"
         actions={

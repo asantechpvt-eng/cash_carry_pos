@@ -437,7 +437,7 @@ export default function OwnerDashboardApp() {
       ["Staff self orders outstanding (total)", rupees(data.staff_salaries.total_self_order_dues_paisa)],
       ["Delivery fees earned this period — riders (settlements; not added to the salary bill)", rupees(data.staff_salaries.total_rider_fees_paisa)],
       [`Bonuses recorded for ${monthLabel(data.staff_salaries.bonus_period)} (total)`, rupees(data.staff_salaries.total_bonus_paisa)],
-      ["Owner Khata outstanding (the owner's personal khata)", rupees(data.staff_salaries.owner_khata_outstanding_paisa)],
+      ["Owner Credit outstanding (the owner's personal credit)", rupees(data.staff_salaries.owner_khata_outstanding_paisa)],
       ["Salaries posted this period (P&L payroll line)", rupees(c.payroll_paisa)],
       [],
       ["Staff", "Role", "Monthly salary (Rs)", "Advance outstanding (Rs)", "Self orders due (Rs)", "Delivery fees earned, period (Rs)", `Bonus ${monthLabel(data.staff_salaries.bonus_period)} (Rs)`],
@@ -794,7 +794,7 @@ export default function OwnerDashboardApp() {
                       value={formatPaisa(data.staff_salaries.total_bonus_paisa)}
                     />
                     <FigRow
-                      label="Owner Khata outstanding — the owner's personal khata"
+                      label="Owner Credit outstanding — the owner's personal credit"
                       value={formatPaisa(data.staff_salaries.owner_khata_outstanding_paisa)}
                     />
                     <FigRow
@@ -870,12 +870,12 @@ export default function OwnerDashboardApp() {
                     The self orders column is what each person still
                     owes for their own confirmed staff orders — the
                     same balance the next finalized salary sheet
-                    deducts after advances. The Owner Khata line is
-                    the owner&rsquo;s personal khata balance (friends
-                    treated on the house), the exact figure My Khata
+                    deducts after advances. The Owner Credit line is
+                    the owner&rsquo;s personal credit balance (friends
+                    treated on the house), the exact figure My Credit
                     shows; it is the owner&rsquo;s own due, not a
                     staff due, and is settled from the till&rsquo;s
-                    Owner Khata view. Salary sheets and advance
+                    Owner Credit view. Salary sheets and advance
                     records are managed in Payroll &amp; HR; the
                     posted salary cost for the period is the Payroll
                     line in the statement above.

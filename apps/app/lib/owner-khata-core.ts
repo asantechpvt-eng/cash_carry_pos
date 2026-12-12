@@ -22,10 +22,10 @@
 // (owner_khata_charged) — nothing on the owner's name can hide.
 
 /** The dedicated tender's exact display name (payment_methods row). */
-export const OWNER_KHATA_TENDER_NAME = "Owner Khata";
+export const OWNER_KHATA_TENDER_NAME = "Owner Credit";
 
 /** The reserved customer's exact name (customers row, is_owner_khata). */
-export const OWNER_KHATA_CUSTOMER_NAME = "Owner (Personal Khata)";
+export const OWNER_KHATA_CUSTOMER_NAME = "Owner (Personal Credit)";
 
 /**
  * Who may charge a bill to the owner's khata: the owner himself, or a
@@ -117,7 +117,7 @@ export function ownerKhataChargeNotice(
   orderNumber: number | string,
 ): { title: string; body: string } {
   return {
-    title: "Bill charged to Owner Khata",
-    body: `${cashierName} charged ${amountText} to your khata (Order #${orderNumber}). If this was not on your instruction, check with your cashier.`,
+    title: "Bill charged to Owner Credit",
+    body: `${cashierName} charged ${amountText} to your credit (Order #${orderNumber}). If this was not on your instruction, check with your cashier.`,
   };
 }

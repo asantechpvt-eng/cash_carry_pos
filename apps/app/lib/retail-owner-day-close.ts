@@ -140,7 +140,7 @@ export function ownerDayCloseCsvRows(
       `Bank Transfer — ${d.bankName}`,
       rs(d.bankTransferPaisa),
     ],
-    ["How the sale was paid", "Credit (khata)", rs(d.creditPaisa)],
+    ["How the sale was paid", "Credit", rs(d.creditPaisa)],
   ];
   if (d.jazzcashPaisa !== 0)
     rows.push(["How the sale was paid", "JazzCash", rs(d.jazzcashPaisa)]);
@@ -197,7 +197,7 @@ export function ownerDayCloseCsvRows(
   for (const b of d.banks)
     rows.push(["Bank balances", `${b.name} (${b.channel})`, rs(b.balancePaisa)]);
   rows.push(
-    ["Position now", "Khata receivable (customers owe)", rs(d.khataReceivablePaisa)],
+    ["Position now", "Credit receivable (customers owe)", rs(d.khataReceivablePaisa)],
     ["Position now", "Supplier payable (we owe)", rs(d.supplierPayablePaisa)],
   );
   for (const b of d.branches)

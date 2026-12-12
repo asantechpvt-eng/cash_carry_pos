@@ -274,7 +274,7 @@ function PostDayPanel({ branchId, onError }: { branchId: string; onError: (e: st
             ["Cash", formatPaisa(figures.cash_paisa)],
             ["Card", formatPaisa(figures.card_paisa)],
             ["Other methods", formatPaisa(figures.other_paisa)],
-            ["On khata (credit)", formatPaisa(figures.credit_paisa)],
+            ["On credit", formatPaisa(figures.credit_paisa)],
             ["COGS", formatPaisa(figures.cogs_paisa)],
             ["Rider fees (settled)", formatPaisa(figures.rider_fees_paisa)],
           ] as const).map(([k, v]) => (

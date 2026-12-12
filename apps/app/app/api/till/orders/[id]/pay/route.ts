@@ -215,7 +215,7 @@ export async function POST(
       payerRole = await sessionRole(session);
       if (!canUseOwnerKhata(payerRole)) {
         return fail(403, {
-          error: "Only the owner or a cashier can charge a bill to the Owner Khata.",
+          error: "Only the owner or a cashier can charge a bill to Owner Credit.",
           code: "OWNER_KHATA_FORBIDDEN",
         });
       }
@@ -225,7 +225,7 @@ export async function POST(
       );
       if (!cust.rows[0]?.is_owner_khata) {
         return fail(400, {
-          error: "The Owner Khata tender can only charge the Owner (Personal Khata) account — attach that account to this bill first (Owner Khata button on the till).",
+          error: "The Owner Credit tender can only charge the Owner (Personal Credit) account — attach that account to this bill first (Owner Credit button on the till).",
           code: "OWNER_KHATA_CUSTOMER",
         });
       }
@@ -237,7 +237,7 @@ export async function POST(
     // anything is written (never a silent cash booking).
     if (parsed.some((p) => p.isCredit) && !order.customer_id) {
       return fail(400, {
-        error: "This payment uses a credit (khata) method — attach a customer to the order first so the due lands on their khata",
+        error: "This payment uses a credit method — attach a customer to the order first so the due lands on their credit balance",
         code: "CUSTOMER_REQUIRED",
       });
     }
@@ -293,7 +293,7 @@ export async function POST(
           session.tenantId,
           order.customer_id,
           p.amountPaisa,
-          `Order #${order.order_number} — paid on khata (${p.name})`,
+          `Order #${order.order_number} — paid on credit (${p.name})`,
           id,
           session.userId,
         ],

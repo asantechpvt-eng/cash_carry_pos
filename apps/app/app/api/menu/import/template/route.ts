@@ -3,10 +3,10 @@ import { requireSession, unauthorized, requireRestaurantTenant } from "@/lib/api
 // GET /api/menu/import/template — downloadable CSV template.
 const TEMPLATE = [
   "category,item,price,variant,variant_price,addon_group,addon,addon_price,description,sku,name_ur",
-  "Burgers,Zinger Burger,380,,,,,,Crisy chicken burger,BRG-001,زنگر برگر",
-  "Burgers,Zinger Burger,380,Large,480,,,,,,زنگر برگر",
+  "Burgers,Zinger Burger,380,,,,,,Crisy chicken burger,BRG-001,",
+  "Burgers,Zinger Burger,380,Large,480,,,,,,",
   "Burgers,Beef Smash,550,,,Extras,Extra Cheese,120,,,",
-  "Drinks,Mango Lassi,180,,,,,,,DRK-001,مینگو لسی",
+  "Drinks,Mango Lassi,180,,,,,,,DRK-001,",
   "Drinks,Mint Margarita,150,,,,,,,,",
 ].join("\n");
 

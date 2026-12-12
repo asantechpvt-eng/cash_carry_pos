@@ -325,7 +325,7 @@ export function EasySummary({
         sub: `Card ${formatPaisa(bucket.card_paisa)} · Bank ${formatPaisa(bucket.bank_transfer_paisa)}`,
       },
       blind
-        ? { label: "Credit given", value: formatPaisa(bucket.credit_paisa), sub: "On customer khata" }
+        ? { label: "Credit given", value: formatPaisa(bucket.credit_paisa), sub: "On customer credit" }
         : {
             label: "Cash you should have",
             value: formatPaisa(easy.cash_you_should_have_paisa),

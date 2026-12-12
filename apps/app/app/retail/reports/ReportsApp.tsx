@@ -1915,7 +1915,7 @@ function ExpensesSection() {
             Till Receiving (cash in at counter)
           </h3>
           <p className="mb-3 text-xs text-muted">
-            Money received at the counter without a bill or khata — the same
+            Money received at the counter without a bill or credit — the same
             entries that raise Shift Close expected cash. Total{" "}
             {formatPaisa(report.receiving_total_paisa ?? 0)} · Expenses{" "}
             {formatPaisa(report.total_paisa)} · Net{" "}

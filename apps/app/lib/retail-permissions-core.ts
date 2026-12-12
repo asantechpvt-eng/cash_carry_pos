@@ -63,7 +63,7 @@ export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
   { key: "hold_bills", group: "counter", label: "Hold & retrieve bills", meaning: "Park a bill and bring it back later.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "returns", group: "counter", label: "Take returns", meaning: "Process customer returns and refunds.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "void_bill", group: "counter", label: "Void a bill", meaning: "Cancel a completed bill.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
-  { key: "credit_sale", group: "counter", label: "Credit (udhaar) sale", meaning: "Sell on customer credit — unpaid or part-paid bills.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
+  { key: "credit_sale", group: "counter", label: "Credit sale", meaning: "Sell on customer credit — unpaid or part-paid bills.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customers_manage", group: "counter", label: "Add customers", meaning: "Create customer records for bills and ledgers.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   // Stock & products
   { key: "stock_view", group: "stock", label: "See stock", meaning: "Open Stock and see quantities and movement.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"], legacyRoles: ["owner", "supervisor", "cashier"] },

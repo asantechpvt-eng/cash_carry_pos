@@ -7618,7 +7618,7 @@ export default function CounterApp() {
               className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-600 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("receiving")}
               aria-pressed={tillMoneyPopup === "receiving"}
-              title="Cash received at this counter without a bill or khata — increases today's expected cash"
+              title="Cash received at this counter without a bill or credit — increases today's expected cash"
             >
               Receiving
             </button>

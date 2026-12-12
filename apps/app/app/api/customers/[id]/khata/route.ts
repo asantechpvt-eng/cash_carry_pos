@@ -92,7 +92,7 @@ export async function POST(req: Request, { params }: Ctx) {
     if (cust.rows[0].merged_into_id) {
       return {
         failure: true, status: 400,
-        payload: { error: "This record was merged into another customer — post khata there" },
+        payload: { error: "This record was merged into another customer — post credit there" },
       } as const;
     }
     const today = await todayPkt(client);
@@ -104,7 +104,7 @@ export async function POST(req: Request, { params }: Ctx) {
       entryDate: today,
       source: "khata",
       sourceRef: id,
-      memo: kind === "due" ? "Khata — manual due" : "Khata — wasooli (payment received)",
+      memo: kind === "due" ? "Credit — manual due" : "Credit — payment received",
       lines:
         kind === "due"
           ? [

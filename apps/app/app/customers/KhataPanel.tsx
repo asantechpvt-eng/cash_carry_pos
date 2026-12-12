@@ -34,7 +34,7 @@ export default function KhataPanel({
       const d = await apiGet<KhataData>(`/api/customers/${customerId}/khata`);
       setData(d);
     } catch (e) {
-      onError(errorText(e, "Failed to load khata"));
+      onError(errorText(e, "Failed to load credit ledger"));
     }
   }, [customerId, onError]);
   useEffect(() => { void load(); }, [load]);
@@ -52,7 +52,7 @@ export default function KhataPanel({
       setNote("");
       await load();
     } catch (e) {
-      onError(errorText(e, "Khata entry failed"));
+      onError(errorText(e, "Credit entry failed"));
     } finally {
       setBusy(false);
     }
@@ -61,7 +61,7 @@ export default function KhataPanel({
   return (
     <div className="mt-5 border-t border-line pt-4">
       <p className="text-sm font-medium">
-        Khata (credit ledger)
+        Credit ledger
         {data && (
           <span className="ml-2"><Pill tone={data.balance_paisa > 0 ? "violet" : "green"}>{data.balance_paisa > 0 ? `Due: ${formatPaisa(data.balance_paisa)}` : "Settled — nothing due"}</Pill></span>
         )}
@@ -72,7 +72,7 @@ export default function KhataPanel({
             <li key={e.id} className="-mx-2 flex items-baseline justify-between gap-2 rounded-lg px-2 py-1 transition-colors duration-150 hover:bg-raised/45">
               <span>
                 <span className={e.kind === "due" ? "font-medium text-violet-300" : "font-medium text-emerald-300"}>
-                  {e.kind === "due" ? "Due" : "Wasooli"}
+                  {e.kind === "due" ? "Due" : "Payment received"}
                 </span>{" "}
                 {formatPaisa(e.amount_paisa)}
                 <span className="text-muted">
@@ -86,7 +86,7 @@ export default function KhataPanel({
           ))}
         </ul>
       ) : (
-        <p className="mt-1 text-sm text-faint">No khata entries yet.</p>
+        <p className="mt-1 text-sm text-faint">No credit entries yet.</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input
@@ -102,10 +102,10 @@ export default function KhataPanel({
           onChange={(e) => setNote(e.target.value)}
         />
         <button className={btnCls} disabled={busy} onClick={() => void add("due")}>Add due</button>
-        <button className={btnGhostCls} disabled={busy} onClick={() => void add("payment")}>Record wasooli</button>
+        <button className={btnGhostCls} disabled={busy} onClick={() => void add("payment")}>Record payment</button>
       </div>
       <p className="mt-1 text-xs text-faint">
-        Manual entries journal immediately (Khata Receivable in the books); dues from till sales on a
+        Manual entries journal immediately (Credit Receivable in the books); dues from till sales on a
         credit method arrive here automatically.
       </p>
     </div>

@@ -746,7 +746,7 @@ export default function OwnerDayCloseApp() {
                       barCls="bg-violet-500"
                     />
                     <PayLine
-                      label="Credit (khata)"
+                      label="Credit"
                       paisa={c.credit_paisa}
                       total={paidTotal}
                       barCls="bg-amber-500"
@@ -857,7 +857,7 @@ export default function OwnerDayCloseApp() {
               <Line label="Opening float" paisa={data.drawer.float_paisa} />
               <Line label="Cash sale" paisa={data.drawer.cash_sale_paisa} cashFlow="in" />
               <Line
-                label="Cash received (khata)"
+                label="Cash received (credit)"
                 paisa={data.drawer.money_received_paisa}
                 cashFlow="in"
               />
@@ -1023,7 +1023,7 @@ export default function OwnerDayCloseApp() {
               <div className="grid gap-3 py-2 sm:grid-cols-2">
                 <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] p-4">
                   <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
-                    Khata receivable
+                    Credit receivable
                   </div>
                   <div className="mt-1 text-[22px] font-extrabold tabular-nums text-ink">
                     <Money paisa={data.khata_receivable_paisa} />

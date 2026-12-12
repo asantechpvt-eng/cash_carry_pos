@@ -1364,7 +1364,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.reminders",
-    menu: { label: "Udhaar Reminders", href: "/retail/credit/reminders" },
+    menu: { label: "Credit Reminders", href: "/retail/credit/reminders" },
     what: {
       en: "Udhaar Reminders lists every customer who owes money, with the due date — and lets you send them a WhatsApp reminder. A customer's due date is the oldest unpaid bill's date plus the khata due days (default 30 days).",
       roman: "Udhaar Reminders mein har wo customer hai jis ke paise baqi hain, due date ke sath — aur aap use WhatsApp par reminder bhej sakte hain. Customer ki due date us ke sab se purane unpaid bill ki date plus khata due days hoti hai (default 30 din).",
@@ -1372,7 +1372,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Udhaar Reminders from the sidebar (under Credit).",
+        "Open Credit Reminders from the sidebar (under Credit).",
         "The list shows every owing customer with the outstanding amount, due date and status — Overdue, Due today, or Due in a few days — overdue first.",
         "Press Send Reminder on a customer — a WhatsApp message opens with the shop name, amount and due date already written. Nothing is sent by itself; you press send in WhatsApp.",
         "Once reminded, the date is saved as \"Reminded on\" so nobody is chased twice.",

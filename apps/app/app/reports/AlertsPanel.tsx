@@ -87,7 +87,7 @@ export default function AlertsPanel() {
     } catch {
       setExplanations((m) => ({
         ...m,
-        [id]: "Samjhaya nahi ja saka — upar wala detail hi asal wajah hai.",
+        [id]: "Could not explain it — the detail above is the real reason.",
       }));
     } finally {
       setExplaining(null);
@@ -102,10 +102,10 @@ export default function AlertsPanel() {
         kdsStaleMinutes: Number(form.kds),
         longSessionHours: Number(form.hours),
       });
-      setNotice("Alert limits saved — alerts neeche nayi limits par hain.");
+      setNotice("Alert limits saved — alerts below use the new limits.");
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Limits save nahi ho sakay.");
+      setNotice(e instanceof Error ? e.message : "Limits could not be saved.");
     } finally {
       setSaving(false);
     }
@@ -115,8 +115,8 @@ export default function AlertsPanel() {
     return (
       <Card title="Smart Alerts">
         <EmptyNote>
-          Alerts load nahi ho sakay. Agar is restaurant ke liye AI feature
-          band hai to platform se on karwana hoga.
+          Alerts could not be loaded. If the AI feature is off for
+          this restaurant, ask the platform to turn it on.
         </EmptyNote>
       </Card>
     );
@@ -124,7 +124,7 @@ export default function AlertsPanel() {
   if (data === null) {
     return (
       <Card title="Smart Alerts">
-        <EmptyNote>Alerts check ho rahe hain…</EmptyNote>
+        <EmptyNote>Checking alerts…</EmptyNote>
       </Card>
     );
   }
@@ -135,17 +135,17 @@ export default function AlertsPanel() {
     <div className="space-y-4">
       {data.pin_required && (
         <p className="rounded-xl border border-line bg-panel px-3.5 py-2.5 text-sm text-muted">
-          Theft Radar wale staff alerts dekhne ke liye PIN verify lazmi
-          hai — baqi alerts neeche maujood hain.
+          PIN verification is required to see the Theft Radar staff
+          alerts — the other alerts are below.
         </p>
       )}
 
       {data.alerts.length === 0 ? (
         <Card title="Smart Alerts">
           <EmptyNote>
-            ✓ Sab theek hai — abhi koi alert nahi. Low stock, kitchen ki
-            dair, lambi sessions, staff flags aur rider COD — kuch bhi
-            limit se bahar nahi hai.
+            ✓ All good — no alerts right now. Low stock, kitchen
+            delays, long sessions, staff flags and rider COD — nothing
+            is outside its limit.
           </EmptyNote>
         </Card>
       ) : (
@@ -170,7 +170,7 @@ export default function AlertsPanel() {
                 href={a.href}
                 className="shrink-0 text-[13px] font-medium text-emerald-300 hover:text-emerald-200"
               >
-                Check karein →
+                Check →
               </Link>
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -195,7 +195,7 @@ export default function AlertsPanel() {
                 disabled={explaining === a.id}
                 className="mt-3 text-[13px] font-medium text-emerald-300 transition hover:text-emerald-200 disabled:opacity-50"
               >
-                {explaining === a.id ? "Samjhaya ja raha hai…" : "✦ Asan alfaz mein samjhayen"}
+                {explaining === a.id ? "Explaining…" : "✦ Explain in simple words"}
               </button>
             )}
           </section>
@@ -204,11 +204,11 @@ export default function AlertsPanel() {
 
       <Card title="Alert limits">
         <p className="text-[13px] leading-relaxed text-muted">
-          Kitchen ticket kitni dair baad &ldquo;late&rdquo; samjha jaye aur
-          till session kitne ghantay khuli rahe to alert aye — ye do limits
-          yahan se badli jati hain. Staff flags ki limits{" "}
-          <span className="text-ink2">Theft Radar</span> tab mein hain aur
-          stock ki limits har ingredient ke reorder level se ati hain
+          How long after a kitchen ticket counts as &ldquo;late&rdquo;,
+          and how many hours a till session stays open before an alert
+          — change both limits here. Staff flag limits are in the{" "}
+          <span className="text-ink2">Theft Radar</span> tab, and
+          stock limits come from each ingredient&rsquo;s reorder level
           (Inventory).
         </p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -253,7 +253,7 @@ export default function AlertsPanel() {
         </div>
         {!isOwner && (
           <p className="mt-3 text-xs text-faint">
-            Limits sirf owner badal sakta hai.
+            Only the owner can change the limits.
           </p>
         )}
         {notice && <p className="mt-3 text-[13px] text-emerald-300">{notice}</p>}

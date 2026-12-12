@@ -169,7 +169,7 @@ export default function CustomersApp() {
   const exportCustomersCsv = () => {
     downloadCsv(`customers-${new Date().toISOString().slice(0, 10)}.csv`, [
       ["Name", "Phone", "Phone 2", "Email", "Address", "Notes",
-       "Total orders", "Total spent (Rs)", "Khata balance (Rs)",
+       "Total orders", "Total spent (Rs)", "Credit balance (Rs)",
        "Loyalty points", "Status", "Customer since", "Date of birth"],
       ...customers.map((c) => [
         c.name, c.phone, c.phone2 ?? "", c.email ?? "", c.address ?? "", c.notes ?? "",
@@ -225,7 +225,7 @@ export default function CustomersApp() {
                     {c.phone} · {c.total_orders} orders · {formatPaisa(c.total_spent_paisa)} lifetime
                     {c.khata_balance_paisa > 0 && (
                       <span className="ml-1 font-medium text-violet-300">
-                        · Khata due: {formatPaisa(c.khata_balance_paisa)}
+                        · Credit due: {formatPaisa(c.khata_balance_paisa)}
                       </span>
                     )}
                     {c.loyalty_points > 0 && (

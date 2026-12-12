@@ -62,8 +62,8 @@ function expectedCash(floatPaisa: number, payments: { type: string; amount_paisa
 }
 
 test("tender identity: exact names the record and reports show", () => {
-  assert.equal(OWNER_KHATA_TENDER_NAME, "Owner Khata");
-  assert.equal(OWNER_KHATA_CUSTOMER_NAME, "Owner (Personal Khata)");
+  assert.equal(OWNER_KHATA_TENDER_NAME, "Owner Credit");
+  assert.equal(OWNER_KHATA_CUSTOMER_NAME, "Owner (Personal Credit)");
   assert.deepEqual([...OWNER_KHATA_ROLES], ["owner", "cashier"]);
 });
 
@@ -92,7 +92,7 @@ test("anti-abuse: only a cashier's charge alerts the owner — with his name in 
   assert.equal(shouldNotifyOwnerForKhataCharge(null), false);
 
   const notice = ownerKhataChargeNotice("Rs 2,500", "Ahmed Cashier", 1042);
-  assert.match(notice.title, /Owner Khata/);
+  assert.match(notice.title, /Owner Credit/);
   assert.match(notice.body, /Ahmed Cashier/);
   assert.match(notice.body, /Rs 2,500/);
   assert.match(notice.body, /#1042/);
