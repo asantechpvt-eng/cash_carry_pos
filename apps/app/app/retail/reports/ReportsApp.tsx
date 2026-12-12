@@ -3875,9 +3875,6 @@ function CashPositionSection() {
       {report === null && !error && <p className="text-sm text-muted">Loading cash position…</p>}
       {report && (
         <>
-          <p className="mb-3 text-sm font-semibold text-ink">
-            {report.business_name ?? "Daily Cash Position Report"} — {range.from} to {range.to}
-          </p>
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
               <thead className={reportTheadCls}>
