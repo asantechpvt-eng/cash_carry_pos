@@ -59,11 +59,13 @@ import {
   tableWrapCls,
   tdCls,
   tdNumCls,
-  thCls,
-  thNumCls,
-  theadCls,
+  reportThCls,
+  reportThNumCls,
+  reportTheadCls,
+  reportTotalsRowCls,
   trCls,
 } from "../../components/ui";
+import { ReportMoney, ReportHeaderBand } from "@/lib/retail-report-design";
 import {
   ExceptionsSection,
   ExportButtons,
@@ -300,6 +302,12 @@ function SalesReportSection() {
   const exportQuery = `from=${range.from}&to=${range.to}&groupBy=${reportType}${branch !== "all" ? `&branch=${branch}` : ""}${applyDepartment && department !== "all" ? `&department=${department}` : ""}${customer ? `&customer_id=${customer.id}` : ""}${applyItem && item ? `&product_id=${item.id}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}`;
   return (
     <Card title="Store Sales Report (C-01)">
+      <ReportHeaderBand
+        title="Store Sales Report"
+        code="C-01"
+        shop="Alkareem Cash and Carry"
+        meta={[`${range.from} to ${range.to}`, branch === "all" ? "All branches" : "Branch selected"]}
+      />
       <NimbusReportFilter
         title="Filter sales"
         range={range}
@@ -379,15 +387,15 @@ function SalesReportSection() {
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Item</th>
-                  <th className={thCls}>Code</th>
-                  <th className={thNumCls}>Bills</th>
-                  <th className={thNumCls}>Qty</th>
-                  <th className={thNumCls}>Gross</th>
-                  <th className={thNumCls}>Discount</th>
-                  <th className={thNumCls}>Total</th>
+                  <th className={reportThCls}>Item</th>
+                  <th className={reportThCls}>Code</th>
+                  <th className={reportThNumCls}>Bills</th>
+                  <th className={reportThNumCls}>Qty</th>
+                  <th className={reportThNumCls}>Gross</th>
+                  <th className={reportThNumCls}>Discount</th>
+                  <th className={reportThNumCls}>Total</th>
                 </tr>
               </thead>
               <tbody>
@@ -397,21 +405,21 @@ function SalesReportSection() {
                     <td className={tdCls}>{r.sku}</td>
                     <td className={tdNumCls}>{r.bills}</td>
                     <td className={tdNumCls}>{r.qty}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.discount_paisa)}</td>
-                    <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(r.total_paisa)}</td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.gross_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.discount_paisa} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.total_paisa} mode="in" /></td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-line font-bold text-ink">
+                <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
                   <td className={tdCls} />
                   <td className={tdNumCls}>{itemReport.totals.bills}</td>
                   <td className={tdNumCls}>{itemReport.totals.qty}</td>
-                  <td className={tdNumCls}>{formatPaisa(itemReport.totals.gross_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(itemReport.totals.discount_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(itemReport.totals.total_paisa)}</td>
+                  <td className={tdNumCls}><ReportMoney paisa={itemReport.totals.gross_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={itemReport.totals.discount_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={itemReport.totals.total_paisa} mode="in" /></td>
                 </tr>
               </tfoot>
             </table>
@@ -424,21 +432,21 @@ function SalesReportSection() {
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Day</th>
-                  <th className={thNumCls}>Bills</th>
-                  <th className={thNumCls}>Gross</th>
-                  <th className={thNumCls}>Discount</th>
-                  <th className={thNumCls}>Total</th>
-                  <th className={thNumCls}>Cash</th>
-                  <th className={thNumCls}>Card</th>
-                  <th className={thNumCls}>Credit</th>
-                  <th className={thNumCls}>JazzCash</th>
-                  <th className={thNumCls}>EasyPaisa</th>
-                  <th className={thNumCls}>Bank Transfer</th>
-                  <th className={thNumCls}>COD</th>
-                  <th className={thNumCls}>Split</th>
+                  <th className={reportThCls}>Day</th>
+                  <th className={reportThNumCls}>Bills</th>
+                  <th className={reportThNumCls}>Gross</th>
+                  <th className={reportThNumCls}>Discount</th>
+                  <th className={reportThNumCls}>Total</th>
+                  <th className={reportThNumCls}>Cash</th>
+                  <th className={reportThNumCls}>Card</th>
+                  <th className={reportThNumCls}>Credit</th>
+                  <th className={reportThNumCls}>JazzCash</th>
+                  <th className={reportThNumCls}>EasyPaisa</th>
+                  <th className={reportThNumCls}>Bank Transfer</th>
+                  <th className={reportThNumCls}>COD</th>
+                  <th className={reportThNumCls}>Split</th>
                 </tr>
               </thead>
               <tbody>
@@ -446,33 +454,33 @@ function SalesReportSection() {
                   <tr key={r.key} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{r.key}</td>
                     <td className={tdNumCls}>{r.bills}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.discount_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.total_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.cash_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.card_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.credit_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.jazzcash_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.easypaisa_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.bank_transfer_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.cash_on_delivery_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.split_paisa ?? 0)}</td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.gross_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.discount_paisa} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.total_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.cash_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.card_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.credit_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.jazzcash_paisa ?? 0} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.easypaisa_paisa ?? 0} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.bank_transfer_paisa ?? 0} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.cash_on_delivery_paisa ?? 0} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.split_paisa ?? 0} mode="in" /></td>
                   </tr>
                 ))}
-                <tr className={`border-t border-line ${trCls} font-semibold`}>
+                <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
                   <td className={tdNumCls}>{report.totals.bills}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.discount_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.total_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.cash_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.credit_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.jazzcash_paisa ?? 0)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.easypaisa_paisa ?? 0)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa ?? 0)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.cash_on_delivery_paisa ?? 0)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.split_paisa ?? 0)}</td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.discount_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.total_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.card_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.credit_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.jazzcash_paisa ?? 0} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.easypaisa_paisa ?? 0} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_transfer_paisa ?? 0} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_on_delivery_paisa ?? 0} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.split_paisa ?? 0} mode="in" /></td>
                 </tr>
               </tbody>
             </table>
@@ -662,14 +670,14 @@ function ConsolidatedReportSection() {
           {report.per_branch.length > 0 && (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Branch</th>
-                    <th className={thNumCls}>Bills</th>
-                    <th className={thNumCls}>Sales</th>
-                    <th className={thNumCls}>Profit (est.)</th>
-                    <th className={thNumCls}>Stock value</th>
-                    <th className={thNumCls}>Credit outstanding</th>
+                    <th className={reportThCls}>Branch</th>
+                    <th className={reportThNumCls}>Bills</th>
+                    <th className={reportThNumCls}>Sales</th>
+                    <th className={reportThNumCls}>Profit (est.)</th>
+                    <th className={reportThNumCls}>Stock value</th>
+                    <th className={reportThNumCls}>Credit outstanding</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -715,11 +723,11 @@ function ConsolidatedReportSection() {
           {report.expiry_by_branch.some((e) => e.expired_paisa > 0 || e.expiring_soon_paisa > 0) && (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Branch</th>
-                    <th className={thNumCls}>Expired stock value</th>
-                    <th className={thNumCls}>Expiring within 30 days</th>
+                    <th className={reportThCls}>Branch</th>
+                    <th className={reportThNumCls}>Expired stock value</th>
+                    <th className={reportThNumCls}>Expiring within 30 days</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -842,8 +850,8 @@ function InsightsSection() {
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
-                      <tr><th className={thCls}>Product</th><th className={thNumCls}>Revenue</th><th className={thNumCls}>Units</th></tr>
+                    <thead className={reportTheadCls}>
+                      <tr><th className={reportThCls}>Product</th><th className={reportThNumCls}>Revenue</th><th className={reportThNumCls}>Units</th></tr>
                     </thead>
                     <tbody>
                       {insights.top_by_revenue.map((p) => (
@@ -865,8 +873,8 @@ function InsightsSection() {
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
-                      <tr><th className={thCls}>Product</th><th className={thNumCls}>Units</th><th className={thNumCls}>Revenue</th></tr>
+                    <thead className={reportTheadCls}>
+                      <tr><th className={reportThCls}>Product</th><th className={reportThNumCls}>Units</th><th className={reportThNumCls}>Revenue</th></tr>
                     </thead>
                     <tbody>
                       {insights.top_by_units.map((p) => (
@@ -977,13 +985,13 @@ function TaxSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Authority</th>
-                    <th className={thNumCls}>GST Rate</th>
-                    <th className={thNumCls}>Bills</th>
-                    <th className={thNumCls}>Taxable Sales</th>
-                    <th className={thNumCls}>Tax Collected</th>
+                    <th className={reportThCls}>Authority</th>
+                    <th className={reportThNumCls}>GST Rate</th>
+                    <th className={reportThNumCls}>Bills</th>
+                    <th className={reportThNumCls}>Taxable Sales</th>
+                    <th className={reportThNumCls}>Tax Collected</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1269,16 +1277,16 @@ function TaxInvoicesSection({ authority }: { authority: "FBR" | "PRA" }) {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Invoice No. / Date</th>
-                      <th className={thCls}>Buyer</th>
-                      <th className={thCls}>Branch / Cashier</th>
-                      <th className={thNumCls}>Taxable Value</th>
-                      <th className={thNumCls}>GST Rate</th>
-                      <th className={thNumCls}>GST Amount</th>
-                      <th className={thNumCls}>Total</th>
-                      <th className={thCls}>Payment</th>
+                      <th className={reportThCls}>Invoice No. / Date</th>
+                      <th className={reportThCls}>Buyer</th>
+                      <th className={reportThCls}>Branch / Cashier</th>
+                      <th className={reportThNumCls}>Taxable Value</th>
+                      <th className={reportThNumCls}>GST Rate</th>
+                      <th className={reportThNumCls}>GST Amount</th>
+                      <th className={reportThNumCls}>Total</th>
+                      <th className={reportThCls}>Payment</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1315,7 +1323,7 @@ function TaxInvoicesSection({ authority }: { authority: "FBR" | "PRA" }) {
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={3}>
                         Total — {report.totals.bills} {report.totals.bills === 1 ? "bill" : "bills"}
                         {" "}({report.totals.taxed_bills} taxed, {report.totals.untaxed_bills} with no tax)
@@ -1529,18 +1537,18 @@ function OwnerCapitalSection() {
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Date</th>
-                <th className={thCls}>Type</th>
-                <th className={thCls}>Against</th>
-                <th className={thCls}>Name</th>
-                <th className={thCls}>Person</th>
-                <th className={thCls}>Note</th>
-                <th className={thCls}>Branch</th>
-                <th className={thNumCls}>Capital In</th>
-                <th className={thNumCls}>H-Office</th>
-                <th className={thNumCls}>Running Total</th>
+                <th className={reportThCls}>Date</th>
+                <th className={reportThCls}>Type</th>
+                <th className={reportThCls}>Against</th>
+                <th className={reportThCls}>Name</th>
+                <th className={reportThCls}>Person</th>
+                <th className={reportThCls}>Note</th>
+                <th className={reportThCls}>Branch</th>
+                <th className={reportThNumCls}>Capital In</th>
+                <th className={reportThNumCls}>H-Office</th>
+                <th className={reportThNumCls}>Running Total</th>
               </tr>
             </thead>
             <tbody>
@@ -1640,6 +1648,7 @@ function HOfficeSection() {
   const drill = report?.rows.find((r) => r.account_id === account);
   return (
     <Card title="H-Office Report">
+      <ReportHeaderBand title="H-Office Report" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all" || account !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
@@ -1679,13 +1688,13 @@ function HOfficeSection() {
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Account</th>
-                <th className={thNumCls}>Opening Balance</th>
-                <th className={thNumCls}>Received</th>
-                <th className={thNumCls}>Paid Out</th>
-                <th className={thNumCls}>Balance</th>
+                <th className={reportThCls}>Account</th>
+                <th className={reportThNumCls}>Opening Balance</th>
+                <th className={reportThNumCls}>Received</th>
+                <th className={reportThNumCls}>Paid Out</th>
+                <th className={reportThNumCls}>Balance</th>
               </tr>
             </thead>
             <tbody>
@@ -1699,7 +1708,7 @@ function HOfficeSection() {
                   <td className={tdNumCls}>{formatPaisa(r.opening_balance_paisa)}</td>
                   <td className={`${tdNumCls} font-semibold text-emerald-600`}>{formatPaisa(r.received_paisa)}</td>
                   <td className={`${tdNumCls} font-semibold text-red-500`}>{formatPaisa(r.paid_out_paisa)}</td>
-                  <td className={`${tdNumCls} font-bold ${r.balance_paisa < 0 ? "text-red-500" : ""}`}>{formatPaisa(r.balance_paisa)}</td>
+                  <td className={tdNumCls}><ReportMoney paisa={r.balance_paisa} mode="auto" /></td>
                 </tr>
               ))}
               <tr className={`border-t border-line ${trCls}`}>
@@ -1707,7 +1716,7 @@ function HOfficeSection() {
                 <td className={tdNumCls}>—</td>
                 <td className={`${tdNumCls} font-bold text-emerald-600`}>{formatPaisa(report.totals.received_paisa)}</td>
                 <td className={`${tdNumCls} font-bold text-red-500`}>{formatPaisa(report.totals.paid_out_paisa)}</td>
-                <td className={`${tdNumCls} font-bold ${report.totals.balance_paisa < 0 ? "text-red-500" : ""}`}>{formatPaisa(report.totals.balance_paisa)}</td>
+                <td className={tdNumCls}><ReportMoney paisa={report.totals.balance_paisa} mode="auto" /></td>
               </tr>
             </tbody>
           </table>
@@ -1716,15 +1725,15 @@ function HOfficeSection() {
       {drill?.entries && (
         <div className={`${tableWrapCls} mt-4`}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Date</th>
-                <th className={thCls}>Type</th>
-                <th className={thCls}>Source</th>
-                <th className={thCls}>Method</th>
-                <th className={thNumCls}>Amount</th>
-                <th className={thNumCls}>Balance</th>
-                <th className={thCls}>Note</th>
+                <th className={reportThCls}>Date</th>
+                <th className={reportThCls}>Type</th>
+                <th className={reportThCls}>Source</th>
+                <th className={reportThCls}>Method</th>
+                <th className={reportThNumCls}>Amount</th>
+                <th className={reportThNumCls}>Balance</th>
+                <th className={reportThCls}>Note</th>
               </tr>
             </thead>
             <tbody>
@@ -1735,7 +1744,7 @@ function HOfficeSection() {
                   <td className={tdCls}>{e.source}</td>
                   <td className={tdCls}>{e.method === "bank_transfer" ? "Bank Transfer" : e.method === "card" ? "Card" : "Cash"}{e.bank_name ? ` — ${e.bank_name}` : ""}</td>
                   <td className={`${tdNumCls} font-semibold ${e.type === "received" ? "text-emerald-600" : "text-red-500"}`}>{formatPaisa(e.amount_paisa)}</td>
-                  <td className={`${tdNumCls} font-bold ${e.balance_paisa < 0 ? "text-red-500" : ""}`}>{formatPaisa(e.balance_paisa)}</td>
+                  <td className={tdNumCls}><ReportMoney paisa={e.balance_paisa} mode="auto" /></td>
                   <td className={tdCls}>{e.note ?? "—"}</td>
                 </tr>
               ))}
@@ -1803,11 +1812,11 @@ function ExpensesSection() {
           {report.by_category.length > 0 && (
             <div className={`${tableWrapCls} mb-4`}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Category</th>
-                    <th className={thNumCls}>Entries</th>
-                    <th className={thNumCls}>Total</th>
+                    <th className={reportThCls}>Category</th>
+                    <th className={reportThNumCls}>Entries</th>
+                    <th className={reportThNumCls}>Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1815,13 +1824,13 @@ function ExpensesSection() {
                     <tr key={c.category} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>{c.category}</td>
                       <td className={tdNumCls}>{c.count}</td>
-                      <td className={tdNumCls}>{formatPaisa(c.total_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={c.total_paisa} mode="out" /></td>
                     </tr>
                   ))}
                   <tr className={`border-t border-line ${trCls} font-semibold`}>
                     <td className={tdCls}>Total</td>
                     <td className={tdNumCls}>{report.by_category.reduce((s, c) => s + c.count, 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.total_paisa)}</td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.total_paisa} mode="out" /></td>
                   </tr>
                 </tbody>
               </table>
@@ -1851,15 +1860,15 @@ function ExpensesSection() {
               </div>
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Date</th>
-                    <th className={thCls}>Category</th>
-                    <th className={thCls}>Account</th>
-                    <th className={thNumCls}>Amount</th>
-                    <th className={thCls}>Paid From</th>
-                    <th className={thCls}>Note</th>
-                    <th className={thCls}>Status</th>
+                    <th className={reportThCls}>Date</th>
+                    <th className={reportThCls}>Category</th>
+                    <th className={reportThCls}>Account</th>
+                    <th className={reportThNumCls}>Amount</th>
+                    <th className={reportThCls}>Paid From</th>
+                    <th className={reportThCls}>Note</th>
+                    <th className={reportThCls}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1868,7 +1877,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.expense_date}</td>
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
-                      <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={e.amount_paisa} mode="out" /></td>
                       <td className={tdCls}>{e.paid_from === "owner_pocket" ? "ACC Account" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
@@ -1896,15 +1905,15 @@ function ExpensesSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Date</th>
-                    <th className={thCls}>Type</th>
-                    <th className={thCls}>Received for</th>
-                    <th className={thCls}>Branch</th>
-                    <th className={thCls}>Counter</th>
-                    <th className={thCls}>Recorded by</th>
-                    <th className={thNumCls}>Amount</th>
+                    <th className={reportThCls}>Date</th>
+                    <th className={reportThCls}>Type</th>
+                    <th className={reportThCls}>Received for</th>
+                    <th className={reportThCls}>Branch</th>
+                    <th className={reportThCls}>Counter</th>
+                    <th className={reportThCls}>Recorded by</th>
+                    <th className={reportThNumCls}>Amount</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2016,16 +2025,16 @@ function LedgersSection() {
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Customer</th>
-                  <th className={thCls}>Phone</th>
-                  <th className={thNumCls}>Credit Limit</th>
-                  <th className={thNumCls}>Outstanding</th>
-                  <th className={thNumCls}>Usage</th>
-                  <th className={thNumCls}>Ageing 0–30</th>
-                  <th className={thNumCls}>Ageing 31–60</th>
-                  <th className={thNumCls}>Ageing 60+</th>
+                  <th className={reportThCls}>Customer</th>
+                  <th className={reportThCls}>Phone</th>
+                  <th className={reportThNumCls}>Credit Limit</th>
+                  <th className={reportThNumCls}>Outstanding</th>
+                  <th className={reportThNumCls}>Usage</th>
+                  <th className={reportThNumCls}>Ageing 0–30</th>
+                  <th className={reportThNumCls}>Ageing 31–60</th>
+                  <th className={reportThNumCls}>Ageing 60+</th>
                 </tr>
               </thead>
               <tbody>
@@ -2226,18 +2235,18 @@ function CustomerAgeingSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Customer</th>
-                    <th className={thCls}>Phone</th>
-                    <th className={thNumCls}>Credit Limit</th>
-                    <th className={thNumCls}>Outstanding</th>
-                    <th className={thNumCls}>Current 0–30</th>
-                    <th className={thNumCls}>31–60 Days</th>
-                    <th className={thNumCls}>61–90 Days</th>
-                    <th className={thNumCls}>Over 90 Days</th>
-                    <th className={thCls}>Last Payment</th>
-                    <th className={thCls}>Remind</th>
+                    <th className={reportThCls}>Customer</th>
+                    <th className={reportThCls}>Phone</th>
+                    <th className={reportThNumCls}>Credit Limit</th>
+                    <th className={reportThNumCls}>Outstanding</th>
+                    <th className={reportThNumCls}>Current 0–30</th>
+                    <th className={reportThNumCls}>31–60 Days</th>
+                    <th className={reportThNumCls}>61–90 Days</th>
+                    <th className={reportThNumCls}>Over 90 Days</th>
+                    <th className={reportThCls}>Last Payment</th>
+                    <th className={reportThCls}>Remind</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2288,7 +2297,7 @@ function CustomerAgeingSection() {
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total</td>
                     <td className={tdCls} />
                     <td className={tdNumCls} />
@@ -2390,14 +2399,14 @@ function CardBanksSection() {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Method</th>
-                      <th className={thCls}>Method</th>
-                      <th className={thCls}>Bank</th>
-                      <th className={thNumCls}>Amount</th>
-                      <th className={thNumCls}>Bills</th>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Method</th>
+                      <th className={reportThCls}>Method</th>
+                      <th className={reportThCls}>Bank</th>
+                      <th className={reportThNumCls}>Amount</th>
+                      <th className={reportThNumCls}>Bills</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2407,7 +2416,7 @@ function CardBanksSection() {
                           <td className={tdCls}>{d.date}</td>
                           <td className={tdCls}>{b.method === "bank_transfer" ? "Bank Transfer" : "Card"}</td>
                           <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
-                          <td className={tdNumCls}>{formatPaisa(b.amount_paisa)}</td>
+                          <td className={tdNumCls}><ReportMoney paisa={b.amount_paisa} mode="auto" /></td>
                           <td className={tdNumCls}>{b.bills}</td>
                         </tr>
                       )),
@@ -2416,17 +2425,17 @@ function CardBanksSection() {
                   <tfoot>
                     <tr className="border-t border-line font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Card total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.card_total_paisa ?? 0)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.card_total_paisa ?? 0} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className="font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Bank Transfer total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.bank_transfer_total_paisa ?? 0)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.bank_transfer_total_paisa ?? 0} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={3}>Grand total (Card + Bank Transfer)</td>
-                      <td className={tdNumCls}>{formatPaisa(report.grand_total_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.grand_total_paisa} mode="auto" /></td>
                       <td className={tdNumCls}>{report.grand_bills}</td>
                     </tr>
                   </tfoot>
@@ -2435,12 +2444,12 @@ function CardBanksSection() {
               <p className="mb-2 mt-5 text-sm font-semibold text-ink">Shop Credit Card Bank Report (A-26) — Card and Bank Transfer separate</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Method</th>
-                      <th className={thCls}>Bank</th>
-                      <th className={thNumCls}>Amount</th>
-                      <th className={thNumCls}>Bills</th>
+                      <th className={reportThCls}>Method</th>
+                      <th className={reportThCls}>Bank</th>
+                      <th className={reportThNumCls}>Amount</th>
+                      <th className={reportThNumCls}>Bills</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2448,7 +2457,7 @@ function CardBanksSection() {
                       <tr key={`${b.bank_id}::${b.method ?? "card"}`} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{b.method === "bank_transfer" ? "Bank Transfer" : "Card"}</td>
                         <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
-                        <td className={tdNumCls}>{formatPaisa(b.amount_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={b.amount_paisa} mode="auto" /></td>
                         <td className={tdNumCls}>{b.bills}</td>
                       </tr>
                     ))}
@@ -2456,17 +2465,17 @@ function CardBanksSection() {
                   <tfoot>
                     <tr className="border-t border-line font-semibold text-ink">
                       <td className={tdCls} colSpan={2}>Card total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.card_total_paisa ?? 0)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.card_total_paisa ?? 0} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className="font-semibold text-ink">
                       <td className={tdCls} colSpan={2}>Bank Transfer total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.bank_transfer_total_paisa ?? 0)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.bank_transfer_total_paisa ?? 0} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={2}>Grand total (Card + Bank Transfer)</td>
-                      <td className={tdNumCls}>{formatPaisa(report.grand_total_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.grand_total_paisa} mode="auto" /></td>
                       <td className={tdNumCls}>{report.grand_bills}</td>
                     </tr>
                   </tfoot>
@@ -2533,6 +2542,7 @@ function BankSummarySection() {
 
   return (
     <Card title="Day Wise Bank Summary Report (A-27)">
+      <ReportHeaderBand title="Day Wise Bank Summary" code="A-27" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately each day — card sales land in the
         separate Card Bank; bank transfers, deposits, customer receipts and supplier
@@ -2560,17 +2570,16 @@ function BankSummarySection() {
               <p className="mb-2 text-sm font-semibold text-ink">Card — separate Card Bank</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Card Bank</th>
-                      <th className={thNumCls}>Card Sales</th>
-                      <th className={thNumCls}>Card Receipts</th>
-                      <th className={thNumCls}>Card Receiving</th>
-                      <th className={thNumCls}>Card Supplier Payments</th>
-                      <th className={thNumCls}>Card Expenses</th>
-                      <th className={thNumCls}>Card Total</th>
-                    </tr>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Card Bank</th>
+                      <th className={reportThNumCls}>Card Sales</th>
+                      <th className={reportThNumCls}>Card Receipts</th>
+                      <th className={reportThNumCls}>Card Receiving</th>
+                      <th className={reportThNumCls}>Card Supplier Payments</th>
+                      <th className={reportThNumCls}>Card Expenses</th>
+                      <th className={reportThNumCls}>Card Total</th>                    </tr>
                   </thead>
                   <tbody>
                     {report.by_day.flatMap((d) =>
@@ -2580,44 +2589,41 @@ function BankSummarySection() {
                           <tr key={`card::${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
                             <td className={tdCls}>{d.date}</td>
                             <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.card_paisa)}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.card_customer_receipt_paisa ?? 0)}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.receiving_card_paisa ?? 0)}</td>
-                            <td className={`${tdNumCls} ${(b.card_supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_supplier_payment_paisa ?? 0)}</td>
-                            <td className={`${tdNumCls} ${(b.card_expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.card_expense_payment_paisa ?? 0)}</td>
-                            <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.card_total_paisa ?? b.card_paisa)}</td>
-                          </tr>
+                            <td className={tdNumCls}><ReportMoney paisa={b.card_paisa} mode="auto" /></td>
+                            <td className={tdNumCls}><ReportMoney paisa={b.card_customer_receipt_paisa ?? 0} mode="auto" /></td>
+                            <td className={tdNumCls}><ReportMoney paisa={b.receiving_card_paisa ?? 0} mode="auto" /></td>
+                            <td className={`${tdNumCls} ${(b.card_supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}><ReportMoney paisa={b.card_supplier_payment_paisa ?? 0} mode="auto" /></td>
+                            <td className={`${tdNumCls} ${(b.card_expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}><ReportMoney paisa={b.card_expense_payment_paisa ?? 0} mode="auto" /></td>
+                            <td className={`${tdNumCls} font-semibold text-ink`}><ReportMoney paisa={b.card_total_paisa ?? b.card_paisa} mode="auto" /></td>                          </tr>
                         )),
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={2}>Card total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.card_customer_receipt_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.receiving_card_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.card_supplier_payment_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.card_expense_payment_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.card_total_paisa ?? report.totals.card_paisa)}</td>
-                    </tr>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_customer_receipt_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.receiving_card_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_supplier_payment_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_expense_payment_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_total_paisa ?? report.totals.card_paisa} mode="auto" /></td>                    </tr>
                   </tfoot>
                 </table>
               </div>
               <p className="mb-2 mt-5 text-sm font-semibold text-ink">Bank — bank account</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Bank</th>
-                      <th className={thNumCls}>Bank Transfer</th>
-                      <th className={thNumCls}>Deposits</th>
-                      <th className={thNumCls}>Receiving</th>
-                      <th className={thNumCls}>Customer Receipts</th>
-                      <th className={thNumCls}>Supplier Payments</th>
-                      <th className={thNumCls}>Expenses</th>
-                      <th className={thNumCls}>Bank Total</th>
-                    </tr>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Bank</th>
+                      <th className={reportThNumCls}>Bank Transfer</th>
+                      <th className={reportThNumCls}>Deposits</th>
+                      <th className={reportThNumCls}>Receiving</th>
+                      <th className={reportThNumCls}>Customer Receipts</th>
+                      <th className={reportThNumCls}>Supplier Payments</th>
+                      <th className={reportThNumCls}>Expenses</th>
+                      <th className={reportThNumCls}>Bank Total</th>                    </tr>
                   </thead>
                   <tbody>
                     {report.by_day.flatMap((d) =>
@@ -2627,28 +2633,26 @@ function BankSummarySection() {
                           <tr key={`bank::${d.date}::${b.bank_id}`} className={`border-t border-line ${trCls}`}>
                             <td className={tdCls}>{d.date}</td>
                             <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.bank_transfer_paisa)}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.deposit_paisa)}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.receiving_bank_transfer_paisa ?? 0)}</td>
-                            <td className={tdNumCls}>{formatPaisa(b.customer_receipt_paisa ?? 0)}</td>
-                            <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.supplier_payment_paisa ?? 0)}</td>
-                            <td className={`${tdNumCls} ${(b.expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}>{formatPaisa(b.expense_payment_paisa ?? 0)}</td>
-                            <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(b.bank_total_paisa ?? 0)}</td>
-                          </tr>
+                            <td className={tdNumCls}><ReportMoney paisa={b.bank_transfer_paisa} mode="auto" /></td>
+                            <td className={tdNumCls}><ReportMoney paisa={b.deposit_paisa} mode="auto" /></td>
+                            <td className={tdNumCls}><ReportMoney paisa={b.receiving_bank_transfer_paisa ?? 0} mode="auto" /></td>
+                            <td className={tdNumCls}><ReportMoney paisa={b.customer_receipt_paisa ?? 0} mode="auto" /></td>
+                            <td className={`${tdNumCls} ${(b.supplier_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}><ReportMoney paisa={b.supplier_payment_paisa ?? 0} mode="auto" /></td>
+                            <td className={`${tdNumCls} ${(b.expense_payment_paisa ?? 0) < 0 ? "text-red-500" : ""}`}><ReportMoney paisa={b.expense_payment_paisa ?? 0} mode="auto" /></td>
+                            <td className={`${tdNumCls} font-semibold text-ink`}><ReportMoney paisa={b.bank_total_paisa ?? 0} mode="auto" /></td>                          </tr>
                         )),
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={2}>Bank total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.deposit_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.receiving_bank_transfer_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipt_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payment_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.expense_payment_paisa ?? 0)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.bank_total_paisa ?? 0)}</td>
-                    </tr>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_transfer_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.deposit_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.receiving_bank_transfer_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.customer_receipt_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.supplier_payment_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.expense_payment_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_total_paisa ?? 0} mode="auto" /></td>                    </tr>
                   </tfoot>
                 </table>
               </div>
@@ -2716,34 +2720,36 @@ function IncomeStatementSection() {
       {report === null && !error && <p className="text-sm text-muted">Loading income statement…</p>}
       {report && (
         <>
-          <div className="mb-3 text-center">
-            <p className="text-lg font-bold text-ink">{report.business_name ?? "Shop Income Statement Report"}</p>
-            <p className="text-sm font-semibold text-ink">Shop Income Statement Report (A-01)</p>
-            <p className="text-sm text-muted">
-              {range.from} to {range.to} · Generated {karachiToday()}
-            </p>
-          </div>
-          <div className={tableWrapCls}>
+          <ReportHeaderBand
+            title="Shop Income Statement"
+            code="A-01"
+            shop={report.business_name}
+            meta={[`${range.from} to ${range.to}`, `Generated ${karachiToday()}`]}
+          />
+          <div className={`${tableWrapCls} mx-auto max-w-3xl`}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Line</th>
-                  <th className={thCls}>Record Type</th>
-                  <th className={thNumCls}>Amount</th>
+                  <th className={reportThCls}>Line</th>
+                  <th className={reportThCls}>Record Type</th>
+                  <th className={reportThNumCls}>Amount</th>
                 </tr>
               </thead>
               <tbody>
-                {report.statement.lines.map((l) => (
-                  <tr key={l.label} className={`border-t border-line ${trCls} ${l.bold ? "font-bold text-ink" : ""}`}>
+                {report.statement.lines.map((l, idx) => (
+                  <tr
+                    key={l.label}
+                    className={`border-t border-line ${trCls} ${
+                      l.bold ? reportTotalsRowCls : idx % 2 === 1 ? "bg-inset/40" : ""
+                    }`}
+                  >
                     <td className={tdCls}>
                       {l.label}
                       {l.note && <span className="block text-xs font-normal text-muted">{l.note}</span>}
                     </td>
                     <td className={tdCls}>{l.record_type}</td>
-                    <td
-                      className={`${tdNumCls} ${l.record_type === "Cash Shortage" ? "text-red-500" : ""} ${l.record_type === "Cash Extra" ? "text-emerald-600" : ""}`}
-                    >
-                      {formatPaisa(l.amount_paisa)}
+                    <td className={tdNumCls}>
+                      <ReportMoney paisa={l.amount_paisa} mode="auto" />
                     </td>
                   </tr>
                 ))}
@@ -2828,16 +2834,16 @@ function InventoryWorthSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>SKU</th>
-                    <th className={thCls}>Product</th>
-                    <th className={thCls}>Unit</th>
-                    <th className={thNumCls}>On Hand</th>
-                    <th className={thNumCls}>Cost Value</th>
-                    <th className={thNumCls}>Retail Value</th>
-                    <th className={thNumCls}>Margin</th>
-                    <th className={thNumCls}>Margin %</th>
+                    <th className={reportThCls}>SKU</th>
+                    <th className={reportThCls}>Product</th>
+                    <th className={reportThCls}>Unit</th>
+                    <th className={reportThNumCls}>On Hand</th>
+                    <th className={reportThNumCls}>Cost Value</th>
+                    <th className={reportThNumCls}>Retail Value</th>
+                    <th className={reportThNumCls}>Margin</th>
+                    <th className={reportThNumCls}>Margin %</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2855,7 +2861,7 @@ function InventoryWorthSection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total</td>
                     <td className={tdCls} />
                     <td className={tdCls} />
@@ -2969,14 +2975,14 @@ function ReceivablePayableSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Customer</th>
-                    <th className={thCls}>Phone</th>
-                    <th className={thCls}>Group</th>
-                    <th className={thNumCls}>Billed</th>
-                    <th className={thNumCls}>Paid</th>
-                    <th className={thNumCls}>Outstanding</th>
+                    <th className={reportThCls}>Customer</th>
+                    <th className={reportThCls}>Phone</th>
+                    <th className={reportThCls}>Group</th>
+                    <th className={reportThNumCls}>Billed</th>
+                    <th className={reportThNumCls}>Paid</th>
+                    <th className={reportThNumCls}>Outstanding</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2992,7 +2998,7 @@ function ReceivablePayableSection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total receivable</td>
                     <td className={tdCls} />
                     <td className={tdCls} />
@@ -3009,11 +3015,11 @@ function ReceivablePayableSection() {
               <p className="mb-2 mt-5 text-sm font-semibold text-ink">Receivable by Customer Group</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Group</th>
-                      <th className={thNumCls}>Customers</th>
-                      <th className={thNumCls}>Outstanding</th>
+                      <th className={reportThCls}>Group</th>
+                      <th className={reportThNumCls}>Customers</th>
+                      <th className={reportThNumCls}>Outstanding</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3026,7 +3032,7 @@ function ReceivablePayableSection() {
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls}>Total receivable</td>
                       <td className={tdNumCls} />
                       <td className={tdNumCls}>{formatPaisa(report.receivable_paisa)}</td>
@@ -3042,13 +3048,13 @@ function ReceivablePayableSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Supplier</th>
-                    <th className={thCls}>Phone</th>
-                    <th className={thNumCls}>Billed</th>
-                    <th className={thNumCls}>Paid</th>
-                    <th className={thNumCls}>Outstanding</th>
+                    <th className={reportThCls}>Supplier</th>
+                    <th className={reportThCls}>Phone</th>
+                    <th className={reportThNumCls}>Billed</th>
+                    <th className={reportThNumCls}>Paid</th>
+                    <th className={reportThNumCls}>Outstanding</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3063,7 +3069,7 @@ function ReceivablePayableSection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total payable</td>
                     <td className={tdCls} />
                     <td className={tdNumCls} />
@@ -3211,11 +3217,11 @@ function SupplierPayablesSection() {
                   ) : (
                     <div className={tableWrapCls}>
                       <table className="w-full text-sm">
-                        <thead className={theadCls}>
+                        <thead className={reportTheadCls}>
                           <tr>
-                            <th className={thCls}>Supplier</th>
-                            <th className={thCls}>Phone</th>
-                            <th className={thNumCls}>Payable (Rs)</th>
+                            <th className={reportThCls}>Supplier</th>
+                            <th className={reportThCls}>Phone</th>
+                            <th className={reportThNumCls}>Payable (Rs)</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -3228,7 +3234,7 @@ function SupplierPayablesSection() {
                           ))}
                         </tbody>
                         <tfoot>
-                          <tr className="border-t-2 border-line font-bold text-ink">
+                          <tr className={reportTotalsRowCls}>
                             <td className={tdCls} colSpan={2}>{b.branch_name} total</td>
                             <td className={tdNumCls}>{formatPaisa(b.total_payable_paisa)}</td>
                           </tr>
@@ -3363,6 +3369,7 @@ function BankDepositsSection() {
   const exportQuery = `from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}`;
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
+      <ReportHeaderBand title="Bank Deposit Summary" code="A-21" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately — card bills land in the separate
         Card Bank; bank-paid bills, split bank parts, drawer deposits, customer receipts
@@ -3417,13 +3424,13 @@ function BankDepositsSection() {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Method</th>
-                      <th className={thCls}>Bank</th>
-                      <th className={thNumCls}>Amount</th>
-                      <th className={thNumCls}>Entries</th>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Method</th>
+                      <th className={reportThCls}>Bank</th>
+                      <th className={reportThNumCls}>Amount</th>
+                      <th className={reportThNumCls}>Entries</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3433,7 +3440,7 @@ function BankDepositsSection() {
                           <td className={tdCls}>{d.date}</td>
                           <td className={tdCls}>{b.channel === "card" ? "Card" : "Bank"}</td>
                           <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
-                          <td className={tdNumCls}>{formatPaisa(b.amount_paisa)}</td>
+                          <td className={tdNumCls}><ReportMoney paisa={b.amount_paisa} mode="auto" /></td>
                           <td className={tdNumCls}>{b.deposits}</td>
                         </tr>
                       )),
@@ -3442,17 +3449,17 @@ function BankDepositsSection() {
                   <tfoot>
                     <tr className="border-t border-line font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Card total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.summary.card_total_paisa ?? 0)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.summary.card_total_paisa ?? 0} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className="font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Bank total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.summary.bank_total_paisa ?? 0)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.summary.bank_total_paisa ?? 0} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={3}>Grand total (Card + Bank)</td>
-                      <td className={tdNumCls}>{formatPaisa(report.summary.grand_total_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.summary.grand_total_paisa} mode="auto" /></td>
                       <td className={tdNumCls}>{report.summary.grand_deposits}</td>
                     </tr>
                   </tfoot>
@@ -3461,17 +3468,17 @@ function BankDepositsSection() {
               <p className="mb-2 mt-5 text-sm font-semibold text-ink">Card and bank entries in this range</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Bank</th>
-                      <th className={thCls}>Type</th>
-                      <th className={thCls}>Customer</th>
-                      <th className={thCls}>Branch</th>
-                      <th className={thNumCls}>Amount</th>
-                      <th className={thNumCls}>Counter</th>
-                      <th className={thCls}>Recorded By</th>
-                      <th className={thCls}>Note</th>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Bank</th>
+                      <th className={reportThCls}>Type</th>
+                      <th className={reportThCls}>Customer</th>
+                      <th className={reportThCls}>Branch</th>
+                      <th className={reportThNumCls}>Amount</th>
+                      <th className={reportThNumCls}>Counter</th>
+                      <th className={reportThCls}>Recorded By</th>
+                      <th className={reportThCls}>Note</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3482,7 +3489,7 @@ function BankDepositsSection() {
                         <td className={tdCls}>{BANK_DEPOSIT_SOURCE_LABEL[e.source]}</td>
                         <td className={tdCls}>{e.customer_name ?? "—"}</td>
                         <td className={tdCls}>{e.branch_name ?? "—"}</td>
-                        <td className={tdNumCls}>{formatPaisa(e.amount_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={e.amount_paisa} mode="auto" /></td>
                         <td className={tdNumCls}>{e.counter_no}</td>
                         <td className={tdCls}>{e.created_by_name ?? "—"}</td>
                         <td className={tdCls}>{e.note ?? "—"}</td>
@@ -3578,36 +3585,36 @@ function CustomerReceiptsSection() {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Billed</th>
-                      <th className={thCls}>Received</th>
-                      <th className={thCls}>Adjustments</th>
-                      <th className={thCls}>Openings</th>
-                      <th className={thCls}>Closing Balance</th>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Billed</th>
+                      <th className={reportThCls}>Received</th>
+                      <th className={reportThCls}>Adjustments</th>
+                      <th className={reportThCls}>Openings</th>
+                      <th className={reportThCls}>Closing Balance</th>
                     </tr>
                   </thead>
                   <tbody>
                     {report.by_day.map((d) => (
                       <tr key={d.date} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{d.date}</td>
-                        <td className={tdNumCls}>{formatPaisa(d.billed_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(d.received_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(d.adjustments_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(d.openings_paisa)}</td>
-                        <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(d.closing_balance_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={d.billed_paisa} mode="auto" /></td>
+                        <td className={tdNumCls}><ReportMoney paisa={d.received_paisa} mode="auto" /></td>
+                        <td className={tdNumCls}><ReportMoney paisa={d.adjustments_paisa} mode="auto" /></td>
+                        <td className={tdNumCls}><ReportMoney paisa={d.openings_paisa} mode="auto" /></td>
+                        <td className={`${tdNumCls} font-semibold text-ink`}><ReportMoney paisa={d.closing_balance_paisa} mode="auto" /></td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls}>Total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.billed_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.received_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.adjustments_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.openings_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.closing_balance_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.billed_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.received_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.adjustments_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.openings_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.closing_balance_paisa} mode="auto" /></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -3615,14 +3622,14 @@ function CustomerReceiptsSection() {
               <p className="mb-2 mt-5 text-sm font-semibold text-ink">Entries in this range</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thCls}>Customer</th>
-                      <th className={thCls}>Type</th>
-                      <th className={thNumCls}>Amount</th>
-                      <th className={thNumCls}>Balance</th>
-                      <th className={thCls}>Note</th>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThCls}>Customer</th>
+                      <th className={reportThCls}>Type</th>
+                      <th className={reportThNumCls}>Amount</th>
+                      <th className={reportThNumCls}>Balance</th>
+                      <th className={reportThCls}>Note</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3718,26 +3725,26 @@ function SupplierPaymentsSection() {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Day</th>
-                      <th className={thNumCls}>Paid</th>
-                      <th className={thNumCls}>Payments</th>
+                      <th className={reportThCls}>Day</th>
+                      <th className={reportThNumCls}>Paid</th>
+                      <th className={reportThNumCls}>Payments</th>
                     </tr>
                   </thead>
                   <tbody>
                     {report.by_day.map((d) => (
                       <tr key={d.date} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{d.date}</td>
-                        <td className={tdNumCls}>{formatPaisa(d.paid_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={d.paid_paisa} mode="out" /></td>
                         <td className={tdNumCls}>{d.payments}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls}>Total</td>
-                      <td className={tdNumCls}>{formatPaisa(report.grand_paid_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.grand_paid_paisa} mode="out" /></td>
                       <td className={tdNumCls}>{report.grand_payments}</td>
                     </tr>
                   </tfoot>
@@ -3746,18 +3753,18 @@ function SupplierPaymentsSection() {
               <p className="mb-2 mt-5 text-sm font-semibold text-ink">Per supplier</p>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Supplier</th>
-                      <th className={thNumCls}>Paid</th>
-                      <th className={thNumCls}>Payments</th>
+                      <th className={reportThCls}>Supplier</th>
+                      <th className={reportThNumCls}>Paid</th>
+                      <th className={reportThNumCls}>Payments</th>
                     </tr>
                   </thead>
                   <tbody>
                     {report.by_supplier.map((s) => (
                       <tr key={s.supplier_id} className={`border-t border-line ${trCls}`}>
                         <td className={`${tdCls} font-medium text-ink`}>{s.supplier_name}</td>
-                        <td className={tdNumCls}>{formatPaisa(s.paid_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={s.paid_paisa} mode="out" /></td>
                         <td className={tdNumCls}>{s.payments}</td>
                       </tr>
                     ))}
@@ -3845,6 +3852,7 @@ function CashPositionSection() {
 
   return (
     <Card title="Daily Cash Position Report (A-23)">
+      <ReportHeaderBand title="Daily Cash Position" code="A-23" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The cash that should be in the drawer at the end of each day — float + cash sales +
         split cash legs + customer receipts + cash receiving, less cash refunds, supplier payments, expenses,
@@ -3866,78 +3874,75 @@ function CashPositionSection() {
           </p>
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Day</th>
-                  <th className={thNumCls}>Float</th>
-                  <th className={thNumCls}>Cash Sales</th>
-                  <th className={thNumCls}>Split Cash</th>
-                  <th className={thNumCls}>Receipts</th>
-                  <th className={thNumCls}>Receiving</th>
-                  <th className={thNumCls}>Refunds</th>
-                  <th className={thNumCls}>Suppl. Paid</th>
-                  <th className={thNumCls}>Expenses</th>
-                  <th className={thNumCls}>H-Office Paid</th>
-                  <th className={thNumCls}>Safe Drops</th>
-                  <th className={thNumCls}>Deposits</th>
-                  <th className={thNumCls}>Expected</th>
-                  <th className={thNumCls}>Counted</th>
-                  <th className={thNumCls}>Variance</th>
-                </tr>
+                  <th className={reportThCls}>Day</th>
+                  <th className={reportThNumCls}>Float</th>
+                  <th className={reportThNumCls}>Cash Sales</th>
+                  <th className={reportThNumCls}>Split Cash</th>
+                  <th className={reportThNumCls}>Receipts</th>
+                  <th className={reportThNumCls}>Receiving</th>
+                  <th className={reportThNumCls}>Refunds</th>
+                  <th className={reportThNumCls}>Suppl. Paid</th>
+                  <th className={reportThNumCls}>Expenses</th>
+                  <th className={reportThNumCls}>H-Office Paid</th>
+                  <th className={reportThNumCls}>Safe Drops</th>
+                  <th className={reportThNumCls}>Deposits</th>
+                  <th className={reportThNumCls}>Expected</th>
+                  <th className={reportThNumCls}>Counted</th>
+                  <th className={reportThNumCls}>Variance</th>                </tr>
               </thead>
               <tbody>
                 {report.days.map((d) => (
                   <tr key={d.date} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{d.date}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.float_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.cash_sales_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.split_cash_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.customer_receipts_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.receiving_cash_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.cash_refunds_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.supplier_payments_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.expenses_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.owner_cash_out_paisa ?? 0)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.safe_drops_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(d.bank_deposits_paisa)}</td>
-                    <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(d.expected_closing_paisa)}</td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.float_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.cash_sales_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.split_cash_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.customer_receipts_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.receiving_cash_paisa ?? 0} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.cash_refunds_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.supplier_payments_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.expenses_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.owner_cash_out_paisa ?? 0} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.safe_drops_paisa} mode="auto" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={d.bank_deposits_paisa} mode="auto" /></td>
+                    <td className={`${tdNumCls} font-semibold text-ink`}><ReportMoney paisa={d.expected_closing_paisa} mode="auto" /></td>
                     <td className={tdNumCls}>{d.counted_cash_paisa === null ? "Not counted" : formatPaisa(d.counted_cash_paisa)}</td>
-                    <td className={tdNumCls}>{d.variance_paisa === null ? "—" : formatPaisa(d.variance_paisa)}</td>
-                  </tr>
+                    <td className={tdNumCls}>{d.variance_paisa === null ? "—" : formatPaisa(d.variance_paisa)}</td>                  </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-line font-bold text-ink">
+                <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.float_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.cash_sales_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.split_cash_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.customer_receipts_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.receiving_cash_paisa ?? 0)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.cash_refunds_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.supplier_payments_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.expenses_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.owner_cash_out_paisa ?? 0)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.safe_drops_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.bank_deposits_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.expected_closing_paisa)}</td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.float_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_sales_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.split_cash_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.customer_receipts_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.receiving_cash_paisa ?? 0} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_refunds_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.supplier_payments_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.expenses_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.owner_cash_out_paisa ?? 0} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.safe_drops_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_deposits_paisa} mode="auto" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.expected_closing_paisa} mode="auto" /></td>
                   <td className={tdNumCls}>{report.totals.counted_cash_paisa === null ? "—" : formatPaisa(report.totals.counted_cash_paisa)}</td>
-                  <td className={tdNumCls}>{report.totals.variance_paisa === null ? "—" : formatPaisa(report.totals.variance_paisa)}</td>
-                </tr>
+                  <td className={tdNumCls}>{report.totals.variance_paisa === null ? "—" : formatPaisa(report.totals.variance_paisa)}</td>                </tr>
               </tfoot>
             </table>
           </div>
           <p className="mb-2 mt-5 text-sm font-semibold text-ink">Money not in the drawer (info only)</p>
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Day</th>
-                  <th className={thNumCls}>Card</th>
-                  <th className={thNumCls}>Bank Transfer</th>
-                  <th className={thNumCls}>Credit</th>
-                  <th className={thNumCls}>Cash on Delivery</th>
-                  <th className={thNumCls}>Voids</th>
+                  <th className={reportThCls}>Day</th>
+                  <th className={reportThNumCls}>Card</th>
+                  <th className={reportThNumCls}>Bank Transfer</th>
+                  <th className={reportThNumCls}>Credit</th>
+                  <th className={reportThNumCls}>Cash on Delivery</th>
+                  <th className={reportThNumCls}>Voids</th>
                 </tr>
               </thead>
               <tbody>
@@ -3953,7 +3958,7 @@ function CashPositionSection() {
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-line font-bold text-ink">
+                <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
@@ -4094,18 +4099,18 @@ function ProductProfitSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Product</th>
-                    <th className={thCls}>SKU</th>
-                    <th className={thNumCls}>Qty Sold</th>
-                    <th className={thNumCls}>Gross</th>
-                    <th className={thNumCls}>Discount</th>
-                    <th className={thNumCls}>Returns</th>
-                    <th className={thNumCls}>Net Revenue</th>
-                    <th className={thNumCls}>COGS</th>
-                    <th className={thNumCls}>Gross Profit</th>
-                    <th className={thNumCls}>Margin %</th>
+                    <th className={reportThCls}>Product</th>
+                    <th className={reportThCls}>SKU</th>
+                    <th className={reportThNumCls}>Qty Sold</th>
+                    <th className={reportThNumCls}>Gross</th>
+                    <th className={reportThNumCls}>Discount</th>
+                    <th className={reportThNumCls}>Returns</th>
+                    <th className={reportThNumCls}>Net Revenue</th>
+                    <th className={reportThNumCls}>COGS</th>
+                    <th className={reportThNumCls}>Gross Profit</th>
+                    <th className={reportThNumCls}>Margin %</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4114,27 +4119,27 @@ function ProductProfitSection() {
                       <td className={`${tdCls} font-medium text-ink`}>{l.name}</td>
                       <td className={tdCls}>{l.sku}</td>
                       <td className={tdNumCls}>{l.qty_sold} {l.unit}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.gross_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.discount_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.returns_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.net_revenue_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.net_cogs_paisa)}</td>
-                      <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(l.gross_profit_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={l.gross_paisa} mode="in" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={l.discount_paisa} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={l.returns_paisa} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={l.net_revenue_paisa} mode="in" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={l.net_cogs_paisa} mode="out" /></td>
+                      <td className={`${tdNumCls} font-semibold text-ink`}><ReportMoney paisa={l.gross_profit_paisa} mode="auto" /></td>
                       <td className={tdNumCls}>{l.margin_percent === null ? "—" : `${l.margin_percent}%`}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total</td>
                     <td className={tdCls} />
                     <td className={tdNumCls}>{report.totals.qty_sold}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.discount_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.returns_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.net_revenue_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.net_cogs_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.gross_profit_paisa)}</td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.totals.discount_paisa} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.totals.returns_paisa} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.totals.net_revenue_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.totals.net_cogs_paisa} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_profit_paisa} mode="auto" /></td>
                     <td className={tdNumCls}>{report.totals.margin_percent === null ? "—" : `${report.totals.margin_percent}%`}</td>
                   </tr>
                 </tfoot>
@@ -4333,6 +4338,7 @@ function BillProfitSection() {
 
   return (
     <Card title="Bill Wise Gross Profit">
+      <ReportHeaderBand title="Bill Wise Gross Profit" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Gross profit on every bill (invoice): net sale after every discount and returns,
         minus COGS at actual batch cost. A credit bill&apos;s profit counts at sale time;
@@ -4471,23 +4477,23 @@ function BillProfitSection() {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Bill / Invoice No.</th>
-                      <th className={thCls}>Date &amp; Time</th>
-                      <th className={thCls}>Customer</th>
-                      <th className={thCls}>Cashier</th>
-                      <th className={thCls}>Branch</th>
-                      <th className={thNumCls}>Items</th>
-                      <th className={thNumCls}>Gross</th>
-                      <th className={thNumCls}>Discount</th>
-                      <th className={thNumCls}>Returns</th>
-                      <th className={thNumCls}>Net Sale</th>
-                      <th className={thNumCls}>COGS</th>
-                      <th className={`${thNumCls} text-emerald-700`}>Gross Profit</th>
-                      <th className={`${thNumCls} text-emerald-700`}>Margin %</th>
-                      <th className={thCls}>Payment</th>
-                      <th className={thCls}>Status</th>
+                      <th className={reportThCls}>Bill / Invoice No.</th>
+                      <th className={reportThCls}>Date &amp; Time</th>
+                      <th className={reportThCls}>Customer</th>
+                      <th className={reportThCls}>Cashier</th>
+                      <th className={reportThCls}>Branch</th>
+                      <th className={reportThNumCls}>Items</th>
+                      <th className={reportThNumCls}>Gross</th>
+                      <th className={reportThNumCls}>Discount</th>
+                      <th className={reportThNumCls}>Returns</th>
+                      <th className={reportThNumCls}>Net Sale</th>
+                      <th className={reportThNumCls}>COGS</th>
+                      <th className={reportThNumCls}>Gross Profit</th>
+                      <th className={reportThNumCls}>Margin %</th>
+                      <th className={reportThCls}>Payment</th>
+                      <th className={reportThCls}>Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -4504,13 +4510,13 @@ function BillProfitSection() {
                         <td className={tdCls}>{r.cashier_name ?? "—"}</td>
                         <td className={tdCls}>{r.branch_name ?? "—"}</td>
                         <td className={tdNumCls}>{r.items_count}</td>
-                        <td className={tdNumCls}>{formatPaisa(r.gross_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={r.gross_paisa} mode="in" /></td>
                         <td className={tdNumCls}>
-                          {formatPaisa(r.item_discount_paisa + r.receipt_discount_paisa)}
+                          <ReportMoney paisa={r.item_discount_paisa + r.receipt_discount_paisa} mode="out" />
                         </td>
-                        <td className={tdNumCls}>{formatPaisa(r.returns_paisa)}</td>
-                        <td className={`${tdNumCls} font-medium text-ink`}>{formatPaisa(r.net_sale_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(r.net_cogs_paisa)}</td>
+                        <td className={tdNumCls}><ReportMoney paisa={r.returns_paisa} mode="out" /></td>
+                        <td className={`${tdNumCls} font-medium text-ink`}><ReportMoney paisa={r.net_sale_paisa} mode="in" /></td>
+                        <td className={tdNumCls}><ReportMoney paisa={r.net_cogs_paisa} mode="out" /></td>
                         <td className={`${tdNumCls} ${profitCls(r.gross_profit_paisa)}`}>
                           {formatPaisa(r.gross_profit_paisa)}
                         </td>
@@ -4523,16 +4529,16 @@ function BillProfitSection() {
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={5}>
                         Total — {report.totals.bills} {report.totals.bills === 1 ? "bill" : "bills"}
                       </td>
                       <td className={tdNumCls}>{report.totals.items_count}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.discount_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.returns_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.net_sale_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(report.totals.net_cogs_paisa)}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_paisa} mode="in" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.discount_paisa} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.returns_paisa} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.net_sale_paisa} mode="in" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={report.totals.net_cogs_paisa} mode="out" /></td>
                       <td className={`${tdNumCls} ${profitCls(report.totals.gross_profit_paisa)}`}>
                         {formatPaisa(report.totals.gross_profit_paisa)}
                       </td>
@@ -4608,13 +4614,13 @@ function BillProfitSection() {
             </div>
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Item</th>
-                    <th className={thNumCls}>Qty</th>
-                    <th className={thNumCls}>Price</th>
-                    <th className={thNumCls}>Discount</th>
-                    <th className={thNumCls}>Total</th>
+                    <th className={reportThCls}>Item</th>
+                    <th className={reportThNumCls}>Qty</th>
+                    <th className={reportThNumCls}>Price</th>
+                    <th className={reportThNumCls}>Discount</th>
+                    <th className={reportThNumCls}>Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4748,14 +4754,14 @@ function CustomerSalesSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Customer</th>
-                    <th className={thNumCls}>Visits (Bills)</th>
-                    <th className={thNumCls}>Total Spent</th>
-                    <th className={thNumCls}>Avg Bill</th>
-                    <th className={thCls}>First Visit</th>
-                    <th className={thCls}>Last Visit</th>
+                    <th className={reportThCls}>Customer</th>
+                    <th className={reportThNumCls}>Visits (Bills)</th>
+                    <th className={reportThNumCls}>Total Spent</th>
+                    <th className={reportThNumCls}>Avg Bill</th>
+                    <th className={reportThCls}>First Visit</th>
+                    <th className={reportThCls}>Last Visit</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4774,7 +4780,7 @@ function CustomerSalesSection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total ({report.totals.customers} customer{report.totals.customers === 1 ? "" : "s"})</td>
                     <td className={tdNumCls}>{report.totals.visits}</td>
                     <td className={tdNumCls}>{formatPaisa(report.totals.total_spent_paisa)}</td>
@@ -4891,16 +4897,16 @@ function SalespersonSalesSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>SP Code</th>
-                    <th className={thCls}>Salesperson</th>
-                    <th className={thNumCls}>Bills</th>
-                    <th className={thNumCls}>Lines</th>
-                    <th className={thNumCls}>Qty Sold</th>
-                    <th className={thNumCls}>Gross</th>
-                    <th className={thNumCls}>Discount</th>
-                    <th className={thNumCls}>Net</th>
+                    <th className={reportThCls}>SP Code</th>
+                    <th className={reportThCls}>Salesperson</th>
+                    <th className={reportThNumCls}>Bills</th>
+                    <th className={reportThNumCls}>Lines</th>
+                    <th className={reportThNumCls}>Qty Sold</th>
+                    <th className={reportThNumCls}>Gross</th>
+                    <th className={reportThNumCls}>Discount</th>
+                    <th className={reportThNumCls}>Net</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4921,7 +4927,7 @@ function SalespersonSalesSection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls} />
                     <td className={tdCls}>Total ({report.totals.bills} bill{report.totals.bills === 1 ? "" : "s"})</td>
                     <td className={tdNumCls}>{report.totals.bills}</td>
@@ -5044,13 +5050,13 @@ function AuditTrailSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Date / Time</th>
-                    <th className={thCls}>Actor</th>
-                    <th className={thCls}>Action</th>
-                    <th className={thCls}>Entity</th>
-                    <th className={thCls}>Details</th>
+                    <th className={reportThCls}>Date / Time</th>
+                    <th className={reportThCls}>Actor</th>
+                    <th className={reportThCls}>Action</th>
+                    <th className={reportThCls}>Entity</th>
+                    <th className={reportThCls}>Details</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -5345,17 +5351,17 @@ function BillAuditSection() {
             <>
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Bill / Invoice No.</th>
-                      <th className={thCls}>Type</th>
-                      <th className={thCls}>Changed</th>
-                      <th className={thCls}>Bill Made By</th>
-                      <th className={thCls}>Customer / Branch</th>
-                      <th className={thNumCls}>Before</th>
-                      <th className={thNumCls}>After</th>
-                      <th className={thNumCls}>Difference</th>
-                      <th className={thCls}>Reason / What Changed</th>
+                      <th className={reportThCls}>Bill / Invoice No.</th>
+                      <th className={reportThCls}>Type</th>
+                      <th className={reportThCls}>Changed</th>
+                      <th className={reportThCls}>Bill Made By</th>
+                      <th className={reportThCls}>Customer / Branch</th>
+                      <th className={reportThNumCls}>Before</th>
+                      <th className={reportThNumCls}>After</th>
+                      <th className={reportThNumCls}>Difference</th>
+                      <th className={reportThCls}>Reason / What Changed</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5411,7 +5417,7 @@ function BillAuditSection() {
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-line font-bold text-ink">
+                    <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={5}>
                         Total — {report.totals.rows} {report.totals.rows === 1 ? "change" : "changes"}
                         {" "}({report.totals.voided_count} voided, {report.totals.return_count} return-adjusted
@@ -5502,12 +5508,12 @@ function BillAuditSection() {
             {detail.sale ? (
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Item</th>
-                      <th className={thNumCls}>Qty</th>
-                      <th className={thNumCls}>Price</th>
-                      <th className={thNumCls}>Total</th>
+                      <th className={reportThCls}>Item</th>
+                      <th className={reportThNumCls}>Qty</th>
+                      <th className={reportThNumCls}>Price</th>
+                      <th className={reportThNumCls}>Total</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5709,15 +5715,15 @@ function PriceChangeHistorySection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Date / Time</th>
-                    <th className={thCls}>Item</th>
-                    <th className={thCls}>Change</th>
-                    <th className={thNumCls}>Old Price</th>
-                    <th className={thNumCls}>New Price</th>
-                    <th className={thNumCls}>Change</th>
-                    <th className={thCls}>Changed By</th>
+                    <th className={reportThCls}>Date / Time</th>
+                    <th className={reportThCls}>Item</th>
+                    <th className={reportThCls}>Change</th>
+                    <th className={reportThNumCls}>Old Price</th>
+                    <th className={reportThNumCls}>New Price</th>
+                    <th className={reportThNumCls}>Change</th>
+                    <th className={reportThCls}>Changed By</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -5921,13 +5927,13 @@ function StockHealthSection() {
             ) : (
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Product</th>
-                      <th className={thNumCls}>Stock on Hand</th>
-                      <th className={thNumCls}>Avg Daily Sales (30d)</th>
-                      <th className={thNumCls}>Days of Stock Left</th>
-                      <th className={thNumCls}>Suggested Reorder Qty</th>
+                      <th className={reportThCls}>Product</th>
+                      <th className={reportThNumCls}>Stock on Hand</th>
+                      <th className={reportThNumCls}>Avg Daily Sales (30d)</th>
+                      <th className={reportThNumCls}>Days of Stock Left</th>
+                      <th className={reportThNumCls}>Suggested Reorder Qty</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -6038,17 +6044,17 @@ function StockHealthSection() {
                 </p>
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
+                    <thead className={reportTheadCls}>
                       <tr>
-                        <th className={thCls}>Product</th>
-                        <th className={thCls}>Category</th>
-                        <th className={thCls}>Last Sale</th>
-                        <th className={thNumCls}>Days Since Sale</th>
-                        <th className={thNumCls}>On Hand</th>
-                        <th className={thNumCls}>Stock Value</th>
-                        <th className={thNumCls}>Retail</th>
-                        <th className={thCls}>Discount</th>
-                        <th className={thCls}>Action</th>
+                        <th className={reportThCls}>Product</th>
+                        <th className={reportThCls}>Category</th>
+                        <th className={reportThCls}>Last Sale</th>
+                        <th className={reportThNumCls}>Days Since Sale</th>
+                        <th className={reportThNumCls}>On Hand</th>
+                        <th className={reportThNumCls}>Stock Value</th>
+                        <th className={reportThNumCls}>Retail</th>
+                        <th className={reportThCls}>Discount</th>
+                        <th className={reportThCls}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -6117,8 +6123,8 @@ function StockHealthSection() {
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
-                      <tr><th className={thCls}>Product</th><th className={thNumCls}>Units Sold</th></tr>
+                    <thead className={reportTheadCls}>
+                      <tr><th className={reportThCls}>Product</th><th className={reportThNumCls}>Units Sold</th></tr>
                     </thead>
                     <tbody>
                       {report.movers.fast.slice(0, 10).map((f) => (
@@ -6138,8 +6144,8 @@ function StockHealthSection() {
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
-                      <tr><th className={thCls}>Product</th><th className={thNumCls}>Units Sold</th></tr>
+                    <thead className={reportTheadCls}>
+                      <tr><th className={reportThCls}>Product</th><th className={reportThNumCls}>Units Sold</th></tr>
                     </thead>
                     <tbody>
                       {report.movers.slow.slice(0, 10).map((f) => (
@@ -6158,12 +6164,12 @@ function StockHealthSection() {
           <Card title="Stock ageing — by batch age">
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Batch Age</th>
-                    <th className={thNumCls}>Batches</th>
-                    <th className={thNumCls}>Quantity on Hand</th>
-                    <th className={thNumCls}>Value at Cost</th>
+                    <th className={reportThCls}>Batch Age</th>
+                    <th className={reportThNumCls}>Batches</th>
+                    <th className={reportThNumCls}>Quantity on Hand</th>
+                    <th className={reportThNumCls}>Value at Cost</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -6293,15 +6299,15 @@ function AccountLedgerSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Code</th>
-                    <th className={thCls}>Account</th>
-                    <th className={thCls}>Type</th>
-                    <th className={thNumCls}>Opening</th>
-                    <th className={thNumCls}>Debit</th>
-                    <th className={thNumCls}>Credit</th>
-                    <th className={thNumCls}>Closing</th>
+                    <th className={reportThCls}>Code</th>
+                    <th className={reportThCls}>Account</th>
+                    <th className={reportThCls}>Type</th>
+                    <th className={reportThNumCls}>Opening</th>
+                    <th className={reportThNumCls}>Debit</th>
+                    <th className={reportThNumCls}>Credit</th>
+                    <th className={reportThNumCls}>Closing</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -6322,7 +6328,7 @@ function AccountLedgerSection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total</td>
                     <td className={tdCls} />
                     <td className={tdCls} />
@@ -6342,15 +6348,15 @@ function AccountLedgerSection() {
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
+                    <thead className={reportTheadCls}>
                       <tr>
-                        <th className={thCls}>Date</th>
-                        <th className={thCls}>Source</th>
-                        <th className={thCls}>Reference</th>
-                        <th className={thCls}>Memo</th>
-                        <th className={thNumCls}>Debit</th>
-                        <th className={thNumCls}>Credit</th>
-                        <th className={thNumCls}>Balance</th>
+                        <th className={reportThCls}>Date</th>
+                        <th className={reportThCls}>Source</th>
+                        <th className={reportThCls}>Reference</th>
+                        <th className={reportThCls}>Memo</th>
+                        <th className={reportThNumCls}>Debit</th>
+                        <th className={reportThNumCls}>Credit</th>
+                        <th className={reportThNumCls}>Balance</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -6475,15 +6481,15 @@ function SupplierLedgersSection() {
       {visible.length > 0 && (
         <div className={`mt-4 ${tableWrapCls}`}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Supplier</th>
-                <th className={thNumCls}>Total</th>
-                <th className={thNumCls}>Purchase Pending</th>
-                <th className={thNumCls}>Manual Pending</th>
-                <th className={thNumCls}>Manual Paid</th>
-                <th className={thNumCls}>Balance</th>
-                <th className={thCls}>Ledger</th>
+                <th className={reportThCls}>Supplier</th>
+                <th className={reportThNumCls}>Total</th>
+                <th className={reportThNumCls}>Purchase Pending</th>
+                <th className={reportThNumCls}>Manual Pending</th>
+                <th className={reportThNumCls}>Manual Paid</th>
+                <th className={reportThNumCls}>Balance</th>
+                <th className={reportThCls}>Ledger</th>
               </tr>
             </thead>
             <tbody>
@@ -6508,7 +6514,7 @@ function SupplierLedgersSection() {
             </tbody>
             {totals && (
               <tfoot>
-                <tr className="border-t-2 border-line font-bold text-ink">
+                <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
                   <td className={tdNumCls}>{formatPaisa(totals.total_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.purchase_pending_paisa)}</td>
@@ -6637,16 +6643,16 @@ function StoreSalesSummarySection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Store</th>
-                    <th className={thNumCls}>Bills</th>
-                    <th className={thNumCls}>Gross</th>
-                    <th className={thNumCls}>Discount</th>
-                    <th className={thNumCls}>Total</th>
-                    <th className={thNumCls}>Cash</th>
-                    <th className={thNumCls}>Card</th>
-                    <th className={thNumCls}>Credit</th>
+                    <th className={reportThCls}>Store</th>
+                    <th className={reportThNumCls}>Bills</th>
+                    <th className={reportThNumCls}>Gross</th>
+                    <th className={reportThNumCls}>Discount</th>
+                    <th className={reportThNumCls}>Total</th>
+                    <th className={reportThNumCls}>Cash</th>
+                    <th className={reportThNumCls}>Card</th>
+                    <th className={reportThNumCls}>Credit</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -6664,7 +6670,7 @@ function StoreSalesSummarySection() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-line font-bold text-ink">
+                  <tr className={reportTotalsRowCls}>
                     <td className={tdCls}>Total</td>
                     <td className={tdNumCls}>{report.totals.bills}</td>
                     <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
@@ -6818,14 +6824,14 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
       {visible.length > 0 && (
         <div className={`mt-4 ${tableWrapCls}`}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Product</th>
-                <th className={thCls}>SKU</th>
-                <th className={thNumCls}>Qty on Hand</th>
-                <th className={thNumCls}>Avg Cost</th>
-                <th className={thNumCls}>Stock Value</th>
-                <th className={thNumCls}>Retail Price</th>
+                <th className={reportThCls}>Product</th>
+                <th className={reportThCls}>SKU</th>
+                <th className={reportThNumCls}>Qty on Hand</th>
+                <th className={reportThNumCls}>Avg Cost</th>
+                <th className={reportThNumCls}>Stock Value</th>
+                <th className={reportThNumCls}>Retail Price</th>
               </tr>
             </thead>
             <tbody>
@@ -6843,7 +6849,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t-2 border-line font-bold text-ink">
+              <tr className={reportTotalsRowCls}>
                 <td className={tdCls}>Total</td>
                 <td className={tdCls} />
                 <td className={tdNumCls}>{Math.round(totals.qty * 1000) / 1000}</td>
@@ -6969,16 +6975,16 @@ function InventorySnapshotSection() {
       {visible.length > 0 && matrix && (
         <div className={`mt-4 ${tableWrapCls}`}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Product</th>
-                <th className={thNumCls}>Total</th>
+                <th className={reportThCls}>Product</th>
+                <th className={reportThNumCls}>Total</th>
                 {matrix.locations.map((l) => (
-                  <th key={l.id ?? "main"} className={thNumCls}>
+                  <th key={l.id ?? "main"} className={reportThNumCls}>
                     {l.name}
                   </th>
                 ))}
-                <th className={thCls}>Nearest Expiry</th>
+                <th className={reportThCls}>Nearest Expiry</th>
               </tr>
             </thead>
             <tbody>
@@ -7148,14 +7154,14 @@ function CutSizeSection() {
       {visible.length > 0 && (
         <div className={`mt-4 ${tableWrapCls}`}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Product</th>
-                <th className={thCls}>Pack / Unit</th>
-                <th className={thNumCls}>1 Pack =</th>
-                <th className={thNumCls}>Stock in Packs</th>
-                <th className={thNumCls}>Retail / Pack</th>
-                <th className={thNumCls}>Wholesale / Pack</th>
+                <th className={reportThCls}>Product</th>
+                <th className={reportThCls}>Pack / Unit</th>
+                <th className={reportThNumCls}>1 Pack =</th>
+                <th className={reportThNumCls}>Stock in Packs</th>
+                <th className={reportThNumCls}>Retail / Pack</th>
+                <th className={reportThNumCls}>Wholesale / Pack</th>
               </tr>
             </thead>
             <tbody>
@@ -7238,12 +7244,12 @@ function InventoryAgeingPurchaseSection() {
       {report && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Batch Age</th>
-                <th className={thNumCls}>Batches</th>
-                <th className={thNumCls}>Quantity on Hand</th>
-                <th className={thNumCls}>Value at Cost</th>
+                <th className={reportThCls}>Batch Age</th>
+                <th className={reportThNumCls}>Batches</th>
+                <th className={reportThNumCls}>Quantity on Hand</th>
+                <th className={reportThNumCls}>Value at Cost</th>
               </tr>
             </thead>
             <tbody>
@@ -7346,13 +7352,13 @@ function InventoryAgeingSaleSection() {
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Product</th>
-                    <th className={thNumCls}>Stock on Hand</th>
-                    <th className={thNumCls}>Stock Value</th>
-                    <th className={thCls}>Last Sale</th>
-                    <th className={thNumCls}>Days Since Last Sale</th>
+                    <th className={reportThCls}>Product</th>
+                    <th className={reportThNumCls}>Stock on Hand</th>
+                    <th className={reportThNumCls}>Stock Value</th>
+                    <th className={reportThCls}>Last Sale</th>
+                    <th className={reportThNumCls}>Days Since Last Sale</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -7378,10 +7384,10 @@ function InventoryAgeingSaleSection() {
             ) : (
               <div className={tableWrapCls}>
                 <table className="w-full text-sm">
-                  <thead className={theadCls}>
+                  <thead className={reportTheadCls}>
                     <tr>
-                      <th className={thCls}>Product</th>
-                      <th className={thNumCls}>Units Sold</th>
+                      <th className={reportThCls}>Product</th>
+                      <th className={reportThNumCls}>Units Sold</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -7615,19 +7621,19 @@ function BranchTransfersSection() {
           <>
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Transfer</th>
-                    <th className={thCls}>Date</th>
-                    <th className={thCls}>From</th>
-                    <th className={thCls}>To</th>
-                    <th className={thCls}>Status</th>
-                    <th className={thCls}>Product</th>
-                    <th className={thCls}>SKU</th>
-                    <th className={thCls}>Category</th>
-                    <th className={thNumCls}>Qty</th>
-                    <th className={thNumCls}>Unit Cost</th>
-                    <th className={thNumCls}>Value</th>
+                    <th className={reportThCls}>Transfer</th>
+                    <th className={reportThCls}>Date</th>
+                    <th className={reportThCls}>From</th>
+                    <th className={reportThCls}>To</th>
+                    <th className={reportThCls}>Status</th>
+                    <th className={reportThCls}>Product</th>
+                    <th className={reportThCls}>SKU</th>
+                    <th className={reportThCls}>Category</th>
+                    <th className={reportThNumCls}>Qty</th>
+                    <th className={reportThNumCls}>Unit Cost</th>
+                    <th className={reportThNumCls}>Value</th>
                   </tr>
                 </thead>
                 <tbody>
