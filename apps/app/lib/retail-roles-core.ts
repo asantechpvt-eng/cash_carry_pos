@@ -38,7 +38,7 @@ export const RETAIL_MODULES = [
   { key: "expenses", label: "Expenses", href: "/retail/expenses" },
   { key: "sales", label: "Sales", href: "/retail/sales" },
   { key: "top_selling", label: "Top Selling", href: "/retail/top-selling" },
-  { key: "manual_profits", label: "Manual Profits", href: "/retail/manual-profits" },
+  { key: "manual_profits", label: "Other Income", href: "/retail/manual-profits" },
   { key: "accounts", label: "Accounts", href: "/retail/accounts/transactions" },
   { key: "ledgers", label: "Customer Report (A-03)", href: "/retail/ledgers/customers" },
   { key: "customers", label: "Customers", href: "/retail/customers" },

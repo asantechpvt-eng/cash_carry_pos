@@ -1,6 +1,6 @@
 "use client";
 
-// Retail Manual Profits (Xona full-parity, Nov 2026) —
+// Retail Other Income (Xona full-parity, Nov 2026) —
 // /retail/manual-profits. Hand-entered profit the till did not
 // capture (a side sale, a cash adjustment the owner counts as
 // profit). The list is append-only by design — a record never
@@ -16,13 +16,13 @@ export default function ManualProfitsApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Manual Profits"
+        title="Other Income"
         subtitle="Profit the till did not capture, recorded by hand. It never touches the journal or the sales totals."
         back="sidebar"
         tone="light"
       />
       <div className="retail-scroll">
-        <ReportPrintShell title="Manual profits">
+        <ReportPrintShell title="Other income">
           <ManualProfitsSection />
         </ReportPrintShell>
       </div>

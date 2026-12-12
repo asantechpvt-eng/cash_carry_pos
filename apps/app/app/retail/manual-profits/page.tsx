@@ -3,7 +3,7 @@ import ManualProfitsApp from "./ManualProfitsApp";
 
 export const dynamic = "force-dynamic";
 
-// Retail Manual Profits (Xona full-parity, Nov 2026) — the
+// Retail Other Income (Xona full-parity, Nov 2026) — the
 // dedicated page Xona has. It renders the SAME section
 // /retail/reports uses (one component, one home), over
 // GET/POST /api/retail/reports/manual-profits: hand-entered

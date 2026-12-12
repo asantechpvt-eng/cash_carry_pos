@@ -548,7 +548,7 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/credit/reminders",
   // Retail Xona full-parity (Nov 2026): the remaining dedicated
   // tabs — Sales, Top Selling, Customers, Suppliers, Product
-  // Categories, Purchases and Manual Profits.
+  // Categories, Purchases and Other Income.
   "/retail/sales",
   "/retail/top-selling",
   "/retail/ledgers/customers",

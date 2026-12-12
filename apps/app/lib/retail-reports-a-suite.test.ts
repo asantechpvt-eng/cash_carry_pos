@@ -309,7 +309,7 @@ test("A-01: stock audit surplus raises net income; lines sum to net income", () 
   assert.equal(stmt.lines.find((l) => l.label === "Gross sales")?.record_type, "Sale");
   assert.equal(stmt.lines.find((l) => l.label === "Less: Returns")?.record_type, "Return");
   assert.equal(stmt.lines.find((l) => l.label === "Less: Rent")?.record_type, "Expense");
-  assert.equal(stmt.lines.find((l) => l.label === "Add: Manual profits")?.record_type, "Manual Profit");
+  assert.equal(stmt.lines.find((l) => l.label === "Add: Other income")?.record_type, "Other Income");
   assert.equal(stmt.lines.find((l) => l.label === "Net income")?.record_type, "Total");
 });
 
@@ -326,7 +326,7 @@ test("A-01: cash shortage + cash extra break out without double-counting", () =>
     cogs_paisa: 600_000,
     cogs_returned_paisa: 18_000,
     // Shortage Rs 50 sits inside expenses; extra Rs 75 sits inside
-    // manual profits — the statement must show each once, not twice.
+    // other income — the statement must show each once, not twice.
     expenses_by_category: [
       { category: "Rent", total_paisa: 100_000 },
       { category: "Cash Shortage", total_paisa: 5_000 },
@@ -349,10 +349,10 @@ test("A-01: cash shortage + cash extra break out without double-counting", () =>
   assert.equal(extra?.amount_paisa, 7_500);
   assert.equal(extra?.record_type, "Cash Extra");
   // The generic lines carry the remainders only: no second
-  // "Less: Cash Shortage" category line, and Manual profits is
+  // "Less: Cash Shortage" category line, and Other income is
   // 8,200 - 7,500 = 700.
   assert.equal(stmt.lines.filter((l) => l.label === "Less: Cash Shortage").length, 1);
-  assert.equal(stmt.lines.find((l) => l.label === "Add: Manual profits")?.amount_paisa, 700);
+  assert.equal(stmt.lines.find((l) => l.label === "Add: Other income")?.amount_paisa, 700);
   assert.equal(stmt.lines.find((l) => l.label === "Less: Rent")?.amount_paisa, -100_000);
   // Placement: shortage among expenses, extra after total expenses.
   const labels = stmt.lines.map((l) => l.label);

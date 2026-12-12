@@ -1451,7 +1451,7 @@ export function manualProfitsExportTable(
 ): ExportTable {
   const total = records.reduce((s, r) => s + r.amount_paisa, 0);
   return {
-    title: "Manual Profits",
+    title: "Other Income",
     subtitle: `Hand-recorded profit ${from} to ${to}. These are the owner's own records, not derived from sales.`,
     columns: [
       { key: "profit_date", header: "Date" },

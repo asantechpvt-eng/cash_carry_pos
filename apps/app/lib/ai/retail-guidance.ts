@@ -2377,23 +2377,23 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "manual_profits",
-    menu: { label: "Manual Profits", href: "/retail/manual-profits" },
+    menu: { label: "Other Income", href: "/retail/manual-profits" },
     what: {
-      en: "Manual Profits records profit that did not come from a bill — other income the shop earned.",
-      roman: "Manual Profits woh profit record karta hai jo bill se nahi aaya — shop ki doosri income.",
-      ur: "Manual Profits وہ منافع ریکارڈ کرتا ہے جو بل سے نہیں آیا — دکان کی دوسری آمدنی۔",
+      en: "Other Income records profit that did not come from a bill — other income the shop earned.",
+      roman: "Other Income woh profit record karta hai jo bill se nahi aaya — shop ki doosri income.",
+      ur: "Other Income وہ منافع ریکارڈ کرتا ہے جو بل سے نہیں آیا — دکان کی دوسری آمدنی۔",
     },
     steps: {
       en: [
-        "Open Manual Profits from the sidebar (owner/supervisor).",
+        "Open Other Income from the sidebar (owner/supervisor).",
         "Press Add, fill the amount and reason, then save.",
       ],
       roman: [
-        "Sidebar se Manual Profits kholein (owner/supervisor).",
+        "Sidebar se Other Income kholein (owner/supervisor).",
         "Add dabayein, amount aur wajah bharein, phir save karein.",
       ],
       ur: [
-        "سائیڈبار سے Manual Profits کھولیں (مالک/سپروائزر)۔",
+        "سائیڈبار سے Other Income کھولیں (مالک/سپروائزر)۔",
         "Add دبائیں، رقم اور وجہ بھریں، پھر محفوظ کریں۔",
       ],
     },
