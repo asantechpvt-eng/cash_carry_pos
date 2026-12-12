@@ -357,7 +357,7 @@ function TemplatePreview({ t, shopName }: { t: LabelTemplate; shopName: string }
         }}
       >
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", position: "absolute" }}>
-          <Sticker t={t} data={SAMPLE} fields={defaultFields(t)} shopName={shopName} extras={{ expiry: "", weight: "1 kg", customText: "Thank you for shopping", color: "Red", attribute: "" }} />
+          <Sticker t={t} data={SAMPLE} fields={defaultFields(t)} shopName={shopName} extras={{ mfg: "", expiry: "", weight: "1 kg", customText: "Thank you for shopping", color: "Red", attribute: "" }} />
         </div>
       </div>
     </div>
