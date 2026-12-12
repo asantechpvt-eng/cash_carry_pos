@@ -2040,13 +2040,19 @@ export default function CounterApp() {
       }).format(new Date()),
     [],
   );
+  // Stale-response guard: counter/branch restore fires several
+  // session fetches; an older counter's "open" must never overwrite
+  // this counter's closed gate (drive-proven race, Dec 12).
+  const sessionReqRef = useRef(0);
   const loadSession = useCallback(async () => {
+    const req = ++sessionReqRef.current;
     try {
       const query = new URLSearchParams({ counter: String(counterNo) });
       if (branchId) query.set("branch", branchId);
       const res = await apiGet<{
         session: { state: "not_open" | "open" | "closed"; float_paisa: number };
       }>(`/api/retail/day-close/session?${query.toString()}`);
+      if (req !== sessionReqRef.current) return;
       setSessionState(res.session.state);
       setSessionFloatPaisa(res.session.float_paisa);
     } catch {
