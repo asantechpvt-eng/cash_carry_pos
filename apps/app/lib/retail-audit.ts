@@ -60,6 +60,48 @@ export interface CreateAuditInput {
   audit_date: string;
   counted_by: string | null;
   remarks: string | null;
+  /** Blind count: the counter does not see system stock until a
+   *  line is counted (owner Dec 12, 2026 — one flow, blind on/off). */
+  blind: boolean;
+}
+
+/** Reasons offered when an audit variance is applied (owner Dec 12,
+ *  2026 — a reason is required per adjustment). The server accepts
+ *  any non-empty reason (≤120 chars); this list is what the screen
+ *  offers. Stored on the adjustment note, after the audit tag. */
+export const AUDIT_ADJUSTMENT_REASONS = [
+  "Shortage found",
+  "Surplus found",
+  "Damage",
+  "Expiry",
+  "Theft",
+  "Counting error",
+  "Other",
+] as const;
+
+export function parseAdjustmentReason(body: Record<string, unknown>): string | { error: string } {
+  const raw = body.reason;
+  if (typeof raw !== "string" || raw.trim() === "") {
+    return { error: "Choose a reason for the adjustment" };
+  }
+  if (raw.trim().length > 120) {
+    return { error: "reason must be at most 120 characters" };
+  }
+  return raw.trim();
+}
+
+/**
+ * Blind masking (owner Dec 12, 2026): on a blind draft audit, a
+ * line that has not been counted yet shows no system stock, no
+ * variance and no variance amount — the same rule the stock-count
+ * flow uses (shapeCountLineForView). Once the line is counted (or
+ * the audit is finalized) the figures show. Pure, so it is tested.
+ */
+export function maskAuditLineForBlind<T extends {
+  counted_qty: number | null;
+}>(line: T, opts: { blind: boolean; status: string }): T & { blind_hidden: boolean } {
+  const hidden = opts.blind && opts.status !== "finalized" && line.counted_qty === null;
+  return { ...line, blind_hidden: hidden };
 }
 
 /**
@@ -127,7 +169,12 @@ export function parseCreateAuditBody(
     // Whitespace-only counts as empty (optional field).
     remarks = rawRemarks.trim() || null;
   }
-  return { branch_id, category, product_ids, audit_date, counted_by, remarks };
+  let blind = false;
+  if (body.blind !== undefined && body.blind !== null) {
+    if (typeof body.blind !== "boolean") return { error: "blind must be a boolean" };
+    blind = body.blind;
+  }
+  return { branch_id, category, product_ids, audit_date, counted_by, remarks, blind };
 }
 
 export interface AuditEntryInput {
@@ -157,17 +204,67 @@ export function parseAuditEntriesBody(body: Record<string, unknown>): AuditEntry
   return { lines };
 }
 
-export type ApplyAuditInput = { line_id: string } | { all: true };
+export type ApplyAuditInput =
+  | { line_id: string; reason: string }
+  | { all: true; reason: string }
+  | { line_ids: string[]; reason: string };
 
-/** Apply one line, or every counted line that is still pending. */
+/** Apply one line, a chosen set of lines, or every counted line
+ *  that is still pending. A reason is required for every apply
+ *  (owner Dec 12, 2026) — it is stored on the adjustment note. */
 export function parseApplyAuditBody(body: Record<string, unknown>): ApplyAuditInput | { error: string } {
+  const reason = parseAdjustmentReason(body);
+  if (typeof reason !== "string") return reason;
   const lineId = body.lineId ?? body.line_id;
+  const lineIds = body.lineIds ?? body.line_ids;
   if (body.all === true) {
     if (lineId !== undefined && lineId !== null) {
       return { error: "Pass lineId or all: true, not both" };
     }
-    return { all: true };
+    if (lineIds !== undefined && lineIds !== null) {
+      return { error: "Pass lineIds or all: true, not both" };
+    }
+    return { all: true, reason };
   }
-  if (!isUuid(lineId)) return { error: "lineId is required (or all: true)" };
-  return { line_id: lineId };
+  if (lineIds !== undefined && lineIds !== null) {
+    if (lineId !== undefined && lineId !== null) {
+      return { error: "Pass lineId or lineIds, not both" };
+    }
+    if (!Array.isArray(lineIds) || lineIds.length === 0 || lineIds.length > 1000) {
+      return { error: "lineIds must be a non-empty array (max 1000)" };
+    }
+    for (const id of lineIds) {
+      if (!isUuid(id)) return { error: "lineIds must all be valid ids" };
+    }
+    return { line_ids: [...new Set(lineIds as string[])], reason };
+  }
+  if (!isUuid(lineId)) return { error: "lineId is required (or lineIds, or all: true)" };
+  return { line_id: lineId, reason };
+}
+
+export interface FinalizeAuditInput {
+  reason: string;
+}
+
+/** Finalize applies every remaining counted line, so it needs the
+ *  same reason as any other apply. */
+export function parseFinalizeAuditBody(body: Record<string, unknown>): FinalizeAuditInput | { error: string } {
+  const reason = parseAdjustmentReason(body);
+  if (typeof reason !== "string") return reason;
+  return { reason };
+}
+
+export interface ReverseAuditInput {
+  line_id: string;
+  reason: string;
+}
+
+/** Reverse (void) one applied line: the stock goes back and the
+ *  line returns to pending. A reason is required, same as apply. */
+export function parseReverseAuditBody(body: Record<string, unknown>): ReverseAuditInput | { error: string } {
+  const reason = parseAdjustmentReason(body);
+  if (typeof reason !== "string") return reason;
+  const lineId = body.lineId ?? body.line_id;
+  if (!isUuid(lineId)) return { error: "lineId is required" };
+  return { line_id: lineId, reason };
 }

@@ -1,29 +1,49 @@
 "use client";
 
-// Audit Stock (owner Dec 8, 2026) — a physical stock audit inside
-// Stock: count items physically, see the variance against the
-// system stock (loss RED, gain GREEN), and adjust stock by the
-// physical count. Separate from Stock Counts (count records): an
-// audit is a count + variance + adjust session.
+// Audit Stock — the ONE stock-count-and-adjust flow (owner Dec 12,
+// 2026): Audit Stock and Stock Counts are the same function, so
+// there is one tab, one session list and one report for all of
+// them. An audit is a product-level count with variance + adjust;
+// a Full/Cycle count is the same session with batch-level lines.
+// Both live on retail_stock_counts, distinguished only by
+// count_type — the list below shows every session, and opening a
+// Full/Cycle count shows its own detail (embedded here) while an
+// audit opens the audit detail. Old draft counts stay openable
+// and completable; nothing here ever auto-applies a variance.
 //
-// Barcode-scan audit (owner Dec 8, 2026, option 3): scan a
-// barcode and the item's row comes up with its physical-count
-// field focused — count, Enter, and the scan field is focused
-// again for the next item. No manual typing or searching. A scan
-// of an item already in the audit focuses its row (no duplicate);
-// an unknown barcode shows "Item not found" and leaves the list
-// untouched.
+// THE EMPTY-TAB BUG (owner Dec 12, 2026): this screen used to
+// gate on res.user.role_name from GET /api/me — but /api/me
+// strips role_name out of user and returns it as top-level
+// `role`, so the gate saw undefined for EVERYONE (owner
+// included) and showed "available to the owner and supervisor"
+// to the owner himself. The gate now reads the role from
+// useBranchLock, which reads the top-level `role` — the same
+// pattern every other screen uses.
+//
+// Flow: Start a count (Audit / Full / Cycle, blind on/off,
+// branch, category or location) → Enter counts (scan a barcode
+// and the item opens for its physical count; blind hides system
+// stock until a line is counted) → Difference list (shortage
+// RED, surplus GREEN, value at cost) → Review & Adjust (tick
+// which differences to apply, reason required) → Apply: stock
+// quantities update (branch-wise, FEFO-aware), adjustment
+// records are created, and the Audit Report shows it all. An
+// applied line can be reversed — the stock goes back and the
+// line returns to pending.
 //
 // Optional fields (owner Dec 8, 2026): audit date defaults to
 // today (past allowed, future refused); counted-by defaults to
 // the signed-in user; remarks are optional — an empty remarks
 // never blocks save or adjust. Only the item + physical count are
-// required.
+// required to count, and a reason is required to adjust.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { karachiToday } from "../components/PremiumFilterBar";
+import { useBranchLock } from "../components/useBranchLock";
+import { AUDIT_ADJUSTMENT_REASONS } from "@/lib/retail-audit";
+import { StockWave1Sections } from "./StockWave1Sections";
 import {
   Card,
   EmptyNote,
@@ -53,6 +73,8 @@ interface AuditSummary {
   line_count: number;
   counted_count: number;
   applied_count: number;
+  count_type: string;
+  blind: boolean;
 }
 
 interface AuditLine {
@@ -64,13 +86,14 @@ interface AuditLine {
   category: string | null;
   base_unit: string;
   cost_paisa: number;
-  expected_qty: number;
+  expected_qty: number | null;
   counted_qty: number | null;
   variance_qty: number | null;
   value_paisa: number | null;
   adjusted_at: string | null;
   adjusted_by_name: string | null;
   live_on_hand: number;
+  blind_hidden: boolean;
 }
 
 interface AuditDetail extends AuditSummary {
@@ -90,6 +113,18 @@ interface CategoryRow {
   product_count: number;
 }
 
+interface LocationRow {
+  id: string;
+  name: string;
+  kind: string;
+}
+
+function typeLabel(countType: string): string {
+  if (countType === "cycle") return "Cycle count";
+  if (countType === "full") return "Full count";
+  return "Audit";
+}
+
 function fmtQty(qty: number | string): string {
   const n = Number(qty);
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
@@ -106,21 +141,30 @@ function varianceText(variance: number | null): string {
 }
 
 export default function AuditStockSection() {
-  const [me, setMe] = useState<{ full_name: string; role_name: string } | null>(null);
+  const lock = useBranchLock();
+  const [fullName, setFullName] = useState("");
   const [audits, setAudits] = useState<AuditSummary[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AuditDetail | null>(null);
+  // A Full/Cycle count opened from the unified list — its detail
+  // is the embedded count section (same component the old Stock
+  // Counts tab used), not the audit detail.
+  const [openCountId, setOpenCountId] = useState<string | null>(null);
   const [categories, setCategories] = useState<CategoryRow[] | null>(null);
   const [branches, setBranches] = useState<{ id: string; name: string }[] | null>(null);
+  const [locations, setLocations] = useState<LocationRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Create form (date defaults today, counted-by defaults to me,
   // remarks optional — empty is fine).
+  const [formType, setFormType] = useState<"audit" | "full" | "cycle">("audit");
+  const [formBlind, setFormBlind] = useState(false);
   const [formDate, setFormDate] = useState(karachiToday());
   const [formCountedBy, setFormCountedBy] = useState("");
   const [formRemarks, setFormRemarks] = useState("");
   const [formBranch, setFormBranch] = useState("");
   const [formCategory, setFormCategory] = useState("all");
+  const [formLocation, setFormLocation] = useState("");
   // Detail filters + scan.
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
@@ -130,8 +174,16 @@ export default function AuditStockSection() {
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [confirmApplyAll, setConfirmApplyAll] = useState(false);
   const [confirmFinalize, setConfirmFinalize] = useState(false);
+  const [confirmReverseId, setConfirmReverseId] = useState<string | null>(null);
+  // Review & Adjust: which differences to apply + why (a reason
+  // is required for every apply, finalize and reversal).
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [reason, setReason] = useState("");
+  const [reasonOther, setReasonOther] = useState("");
   const scanRef = useRef<HTMLInputElement>(null);
   const countRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const effectiveReason = reason === "Other" ? reasonOther.trim() : reason.trim();
 
   const loadAudits = useCallback(async () => {
     const res = await apiGet<{ audits: AuditSummary[] }>("/api/retail/stock/audit");
@@ -167,9 +219,9 @@ export default function AuditStockSection() {
   }, []);
 
   useEffect(() => {
-    void apiGet<{ user: { full_name: string; role_name: string } | null }>("/api/me").then((res) => {
+    void apiGet<{ user: { full_name: string } | null }>("/api/me").then((res) => {
       if (!("error" in res) && res.user) {
-        setMe({ full_name: res.user.full_name, role_name: res.user.role_name });
+        setFullName(res.user.full_name);
         setFormCountedBy((v) => v || res.user!.full_name);
       }
     });
@@ -180,6 +232,9 @@ export default function AuditStockSection() {
       if (!("error" in res)) {
         setBranches(res.branches);
       }
+    });
+    void apiGet<{ locations: LocationRow[] }>("/api/retail/locations").then((res) => {
+      if (!("error" in res)) setLocations(res.locations ?? []);
     });
     void loadAudits();
   }, [loadAudits]);
@@ -196,12 +251,31 @@ export default function AuditStockSection() {
   const createAudit = async () => {
     setBusy(true);
     setError(null);
+    // Non-owners are bound to their own branch (branch lock);
+    // the server enforces the same, this only picks the value.
+    const branchId = lock.canSwitch ? formBranch || undefined : lock.boundBranchId ?? undefined;
+    if (formType !== "audit") {
+      const res = await apiPost<{ count: { id: string } }>("/api/retail/stock/counts", {
+        locationId: formLocation || undefined,
+        countType: formType,
+        blind: formBlind,
+      });
+      setBusy(false);
+      if ("error" in res) {
+        setError(typeof res.error === "string" ? res.error : "Could not start the count");
+        return;
+      }
+      void loadAudits();
+      setOpenCountId(res.count.id);
+      return;
+    }
     const res = await apiPost<{ audit: AuditDetail }>("/api/retail/stock/audit", {
       audit_date: formDate || undefined,
       counted_by: formCountedBy.trim() || undefined,
       remarks: formRemarks.trim() || undefined,
-      branch_id: formBranch || undefined,
+      branch_id: branchId,
       category: formCategory === "all" ? undefined : formCategory === "" ? "__none__" : formCategory,
+      blind: formBlind,
     });
     setBusy(false);
     if ("error" in res) {
@@ -240,12 +314,22 @@ export default function AuditStockSection() {
     focusScan();
   };
 
+  const requireReason = (): string | null => {
+    if (effectiveReason === "") {
+      setError("Choose a reason for the adjustment first");
+      return null;
+    }
+    return effectiveReason;
+  };
+
   const applyLine = async (line: AuditLine) => {
+    const reasonText = requireReason();
+    if (reasonText === null) return;
     setBusy(true);
     setError(null);
     const res = await apiPost<{ audit: AuditDetail; alreadyApplied?: boolean }>(
       `/api/retail/stock/audit/${openId}/apply`,
-      { line_id: line.id },
+      { line_id: line.id, reason: reasonText },
     );
     setBusy(false);
     if ("error" in res) {
@@ -255,23 +339,51 @@ export default function AuditStockSection() {
     setDetail(res.audit);
   };
 
-  const applyAll = async () => {
-    if (!confirmApplyAll) {
-      setConfirmApplyAll(true);
+  const applySelected = async () => {
+    const reasonText = requireReason();
+    if (reasonText === null) return;
+    const lineIds = (detail?.lines ?? [])
+      .filter((l) => selected[l.id] && l.counted_qty !== null && l.adjusted_at === null)
+      .map((l) => l.id);
+    if (lineIds.length === 0) {
+      setError("Tick at least one counted difference to apply");
       return;
     }
-    setConfirmApplyAll(false);
     setBusy(true);
     setError(null);
     const res = await apiPost<{ audit: AuditDetail; applied: number }>(
       `/api/retail/stock/audit/${openId}/apply`,
-      { all: true },
+      { line_ids: lineIds, reason: reasonText },
     );
     setBusy(false);
     if ("error" in res) {
       setError(typeof res.error === "string" ? res.error : "Could not apply the adjustments");
       return;
     }
+    setSelected({});
+    setDetail(res.audit);
+  };
+
+  const applyAll = async () => {
+    if (!confirmApplyAll) {
+      setConfirmApplyAll(true);
+      return;
+    }
+    setConfirmApplyAll(false);
+    const reasonText = requireReason();
+    if (reasonText === null) return;
+    setBusy(true);
+    setError(null);
+    const res = await apiPost<{ audit: AuditDetail; applied: number }>(
+      `/api/retail/stock/audit/${openId}/apply`,
+      { all: true, reason: reasonText },
+    );
+    setBusy(false);
+    if ("error" in res) {
+      setError(typeof res.error === "string" ? res.error : "Could not apply the adjustments");
+      return;
+    }
+    setSelected({});
     setDetail(res.audit);
   };
 
@@ -281,11 +393,13 @@ export default function AuditStockSection() {
       return;
     }
     setConfirmFinalize(false);
+    const reasonText = requireReason();
+    if (reasonText === null) return;
     setBusy(true);
     setError(null);
     const res = await apiPost<{ audit: AuditDetail }>(
       `/api/retail/stock/audit/${openId}/finalize`,
-      {},
+      { reason: reasonText },
     );
     setBusy(false);
     if ("error" in res) {
@@ -294,6 +408,28 @@ export default function AuditStockSection() {
     }
     setDetail(res.audit);
     void loadAudits();
+  };
+
+  const reverseLine = async (line: AuditLine) => {
+    if (confirmReverseId !== line.id) {
+      setConfirmReverseId(line.id);
+      return;
+    }
+    setConfirmReverseId(null);
+    const reasonText = requireReason();
+    if (reasonText === null) return;
+    setBusy(true);
+    setError(null);
+    const res = await apiPost<{ audit: AuditDetail; reversed?: boolean }>(
+      `/api/retail/stock/audit/${openId}/reverse`,
+      { line_id: line.id, reason: reasonText },
+    );
+    setBusy(false);
+    if ("error" in res) {
+      setError(typeof res.error === "string" ? res.error : "Could not reverse the adjustment");
+      return;
+    }
+    setDetail(res.audit);
   };
 
   const doScan = async () => {
@@ -334,11 +470,58 @@ export default function AuditStockSection() {
     }, 350);
   };
 
-  if (me && me.role_name !== "owner" && me.role_name !== "supervisor") {
+  // Role gate — the role comes from useBranchLock (top-level `role`
+  // from /api/me). The old gate read res.user.role_name, which
+  // /api/me never sends, so it hid this screen from the owner too.
+  if (!lock.ready) {
+    return (
+      <Card title="Audit stock">
+        <EmptyNote>Loading…</EmptyNote>
+      </Card>
+    );
+  }
+  if (lock.role !== "owner" && lock.role !== "supervisor") {
     return (
       <Card title="Audit stock">
         <EmptyNote>Audit stock is available to the owner and supervisor.</EmptyNote>
       </Card>
+    );
+  }
+
+  // A Full/Cycle count opened from the unified list.
+  if (openCountId) {
+    return (
+      <div className="space-y-4">
+        {error ? <ErrorBox error={error} /> : null}
+        <Card title="Audit stock — count">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              className={btnGhostCls}
+              onClick={() => {
+                setOpenCountId(null);
+                void loadAudits();
+              }}
+            >
+              ← All counts &amp; audits
+            </button>
+            <span className="text-sm text-slate-500">
+              Counted by {fullName || "—"} · differences apply to stock at finalization, with the
+              reason recorded — see the Audit Report afterwards.
+            </span>
+          </div>
+        </Card>
+        <StockWave1Sections
+          section="counts"
+          products={[]}
+          onStockChanged={() => void loadAudits()}
+          initialCountId={openCountId}
+          embeddedCount
+          onCountExit={() => {
+            setOpenCountId(null);
+            void loadAudits();
+          }}
+        />
+      </div>
     );
   }
 
@@ -347,67 +530,127 @@ export default function AuditStockSection() {
   const pendingCounted = detail
     ? detail.lines.filter((l) => l.counted_qty !== null && l.adjusted_at === null).length
     : 0;
+  const selectedCount = detail
+    ? detail.lines.filter((l) => selected[l.id] && l.counted_qty !== null && l.adjusted_at === null).length
+    : 0;
+  const selectableOnPage = detail
+    ? detail.lines.filter((l) => l.counted_qty !== null && l.adjusted_at === null)
+    : [];
+  const allSelected =
+    selectableOnPage.length > 0 && selectableOnPage.every((l) => selected[l.id]);
 
   return (
     <div className="space-y-4">
       {error ? <ErrorBox error={error} /> : null}
 
       {!detail ? (
-        <Card title="New audit">
+        <Card title="Start a count">
           <p className="text-sm text-slate-500">
-            Count items physically and compare with the system stock. Date defaults to today and
+            Count items physically and compare with the system stock, then adjust the differences.
+            Audits count by product; Full and Cycle counts count by batch. Date defaults to today and
             remarks are optional — only the item and its physical count are required.
           </p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Audit date</span>
-              <input
-                type="date"
-                className={inputCls}
-                value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Counted by</span>
-              <input
-                type="text"
-                className={inputCls}
-                value={formCountedBy}
-                onChange={(e) => setFormCountedBy(e.target.value)}
-                placeholder="Your name"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Branch</span>
+              <span className="mb-1 block font-medium">Count type</span>
               <select
                 className={inputCls}
-                value={formBranch}
-                onChange={(e) => setFormBranch(e.target.value)}
+                value={formType}
+                onChange={(e) => setFormType(e.target.value as "audit" | "full" | "cycle")}
               >
-                <option value="">Whole shop</option>
-                {(branches ?? []).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
+                <option value="audit">Audit — by product, adjust line by line</option>
+                <option value="full">Full count — every item, by batch</option>
+                <option value="cycle">Cycle count — by batch</option>
               </select>
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Category</span>
+              <span className="mb-1 block font-medium">Blind count</span>
               <select
                 className={inputCls}
-                value={formCategory}
-                onChange={(e) => setFormCategory(e.target.value)}
+                value={formBlind ? "yes" : "no"}
+                onChange={(e) => setFormBlind(e.target.value === "yes")}
               >
-                <option value="all">All categories</option>
-                {(categories ?? []).map((c) => (
-                  <option key={c.category} value={c.category}>
-                    {c.label} ({c.product_count})
-                  </option>
-                ))}
+                <option value="no">No — show system stock while counting</option>
+                <option value="yes">Yes — hide system stock until counted</option>
               </select>
             </label>
+            {formType === "audit" ? (
+              <>
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Audit date</span>
+                  <input
+                    type="date"
+                    className={inputCls}
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                  />
+                </label>
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Counted by</span>
+                  <input
+                    type="text"
+                    className={inputCls}
+                    value={formCountedBy}
+                    onChange={(e) => setFormCountedBy(e.target.value)}
+                    placeholder="Your name"
+                  />
+                </label>
+              </>
+            ) : null}
+            {lock.canSwitch ? (
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">Branch</span>
+                <select
+                  className={inputCls}
+                  value={formBranch}
+                  onChange={(e) => setFormBranch(e.target.value)}
+                >
+                  <option value="">Whole shop</option>
+                  {(branches ?? []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="text-sm text-slate-500">
+                Branch: {lock.boundBranchName ?? "your branch"} (only the owner switches branches).
+              </p>
+            )}
+            {formType === "audit" ? (
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">Category</span>
+                <select
+                  className={inputCls}
+                  value={formCategory}
+                  onChange={(e) => setFormCategory(e.target.value)}
+                >
+                  <option value="all">All categories</option>
+                  {(categories ?? []).map((c) => (
+                    <option key={c.category} value={c.category}>
+                      {c.label} ({c.product_count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">Location</span>
+                <select
+                  className={inputCls}
+                  value={formLocation}
+                  onChange={(e) => setFormLocation(e.target.value)}
+                >
+                  <option value="">All locations</option>
+                  {(locations ?? []).map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} ({l.kind})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="block text-sm md:col-span-2">
               <span className="mb-1 block font-medium">Remarks (optional)</span>
               <input
@@ -421,26 +664,28 @@ export default function AuditStockSection() {
           </div>
           <div className="mt-3">
             <button className={btnCls} disabled={busy} onClick={() => void createAudit()}>
-              Start audit
+              {formType === "audit" ? "Start audit" : "Start count"}
             </button>
           </div>
         </Card>
       ) : null}
 
       {!detail ? (
-        <Card title="Past audits">
+        <Card title="Counts & audits">
           {audits === null ? (
-            <EmptyNote>Loading audits…</EmptyNote>
+            <EmptyNote>Loading counts &amp; audits…</EmptyNote>
           ) : audits.length === 0 ? (
-            <EmptyNote>No audits yet. Start one above.</EmptyNote>
+            <EmptyNote>No counts or audits yet. Start one above.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
                 <thead className={theadCls}>
                   <tr>
                     <th className={thCls}>Date</th>
+                    <th className={thCls}>Type</th>
                     <th className={thCls}>Counted by</th>
                     <th className={thCls}>Branch</th>
+                    <th className={thCls}>Blind</th>
                     <th className={thNumCls}>Lines</th>
                     <th className={thNumCls}>Counted</th>
                     <th className={thNumCls}>Adjusted</th>
@@ -452,8 +697,10 @@ export default function AuditStockSection() {
                   {audits.map((a) => (
                     <tr key={a.id} className={trCls}>
                       <td className={tdCls}>{a.audit_date ?? "—"}</td>
+                      <td className={tdCls}>{typeLabel(a.count_type)}</td>
                       <td className={tdCls}>{a.counted_by ?? "—"}</td>
                       <td className={tdCls}>{a.branch_name ?? "Whole shop"}</td>
+                      <td className={tdCls}>{a.blind ? "Yes" : "No"}</td>
                       <td className={tdNumCls}>{a.line_count}</td>
                       <td className={tdNumCls}>{a.counted_count}</td>
                       <td className={tdNumCls}>{a.applied_count}</td>
@@ -462,13 +709,17 @@ export default function AuditStockSection() {
                         <button
                           className={btnGhostCls}
                           onClick={() => {
-                            setOpenId(a.id);
-                            setPage(1);
-                            setQ("");
-                            setCategory("all");
+                            if (a.count_type === "audit") {
+                              setOpenId(a.id);
+                              setPage(1);
+                              setQ("");
+                              setCategory("all");
+                            } else {
+                              setOpenCountId(a.id);
+                            }
                           }}
                         >
-                          Open
+                          {a.status === "finalized" ? "View" : "Open"}
                         </button>
                       </td>
                     </tr>
@@ -491,13 +742,15 @@ export default function AuditStockSection() {
                     setDetail(null);
                     setOpenId(null);
                     setScanNotice(null);
+                    setSelected({});
                     void loadAudits();
                   }}
                 >
-                  ← All audits
+                  ← All counts &amp; audits
                 </button>
                 <p className="text-sm text-slate-500">
                   {detail.branch_name ?? "Whole shop"}
+                  {detail.blind ? " · Blind count" : ""}
                   {detail.remarks ? ` · ${detail.remarks}` : ""}
                   {" · "}
                   {detail.status === "finalized" ? "Applied" : "Open"}
@@ -506,7 +759,42 @@ export default function AuditStockSection() {
                 </p>
               </div>
               {detail.status === "draft" ? (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-sm">
+                    <span className="mb-1 block font-medium">Reason for adjustment (required)</span>
+                    <select
+                      className={inputCls}
+                      style={{ minWidth: 180 }}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    >
+                      <option value="">Choose a reason…</option>
+                      {AUDIT_ADJUSTMENT_REASONS.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {reason === "Other" ? (
+                    <label className="text-sm">
+                      <span className="mb-1 block font-medium">Reason (write it)</span>
+                      <input
+                        type="text"
+                        className={inputCls}
+                        value={reasonOther}
+                        onChange={(e) => setReasonOther(e.target.value)}
+                        placeholder="Write the reason"
+                      />
+                    </label>
+                  ) : null}
+                  <button
+                    className={btnGhostCls}
+                    disabled={busy || selectedCount === 0}
+                    onClick={() => void applySelected()}
+                  >
+                    Apply selected ({selectedCount})
+                  </button>
                   <button className={btnGhostCls} disabled={busy || pendingCounted === 0} onClick={() => void applyAll()}>
                     {confirmApplyAll ? `Confirm — apply ${pendingCounted} on this page` : "Apply all adjustments"}
                   </button>
@@ -514,7 +802,38 @@ export default function AuditStockSection() {
                     {confirmFinalize ? "Confirm — apply rest and close" : "Finalize audit"}
                   </button>
                 </div>
-              ) : null}
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-sm">
+                    <span className="mb-1 block font-medium">Reason for a reversal (required)</span>
+                    <select
+                      className={inputCls}
+                      style={{ minWidth: 180 }}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    >
+                      <option value="">Choose a reason…</option>
+                      {AUDIT_ADJUSTMENT_REASONS.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {reason === "Other" ? (
+                    <label className="text-sm">
+                      <span className="mb-1 block font-medium">Reason (write it)</span>
+                      <input
+                        type="text"
+                        className={inputCls}
+                        value={reasonOther}
+                        onChange={(e) => setReasonOther(e.target.value)}
+                        placeholder="Write the reason"
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              )}
             </div>
             <div className="mt-3 flex flex-wrap gap-4 text-sm">
               <span>
@@ -542,6 +861,11 @@ export default function AuditStockSection() {
                 </span>
               </span>
             </div>
+            {detail.blind && detail.status === "draft" ? (
+              <p className="mt-2 text-sm text-slate-500">
+                Blind count — system stock stays hidden until each item is counted.
+              </p>
+            ) : null}
           </Card>
 
           {detail.status === "draft" ? (
@@ -616,6 +940,21 @@ export default function AuditStockSection() {
               <table className="w-full text-sm">
                 <thead className={theadCls}>
                   <tr>
+                    {detail.status === "draft" ? (
+                      <th className={thCls}>
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          disabled={selectableOnPage.length === 0}
+                          onChange={(e) => {
+                            const next = { ...selected };
+                            for (const l of selectableOnPage) next[l.id] = e.target.checked;
+                            setSelected(next);
+                          }}
+                          aria-label="Select all counted differences on this page"
+                        />
+                      </th>
+                    ) : null}
                     <th className={thCls}>Barcode</th>
                     <th className={thCls}>Item</th>
                     <th className={thNumCls}>Cost</th>
@@ -630,13 +969,26 @@ export default function AuditStockSection() {
                 <tbody>
                   {detail.lines.length === 0 ? (
                     <tr>
-                      <td className={tdCls} colSpan={9}>
+                      <td className={tdCls} colSpan={detail.status === "draft" ? 10 : 9}>
                         <EmptyNote>No items in this audit for this filter.</EmptyNote>
                       </td>
                     </tr>
                   ) : (
                     detail.lines.map((line) => (
                       <tr key={line.id} className={trCls}>
+                        {detail.status === "draft" ? (
+                          <td className={tdCls}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selected[line.id])}
+                              disabled={line.counted_qty === null || line.adjusted_at !== null}
+                              onChange={(e) =>
+                                setSelected((prev) => ({ ...prev, [line.id]: e.target.checked }))
+                              }
+                              aria-label={`Select ${line.name} to apply`}
+                            />
+                          </td>
+                        ) : null}
                         <td className={tdCls}>{line.barcode ?? line.sku}</td>
                         <td className={tdCls}>
                           {line.name}
@@ -647,14 +999,22 @@ export default function AuditStockSection() {
                         </td>
                         <td className={tdNumCls}>{formatPaisa(line.cost_paisa)}</td>
                         <td className={tdNumCls}>
-                          {fmtQty(line.expected_qty)} {line.base_unit}
-                          {line.adjusted_at ? (
-                            <span className="block text-xs text-slate-500">
-                              Now {fmtQty(line.live_on_hand)} {line.base_unit}
-                            </span>
-                          ) : null}
+                          {line.blind_hidden ? (
+                            "—"
+                          ) : (
+                            <>
+                              {fmtQty(line.expected_qty ?? 0)} {line.base_unit}
+                              {line.adjusted_at ? (
+                                <span className="block text-xs text-slate-500">
+                                  Now {fmtQty(line.live_on_hand)} {line.base_unit}
+                                </span>
+                              ) : null}
+                            </>
+                          )}
                         </td>
-                        <td className={tdNumCls}>{formatPaisa(Math.round(line.expected_qty * line.cost_paisa))}</td>
+                        <td className={tdNumCls}>
+                          {line.blind_hidden ? "—" : formatPaisa(Math.round((line.expected_qty ?? 0) * line.cost_paisa))}
+                        </td>
                         <td className={tdNumCls}>
                           {line.adjusted_at ? (
                             <span>{line.counted_qty === null ? "—" : fmtQty(line.counted_qty)}</span>
@@ -684,16 +1044,30 @@ export default function AuditStockSection() {
                             />
                           )}
                         </td>
-                        <td className={`${tdNumCls} ${varianceCls(line.variance_qty)}`}>
-                          {varianceText(line.variance_qty)}
+                        <td className={`${tdNumCls} ${line.blind_hidden ? "" : varianceCls(line.variance_qty)}`}>
+                          {line.blind_hidden ? "—" : varianceText(line.variance_qty)}
                         </td>
-                        <td className={`${tdNumCls} ${varianceCls(line.variance_qty)}`}>
-                          {line.value_paisa === null ? "—" : formatPaisa(line.value_paisa)}
+                        <td className={`${tdNumCls} ${line.blind_hidden ? "" : varianceCls(line.variance_qty)}`}>
+                          {line.blind_hidden ? (
+                            "—"
+                          ) : line.value_paisa === null ? (
+                            "—"
+                          ) : (
+                            formatPaisa(line.value_paisa)
+                          )}
                         </td>
                         <td className={tdCls}>
                           {line.adjusted_at ? (
                             <span className="text-xs text-slate-500">
                               Adjusted{line.adjusted_by_name ? ` by ${line.adjusted_by_name}` : ""}
+                              <button
+                                className={btnGhostCls}
+                                style={{ marginLeft: 8 }}
+                                disabled={busy}
+                                onClick={() => void reverseLine(line)}
+                              >
+                                {confirmReverseId === line.id ? "Confirm reverse" : "Reverse"}
+                              </button>
                             </span>
                           ) : detail.status === "draft" ? (
                             <button

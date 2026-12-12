@@ -129,7 +129,23 @@ interface CountDetail extends CountRow {
 }
 interface LocationRow { id: string; name: string; kind: string }
 
-function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
+function CountsSection({
+  onStockChanged,
+  // Embedded mode (owner Dec 12, 2026 — one count-and-adjust flow):
+  // Audit Stock renders this section for a Full/Cycle count it
+  // opened from the unified list. initialCountId opens that count
+  // at once; the list + start form stay in Audit Stock, so an
+  // embedded section never shows them — "← All counts" returns to
+  // the Audit Stock list via onExit (after finalize too).
+  initialCountId = null,
+  embedded = false,
+  onExit,
+}: {
+  onStockChanged: () => void;
+  initialCountId?: string | null;
+  embedded?: boolean;
+  onExit?: () => void;
+}) {
   const [counts, setCounts] = useState<CountRow[]>([]);
   const [locations, setLocations] = useState<LocationRow[]>([]);
   const [detail, setDetail] = useState<CountDetail | null>(null);
@@ -172,6 +188,12 @@ function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
       .then((r) => setLocations(r.locations ?? []))
       .catch(() => {});
   }, [loadCounts]);
+
+  // Embedded mode: open the count Audit Stock asked for.
+  useEffect(() => {
+    if (embedded && initialCountId) void openCount(initialCountId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedded, initialCountId]);
 
   async function openCount(id: string) {
     setErr(null);
@@ -258,6 +280,9 @@ function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
       setDetail(null);
       await loadCounts();
       onStockChanged();
+      // Embedded mode: a finalized count is done — back to the
+      // Audit Stock list (its own list shows the finalized row).
+      if (embedded) onExit?.();
     } catch (e) {
       if (approvalPin) setApprovalErr((e as Error).message);
       else setErr((e as Error).message);
@@ -274,7 +299,7 @@ function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
   }, [detail, entryQuery]);
 
   return (
-    <Card title="Stock Counts">
+    <Card title={embedded ? "Count lines" : "Stock Counts"}>
       {err && (
         <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
           <span className="min-w-0 flex-1">{err}</span>
@@ -282,6 +307,9 @@ function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
         </p>
       )}
       {!detail ? (
+        embedded ? (
+          <EmptyNote>Loading count…</EmptyNote>
+        ) : (
         <>
           <div className="mb-4 flex flex-wrap items-end gap-3">
             <label className="text-sm text-muted">
@@ -339,10 +367,21 @@ function CountsSection({ onStockChanged }: { onStockChanged: () => void }) {
             </div>
           )}
         </>
+        )
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={btnGhostCls} onClick={() => setDetail(null)}>← All counts</button>
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => {
+                // Embedded mode: back to the Audit Stock list.
+                if (embedded) onExit?.();
+                else setDetail(null);
+              }}
+            >
+              {embedded ? "← All counts & audits" : "← All counts"}
+            </button>
             <Pill tone={detail.status === "finalized" ? "green" : "amber"}>{detail.status === "finalized" ? "Finalized" : "Draft"}</Pill>
             {detail.blind && detail.status !== "finalized" && (
               <span className="text-xs text-muted">Blind count — expected quantities are hidden until finalization.</span>
@@ -1387,6 +1426,12 @@ export function StockWave1Sections({
   section,
   initialReturnProductId = null,
   initialReturnBatchId = null,
+  // Embedded count detail (owner Dec 12, 2026): Audit Stock opens
+  // one Full/Cycle count inside itself — passed through to
+  // CountsSection only.
+  initialCountId = null,
+  embeddedCount = false,
+  onCountExit,
 }: {
   products: Wave1Product[];
   onStockChanged: () => void;
@@ -1395,10 +1440,20 @@ export function StockWave1Sections({
   /** (211) Batch-row Return pre-selection for the returns tab. */
   initialReturnProductId?: string | null;
   initialReturnBatchId?: string | null;
+  initialCountId?: string | null;
+  embeddedCount?: boolean;
+  onCountExit?: () => void;
 }) {
   return (
     <>
-      {(!section || section === "counts") && <CountsSection onStockChanged={onStockChanged} />}
+      {(!section || section === "counts") && (
+        <CountsSection
+          onStockChanged={onStockChanged}
+          initialCountId={initialCountId}
+          embedded={embeddedCount}
+          onExit={onCountExit}
+        />
+      )}
       {(!section || section === "adjustments") && <AdjustmentsSection products={products} onStockChanged={onStockChanged} />}
       {(!section || section === "returns") && <ReturnsSection products={products} onStockChanged={onStockChanged} initialProductId={initialReturnProductId} initialBatchId={initialReturnBatchId} />}
       {(!section || section === "vendor") && <VendorBenefitsSection />}

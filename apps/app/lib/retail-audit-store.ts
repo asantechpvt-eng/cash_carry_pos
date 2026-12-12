@@ -34,7 +34,7 @@ import {
 import { computeVariance, roundQty3 } from "@/lib/retail-stock-counts";
 import { applyStockDelta } from "@/lib/retail-stock-counts-store";
 import type { CreateAuditInput } from "@/lib/retail-audit";
-import { auditVarianceValuePaisa } from "@/lib/retail-audit";
+import { auditVarianceValuePaisa, maskAuditLineForBlind } from "@/lib/retail-audit";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -127,14 +127,32 @@ export interface AuditSummary {
   line_count: number;
   counted_count: number;
   applied_count: number;
+  /** Which count this session is (owner Dec 12, 2026 — one list
+   *  for the one count-and-adjust flow): 'audit' (product-level
+   *  audit), 'full' (full count, batch-level lines) or 'cycle'
+   *  (cycle count, batch-level lines). */
+  count_type: string;
+  /** Blind count: system stock stays hidden until a line is counted. */
+  blind: boolean;
 }
 
+/**
+ * The ONE session list for the one count-and-adjust flow (owner
+ * Dec 12, 2026): every stock-count session — audit, full count
+ * and cycle count — in one list, newest first. The old Stock
+ * Counts tab showed the same rows under a second label (its list
+ * had no count_type filter, so audit sessions appeared there
+ * mislabelled "Full"); there is one place per job now. A
+ * full/cycle row opens in the embedded count detail; an audit
+ * row opens in the audit detail. Drafts stay drafts — nothing
+ * here ever applies a variance.
+ */
 export async function fetchAudits(
   client: PoolClient,
   branchId?: string | null,
 ): Promise<AuditSummary[]> {
   const params: unknown[] = [];
-  let where = "c.count_type = 'audit'";
+  let where = "1 = 1";
   if (branchId !== undefined && branchId !== null) {
     params.push(branchId);
     where += ` AND c.branch_id = $${params.length}`;
@@ -165,6 +183,8 @@ export async function fetchAudits(
     line_count: Number(r.line_count),
     counted_count: Number(r.counted_count),
     applied_count: Number(r.applied_count),
+    count_type: r.count_type as string,
+    blind: r.blind === true,
   }));
 }
 
@@ -177,13 +197,19 @@ export interface AuditLineView {
   category: string | null;
   base_unit: string;
   cost_paisa: number;
-  expected_qty: number;
+  /** System stock at audit start; null while a blind line is
+   *  still uncounted (the server hides it — display masking
+   *  alone would leak it in the JSON). */
+  expected_qty: number | null;
   counted_qty: number | null;
   variance_qty: number | null;
   value_paisa: number | null;
   adjusted_at: string | null;
   adjusted_by_name: string | null;
   live_on_hand: number;
+  /** Blind draft + not counted yet: system stock, variance and
+   *  variance amount stay hidden on this line. */
+  blind_hidden: boolean;
 }
 
 export interface AuditDetail extends AuditSummary {
@@ -250,12 +276,13 @@ export async function fetchAuditDetail(
     lineParams,
   );
   const onHand = await fetchOnHandByProduct(client, scope.scope);
+  const blind = h.blind === true;
   const lines: AuditLineView[] = linesRes.rows.map((r) => {
     const expected = num(r.expected_qty);
     const counted = r.counted_qty === null ? null : num(r.counted_qty);
     const variance = counted === null ? null : Math.round((counted - expected) * 1000) / 1000;
     const cost = num(r.cost_paisa);
-    return {
+    const base: AuditLineView = {
       id: r.id as string,
       product_id: r.product_id as string,
       sku: r.sku as string,
@@ -271,7 +298,17 @@ export async function fetchAuditDetail(
       adjusted_at: r.adjusted_at ? String(r.adjusted_at) : null,
       adjusted_by_name: (r.adjusted_by_name as string | null) ?? null,
       live_on_hand: onHand.get(r.product_id as string) ?? 0,
+      blind_hidden: false,
     };
+    const masked = maskAuditLineForBlind(base, { blind, status: h.status as string });
+    // A hidden line carries NO figures in the response (same rule
+    // as the stock-count flow's shapeCountLineForView).
+    if (masked.blind_hidden) {
+      masked.expected_qty = null;
+      masked.variance_qty = null;
+      masked.value_paisa = null;
+    }
+    return masked;
   });
   // Session totals over ALL lines (not just this page).
   const totalsRes = await client.query(
@@ -315,6 +352,8 @@ export async function fetchAuditDetail(
     line_count: Number(countsRes.rows[0]?.line_count ?? 0),
     counted_count: Number(countsRes.rows[0]?.counted_count ?? 0),
     applied_count: Number(countsRes.rows[0]?.applied_count ?? 0),
+    count_type: h.count_type as string,
+    blind,
     lines,
     page,
     page_size: pageSize,
@@ -354,11 +393,12 @@ export async function createAudit(
   const head = await client.query(
     `INSERT INTO retail_stock_counts
        (tenant_id, location_id, branch_id, count_type, blind, audit_date, counted_by, remarks, created_by)
-     VALUES ($1,$2,$3,'audit',false,$4,$5,$6,$7) RETURNING id`,
+     VALUES ($1,$2,$3,'audit',$4,$5,$6,$7,$8) RETURNING id`,
     [
       session.tenantId,
       scope.locationId,
       input.branch_id,
+      input.blind,
       input.audit_date,
       countedBy,
       input.remarks,
@@ -443,10 +483,11 @@ export async function saveAuditEntries(
   return { audit: detail };
 }
 
-function auditNote(head: Record<string, unknown>): string {
+function auditNote(head: Record<string, unknown>, reason?: string | null): string {
   const date = head.audit_date ? String(head.audit_date).slice(0, 10) : "";
   const parts = [`Audit${date ? ` ${date}` : ""}`];
   if (head.counted_by) parts.push(`counted by ${head.counted_by}`);
+  if (reason) parts.push(reason);
   if (head.remarks) parts.push(String(head.remarks));
   return parts.join(" · ").slice(0, 500);
 }
@@ -460,6 +501,7 @@ async function applyOneLine(
   lineId: string,
   head: Record<string, unknown>,
   scope: AuditScope,
+  reason: string,
 ): Promise<{ applied: boolean; alreadyApplied: boolean } | { error: string }> {
   const lineRes = await client.query(
     "SELECT id, product_id, expected_qty, counted_qty, adjusted_at FROM retail_stock_count_lines WHERE id = $1 AND count_id = $2 FOR UPDATE",
@@ -494,7 +536,7 @@ async function applyOneLine(
         scope.locationId,
         auditId,
         variance,
-        auditNote(head),
+        auditNote(head, reason),
         session.userId,
       ],
     );
@@ -511,6 +553,7 @@ export async function applyAuditLine(
   session: SessionClaims,
   auditId: string,
   lineId: string,
+  opts: { reason: string },
 ): Promise<{ audit: AuditDetail; alreadyApplied: boolean } | { error: string; missing?: boolean }> {
   const head = await client.query(
     `SELECT ${AUDIT_HEAD_COLS} FROM retail_stock_counts WHERE id = $1 AND count_type = 'audit' FOR UPDATE`,
@@ -519,11 +562,12 @@ export async function applyAuditLine(
   if (head.rowCount === 0) return { error: "Audit not found", missing: true };
   if (head.rows[0].status !== "draft") return { error: "This audit has already been finalized" };
   const scope = await resolveAuditScope(client, session.tenantId, (head.rows[0].branch_id as string | null) ?? null);
-  const outcome = await applyOneLine(client, session, auditId, lineId, head.rows[0], scope);
+  const outcome = await applyOneLine(client, session, auditId, lineId, head.rows[0], scope, opts.reason);
   if ("error" in outcome) return { error: outcome.error };
   await client.query("UPDATE retail_stock_counts SET updated_at = now() WHERE id = $1", [auditId]);
   await audit(client, session, "retail.stock_audit.apply_line", "retail_stock_count", auditId, {
     line_id: lineId,
+    reason: opts.reason,
     already_applied: outcome.alreadyApplied,
   });
   const detail = await fetchAuditDetail(client, auditId, {});
@@ -541,6 +585,7 @@ export async function applyAuditRemaining(
   client: PoolClient,
   session: SessionClaims,
   auditId: string,
+  opts: { reason: string; lineIds?: string[] },
 ): Promise<{ audit: AuditDetail; applied: number } | { error: string; missing?: boolean }> {
   const head = await client.query(
     `SELECT ${AUDIT_HEAD_COLS} FROM retail_stock_counts WHERE id = $1 AND count_type = 'audit' FOR UPDATE`,
@@ -550,11 +595,16 @@ export async function applyAuditRemaining(
   if (head.rows[0].status !== "draft") return { error: "This audit has already been finalized" };
   const scope = await resolveAuditScope(client, session.tenantId, (head.rows[0].branch_id as string | null) ?? null);
   const pendingRes = await client.query(
-    `SELECT id, product_id, expected_qty, counted_qty
-       FROM retail_stock_count_lines
-      WHERE count_id = $1 AND counted_qty IS NOT NULL AND adjusted_at IS NULL
-      ORDER BY product_id`,
-    [auditId],
+    opts.lineIds
+      ? `SELECT id, product_id, expected_qty, counted_qty
+           FROM retail_stock_count_lines
+          WHERE count_id = $1 AND id = ANY($2) AND counted_qty IS NOT NULL AND adjusted_at IS NULL
+          ORDER BY product_id`
+      : `SELECT id, product_id, expected_qty, counted_qty
+           FROM retail_stock_count_lines
+          WHERE count_id = $1 AND counted_qty IS NOT NULL AND adjusted_at IS NULL
+          ORDER BY product_id`,
+    opts.lineIds ? [auditId, opts.lineIds] : [auditId],
   );
   const onHand = await fetchOnHandByProduct(client, scope.scope);
   for (const raw of pendingRes.rows) {
@@ -565,17 +615,104 @@ export async function applyAuditRemaining(
   }
   let applied = 0;
   for (const raw of pendingRes.rows) {
-    const outcome = await applyOneLine(client, session, auditId, raw.id as string, head.rows[0], scope);
+    const outcome = await applyOneLine(client, session, auditId, raw.id as string, head.rows[0], scope, opts.reason);
     if ("error" in outcome) return { error: outcome.error };
     if (outcome.applied) applied += 1;
   }
   await client.query("UPDATE retail_stock_counts SET updated_at = now() WHERE id = $1", [auditId]);
   await audit(client, session, "retail.stock_audit.apply_all", "retail_stock_count", auditId, {
     applied,
+    reason: opts.reason,
+    selected: opts.lineIds ? opts.lineIds.length : null,
   });
   const detail = await fetchAuditDetail(client, auditId, {});
   if (!detail) return { error: "Audit could not be loaded after applying" };
   return { audit: detail, applied };
+}
+
+/**
+ * Reverse (void) one applied line (owner Dec 12, 2026): the
+ * variance is written back with the opposite sign through the
+ * same adjustment ledger (reason audit_variance, FEFO-aware via
+ * applyStockDelta), and the line returns to pending so it can be
+ * re-counted or re-applied. Works on draft AND finalized audits —
+ * a finalized audit stays closed, only this line reopens. A
+ * zero-variance line wrote no adjustment, so reversing it just
+ * clears the applied mark. Reversing twice is a no-op: a line
+ * that is not applied has nothing to reverse.
+ */
+export async function reverseAuditLine(
+  client: PoolClient,
+  session: SessionClaims,
+  auditId: string,
+  lineId: string,
+  opts: { reason: string },
+): Promise<{ audit: AuditDetail; reversed: boolean } | { error: string; missing?: boolean }> {
+  const head = await client.query(
+    `SELECT ${AUDIT_HEAD_COLS} FROM retail_stock_counts WHERE id = $1 AND count_type = 'audit' FOR UPDATE`,
+    [auditId],
+  );
+  if (head.rowCount === 0) return { error: "Audit not found", missing: true };
+  const lineRes = await client.query(
+    "SELECT id, product_id, expected_qty, counted_qty, adjusted_at FROM retail_stock_count_lines WHERE id = $1 AND count_id = $2 FOR UPDATE",
+    [lineId, auditId],
+  );
+  if (lineRes.rowCount === 0) return { error: "Audit line not found" };
+  const line = lineRes.rows[0];
+  if (line.adjusted_at === null) return { error: "This line has not been applied — nothing to reverse" };
+  if (line.counted_qty === null) return { error: "This line has no physical count" };
+  const variance = computeVariance(num(line.expected_qty), num(line.counted_qty));
+  if (variance !== 0) {
+    const scope = await resolveAuditScope(client, session.tenantId, (head.rows[0].branch_id as string | null) ?? null);
+    // A surplus reversal removes stock: refuse before any write
+    // when the branch stock cannot cover it.
+    if (variance > 0) {
+      const onHand = await fetchOnHandByProduct(client, scope.scope);
+      if ((onHand.get(line.product_id as string) ?? 0) - variance < 0) {
+        return { error: "Reversing this line removes more stock than is on hand — check the stock and try again" };
+      }
+    }
+    const applied = await applyStockDelta(
+      client,
+      session.tenantId,
+      {
+        productId: line.product_id as string,
+        batchId: null,
+        locationId: scope.locationId,
+        delta: -variance,
+      },
+      { scope: scope.scope },
+    );
+    if ("error" in applied) return { error: `Stock could not be reversed: ${applied.error}` };
+    await client.query(
+      `INSERT INTO retail_stock_adjustments
+         (tenant_id, product_id, batch_id, location_id, count_id, qty_delta, reason_code, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,'audit_variance',$7,$8)`,
+      [
+        session.tenantId,
+        line.product_id,
+        applied.appliedBatchIds[0] ?? null,
+        scope.locationId,
+        auditId,
+        -variance,
+        `${auditNote(head.rows[0], opts.reason)} · Reversal`,
+        session.userId,
+      ],
+    );
+  }
+  await client.query(
+    `UPDATE retail_stock_count_lines SET adjusted_at = NULL, adjusted_by = NULL, updated_at = now() WHERE id = $1`,
+    [lineId],
+  );
+  await client.query("UPDATE retail_stock_counts SET updated_at = now() WHERE id = $1", [auditId]);
+  await audit(client, session, "retail.stock_audit.reverse_line", "retail_stock_count", auditId, {
+    line_id: lineId,
+    reason: opts.reason,
+    variance,
+  });
+  const detail = await fetchAuditDetail(client, auditId, {});
+  if (!detail) return { error: "Audit could not be loaded after reversing" };
+  return { audit: detail, reversed: true };
 }
 
 /** Finalize: apply every remaining counted line, then close the
@@ -585,8 +722,9 @@ export async function finalizeAudit(
   client: PoolClient,
   session: SessionClaims,
   auditId: string,
+  opts: { reason: string },
 ): Promise<{ audit: AuditDetail } | { error: string; missing?: boolean }> {
-  const applied = await applyAuditRemaining(client, session, auditId);
+  const applied = await applyAuditRemaining(client, session, auditId, { reason: opts.reason });
   if ("error" in applied) return applied;
   await client.query(
     `UPDATE retail_stock_counts
@@ -596,6 +734,7 @@ export async function finalizeAudit(
   );
   await audit(client, session, "retail.stock_audit.finalize", "retail_stock_count", auditId, {
     applied: applied.applied,
+    reason: opts.reason,
   });
   const detail = await fetchAuditDetail(client, auditId, {});
   if (!detail) return { error: "Audit could not be loaded after finalizing" };
@@ -677,7 +816,7 @@ export async function scanAuditLine(
   const counted = r.counted_qty === null ? null : num(r.counted_qty);
   const variance = counted === null ? null : Math.round((counted - expected) * 1000) / 1000;
   const cost = num(r.cost_paisa);
-  const line: AuditLineView = {
+  const base: AuditLineView = {
     id: r.id as string,
     product_id: r.product_id as string,
     sku: r.sku as string,
@@ -693,7 +832,17 @@ export async function scanAuditLine(
     adjusted_at: r.adjusted_at ? String(r.adjusted_at) : null,
     adjusted_by_name: (r.adjusted_by_name as string | null) ?? null,
     live_on_hand: onHand.get(r.product_id as string) ?? 0,
+    blind_hidden: false,
   };
+  const line = maskAuditLineForBlind(base, {
+    blind: head.rows[0].blind === true,
+    status: head.rows[0].status as string,
+  });
+  if (line.blind_hidden) {
+    line.expected_qty = null;
+    line.variance_qty = null;
+    line.value_paisa = null;
+  }
   return { line, existed };
 }
 
@@ -708,10 +857,15 @@ export interface AuditReportRow {
   counted_qty: number;
   variance_qty: number;
   value_paisa: number;
+  /** Which count this line belongs to: 'audit', 'full' or 'cycle'
+   *  (owner Dec 12, 2026 — one report for the one flow). */
+  count_type: string;
+  /** True when this line's variance was applied to stock. */
+  applied: boolean;
 }
 
 export interface AuditReport {
-  sessions: { id: string; audit_date: string | null; counted_by: string | null; branch_name: string | null; status: string }[];
+  sessions: { id: string; audit_date: string | null; counted_by: string | null; branch_name: string | null; status: string; count_type: string }[];
   rows: AuditReportRow[];
   totals: {
     lines: number;
@@ -725,20 +879,22 @@ export interface AuditReport {
 
 /** Audit report: every counted line in the date range (audit_date
  *  — the count's own date, falling back to its creation date),
- *  with per-line variance + value, and loss/gain totals. */
+ *  with per-line variance + value, and loss/gain totals. Covers
+ *  audits AND full/cycle counts (owner Dec 12, 2026 — one report
+ *  for the one count-and-adjust flow). */
 export async function fetchAuditReport(
   client: PoolClient,
   args: { from: string; to: string; branchId?: string | null; q?: string | null },
 ): Promise<AuditReport> {
   const params: unknown[] = [args.from, args.to];
-  let where = "c.count_type = 'audit' AND COALESCE(c.audit_date, c.created_at::date) >= $1 AND COALESCE(c.audit_date, c.created_at::date) <= $2";
+  let where = "COALESCE(c.audit_date, c.created_at::date) >= $1 AND COALESCE(c.audit_date, c.created_at::date) <= $2";
   if (args.branchId) {
     params.push(args.branchId);
     where += ` AND c.branch_id = $${params.length}`;
   }
   const sessionsRes = await client.query(
     `SELECT c.id, COALESCE(c.audit_date, c.created_at::date)::text AS audit_date,
-            c.counted_by, b.name AS branch_name, c.status
+            c.counted_by, b.name AS branch_name, c.status, c.count_type
        FROM retail_stock_counts c
        LEFT JOIN branches b ON b.id = c.branch_id
       WHERE ${where}
@@ -756,10 +912,10 @@ export async function fetchAuditReport(
     }
     const rowsRes = await client.query(
       `SELECT l.count_id, COALESCE(c.audit_date, c.created_at::date)::text AS audit_date,
-              c.counted_by, b.name AS branch_name,
+              c.counted_by, b.name AS branch_name, c.count_type,
               COALESCE(p.sku, l.product_sku) AS sku,
               COALESCE(p.name, l.product_name) AS name,
-              l.expected_qty, l.counted_qty,
+              l.expected_qty, l.counted_qty, l.adjusted_at,
               COALESCE(l.cost_paisa, p.cost_paisa, 0) AS cost_paisa
          FROM retail_stock_count_lines l
          JOIN retail_stock_counts c ON c.id = l.count_id
@@ -782,6 +938,8 @@ export async function fetchAuditReport(
         counted_qty: num(r.counted_qty),
         variance_qty: variance,
         value_paisa: auditVarianceValuePaisa(variance, num(r.cost_paisa)),
+        count_type: r.count_type as string,
+        applied: r.adjusted_at !== null && r.adjusted_at !== undefined,
       };
     });
   }
@@ -805,6 +963,7 @@ export async function fetchAuditReport(
       counted_by: (r.counted_by as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       status: r.status as string,
+      count_type: r.count_type as string,
     })),
     rows,
     totals: {
