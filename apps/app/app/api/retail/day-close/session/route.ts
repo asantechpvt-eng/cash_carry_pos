@@ -189,7 +189,10 @@ export async function POST(req: Request) {
   const counter = resolved.scope.counterNo ?? counterNo;
 
   if (action === "reopen") {
-    const denied = await requireRole(session, ["owner", "supervisor"]);
+    // Cashier reopens their own closed shift from the gate (owner
+    // Dec 12: cashier opening = close amount, locked). Branch scope
+    // above already binds staff to their own branch.
+    const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
     if (denied) return denied;
   }
 
