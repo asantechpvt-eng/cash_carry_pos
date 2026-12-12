@@ -67,6 +67,10 @@ export interface EasyBucket {
 
 export interface EasyCount {
   counter_no: number;
+  /** (Dec 12) The branch the count row landed on — the close
+   *  response carries it so the Day Close page can open the
+   *  session gate on the right branch. */
+  branch_id?: string | null;
   counted_cash_paisa: number;
   expected_cash_paisa: number | null;
   variance_paisa: number | null;
@@ -428,7 +432,10 @@ export function DayCloseSteps({
   /** Counter numbers with activity today (for the selector). */
   counters: number[];
   easy: EasyBlock;
-  onClosed?: () => void;
+  /** (Dec 12) The close that just landed — counter + the branch
+   *  the session row actually closed on — so the caller can show
+   *  the session-open gate on the right branch. */
+  onClosed?: (closed: { counterNo: number; branchId: string | null }) => void;
 }) {
   const blind = easy.blind_close_enabled;
   const isPastDay =
@@ -440,6 +447,12 @@ export function DayCloseSteps({
   const [err, setErr] = useState<string | null>(null);
   const [closedNow, setClosedNow] = useState<EasyCount | null>(null);
   const [again, setAgain] = useState(false);
+  // (Dec 12) The branch the close actually landed on (the server
+  // resolves "All branches" to the open session's branch). A
+  // re-close ("Count again") names that branch explicitly, so it
+  // updates the same row instead of closing whichever session
+  // is still open.
+  const [closedBranchId, setClosedBranchId] = useState<string | null>(null);
   // (213) Close disposition: counted cash splits into bank deposit
   // + cash kept as tomorrow's opening float.
   const [depositRs, setDepositRs] = useState("");
@@ -501,10 +514,12 @@ export function DayCloseSteps({
         setBusy(false);
         return;
       }
+      const closeBranchId =
+        branchId !== "all" ? branchId : closedBranchId;
       const body = {
         businessDate: date,
         counterNo,
-        ...(branchId !== "all" ? { branchId } : {}),
+        ...(closeBranchId ? { branchId: closeBranchId } : {}),
         countedCashPaisa: countedPaisa,
         depositPaisa,
         ...(depositPaisa > 0 && depositBankId ? { depositBankId } : {}),
@@ -515,6 +530,7 @@ export function DayCloseSteps({
       setClosedNow(res.count);
       setAgain(false);
       setCountedRs("");
+      setClosedBranchId(res.count.branch_id ?? null);
       // (Dec 8, 2026 — Asan voice) Speak the closed day on this
       // device (AvatarCompanion listens). Fire-and-forget — a
       // missing listener or a TTS failure can never touch the close.
@@ -523,7 +539,7 @@ export function DayCloseSteps({
       } catch {
         /* voice is best-effort */
       }
-      onClosed?.();
+      onClosed?.({ counterNo, branchId: res.count.branch_id ?? null });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "The day could not be closed. Try again.");
     } finally {
@@ -723,8 +739,11 @@ export function DayClosePopup({
   branchId: string;
   onClose: () => void;
   /** Today shift closed: counter shows the blocking opening-float
-   *  gate immediately (owner Dec 10 ~21:57). */
-  onShiftClosed?: () => void;
+   *  gate immediately (owner Dec 10 ~21:57). Carries the counter
+   *  + the branch the session row actually closed on, so the
+   *  caller can show the gate on the right branch (owner Dec 12:
+   *  after Day Close the session-open screen must appear). */
+  onShiftClosed?: (closed: { counterNo: number; branchId: string | null }) => void;
   /** Pending day settle (owner Dec 10): close a past date with
    *  the same flow. Defaults to today, exactly as before. */
   date?: string;
@@ -817,9 +836,9 @@ export function DayClosePopup({
                 branchId={branchId || "all"}
                 counters={counters}
                 easy={data.easy}
-                onClosed={() => {
+                onClosed={(closed) => {
                   void load();
-                  if (!isPastDay) onShiftClosed?.();
+                  if (!isPastDay) onShiftClosed?.(closed);
                 }}
               />
             </div>

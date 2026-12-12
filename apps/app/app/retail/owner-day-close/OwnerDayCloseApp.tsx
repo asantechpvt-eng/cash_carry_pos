@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { csvEscape } from "@/lib/retail-csv";
-import { DayClosePopup } from "../day-close/EasyDayClose";
+import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import { PendingDayCloses } from "../day-close/PendingDayCloses";
 import {
   OWNER_DAY_CLOSE_PRESETS,
@@ -373,6 +373,18 @@ export default function OwnerDayCloseApp() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showClose, setShowClose] = useState(false);
+  // (Dec 12, owner: "day close k bd session open wali screen ay
+  // phr e opening float k sat session open ho") After a TODAY
+  // close the session-open screen appears right here, with the
+  // opening float — the day summary stays visible above, but the
+  // counter cannot punch again until the next session opens.
+  // Past-day settles never set this (DayClosePopup only calls
+  // onShiftClosed for today).
+  const [sessionGate, setSessionGate] = useState<{
+    date: string;
+    counterNo: number;
+    branchId: string | null;
+  } | null>(null);
 
   const range = useMemo(() => {
     if (preset === "custom") return { from: customFrom, to: customTo };
@@ -527,6 +539,25 @@ export default function OwnerDayCloseApp() {
           </button>
         </div>
       </div>
+
+      {/* (Dec 12) Session-open screen after a Day Close: the day
+          is closed, so the next session opens here with the
+          opening float (kept float prefilled) before any punching.
+          The summary below stays readable; the counter itself is
+          blocked by the closed session until this opens. */}
+      {sessionGate ? (
+        <div className="mb-5">
+          <p className="mb-2 text-base font-bold text-ink">
+            Day closed — open the next session to start punching again
+          </p>
+          <SessionCard
+            date={sessionGate.date}
+            counterNo={sessionGate.counterNo}
+            branchId={sessionGate.branchId ?? "all"}
+            onChanged={() => void load()}
+          />
+        </div>
+      ) : null}
 
       {/* Date chips + branch */}
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-panel p-3 shadow-sm">
@@ -1200,6 +1231,13 @@ export default function OwnerDayCloseApp() {
           onClose={() => {
             setShowClose(false);
             void load();
+          }}
+          onShiftClosed={(closed) => {
+            setSessionGate({
+              date: currentShiftDate(),
+              counterNo: closed.counterNo,
+              branchId: closed.branchId,
+            });
           }}
         />
       )}

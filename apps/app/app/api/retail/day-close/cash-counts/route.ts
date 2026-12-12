@@ -170,7 +170,9 @@ export async function POST(req: Request) {
       await audit(client, session, "retail.cash_count.submit", "retail_cash_count", count.id as string, {
         counter_no: parsed.input.counter_no,
         business_date: parsed.input.business_date,
-        branch_id: effectiveBranchId,
+        // (Dec 12) The close lands on the branch whose session was
+        // open — audit the row's branch, not the unscoped NULL.
+        branch_id: (count.branch_id as string | null) ?? effectiveBranchId,
         counted: parsed.input.counted_cash_paisa !== null,
       });
       return { count };
