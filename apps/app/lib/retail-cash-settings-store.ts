@@ -10,7 +10,7 @@ import {
 } from "@/lib/retail-cash-settings";
 
 export const CASH_SETTINGS_COLS =
-  "retail_cash_drawer_enabled, retail_idle_lock_minutes, retail_count_variance_threshold_paisa, retail_default_float_paisa";
+  "retail_cash_drawer_enabled, retail_idle_lock_minutes, retail_count_variance_threshold_paisa, retail_default_float_paisa, retail_opening_float_from_last_close";
 
 export async function fetchRetailCashSettings(client: PoolClient): Promise<RetailCashSettings> {
   const res = await client.query(

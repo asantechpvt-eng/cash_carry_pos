@@ -1364,6 +1364,10 @@ export interface CashSessionState {
   opened_at: string | null;
   closed_at: string | null;
   suggested_float_paisa: number | null;
+  /** (234) The float this session MUST open with, or null when the
+   *  float is free (setting OFF or no previous close). */
+  opening_float_locked_paisa?: number | null;
+  opening_float_from_last_close?: boolean;
 }
 
 export function SessionCard({
@@ -1379,6 +1383,7 @@ export function SessionCard({
 }) {
   const [session, setSession] = useState<CashSessionState | null>(null);
   const [suggested, setSuggested] = useState(0);
+  const [locked, setLocked] = useState<number | null>(null);
   const [floatRs, setFloatRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -1390,9 +1395,13 @@ export function SessionCard({
       const res = await apiGet<{
         session: CashSessionState;
         suggested_float_paisa: number;
+        opening_float_locked_paisa?: number | null;
       }>(`/api/retail/day-close/session?${query.toString()}`);
       setSession(res.session);
       setSuggested(res.suggested_float_paisa ?? 0);
+      // (234) The server is the truth: when it locks the float,
+      // the field shows the kept amount and cannot be changed.
+      setLocked(res.opening_float_locked_paisa ?? null);
       setErr(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Session could not be loaded.");
@@ -1481,6 +1490,8 @@ export function SessionCard({
             className="mt-3 flex flex-wrap items-end gap-3"
             onKeyDown={(e) =>
               handleEnterToNextField(e, () => {
+                // (234) Locked: Enter opens with the kept amount.
+                if (locked !== null) return void reopenSession(locked);
                 const paisa = rupeesToPaisa(floatRs);
                 if (paisa !== null && paisa >= 0) void reopenSession(paisa);
               })
@@ -1492,9 +1503,10 @@ export function SessionCard({
                 className={inputCls}
                 type="text"
                 inputMode="decimal"
-                placeholder={session.next_float_paisa ? String(session.next_float_paisa / 100) : "0"}
-                value={floatRs}
+                placeholder={locked !== null ? String(locked / 100) : session.next_float_paisa ? String(session.next_float_paisa / 100) : "0"}
+                value={locked !== null ? String(locked / 100) : floatRs}
                 autoFocus
+                disabled={locked !== null}
                 onChange={(e) => setFloatRs(e.target.value)}
                 aria-label="Opening float in rupees"
               />
@@ -1504,6 +1516,8 @@ export function SessionCard({
               className={btnCls}
               disabled={busy}
               onClick={() => {
+                // (234) Locked: the kept amount is the only float.
+                if (locked !== null) return void reopenSession(locked);
                 const paisa =
                   floatRs.trim() === ""
                     ? (session.next_float_paisa ?? 0)
@@ -1517,21 +1531,28 @@ export function SessionCard({
             >
               {busy ? "Opening…" : "Open Session"}
             </button>
-            <button
-              type="button"
-              className={btnGhostCls}
-              disabled={busy}
-              onClick={() => void reopenSession(0)}
-            >
-              Open with Rs 0
-            </button>
+            {locked === null && (
+              <button
+                type="button"
+                className={btnGhostCls}
+                disabled={busy}
+                onClick={() => void reopenSession(0)}
+              >
+                Open with Rs 0
+              </button>
+            )}
           </div>
-          {session.next_float_paisa !== null && session.next_float_paisa > 0 && (
+          {locked !== null ? (
+            <p className="mt-2 text-sm text-muted">
+              Opening float is {formatPaisa(locked)} — the cash kept from the last close.
+              The owner can change this in Settings.
+            </p>
+          ) : session.next_float_paisa !== null && session.next_float_paisa > 0 ? (
             <p className="mt-2 text-sm text-muted">
               Float kept from the shift close: {formatPaisa(session.next_float_paisa)} — press
               Open Session to use it, or write a different amount.
             </p>
-          )}
+          ) : null}
         </div>
       )}
       {session.state === "not_open" && (
@@ -1544,6 +1565,8 @@ export function SessionCard({
             className="mt-3 flex flex-wrap items-end gap-3"
             onKeyDown={(e) =>
               handleEnterToNextField(e, () => {
+                // (234) Locked: Enter opens with the kept amount.
+                if (locked !== null) return void openSession(locked);
                 const paisa = rupeesToPaisa(floatRs);
                 if (paisa !== null && paisa >= 0) void openSession(paisa);
               })
@@ -1555,9 +1578,10 @@ export function SessionCard({
                 className={inputCls}
                 type="text"
                 inputMode="decimal"
-                placeholder={suggested > 0 ? String(suggested / 100) : "0"}
-                value={floatRs}
+                placeholder={locked !== null ? String(locked / 100) : suggested > 0 ? String(suggested / 100) : "0"}
+                value={locked !== null ? String(locked / 100) : floatRs}
                 autoFocus
+                disabled={locked !== null}
                 onChange={(e) => setFloatRs(e.target.value)}
                 aria-label="Opening float in rupees"
               />
@@ -1567,6 +1591,8 @@ export function SessionCard({
               className={btnCls}
               disabled={busy}
               onClick={() => {
+                // (234) Locked: the kept amount is the only float.
+                if (locked !== null) return void openSession(locked);
                 const paisa =
                   floatRs.trim() === "" ? suggested : rupeesToPaisa(floatRs);
                 if (paisa === null || paisa < 0) {
@@ -1578,21 +1604,28 @@ export function SessionCard({
             >
               {busy ? "Opening…" : "Open Session"}
             </button>
-            <button
-              type="button"
-              className={btnGhostCls}
-              disabled={busy}
-              onClick={() => void openSession(0)}
-            >
-              Open with Rs 0
-            </button>
+            {locked === null && (
+              <button
+                type="button"
+                className={btnGhostCls}
+                disabled={busy}
+                onClick={() => void openSession(0)}
+              >
+                Open with Rs 0
+              </button>
+            )}
           </div>
-          {suggested > 0 && (
+          {locked !== null ? (
+            <p className="mt-2 text-sm text-muted">
+              Opening float is {formatPaisa(locked)} — the cash kept from the last close.
+              The owner can change this in Settings.
+            </p>
+          ) : suggested > 0 ? (
             <p className="mt-2 text-sm text-muted">
               Float carried from last close: {formatPaisa(suggested)} — press
               Open Session to use it, or write a different amount.
             </p>
-          )}
+          ) : null}
         </div>
       )}
       {err && (

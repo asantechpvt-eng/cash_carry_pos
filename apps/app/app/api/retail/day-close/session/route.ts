@@ -28,6 +28,7 @@ import {
   parseDenominations,
 } from "@/lib/retail-cash-counts";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
+import { openingFloatLockedPaisa } from "@/lib/retail-cash-settings";
 import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -133,6 +134,15 @@ export async function GET(req: Request) {
       default_float_paisa: settings.retail_default_float_paisa,
       suggested_float_paisa:
         cashSession.suggested_float_paisa ?? settings.retail_default_float_paisa,
+      // (234) When the owner leaves the last-close float ON, the
+      // next session opens ONLY with the cash kept from the last
+      // close (counted − deposit). Null = free entry (setting OFF
+      // or no previous close).
+      opening_float_from_last_close: settings.retail_opening_float_from_last_close,
+      opening_float_locked_paisa: openingFloatLockedPaisa(
+        settings,
+        cashSession.suggested_float_paisa,
+      ),
     };
   });
   return NextResponse.json({ date, counter_no: counter, branch_id: branchId, ...data });
@@ -206,7 +216,28 @@ export async function POST(req: Request) {
 
   try {
     const outcome = await withTenant(session.tenantId, async (client) => {
+      const settings = await fetchRetailCashSettings(client);
       if (action === "open") {
+        // (234) Server enforces the last-close float — the client
+        // lock is display only. When the setting is ON and a
+        // previous close kept cash for this counter+branch, the
+        // session opens ONLY with that amount (counted − deposit).
+        // No float sent at all => the kept amount itself.
+        const existing = await fetchCashSession(client, date, counter, branchId);
+        const locked = openingFloatLockedPaisa(settings, existing.suggested_float_paisa);
+        const floatProvided =
+          body.denominations !== undefined && body.denominations !== null
+            ? true
+            : typeof body.floatPaisa === "number";
+        if (locked !== null) {
+          if (floatProvided && floatPaisa !== locked) {
+            return {
+              error: `Opening float must be Rs ${(locked / 100).toLocaleString("en-PK")} — that is the cash kept from the last close. The owner can change this in Settings.`,
+              status: 400,
+            } as const;
+          }
+          floatPaisa = locked;
+        }
         const opened = await openCashSession(client, session.tenantId, session.userId, {
           businessDate: date,
           counterNo: counter,
@@ -226,6 +257,23 @@ export async function POST(req: Request) {
       // Reopen: reverse + remove the close-time deposit first so
       // bank cash returns to the drawer figures exactly.
       const before = await fetchCashSession(client, date, counter, branchId);
+      // (234) Re-opening a closed session is the same next session
+      // — when the last-close float is ON it re-opens ONLY with the
+      // cash that close kept (counted − deposit). No float sent =>
+      // the kept amount itself.
+      const reopenLocked =
+        before.state === "closed" ? openingFloatLockedPaisa(settings, before.next_float_paisa) : null;
+      const reopenFloatProvided =
+        body.floatPaisa !== undefined && body.floatPaisa !== null;
+      if (reopenLocked !== null) {
+        if (reopenFloatProvided && floatPaisa !== reopenLocked) {
+          return {
+            error: `Opening float must be Rs ${(reopenLocked / 100).toLocaleString("en-PK")} — that is the cash kept from the last close. The owner can change this in Settings.`,
+            status: 400,
+          } as const;
+        }
+        floatPaisa = reopenLocked;
+      }
       if (before.state === "closed" && before.count_id) {
         const deposits = await client.query<{
           id: string;
@@ -248,7 +296,7 @@ export async function POST(req: Request) {
           await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [d.id]);
         }
       }
-      const reopened = await reopenCashSession(client, date, counter, branchId, body.floatPaisa !== undefined && body.floatPaisa !== null ? floatPaisa : undefined);
+      const reopened = await reopenCashSession(client, date, counter, branchId, reopenLocked !== null || reopenFloatProvided ? floatPaisa : undefined);
       if ("error" in reopened) return reopened;
       await audit(client, session, "retail.session.reopen", "retail_cash_count", reopened.countId, {
         counter_no: counter,

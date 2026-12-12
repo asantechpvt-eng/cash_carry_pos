@@ -8,6 +8,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -62,6 +63,18 @@ export async function PATCH(req: Request) {
   if (retailCashPatchIsEmpty(parsed.patch)) {
     return badRequest("Provide at least one setting to update");
   }
+  // (234) The opening-float lock is the owner's switch alone: a
+  // supervisor may save the other cash settings, but only the
+  // owner can turn the last-close float on or off.
+  if (parsed.patch.retail_opening_float_from_last_close !== undefined) {
+    const role = await sessionRole(session);
+    if (role !== "owner") {
+      return NextResponse.json(
+        { error: "Only the owner can change the opening float setting." },
+        { status: 403 },
+      );
+    }
+  }
   const patch = parsed.patch;
   const settings = await withTenant(session.tenantId, async (client) => {
     const current = await client.query(`SELECT ${CASH_SETTINGS_COLS} FROM tenant_settings WHERE tenant_id = $1`, [session.tenantId]);
@@ -72,17 +85,21 @@ export async function PATCH(req: Request) {
       retail_count_variance_threshold_paisa:
         patch.retail_count_variance_threshold_paisa ?? cur.retail_count_variance_threshold_paisa,
       retail_default_float_paisa: patch.retail_default_float_paisa ?? cur.retail_default_float_paisa,
+      retail_opening_float_from_last_close:
+        patch.retail_opening_float_from_last_close ?? cur.retail_opening_float_from_last_close,
     };
     await client.query(
       `INSERT INTO tenant_settings
          (tenant_id, retail_cash_drawer_enabled, retail_idle_lock_minutes,
-          retail_count_variance_threshold_paisa, retail_default_float_paisa)
-       VALUES ($1, $2, $3, $4, $5)
+          retail_count_variance_threshold_paisa, retail_default_float_paisa,
+          retail_opening_float_from_last_close)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_cash_drawer_enabled = EXCLUDED.retail_cash_drawer_enabled,
          retail_idle_lock_minutes = EXCLUDED.retail_idle_lock_minutes,
          retail_count_variance_threshold_paisa = EXCLUDED.retail_count_variance_threshold_paisa,
          retail_default_float_paisa = EXCLUDED.retail_default_float_paisa,
+         retail_opening_float_from_last_close = EXCLUDED.retail_opening_float_from_last_close,
          updated_at = now()`,
       [
         session.tenantId,
@@ -90,6 +107,7 @@ export async function PATCH(req: Request) {
         values.retail_idle_lock_minutes,
         values.retail_count_variance_threshold_paisa,
         values.retail_default_float_paisa,
+        values.retail_opening_float_from_last_close,
       ],
     );
     await audit(client, session, "retail.settings.cash.update", "tenant_settings", session.tenantId, { ...values });
