@@ -32,14 +32,14 @@ test("moneyClsFor plain: no colour at all", () => {
 });
 
 test("ReportMoney component pins: exact formatPaisa figure, colour from moneyClsFor", () => {
-  const src = readFileSync(new URL("./retail-report-design.tsx", import.meta.url), "utf8");
+  const src = readFileSync(new URL("./retail-report-design-components.tsx", import.meta.url), "utf8");
   assert.match(src, /formatPaisa\(paisa\)/);
   assert.match(src, /moneyClsFor\(paisa, mode\)/);
   assert.doesNotMatch(src, /Math\.abs|toFixed/);
 });
 
 test("ReportHeaderBand pins: dark green band, white title, code chip, meta line", () => {
-  const src = readFileSync(new URL("./retail-report-design.tsx", import.meta.url), "utf8");
+  const src = readFileSync(new URL("./retail-report-design-components.tsx", import.meta.url), "utf8");
   assert.match(src, /from-emerald-900 via-emerald-800 to-emerald-700/);
   assert.match(src, /text-white/);
   assert.match(src, /join\(" · "\)/);
