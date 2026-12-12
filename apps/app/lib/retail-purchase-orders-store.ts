@@ -10,6 +10,7 @@
 // RLS confines all reads/writes to the caller's tenant.
 import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
+import { todayInKarachi } from "@/lib/customers";
 import { audit } from "@/lib/api";
 import {
   createGrn,
@@ -359,6 +360,9 @@ export async function receivePo(
       cost_paisa: line.cost_paisa,
       batch_no: line.batch_no,
       expiry_date: line.expiry_date,
+      // MFG defaults to the receive day, same as a manual GRN
+      // (parseGrnBody) — the batch always has an MFG to print.
+      mfg_date: todayInKarachi(),
     })),
   });
   if ("error" in grn) return { error: grn.error };
