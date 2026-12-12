@@ -144,6 +144,11 @@ test("A-01: income statement lines tie to net income", () => {
       { category: "Utilities", total_paisa: 20_000 },
     ],
     manual_profits_paisa: 7_000,
+    stock_audit_variance_paisa: 0,
+    stock_audit_shortage_paisa: 0,
+    stock_audit_surplus_paisa: 0,
+    cash_shortage_paisa: 0,
+    cash_extra_paisa: 0,
   });
   // Net revenue: 1,000,000 - 50,000 (discounts already include the
   // 10,000 scheme + 5,000 loyalty) - 30,000 - 0 - 1,000 = 919,000
@@ -171,9 +176,134 @@ test("A-01: scheme + loyalty are breakdown lines, never double-subtracted", () =
     cogs_returned_paisa: 0,
     expenses_by_category: [],
     manual_profits_paisa: 0,
+    stock_audit_variance_paisa: 0,
+    stock_audit_shortage_paisa: 0,
+    stock_audit_surplus_paisa: 0,
+    cash_shortage_paisa: 0,
+    cash_extra_paisa: 0,
   });
   // Discounts are 15,000 once — the scheme/loyalty lines only detail it.
   assert.equal(stmt.net_revenue_paisa, 85_000);
+});
+
+test("A-01: stock audit shortage lowers net income by exactly the variance", () => {
+  const stmt = buildIncomeStatement({
+    bills: 0,
+    gross_paisa: 0,
+    discount_paisa: 0,
+    scheme_discount_paisa: 0,
+    loyalty_redeem_paisa: 0,
+    returns_paisa: 0,
+    tax_paisa: 0,
+    adjustments_paisa: 0,
+    cogs_paisa: 0,
+    cogs_returned_paisa: 0,
+    expenses_by_category: [],
+    manual_profits_paisa: 0,
+    stock_audit_variance_paisa: -25_000,
+    stock_audit_shortage_paisa: 25_000,
+    stock_audit_surplus_paisa: 0,
+    cash_shortage_paisa: 0,
+    cash_extra_paisa: 0,
+  });
+  const line = stmt.lines.find((l) => l.label === "Stock audit variance");
+  assert.equal(line?.amount_paisa, -25_000);
+  assert.equal(line?.record_type, "Stock Audit");
+  assert.equal(stmt.stock_audit_variance_paisa, -25_000);
+  // No sales, no expenses: net income is exactly the shortage.
+  assert.equal(stmt.net_income_paisa, -25_000);
+  const netLine = stmt.lines.find((l) => l.label === "Net income");
+  assert.equal(netLine?.amount_paisa, -25_000);
+});
+
+test("A-01: stock audit surplus raises net income; lines sum to net income", () => {
+  const stmt = buildIncomeStatement({
+    bills: 10,
+    gross_paisa: 1_000_000,
+    discount_paisa: 50_000,
+    scheme_discount_paisa: 10_000,
+    loyalty_redeem_paisa: 5_000,
+    returns_paisa: 30_000,
+    tax_paisa: 0,
+    adjustments_paisa: -1_000,
+    cogs_paisa: 600_000,
+    cogs_returned_paisa: 18_000,
+    expenses_by_category: [{ category: "Rent", total_paisa: 100_000 }],
+    manual_profits_paisa: 7_000,
+    stock_audit_variance_paisa: 12_000,
+    stock_audit_shortage_paisa: 3_000,
+    stock_audit_surplus_paisa: 15_000,
+    cash_shortage_paisa: 0,
+    cash_extra_paisa: 0,
+  });
+  // Gross profit 337,000 (as in the tie test) + 12,000 variance
+  // - 100,000 expenses + 7,000 manual = 256,000.
+  assert.equal(stmt.net_income_paisa, 256_000);
+  const line = stmt.lines.find((l) => l.label === "Stock audit variance");
+  assert.equal(line?.amount_paisa, 12_000);
+  assert.match(line?.note ?? "", /Shortage Rs 30\.00 · Surplus Rs 150\.00/);
+  // Every line carries a Record Type, and the variance line sits
+  // between Gross profit and the expense lines.
+  for (const l of stmt.lines) {
+    assert.ok(l.record_type.length > 0, `${l.label} has no record_type`);
+  }
+  const labels = stmt.lines.map((l) => l.label);
+  assert.ok(labels.indexOf("Stock audit variance") > labels.indexOf("Gross profit"));
+  assert.ok(labels.indexOf("Stock audit variance") < labels.indexOf("Less: Rent"));
+  assert.equal(stmt.lines.find((l) => l.label === "Gross sales")?.record_type, "Sale");
+  assert.equal(stmt.lines.find((l) => l.label === "Less: Returns")?.record_type, "Return");
+  assert.equal(stmt.lines.find((l) => l.label === "Less: Rent")?.record_type, "Expense");
+  assert.equal(stmt.lines.find((l) => l.label === "Add: Manual profits")?.record_type, "Manual Profit");
+  assert.equal(stmt.lines.find((l) => l.label === "Net income")?.record_type, "Total");
+});
+
+test("A-01: cash shortage + cash extra break out without double-counting", () => {
+  const stmt = buildIncomeStatement({
+    bills: 10,
+    gross_paisa: 1_000_000,
+    discount_paisa: 50_000,
+    scheme_discount_paisa: 10_000,
+    loyalty_redeem_paisa: 5_000,
+    returns_paisa: 30_000,
+    tax_paisa: 0,
+    adjustments_paisa: -1_000,
+    cogs_paisa: 600_000,
+    cogs_returned_paisa: 18_000,
+    // Shortage Rs 50 sits inside expenses; extra Rs 75 sits inside
+    // manual profits — the statement must show each once, not twice.
+    expenses_by_category: [
+      { category: "Rent", total_paisa: 100_000 },
+      { category: "Cash Shortage", total_paisa: 5_000 },
+    ],
+    manual_profits_paisa: 8_200,
+    stock_audit_variance_paisa: 0,
+    stock_audit_shortage_paisa: 0,
+    stock_audit_surplus_paisa: 0,
+    cash_shortage_paisa: 5_000,
+    cash_extra_paisa: 7_500,
+  });
+  // Gross profit 337,000 - expenses 105,000 + manual 8,200 = 240,200.
+  // (The shortage is inside the 105,000; the extra inside the 8,200.)
+  assert.equal(stmt.total_expenses_paisa, 105_000);
+  assert.equal(stmt.net_income_paisa, 240_200);
+  const shortage = stmt.lines.find((l) => l.label === "Less: Cash Shortage");
+  assert.equal(shortage?.amount_paisa, -5_000);
+  assert.equal(shortage?.record_type, "Cash Shortage");
+  const extra = stmt.lines.find((l) => l.label === "Add: Cash Extra");
+  assert.equal(extra?.amount_paisa, 7_500);
+  assert.equal(extra?.record_type, "Cash Extra");
+  // The generic lines carry the remainders only: no second
+  // "Less: Cash Shortage" category line, and Manual profits is
+  // 8,200 - 7,500 = 700.
+  assert.equal(stmt.lines.filter((l) => l.label === "Less: Cash Shortage").length, 1);
+  assert.equal(stmt.lines.find((l) => l.label === "Add: Manual profits")?.amount_paisa, 700);
+  assert.equal(stmt.lines.find((l) => l.label === "Less: Rent")?.amount_paisa, -100_000);
+  // Placement: shortage among expenses, extra after total expenses.
+  const labels = stmt.lines.map((l) => l.label);
+  assert.ok(labels.indexOf("Less: Cash Shortage") > labels.indexOf("Less: Rent"));
+  assert.ok(labels.indexOf("Less: Cash Shortage") < labels.indexOf("Total expenses"));
+  assert.ok(labels.indexOf("Add: Cash Extra") > labels.indexOf("Total expenses"));
+  assert.ok(labels.indexOf("Add: Cash Extra") < labels.indexOf("Net income"));
 });
 
 test("A-02: inventory worth — retail value, margin and totals tie", () => {

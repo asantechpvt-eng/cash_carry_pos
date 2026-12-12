@@ -29,6 +29,10 @@ import {
 import { fetchSupplierLedger } from "@/lib/retail-supplier-ledger-store";
 import { fetchRetailExpenses } from "@/lib/retail-expenses-store";
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
+import {
+  CASH_EXTRA_SOURCE_PREFIX,
+  CASH_SHORTAGE_CATEGORY,
+} from "@/lib/retail-cash-variance-hit";
 import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL } from "@/lib/retail-banks";
 import { businessShiftDateSql, shiftDateSql } from "@/lib/retail-shift-time";
 
@@ -402,6 +406,37 @@ export async function fetchIncomeStatement(
   );
   const expenses = await fetchRetailExpenses(client, { from, to });
   const manualProfits = await fetchManualProfits(client, { from, to });
+  // Stock audit variance (A-01): finalized stock counts only —
+  // count_variance rows are written only at count finalize, and
+  // audit_variance rows only when an Audit Stock line is applied
+  // — both are the same audit result through the two count flows,
+  // so BOTH reason codes count here. A query on count_variance
+  // alone would miss every variance the owner enters through the
+  // Audit Stock screen. Valued at batch cost: the adjustment's
+  // own batch when it names one, else the product's earliest-expiry
+  // batch (the batch a removal draws from first), else the
+  // product's catalog cost. Shortage (negative delta) is a loss,
+  // surplus (positive delta) is a gain; the signed net feeds A-01.
+  // Standalone adjustments (damage, expiry, theft, correction, …)
+  // are NOT counted here — only the audit.
+  const audit = await client.query(
+    `SELECT COALESCE(SUM(ROUND(a.qty_delta * COALESCE(b.cost_paisa, pb.cost_paisa, p.cost_paisa))), 0) AS variance_paisa,
+            COALESCE(SUM(CASE WHEN a.qty_delta < 0 THEN ROUND(-a.qty_delta * COALESCE(b.cost_paisa, pb.cost_paisa, p.cost_paisa)) ELSE 0 END), 0) AS shortage_paisa,
+            COALESCE(SUM(CASE WHEN a.qty_delta > 0 THEN ROUND(a.qty_delta * COALESCE(b.cost_paisa, pb.cost_paisa, p.cost_paisa)) ELSE 0 END), 0) AS surplus_paisa
+       FROM retail_stock_adjustments a
+       JOIN products p ON p.id = a.product_id
+       LEFT JOIN stock_batches b ON b.id = a.batch_id
+       LEFT JOIN LATERAL (
+         SELECT cost_paisa FROM stock_batches
+          WHERE product_id = a.product_id
+          ORDER BY expiry_date NULLS LAST, created_at ASC
+          LIMIT 1
+       ) pb ON true
+      WHERE a.reason_code IN ('count_variance', 'audit_variance')
+        AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
+        AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
+    [from, to],
+  );
   const s = sales.rows[0];
   const figures: IncomeStatementFigures = {
     bills: num(s.bills),
@@ -419,6 +454,20 @@ export async function fetchIncomeStatement(
       total_paisa: e.total_paisa,
     })),
     manual_profits_paisa: manualProfits.reduce((sum, m) => sum + m.amount_paisa, 0),
+    stock_audit_variance_paisa: num(audit.rows[0]?.variance_paisa),
+    stock_audit_shortage_paisa: num(audit.rows[0]?.shortage_paisa),
+    stock_audit_surplus_paisa: num(audit.rows[0]?.surplus_paisa),
+    // Cash Shortage / Cash Extra are breakouts of figures A-01
+    // already carries: the shortage is the "Cash Shortage"
+    // category inside expenses_by_category, the extra is the
+    // "Cash Extra — Counter N" rows inside manual profits. Read
+    // from those same lists so the lines can never disagree with
+    // the totals they break out of.
+    cash_shortage_paisa:
+      expenses.by_category.find((e) => e.category === CASH_SHORTAGE_CATEGORY)?.total_paisa ?? 0,
+    cash_extra_paisa: manualProfits
+      .filter((m) => m.source.startsWith(CASH_EXTRA_SOURCE_PREFIX))
+      .reduce((sum, m) => sum + m.amount_paisa, 0),
   };
   return { figures, statement: buildIncomeStatement(figures) };
 }

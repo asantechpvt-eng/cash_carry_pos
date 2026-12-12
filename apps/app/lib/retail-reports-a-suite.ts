@@ -340,6 +340,39 @@ export interface IncomeStatementFigures {
   expenses_by_category: { category: string; total_paisa: number }[];
   /** Manual profits in the range (hand-entered profit the till did not capture). */
   manual_profits_paisa: number;
+  /**
+   * Stock audit variance in the range, valued at batch cost:
+   * signed net (surplus − shortage) in paisa — a shortage is
+   * stock the count found missing (a loss), a surplus is stock
+   * the count found extra (a gain). Sourced from
+   * retail_stock_adjustments rows with reason_code
+   * 'count_variance' (stock count finalize) or 'audit_variance'
+   * (Audit Stock line apply) — the two flows write different
+   * codes for the same audit result, so both count here;
+   * standalone adjustments (damage, expiry, theft,
+   * correction, …) are NOT in this figure.
+   */
+  stock_audit_variance_paisa: number;
+  /** Shortage half of the variance (≥ 0 paisa at batch cost). */
+  stock_audit_shortage_paisa: number;
+  /** Surplus half of the variance (≥ 0 paisa at batch cost). */
+  stock_audit_surplus_paisa: number;
+  /**
+   * Cash Shortage in the range (≥ 0 paisa): counted cash less than
+   * expected at Shift Close — a "Cash Shortage" expense (head
+   * 5060) that lowers net income. It is already inside
+   * expenses_by_category under that category; the statement breaks
+   * it out as its own line and must NOT subtract it twice.
+   */
+  cash_shortage_paisa: number;
+  /**
+   * Cash Extra in the range (≥ 0 paisa): counted cash more than
+   * expected at Shift Close — a "Cash Extra" manual profit (head
+   * 4040, Other Income) that raises net income. It is already
+   * inside manual_profits_paisa; the statement breaks it out as
+   * its own line and must NOT add it twice.
+   */
+  cash_extra_paisa: number;
 }
 
 export interface IncomeStatementLine {
@@ -349,6 +382,13 @@ export interface IncomeStatementLine {
   bold?: boolean;
   /** A note under the line (e.g. the returns tax-share footnote). */
   note?: string;
+  /**
+   * Record Type — what kind of record this line comes from
+   * (Sale, Return, Expense, Stock Audit, Manual Profit, Total).
+   * Shown as the "Record Type" column on A-01 so every line is
+   * labelled by its source.
+   */
+  record_type: string;
 }
 
 export interface IncomeStatement {
@@ -356,7 +396,14 @@ export interface IncomeStatement {
   net_revenue_paisa: number;
   gross_profit_paisa: number;
   total_expenses_paisa: number;
+  /** Signed stock audit variance in the range (surplus − shortage, at batch cost). */
+  stock_audit_variance_paisa: number;
   net_income_paisa: number;
+}
+
+/** Format paisa as plain "Rs 1,234.56" for a line note (no helper lives in this pure module). */
+function formatRs(paisa: number): string {
+  return `Rs ${(paisa / 100).toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /**
@@ -378,35 +425,68 @@ export function buildIncomeStatement(
     f.gross_paisa - totalDiscounts - f.returns_paisa - f.tax_paisa + f.adjustments_paisa;
   const netCogs = f.cogs_paisa - f.cogs_returned_paisa;
   const grossProfit = netRevenue - netCogs;
+  // Stock audit variance: a shortage is stock the count found
+  // missing (a loss, lowers net income), a surplus is stock the
+  // count found extra (a gain, raises net income). It sits between
+  // gross profit and expenses — it is a stock result, not an
+  // operating expense, and not part of revenue or COGS.
+  const auditVariance = f.stock_audit_variance_paisa;
   const totalExpenses = f.expenses_by_category.reduce(
     (s, e) => s + e.total_paisa,
     0,
   );
-  const netIncome = grossProfit - totalExpenses + f.manual_profits_paisa;
+  const netIncome = grossProfit + auditVariance - totalExpenses + f.manual_profits_paisa;
+  // Cash Shortage / Cash Extra are breakouts, not additions: the
+  // shortage already sits inside expenses_by_category (category
+  // "Cash Shortage") and the extra already sits inside
+  // manual_profits_paisa — so the generic lines below exclude them
+  // and the totals above stay exact.
+  const otherExpenses = f.expenses_by_category.filter((e) => e.category !== "Cash Shortage");
+  const otherManualProfits = f.manual_profits_paisa - f.cash_extra_paisa;
   const lines: IncomeStatementLine[] = [
-    { label: "Gross sales", amount_paisa: f.gross_paisa },
-    { label: "Less: Discounts", amount_paisa: -totalDiscounts },
-    { label: "  of which: Scheme discounts", amount_paisa: -f.scheme_discount_paisa, note: "Included in Discounts above — shown for detail, not subtracted twice." },
-    { label: "  of which: Loyalty redeemed", amount_paisa: -f.loyalty_redeem_paisa, note: "Included in Discounts above — shown for detail, not subtracted twice." },
-    { label: "Less: Returns", amount_paisa: -f.returns_paisa, note: "Returns include any sales-tax share on the returned lines; with GST off the figure is exact." },
-    { label: "Less: Sales tax collected", amount_paisa: -f.tax_paisa },
-    { label: "Receipt adjustments", amount_paisa: f.adjustments_paisa },
-    { label: "Net revenue", amount_paisa: netRevenue, bold: true },
-    { label: "Less: Cost of goods sold", amount_paisa: -netCogs },
-    { label: "Gross profit", amount_paisa: grossProfit, bold: true },
-    ...f.expenses_by_category.map((e) => ({
+    { label: "Gross sales", amount_paisa: f.gross_paisa, record_type: "Sale" },
+    { label: "Less: Discounts", amount_paisa: -totalDiscounts, record_type: "Sale" },
+    { label: "  of which: Scheme discounts", amount_paisa: -f.scheme_discount_paisa, note: "Included in Discounts above — shown for detail, not subtracted twice.", record_type: "Sale" },
+    { label: "  of which: Loyalty redeemed", amount_paisa: -f.loyalty_redeem_paisa, note: "Included in Discounts above — shown for detail, not subtracted twice.", record_type: "Sale" },
+    { label: "Less: Returns", amount_paisa: -f.returns_paisa, note: "Returns include any sales-tax share on the returned lines; with GST off the figure is exact.", record_type: "Return" },
+    { label: "Less: Sales tax collected", amount_paisa: -f.tax_paisa, record_type: "Sale" },
+    { label: "Receipt adjustments", amount_paisa: f.adjustments_paisa, record_type: "Sale" },
+    { label: "Net revenue", amount_paisa: netRevenue, bold: true, record_type: "Total" },
+    { label: "Less: Cost of goods sold", amount_paisa: -netCogs, record_type: "Sale" },
+    { label: "Gross profit", amount_paisa: grossProfit, bold: true, record_type: "Total" },
+    {
+      label: "Stock audit variance",
+      amount_paisa: auditVariance,
+      note: `Shortage ${formatRs(f.stock_audit_shortage_paisa)} · Surplus ${formatRs(f.stock_audit_surplus_paisa)}, valued at batch cost from finalized stock counts. A shortage lowers net income; a surplus raises it.`,
+      record_type: "Stock Audit",
+    },
+    ...otherExpenses.map((e) => ({
       label: `Less: ${e.category}`,
       amount_paisa: -e.total_paisa,
+      record_type: "Expense",
     })),
-    { label: "Total expenses", amount_paisa: -totalExpenses, bold: true },
-    { label: "Add: Manual profits", amount_paisa: f.manual_profits_paisa },
-    { label: "Net income", amount_paisa: netIncome, bold: true },
+    {
+      label: "Less: Cash Shortage",
+      amount_paisa: -f.cash_shortage_paisa,
+      note: "Counted cash less than expected at Shift Close (head 5060). Included in Total expenses below — shown here on its own line, not subtracted twice.",
+      record_type: "Cash Shortage",
+    },
+    { label: "Total expenses", amount_paisa: -totalExpenses, bold: true, record_type: "Total" },
+    {
+      label: "Add: Cash Extra",
+      amount_paisa: f.cash_extra_paisa,
+      note: "Counted cash more than expected at Shift Close (head 4040, Other Income). Already inside Manual profits below — shown here on its own line, not added twice.",
+      record_type: "Cash Extra",
+    },
+    { label: "Add: Manual profits", amount_paisa: otherManualProfits, record_type: "Manual Profit" },
+    { label: "Net income", amount_paisa: netIncome, bold: true, record_type: "Total" },
   ];
   return {
     lines,
     net_revenue_paisa: netRevenue,
     gross_profit_paisa: grossProfit,
     total_expenses_paisa: totalExpenses,
+    stock_audit_variance_paisa: auditVariance,
     net_income_paisa: netIncome,
   };
 }

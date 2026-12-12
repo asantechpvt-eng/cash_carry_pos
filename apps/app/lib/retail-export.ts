@@ -63,6 +63,17 @@ export interface ExportTable {
   rows: unknown[][];
   /** Optional totals row, same length as columns. */
   totals?: unknown[];
+  /**
+   * Per-row PDF styling, parallel to `rows` (only the PDF
+   * renderer reads this; CSV and Excel ignore it):
+   *  - bold: bold text + the green underline a totals row gets.
+   *  - highlight: a light-green fill across the row (e.g. a Net
+   *    income row) so the key figure stands out.
+   *  - moneyTone: tint the row's money cells green/red. Negative
+   *    money is red even without this; use it for a positive
+   *    figure that must read as a gain (e.g. Cash Extra).
+   */
+  rowFlags?: { bold?: boolean; highlight?: boolean; moneyTone?: "green" | "red" }[];
 }
 
 function todayPkt(): string {
@@ -157,6 +168,10 @@ export function renderPdf(table: ExportTable): Buffer {
 
   // Column widths: proportional to the widest formatted cell
   // (header or any row, capped), numeric columns right-aligned.
+  // The table ALWAYS fills the full content width: columns are
+  // scaled up when the content is narrow (a 2–3 column table
+  // used to sit at half the page) as well as down when it is
+  // wide, so no PDF ships a half-width table.
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const widths = table.columns.map((col, i) => {
@@ -167,7 +182,7 @@ export function renderPdf(table: ExportTable): Buffer {
     return Math.min(Math.max(w + 4, isNumericFormat(col) ? 16 : 14), 72);
   });
   const totalW = widths.reduce((a, b) => a + b, 0);
-  const scale = totalW > contentW ? contentW / totalW : 1;
+  const scale = totalW > 0 ? contentW / totalW : 1;
   const colW = widths.map((w) => w * scale);
   const colX: number[] = [];
   colW.reduce((x, w, i) => {
@@ -194,8 +209,12 @@ export function renderPdf(table: ExportTable): Buffer {
     doc.setTextColor("#4b5563");
     let ny = y + 6;
     if (table.subtitle) {
-      doc.text(table.subtitle, PDF_MARGIN_MM, ny);
-      ny += 5;
+      // Wrap the subtitle to the content width — a long subtitle
+      // used to run off the right edge of the page ("net of re…").
+      for (const line of doc.splitTextToSize(table.subtitle, contentW)) {
+        doc.text(line, PDF_MARGIN_MM, ny);
+        ny += 5;
+      }
     }
     doc.text(generated, PDF_MARGIN_MM, ny);
     doc.setTextColor("#000000");
@@ -217,23 +236,40 @@ export function renderPdf(table: ExportTable): Buffer {
 
   let y = header(16);
   y = drawTableHeader(y);
-  const drawRow = (row: unknown[], bold: boolean, fill: boolean) => {
+  const drawRow = (
+    row: unknown[],
+    flags: { bold?: boolean; highlight?: boolean; moneyTone?: "green" | "red" },
+    fill: boolean,
+  ) => {
     if (y + PDF_ROW_H_MM > pageH - 14) {
       footer();
       doc.addPage();
       page += 1;
       y = drawTableHeader(14);
     }
-    if (fill) {
+    // Highlight (e.g. Net income) wins over the zebra stripe.
+    if (flags.highlight) {
+      doc.setFillColor("#dcfce7");
+      doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
+    } else if (fill) {
       doc.setFillColor("#f3f4f6");
       doc.rect(PDF_MARGIN_MM, y, contentW, PDF_ROW_H_MM, "F");
     }
+    const bold = flags.bold === true;
     doc.setFont("helvetica", bold ? "bold" : "normal");
     doc.setFontSize(9);
-    doc.setTextColor("#111827");
     table.columns.forEach((col, i) => {
       const text = truncateToWidth(doc, pdfCellText(row[i], col), colW[i] - 4);
       const x = colX[i] + (isNumericFormat(col) ? colW[i] - 2 : 2);
+      // Money follows the app's Cash rule: minus is red, a flagged
+      // gain (e.g. Cash Extra) is green; everything else is ink.
+      let color = "#111827";
+      if (col.format === "money") {
+        const v = numValue(row[i]);
+        if (flags.moneyTone === "green" && v > 0) color = "#15803d";
+        else if (flags.moneyTone === "red" || v < 0) color = "#dc2626";
+      }
+      doc.setTextColor(color);
       doc.text(text, x, y + 4.8, { align: isNumericFormat(col) ? "right" : "left" });
     });
     if (bold) {
@@ -243,8 +279,8 @@ export function renderPdf(table: ExportTable): Buffer {
     doc.setTextColor("#000000");
     y += PDF_ROW_H_MM;
   };
-  table.rows.forEach((row, i) => drawRow(row, false, i % 2 === 1));
-  if (table.totals) drawRow(table.totals, true, false);
+  table.rows.forEach((row, i) => drawRow(row, table.rowFlags?.[i] ?? {}, i % 2 === 1));
+  if (table.totals) drawRow(table.totals, { bold: true }, false);
   if (table.rows.length === 0) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
@@ -1407,6 +1443,8 @@ export function bankSummaryExportTable(
 export interface IncomeStatementExportLine {
   label: string;
   amount_paisa: number;
+  record_type: string;
+  bold?: boolean;
 }
 
 export function incomeStatementExportTable(
@@ -1416,12 +1454,21 @@ export function incomeStatementExportTable(
 ): ExportTable {
   return {
     title: "Shop Income Statement Report (A-01)",
-    subtitle: `Formal income statement, ${from} to ${to}. Revenue is ex-tax; COGS is at actual batch cost, net of returns.`,
+    subtitle: `Formal income statement, ${from} to ${to}. Revenue is ex-tax; COGS is at actual batch cost, net of returns. Stock audit variance is valued at batch cost from finalized stock counts.`,
     columns: [
       { key: "label", header: "Line" },
+      { key: "record_type", header: "Record Type" },
       { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
     ],
-    rows: lines.map((l) => [l.label, l.amount_paisa]),
+    rows: lines.map((l) => [l.label, l.record_type, l.amount_paisa]),
+    // PDF: subtotals bold, Net income highlighted green, a positive
+    // Cash Extra amount green (its shortage twin is red by the
+    // negative-money rule). CSV/Excel ignore these flags.
+    rowFlags: lines.map((l) => ({
+      bold: l.bold === true,
+      highlight: l.label === "Net income",
+      moneyTone: l.label === "Add: Cash Extra" && l.amount_paisa > 0 ? "green" as const : undefined,
+    })),
   };
 }
 

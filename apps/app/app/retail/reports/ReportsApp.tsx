@@ -2655,6 +2655,7 @@ interface IncomeStatementLine {
   amount_paisa: number;
   bold?: boolean;
   note?: string;
+  record_type: string;
 }
 
 function IncomeStatementSection() {
@@ -2690,9 +2691,12 @@ function IncomeStatementSection() {
     <Card title="Shop Income Statement Report (A-01)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The formal income statement: revenue ex-tax, discounts, returns, sales tax collected, net
-        revenue, cost of goods sold at actual batch cost (net of returns), gross profit, expenses by
-        category, manual profits and net income. Scheme and loyalty discounts are breakdown lines
-        only — already inside Discounts, never subtracted twice.
+        revenue, cost of goods sold at actual batch cost (net of returns), gross profit, stock audit
+        variance from finalized stock counts (a shortage lowers net income, a surplus raises it),
+        expenses by category with Cash Shortage on its own line, Cash Extra on its own line, manual
+        profits and net income. Scheme and loyalty discounts are
+        breakdown lines only — already inside Discounts, never subtracted twice. Every line shows
+        its Record Type (Sale, Return, Expense, Cash Shortage, Cash Extra, Stock Audit, Manual Profit or Total).
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
@@ -2714,6 +2718,7 @@ function IncomeStatementSection() {
               <thead className={theadCls}>
                 <tr>
                   <th className={thCls}>Line</th>
+                  <th className={thCls}>Record Type</th>
                   <th className={thNumCls}>Amount</th>
                 </tr>
               </thead>
@@ -2724,7 +2729,12 @@ function IncomeStatementSection() {
                       {l.label}
                       {l.note && <span className="block text-xs font-normal text-muted">{l.note}</span>}
                     </td>
-                    <td className={tdNumCls}>{formatPaisa(l.amount_paisa)}</td>
+                    <td className={tdCls}>{l.record_type}</td>
+                    <td
+                      className={`${tdNumCls} ${l.record_type === "Cash Shortage" ? "text-red-500" : ""} ${l.record_type === "Cash Extra" ? "text-emerald-600" : ""}`}
+                    >
+                      {formatPaisa(l.amount_paisa)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

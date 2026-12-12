@@ -13,6 +13,7 @@ import {
   salespersonSalesExportTable,
   dashboardExportTable,
   exportFilename,
+  incomeStatementExportTable,
   isRetailExportFormat,
   manualProfitsExportTable,
   monthlyExportTable,
@@ -28,6 +29,7 @@ import {
   topSellingExportTable,
   transfersExportTable,
 } from "./retail-export.ts";
+import { buildIncomeStatement } from "./retail-reports-a-suite.ts";
 
 test("one party's ledger export: totals Balance is the final running balance, not 0.00 (Dec 8)", () => {
   const summary = {
@@ -223,6 +225,58 @@ test("PDF renders a real %PDF file carrying the title and a money figure", () =>
   const text = pdf.toString("latin1");
   assert.ok(text.includes("Monthly Sales"), "PDF must carry the report title");
   assert.ok(text.includes("1,500"), "PDF must carry the Rs 1,500.00 revenue figure");
+});
+
+test("A-01 PDF: subtitle wraps whole, table carries Record Type + variance, Net income highlighted", () => {
+  // The owner's live Dec 1–12, 2026 figures (screenshot Dec 12):
+  // gross 254,371 − discounts 1,443.50 − returns 1,475 − receipt adj 5
+  // = net revenue 251,447.50; − COGS 205,489.60 = gross profit 45,957.90;
+  // − expenses 5,060 (Marketing 5,000 + Cash Shortage 50 + Misc 10)
+  // + manual profits 10 = net income 40,907.90.
+  const stmt = buildIncomeStatement({
+    bills: 0,
+    gross_paisa: 25_437_100,
+    discount_paisa: 144_350,
+    scheme_discount_paisa: 0,
+    loyalty_redeem_paisa: 0,
+    returns_paisa: 147_500,
+    tax_paisa: 0,
+    adjustments_paisa: -500,
+    cogs_paisa: 20_548_960,
+    cogs_returned_paisa: 0,
+    expenses_by_category: [
+      { category: "Marketing", total_paisa: 500_000 },
+      { category: "Cash Shortage", total_paisa: 5_000 },
+      { category: "Miscellaneous", total_paisa: 1_000 },
+    ],
+    manual_profits_paisa: 1_000,
+    stock_audit_variance_paisa: 0,
+    stock_audit_shortage_paisa: 0,
+    stock_audit_surplus_paisa: 0,
+    cash_shortage_paisa: 5_000,
+    cash_extra_paisa: 0,
+  });
+  assert.equal(stmt.net_income_paisa, 4_090_790, "net income must tie to the owner's figures");
+  const table = incomeStatementExportTable(stmt.lines, "2026-12-01", "2026-12-12");
+  const netIdx = table.rows.findIndex((r) => r[0] === "Net income");
+  assert.ok(netIdx >= 0);
+  assert.equal(table.rows[netIdx][2], 4_090_790);
+  assert.equal(table.rowFlags?.[netIdx]?.highlight, true, "Net income row is highlighted in the PDF");
+  assert.equal(table.rowFlags?.[netIdx]?.bold, true);
+  assert.ok(table.rows.some((r) => r[0] === "Stock audit variance"), "variance line present");
+  assert.ok(table.rows.some((r) => r[0] === "Less: Cash Shortage"), "shortage line present");
+  const pdf = renderPdf(table);
+  assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
+  const text = pdf.toString("latin1");
+  assert.ok(text.includes("Record Type"), "PDF must carry the Record Type column");
+  assert.ok(text.includes("Stock audit variance"), "PDF must carry the variance line");
+  assert.ok(text.includes("Net income"), "PDF must carry Net income");
+  assert.ok(text.includes("40,907.90"), "PDF must carry the Rs 40,907.90 net income figure");
+  // The whole subtitle must be emitted (its tail, "net of returns.",
+  // used to run off the page edge) …
+  assert.ok(text.includes("net of returns"), "PDF must carry the subtitle tail");
+  // … and a negative money figure must be drawn in red, not black.
+  assert.match(text, /0\.86\d* 0\.14\d* 0\.14\d* rg/, "negative money must use the red text colour");
 });
 
 test("Excel renders a real .xlsx whose cells hold the same figures as numbers", () => {
