@@ -236,7 +236,7 @@ export async function POST(req: Request) {
         if (locked !== null) {
           if (floatProvided && floatPaisa !== locked) {
             return {
-              error: `Opening float must be Rs ${(locked / 100).toLocaleString("en-PK")} — that is the cash kept from the last close. The owner can change this in Settings.`,
+              error: `Opening float must be Rs ${(locked / 100).toLocaleString("en-PK")} — that is the cash kept from the last close.`,
               status: 400,
             } as const;
           }
@@ -272,7 +272,7 @@ export async function POST(req: Request) {
       if (reopenLocked !== null) {
         if (reopenFloatProvided && floatPaisa !== reopenLocked) {
           return {
-            error: `Opening float must be Rs ${(reopenLocked / 100).toLocaleString("en-PK")} — that is the cash kept from the last close. The owner can change this in Settings.`,
+            error: `Opening float must be Rs ${(reopenLocked / 100).toLocaleString("en-PK")} — that is the cash kept from the last close.`,
             status: 400,
           } as const;
         }

@@ -1578,7 +1578,6 @@ export function SessionCard({
           {locked !== null ? (
             <p className="mt-2 text-sm text-muted">
               Opening float is {formatPaisa(locked)} — the cash kept from the last close.
-              The owner can change this in Settings.
             </p>
           ) : session.next_float_paisa !== null && session.next_float_paisa > 0 ? (
             <p className="mt-2 text-sm text-muted">
@@ -1651,7 +1650,6 @@ export function SessionCard({
           {locked !== null ? (
             <p className="mt-2 text-sm text-muted">
               Opening float is {formatPaisa(locked)} — the cash kept from the last close.
-              The owner can change this in Settings.
             </p>
           ) : suggested > 0 ? (
             <p className="mt-2 text-sm text-muted">
