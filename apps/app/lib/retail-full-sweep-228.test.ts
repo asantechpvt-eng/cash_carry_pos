@@ -47,7 +47,9 @@ test("voucher reverse branch lock + cash-to-bank movement + NULL branch All-only
   const route = read("../app/api/retail/accounts/transactions/route.ts");
   assert.match(route, /parsed\.branchId \?\? gate\.lock\.mainBranchId/);
   const ui = read("../app/retail/accounts/AccountsApp.tsx");
-  assert.match(ui, /Debit = paisa gaya/);
+  // Owner Dec 12, 2026 (Roman Urdu sweep): the hint was "Debit = paisa gaya" —
+  // now plain English.
+  assert.match(ui, /Debit = money out/);
   assert.match(ui, /branchId: branchId \|\| undefined/);
   assert.match(ui, /bankId: bankId \|\| undefined/);
 });
