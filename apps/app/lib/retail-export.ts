@@ -1395,6 +1395,8 @@ export interface BankSummaryExportRow {
   card_supplier_payment_paisa?: number;
   expense_payment_paisa?: number;
   card_expense_payment_paisa?: number;
+  receiving_bank_transfer_paisa?: number;
+  receiving_card_paisa?: number;
   card_total_paisa?: number;
   bank_total_paisa?: number;
   total_paisa: number;
@@ -1410,17 +1412,19 @@ export function bankSummaryExportTable(
   const bankTotal = sum((r) => r.bank_total_paisa ?? (r.bank_transfer_paisa + r.deposit_paisa));
   return {
     title: "Day Wise Bank Summary Report (A-27)",
-    subtitle: `Card money and bank money shown separately, ${from} to ${to}. Card sales land in the separate Card Bank; bank transfers and deposits land in the bank account.`,
+    subtitle: `Card money and bank money shown separately, ${from} to ${to}. Card sales land in the separate Card Bank; bank transfers and deposits land in the bank account. Till receivings by Bank Transfer and by Card count in their own Receiving columns.`,
     columns: [
       { key: "date", header: "Day" },
       { key: "bank_name", header: "Bank" },
       { key: "card_paisa", header: "Card Sales (Rs)", format: "money" },
       { key: "card_customer_receipt_paisa", header: "Card Receipts (Rs)", format: "money" },
+      { key: "receiving_card_paisa", header: "Card Receiving (Rs)", format: "money" },
       { key: "card_supplier_payment_paisa", header: "Card Supplier Payments (Rs)", format: "money" },
       { key: "card_expense_payment_paisa", header: "Card Expenses (Rs)", format: "money" },
       { key: "card_total_paisa", header: "Card Total (Rs)", format: "money" },
       { key: "bank_transfer_paisa", header: "Bank Transfer (Rs)", format: "money" },
       { key: "deposit_paisa", header: "Deposits (Rs)", format: "money" },
+      { key: "receiving_bank_transfer_paisa", header: "Receiving (Rs)", format: "money" },
       { key: "customer_receipt_paisa", header: "Bank Receipts (Rs)", format: "money" },
       { key: "supplier_payment_paisa", header: "Bank Supplier Payments (Rs)", format: "money" },
       { key: "expense_payment_paisa", header: "Bank Expenses (Rs)", format: "money" },
@@ -1428,14 +1432,17 @@ export function bankSummaryExportTable(
     ],
     rows: rows.map((r) => [
       r.date, r.bank_name, r.card_paisa, r.card_customer_receipt_paisa ?? 0,
+      r.receiving_card_paisa ?? 0,
       r.card_supplier_payment_paisa ?? 0, r.card_expense_payment_paisa ?? 0, r.card_total_paisa ?? r.card_paisa,
-      r.bank_transfer_paisa, r.deposit_paisa, r.customer_receipt_paisa ?? 0,
+      r.bank_transfer_paisa, r.deposit_paisa, r.receiving_bank_transfer_paisa ?? 0, r.customer_receipt_paisa ?? 0,
       r.supplier_payment_paisa ?? 0, r.expense_payment_paisa ?? 0,
       r.bank_total_paisa ?? (r.bank_transfer_paisa + r.deposit_paisa),
     ]),
     totals: ["Total", "", sum((r) => r.card_paisa), sum((r) => r.card_customer_receipt_paisa ?? 0),
+      sum((r) => r.receiving_card_paisa ?? 0),
       sum((r) => r.card_supplier_payment_paisa ?? 0), sum((r) => r.card_expense_payment_paisa ?? 0), cardTotal,
       sum((r) => r.bank_transfer_paisa), sum((r) => r.deposit_paisa),
+      sum((r) => r.receiving_bank_transfer_paisa ?? 0),
       sum((r) => r.customer_receipt_paisa ?? 0), sum((r) => r.supplier_payment_paisa ?? 0), sum((r) => r.expense_payment_paisa ?? 0), bankTotal],
   };
 }
@@ -1682,9 +1689,11 @@ export interface CashPositionExportRow {
   cash_sales_paisa: number;
   split_cash_paisa: number;
   customer_receipts_paisa: number;
+  receiving_cash_paisa?: number;
   cash_refunds_paisa: number;
   supplier_payments_paisa: number;
   expenses_paisa: number;
+  owner_cash_out_paisa?: number;
   safe_drops_paisa: number;
   bank_deposits_paisa: number;
   expected_closing_paisa: number;
@@ -1701,16 +1710,18 @@ export function cashPositionExportTable(
   const last = rows.length > 0 ? rows[rows.length - 1] : null;
   return {
     title: "Daily Cash Position Report (A-23)",
-    subtitle: `Cash that should be in the drawer at the end of each day, ${from} to ${to}. Expected closing = float + cash sales + split cash legs + customer receipts − cash refunds − supplier payments − expenses − safe drops − bank deposits. The totals row sums the flows; the closing, counted and variance totals are the last day's values.`,
+    subtitle: `Cash that should be in the drawer at the end of each day, ${from} to ${to}. Expected closing = float + cash sales + split cash legs + customer receipts + cash receiving − cash refunds − supplier payments − expenses − cash paid to H-Office − safe drops − bank deposits. The totals row sums the flows; the closing, counted and variance totals are the last day's values.`,
     columns: [
       { key: "date", header: "Day" },
       { key: "float_paisa", header: "Float (Rs)", format: "money" },
       { key: "cash_sales_paisa", header: "Cash Sales (Rs)", format: "money" },
       { key: "split_cash_paisa", header: "Split Cash Legs (Rs)", format: "money" },
       { key: "customer_receipts_paisa", header: "Customer Receipts (Rs)", format: "money" },
+      { key: "receiving_cash_paisa", header: "Receiving (Rs)", format: "money" },
       { key: "cash_refunds_paisa", header: "Cash Refunds (Rs)", format: "money" },
       { key: "supplier_payments_paisa", header: "Supplier Payments (Rs)", format: "money" },
       { key: "expenses_paisa", header: "Expenses (Rs)", format: "money" },
+      { key: "owner_cash_out_paisa", header: "H-Office Paid (Rs)", format: "money" },
       { key: "safe_drops_paisa", header: "Safe Drops (Rs)", format: "money" },
       { key: "bank_deposits_paisa", header: "Bank Deposits (Rs)", format: "money" },
       { key: "expected_closing_paisa", header: "Expected Closing (Rs)", format: "money" },
@@ -1719,14 +1730,18 @@ export function cashPositionExportTable(
     ],
     rows: rows.map((r) => [
       r.date, r.float_paisa, r.cash_sales_paisa, r.split_cash_paisa, r.customer_receipts_paisa,
-      r.cash_refunds_paisa, r.supplier_payments_paisa, r.expenses_paisa, r.safe_drops_paisa,
+      r.receiving_cash_paisa ?? 0,
+      r.cash_refunds_paisa, r.supplier_payments_paisa, r.expenses_paisa,
+      r.owner_cash_out_paisa ?? 0,
+      r.safe_drops_paisa,
       r.bank_deposits_paisa, r.expected_closing_paisa,
       r.counted_cash_paisa ?? null, r.variance_paisa ?? null,
     ]),
     totals: [
       "Total", last?.float_paisa ?? 0, sum((r) => r.cash_sales_paisa), sum((r) => r.split_cash_paisa),
-      sum((r) => r.customer_receipts_paisa), sum((r) => r.cash_refunds_paisa),
+      sum((r) => r.customer_receipts_paisa), sum((r) => r.receiving_cash_paisa ?? 0), sum((r) => r.cash_refunds_paisa),
       sum((r) => r.supplier_payments_paisa), sum((r) => r.expenses_paisa),
+      sum((r) => r.owner_cash_out_paisa ?? 0),
       sum((r) => r.safe_drops_paisa), sum((r) => r.bank_deposits_paisa),
       last?.expected_closing_paisa ?? 0, last?.counted_cash_paisa ?? null, last?.variance_paisa ?? null,
     ],

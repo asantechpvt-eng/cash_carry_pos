@@ -196,8 +196,11 @@ export interface BankMovementRow {
   date: string;
   bank_id: string | null;
   bank_name: string | null;
-  /** What reached the bank: "card" (card sale leg), "bank_transfer" or "deposit". */
-  kind: "card" | "bank_transfer" | "deposit" | "supplier_payment" | "customer_receipt" | "card_supplier_payment" | "card_customer_receipt" | "expense_payment" | "card_expense_payment";
+  /** What reached the bank: "card" (card sale leg), "bank_transfer" or "deposit".
+   *  (Dec 12, owner: receiving was missing) "receiving_bank_transfer" /
+   *  "receiving_card" are till receivings that landed in a bank / the Card Bank —
+   *  they are bank money exactly like a transfer or a card sale, never a deposit. */
+  kind: "card" | "bank_transfer" | "deposit" | "supplier_payment" | "customer_receipt" | "card_supplier_payment" | "card_customer_receipt" | "expense_payment" | "card_expense_payment" | "receiving_bank_transfer" | "receiving_card";
   amount_paisa: number;
 }
 
@@ -220,6 +223,10 @@ export interface BankDaySummary {
   expense_payment_paisa: number;
   /** (219) Expense paid by card — OUT of the Card Bank. */
   card_expense_payment_paisa: number;
+  /** (Dec 12) Till receiving by Bank Transfer INTO this bank. */
+  receiving_bank_transfer_paisa: number;
+  /** (Dec 12) Till receiving by Card INTO the Card Bank. */
+  receiving_card_paisa: number;
   /** Card channel net (card sales + card receipts + card supplier
    *  payments) — separate from the bank channel, never merged. */
   card_total_paisa: number;
@@ -230,21 +237,21 @@ export interface BankDaySummary {
 
 export interface BankSummaryGrouped {
   by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
-  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa: number; customer_receipt_paisa: number; card_supplier_payment_paisa: number; card_customer_receipt_paisa: number; expense_payment_paisa: number; card_expense_payment_paisa: number; card_total_paisa: number; bank_total_paisa: number; total_paisa: number };
+  totals: { card_paisa: number; bank_transfer_paisa: number; deposit_paisa: number; supplier_payment_paisa: number; customer_receipt_paisa: number; card_supplier_payment_paisa: number; card_customer_receipt_paisa: number; expense_payment_paisa: number; card_expense_payment_paisa: number; receiving_bank_transfer_paisa: number; receiving_card_paisa: number; card_total_paisa: number; bank_total_paisa: number; total_paisa: number };
 }
 
 /**
  * Day-wise bank summary: for each day, each bank, what reached it —
- * card sales, bank transfers and bank deposits. A deposit or a
- * card/transfer leg with no bank recorded lands under "Unassigned
- * (no bank recorded)" so the summary still ties to the day's money.
- * Σ day totals == Σ rows, pinned by tests.
+ * card sales, bank transfers, bank deposits and till receivings by
+ * bank transfer / card. A deposit or a card/transfer leg with no bank
+ * recorded lands under "Unassigned (no bank recorded)" so the summary
+ * still ties to the day's money. Σ day totals == Σ rows, pinned by tests.
  */
 export function summarizeBankDays(
   rows: readonly BankMovementRow[],
 ): BankSummaryGrouped {
   const map = new Map<string, BankDaySummary>();
-  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, supplier_payment_paisa: 0, customer_receipt_paisa: 0, card_supplier_payment_paisa: 0, card_customer_receipt_paisa: 0, expense_payment_paisa: 0, card_expense_payment_paisa: 0, card_total_paisa: 0, bank_total_paisa: 0, total_paisa: 0 };
+  const totals = { card_paisa: 0, bank_transfer_paisa: 0, deposit_paisa: 0, supplier_payment_paisa: 0, customer_receipt_paisa: 0, card_supplier_payment_paisa: 0, card_customer_receipt_paisa: 0, expense_payment_paisa: 0, card_expense_payment_paisa: 0, receiving_bank_transfer_paisa: 0, receiving_card_paisa: 0, card_total_paisa: 0, bank_total_paisa: 0, total_paisa: 0 };
   for (const row of rows) {
     const amount = Number(row.amount_paisa);
     const key = `${row.date}::${row.bank_id ?? UNASSIGNED_BANK_ID}`;
@@ -261,6 +268,8 @@ export function summarizeBankDays(
       card_customer_receipt_paisa: 0,
       expense_payment_paisa: 0,
       card_expense_payment_paisa: 0,
+      receiving_bank_transfer_paisa: 0,
+      receiving_card_paisa: 0,
       card_total_paisa: 0,
       bank_total_paisa: 0,
       total_paisa: 0,
@@ -273,9 +282,13 @@ export function summarizeBankDays(
     else if (row.kind === "card_customer_receipt") entry.card_customer_receipt_paisa += amount;
     else if (row.kind === "expense_payment") entry.expense_payment_paisa += amount;
     else if (row.kind === "card_expense_payment") entry.card_expense_payment_paisa += amount;
+    else if (row.kind === "receiving_bank_transfer") entry.receiving_bank_transfer_paisa += amount;
+    else if (row.kind === "receiving_card") entry.receiving_card_paisa += amount;
     else entry.deposit_paisa += amount;
     // (218) Card net and Bank net are kept apart on every row.
-    if (row.kind.startsWith("card")) entry.card_total_paisa += amount;
+    // Receiving by card is card-channel money; receiving by bank
+    // transfer is bank-channel money — same split as sales.
+    if (row.kind.startsWith("card") || row.kind === "receiving_card") entry.card_total_paisa += amount;
     else entry.bank_total_paisa += amount;
     entry.total_paisa += amount;
     map.set(key, entry);
@@ -287,8 +300,10 @@ export function summarizeBankDays(
     else if (row.kind === "card_customer_receipt") totals.card_customer_receipt_paisa += amount;
     else if (row.kind === "expense_payment") totals.expense_payment_paisa += amount;
     else if (row.kind === "card_expense_payment") totals.card_expense_payment_paisa += amount;
+    else if (row.kind === "receiving_bank_transfer") totals.receiving_bank_transfer_paisa += amount;
+    else if (row.kind === "receiving_card") totals.receiving_card_paisa += amount;
     else totals.deposit_paisa += amount;
-    if (row.kind.startsWith("card")) totals.card_total_paisa += amount;
+    if (row.kind.startsWith("card") || row.kind === "receiving_card") totals.card_total_paisa += amount;
     else totals.bank_total_paisa += amount;
     totals.total_paisa += amount;
   }
@@ -373,6 +388,12 @@ export interface IncomeStatementFigures {
    * its own line and must NOT add it twice.
    */
   cash_extra_paisa: number;
+  /** (Dec 12, owner: receiving was missing) Till receiving credited
+   *  to an income head (Scrap, Delivery Income, Other Income, or a
+   *  custom income type) in the range. H-Office receiving is NOT
+   *  here — it credits Owner's Equity (3000), never income. Absent
+   *  on old callers = 0, never double-counted with manual profits. */
+  receiving_income_paisa?: number;
 }
 
 export interface IncomeStatementLine {
@@ -435,7 +456,7 @@ export function buildIncomeStatement(
     (s, e) => s + e.total_paisa,
     0,
   );
-  const netIncome = grossProfit + auditVariance - totalExpenses + f.manual_profits_paisa;
+  const netIncome = grossProfit + auditVariance - totalExpenses + f.manual_profits_paisa + (f.receiving_income_paisa ?? 0);
   // Cash Shortage / Cash Extra are breakouts, not additions: the
   // shortage already sits inside expenses_by_category (category
   // "Cash Shortage") and the extra already sits inside
@@ -479,6 +500,7 @@ export function buildIncomeStatement(
       record_type: "Cash Extra",
     },
     { label: "Add: Manual profits", amount_paisa: otherManualProfits, record_type: "Manual Profit" },
+    { label: "Add: Receiving income", amount_paisa: f.receiving_income_paisa ?? 0, note: "Till receiving typed to an income head (Scrap, Delivery Income, Other Income). H-Office receiving is not income — it credits Owner's Equity.", record_type: "Receiving" },
     { label: "Net income", amount_paisa: netIncome, bold: true, record_type: "Total" },
   ];
   return {

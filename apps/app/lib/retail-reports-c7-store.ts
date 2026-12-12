@@ -603,11 +603,11 @@ export async function fetchCashPosition(
     [from, to],
   );
   const movements = await client.query(
-    `SELECT ${businessShiftDateSql("business_date", "created_at")}::text AS date, kind,
+    `SELECT ${businessShiftDateSql("business_date", "created_at")}::text AS date, kind, payment_method,
             COALESCE(SUM(amount_paisa), 0) AS amount_paisa
        FROM retail_cash_movements
       WHERE ${businessShiftDateSql("business_date", "created_at")} >= $1::date AND ${businessShiftDateSql("business_date", "created_at")} <= $2::date
-      GROUP BY 1, kind`,
+      GROUP BY 1, kind, payment_method`,
     [from, to],
   );
   // Latest cash count per counter per day (float + counted).
@@ -635,6 +635,8 @@ export async function fetchCashPosition(
         expenses_paisa: 0,
         safe_drops_paisa: 0,
         bank_deposits_paisa: 0,
+        receiving_cash_paisa: 0,
+        owner_cash_out_paisa: 0,
         counted_cash_paisa: null,
         card_paisa: 0,
         bank_transfer_paisa: 0,
@@ -679,6 +681,14 @@ export async function fetchCashPosition(
     const d = ensure(r.date as string);
     if (r.kind === "safe_drop") d.safe_drops_paisa = num(r.amount_paisa);
     else if (r.kind === "bank_deposit") d.bank_deposits_paisa = num(r.amount_paisa);
+    // (Dec 12, owner: "receiving amount not count in report")
+    // Cash receiving is drawer money in — Day Close adds it, so
+    // A-23 must too, or Expected understates the drawer by exactly
+    // the receiving. Cash paid TO H-Office is the mirror leg out.
+    // Bank/Card receiving is not drawer money (A-21/A-27 cover it),
+    // so only the cash legs count here.
+    else if (r.kind === "receiving" && r.payment_method === "cash") d.receiving_cash_paisa = num(r.amount_paisa);
+    else if (r.kind === "owner_cash_out" && r.payment_method === "cash") d.owner_cash_out_paisa = num(r.amount_paisa);
   }
   // Cash counts: a day is "counted" only when EVERY counter with a
   // count row has a counted amount; a partial count must not read

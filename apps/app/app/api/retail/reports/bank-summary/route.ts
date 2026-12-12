@@ -14,7 +14,8 @@ import {
 
 // GET /api/retail/reports/bank-summary?from=YYYY-MM-DD&to=YYYY-MM-DD
 // — A-27 Day Wise Bank Summary: for each day, each bank, what
-// reached it — card sales, bank transfers and bank deposits.
+// reached it — card sales, bank transfers, bank deposits and till
+// receivings by bank transfer / card (Dec 12: receiving was missing).
 // Money with no bank recorded reads "Unassigned (no bank recorded)"
 // so the summary still ties to the day's money.
 export async function GET(req: Request) {
