@@ -4,12 +4,12 @@
 //   retail_idle_lock_minutes              integer NOT NULL DEFAULT 0     (165)
 //   retail_count_variance_threshold_paisa bigint  NOT NULL DEFAULT 100000 (165)
 //   retail_default_float_paisa            bigint  NOT NULL DEFAULT 0     (165)
-//   retail_opening_float_from_last_close  boolean NOT NULL DEFAULT true  (234)
+//   retail_opening_float_from_last_close  boolean NOT NULL DEFAULT true  (236)
 // Defaults preserve pre-Phase-2 behaviour: the drawer never kicks
 // unless the owner switches it on (most shops have no drawer), the
 // till never auto-locks, and a stock count needs a supervisor PIN
 // only when its largest line variance is worth more than Rs 1,000.
-// (234) The opening float comes from the last close by default —
+// (236) The opening float comes from the last close by default —
 // the next session opens only with the cash kept from the close.
 // The owner can switch that off in Settings; the default is ON.
 
@@ -54,7 +54,7 @@ export function resolveRetailCashSettings(
       100000000,
     ),
     retail_default_float_paisa: intOr(row?.retail_default_float_paisa, DEFAULT_FLOAT_PAISA_DEFAULT, 0, 100000000),
-    // (234) A NULL (pre-migration row) reads as ON — the DB column
+    // (236) A NULL (pre-migration row) reads as ON — the DB column
     // defaults true and the owner's rule is opt-out, never opt-in.
     retail_opening_float_from_last_close:
       row?.retail_opening_float_from_last_close === undefined ||
@@ -64,7 +64,7 @@ export function resolveRetailCashSettings(
   };
 }
 
-/** (234) The opening float the next session MUST open with, or
+/** (236) The opening float the next session MUST open with, or
  *  null when the float is free: setting OFF, or no previous close
  *  to carry from (first ever session). `suggestedPaisa` is the cash
  *  kept from the last close for this counter+branch

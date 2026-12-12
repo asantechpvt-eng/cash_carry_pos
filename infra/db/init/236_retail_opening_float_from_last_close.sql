@@ -1,4 +1,4 @@
--- AsanTech POS — 234: Opening float locked to last close (owner Dec 12, 2026)
+-- AsanTech POS — 236: Opening float locked to last close (owner Dec 12, 2026)
 -- ============================================================================
 -- Owner: "shift opening float usi sy open ho jitni payement sy close
 -- kia hai ...or ye feature setting mn b option dyna h owner ko k wo
@@ -19,5 +19,5 @@ ALTER TABLE tenant_settings
   ADD COLUMN IF NOT EXISTS retail_opening_float_from_last_close boolean NOT NULL DEFAULT true;
 
 INSERT INTO _meta.schema_version (version, description)
-VALUES (234, 'Opening float from last close setting (owner Dec 12): next session float locked to counted-kept cash, owner toggle default ON')
+VALUES (236, 'Opening float from last close setting (owner Dec 12): next session float locked to counted-kept cash, owner toggle default ON')
 ON CONFLICT (version) DO NOTHING;
