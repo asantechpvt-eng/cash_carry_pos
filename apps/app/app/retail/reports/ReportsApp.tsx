@@ -1361,7 +1361,7 @@ function TaxInvoicesSection({ authority }: { authority: "FBR" | "PRA" }) {
 }
 
 // ---------------------------------------------------------------------------
-// Manual Profits (Phase 5, Xona parity) — hand-entered profit the till
+// Other Income (Phase 5, Xona parity) — hand-entered profit the till
 // did not capture. The list is append-only (no edit/delete); a record
 // never touches the journal or the sales totals.
 // ---------------------------------------------------------------------------
@@ -2693,10 +2693,10 @@ function IncomeStatementSection() {
         The formal income statement: revenue ex-tax, discounts, returns, sales tax collected, net
         revenue, cost of goods sold at actual batch cost (net of returns), gross profit, stock audit
         variance from finalized stock counts (a shortage lowers net income, a surplus raises it),
-        expenses by category with Cash Shortage on its own line, Cash Extra on its own line, manual
-        profits and net income. Scheme and loyalty discounts are
+        expenses by category with Cash Shortage on its own line, Cash Extra on its own line, other
+        income and net income. Scheme and loyalty discounts are
         breakdown lines only — already inside Discounts, never subtracted twice. Every line shows
-        its Record Type (Sale, Return, Expense, Cash Shortage, Cash Extra, Stock Audit, Manual Profit or Total).
+        its Record Type (Sale, Return, Expense, Cash Shortage, Cash Extra, Stock Audit, Other Income or Total).
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />

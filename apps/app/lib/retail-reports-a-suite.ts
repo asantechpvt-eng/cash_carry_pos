@@ -338,7 +338,7 @@ export interface IncomeStatementFigures {
   cogs_returned_paisa: number;
   /** Expenses in the range by category (active rows only). */
   expenses_by_category: { category: string; total_paisa: number }[];
-  /** Manual profits in the range (hand-entered profit the till did not capture). */
+  /** Other income in the range (hand-entered profit the till did not capture). */
   manual_profits_paisa: number;
   /**
    * Stock audit variance in the range, valued at batch cost:
@@ -384,7 +384,7 @@ export interface IncomeStatementLine {
   note?: string;
   /**
    * Record Type — what kind of record this line comes from
-   * (Sale, Return, Expense, Stock Audit, Manual Profit, Total).
+   * (Sale, Return, Expense, Stock Audit, Other Income, Total).
    * Shown as the "Record Type" column on A-01 so every line is
    * labelled by its source.
    */
@@ -475,10 +475,10 @@ export function buildIncomeStatement(
     {
       label: "Add: Cash Extra",
       amount_paisa: f.cash_extra_paisa,
-      note: "Counted cash more than expected at Shift Close (head 4040, Other Income). Already inside Manual profits below — shown here on its own line, not added twice.",
+      note: "Counted cash more than expected at Shift Close (head 4040, Other Income). Already inside Other income below — shown here on its own line, not added twice.",
       record_type: "Cash Extra",
     },
-    { label: "Add: Manual profits", amount_paisa: otherManualProfits, record_type: "Manual Profit" },
+    { label: "Add: Other income", amount_paisa: otherManualProfits, record_type: "Other Income" },
     { label: "Net income", amount_paisa: netIncome, bold: true, record_type: "Total" },
   ];
   return {

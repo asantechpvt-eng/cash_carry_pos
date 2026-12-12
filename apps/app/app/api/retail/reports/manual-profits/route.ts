@@ -26,7 +26,7 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 // current calendar month). POST { profitDate, source, note?,
 // amount | amountPaisa } — adds one record; the list is append-only
 // (no edit/delete), so what the owner entered stays as entered.
-// Manual profits never touch the journal or the sales totals.
+// Other income never touches the journal or the sales totals.
 const ROLES = ["owner", "supervisor"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

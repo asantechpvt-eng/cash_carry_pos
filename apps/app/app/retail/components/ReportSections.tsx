@@ -2,7 +2,7 @@
 
 // Retail report sections shared by /retail/reports and the dedicated
 // Xona-parity pages (Xona full-parity, Nov 2026) — ONE component, ONE
-// home: the Sales, Top Selling, Purchases and Manual Profits pages
+// home: the Sales, Top Selling, Purchases and Other Income pages
 // render these same sections, so a figure can never disagree between
 // Reports and its own tab. Moving the code changed no query: every
 // figure still comes from the same API the section already used.
@@ -190,7 +190,7 @@ export function monthRangeDefaults(): { from: string; to: string } {
   // made after midnight PKT. This is now the same Karachi month
   // the C6/C7 sections already used (karachiMonthRangeDefaults
   // below) — one definition, so the older Sales / Top Selling /
-  // Purchases / Manual Profits sections can never disagree with
+  // Purchases / Other Income sections can never disagree with
   // them about the month.
   return karachiMonthRangeDefaults();
 }
@@ -1156,7 +1156,7 @@ export function ManualProfitsSection() {
   };
 
   return (
-    <Card title="Manual profits">
+    <Card title="Other income">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}`} />
@@ -1171,7 +1171,7 @@ export function ManualProfitsSection() {
             value={query}
             placeholder="Search by source, note or recorded by"
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search manual profits"
+            aria-label="Search other income"
           />
         </label>
         {records && query.trim() !== "" && (
@@ -1201,12 +1201,12 @@ export function ManualProfitsSection() {
       </form>
       <ErrorBox error={formError} onDismiss={() => setFormError(null)} />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {records === null && !error && <p className="text-sm text-muted">Loading manual profits…</p>}
+      {records === null && !error && <p className="text-sm text-muted">Loading other income…</p>}
       {records && (
         records.length === 0 ? (
-          <EmptyNote>No manual profit records in this range. Add one above when the shop earns profit outside the till.</EmptyNote>
+          <EmptyNote>No other income records in this range. Add one above when the shop earns profit outside the till.</EmptyNote>
         ) : visible.length === 0 ? (
-          <EmptyNote>No manual profit records match this search.</EmptyNote>
+          <EmptyNote>No other income records match this search.</EmptyNote>
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">

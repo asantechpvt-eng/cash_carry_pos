@@ -440,7 +440,7 @@ export async function GET(req: Request) {
     // Cash Extra + other income in range (owner Dec 9 ~20:19:
     // "jo extra cash agr ho gya to wo b report mn ana chahey or
     // profit hit ho ga shyd extra cash sy" — yes: Cash Extra is a
-    // manual-profit income row + journal Dr Cash / Cr Other Income
+    // other-income income row + journal Dr Cash / Cr Other Income
     // (4040), the same basis A-01 and Month Close add to profit).
     const extraVals: unknown[] = [from, to];
     const extraRes = await client.query(
