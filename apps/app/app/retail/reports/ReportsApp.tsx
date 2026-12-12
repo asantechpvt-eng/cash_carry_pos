@@ -1404,6 +1404,8 @@ interface ExpenseRow {
   amount_paisa: number;
   paid_from: string;
   paid_to?: string | null;
+  bank_name?: string | null;
+  h_office_account_name?: string | null;
   note: string | null;
   status: string;
   created_by_name: string | null;
@@ -1894,7 +1896,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}><ReportMoney paisa={e.amount_paisa} mode="out" /></td>
-                      <td className={tdCls}>{e.paid_from === "owner_pocket" ? "ACC Account" : e.paid_from === "bank" ? "Bank Transfer" : e.paid_from === "card" ? "Card" : "Cash"}</td>
+                      <td className={tdCls}>{e.paid_from === "h_office" || e.paid_from === "owner_pocket" ? `H-Office${e.h_office_account_name ? ` — ${e.h_office_account_name}` : ""}` : e.paid_from === "bank" ? `Bank Transfer${e.bank_name ? ` — ${e.bank_name}` : ""}` : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>
