@@ -1195,7 +1195,7 @@ export function ManualProfitsSection() {
         <label className="text-sm text-muted">
           Amount (Rs)
           <input type="text" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1250.50" inputMode="decimal" required />
-          <span className="block text-xs text-muted">Positive is <span className="font-bold text-emerald-600">Cash+</span> (money in) — use − for a reversal, which shows <span className="font-bold text-red-500">Cash-</span>.</span>
+          <span className="block text-xs text-muted">Money in shows <span className="font-bold text-emerald-600">Cash+</span> (green) in the list and exports.</span>
         </label>
         <label className="text-sm text-muted">
           Note
