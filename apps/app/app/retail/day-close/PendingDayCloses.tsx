@@ -10,6 +10,13 @@
 // = no banner at all. The title is a prop: the cashier screen
 // says "Pending Shift Closes", the owner Day Close screen says
 // "Pending Day Closes" (owner Dec 11 ~10:11).
+//
+// Collapse (owner Dec 12 ~05:07: "collapse lgao ta k view thk rhy"):
+// with many pending days the list pushes the rest of the page down,
+// so the list is collapsed by default once there are more than 3
+// pending days. Collapsed, the oldest day stays visible with its
+// Settle button, so the oldest-first rule needs no expanding; one
+// tap on "Show all N days" expands the full list.
 
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "@/lib/client";
@@ -55,6 +62,57 @@ function Money({ paisa, strong }: { paisa: number; strong?: boolean }) {
   );
 }
 
+function PendingDayRow({
+  d,
+  onSettle,
+}: {
+  d: PendingDay;
+  onSettle: (date: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-panel px-4 py-3">
+      <div className="min-w-[150px]">
+        <div className="font-bold text-ink">{dateLabel(d.date)}</div>
+        <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+          Not settled
+        </div>
+      </div>
+      <div className="text-sm">
+        <span className="text-muted">Sale </span>
+        <Money paisa={d.total_sale_paisa} />
+        <span className="text-muted"> · {d.bills} bills</span>
+      </div>
+      <div className="text-sm">
+        <span className="text-muted">Cash expenses </span>
+        <Money paisa={d.expenses_paisa} />
+      </div>
+      <div className="text-sm">
+        <span className="text-muted">Cash you should have </span>
+        <Money paisa={d.cash_expected_paisa} strong />
+      </div>
+      <div className="ml-auto">
+        {d.settleable ? (
+          <button
+            type="button"
+            onClick={() => onSettle(d.date)}
+            className="inline-flex h-10 items-center rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
+          >
+            Settle this shift
+          </button>
+        ) : (
+          <span className="text-xs font-semibold text-muted">
+            Settle the oldest day first
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// More than this many pending days and the list starts collapsed so
+// the Day Close view stays tidy.
+const COLLAPSE_AFTER = 3;
+
 export function PendingDayCloses({
   branch,
   onSettled,
@@ -68,6 +126,10 @@ export function PendingDayCloses({
 }) {
   const [data, setData] = useState<PendingData | null>(null);
   const [settleDate, setSettleDate] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  // Default open/closed is decided once, from the first load only, so
+  // a reload after settling a day never flips the user's choice.
+  const [defaultDecided, setDefaultDecided] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -86,7 +148,21 @@ export function PendingDayCloses({
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (data && !defaultDecided) {
+      setExpanded(data.pending_count <= COLLAPSE_AFTER);
+      setDefaultDecided(true);
+    }
+  }, [data, defaultDecided]);
+
   if (!data || data.pending_count === 0) return null;
+
+  // Pending days come oldest first; the oldest day is the only
+  // settleable one and stays visible even while collapsed.
+  const oldest = data.pending[0];
+  const collapsible = data.pending_count > COLLAPSE_AFTER;
+  const visible =
+    expanded || !collapsible ? data.pending : oldest ? [oldest] : [];
 
   return (
     <div className="mb-5 rounded-3xl border border-amber-400/50 bg-amber-500/[0.07] p-4 shadow-sm sm:p-5">
@@ -101,51 +177,36 @@ export function PendingDayCloses({
         <span className="text-sm text-muted">
           These days were not closed. Settle the oldest day first, one by one.
         </span>
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/60 bg-panel px-3.5 text-sm font-bold text-ink shadow-sm transition hover:bg-amber-500/10"
+          >
+            {expanded
+              ? "Hide days"
+              : `Show all ${data.pending_count} days`}
+            <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+          </button>
+        ) : null}
       </div>
 
       <div className="mt-4 flex flex-col gap-2.5">
-        {data.pending.map((d) => (
-          <div
+        {visible.map((d) => (
+          <PendingDayRow
             key={d.date}
-            className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-panel px-4 py-3"
-          >
-            <div className="min-w-[150px]">
-              <div className="font-bold text-ink">{dateLabel(d.date)}</div>
-              <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-                Not settled
-              </div>
-            </div>
-            <div className="text-sm">
-              <span className="text-muted">Sale </span>
-              <Money paisa={d.total_sale_paisa} />
-              <span className="text-muted"> · {d.bills} bills</span>
-            </div>
-            <div className="text-sm">
-              <span className="text-muted">Cash expenses </span>
-              <Money paisa={d.expenses_paisa} />
-            </div>
-            <div className="text-sm">
-              <span className="text-muted">Cash you should have </span>
-              <Money paisa={d.cash_expected_paisa} strong />
-            </div>
-            <div className="ml-auto">
-              {d.settleable ? (
-                <button
-                  type="button"
-                  onClick={() => setSettleDate(d.date)}
-                  className="inline-flex h-10 items-center rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
-                >
-                  Settle this shift
-                </button>
-              ) : (
-                <span className="text-xs font-semibold text-muted">
-                  Settle the oldest day first
-                </span>
-              )}
-            </div>
-          </div>
+            d={d}
+            onSettle={(date) => setSettleDate(date)}
+          />
         ))}
       </div>
+      {!expanded && collapsible ? (
+        <p className="mt-3 text-xs font-semibold text-muted">
+          Oldest day shown above — settle it first, then the next day
+          appears.
+        </p>
+      ) : null}
 
       {settleDate ? (
         <DayClosePopup
