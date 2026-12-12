@@ -72,9 +72,10 @@ export default function AddExpenseModal({
   heads: ExpenseHeadOption[];
   banks: ExpenseBankOption[];
   branches: ExpenseBranchOption[];
-  // (Dec 12, 2026) Head creation is owner/supervisor-only — a
-  // cashier on the till gets no "+ Create Head" button (it could
-  // only fail 403), just a plain line saying who adds heads.
+  // (Dec 13, 2026) Till par head create bilkul nahi — new
+  // expense category sirf Expense tab page se banti hai. Till
+  // popup mein sirf existing category select hoti hai, koi
+  // create button, koi hint line nahi.
   canCreateHead?: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -311,12 +312,7 @@ export default function AddExpenseModal({
                 {creatingHead ? "Creating…" : "+ Create Head"}
               </button>
             </div>
-          ) : (
-            <p className="text-xs text-muted">
-              New heads are added by the owner or supervisor from
-              the Expense tab.
-            </p>
-          )}
+          ) : null}
 
           <CompactField label="Paid From *">
             <div className="mt-1 flex gap-1.5">

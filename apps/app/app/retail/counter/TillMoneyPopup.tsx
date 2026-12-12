@@ -143,7 +143,7 @@ function TillExpensePopup({
       heads={options.expense_heads ?? []}
       banks={options.banks ?? []}
       branches={[{ id: branchId, name: branchName }]}
-      canCreateHead={options.can_create_head ?? true}
+      canCreateHead={false}
       onClose={onClose}
       onSaved={() =>
         onSaved(
@@ -603,7 +603,7 @@ function ReceivingPopup({
                   )}
                 </CompactField>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
+                <div>
                   <CompactField label="Receiving type *">
                     <select
                       className={compactInputCls}
@@ -643,23 +643,6 @@ function ReceivingPopup({
                         </option>
                       ))}
                     </select>
-                  </CompactField>
-                  <CompactField label="Or make a new type">
-                    <input
-                      className={compactInputCls}
-                      value={newHead}
-                      onChange={(e) => {
-                        setNewHead(e.target.value);
-                        if (e.target.value.trim()) {
-                          setHAccountId("");
-                          setNewHAccount("");
-                          setHNewMode(false);
-                        }
-                      }}
-                      placeholder="e.g. Scrap Sale"
-                      maxLength={80}
-                      aria-label="New receiving type"
-                    />
                   </CompactField>
                 </div>
               )}
