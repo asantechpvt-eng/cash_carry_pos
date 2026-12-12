@@ -105,7 +105,7 @@ export interface ManualProfitSearchRow {
   created_by_name: string | null;
 }
 
-/** Manual profits table: source / note / recorded-by. */
+/** Other income table: source / note / recorded-by. */
 export function filterManualProfits<T extends ManualProfitSearchRow>(
   rows: readonly T[],
   query: string,

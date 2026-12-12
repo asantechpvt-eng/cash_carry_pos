@@ -89,7 +89,7 @@ export async function computeMonthSummary(
       WHERE status = 'active' AND expense_date >= $1::date AND expense_date <= $2::date`,
     [from, to],
   );
-  // (207) Other income = manual profits in the month, Cash Extra
+  // (207) Other income = other income in the month, Cash Extra
   // hits included — the same basis A-01 adds to net income, so
   // Month Close and A-01 agree. Cash Shortage hits are already
   // inside expenses_paisa above (they are expense rows).

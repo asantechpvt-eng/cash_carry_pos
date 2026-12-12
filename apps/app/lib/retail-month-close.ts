@@ -43,8 +43,8 @@ export interface MonthSummary {
    *  the G product-profit report: retail_sale_batches × batch cost). */
   profit_paisa: number;
   expenses_paisa: number;
-  /** Manual profits in the month (incl. Cash Extra hits, 207) —
-   *  the A-01 "Add: Manual profits" basis. Optional so snapshots
+  /** Other income in the month (incl. Cash Extra hits, 207) —
+   *  the A-01 "Add: Other income" basis. Optional so snapshots
    *  frozen before 207 still read. */
   other_income_paisa?: number;
   cash_counts: number;

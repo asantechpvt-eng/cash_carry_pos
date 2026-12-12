@@ -395,9 +395,9 @@ export const REPORT_GROUPS: ReportGroup[] = [
       },
       {
         id: "manual-profits",
-        title: "Manual profits",
+        title: "Other income",
         description: "Profit entries recorded by hand.",
-        keywords: "manual profit entries",
+        keywords: "other income entries manual profit",
         roles: MANAGERS,
       },
     ],

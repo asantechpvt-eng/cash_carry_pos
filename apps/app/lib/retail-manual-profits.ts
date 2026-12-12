@@ -1,8 +1,8 @@
-// Retail Manual Profits — pure shaping + input validation (Phase 5,
+// Retail Other Income — pure shaping + input validation (Phase 5,
 // Xona parity). No DB, no server imports, so
 // lib/retail-manual-profits.test.ts can cover it directly.
 //
-// Xona's Manual Profits is a hand-entered profit record list: profit
+// Xona's Other Income is a hand-entered profit record list: profit
 // the till did not capture (a side sale, a cash adjustment the owner
 // counts as profit). It is deliberately NOT derived from sales — it
 // is the owner's own record — and it never touches the journal or
@@ -33,7 +33,7 @@ export interface ManualProfitInput {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_SOURCE_LEN = 120;
 const MAX_NOTE_LEN = 500;
-/** Largest single manual-profit entry: Rs 10,000,000. */
+/** Largest single other-income entry: Rs 10,000,000. */
 const MAX_AMOUNT_PAISA = 1_000_000_000;
 
 function isRealDate(s: string): boolean {
@@ -78,7 +78,7 @@ export function parseManualProfitInput(
     return { error: "Amount must be a positive rupee amount." };
   }
   if (amountPaisa > MAX_AMOUNT_PAISA) {
-    return { error: "Amount is too large for a single manual-profit entry." };
+    return { error: "Amount is too large for a single other-income entry." };
   }
   return {
     input: {

@@ -1,4 +1,4 @@
-// DB access for retail manual profits (Phase 5, migration 142).
+// DB access for retail other income (Phase 5, migration 142).
 // Append-only in practice: list + insert only, no update/delete —
 // the record the owner entered stays exactly as entered.
 import type { PoolClient } from "pg";

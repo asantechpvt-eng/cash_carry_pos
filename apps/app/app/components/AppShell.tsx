@@ -193,7 +193,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/expenses", label: "Expenses", icon: IconBanknote },
   { href: "/retail/sales", label: "Sales", icon: IconReports },
   { href: "/retail/top-selling", label: "Top Selling", icon: IconProducts },
-  { href: "/retail/manual-profits", label: "Manual Profits", icon: IconAccounting },
+  { href: "/retail/manual-profits", label: "Other Income", icon: IconAccounting },
   // Accounts: Account Transactions / Account Heads only
   // (owner Dec 9, 2026 — receipt/payment tabs removed, they
   // doubled the Customer/Supplier pages). Owner/supervisor.
@@ -521,7 +521,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // sales/top-selling APIs.
   "/retail/sales": ["owner", "supervisor"],
   "/retail/top-selling": ["owner", "supervisor"],
-  // Retail Manual Profits (Xona full-parity, Nov 2026):
+  // Retail Other Income (Xona full-parity, Nov 2026):
   // owner/supervisor only, matching the manual-profits API.
   "/retail/manual-profits": ["owner", "supervisor"],
   "/retail/accounts/transactions": ["owner", "supervisor"],
