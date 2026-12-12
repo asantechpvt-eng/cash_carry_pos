@@ -192,12 +192,34 @@ export async function POST(req: Request) {
         }
       }
 
-      // Tomorrow's session pre-opened with the kept float (only
-      // when tomorrow has no row yet — never overwrite a session
-      // someone already opened).
+      // Tomorrow's session pre-opened with the kept float. A
+      // re-close must also correct that carried row when it is
+      // still untouched (not manually opened, not counted): the
+      // first close may have kept Rs 157, then a corrected close
+      // deposits Rs 100 and keeps Rs 114 — tomorrow must open at
+      // Rs 114, never the stale Rs 157. A session someone actually
+      // opened (opened_at set) is never overwritten.
       const tomorrow = new Date(`${date}T12:00:00Z`);
       tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
       const tomorrowDate = tomorrow.toISOString().slice(0, 10);
+      await client.query(
+        `UPDATE retail_cash_counts
+            SET float_paisa = $5::bigint, counted_by = $6, updated_at = now()
+          WHERE tenant_id = $1
+            AND business_date = $4::date AND counter_no = $3::int
+            AND branch_id IS NOT DISTINCT FROM $2::uuid
+            AND counted_cash_paisa IS NULL
+            AND opened_at IS NULL
+            AND note = 'Opening float carried from Shift Close'`,
+        [
+          session.tenantId,
+          effectiveBranchId,
+          counterNo,
+          tomorrowDate,
+          disposition.next_float_paisa,
+          session.userId,
+        ],
+      );
       await client.query(
         `INSERT INTO retail_cash_counts
            (tenant_id, branch_id, counter_no, business_date, float_paisa,

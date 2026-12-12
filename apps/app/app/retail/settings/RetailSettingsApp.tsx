@@ -942,12 +942,19 @@ function CashCard() {
   const [idleMinutes, setIdleMinutes] = useState("0");
   const [thresholdRs, setThresholdRs] = useState("1000");
   const [defaultFloatRs, setDefaultFloatRs] = useState("0");
+  const [floatFromLastClose, setFloatFromLastClose] = useState(true);
+  // (235) The last-close float switch is the owner's alone — only
+  // send it when the owner actually changed it, so a supervisor
+  // saving the other cash settings is never blocked by it.
+  const [savedFloatFromLastClose, setSavedFloatFromLastClose] = useState(true);
 
   const apply = useCallback((s: RetailCashSettings) => {
     setDrawerEnabled(s.retail_cash_drawer_enabled);
     setIdleMinutes(String(s.retail_idle_lock_minutes));
     setThresholdRs(String(Math.round(s.retail_count_variance_threshold_paisa / 100)));
     setDefaultFloatRs(String(Math.round(s.retail_default_float_paisa / 100)));
+    setFloatFromLastClose(s.retail_opening_float_from_last_close);
+    setSavedFloatFromLastClose(s.retail_opening_float_from_last_close);
   }, []);
 
   useEffect(() => {
@@ -992,6 +999,9 @@ function CashCard() {
           retailIdleLockMinutes: idle,
           retailCountVarianceThresholdPaisa: threshold * 100,
           retailDefaultFloatPaisa: floatRs * 100,
+          ...(floatFromLastClose !== savedFloatFromLastClose
+            ? { retailOpeningFloatFromLastClose: floatFromLastClose }
+            : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { settings?: RetailCashSettings; error?: string };
@@ -1021,6 +1031,18 @@ function CashCard() {
                   printer opens automatically. With no drawer attached nothing happens — the sale
                   is never blocked or delayed by it. Set the cashier printer under Settings →
                   Printers first.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-ink2">
+              <input type="checkbox" className="mt-0.5" checked={floatFromLastClose} onChange={(e) => setFloatFromLastClose(e.target.checked)} />
+              <span>
+                Opening float from last close (owner only)
+                <span className="block text-xs text-muted">
+                  On: the next session opens only with the cash kept from the last close
+                  (counted cash minus bank deposit) — the opening float field is locked to
+                  that amount. Off: the cashier can write any opening float. Only the owner
+                  can change this.
                 </span>
               </span>
             </label>

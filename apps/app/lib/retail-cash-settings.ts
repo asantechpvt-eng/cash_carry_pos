@@ -4,17 +4,21 @@
 //   retail_idle_lock_minutes              integer NOT NULL DEFAULT 0     (165)
 //   retail_count_variance_threshold_paisa bigint  NOT NULL DEFAULT 100000 (165)
 //   retail_default_float_paisa            bigint  NOT NULL DEFAULT 0     (165)
+//   retail_opening_float_from_last_close  boolean NOT NULL DEFAULT true  (235)
 // Defaults preserve pre-Phase-2 behaviour: the drawer never kicks
 // unless the owner switches it on (most shops have no drawer), the
 // till never auto-locks, and a stock count needs a supervisor PIN
 // only when its largest line variance is worth more than Rs 1,000.
-// Client-safe (no server imports).
+// (235) The opening float comes from the last close by default —
+// the next session opens only with the cash kept from the close.
+// The owner can switch that off in Settings; the default is ON.
 
 export interface RetailCashSettings {
   retail_cash_drawer_enabled: boolean;
   retail_idle_lock_minutes: number;
   retail_count_variance_threshold_paisa: number;
   retail_default_float_paisa: number;
+  retail_opening_float_from_last_close: boolean;
 }
 
 export interface RetailCashSettingsRow {
@@ -22,11 +26,13 @@ export interface RetailCashSettingsRow {
   retail_idle_lock_minutes?: string | number | null;
   retail_count_variance_threshold_paisa?: string | number | null;
   retail_default_float_paisa?: string | number | null;
+  retail_opening_float_from_last_close?: boolean | null;
 }
 
 export const IDLE_LOCK_MINUTES_DEFAULT = 0;
 export const COUNT_VARIANCE_THRESHOLD_PAISA_DEFAULT = 100000; // Rs 1,000
 export const DEFAULT_FLOAT_PAISA_DEFAULT = 0;
+export const OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT = true;
 
 function intOr(value: string | number | null | undefined, fallback: number, min: number, max: number): number {
   if (value === null || value === undefined) return fallback;
@@ -48,7 +54,28 @@ export function resolveRetailCashSettings(
       100000000,
     ),
     retail_default_float_paisa: intOr(row?.retail_default_float_paisa, DEFAULT_FLOAT_PAISA_DEFAULT, 0, 100000000),
+    // (235) A NULL (pre-migration row) reads as ON — the DB column
+    // defaults true and the owner's rule is opt-out, never opt-in.
+    retail_opening_float_from_last_close:
+      row?.retail_opening_float_from_last_close === undefined ||
+      row?.retail_opening_float_from_last_close === null
+        ? OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT
+        : row.retail_opening_float_from_last_close === true,
   };
+}
+
+/** (235) The opening float the next session MUST open with, or
+ *  null when the float is free: setting OFF, or no previous close
+ *  to carry from (first ever session). `suggestedPaisa` is the cash
+ *  kept from the last close for this counter+branch
+ *  (next_float_paisa = counted − deposit). */
+export function openingFloatLockedPaisa(
+  settings: Pick<RetailCashSettings, "retail_opening_float_from_last_close">,
+  suggestedPaisa: number | null | undefined,
+): number | null {
+  if (!settings.retail_opening_float_from_last_close) return null;
+  if (suggestedPaisa === null || suggestedPaisa === undefined) return null;
+  return suggestedPaisa;
 }
 
 export type RetailCashPatch = Partial<RetailCashSettings>;
@@ -65,6 +92,7 @@ export function parseRetailCashPatch(
   const patch: RetailCashPatch = {};
   const boolFields: [string, string, keyof RetailCashSettings][] = [
     ["retail_cash_drawer_enabled", "retailCashDrawerEnabled", "retail_cash_drawer_enabled"],
+    ["retail_opening_float_from_last_close", "retailOpeningFloatFromLastClose", "retail_opening_float_from_last_close"],
   ];
   for (const [snake, camel, key] of boolFields) {
     const { present, value } = pick(body, snake, camel);
