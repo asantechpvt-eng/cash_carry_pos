@@ -1060,9 +1060,45 @@ export default function StickerTemplatesApp() {
     setSelected((cur) => {
       const next = new Map(cur);
       if (copies <= 0) next.delete(product.id);
-      else next.set(product.id, { product, copies: Math.min(copies, MAX_LABEL_COPIES) });
+      else {
+        const prev = next.get(product.id);
+        next.set(product.id, { ...prev, product, copies: Math.min(copies, MAX_LABEL_COPIES) });
+      }
       return next;
     });
+    // Manual pick: load the product's FEFO batch so the sticker
+    // prints that batch's MFG + EXP (owner Dec 12 — batch dates win
+    // over the design/print-time dates, same as the GRN flow).
+    if (copies > 0) {
+      void (async () => {
+        try {
+          const res = await fetch(`/api/retail/products/${product.id}/batches`);
+          if (!res.ok) return;
+          const body = (await res.json()) as {
+            batches?: { expiry_date: string | null; mfg_date: string | null; qty_on_hand: number }[];
+          };
+          const rows = (body.batches ?? []).filter((b) => Number(b.qty_on_hand) > 0);
+          if (!rows.length) return;
+          rows.sort((a, b) =>
+            String(a.expiry_date ?? "9999").localeCompare(String(b.expiry_date ?? "9999")),
+          );
+          const batch = rows[0];
+          setSelected((cur) => {
+            const entry = cur.get(product.id);
+            if (!entry) return cur;
+            const next = new Map(cur);
+            next.set(product.id, {
+              ...entry,
+              expiryDate: batch.expiry_date ?? entry.expiryDate ?? null,
+              mfgDate: batch.mfg_date ?? entry.mfgDate ?? null,
+            });
+            return next;
+          });
+        } catch {
+          // Batch dates are best-effort; design dates still print.
+        }
+      })();
+    }
   }
 
   function setEntryCopies(key: string, copies: number) {
