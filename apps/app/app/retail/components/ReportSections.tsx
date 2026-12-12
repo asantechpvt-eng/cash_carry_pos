@@ -59,9 +59,10 @@ import {
   tableWrapCls,
   tdCls,
   tdNumCls,
-  thCls,
-  thNumCls,
-  theadCls,
+  reportThCls,
+  reportThNumCls,
+  reportTheadCls,
+  reportTotalsRowCls,
   trCls,
 } from "../../components/ui";
 import { useBranchLock } from "./useBranchLock";
@@ -528,16 +529,16 @@ export function PurchasesSection() {
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>GRN No</th>
-                  <th className={thCls}>Date</th>
-                  <th className={thCls}>Supplier</th>
-                  <th className={thCls}>Status</th>
-                  <th className={thNumCls}>Items</th>
-                  <th className={thNumCls}>Total Cost</th>
-                  <th className={thCls}>Received</th>
-                  <th className={thCls}>Action</th>
+                  <th className={reportThCls}>GRN No</th>
+                  <th className={reportThCls}>Date</th>
+                  <th className={reportThCls}>Supplier</th>
+                  <th className={reportThCls}>Status</th>
+                  <th className={reportThNumCls}>Items</th>
+                  <th className={reportThNumCls}>Total Cost</th>
+                  <th className={reportThCls}>Received</th>
+                  <th className={reportThCls}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -840,19 +841,19 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             </p>
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thNumCls}>Rank</th>
-                    <th className={thCls}>Product</th>
-                    <th className={thNumCls}>Units Sold</th>
-                    <th className={thNumCls}>Bills</th>
-                    <th className={thNumCls}>Avg Price</th>
-                    <th className={thNumCls}>Revenue</th>
-                    <th className={thNumCls}>Profit (est.)</th>
-                    <th className={thNumCls}>Current Stock</th>
-                    <th className={thNumCls}>Daily Sale</th>
-                    <th className={thNumCls}>Days Cover</th>
-                    <th className={thCls}>Status</th>
+                    <th className={reportThNumCls}>Rank</th>
+                    <th className={reportThCls}>Product</th>
+                    <th className={reportThNumCls}>Units Sold</th>
+                    <th className={reportThNumCls}>Bills</th>
+                    <th className={reportThNumCls}>Avg Price</th>
+                    <th className={reportThNumCls}>Revenue</th>
+                    <th className={reportThNumCls}>Profit (est.)</th>
+                    <th className={reportThNumCls}>Current Stock</th>
+                    <th className={reportThNumCls}>Daily Sale</th>
+                    <th className={reportThNumCls}>Days Cover</th>
+                    <th className={reportThCls}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1011,17 +1012,17 @@ export function SlowStockSection() {
             </p>
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
-                <thead className={theadCls}>
+                <thead className={reportTheadCls}>
                   <tr>
-                    <th className={thCls}>Product</th>
-                    <th className={thCls}>Status</th>
-                    <th className={thCls}>Last Sale</th>
-                    <th className={thNumCls}>Days Since Sale</th>
-                    <th className={thNumCls}>Sold (30d)</th>
-                    <th className={thNumCls}>On Hand</th>
-                    <th className={thNumCls}>Value Locked</th>
-                    <th className={thCls}>Discount</th>
-                    <th className={thCls}>Action</th>
+                    <th className={reportThCls}>Product</th>
+                    <th className={reportThCls}>Status</th>
+                    <th className={reportThCls}>Last Sale</th>
+                    <th className={reportThNumCls}>Days Since Sale</th>
+                    <th className={reportThNumCls}>Sold (30d)</th>
+                    <th className={reportThNumCls}>On Hand</th>
+                    <th className={reportThNumCls}>Value Locked</th>
+                    <th className={reportThCls}>Discount</th>
+                    <th className={reportThCls}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1210,13 +1211,13 @@ export function ManualProfitsSection() {
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Date</th>
-                  <th className={thCls}>Source</th>
-                  <th className={thCls}>Note</th>
-                  <th className={thNumCls}>Amount</th>
-                  <th className={thCls}>Recorded By</th>
+                  <th className={reportThCls}>Date</th>
+                  <th className={reportThCls}>Source</th>
+                  <th className={reportThCls}>Note</th>
+                  <th className={reportThNumCls}>Amount</th>
+                  <th className={reportThCls}>Recorded By</th>
                 </tr>
               </thead>
               <tbody>
@@ -1318,16 +1319,16 @@ export function ExceptionsSection() {
       {rows !== null && rows.length > 0 && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Date</th>
-                <th className={thCls}>Cashier</th>
-                <th className={thNumCls}>Voids</th>
-                <th className={thNumCls}>Void amount</th>
-                <th className={thNumCls}>Discounts</th>
-                <th className={thNumCls}>Discount amount</th>
-                <th className={thNumCls}>Overrides</th>
-                <th className={thNumCls}>Override amount</th>
+                <th className={reportThCls}>Date</th>
+                <th className={reportThCls}>Cashier</th>
+                <th className={reportThNumCls}>Voids</th>
+                <th className={reportThNumCls}>Void amount</th>
+                <th className={reportThNumCls}>Discounts</th>
+                <th className={reportThNumCls}>Discount amount</th>
+                <th className={reportThNumCls}>Overrides</th>
+                <th className={reportThNumCls}>Override amount</th>
               </tr>
             </thead>
             <tbody>
@@ -1452,13 +1453,13 @@ export function MissedSalesSection() {
       {rows !== null && rows.length > 0 && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>When</th>
-                <th className={thCls}>Product asked</th>
-                <th className={thNumCls}>Qty</th>
-                <th className={thCls}>Note</th>
-                <th className={thCls}>Cashier</th>
+                <th className={reportThCls}>When</th>
+                <th className={reportThCls}>Product asked</th>
+                <th className={reportThNumCls}>Qty</th>
+                <th className={reportThCls}>Note</th>
+                <th className={reportThCls}>Cashier</th>
               </tr>
             </thead>
             <tbody>
@@ -1611,17 +1612,17 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
       {visible.length > 0 && visibleTotals !== null && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Date</th>
-                <th className={thCls}>Product</th>
-                <th className={thNumCls}>Qty</th>
-                <th className={thNumCls}>Rate</th>
-                <th className={thNumCls}>Gross</th>
-                <th className={thNumCls}>Discount</th>
-                <th className={thNumCls}>Net</th>
-                <th className={thCls}>Scheme</th>
-                <th className={thCls}>Cashier</th>
+                <th className={reportThCls}>Date</th>
+                <th className={reportThCls}>Product</th>
+                <th className={reportThNumCls}>Qty</th>
+                <th className={reportThNumCls}>Rate</th>
+                <th className={reportThNumCls}>Gross</th>
+                <th className={reportThNumCls}>Discount</th>
+                <th className={reportThNumCls}>Net</th>
+                <th className={reportThCls}>Scheme</th>
+                <th className={reportThCls}>Cashier</th>
               </tr>
             </thead>
             <tbody>
@@ -1795,17 +1796,17 @@ export function ReturnItemsSection({ initialDepartment }: { initialDepartment?: 
       {rows !== null && rows.length > 0 && totals !== null && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
-            <thead className={theadCls}>
+            <thead className={reportTheadCls}>
               <tr>
-                <th className={thCls}>Date</th>
-                <th className={thCls}>Return #</th>
-                <th className={thCls}>Item</th>
-                <th className={thNumCls}>Qty Returned</th>
-                <th className={thNumCls}>Rate</th>
-                <th className={thNumCls}>Amount Returned</th>
-                <th className={thCls}>Customer</th>
-                <th className={thCls}>Type</th>
-                <th className={thCls}>Reason</th>
+                <th className={reportThCls}>Date</th>
+                <th className={reportThCls}>Return #</th>
+                <th className={reportThCls}>Item</th>
+                <th className={reportThNumCls}>Qty Returned</th>
+                <th className={reportThNumCls}>Rate</th>
+                <th className={reportThNumCls}>Amount Returned</th>
+                <th className={reportThCls}>Customer</th>
+                <th className={reportThCls}>Type</th>
+                <th className={reportThCls}>Reason</th>
               </tr>
             </thead>
             <tbody>
@@ -2001,18 +2002,18 @@ export function AuditReportSection() {
         {rows !== null && rows.length > 0 && totals !== null && (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={reportTheadCls}>
                 <tr>
-                  <th className={thCls}>Audit Date</th>
-                  <th className={thCls}>Counted By</th>
-                  <th className={thCls}>Branch</th>
-                  <th className={thCls}>Type</th>
-                  <th className={thCls}>Item</th>
-                  <th className={thNumCls}>System Stock</th>
-                  <th className={thNumCls}>Physical Count</th>
-                  <th className={thNumCls}>Variance</th>
-                  <th className={thNumCls}>Variance Amount</th>
-                  <th className={thCls}>Status</th>
+                  <th className={reportThCls}>Audit Date</th>
+                  <th className={reportThCls}>Counted By</th>
+                  <th className={reportThCls}>Branch</th>
+                  <th className={reportThCls}>Type</th>
+                  <th className={reportThCls}>Item</th>
+                  <th className={reportThNumCls}>System Stock</th>
+                  <th className={reportThNumCls}>Physical Count</th>
+                  <th className={reportThNumCls}>Variance</th>
+                  <th className={reportThNumCls}>Variance Amount</th>
+                  <th className={reportThCls}>Status</th>
                 </tr>
               </thead>
               <tbody>

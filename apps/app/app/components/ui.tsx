@@ -278,6 +278,19 @@ export const tdCls = "px-3.5 py-3 text-ink2";
 export const tdNumCls = "px-3.5 py-3 text-right text-ink2 tnum";
 export const trCls = "transition-colors duration-150 hover:bg-raised/45";
 
+/* Report table tokens (Dec 12, 2026 — owner: reports premium,
+ *  Nimbus-style). The plain tokens above stay for every other
+ *  screen; report tables use these: a dark green header band with
+ *  white short column names (like the Nimbus invoice header), and
+ *  a shaded totals row. White-on-emerald-800 reads in both themes. */
+export const reportTheadCls = "bg-emerald-800";
+export const reportThCls =
+  "px-3.5 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-white";
+export const reportThNumCls =
+  "px-3.5 py-2.5 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-white";
+export const reportTotalsRowCls =
+  "border-t-2 border-emerald-700/40 bg-emerald-600/[0.08] font-bold text-ink";
+
 export function Card({
   title,
   children,
