@@ -16,6 +16,7 @@
 // bills are listed, struck through, and count in no total; void
 // is the same PIN void Shift Close uses.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -209,6 +210,7 @@ export default function SalesApp() {
     }
   }
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -308,7 +310,7 @@ export default function SalesApp() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => {
+                {rowsPaging.paged.map((r) => {
                   const split = salePaidPending(r);
                   const voided = r.status === "void";
                   return (
@@ -379,6 +381,7 @@ export default function SalesApp() {
                 })}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

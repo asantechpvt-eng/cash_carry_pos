@@ -12,6 +12,7 @@
 // master rows: names that appear only on goods received notes
 // are listed underneath, one click from becoming a real supplier.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { usePagedRows } from "../components/PagedList";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -259,6 +260,7 @@ export default function SuppliersApp() {
     setNotice(`Adding “${supplierName}” as a supplier — save below to make it a master record.`);
   }
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -499,7 +501,7 @@ export default function SuppliersApp() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => (
+                {rowsPaging.paged.map((r) => (
                   <tr key={r.id} className={`border-t border-line ${trCls}`}>
                     <td className={`${tdCls} font-medium text-ink`}>
                       {r.name}
@@ -538,6 +540,7 @@ export default function SuppliersApp() {
                 </tr>
               </tfoot>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

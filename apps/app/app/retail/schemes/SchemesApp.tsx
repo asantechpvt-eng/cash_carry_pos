@@ -7,6 +7,7 @@
 // and the sale is re-evaluated on the server at completion.
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -323,6 +324,7 @@ export default function SchemesApp() {
     }
   }
 
+  const rowsPaging = usePagedRows(visibleSchemes);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -383,7 +385,7 @@ export default function SchemesApp() {
                 </tr>
               </thead>
               <tbody>
-                {visibleSchemes.map((s) => (
+                {rowsPaging.paged.map((s) => (
                   <tr key={s.id} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}><span className="font-medium text-ink">{s.name}</span></td>
                     <td className={tdCls}>{TYPE_LABELS[s.type]}</td>
@@ -409,6 +411,7 @@ export default function SchemesApp() {
                 ))}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
             )}
           </>

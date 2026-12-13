@@ -7,6 +7,7 @@
 // returned), adjustments, transfers in/out, purchase returns,
 // karkhana use + production. Quantities are signed (+ in, − out).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../../components/PagedList";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
 import {
@@ -285,6 +286,7 @@ export default function MovementApp() {
     [data, range, kind, tab],
   );
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -432,7 +434,7 @@ export default function MovementApp() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((m, i) => (
+                  {rowsPaging.paged.map((m, i) => (
                     <tr key={`${m.at}-${m.kind}-${i}`} className={trCls}>
                       <td className={tdCls}>{new Date(m.at).toLocaleString()}</td>
                       <td className={tdCls}>
@@ -454,6 +456,7 @@ export default function MovementApp() {
                   ))}
                 </tbody>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </Card>

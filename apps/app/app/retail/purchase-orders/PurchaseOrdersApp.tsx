@@ -8,6 +8,7 @@
 // draft → approved → ordered → partly received → received
 // (cancelled from draft / approved / ordered).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -340,6 +341,7 @@ export default function PurchaseOrdersApp() {
     return s + (cost === null || !Number.isFinite(qty) ? 0 : Math.round(qty * cost));
   }, 0);
 
+  const rowsPaging = usePagedRows(pos ?? []);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -529,7 +531,7 @@ export default function PurchaseOrdersApp() {
                 </tr>
               </thead>
               <tbody>
-                {pos.map((p) => (
+                {rowsPaging.paged.map((p) => (
                   <tr key={p.id} className={trCls}>
                     <td className={tdCls}>{p.po_no}</td>
                     <td className={tdCls}>{p.supplier_name}</td>
@@ -546,6 +548,7 @@ export default function PurchaseOrdersApp() {
                 ))}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

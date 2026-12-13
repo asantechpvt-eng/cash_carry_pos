@@ -13,6 +13,7 @@
 // stock, never the chain pool.
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { api, apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -162,6 +163,7 @@ export default function BranchesApp() {
 
   // No delete: branches hold staff, stock and sales, so the safe
   // operation is deactivate, never delete.
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -274,7 +276,7 @@ export default function BranchesApp() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {visible.map((b) => (
+                {rowsPaging.paged.map((b) => (
                   <tr key={b.id} className={trCls}>
                     <td className={`${tdCls} font-medium`}>{b.name}</td>
                     <td className={tdCls}>{b.code ?? "—"}</td>
@@ -308,6 +310,7 @@ export default function BranchesApp() {
                 ))}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
             )}
           </>

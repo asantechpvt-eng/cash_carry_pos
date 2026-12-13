@@ -27,6 +27,7 @@
 // EXPENSE KPI for the same month. Voided rows stay listed for
 // the audit trail but never count in any total.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import Link from "next/link";
 import { apiDelete, apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -267,6 +268,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
     }
   };
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit mx-auto w-full max-w-[1210px] space-y-4">
       <PageHeader
@@ -569,7 +571,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                 </tr>
               </thead>
               <tbody>
-                {visible.map((e) => {
+                {rowsPaging.paged.map((e) => {
                   const badge = paidFromBadge(e);
                   const voided = e.status === "voided";
                   return (
@@ -665,6 +667,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                 </tr>
               </tfoot>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

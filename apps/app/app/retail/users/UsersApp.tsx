@@ -12,6 +12,7 @@
 // the actor cannot use.
 
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { api, apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -390,6 +391,7 @@ export default function UsersApp() {
     }, u.is_active ? "User deactivated — they can no longer log in." : "User reactivated.");
   }
 
+  const rowsPaging = usePagedRows(users ?? []);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -532,7 +534,7 @@ export default function UsersApp() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {users.map((u) => {
+                  {rowsPaging.paged.map((u) => {
                     const manage = canManage(u);
                     const isMe = u.user_id === myUserId;
                     const open = actionUserId === u.user_id;
@@ -818,6 +820,7 @@ export default function UsersApp() {
                     );
                   })}
                 </tbody>
+              {rowsPaging.pager}
               </table>
             </div>
           )}

@@ -7,6 +7,7 @@
 // retail APIs; every figure shown comes from those responses.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -727,6 +728,7 @@ function AdjustmentsSection({ products, onStockChanged }: { products: Wave1Produ
     }
   }
 
+  const adjPaging = usePagedRows(visible);
   return (
     <Card title="Stock Adjustments">
       {err && (
@@ -818,7 +820,7 @@ function AdjustmentsSection({ products, onStockChanged }: { products: Wave1Produ
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => (
+              {adjPaging.paged.map((r) => (
                 <tr key={r.id} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{new Date(r.created_at).toLocaleString("en-PK")}</td>
                   <td className={tdCls}>{r.product_name} <span className="text-xs text-faint">{r.product_sku}</span></td>
@@ -830,6 +832,7 @@ function AdjustmentsSection({ products, onStockChanged }: { products: Wave1Produ
               ))}
             </tbody>
           </table>
+        {adjPaging.pager}
         </div>
           )}
         </>
@@ -1214,6 +1217,7 @@ export function ReturnsSection({ products: _products, onStockChanged, initialPro
     }
   }
 
+  const retPaging = usePagedRows(visible);
   return (
     <Card title="Purchase Returns">
       {err && (
@@ -1438,7 +1442,7 @@ export function ReturnsSection({ products: _products, onStockChanged, initialPro
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => (
+              {retPaging.paged.map((r) => (
                 <tr key={r.id} className={`border-t border-line ${trCls}`}>
                   <td className={`${tdCls} font-medium text-ink`}>
                     <button type="button" className="font-medium text-emerald-300 hover:underline" disabled={detailBusy} onClick={() => void openDetail(r.id)}>
@@ -1475,6 +1479,7 @@ export function ReturnsSection({ products: _products, onStockChanged, initialPro
               ))}
             </tbody>
           </table>
+        {retPaging.pager}
         </div>
           )}
         </>
@@ -1644,6 +1649,7 @@ function VendorBenefitsSection() {
     }
   }
 
+  const grnPaging = usePagedRows(grns ?? []);
   return (
     <Card title="Vendor Schemes & Benefits (on GRNs)">
       {err && (
@@ -1668,7 +1674,7 @@ function VendorBenefitsSection() {
           GRN
           <select className={inputCls} value={grnId} onChange={(e) => setGrnId(e.target.value)}>
             <option value="">— Select a GRN —</option>
-            {grns.map((g) => (
+            {grnPaging.paged.map((g) => (
               <option key={g.id} value={g.id}>{g.grn_no} · {g.supplier_name}</option>
             ))}
           </select>
@@ -1722,6 +1728,7 @@ function VendorBenefitsSection() {
               ))}
             </tbody>
           </table>
+        {grnPaging.pager}
         </div>
       )}
 

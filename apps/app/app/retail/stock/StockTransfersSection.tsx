@@ -13,6 +13,7 @@
 // destination branch.
 
 import { useEffect, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { transferCategoryLabel, transferLocationLabel } from "@/lib/retail-transfer";
@@ -105,6 +106,7 @@ export default function StockTransfersSection() {
           report?.categories.find((c) => c.value === category)?.rows ?? 0
         })`;
 
+  const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Transfers">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -227,7 +229,7 @@ export default function StockTransfersSection() {
                 </tr>
               </thead>
               <tbody>
-                {report.rows.map((r) => (
+                {rowsPaging.paged.map((r) => (
                   <tr key={`${r.transfer_id}:${r.product_id}`} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>
                       <span className="font-medium text-ink">{r.transfer_no}</span>
@@ -258,6 +260,7 @@ export default function StockTransfersSection() {
                 </tr>
               </tfoot>
             </table>
+          {rowsPaging.pager}
           </div>
         )
       )}

@@ -11,6 +11,7 @@
 // name; renaming to a name that already exists merges the two
 // (the screen says so, and asks first).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiGet } from "@/lib/client";
@@ -161,6 +162,7 @@ function GroupingSection({
     }
   }
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title={meta.title}>
       <div
@@ -246,7 +248,7 @@ function GroupingSection({
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((r) => (
+                  {rowsPaging.paged.map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>
                         {renamingId === r.id ? (
@@ -309,6 +311,7 @@ function GroupingSection({
                   ))}
                 </tbody>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </>

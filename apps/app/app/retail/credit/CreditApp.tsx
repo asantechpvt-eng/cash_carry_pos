@@ -12,6 +12,7 @@
 // outstanding = signed SUM of the ledger; aging is FIFO). Money is
 // integer paisa end to end; forms speak rupees via lib/money.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
 import {
   customerCreatePayload,
@@ -790,6 +791,7 @@ export default function CreditApp({
         )
       : null;
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
@@ -900,7 +902,7 @@ export default function CreditApp({
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
-              {visible.map((c) => (
+              {rowsPaging.paged.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -937,6 +939,7 @@ export default function CreditApp({
                   </button>
                 </li>
               ))}
+              {rowsPaging.pager}
             </ul>
           )}
         </section>

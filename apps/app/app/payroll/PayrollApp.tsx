@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { usePagedRows } from "../retail/components/PagedList";
 import { api, apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -749,6 +750,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
     } finally { setBusy(false); }
   }
 
+  const rowsPaging = usePagedRows(employees ?? []);
   return (
     <Card title="Employees">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -897,7 +899,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
       )}
       {employees.length === 0 && <EmptyNote>No users yet.</EmptyNote>}
       <div className="divide-y divide-line">
-        {employees.map((e) => (
+        {rowsPaging.paged.map((e) => (
           <div key={e.user_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
             <div>
               <p className="font-medium">
@@ -977,6 +979,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
             </span>
           </div>
         ))}
+        {rowsPaging.pager}
       </div>
       {editing && (
         <form onSubmit={save} onKeyDown={handleEnterToNextField} className="payroll-scroll-tall mt-4 grid gap-3 overflow-auto rounded-xl border border-line bg-gradient-to-b from-raised/70 to-panel p-4 shadow-sm sm:grid-cols-2">

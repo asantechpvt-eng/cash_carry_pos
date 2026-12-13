@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet, apiPost } from "@/lib/client";
 import { transferLocationLabel } from "@/lib/retail-transfer";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -374,6 +375,7 @@ export default function TransfersApp() {
 
   const mainStore = locationsData?.main_store;
 
+  const rowsPaging = usePagedRows(transfers ?? []);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -530,7 +532,7 @@ export default function TransfersApp() {
                 </tr>
               </thead>
               <tbody>
-                {transfers.map((t) => {
+                {rowsPaging.paged.map((t) => {
                   const pill = STATUS_PILL[t.status] ?? STATUS_PILL.draft;
                   const busy = busyId === t.id;
                   return (
@@ -586,6 +588,7 @@ export default function TransfersApp() {
                 })}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

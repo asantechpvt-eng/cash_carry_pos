@@ -24,6 +24,7 @@
 // Credit Limit + Opening Balance at create time, exactly like the
 // counter popup.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { usePagedRows } from "../components/PagedList";
 import Link from "next/link";
 import { apiGet, apiPatch, apiPost, apiPut } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -294,6 +295,7 @@ export default function CustomersApp() {
     }
   }
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
@@ -551,7 +553,7 @@ export default function CustomersApp() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => {
+                {rowsPaging.paged.map((r) => {
                   const pct = resolveCustomerDiscountPercent({
                     discountPercentOverride: r.discount_percent ?? null,
                     typeDiscountPercent: r.type_discount_percent ?? null,
@@ -626,6 +628,7 @@ export default function CustomersApp() {
                 })}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

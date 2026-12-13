@@ -13,6 +13,7 @@
 // oldest bills first, so the oldest surviving bill is the balance
 // the reminder chases.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../../components/PagedList";
 import { apiGet, apiPatch, apiPost, errorText } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import {
@@ -192,6 +193,7 @@ export default function RemindersApp() {
     }
   }
 
+  const rowsPaging = usePagedRows(rows ?? []);
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
@@ -308,7 +310,7 @@ export default function RemindersApp() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row) => {
+                    {rowsPaging.paged.map((row) => {
                       const link = reminderLinkFor(row);
                       return (
                         <tr key={row.customer_id} className={trCls}>
@@ -338,6 +340,7 @@ export default function RemindersApp() {
                     })}
                   </tbody>
                 </table>
+              {rowsPaging.pager}
               </div>
             )}
           </div>

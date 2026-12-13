@@ -14,6 +14,7 @@
 // Supplier/customer accounts are automatic from their ledgers.
 // Branch lock respected server-side, owner/supervisor only.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet, apiPost, errorText } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
@@ -390,6 +391,7 @@ function TransactionsTable({
   onReverse: (e: TxEntry) => void;
 }) {
   if (!entries.length) return <EmptyNote>No transactions in this range. Pick another date chip above — Today, This Month or All Time.</EmptyNote>;
+  const rowsPaging = usePagedRows(entries ?? []);
   return (
     <section className="panel-sheen overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
       <div className={tableWrapCls}>
@@ -407,7 +409,7 @@ function TransactionsTable({
             </tr>
           </thead>
           <tbody>
-            {entries.map((e) => (
+            {rowsPaging.paged.map((e) => (
               <tr key={e.id} className={trCls}>
                 <td className={tdCls}>{fmtDate(e.entry_date)}</td>
                 <td className={tdCls}>
@@ -455,6 +457,7 @@ function TransactionsTable({
             </tr>
           </tfoot>
         </table>
+      {rowsPaging.pager}
       </div>
       <div className="flex items-center justify-between p-3">
         <button className={btnGhostCls} disabled={page <= 1} onClick={() => setPage(page - 1)}>← Previous</button>

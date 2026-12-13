@@ -7,6 +7,7 @@
 // This money does not change profit.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { usePagedRows } from "../components/PagedList";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
@@ -183,6 +184,7 @@ export default function HOfficeApp() {
     URL.revokeObjectURL(url);
   };
 
+  const rowsPaging = usePagedRows(entries ?? []);
   return (
     <div className="mx-auto max-w-[1400px] p-4">
       <PageHeader
@@ -346,7 +348,7 @@ export default function HOfficeApp() {
                         </td>
                       </tr>
                     )}
-                    {entries.map((e) => (
+                    {rowsPaging.paged.map((e) => (
                       <tr key={e.id} className={trCls}>
                         <td className={`${tdCls} whitespace-nowrap`}>{e.date}</td>
                         <td className={tdCls}>
@@ -381,6 +383,7 @@ export default function HOfficeApp() {
                     ))}
                   </tbody>
                 </table>
+              {rowsPaging.pager}
               </div>
             </>
           )}
