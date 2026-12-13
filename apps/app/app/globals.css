@@ -1829,7 +1829,12 @@ button {
 @media print {
   @page report-a4 {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 12mm 10mm 14mm;
+    @bottom-center {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 10px;
+      color: #555;
+    }
   }
   .report-print-area {
     page: report-a4;
@@ -1903,14 +1908,65 @@ button {
     width: 100% !important;
     border-collapse: collapse !important;
     font-size: 11px !important;
+    table-layout: auto !important;
   }
   .report-print-area th,
   .report-print-area td {
-    border: 1px solid #999 !important;
+    border: 1px solid #bbb !important;
     padding: 4px 6px !important;
+    white-space: normal !important;
+    overflow-wrap: break-word;
+    vertical-align: top;
   }
   .report-print-area thead {
     display: table-header-group;
+  }
+  /* Premium print language (owner Dec 13, 2026: print design
+     broken — cards clipped, headings plain): shaded repeating
+     header row, zebra rows, totals band, clean summary grid. */
+  .report-print-area thead th {
+    background: #065f46 !important;
+    color: #fff !important;
+    font-weight: 700 !important;
+    text-align: left;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .report-print-area tbody tr:nth-child(even) td {
+    background: #f3f7f4 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .report-print-area tfoot td {
+    background: #e6f2ea !important;
+    font-weight: 700 !important;
+    border-top: 2px solid #065f46 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .report-print-area td[class*="text-right"],
+  .report-print-area th[class*="text-right"] {
+    text-align: right !important;
+    white-space: nowrap !important;
+  }
+  .report-print-area .grid {
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 8px !important;
+  }
+  .report-print-area section {
+    break-inside: auto;
+    margin-bottom: 14px !important;
+  }
+  .report-print-area h2,
+  .report-print-area button.report-card-toggle {
+    display: flex !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    border-bottom: 2px solid #065f46;
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+    break-after: avoid;
   }
   .report-print-area tr {
     break-inside: avoid;
@@ -1918,9 +1974,10 @@ button {
   /* The print header: shop, report, period, printed-at. */
   .report-print-header {
     display: block !important;
-    border-bottom: 2px solid #000;
+    text-align: center;
+    border-bottom: 3px solid #065f46;
     padding-bottom: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
   }
   .report-print-shop {
     font-size: 18px;

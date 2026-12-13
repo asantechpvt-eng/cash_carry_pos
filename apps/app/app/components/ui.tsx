@@ -327,7 +327,7 @@ export function Card({
         {collapsible ? (
           <button
             type="button"
-            className="flex items-center gap-2.5 text-left text-base font-extrabold tracking-tight text-ink"
+            className="report-card-toggle flex items-center gap-2.5 text-left text-base font-extrabold tracking-tight text-ink"
             aria-expanded={open}
             onClick={() => setOpen((o) => !o)}
           >
