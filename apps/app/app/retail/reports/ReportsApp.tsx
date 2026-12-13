@@ -7897,7 +7897,7 @@ function PurchaseReturnsSection() {
         ]}
       >
         <FilterDateRange
-          range={range ?? monthRangeDefaults}
+          range={range ?? monthRangeDefaults()}
           onChange={setRange}
           onAllTime={() => setRange(null)}
           allTimeActive={range === null}
@@ -8156,7 +8156,7 @@ function BranchTransfersSection() {
         ]}
       >
         <FilterDateRange
-          range={range ?? monthRangeDefaults}
+          range={range ?? monthRangeDefaults()}
           onChange={setRange}
           onAllTime={() => setRange(null)}
           allTimeActive={range === null}
