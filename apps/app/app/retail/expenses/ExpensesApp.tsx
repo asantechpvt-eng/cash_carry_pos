@@ -315,18 +315,18 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
           <p className="text-xs font-bold uppercase tracking-wider text-muted">
             Paid From
           </p>
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
             {(["cash", "bank", "card", "h_office"] as const).map((m) => (
-              <div key={m} className="flex items-baseline justify-between gap-2 text-[13px]">
-                <span className="whitespace-nowrap text-muted">
+              <div key={m} className="min-w-0">
+                <p className="truncate text-[11px] font-bold uppercase tracking-wide text-muted">
                   {PAID_FROM_LABELS[m]}
                   {m === "cash" ? " (Cash-)" : ""}
-                </span>
-                <span
-                  className={`whitespace-nowrap font-bold tabular-nums ${m === "cash" ? "text-red-500" : "text-ink"}`}
+                </p>
+                <p
+                  className={`truncate text-right text-[15px] font-extrabold tabular-nums ${m === "cash" ? "text-red-500" : "text-ink"}`}
                 >
                   {formatPaisa(totals[m])}
-                </span>
+                </p>
               </div>
             ))}
           </div>
