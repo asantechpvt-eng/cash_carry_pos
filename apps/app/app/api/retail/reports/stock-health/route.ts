@@ -21,6 +21,7 @@ import { fetchStockHealth } from "@/lib/retail-stock-health-store";
 import {
   parseDeadDaysParam,
   parsePageParams,
+  parseWindowDaysParam,
 } from "@/lib/retail-stock-health";
 import { resolveRetailWave1Settings } from "@/lib/retail-wave1-settings";
 
@@ -37,8 +38,9 @@ import { resolveRetailWave1Settings } from "@/lib/retail-wave1-settings";
 // default) so a 46k-product catalog stays usable. The totals
 // (dead_stock_total, dead_stock_value_paisa) and the chip-bar
 // counts (category_counts) always describe the filtered dead
-// set, not just the page. Movers, ageing and reorder ignore the
-// filters — they describe the whole catalog.
+// set, not just the page. Search + category narrow every section
+// (owner Dec 14, 2026 specific slice); ?window_days=7|30|90 sets
+// the per-day average window for reorder + movers.
 const ROLES = ["owner", "supervisor"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -111,6 +113,7 @@ export async function GET(req: Request) {
       lastSoldFrom: from,
       lastSoldTo: to,
       branchId,
+      windowDays: parseWindowDaysParam(url.searchParams.get("window_days")),
       mainBranchId: branchLock.mainBranchId,
     });
   });

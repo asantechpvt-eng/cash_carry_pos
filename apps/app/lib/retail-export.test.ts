@@ -642,3 +642,41 @@ test("section print sheet: only that section, premium margins (Dec 14)", () => {
   assert.match(html, /counter\(page\)/);
   assert.match(html, /class="totals"/);
 });
+
+test("specific-slice search filters export rows and recomputes totals (Dec 14)", async () => {
+  const { filterExportTableBySearch, exceptionsExportTable, missedSalesExportTable } =
+    await import("./retail-export.ts");
+  const table = {
+    title: "Supplier Payments",
+    subtitle: "Dec 2026.",
+    columns: [
+      { key: "supplier", header: "Supplier" },
+      { key: "paid", header: "Paid (Rs)", format: "money" as const },
+      { key: "margin", header: "Margin %", format: "percent" as const },
+    ],
+    rows: [
+      ["AMIN PLASTIC", 49200, 10],
+      ["Ali Traders", 100000, 20],
+      ["amin foods", 800, 5],
+    ],
+    totals: ["Total", 150000, 35],
+  };
+  const filtered = filterExportTableBySearch(table, "amin");
+  assert.equal(filtered.rows.length, 2);
+  assert.deepEqual(filtered.totals, ["Total", 50000, ""]);
+  assert.match(filtered.subtitle ?? "", /Search: amin · 2 rows/);
+  assert.equal(filterExportTableBySearch(table, "  "), table);
+  assert.equal(filterExportTableBySearch(table, "nobody").rows.length, 0);
+
+  const exc = exceptionsExportTable(
+    [{ business_date: "2026-12-13", cashier_name: "Usman", voids_count: 1, voids_paisa: 500, discounts_count: 2, discounts_paisa: 300, overrides_count: 0, overrides_paisa: 0 }],
+    "2026-12-01", "2026-12-14",
+  );
+  assert.equal(exc.totals?.[3], 500);
+  const missed = missedSalesExportTable(
+    [{ created_at: "2026-12-13T10:00:00Z", product_name: "TOYO GLASS", qty: "3", note: null, cashier_name: "Usman" }],
+    "2026-12-01", "2026-12-14",
+  );
+  assert.equal(missed.rows[0][1], "TOYO GLASS");
+  assert.equal(missed.totals?.[2], 3);
+});

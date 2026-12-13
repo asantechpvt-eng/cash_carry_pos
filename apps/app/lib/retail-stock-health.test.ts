@@ -14,6 +14,7 @@ import {
   pageOf,
   parseDeadDaysParam,
   parsePageParams,
+  parseWindowDaysParam,
   rankMovers,
   suggestReorder,
   summarizeAgeing,
@@ -239,4 +240,21 @@ test("dead stock last-sold range: inclusive bounds, never-sold drops out", () =>
     filterFactsByLastSoldRange(facts, "", "").map((f) => f.product_id),
     ["a", "b", "c", "d"],
   );
+});
+
+test("parseWindowDaysParam: 7/30/90 pass, junk falls back to 30 (Dec 14)", () => {
+  assert.equal(parseWindowDaysParam("7"), 7);
+  assert.equal(parseWindowDaysParam("90"), 90);
+  assert.equal(parseWindowDaysParam("14"), 30);
+  assert.equal(parseWindowDaysParam(null), 30);
+  // Per-day average uses the selected window: 14 units in 7 days
+  // = 2/day, lead 7 needs 14, stock 4 -> suggest 10.
+  const fact = {
+    product_id: "p1", sku: "1", name: "X", base_unit: "piece",
+    stock_qty: 4, stock_value_paisa: 0, last_sale_date: "2026-12-13",
+    units_sold_30d: 14,
+  };
+  const [s] = buildReorderSuggestions([fact], 7, 7);
+  assert.equal(s.avg_daily_sales, 2);
+  assert.equal(s.suggested_reorder_qty, 10);
 });

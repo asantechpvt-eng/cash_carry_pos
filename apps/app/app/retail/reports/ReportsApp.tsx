@@ -42,6 +42,7 @@ import {
 import {
   filterLedgerCustomers,
   filterReportExpenses,
+  matchesQuery,
 } from "@/lib/retail-list-search";
 import {
   buildKhataReminderMessage,
@@ -78,6 +79,7 @@ import {
   PurchasesSection,
   ReportPrintShell,
   ReturnItemsSection,
+  ReportSearchField,
   AuditReportSection,
   TopSellingSection,
   usePagedRows,
@@ -148,6 +150,7 @@ interface Report {
   movers: { fast: Fact[]; slow: Fact[] };
   ageing: { key: string; label: string; qty: number; value_paisa: number; batch_count: number }[];
   suggested_reorder: Suggestion[];
+  window_days?: number;
 }
 
 function fmtQty(qty: number, unit: string): string {
@@ -1836,7 +1839,7 @@ function ExpensesSection() {
     <Card title="Shop Accounting Transaction / Expense Report (A-06)">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/expenses" query={`from=${range.from}&to=${range.to}${manualOnly ? "&manual=1" : ""}`} />
+        <ExportButtons base="/api/retail/exports/expenses" query={`from=${range.from}&to=${range.to}${manualOnly ? "&manual=1" : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
         <span className="text-xs text-muted">
           {report ? `Total ${formatPaisa(report.total_paisa)} (active only; voided rows excluded)` : ""}
           {manualOnly ? " · Manual expenses only — same figures as the Expenses page for this range" : ""}
@@ -2028,13 +2031,13 @@ function LedgersSection() {
     return () => { live = false; };
   }, []);
 
-  const totalOutstanding = customers?.reduce((s, c) => s + c.outstanding_paisa, 0) ?? 0;
+  const totalOutstanding = visible.reduce((s, c) => s + c.outstanding_paisa, 0);
 
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Customer Report (A-03)">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <ExportButtons base="/api/retail/exports/ledgers" />
+        <ExportButtons base="/api/retail/exports/ledgers" query={query.trim() ? `q=${encodeURIComponent(query.trim())}` : ""} />
         <span className="text-xs text-muted">
           {customers ? `${customers.length} customers · ${formatPaisa(totalOutstanding)} outstanding` : ""}
         </span>
@@ -2218,6 +2221,7 @@ function bucketAmount(row: AgeingRow, key: string): number {
 
 function CustomerAgeingSection() {
   const [asOf, setAsOf] = useState(karachiToday);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     rows: AgeingRow[];
@@ -2247,10 +2251,16 @@ function CustomerAgeingSection() {
     };
   }, [asOf]);
 
+  const visibleRows = (report?.rows ?? []).filter((r) => matchesQuery([r.name, r.phone], query));
   const totalFor = (key: string) =>
-    report?.totals.buckets.find((b) => b.key === key)?.amountPaisa ?? 0;
+    query.trim()
+      ? visibleRows.reduce((sum, r) => sum + bucketAmount(r, key), 0)
+      : report?.totals.buckets.find((b) => b.key === key)?.amountPaisa ?? 0;
+  const visibleOutstanding = query.trim()
+    ? visibleRows.reduce((sum, r) => sum + r.outstanding_paisa, 0)
+    : report?.totals.outstanding_paisa ?? 0;
 
-  const rowsPaging = usePagedRows(report?.rows ?? []);
+  const rowsPaging = usePagedRows(visibleRows);
   return (
     <Card title="Ageing Receivable Report (A-25)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -2263,7 +2273,8 @@ function CustomerAgeingSection() {
           As of
           <input type="date" className={inputCls} value={asOf} onChange={(e) => setAsOf(e.target.value)} />
         </label>
-        <ExportButtons base="/api/retail/exports/customer-ageing" query={`asOf=${asOf}`} />
+        <ReportSearchField label="Search customer" value={query} onChange={setQuery} placeholder="Customer name or phone" />
+        <ExportButtons base="/api/retail/exports/customer-ageing" query={`asOf=${asOf}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </div>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading ageing report…</p>}
@@ -2272,7 +2283,7 @@ function CustomerAgeingSection() {
           <p className="mb-3 text-sm font-semibold text-ink">
             {report.business_name ?? "Ageing Receivable"} — as of {asOf}
           </p>
-          {report.rows.length === 0 ? (
+          {visibleRows.length === 0 ? (
             <EmptyNote>No customer owes anything as of this date.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
@@ -2343,7 +2354,7 @@ function CustomerAgeingSection() {
                     <td className={tdCls}>Total</td>
                     <td className={tdCls} />
                     <td className={tdNumCls} />
-                    <td className={tdNumCls}>{formatPaisa(report.totals.outstanding_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(visibleOutstanding)}</td>
                     <td className={tdNumCls}>{formatPaisa(totalFor("current"))}</td>
                     <td className={tdNumCls}>{formatPaisa(totalFor("31_60"))}</td>
                     <td className={tdNumCls}>{formatPaisa(totalFor("61_90"))}</td>
@@ -2379,6 +2390,7 @@ interface CardBankDay {
 
 function CardBanksSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     by_day: CardBankDay[];
@@ -2416,6 +2428,19 @@ function CardBanksSection() {
     };
   }, [range]);
 
+  const bankHit = (b: CardBankTotal) =>
+    matchesQuery([b.bank_name, b.method === "bank_transfer" ? "Bank Transfer" : "Card"], query);
+  const visibleByDay = (report?.by_day ?? [])
+    .map((d) => ({ ...d, banks: d.banks.filter(bankHit) }))
+    .filter((d) => d.banks.length > 0);
+  const visibleByBank = (report?.by_bank ?? []).filter(bankHit);
+  const sumMethod = (method: string) =>
+    visibleByBank.filter((b) => (b.method ?? "card") === method).reduce((sum, b) => sum + b.amount_paisa, 0);
+  const cardTotal = query.trim() ? sumMethod("card") : report?.card_total_paisa ?? 0;
+  const bankTransferTotal = query.trim() ? sumMethod("bank_transfer") : report?.bank_transfer_total_paisa ?? 0;
+  const grandTotal = query.trim() ? visibleByBank.reduce((sum, b) => sum + b.amount_paisa, 0) : report?.grand_total_paisa ?? 0;
+  const grandBills = query.trim() ? visibleByBank.reduce((sum, b) => sum + b.bills, 0) : report?.grand_bills ?? 0;
+
   return (
     <Card title="Day wise Credit Card Banks Report (A-22)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -2425,9 +2450,10 @@ function CardBanksSection() {
         recorded)&rdquo; is money from before banks were recorded, or from sales made while no
         banks were defined — it is never re-attributed.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/card-banks" query={`from=${range.from}&to=${range.to}`} />
+        <ReportSearchField label="Search bank" value={query} onChange={setQuery} placeholder="Bank name or Card / Bank Transfer" />
+        <ExportButtons base="/api/retail/exports/card-banks" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading card-by-bank report…</p>}
@@ -2436,7 +2462,7 @@ function CardBanksSection() {
           <p className="mb-3 text-sm font-semibold text-ink">
             {report.business_name ?? "Day wise Credit Card Banks Report"} — {range.from} to {range.to}
           </p>
-          {report.by_day.length === 0 ? (
+          {visibleByDay.length === 0 ? (
             <EmptyNote>No card or bank-transfer sales in this range.</EmptyNote>
           ) : (
             <>
@@ -2446,14 +2472,13 @@ function CardBanksSection() {
                     <tr>
                       <th className={reportThCls}>Day</th>
                       <th className={reportThCls}>Method</th>
-                      <th className={reportThCls}>Method</th>
                       <th className={reportThCls}>Bank</th>
                       <th className={reportThNumCls}>Amount</th>
                       <th className={reportThNumCls}>Bills</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_day.flatMap((d) =>
+                    {visibleByDay.flatMap((d) =>
                       d.banks.map((b) => (
                         <tr key={`${d.date}::${b.bank_id}::${b.method ?? "card"}`} className={`border-t border-line ${trCls}`}>
                           <td className={tdCls}>{d.date}</td>
@@ -2468,18 +2493,18 @@ function CardBanksSection() {
                   <tfoot>
                     <tr className="border-t border-line font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Card total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.card_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={cardTotal} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className="font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Bank Transfer total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.bank_transfer_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={bankTransferTotal} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={3}>Grand total (Card + Bank Transfer)</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.grand_total_paisa} mode="auto" /></td>
-                      <td className={tdNumCls}>{report.grand_bills}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={grandTotal} mode="auto" /></td>
+                      <td className={tdNumCls}>{grandBills}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -2496,7 +2521,7 @@ function CardBanksSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_bank.map((b) => (
+                    {visibleByBank.map((b) => (
                       <tr key={`${b.bank_id}::${b.method ?? "card"}`} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{b.method === "bank_transfer" ? "Bank Transfer" : "Card"}</td>
                         <td className={`${tdCls} font-medium text-ink`}>{b.bank_name}</td>
@@ -2508,18 +2533,18 @@ function CardBanksSection() {
                   <tfoot>
                     <tr className="border-t border-line font-semibold text-ink">
                       <td className={tdCls} colSpan={2}>Card total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.card_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={cardTotal} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className="font-semibold text-ink">
                       <td className={tdCls} colSpan={2}>Bank Transfer total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.bank_transfer_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={bankTransferTotal} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={2}>Grand total (Card + Bank Transfer)</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.grand_total_paisa} mode="auto" /></td>
-                      <td className={tdNumCls}>{report.grand_bills}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={grandTotal} mode="auto" /></td>
+                      <td className={tdNumCls}>{grandBills}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -2554,6 +2579,7 @@ interface BankDaySummary {
 
 function BankSummarySection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     by_day: { date: string; banks: BankDaySummary[]; day_total_paisa: number }[];
@@ -2583,6 +2609,31 @@ function BankSummarySection() {
     };
   }, [range]);
 
+  const visibleByDay = (report?.by_day ?? [])
+    .map((d) => ({ ...d, banks: d.banks.filter((b) => matchesQuery([b.bank_name, d.date], query)) }))
+    .filter((d) => d.banks.length > 0);
+  const visibleBanks = visibleByDay.flatMap((d) => d.banks);
+  const sumField = (pick: (b: BankDaySummary) => number) =>
+    visibleBanks.reduce((sum, b) => sum + pick(b), 0);
+  const totals = report && query.trim()
+    ? {
+        card_paisa: sumField((b) => b.card_paisa),
+        bank_transfer_paisa: sumField((b) => b.bank_transfer_paisa),
+        deposit_paisa: sumField((b) => b.deposit_paisa),
+        supplier_payment_paisa: sumField((b) => b.supplier_payment_paisa ?? 0),
+        customer_receipt_paisa: sumField((b) => b.customer_receipt_paisa ?? 0),
+        card_supplier_payment_paisa: sumField((b) => b.card_supplier_payment_paisa ?? 0),
+        card_customer_receipt_paisa: sumField((b) => b.card_customer_receipt_paisa ?? 0),
+        expense_payment_paisa: sumField((b) => b.expense_payment_paisa ?? 0),
+        card_expense_payment_paisa: sumField((b) => b.card_expense_payment_paisa ?? 0),
+        receiving_bank_transfer_paisa: sumField((b) => b.receiving_bank_transfer_paisa ?? 0),
+        receiving_card_paisa: sumField((b) => b.receiving_card_paisa ?? 0),
+        card_total_paisa: sumField((b) => b.card_total_paisa ?? b.card_paisa),
+        bank_total_paisa: sumField((b) => b.bank_total_paisa ?? 0),
+        total_paisa: sumField((b) => b.total_paisa),
+      }
+    : report?.totals;
+
   return (
     <Card title="Day Wise Bank Summary Report (A-27)">
       <ReportHeaderBand title="Day Wise Bank Summary" code="A-27" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
@@ -2595,9 +2646,10 @@ function BankSummarySection() {
         A deposit or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
         recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/bank-summary" query={`from=${range.from}&to=${range.to}`} />
+        <ReportSearchField label="Search bank" value={query} onChange={setQuery} placeholder="Bank name or date" />
+        <ExportButtons base="/api/retail/exports/bank-summary" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading bank summary…</p>}
@@ -2606,7 +2658,7 @@ function BankSummarySection() {
           <p className="mb-3 text-sm font-semibold text-ink">
             {report.business_name ?? "Day Wise Bank Summary Report"} — {range.from} to {range.to}
           </p>
-          {report.by_day.length === 0 ? (
+          {visibleByDay.length === 0 ? (
             <EmptyNote>No card, bank-transfer, deposit or receiving money in this range.</EmptyNote>
           ) : (
             <>
@@ -2626,7 +2678,7 @@ function BankSummarySection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_day.flatMap((d) =>
+                    {visibleByDay.flatMap((d) =>
                       d.banks
                         .filter((b) => (b.card_total_paisa ?? b.card_paisa) !== 0 || b.card_paisa !== 0)
                         .map((b) => (
@@ -2646,12 +2698,12 @@ function BankSummarySection() {
                   <tfoot>
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={2}>Card total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_paisa} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_customer_receipt_paisa ?? 0} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.receiving_card_paisa ?? 0} mode="in" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_supplier_payment_paisa ?? 0} mode="out" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_expense_payment_paisa ?? 0} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.card_total_paisa ?? report.totals.card_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.card_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.card_customer_receipt_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.receiving_card_paisa ?? 0} mode="in" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.card_supplier_payment_paisa ?? 0} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.card_expense_payment_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.card_total_paisa ?? totals!.card_paisa} mode="auto" /></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -2673,7 +2725,7 @@ function BankSummarySection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_day.flatMap((d) =>
+                    {visibleByDay.flatMap((d) =>
                       d.banks
                         .filter((b) => (b.bank_total_paisa ?? 0) !== 0)
                         .map((b) => (
@@ -2694,13 +2746,13 @@ function BankSummarySection() {
                   <tfoot>
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={2}>Bank total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_transfer_paisa} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.deposit_paisa} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.receiving_bank_transfer_paisa ?? 0} mode="in" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.customer_receipt_paisa ?? 0} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.supplier_payment_paisa ?? 0} mode="out" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.expense_payment_paisa ?? 0} mode="auto" /></td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.bank_transfer_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.deposit_paisa} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.receiving_bank_transfer_paisa ?? 0} mode="in" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.customer_receipt_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.supplier_payment_paisa ?? 0} mode="out" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.expense_payment_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={totals!.bank_total_paisa ?? 0} mode="auto" /></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -3156,6 +3208,7 @@ interface ReceivableGroupSummary {
 
 function ReceivablePayableSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     customers: ReceivablePayableRow[];
@@ -3193,8 +3246,12 @@ function ReceivablePayableSection() {
     };
   }, [range]);
 
-  const customersPaging = usePagedRows(report?.customers ?? []);
-  const suppliersPaging = usePagedRows(report?.suppliers ?? []);
+  const visibleCustomers = (report?.customers ?? []).filter((c) => matchesQuery([c.name, c.phone, c.group_name], query));
+  const visibleSuppliers = (report?.suppliers ?? []).filter((x) => matchesQuery([x.name, x.phone], query));
+  const receivableTotal = query.trim() ? visibleCustomers.reduce((sum, c) => sum + c.outstanding_paisa, 0) : report?.receivable_paisa ?? 0;
+  const payableTotal = query.trim() ? visibleSuppliers.reduce((sum, x) => sum + x.outstanding_paisa, 0) : report?.payable_paisa ?? 0;
+  const customersPaging = usePagedRows(visibleCustomers);
+  const suppliersPaging = usePagedRows(visibleSuppliers);
   return (
     <Card title="Receivable and Payable Report (A-05)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3202,9 +3259,10 @@ function ReceivablePayableSection() {
         range&apos;s activity; outstanding is always all-time, so it reconciles with the ledgers.
         Rows with no balance and no activity in the range do not appear.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/receivable-payable" query={`from=${range.from}&to=${range.to}`} />
+        <ReportSearchField label="Search customer / supplier" value={query} onChange={setQuery} placeholder="Name, phone or group" />
+        <ExportButtons base="/api/retail/exports/receivable-payable" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading Receivable and Payable Report…</p>}
@@ -3218,18 +3276,18 @@ function ReceivablePayableSection() {
             </p>
           </div>
           <div className="mb-5 grid grid-cols-3 gap-4">
-            <StatCard label="Receivable" value={formatPaisa(report.receivable_paisa)} sub="Customers owe the shop" icon={<span aria-hidden>←</span>} />
-            <StatCard label="Payable" value={formatPaisa(report.payable_paisa)} sub="The shop owes suppliers" icon={<span aria-hidden>→</span>} />
+            <StatCard label="Receivable" value={formatPaisa(receivableTotal)} sub="Customers owe the shop" icon={<span aria-hidden>←</span>} />
+            <StatCard label="Payable" value={formatPaisa(payableTotal)} sub="The shop owes suppliers" icon={<span aria-hidden>→</span>} />
             <StatCard
               label="Net Position"
-              value={formatPaisa(report.net_position_paisa)}
+              value={formatPaisa(query.trim() ? receivableTotal - payableTotal : report.net_position_paisa)}
               sub="Receivable minus payable"
               icon={<span aria-hidden>∑</span>}
-              alert={report.net_position_paisa < 0}
+              alert={(query.trim() ? receivableTotal - payableTotal : report.net_position_paisa) < 0}
             />
           </div>
           <p className="mb-2 text-sm font-semibold text-ink">Receivable — customers</p>
-          {report.customers.length === 0 ? (
+          {visibleCustomers.length === 0 ? (
             <EmptyNote>No customer balances or activity in this range.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
@@ -3263,7 +3321,7 @@ function ReceivablePayableSection() {
                     <td className={tdCls} />
                     <td className={tdNumCls} />
                     <td className={tdNumCls} />
-                    <td className={tdNumCls}>{formatPaisa(report.receivable_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(receivableTotal)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -3295,7 +3353,7 @@ function ReceivablePayableSection() {
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls}>Total receivable</td>
                       <td className={tdNumCls} />
-                      <td className={tdNumCls}>{formatPaisa(report.receivable_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(receivableTotal)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -3303,7 +3361,7 @@ function ReceivablePayableSection() {
             </>
           )}
           <p className="mb-2 mt-5 text-sm font-semibold text-ink">Payable — suppliers</p>
-          {report.suppliers.length === 0 ? (
+          {visibleSuppliers.length === 0 ? (
             <EmptyNote>No supplier balances or activity in this range.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
@@ -3334,7 +3392,7 @@ function ReceivablePayableSection() {
                     <td className={tdCls} />
                     <td className={tdNumCls} />
                     <td className={tdNumCls} />
-                    <td className={tdNumCls}>{formatPaisa(report.payable_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(payableTotal)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -3406,6 +3464,7 @@ function SupplierPayablesSection() {
     unattributed_paisa: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -3435,6 +3494,15 @@ function SupplierPayablesSection() {
     };
   }, [branch]);
 
+  const visibleBranches = (report?.branches ?? [])
+    .map((b) => ({
+      ...b,
+      suppliers: b.suppliers.filter((x) => matchesQuery([x.name, x.phone, b.branch_name], query)),
+    }))
+    .map((b) => ({ ...b, total_payable_paisa: query.trim() ? b.suppliers.reduce((sum, x) => sum + x.payable_paisa, 0) : b.total_payable_paisa }))
+    .filter((b) => b.suppliers.length > 0);
+  const visibleTotal = visibleBranches.reduce((sum, b) => sum + b.total_payable_paisa, 0);
+
   return (
     <Card title="Supplier Payables by Branch">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3456,7 +3524,8 @@ function SupplierPayablesSection() {
             </select>
           </label>
         )}
-        <ExportButtons base="/api/retail/exports/supplier-payables" query={`branch=${branch}`} />
+        <ReportSearchField label="Search supplier" value={query} onChange={setQuery} placeholder="Supplier name or phone" />
+        <ExportButtons base="/api/retail/exports/supplier-payables" query={`branch=${branch}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </div>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading supplier payables…</p>}
@@ -3466,11 +3535,11 @@ function SupplierPayablesSection() {
             {report.business_name ?? "Supplier Payables"} —{" "}
             {report.branch_filter === "all" ? "all branches" : (report.branches[0]?.branch_name ?? "")}
           </p>
-          {report.branches.length === 0 || report.branches.every((b) => b.suppliers.length === 0) ? (
+          {visibleBranches.length === 0 ? (
             <EmptyNote>No supplier payables.</EmptyNote>
           ) : (
             <>
-              {report.branches.map((b) => (
+              {visibleBranches.map((b) => (
                 <div key={b.branch_id} className="mb-5">
                   <p className="mb-2 text-sm font-semibold text-ink">{b.branch_name}</p>
                   {b.suppliers.length === 0 ? (
@@ -3506,7 +3575,7 @@ function SupplierPayablesSection() {
                 </div>
               ))}
               <p className="text-sm text-muted">
-                Branches total {formatPaisa(report.total_payable_paisa)} · Consolidated{" "}
+                Branches total {formatPaisa(query.trim() ? visibleTotal : report.total_payable_paisa)} · Consolidated{" "}
                 {formatPaisa(report.consolidated_total_paisa)}
                 {report.unattributed_paisa !== 0 && (
                   <> · Unattributed (legacy rows, no branch) {formatPaisa(report.unattributed_paisa)}</>
@@ -3604,6 +3673,7 @@ function BankDepositsSection() {
     bank_balances?: { bank_id: string | null; bank_name: string; channel?: "card" | "bank"; balance_paisa: number }[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -3627,8 +3697,19 @@ function BankDepositsSection() {
     };
   }, [range, branch]);
 
-  const exportQuery = `from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}`;
-  const rowsPaging = usePagedRows(report?.entries ?? []);
+  const exportQuery = `from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`;
+  const visibleEntries = (report?.entries ?? []).filter((e) =>
+    matchesQuery([e.bank_name, e.customer_name, e.branch_name, e.note, e.date, BANK_DEPOSIT_SOURCE_LABEL[e.source]], query),
+  );
+  const visibleByDay = (report?.summary.by_day ?? [])
+    .map((d) => ({ ...d, banks: d.banks.filter((b) => matchesQuery([b.bank_name, d.date, b.channel === "card" ? "Card" : "Bank"], query)) }))
+    .filter((d) => d.banks.length > 0);
+  const visibleDayBanks = visibleByDay.flatMap((d) => d.banks);
+  const cardTotal = query.trim() ? visibleDayBanks.filter((b) => b.channel === "card").reduce((sum, b) => sum + b.amount_paisa, 0) : report?.summary.card_total_paisa ?? 0;
+  const bankTotal = query.trim() ? visibleDayBanks.filter((b) => b.channel !== "card").reduce((sum, b) => sum + b.amount_paisa, 0) : report?.summary.bank_total_paisa ?? 0;
+  const grandTotal = query.trim() ? visibleDayBanks.reduce((sum, b) => sum + b.amount_paisa, 0) : report?.summary.grand_total_paisa ?? 0;
+  const grandDeposits = query.trim() ? visibleDayBanks.reduce((sum, b) => sum + b.deposits, 0) : report?.summary.grand_deposits ?? 0;
+  const rowsPaging = usePagedRows(visibleEntries);
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
       <ReportHeaderBand title="Bank Deposit Summary" code="A-21" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
@@ -3638,7 +3719,7 @@ function BankDepositsSection() {
         and supplier payments (negative) belong to the bank account. Default range is
         this month; widen the dates or pick All branches if a row is missing.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all" || query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         {report && report.branches.length > 1 && branchLock.canSwitch && (
           <label className="text-sm text-muted">
@@ -3651,6 +3732,7 @@ function BankDepositsSection() {
             </select>
           </label>
         )}
+        <ReportSearchField label="Search bank / customer" value={query} onChange={setQuery} placeholder="Bank, customer, source or date" />
         <ExportButtons base="/api/retail/exports/bank-deposits" query={exportQuery} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -3675,7 +3757,7 @@ function BankDepositsSection() {
               ))}
             </div>
           )}
-          {report.summary.by_day.length === 0 ? (
+          {visibleByDay.length === 0 ? (
             <EmptyNote>
               No bank movement between {range.from} and {range.to}
               {branch !== "all" ? " for the selected branch" : ""}. Widen the date
@@ -3696,7 +3778,7 @@ function BankDepositsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.summary.by_day.flatMap((d) =>
+                    {visibleByDay.flatMap((d) =>
                       d.banks.map((b) => (
                         <tr key={`${d.date}::${b.bank_id}::${b.channel ?? "bank"}`} className={`border-t border-line ${trCls}`}>
                           <td className={tdCls}>{d.date}</td>
@@ -3711,18 +3793,18 @@ function BankDepositsSection() {
                   <tfoot>
                     <tr className="border-t border-line font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Card total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.summary.card_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={cardTotal} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className="font-semibold text-ink">
                       <td className={tdCls} colSpan={3}>Bank total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.summary.bank_total_paisa ?? 0} mode="auto" /></td>
+                      <td className={tdNumCls}><ReportMoney paisa={bankTotal} mode="auto" /></td>
                       <td className={tdCls} />
                     </tr>
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls} colSpan={3}>Grand total (Card + Bank)</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.summary.grand_total_paisa} mode="auto" /></td>
-                      <td className={tdNumCls}>{report.summary.grand_deposits}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={grandTotal} mode="auto" /></td>
+                      <td className={tdNumCls}>{grandDeposits}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -3786,6 +3868,7 @@ interface CustomerReceiptRow {
 
 function CustomerReceiptsSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     rows: CustomerReceiptRow[];
@@ -3819,7 +3902,10 @@ function CustomerReceiptsSection() {
     };
   }, [range]);
 
-  const rowsPaging = usePagedRows(report?.rows ?? []);
+  const visibleRows = (report?.rows ?? []).filter((r) => matchesQuery([r.customer_name, r.kind, r.note, r.date, r.created_by_name], query));
+  const billedTotal = query.trim() ? visibleRows.reduce((sum, r) => sum + r.billed_paisa, 0) : report?.totals.billed_paisa ?? 0;
+  const receivedTotal = query.trim() ? visibleRows.reduce((sum, r) => sum + r.received_paisa, 0) : report?.totals.received_paisa ?? 0;
+  const rowsPaging = usePagedRows(visibleRows);
   return (
     <Card title="Date Wise Customer Receipt/Payment Report (A-09)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3829,7 +3915,8 @@ function CustomerReceiptsSection() {
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/customer-receipts" query={`from=${range.from}&to=${range.to}`} />
+        <ReportSearchField label="Search customer" value={query} onChange={setQuery} placeholder="Customer name, kind or date" />
+        <ExportButtons base="/api/retail/exports/customer-receipts" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading customer receipts…</p>}
@@ -3840,10 +3927,10 @@ function CustomerReceiptsSection() {
           </p>
           <p className="mb-3 text-sm text-muted">
             Opening outstanding before the range: <span className="font-semibold text-ink">{formatPaisa(report.totals.opening_balance_paisa)}</span>
-            {" "}· Billed {formatPaisa(report.totals.billed_paisa)} · Received {formatPaisa(report.totals.received_paisa)}
+            {" "}· Billed {formatPaisa(billedTotal)} · Received {formatPaisa(receivedTotal)}
             {" "}· Closing outstanding: <span className="font-semibold text-ink">{formatPaisa(report.totals.closing_balance_paisa)}</span>
           </p>
-          {report.rows.length === 0 ? (
+          {visibleRows.length === 0 ? (
             <EmptyNote>No credit-ledger entries in this range.</EmptyNote>
           ) : (
             <>
@@ -3860,7 +3947,7 @@ function CustomerReceiptsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_day.map((d) => (
+                    {(query.trim() ? [] : report.by_day).map((d) => (
                       <tr key={d.date} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{d.date}</td>
                         <td className={tdNumCls}><ReportMoney paisa={d.billed_paisa} mode="auto" /></td>
@@ -3931,6 +4018,7 @@ interface SupplierPaymentRow {
 
 function SupplierPaymentsSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     rows: SupplierPaymentRow[];
@@ -3966,7 +4054,10 @@ function SupplierPaymentsSection() {
     };
   }, [range]);
 
-  const rowsPaging = usePagedRows(report?.by_supplier ?? []);
+  const visibleSuppliers = (report?.by_supplier ?? []).filter((x) => matchesQuery([x.supplier_name], query));
+  const grandPaid = query.trim() ? visibleSuppliers.reduce((sum, x) => sum + x.paid_paisa, 0) : report?.grand_paid_paisa ?? 0;
+  const grandPayments = query.trim() ? visibleSuppliers.reduce((sum, x) => sum + x.payments, 0) : report?.grand_payments ?? 0;
+  const rowsPaging = usePagedRows(visibleSuppliers);
   return (
     <Card title="Date Wise Supplier Payments Report (A-10)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3976,7 +4067,8 @@ function SupplierPaymentsSection() {
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/supplier-payments" query={`from=${range.from}&to=${range.to}`} />
+        <ReportSearchField label="Search supplier" value={query} onChange={setQuery} placeholder="Supplier name" />
+        <ExportButtons base="/api/retail/exports/supplier-payments" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading supplier payments…</p>}
@@ -3985,7 +4077,7 @@ function SupplierPaymentsSection() {
           <p className="mb-3 text-sm font-semibold text-ink">
             {report.business_name ?? "Supplier Payments"} — {range.from} to {range.to}
           </p>
-          {report.rows.length === 0 ? (
+          {visibleSuppliers.length === 0 ? (
             <EmptyNote>No supplier payments in this range.</EmptyNote>
           ) : (
             <>
@@ -3999,7 +4091,7 @@ function SupplierPaymentsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_day.map((d) => (
+                    {(query.trim() ? [] : report.by_day).map((d) => (
                       <tr key={d.date} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{d.date}</td>
                         <td className={tdNumCls}><ReportMoney paisa={d.paid_paisa} mode="out" /></td>
@@ -4010,8 +4102,8 @@ function SupplierPaymentsSection() {
                   <tfoot>
                     <tr className={reportTotalsRowCls}>
                       <td className={tdCls}>Total</td>
-                      <td className={tdNumCls}><ReportMoney paisa={report.grand_paid_paisa} mode="out" /></td>
-                      <td className={tdNumCls}>{report.grand_payments}</td>
+                      <td className={tdNumCls}><ReportMoney paisa={grandPaid} mode="out" /></td>
+                      <td className={tdNumCls}>{grandPayments}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -4074,6 +4166,7 @@ interface CashPositionRow {
 
 function CashPositionSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     days: CashPositionRow[];
@@ -4117,6 +4210,34 @@ function CashPositionSection() {
     };
   }, [range]);
 
+  const visibleDays = (report?.days ?? []).filter((d) => matchesQuery([d.date], query));
+  const sumDay = (pick: (d: CashPositionRow) => number | null) =>
+    visibleDays.reduce((sum, d) => sum + (pick(d) ?? 0), 0);
+  const totals = report && query.trim()
+    ? {
+        float_paisa: sumDay((d) => d.float_paisa),
+        cash_sales_paisa: sumDay((d) => d.cash_sales_paisa),
+        split_cash_paisa: sumDay((d) => d.split_cash_paisa),
+        customer_receipts_paisa: sumDay((d) => d.customer_receipts_paisa),
+        receiving_cash_paisa: sumDay((d) => d.receiving_cash_paisa ?? 0),
+        cash_refunds_paisa: sumDay((d) => d.cash_refunds_paisa),
+        supplier_payments_paisa: sumDay((d) => d.supplier_payments_paisa),
+        expenses_paisa: sumDay((d) => d.expenses_paisa),
+        owner_cash_out_paisa: sumDay((d) => d.owner_cash_out_paisa ?? 0),
+        safe_drops_paisa: sumDay((d) => d.safe_drops_paisa),
+        bank_deposits_paisa: sumDay((d) => d.bank_deposits_paisa),
+        expected_closing_paisa: sumDay((d) => d.expected_closing_paisa),
+        counted_cash_paisa: visibleDays.some((d) => d.counted_cash_paisa !== null) ? sumDay((d) => d.counted_cash_paisa) : null,
+        variance_paisa: visibleDays.some((d) => d.variance_paisa !== null) ? sumDay((d) => d.variance_paisa) : null,
+        card_paisa: sumDay((d) => d.card_paisa),
+        bank_transfer_paisa: sumDay((d) => d.bank_transfer_paisa),
+        credit_paisa: sumDay((d) => d.credit_paisa),
+        cod_paisa: sumDay((d) => d.cod_paisa),
+        voids_count: sumDay((d) => d.voids_count),
+        voids_paisa: sumDay((d) => d.voids_paisa),
+      }
+    : report?.totals;
+
   return (
     <Card title="Daily Cash Position Report (A-23)">
       <ReportHeaderBand title="Daily Cash Position" code="A-23" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
@@ -4130,7 +4251,8 @@ function CashPositionSection() {
       </p>
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/cash-position" query={`from=${range.from}&to=${range.to}`} />
+        <ReportSearchField label="Search day" value={query} onChange={setQuery} placeholder="Date e.g. 2026-12-13" />
+        <ExportButtons base="/api/retail/exports/cash-position" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading cash position…</p>}
@@ -4158,7 +4280,7 @@ function CashPositionSection() {
                 </tr>
               </thead>
               <tbody>
-                {report.days.map((d) => (
+                {visibleDays.map((d) => (
                   <tr key={d.date} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{d.date}</td>
                     <td className={tdNumCls}><ReportMoney paisa={d.float_paisa} mode="plain" /></td>
@@ -4181,20 +4303,20 @@ function CashPositionSection() {
               <tfoot>
                 <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.float_paisa} mode="plain" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_sales_paisa} mode="in" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.split_cash_paisa} mode="in" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.customer_receipts_paisa} mode="in" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.receiving_cash_paisa ?? 0} mode="in" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_refunds_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.supplier_payments_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.expenses_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.owner_cash_out_paisa ?? 0} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.safe_drops_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_deposits_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.expected_closing_paisa} mode="plain" /></td>
-                  <td className={tdNumCls}>{report.totals.counted_cash_paisa === null ? "—" : formatPaisa(report.totals.counted_cash_paisa)}</td>
-                  <td className={tdNumCls}>{report.totals.variance_paisa === null ? "—" : formatPaisa(report.totals.variance_paisa)}</td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.float_paisa} mode="plain" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.cash_sales_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.split_cash_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.customer_receipts_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.receiving_cash_paisa ?? 0} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.cash_refunds_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.supplier_payments_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.expenses_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.owner_cash_out_paisa ?? 0} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.safe_drops_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.bank_deposits_paisa} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={totals!.expected_closing_paisa} mode="plain" /></td>
+                  <td className={tdNumCls}>{totals!.counted_cash_paisa === null ? "—" : formatPaisa(totals!.counted_cash_paisa)}</td>
+                  <td className={tdNumCls}>{totals!.variance_paisa === null ? "—" : formatPaisa(totals!.variance_paisa)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -4213,7 +4335,7 @@ function CashPositionSection() {
                 </tr>
               </thead>
               <tbody>
-                {report.days.map((d) => (
+                {visibleDays.map((d) => (
                   <tr key={d.date} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{d.date}</td>
                     <td className={tdNumCls}>{formatPaisa(d.card_paisa)}</td>
@@ -4227,11 +4349,11 @@ function CashPositionSection() {
               <tfoot>
                 <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.card_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.bank_transfer_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.credit_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(report.totals.cod_paisa)}</td>
-                  <td className={tdNumCls}>{report.totals.voids_count > 0 ? `${report.totals.voids_count} · ${formatPaisa(report.totals.voids_paisa)}` : "—"}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals!.card_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals!.bank_transfer_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals!.credit_paisa)}</td>
+                  <td className={tdNumCls}>{formatPaisa(totals!.cod_paisa)}</td>
+                  <td className={tdNumCls}>{totals!.voids_count > 0 ? `${totals!.voids_count} · ${formatPaisa(totals!.voids_paisa)}` : "—"}</td>
                 </tr>
               </tfoot>
             </table>
@@ -5090,6 +5212,7 @@ function SalespersonSalesSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
   // Nimbus filter (owner Dec 7, 2026): one department.
   const [department, setDepartment] = useState<string>("all");
+  const [query, setQuery] = useState("");
   const departments = useRetailDepartments();
   const [generation, setGeneration] = useState(0);
   const [report, setReport] = useState<{
@@ -5129,7 +5252,18 @@ function SalespersonSalesSection() {
     };
   }, [range, department, generation]);
 
-  const rowsPaging = usePagedRows(report?.salespersons ?? []);
+  const visibleSalespersons = (report?.salespersons ?? []).filter((x) => matchesQuery([x.salesperson_name, x.salesperson_code], query));
+  const totals = query.trim()
+    ? {
+        bills: visibleSalespersons.reduce((sum, x) => sum + x.bills, 0),
+        lines: visibleSalespersons.reduce((sum, x) => sum + x.lines, 0),
+        qty: visibleSalespersons.reduce((sum, x) => sum + x.qty, 0),
+        gross_paisa: visibleSalespersons.reduce((sum, x) => sum + x.gross_paisa, 0),
+        discount_paisa: visibleSalespersons.reduce((sum, x) => sum + x.discount_paisa, 0),
+        net_paisa: visibleSalespersons.reduce((sum, x) => sum + x.net_paisa, 0),
+      }
+    : report?.totals;
+  const rowsPaging = usePagedRows(visibleSalespersons);
   return (
     <Card title="Sales by Salesperson (C-11)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -5146,7 +5280,7 @@ function SalespersonSalesSection() {
         onRangeChange={setRange}
         department={{ value: department, onChange: setDepartment }}
         onGenerate={() => setGeneration((g) => g + 1)}
-        hasActiveFilters={department !== "all"}
+        hasActiveFilters={department !== "all" || query.trim() !== ""}
         onClear={() => setDepartment("all")}
         resultText={report ? `${report.salespersons.length} ${report.salespersons.length === 1 ? "salesperson" : "salespersons"}` : undefined}
         activeChips={
@@ -5155,7 +5289,8 @@ function SalespersonSalesSection() {
             : [{ key: "department", label: `Department: ${department === "general" ? "General (no department)" : departments?.find((d) => d.id === department)?.label ?? department}`, onRemove: () => setDepartment("all") }]
         }
         exportBase="/api/retail/exports/salesperson-sales"
-        exportQuery={`from=${range.from}&to=${range.to}${department !== "all" ? `&department=${department}` : ""}`}
+        exportQuery={`from=${range.from}&to=${range.to}${department !== "all" ? `&department=${department}` : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`}
+        extra={<ReportSearchField label="Search salesperson" value={query} onChange={setQuery} placeholder="Name or SP code" />}
       />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading sales by salesperson…</p>}
@@ -5164,7 +5299,7 @@ function SalespersonSalesSection() {
           <p className="mb-3 text-sm font-semibold text-ink">
             {report.business_name ?? "Sales by Salesperson"} — {range.from} to {range.to}
           </p>
-          {report.salespersons.length === 0 ? (
+          {visibleSalespersons.length === 0 ? (
             <EmptyNote>No completed sales in this range.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
@@ -5201,13 +5336,13 @@ function SalespersonSalesSection() {
                 <tfoot>
                   <tr className={reportTotalsRowCls}>
                     <td className={tdCls} />
-                    <td className={tdCls}>Total ({report.totals.bills} bill{report.totals.bills === 1 ? "" : "s"})</td>
-                    <td className={tdNumCls}>{report.totals.bills}</td>
-                    <td className={tdNumCls}>{report.totals.lines}</td>
-                    <td className={tdNumCls}>{report.totals.qty}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.gross_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.discount_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.totals.net_paisa)}</td>
+                    <td className={tdCls}>Total ({totals!.bills} bill{totals!.bills === 1 ? "" : "s"})</td>
+                    <td className={tdNumCls}>{totals!.bills}</td>
+                    <td className={tdNumCls}>{totals!.lines}</td>
+                    <td className={tdNumCls}>{totals!.qty}</td>
+                    <td className={tdNumCls}>{formatPaisa(totals!.gross_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(totals!.discount_paisa)}</td>
+                    <td className={tdNumCls}>{formatPaisa(totals!.net_paisa)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -5236,6 +5371,7 @@ function AuditTrailSection() {
   const [range, setRange] = useState(karachiMonthRangeDefaults);
   const [actionFilter, setActionFilter] = useState("");
   const [actorFilter, setActorFilter] = useState("");
+  const [query, setQuery] = useState("");
   const [report, setReport] = useState<{
     business_name: string | null;
     rows: AuditTrailRow[];
@@ -5276,8 +5412,12 @@ function AuditTrailSection() {
     const params = new URLSearchParams({ from: range.from, to: range.to });
     if (actionFilter) params.set("action", actionFilter);
     if (actorFilter) params.set("actor", actorFilter);
+    if (query.trim()) params.set("q", query.trim());
     return params.toString();
   })();
+  const visibleRows = (report?.rows ?? []).filter((r) =>
+    matchesQuery([r.action, r.actor_name, r.entity_type, formatAuditDetails(r.details)], query),
+  );
 
   return (
     <Card title="Audit Trail (B)">
@@ -5286,7 +5426,7 @@ function AuditTrailSection() {
         price changes, settings changes — newest first. Filter by action or by the person who
         did it. The list shows the latest 500 matching rows.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== "" || actionFilter !== "" || actorFilter !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
           Action
@@ -5306,6 +5446,7 @@ function AuditTrailSection() {
             ))}
           </select>
         </label>
+        <ReportSearchField label="Search audit" value={query} onChange={setQuery} placeholder="Action, person or detail" />
         <ExportButtons base="/api/retail/exports/audit-trail" query={exportQuery} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -5316,9 +5457,9 @@ function AuditTrailSection() {
             {report.business_name ?? "Audit Trail"} — {range.from} to {range.to}
           </p>
           <p className="mb-3 text-sm text-muted">
-            Showing {report.rows.length} of {report.total} matching rows (latest first).
+            Showing {visibleRows.length} of {report.total} matching rows (latest first).
           </p>
-          {report.rows.length === 0 ? (
+          {visibleRows.length === 0 ? (
             <EmptyNote>No audit entries in this range.</EmptyNote>
           ) : (
             <div className={tableWrapCls}>
@@ -5333,7 +5474,7 @@ function AuditTrailSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.rows.map((r) => (
+                  {visibleRows.map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{new Date(r.created_at).toLocaleString("en-GB", { timeZone: "Asia/Karachi" })}</td>
                       <td className={`${tdCls} font-medium text-ink`}>{r.actor_name ?? "System"}</td>
@@ -6089,6 +6230,8 @@ function StockHealthSection() {
   // Branch scope follows the header switcher (owner) / own branch
   // (staff — the server enforces the same lock).
   const [branch, setBranch] = useState<string>(() => readStoredRetailBranch() ?? "all");
+  // Per-day average window (owner Dec 14, 2026): 7 / 30 / 90 days.
+  const [windowDays, setWindowDays] = useState(30);
   const branchLock = useBranchLock();
   useEffect(() => {
     if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
@@ -6126,6 +6269,7 @@ function StockHealthSection() {
         if (lastSoldFrom !== "") params.set("from", lastSoldFrom);
         if (lastSoldTo !== "") params.set("to", lastSoldTo);
         if (branch !== "all") params.set("branch", branch);
+        params.set("window_days", String(windowDays));
         const res = await apiGet<{ report: Report }>(
           `/api/retail/reports/stock-health?${params.toString()}`,
         );
@@ -6139,7 +6283,7 @@ function StockHealthSection() {
       }
     })();
     return () => { live = false; };
-  }, [deadDays, category, debouncedQuery, page, refreshTick, lastSoldFrom, lastSoldTo, branch]);
+  }, [deadDays, category, debouncedQuery, page, refreshTick, lastSoldFrom, lastSoldTo, branch, windowDays]);
 
   const settingDays = report?.settings.retail_dead_stock_days ?? 90;
   const effectiveDeadDays = deadDays ?? settingDays;
@@ -6167,6 +6311,7 @@ function StockHealthSection() {
     if (lastSoldFrom !== "") params.set("from", lastSoldFrom);
     if (lastSoldTo !== "") params.set("to", lastSoldTo);
     if (branch !== "all") params.set("branch", branch);
+    params.set("window_days", String(windowDays));
     return params.toString();
   })();
 
@@ -6197,10 +6342,24 @@ function StockHealthSection() {
             action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=reorder`} />}
           >
             <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-              For each product: average daily sales over the last 30 days, how many days the
+              For each product: average daily sales over the selected period, how many days the
               current stock lasts at that rate, and the quantity needed to cover the lead
-              time of {leadDays} days. Adjust the lead time in System Configuration.
+              time of {leadDays} days. Search one product to print only that product.
             </p>
+            <div className="no-print mb-3 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+                Average period
+                <select className={inputCls} value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} aria-label="Average period">
+                  <option value={7}>Last 7 days</option>
+                  <option value={30}>Last 30 days</option>
+                  <option value={90}>Last 90 days</option>
+                </select>
+              </label>
+              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+                Search product
+                <input className={inputCls} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by product name or SKU" aria-label="Search reorder products" />
+              </label>
+            </div>
             {report.suggested_reorder.length === 0 ? (
               <EmptyNote>No reorder suggestions. Current stock covers the lead time for every product at its recent sales rate.</EmptyNote>
             ) : (
@@ -6210,7 +6369,7 @@ function StockHealthSection() {
                     <tr>
                       <th className={reportThCls}>Product</th>
                       <th className={reportThNumCls}>Stock on Hand</th>
-                      <th className={reportThNumCls}>Avg Daily Sales (30d)</th>
+                      <th className={reportThNumCls}>Avg Daily Sales ({windowDays}d)</th>
                       <th className={reportThNumCls}>Days of Stock Left</th>
                       <th className={reportThNumCls}>Suggested Reorder Qty</th>
                     </tr>
@@ -6408,14 +6567,14 @@ function StockHealthSection() {
 
           <div className="grid gap-6 xl:grid-cols-2">
             <Card
-              title="Fast movers — last 30 days"
+              title={`Fast movers — last ${windowDays} days`}
               collapsible
               defaultOpen={false}
               summary={`Top ${Math.min(10, report.movers.fast.length)}`}
               action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=fast`} />}
             >
               {report.movers.fast.length === 0 ? (
-                <EmptyNote>No sales in the last 30 days.</EmptyNote>
+                <EmptyNote>No sales in the last {windowDays} days.</EmptyNote>
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
@@ -6435,14 +6594,14 @@ function StockHealthSection() {
               )}
             </Card>
             <Card
-              title="Slow movers — last 30 days"
+              title={`Slow movers — last ${windowDays} days`}
               collapsible
               defaultOpen={false}
               summary={`Top ${Math.min(10, report.movers.slow.length)}`}
               action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=slow`} />}
             >
               {report.movers.slow.length === 0 ? (
-                <EmptyNote>No sales in the last 30 days.</EmptyNote>
+                <EmptyNote>No sales in the last {windowDays} days.</EmptyNote>
               ) : (
                 <div className={tableWrapCls}>
                   <table className="w-full text-sm">
@@ -6781,6 +6940,7 @@ function SupplierLedgersSection() {
             aria-label="Search suppliers"
           />
         </label>
+        <ExportButtons base="/api/retail/exports/supplier-ledger-list" query={`range=${range}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {rows === null && !error && <p className="mt-4 text-sm text-muted">Loading suppliers…</p>}
@@ -7514,10 +7674,17 @@ function CutSizeSection() {
 function InventoryAgeingPurchaseSection() {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 400);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     let live = true;
-    apiGet<{ report: Report }>("/api/retail/reports/stock-health")
+    apiGet<{ report: Report }>(`/api/retail/reports/stock-health${debouncedQuery.trim() ? `?q=${encodeURIComponent(debouncedQuery.trim())}` : ""}`)
       .then((r) => {
         if (live) {
           setReport(r.report);
@@ -7530,7 +7697,7 @@ function InventoryAgeingPurchaseSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [debouncedQuery]);
 
   const download = () => {
     if (!report) return;
@@ -7549,10 +7716,9 @@ function InventoryAgeingPurchaseSection() {
         How old the stock on hand is, measured from the day each batch was received (purchased).
         Older stock is valued at its batch cost.
       </p>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <button type="button" className={btnGhostCls} onClick={download} disabled={!report}>
-          Download CSV
-        </button>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <ReportSearchField label="Search product" value={query} onChange={setQuery} placeholder="Product name or SKU" />
+        <ExportButtons base="/api/retail/exports/stock-health" query={`section=ageing${debouncedQuery.trim() ? `&q=${encodeURIComponent(debouncedQuery.trim())}` : ""}`} />
         {report && (
           <span className="text-xs text-muted">As of {report.generated_for_date}</span>
         )}
@@ -7659,6 +7825,12 @@ function InventoryAgeingSaleSection() {
         onDownloadCsv={download}
         downloadDisabled={!report}
       />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <ExportButtons
+          base="/api/retail/exports/stock-health"
+          query={`section=dead${item ? `&q=${encodeURIComponent(item.sub ?? item.label)}` : ""}`}
+        />
+      </div>
       {report && (
         <p className="mt-2 text-xs text-muted">As of {report.generated_for_date}</p>
       )}

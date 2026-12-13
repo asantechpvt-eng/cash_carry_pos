@@ -50,6 +50,7 @@ import {
   dashboardExportTable,
   expensesExportTable,
   exportFileResponse,
+  filterExportTableBySearch,
   incomeStatementExportTable,
   inventoryWorthExportTable,
   isRetailExportFormat,
@@ -75,6 +76,7 @@ import {
   deadStockExportTable,
   stockHealthExportTable,
   stockHealthSectionExportTable,
+  slowStockExportTable,
   supplierLedgerExportTable,
   supplierLedgerListExportTable,
   supplierPayablesExportTable,
@@ -85,6 +87,8 @@ import {
   transfersExportTable,
   headOfficeExportTable,
   receivingExportTable,
+  exceptionsExportTable,
+  missedSalesExportTable,
   type ExportTable,
 } from "@/lib/retail-export";
 import { CUSTOMER_COLUMNS } from "@/lib/customers";
@@ -169,6 +173,8 @@ import {
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 import { fetchPurchases } from "@/lib/retail-purchases-store";
+import { fetchCashierExceptions } from "@/lib/retail-exceptions-store";
+import { listMissedSales } from "@/lib/retail-missed-sales-store";
 import { fetchPurchaseReturnReport } from "@/lib/retail-purchase-return-report-store";
 import { fetchHOfficeAccounts, fetchHOfficeEntries } from "@/lib/retail-h-office-store";
 import { fetchReceivingReport } from "@/lib/retail-cash-movements-store";
@@ -183,7 +189,7 @@ import {
 } from "@/lib/retail-stock-store";
 import { filterStockRows, type StockFilter } from "@/lib/retail-stock";
 import { fetchStockHealth } from "@/lib/retail-stock-health-store";
-import { parseDeadDaysParam } from "@/lib/retail-stock-health";
+import { parseDeadDaysParam, parseWindowDaysParam } from "@/lib/retail-stock-health";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
 import {
   fetchAllItemsReport,
@@ -334,7 +340,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
-    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving"
+    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "exceptions" || kind === "missed-sales"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -367,7 +373,7 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
       kind === "return-items" || kind === "account-ledger" || kind === "audit" ||
       kind === "bill-profit" || kind === "bill-audit" ||
-      kind === "fbr-tax" || kind === "pra-tax" || kind === "head-office" || kind === "receiving") {
+      kind === "fbr-tax" || kind === "pra-tax" || kind === "head-office" || kind === "receiving" || kind === "exceptions" || kind === "missed-sales") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -1289,7 +1295,9 @@ const branchRole = await sessionRole(session);
         ...(range as { from: string; to: string }),
         supplierId: premiumSupplierId ?? null,
       });
-      return purchasesExportTable(grns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to, purchase_returns);
+      const statusFilter = url.searchParams.get("status") ?? "all";
+      const visibleGrns = statusFilter === "all" ? grns : grns.filter((g) => g.status === statusFilter);
+      return purchasesExportTable(visibleGrns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to, statusFilter === "all" ? purchase_returns : []);
     }
     if (kind === "expenses") {
       // manual=1 (the Expenses page footer): AUTO categories are
@@ -2299,6 +2307,16 @@ const branchRole = await sessionRole(session);
       const rows = await fetchReceivingReport(client, from, to, branchFilter);
       return withShopName(receivingExportTable(rows, from, to));
     }
+    if (kind === "exceptions") {
+      const { from, to } = range as { from: string; to: string };
+      const rows = await fetchCashierExceptions(client, from, to, null);
+      return withShopName(exceptionsExportTable(rows, from, to));
+    }
+    if (kind === "missed-sales") {
+      const { from, to } = range as { from: string; to: string };
+      const rows = await listMissedSales(client, { from, to, limit: 1000 });
+      return withShopName(missedSalesExportTable(rows, from, to));
+    }
     // stock-health: reuse the Wave 1 report builder so the file can
     // never disagree with the Reports screen. The dead-stock
     // filters ride along (dead_days / category / q) so the file
@@ -2318,10 +2336,14 @@ const branchRole = await sessionRole(session);
       q: url.searchParams.get("q") ?? "",
       lastSoldFrom: range?.from ?? "",
       lastSoldTo: range?.to ?? "",
+      windowDays: parseWindowDaysParam(url.searchParams.get("window_days")),
       branchId: branchFilter,
       mainBranchId,
     });
     const sectionParam = url.searchParams.get("section");
+    if (sectionParam === "slowstock") {
+      return withShopName(slowStockExportTable(report.slow_stock, report.window_days));
+    }
     if (sectionParam === "reorder" || sectionParam === "fast" || sectionParam === "slow" || sectionParam === "ageing") {
       return withShopName(stockHealthSectionExportTable(sectionParam, report));
     }
@@ -2347,8 +2369,25 @@ const branchRole = await sessionRole(session);
   // ticked columns, group-by, sort and search from the builder
   // screen shape the file, and the header carries only the
   // report title + date/filter line — no description, no cards.
+  // Specific-slice search (owner Dec 14, 2026): ?q= narrows any
+  // report download/print to the searched product / supplier /
+  // customer / category rows, totals recomputed, filter stated in
+  // the header. Kinds whose fetcher already applies q server-side
+  // (stock, directories, inventory-worth, bill-profit/audit, tax,
+  // audit, transfers, purchase-returns, stock-health) are exempt —
+  // their table is already the filtered slice.
+  const Q_AWARE_KINDS = new Set([
+    "stock", "products", "customers", "suppliers", "inventory-worth",
+    "bill-profit", "bill-audit", "fbr-tax", "pra-tax", "audit",
+    "transfers", "purchase-returns", "stock-health",
+  ]);
+  const searchQ = (url.searchParams.get("q") ?? "").trim();
+  const searched =
+    !isBuilderExport && searchQ && !Q_AWARE_KINDS.has(kind)
+      ? filterExportTableBySearch(withShop, searchQ)
+      : withShop;
   const shaped = isBuilderExport
     ? applyBuilderExportOptions(withShop, parseBuilderExportOptions(url.searchParams))
-    : withShop;
+    : searched;
   return await exportFileResponse(shaped, exportName, format);
 }

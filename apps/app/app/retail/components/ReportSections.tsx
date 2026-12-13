@@ -27,6 +27,7 @@ import {
   filterManualProfits,
   filterPurchaseGrns,
   filterTopSelling,
+  matchesQuery,
 } from "@/lib/retail-list-search";
 import { sortTopSellingByUnits, reorderStatusLabel } from "@/lib/retail-top-selling";
 import type { RetailCategoryRow } from "@/lib/retail-categories";
@@ -79,6 +80,35 @@ export { ReportPager, usePagedRows };
 // own filters in the query string, so the file always matches the
 // figures on screen.
 // ---------------------------------------------------------------------------
+
+/** Specific-slice search field (owner Dec 14, 2026: any report
+ *  must extract one product / supplier / customer / category).
+ *  The section filters its rows with the same text and passes
+ *  ?q= to its export, so print/PDF/Excel show only that slice. */
+export function ReportSearchField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+      {label}
+      <input
+        className={inputCls}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+      />
+    </label>
+  );
+}
 
 export function ExportButtons({ base, query }: { base: string; query?: string }) {
   const href = (format: string) => {
@@ -495,7 +525,7 @@ export function PurchasesSection() {
             : []),
         ]}
         exportBase="/api/retail/exports/purchases"
-        exportQuery={`from=${range.from}&to=${range.to}`}
+        exportQuery={`from=${range.from}&to=${range.to}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}${status !== "all" ? `&status=${encodeURIComponent(status)}` : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`}
         extra={
           <>
             <span className="text-xs text-muted">
@@ -754,7 +784,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             : []),
         ]}
         exportBase="/api/retail/exports/top-selling"
-        exportQuery={`days=${days}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}`}
+        exportQuery={`days=${days}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}${(query.trim() || item?.label) ? `&q=${encodeURIComponent(query.trim() || item?.label || "")}` : ""}`}
         extra={
           <>
             <span className="text-sm text-muted">Period:</span>
@@ -930,6 +960,7 @@ export function SlowStockSection() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [windowDays, setWindowDays] = useState(30);
   const [refreshTick, setRefreshTick] = useState(0);
   // Branch scope follows the header switcher (owner) / own branch
   // (staff — the server enforces the same lock).
@@ -958,7 +989,7 @@ export function SlowStockSection() {
             slow_stock: SlowStockRow[];
             settings: { retail_dead_stock_days: number };
           };
-        }>(`/api/retail/reports/stock-health${branch !== "all" ? `?branch=${encodeURIComponent(branch)}` : ""}`);
+        }>(`/api/retail/reports/stock-health?window_days=${windowDays}${branch !== "all" ? `&branch=${encodeURIComponent(branch)}` : ""}`);
         if (live) {
           setReport(res.report);
           setError(null);
@@ -970,7 +1001,7 @@ export function SlowStockSection() {
     return () => {
       live = false;
     };
-  }, [refreshTick, branch]);
+  }, [refreshTick, branch, windowDays]);
 
   const rows = report?.slow_stock ?? [];
   const visible = useMemo(() => {
@@ -981,14 +1012,14 @@ export function SlowStockSection() {
     );
   }, [rows, query]);
   const deadDays = report?.settings.retail_dead_stock_days ?? 90;
-  const lockedValue = rows.reduce((s, r) => s + r.stock_value_paisa, 0);
+  const lockedValue = visible.reduce((s, r) => s + r.stock_value_paisa, 0);
 
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Slow / Dead Stock">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock that is not moving: dead stock first (no sale in {deadDays} days, or
-        never sold), then the slowest sellers of the last 30 days. Value is at batch
+        never sold), then the slowest sellers of the selected period. Value is at batch
         cost — the money locked on the shelf. Use Markdown or a Default Discount
         to clear it.
       </p>
@@ -1004,9 +1035,18 @@ export function SlowStockSection() {
             aria-label="Search slow stock products"
           />
         </label>
+        <label className="text-sm text-muted">
+          Average period
+          <select className={inputCls} value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} aria-label="Average period">
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+        </label>
         <Link href="/retail/stock/markdown" className={btnGhostCls}>
           Open Markdown
         </Link>
+        <ExportButtons base="/api/retail/exports/stock-health" query={`section=slowstock&window_days=${windowDays}${branch !== "all" ? `&branch=${branch}` : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
       </div>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading slow stock…</p>}
@@ -1030,7 +1070,7 @@ export function SlowStockSection() {
                     <th className={reportThCls}>Status</th>
                     <th className={reportThCls}>Last Sale</th>
                     <th className={reportThNumCls}>Days Since Sale</th>
-                    <th className={reportThNumCls}>Sold (30d)</th>
+                    <th className={reportThNumCls}>Sold ({windowDays}d)</th>
                     <th className={reportThNumCls}>On Hand</th>
                     <th className={reportThNumCls}>Value Locked</th>
                     <th className={reportThCls}>Discount</th>
@@ -1174,7 +1214,7 @@ export function ManualProfitsSection() {
     <Card title="Other income">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
-        <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}`} />
+        <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
         <span className="text-xs text-muted">
           Hand-recorded profit, not from sales — {totals ? <>{totals.count} records · {formatPaisa(totals.total_paisa)} total<CashFlowBadge direction={cashFlowOfAmount(totals.total_paisa)} /></> : ""}
         </span>
@@ -1285,6 +1325,7 @@ interface ExceptionRow {
 export function ExceptionsSection() {
   const [range, setRange] = useState(monthRangeDefaults);
   const [rows, setRows] = useState<ExceptionRow[] | null>(null);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -1306,7 +1347,8 @@ export function ExceptionsSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range]);
 
-  const totals = (rows ?? []).reduce(
+  const visibleRows = (rows ?? []).filter((r) => matchesQuery([r.cashier_name, r.business_date], query));
+  const totals = visibleRows.reduce(
     (t, r) => ({
       voids_count: t.voids_count + r.voids_count,
       voids_paisa: t.voids_paisa + r.voids_paisa,
@@ -1318,22 +1360,24 @@ export function ExceptionsSection() {
     { voids_count: 0, voids_paisa: 0, discounts_count: 0, discounts_paisa: 0, overrides_count: 0, overrides_paisa: 0 },
   );
 
-  const rowsPaging = usePagedRows(rows ?? []);
+  const rowsPaging = usePagedRows(visibleRows);
   return (
     <Card title="Cashier exceptions">
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
+        <ReportSearchField label="Search cashier" value={query} onChange={setQuery} placeholder="Cashier name or date" />
+        <ExportButtons base="/api/retail/exports/exceptions" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
         <span className="text-xs text-muted">
-          Voids, discounts and supervisor overrides per cashier per day — {rows === null ? "" : `${rows.length} rows · `}
+          Voids, discounts and supervisor overrides per cashier per day — {rows === null ? "" : `${visibleRows.length} rows · `}
           {totals.voids_count} voids · {formatPaisa(totals.voids_paisa)} · {totals.discounts_count} discounts ·{" "}
           {formatPaisa(totals.discounts_paisa)}
         </span>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {rows !== null && rows.length === 0 && (
+      {rows !== null && visibleRows.length === 0 && (
         <EmptyNote>No voids, discounts or supervisor overrides in this period.</EmptyNote>
       )}
-      {rows !== null && rows.length > 0 && (
+      {rows !== null && visibleRows.length > 0 && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
             <thead className={reportTheadCls}>
@@ -1418,6 +1462,7 @@ export function MissedSalesSection() {
   const [range, setRange] = useState(monthRangeDefaults);
   const [rows, setRows] = useState<MissedSaleReportRow[] | null>(null);
   const [top, setTop] = useState<MissedSaleTopRow[]>([]);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1442,23 +1487,27 @@ export function MissedSalesSection() {
     };
   }, [range]);
 
-  const rowsPaging = usePagedRows(rows ?? []);
+  const visibleRows = (rows ?? []).filter((r) => matchesQuery([r.product_name, r.note, r.cashier_name], query));
+  const visibleTop = top.filter((t) => matchesQuery([t.product_name], query));
+  const rowsPaging = usePagedRows(visibleRows);
   return (
     <Card title="Missed Sales">
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
+        <ReportSearchField label="Search product" value={query} onChange={setQuery} placeholder="Product, note or cashier" />
+        <ExportButtons base="/api/retail/exports/missed-sales" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
         <span className="text-xs text-muted">
           Items customers asked for that could not be sold — recorded at the counter.
-          {rows !== null && ` ${rows.length} recorded in this period.`}
+          {rows !== null && ` ${visibleRows.length} recorded in this period.`}
         </span>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {rows !== null && rows.length === 0 && (
+      {rows !== null && visibleRows.length === 0 && (
         <EmptyNote>No missed sales recorded in this period.</EmptyNote>
       )}
-      {top.length > 0 && (
+      {visibleTop.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-2">
-          {top.map((t) => (
+          {visibleTop.map((t) => (
             <span
               key={t.product_name}
               className="rounded-full border border-line bg-inset/50 px-2.5 py-1 text-xs font-semibold text-ink"
@@ -1469,7 +1518,7 @@ export function MissedSalesSection() {
           ))}
         </div>
       )}
-      {rows !== null && rows.length > 0 && (
+      {rows !== null && visibleRows.length > 0 && (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
             <thead className={reportTheadCls}>

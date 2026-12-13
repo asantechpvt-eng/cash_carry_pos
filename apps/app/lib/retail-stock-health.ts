@@ -75,6 +75,13 @@ export function parseDeadDaysParam(raw: string | null, fallback: number): number
 }
 
 /** Parse ?page= / ?page_size= — page >= 1, page size 1..200. */
+/** Per-day average window choices (owner Dec 14, 2026). */
+export const WINDOW_DAY_OPTIONS = [7, 30, 90] as const;
+export function parseWindowDaysParam(raw: string | null): number {
+  const n = Number(raw);
+  return (WINDOW_DAY_OPTIONS as readonly number[]).includes(n) ? n : 30;
+}
+
 export function parsePageParams(
   rawPage: string | null,
   rawPageSize: string | null,

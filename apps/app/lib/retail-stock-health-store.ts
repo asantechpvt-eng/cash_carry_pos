@@ -68,6 +68,9 @@ export interface StockHealthOptions {
    *  always bound to their own branch). Legacy NULL-location
    *  batches and NULL-branch sales belong to the main branch. */
   branchId?: string | null;
+  /** Per-day average window: units sold in the last N days
+   *  (7 / 30 / 90). Default 30 — the historic window. */
+  windowDays?: number;
   /** Main (oldest) branch id — owner of the legacy NULL pools. */
   mainBranchId?: string | null;
 }
@@ -82,6 +85,7 @@ export async function fetchStockHealth(
   // (speed round 2) Aggregate joins, not four correlated
   // subqueries per product (46,817 x 4 probes). Same facts.
   const branchId = opts.branchId ?? null;
+  const windowDays = [7, 30, 90].includes(opts.windowDays ?? 30) ? (opts.windowDays as number) : 30;
   const mainBranchId = opts.mainBranchId ?? null;
   const products = await client.query(
     `SELECT p.id, p.sku, p.name, p.base_unit, p.category, p.retail_price_paisa,
@@ -103,7 +107,7 @@ export async function fetchStockHealth(
          SELECT i.product_id,
                 MAX((s.created_at AT TIME ZONE 'Asia/Karachi')::date)::text AS last_sale_date,
                 SUM(i.base_qty) FILTER (
-                  WHERE s.created_at >= (now() - interval '30 days')
+                  WHERE s.created_at >= (now() - make_interval(days => $3))
                 ) AS units_sold_30d
            FROM retail_sale_items i
            JOIN retail_sales s ON s.id = i.sale_id
@@ -113,7 +117,7 @@ export async function fetchStockHealth(
           GROUP BY i.product_id
        ) s ON s.product_id = p.id
       WHERE p.is_active = true ORDER BY p.name`,
-    [branchId, mainBranchId],
+    [branchId, mainBranchId, windowDays],
   );
   const facts: ProductSalesFact[] = products.rows.map((r) => ({
     product_id: r.id as string,
@@ -128,9 +132,10 @@ export async function fetchStockHealth(
     retail_price_paisa: num(r.retail_price_paisa),
   }));
 
-  // The dead / slow lists honour the search filter; movers, ageing
-  // and reorder keep the whole catalog — a dead-stock filter must
-  // never change the other sections of the report.
+  // Specific slice (owner Dec 14, 2026): search + category narrow
+  // EVERY section — dead, slow, reorder, fast/slow movers and
+  // ageing — so a searched product prints alone from any section.
+  // No search/category = whole catalog, exactly as before.
   const searched = filterFactsByLastSoldRange(
     filterFactsByQuery(facts, opts.q),
     opts.lastSoldFrom,
@@ -193,6 +198,13 @@ export async function fetchStockHealth(
     received_date: r.received_date as string,
   }));
 
+  const sectionFacts = filterFactsByCategory(searched, opts.category);
+  const sectionIds = new Set(sectionFacts.map((f) => f.product_id));
+  const sectionBatches =
+    (opts.q ?? "").trim() || (opts.category ?? "") !== ""
+      ? batchFacts.filter((b) => sectionIds.has(b.product_id))
+      : batchFacts;
+
   return {
     generated_for_date: today,
     settings: {
@@ -217,8 +229,9 @@ export async function fetchStockHealth(
     // (T9 3.7) One ranked Slow / Dead list for the Top Selling
     // page's second tab — same facts, dead first.
     slow_stock,
-    movers: rankMovers(facts),
-    ageing: summarizeAgeing(batchFacts, today),
-    suggested_reorder: buildReorderSuggestions(facts, settings.retail_forecast_lead_days),
+    window_days: windowDays,
+    movers: rankMovers(sectionFacts),
+    ageing: summarizeAgeing(sectionBatches, today),
+    suggested_reorder: buildReorderSuggestions(sectionFacts, settings.retail_forecast_lead_days, windowDays),
   };
 }

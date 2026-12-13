@@ -87,6 +87,54 @@ export interface ExportTable {
   rowFlags?: { bold?: boolean; highlight?: boolean; moneyTone?: "green" | "red" }[];
 }
 
+/** Specific-slice search (owner Dec 14, 2026: "kisi b report ki bt
+ *  kr rha hu m" — any report must extract a specific product /
+ *  supplier / customer / category slice). A row stays when any cell
+ *  contains the search text (case-insensitive, money searched as
+ *  its printed Rs text too). Totals are recomputed from the kept
+ *  rows for money/int/qty columns that carried a numeric total;
+ *  percent columns never sum. The subtitle gains the filter line
+ *  so print/PDF/Excel state the selection. Blank search = table
+ *  unchanged. */
+export function filterExportTableBySearch(
+  table: ExportTable,
+  search: string | null | undefined,
+): ExportTable {
+  const needle = (search ?? "").trim().toLowerCase();
+  if (!needle) return table;
+  const kept: unknown[][] = [];
+  const keptFlags: NonNullable<ExportTable["rowFlags"]> = [];
+  table.rows.forEach((row, i) => {
+    const hit = row.some((cell, c) => {
+      if (cell === null || cell === undefined || cell === "") return false;
+      const col = table.columns[c];
+      const text = col ? pdfCellText(cell, col) : String(cell);
+      return text.toLowerCase().includes(needle) || String(cell).toLowerCase().includes(needle);
+    });
+    if (hit) {
+      kept.push(row);
+      if (table.rowFlags?.[i]) keptFlags.push(table.rowFlags[i]);
+    }
+  });
+  let totals = table.totals;
+  if (totals) {
+    totals = table.columns.map((col, c) => {
+      const before = table.totals?.[c];
+      if (typeof before !== "number") return c === 0 ? "Total" : before ?? "";
+      if (col.format === "percent" || /%|percent|margin/i.test(col.header)) return "";
+      return kept.reduce((s, row) => s + (typeof row[c] === "number" ? (row[c] as number) : 0), 0);
+    });
+  }
+  const note = `Search: ${(search ?? "").trim()} · ${kept.length} rows.`;
+  return {
+    ...table,
+    subtitle: table.subtitle ? `${table.subtitle} ${note}` : note,
+    rows: kept,
+    totals,
+    rowFlags: table.rowFlags ? keptFlags : undefined,
+  };
+}
+
 function todayPkt(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Karachi",
@@ -1286,6 +1334,7 @@ export interface StockHealthFact {
 }
 
 export interface StockHealthReportLike {
+  window_days?: number;
   dead_stock: StockHealthFact[];
   movers: { fast: StockHealthFact[]; slow: StockHealthFact[] };
   suggested_reorder: StockHealthFact[];
@@ -1302,10 +1351,10 @@ export function stockHealthExportTable(report: StockHealthReportLike): ExportTab
     rows.push(["Suggested reorder", s.sku, s.name, s.stock_qty, s.stock_value_paisa, s.last_sale_date ?? "", "", s.units_sold_30d, s.suggested_reorder_qty ?? ""]);
   }
   for (const f of report.movers.fast) {
-    rows.push(["Fast mover (30d)", f.sku, f.name, f.stock_qty, f.stock_value_paisa, f.last_sale_date ?? "", "", f.units_sold_30d, ""]);
+    rows.push([`Fast mover (${report.window_days ?? 30}d)`, f.sku, f.name, f.stock_qty, f.stock_value_paisa, f.last_sale_date ?? "", "", f.units_sold_30d, ""]);
   }
   for (const f of report.movers.slow) {
-    rows.push(["Slow mover (30d)", f.sku, f.name, f.stock_qty, f.stock_value_paisa, f.last_sale_date ?? "", "", f.units_sold_30d, ""]);
+    rows.push([`Slow mover (${report.window_days ?? 30}d)`, f.sku, f.name, f.stock_qty, f.stock_value_paisa, f.last_sale_date ?? "", "", f.units_sold_30d, ""]);
   }
   return {
     title: "Stock Health Report",
@@ -1317,7 +1366,7 @@ export function stockHealthExportTable(report: StockHealthReportLike): ExportTab
       { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
       { key: "last_sale_date", header: "Last Sale" },
       { key: "days_since_last_sale", header: "Days Since Last Sale" },
-      { key: "units_sold_30d", header: "Units Sold 30d", format: "qty" },
+      { key: "units_sold_30d", header: `Units Sold ${report.window_days ?? 30}d`, format: "qty" },
       { key: "suggested_reorder_qty", header: "Suggested Reorder Qty" },
     ],
     rows,
@@ -1353,6 +1402,43 @@ export function deadStockExportTable(
   };
 }
 
+export interface SlowStockExportRow extends StockHealthFact {
+  dead?: boolean;
+  days_since_last_sale?: number | null;
+}
+
+/** Slow / Dead Stock list (Top Selling second tab) — same capped
+ *  ranked rows the screen shows, search-filtered server-side. */
+export function slowStockExportTable(
+  rows: readonly SlowStockExportRow[],
+  windowDays = 30,
+): ExportTable {
+  return {
+    title: "Slow / Dead Stock Report",
+    subtitle: `${rows.length} products · sold in last ${windowDays} days.`,
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Product" },
+      { key: "status", header: "Status" },
+      { key: "last_sale_date", header: "Last Sale" },
+      { key: "days_since_last_sale", header: "Days Since Sale" },
+      { key: "units_sold_30d", header: `Sold (${windowDays}d)`, format: "qty" },
+      { key: "stock_qty", header: "On Hand", format: "qty" },
+      { key: "stock_value_paisa", header: "Value Locked (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.sku, r.name, r.dead ? "Dead" : "Slow", r.last_sale_date ?? "Never sold",
+      r.days_since_last_sale ?? "", r.units_sold_30d, r.stock_qty, r.stock_value_paisa,
+    ]),
+    totals: [
+      "Total", `${rows.length} products`, "", "", "",
+      rows.reduce((sum, r) => sum + r.units_sold_30d, 0),
+      rows.reduce((sum, r) => sum + r.stock_qty, 0),
+      rows.reduce((sum, r) => sum + r.stock_value_paisa, 0),
+    ],
+  };
+}
+
 export interface StockAgeingBucketLike {
   label: string;
   batch_count: number;
@@ -1382,17 +1468,18 @@ export function stockHealthSectionExportTable(
     };
   }
   const rows = section === "reorder" ? report.suggested_reorder : section === "fast" ? report.movers.fast : report.movers.slow;
-  const title = section === "reorder" ? "Suggested Reorder Report" : section === "fast" ? "Fast Movers Report (30 days)" : "Slow Movers Report (30 days)";
+  const win = report.window_days ?? 30;
+  const title = section === "reorder" ? "Suggested Reorder Report" : section === "fast" ? `Fast Movers Report (${win} days)` : `Slow Movers Report (${win} days)`;
   return {
     title,
-    subtitle: `${rows.length} products.`,
+    subtitle: `${rows.length} products · average of last ${win} days.`,
     columns: [
       { key: "sku", header: "SKU" },
       { key: "name", header: "Product" },
       { key: "stock_qty", header: "Stock Qty", format: "qty" },
       { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
       { key: "last_sale_date", header: "Last Sale" },
-      { key: "units_sold_30d", header: "Units Sold 30d", format: "qty" },
+      { key: "units_sold_30d", header: `Units Sold ${win}d`, format: "qty" },
       ...(section === "reorder" ? [{ key: "suggested_reorder_qty", header: "Suggested Reorder Qty", format: "qty" as const }] : []),
     ],
     rows: rows.map((r) => [
@@ -1400,6 +1487,80 @@ export function stockHealthSectionExportTable(
       ...(section === "reorder" ? [r.suggested_reorder_qty ?? ""] : []),
     ]),
     totals: ["Total", `${rows.length} products`, rows.reduce((s, r) => s + r.stock_qty, 0), rows.reduce((s, r) => s + r.stock_value_paisa, 0), "", rows.reduce((s, r) => s + r.units_sold_30d, 0), ...(section === "reorder" ? [""] : [])],
+  };
+}
+
+
+export interface ExceptionExportRow {
+  business_date: string;
+  cashier_name: string | null;
+  voids_count: number;
+  voids_paisa: number;
+  discounts_count: number;
+  discounts_paisa: number;
+  overrides_count: number;
+  overrides_paisa: number;
+}
+
+export function exceptionsExportTable(
+  rows: readonly ExceptionExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  const sum = (pick: (r: ExceptionExportRow) => number) => rows.reduce((s, r) => s + pick(r), 0);
+  return {
+    title: "Cashier Exceptions Report",
+    subtitle: `${from} to ${to} · voids, discounts and supervisor overrides per cashier per day.`,
+    columns: [
+      { key: "business_date", header: "Date" },
+      { key: "cashier_name", header: "Cashier" },
+      { key: "voids_count", header: "Voids", format: "int" },
+      { key: "voids_paisa", header: "Void Amount (Rs)", format: "money" },
+      { key: "discounts_count", header: "Discounts", format: "int" },
+      { key: "discounts_paisa", header: "Discount Amount (Rs)", format: "money" },
+      { key: "overrides_count", header: "Overrides", format: "int" },
+      { key: "overrides_paisa", header: "Override Amount (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.business_date, r.cashier_name ?? "—", r.voids_count, r.voids_paisa,
+      r.discounts_count, r.discounts_paisa, r.overrides_count, r.overrides_paisa,
+    ]),
+    totals: [
+      "Total", "", sum((r) => r.voids_count), sum((r) => r.voids_paisa),
+      sum((r) => r.discounts_count), sum((r) => r.discounts_paisa),
+      sum((r) => r.overrides_count), sum((r) => r.overrides_paisa),
+    ],
+  };
+}
+
+export interface MissedSaleExportRow {
+  created_at: string;
+  product_name: string;
+  qty: string;
+  note: string | null;
+  cashier_name: string | null;
+}
+
+export function missedSalesExportTable(
+  rows: readonly MissedSaleExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  return {
+    title: "Missed Sales Report",
+    subtitle: `${from} to ${to} · items customers asked for that could not be sold.`,
+    columns: [
+      { key: "created_at", header: "When" },
+      { key: "product_name", header: "Product Asked" },
+      { key: "qty", header: "Qty", format: "qty" },
+      { key: "note", header: "Note" },
+      { key: "cashier_name", header: "Cashier" },
+    ],
+    rows: rows.map((r) => [
+      r.created_at.slice(0, 16).replace("T", " "), r.product_name,
+      Number(r.qty) || 0, r.note ?? "", r.cashier_name ?? "—",
+    ]),
+    totals: ["Total", `${rows.length} recorded`, rows.reduce((s, r) => s + (Number(r.qty) || 0), 0), "", ""],
   };
 }
 

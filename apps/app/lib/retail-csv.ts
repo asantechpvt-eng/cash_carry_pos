@@ -98,6 +98,10 @@ export const RETAIL_EXPORT_KINDS = [
   // Builder datasets — same rows as their report screens.
   "head-office",
   "receiving",
+  // Owner Dec 14, 2026: Cashier exceptions + Missed Sales exports
+  // (specific-slice search) — same rows as their report screens.
+  "exceptions",
+  "missed-sales",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 
