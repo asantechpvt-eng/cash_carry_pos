@@ -209,9 +209,9 @@ test("rail round 4: height funding — root fits INSIDE the parent, never stretc
 
 test("rail round 3: ONE strip — print group flows inline (Nov 30 merge)", () => {
   assert.ok(
-    classic.includes('<div className="flex flex-wrap items-center gap-x-4 gap-y-1">') &&
+    classic.includes('<div className="flex flex-nowrap items-center gap-x-3">') &&
       !classic.includes("basis-full flex-wrap items-center gap-x-4"),
-    "the print group flows inline in the one merged strip (Nov 30 ~19:03 owner order — no basis-full row)",
+    "the print group flows inline in the one merged strip, nowrap (Nov 30 merge; Dec 13 owner: bottom bar set on every screen, never wrap/scatter)",
   );
   assert.ok(
     !classic.includes('className="flex min-w-[190px] flex-1 items-center gap-1.5"'),

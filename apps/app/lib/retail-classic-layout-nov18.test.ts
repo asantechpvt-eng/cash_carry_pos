@@ -156,14 +156,14 @@ test("item 5 (bar fonts): switcher + Branch/Counter at 12px", () => {
 test("item 6 (drawer/popup buttons): bar + panel row buttons at 12px", () => {
   assert.ok(
     classic.includes(
-      '"rounded-lg border border-line bg-panel px-[3px] py-1 text-[10.5px] max-[1300px]:px-[2px] max-[1300px]:text-[10px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1 min-[1400px]:text-[11px] min-[1700px]:px-1.5 min-[1700px]:text-xs"',
+      '"flex-[1_1_auto] min-w-0 whitespace-nowrap rounded-lg border border-line bg-panel py-1 text-center font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(8px,0.76cqw,12px)] [padding-inline:clamp(1px,0.2cqw,6px)]"',
     ),
     // Dec 5 responsive fix (owner laptop screenshots): the pin's
     // INTENT was "the strip stays one line at 1280", but at 12px
     // the 16-button strip wrapped ("Shift Close / Exit" dropped).
     // barBtn steps to 11px below 1400px (12px kept at 1400px+)
     // so the strip holds one line at 1280/1366 again.
-    "barBtn must be text-[11px] px-1 py-1 below 1400px, text-xs px-1.5 at 1400px+ (Dec 5: 11px below 1400 so the strip stays one line at 1280)",
+    "barBtn sizes in container units (Dec 13 owner: bottom bar one line sidebar open/closed at 1920/1366/1280 — viewport breakpoints cannot see the sidebar)",
   );
   assert.ok(!classic.includes("text-[13px]"), "no 13px button text must remain in ClassicCounterView");
   assert.ok(
