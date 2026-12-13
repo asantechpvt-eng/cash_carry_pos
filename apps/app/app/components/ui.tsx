@@ -296,7 +296,7 @@ export function Card({
   children,
   action,
   collapsible = false,
-  defaultOpen = true,
+  defaultOpen = false,
   summary,
 }: {
   /** Plain text on most screens; a node where a heading carries a
@@ -304,8 +304,11 @@ export function Card({
   title: ReactNode;
   children: ReactNode;
   action?: ReactNode;
-  /** Owner Dec 13, 2026: "or collapse b lgy hony chahye" — section
-   *  header toggles the body; summary stays visible collapsed. */
+  /** Owner Dec 13, 2026: "or collapse b lgy hony chahye"; Dec 14:
+   *  "bydeafualt collapse asy bnd ho sari reports m" — collapsible
+   *  sections start CLOSED everywhere, summary/total stays on the
+   *  header, click expands. Body stays mounted (hidden) so print
+   *  still carries the full report. */
   collapsible?: boolean;
   defaultOpen?: boolean;
   summary?: ReactNode;
@@ -340,7 +343,7 @@ export function Card({
         )}
         {action}
       </div>
-      {(!collapsible || open) && <div className="card-body mt-4">{children}</div>}
+      <div className={`card-body mt-4 ${collapsible && !open ? "hidden print:block" : ""}`}>{children}</div>
     </section>
   );
 }
