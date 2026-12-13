@@ -467,7 +467,7 @@ export async function fetchIncomeStatement(
   // receiving credited to an INCOME head is income on A-01 — the
   // journal already credits the head and Account Heads already show
   // it, but the statement never read it, so net income understated
-  // it. H-Office receiving credits Owner's Equity (code 3000, type
+  // it. Head Office receiving credits Owner's Equity (code 3000, type
   // equity) and is excluded by the type filter; a NULL head is the
   // pre-225 default Other Income (4040), also income. Cancelled
   // receivings are gone from retail_cash_movements (DELETE posts a

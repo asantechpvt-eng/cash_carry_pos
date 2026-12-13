@@ -18,7 +18,7 @@ export const ACCOUNT_CODES = {
   // payment posted no journal at all, so bank cash never moved.
   supplierPayable: "2010",
   // Owner's Equity (3000, owner Dec 10): owner capital in/out.
-  // H-Office ledger entries move through here (Received credits
+  // Head Office ledger entries move through here (Received credits
   // it, Paid Out debits it); the drawer and bank move on the
   // other leg. Not a pocket — a separate head-office ledger.
   ownerEquity: "3000",

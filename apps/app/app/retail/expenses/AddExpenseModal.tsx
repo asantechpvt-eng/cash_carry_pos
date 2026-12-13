@@ -6,7 +6,7 @@
 // kahin bhi nahi — expense categories fixed ready list hain
 // (Operating, Rent, Utilities, Supplies, Marketing, Repairs,
 // Gas, Transport, Diesel, Salary), sirf select karna hai. Payment by Cash / Card (Card Bank) / Bank Transfer
-// (chosen bank) / H-Office (named ledger account — balance goes
+// (chosen bank) / Head Office (named ledger account — balance goes
 // down, drawer untouched), branch, detail note — every expense
 // journals and is mentioned in Account Transactions, A-21/A-27,
 // Day Close (cash), A-01 and the dashboard.
@@ -98,9 +98,9 @@ export default function AddExpenseModal({
         .then((d) => setHeads(d.expense_heads ?? []))
         .catch(() => undefined);
     }
-    // (Dec 11, owner ~11:07) H-Office accounts for Paid From —
+    // (Dec 11, owner ~11:07) Head Office accounts for Paid From —
     // from the till movements options (the same list the till
-    // H-Office popup uses). /api/retail/h-office is
+    // Head Office popup uses). /api/retail/h-office is
     // owner/supervisor-only, so a cashier gets 403 there — the
     // movements endpoint is open to cashiers with the Expenses &
     // Receiving permission, the same gate as saving the expense.
@@ -180,7 +180,7 @@ export default function AddExpenseModal({
         </div>
         <p className="mb-3 text-xs text-muted">
           Cash (Cash-) reduces today&apos;s expected cash · Card / Bank Transfer
-          deducts that bank · H-Office deducts the H-Office ledger,
+          deducts that bank · Head Office deducts the Head Office ledger,
           drawer untouched · Select a category from the ready list.
         </p>
 
@@ -256,7 +256,7 @@ export default function AddExpenseModal({
               {methodBtn("cash", "Cash")}
               {methodBtn("card", "Card")}
               {methodBtn("bank", "Bank Transfer")}
-              {methodBtn("h_office", "H-Office")}
+              {methodBtn("h_office", "Head Office")}
             </div>
             {paidFrom === "card" && (
               <span className="mt-1 block text-xs text-muted">
@@ -270,7 +270,7 @@ export default function AddExpenseModal({
             )}
             {paidFrom === "h_office" && (
               <span className="mt-1 block text-xs text-muted">
-                H-Office balance goes down — the drawer and bank are untouched.
+                Head Office balance goes down — the drawer and bank are untouched.
               </span>
             )}
           </CompactField>
@@ -294,17 +294,17 @@ export default function AddExpenseModal({
               </CompactField>
             )}
             {paidFrom === "h_office" && (
-              <CompactField label="H-Office account *">
+              <CompactField label="Head Office account *">
                 <select
                   className={compactInputCls}
                   value={hOfficeAccountId}
                   onChange={(e) => setHOfficeAccountId(e.target.value)}
-                  aria-label="H-Office account"
+                  aria-label="Head Office account"
                 >
-                  <option value="">Select H-Office account…</option>
+                  <option value="">Select Head Office account…</option>
                   {hAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
-                      H-Office — {a.name}
+                      Head Office — {a.name}
                     </option>
                   ))}
                 </select>

@@ -3,7 +3,7 @@
 // language for every invoice / receipt / slip the shop prints:
 // Sales Invoice (A4 + thermal), Supplier Payment Receipt,
 // Customer Receipt, Purchase Return slip, GRN receipt, credit
-// bill slip, H-Office slip, receiving slip.
+// bill slip, Head Office slip, receiving slip.
 //
 // Thermal (80mm) form: centred shop name / branch / address /
 // phone, a bold title band, a bordered meta box (receipt no,

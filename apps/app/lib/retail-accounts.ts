@@ -293,6 +293,14 @@ export function accountsRangeBounds(
   }
 }
 
+/** Display-only rename for historical journal memos (owner Dec 13,
+ *  2026: "H-Office" tab is now "Head Office"). Stored memos are
+ *  never rewritten; old entries simply show the new name. */
+export function displayMemo(memo: string | null): string | null {
+  if (memo === null) return null;
+  return memo.replaceAll("H-Office", "Head Office");
+}
+
 export interface EntryDisplayLine { account_code: string }
 export interface EntryDisplay {
   /** Plain source the owner recognises: Supplier/Vendor, etc. */

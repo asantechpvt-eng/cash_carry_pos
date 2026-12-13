@@ -472,7 +472,7 @@ export async function reverseAccountTransaction(
   // (228) Entries owned by another flow reverse through that
   // flow, never here, warna stock/payable/drawer journal se
   // alag ho jata hai: GRN post + purchase return (cancel the
-  // return), till receiving / H-Office (Till Money).
+  // return), till receiving / Head Office (Till Money).
   const linked = await client.query(
     `SELECT
        EXISTS (SELECT 1 FROM retail_grns WHERE journal_entry_id = $1) AS grn,

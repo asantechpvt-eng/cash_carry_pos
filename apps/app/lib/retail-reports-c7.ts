@@ -379,7 +379,7 @@ export interface CashPositionDayInput {
    *  on old callers = 0. Bank/Card receiving is not drawer money
    *  and never lands here (A-21/A-27 cover it). */
   receiving_cash_paisa?: number;
-  /** (Dec 12) Cash paid TO the H-Office ledger from the till —
+  /** (Dec 12) Cash paid TO the Head Office ledger from the till —
    *  drawer money out, same figure as Day Close. Absent = 0. */
   owner_cash_out_paisa?: number;
   /** Physically counted cash (latest count per counter, summed),
@@ -398,7 +398,7 @@ export interface CashPositionDay extends CashPositionDayInput {
   /** Expected cash in the drawer at the end of the day:
    *  float + cash sales + split cash legs + customer receipts
    *  + cash receiving − cash refunds − supplier payments − expenses
-   *  − safe drops − bank deposits − cash paid to H-Office. */
+   *  − safe drops − bank deposits − cash paid to Head Office. */
   expected_closing_paisa: number;
   /** counted − expected; null when the day was never counted. */
   variance_paisa: number | null;

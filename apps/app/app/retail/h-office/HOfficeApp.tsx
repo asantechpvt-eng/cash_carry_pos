@@ -1,9 +1,9 @@
 "use client";
 
-// H-Office ledger (owner Dec 10, 2026 ~19:19): head-office money
+// Head Office ledger (owner Dec 10, 2026 ~19:19): head-office money
 // in its own tab, same sense as the Supplier/Customer Ledger.
-// Any name account can be made; till H-Office paid out and
-// Receiving of H-Office type land in that account's ledger.
+// Any name account can be made; till Head Office paid out and
+// Receiving of Head Office type land in that account's ledger.
 // This money does not change profit.
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
@@ -94,7 +94,7 @@ function rangeBounds(range: RangeId): { from: string; to: string } {
 }
 
 function methodWord(m: string): string {
-  return m === "bank_transfer" ? "Bank Transfer" : m === "card" ? "Card" : m === "h_office" ? "H-Office" : "Cash";
+  return m === "bank_transfer" ? "Bank Transfer" : m === "card" ? "Card" : m === "h_office" ? "Head Office" : "Cash";
 }
 
 function moneyCls(paisa: number): string {
@@ -155,7 +155,7 @@ export default function HOfficeApp() {
   const downloadCsv = () => {
     if (!selected) return;
     const lines = [
-      `H-Office Ledger — ${selected.name}`,
+      `Head Office Ledger — ${selected.name}`,
       "Date,Type,Source,Method,Cash Flow,Received (Rs),Paid Out (Rs),Balance (Rs),Note,Branch",
       ...entries.map((e) =>
         [
@@ -185,11 +185,11 @@ export default function HOfficeApp() {
   return (
     <div className="mx-auto max-w-[1400px] p-4">
       <PageHeader
-        title="H-Office"
+        title="Head Office"
         subtitle="Head Office cash ledger · This cash does not change profit"
         actions={
           <button type="button" className={btnCls} onClick={() => setAccountModal("new")}>
-            + Add H-Office Account
+            + Add Head Office Account
           </button>
         }
       />
@@ -227,12 +227,12 @@ export default function HOfficeApp() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search account name"
-            aria-label="Search H-Office account"
+            aria-label="Search Head Office account"
           />
           <div className="mt-3 space-y-2">
             {visible.length === 0 && (
               <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
-                No H-Office account yet. Press + Add H-Office Account to make the first ledger.
+                No Head Office account yet. Press + Add Head Office Account to make the first ledger.
               </p>
             )}
             {visible.map((a) => (
@@ -261,7 +261,7 @@ export default function HOfficeApp() {
         <section className="self-start rounded-2xl border border-line bg-panel p-4">
           {!selected ? (
             <p className="p-6 text-center text-sm text-muted">
-              Select an H-Office account to see its ledger.
+              Select a Head Office account to see its ledger.
             </p>
           ) : (
             <>
@@ -279,10 +279,10 @@ export default function HOfficeApp() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnCls} onClick={() => setMoneyModal("receive")}>
-                    Receive Cash (into H-Office)
+                    Receive Cash (into Head Office)
                   </button>
                   <button type="button" className={btnGhostCls} onClick={() => setMoneyModal("pay")}>
-                    Pay Cash (from H-Office)
+                    Pay Cash (from Head Office)
                   </button>
                   <button type="button" className={btnGhostCls} onClick={() => setAccountModal(selected)}>
                     Edit Account
@@ -296,7 +296,7 @@ export default function HOfficeApp() {
                 </div>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-muted">
-                H-Office is a separate head-office ledger — not the owner&apos;s pocket.
+                Head Office is a separate ledger — not the owner&apos;s pocket.
                 Receive Cash = cash received into this account from the drawer or bank
                 (ledger Received, balance goes up). Pay Cash = cash paid out of this
                 account into the drawer or bank (ledger Paid Out, balance goes down).
@@ -486,8 +486,8 @@ function AccountModal({
         : await apiPost<{ account: { id: string } }>("/api/retail/h-office", body);
       onSaved(
         account
-          ? `H-Office account ${name.trim()} updated.`
-          : `H-Office account ${name.trim()} created.`,
+          ? `Head Office account ${name.trim()} updated.`
+          : `Head Office account ${name.trim()} created.`,
         res.account.id,
       );
     } catch (e) {
@@ -497,7 +497,7 @@ function AccountModal({
   };
 
   return (
-    <ModalShell title={account ? "Edit H-Office Account" : "Add H-Office Account"} onClose={onClose}>
+    <ModalShell title={account ? "Edit Head Office Account" : "Add Head Office Account"} onClose={onClose}>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       <form
         className="space-y-3"
@@ -602,8 +602,8 @@ function MoneyModal({
     try {
       await apiPost("/api/retail/cash/movements", {
         // (Dec 11, owner correction) Receive Cash = cash INTO the
-        // H-Office account (drawer down) — kind owner_cash_out.
-        // Pay Cash = cash OUT of the H-Office account into the
+        // Head Office account (drawer down) — kind owner_cash_out.
+        // Pay Cash = cash OUT of the Head Office account into the
         // drawer/bank — kind receiving. The success messages
         // below already said this; the kinds were backwards.
         kind: mode === "receive" ? "owner_cash_out" : "receiving",
@@ -621,8 +621,8 @@ function MoneyModal({
       });
       onSaved(
         mode === "receive"
-          ? `Received ${formatPaisa(amountPaisa)} into H-Office — ${account.name}.`
-          : `Paid ${formatPaisa(amountPaisa)} from H-Office — ${account.name}.`,
+          ? `Received ${formatPaisa(amountPaisa)} into Head Office — ${account.name}.`
+          : `Paid ${formatPaisa(amountPaisa)} from Head Office — ${account.name}.`,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -632,7 +632,7 @@ function MoneyModal({
 
   return (
     <ModalShell
-      title={mode === "receive" ? `Receive Cash (into H-Office) — ${account.name}` : `Pay Cash (from H-Office) — ${account.name}`}
+      title={mode === "receive" ? `Receive Cash (into Head Office) — ${account.name}` : `Pay Cash (from Head Office) — ${account.name}`}
       onClose={onClose}
     >
       <ErrorBox error={error} onDismiss={() => setError(null)} />

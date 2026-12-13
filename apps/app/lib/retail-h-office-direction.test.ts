@@ -1,13 +1,13 @@
-// H-Office ledger direction (Dec 11, 2026 owner correction):
-// paying TO H-Office is a deposit INTO H-Office — Received,
-// balance UP. Receiving FROM H-Office is money OUT of
-// H-Office — Paid Out, balance DOWN. The till pay was shown
+// Head Office ledger direction (Dec 11, 2026 owner correction):
+// paying TO Head Office is a deposit INTO Head Office — Received,
+// balance UP. Receiving FROM Head Office is money OUT of
+// Head Office — Paid Out, balance DOWN. The till pay was shown
 // as Paid Out and the balance fell; that is the bug this pins.
 // Figures mirror the owner's live photo: Received Rs 150,000
-// (from H-Office) + Paid Out Rs 7,000 (to H-Office) showed
+// (from Head Office) + Paid Out Rs 7,000 (to Head Office) showed
 // Balance Rs 143,000 under the old rule; under the fixed rule
 // the same rows read Received Rs 7,000, Paid Out Rs 150,000,
-// Balance -Rs 143,000 (H-Office gave the shop a net 143,000).
+// Balance -Rs 143,000 (Head Office gave the shop a net 143,000).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PoolClient } from "pg";
@@ -46,7 +46,7 @@ test("accounts: owner_cash_out is Received, receiving is Paid Out", async () => 
   const [acc] = await fetchHOfficeAccounts(client, null);
   assert.equal(acc.received_paisa, 700000);
   assert.equal(acc.paid_out_paisa, 15000000);
-  // 0 + 7,000 - 150,000 = -143,000: H-Office gave the shop a net 143,000.
+  // 0 + 7,000 - 150,000 = -143,000: Head Office gave the shop a net 143,000.
   assert.equal(acc.balance_paisa, -14300000);
 });
 
@@ -71,7 +71,7 @@ test("accounts: opening balance stays on the Received side", async () => {
   assert.equal(acc.balance_paisa, 700000);
 });
 
-test("entries: an expense paid from H-Office is Paid Out, source Expense", async () => {
+test("entries: an expense paid from Head Office is Paid Out, source Expense", async () => {
   const client = fakeClient([
     {
       match: (sql) => sql.includes("business_date < $2"),

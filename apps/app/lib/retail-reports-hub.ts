@@ -106,13 +106,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
       {
         id: "owner-capital",
         title: "ACC Account Report",
-        description: "ACC Account in and H-Office out, date-wise with running total.",
+        description: "ACC Account in and Head Office out, date-wise with running total.",
         keywords: "owner capital drawings owner account equity",
         roles: MANAGERS,
       },
       {
         id: "h-office",
-        title: "H-Office Report",
+        title: "Head Office Report",
         description: "Head Office accounts: received, paid out and balance, account-wise. This cash does not change profit.",
         keywords: "h-office head office ledger account received paid out",
         roles: MANAGERS,

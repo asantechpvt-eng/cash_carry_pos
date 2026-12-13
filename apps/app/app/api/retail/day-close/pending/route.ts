@@ -264,7 +264,7 @@ export async function GET(req: Request) {
       }
     }
 
-    // Till movements: receiving / H-Office / safe drops /
+    // Till movements: receiving / Head Office / safe drops /
     // bank deposits (close-linked deposits excluded, same rule
     // as the Shift Close page — the close records them itself).
     const movVals: unknown[] = [from, yesterday];

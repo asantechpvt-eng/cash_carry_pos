@@ -684,7 +684,7 @@ export async function fetchCashPosition(
     // (Dec 12, owner: "receiving amount not count in report")
     // Cash receiving is drawer money in — Day Close adds it, so
     // A-23 must too, or Expected understates the drawer by exactly
-    // the receiving. Cash paid TO H-Office is the mirror leg out.
+    // the receiving. Cash paid TO Head Office is the mirror leg out.
     // Bank/Card receiving is not drawer money (A-21/A-27 cover it),
     // so only the cash legs count here.
     else if (r.kind === "receiving" && r.payment_method === "cash") d.receiving_cash_paisa = num(r.amount_paisa);

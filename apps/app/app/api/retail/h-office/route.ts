@@ -25,11 +25,11 @@ import {
 } from "@/lib/retail-h-office-store";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 
-// H-Office ledger (229, owner Dec 10, 2026 ~19:19): named
+// Head Office ledger (229, owner Dec 10, 2026 ~19:19): named
 // head-office accounts like the Supplier/Customer Ledger.
 // Owner/supervisor only. Branch lock: staff see their own branch,
 // the owner all or one. Entries themselves are recorded through
-// the till H-Office button, Receiving, or this page's Receive /
+// the till Head Office button, Receiving, or this page's Receive /
 // Pay Money popups (same cash-movement chain, same journal).
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -166,7 +166,7 @@ export async function POST(req: Request) {
     return { account: ins.rows[0] as { id: string; name: string } };
   });
   if ("duplicate" in result) {
-    return error(409, "An H-Office account with this name already exists");
+    return error(409, "A Head Office account with this name already exists");
   }
   return NextResponse.json(result);
 }
@@ -200,8 +200,8 @@ export async function PATCH(req: Request) {
     return { account: upd.rows[0] as { id: string; name: string } };
   });
   if ("duplicate" in result) {
-    return error(409, "An H-Office account with this name already exists");
+    return error(409, "A Head Office account with this name already exists");
   }
-  if ("missing" in result) return error(404, "That H-Office account was not found");
+  if ("missing" in result) return error(404, "That Head Office account was not found");
   return NextResponse.json(result);
 }

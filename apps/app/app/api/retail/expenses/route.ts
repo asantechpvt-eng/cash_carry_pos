@@ -187,9 +187,9 @@ export async function POST(req: Request) {
   }
 
   // (Dec 11, owner) ACC Account is no longer a payment method —
-  // owner money goes through a named H-Office account.
+  // owner money goes through a named Head Office account.
   if (body.paidFrom === "owner_pocket") {
-    return badRequest("ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in an H-Office account.");
+    return badRequest("ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in a Head Office account.");
   }
 
   const result = await withTenant(session.tenantId, (client) =>

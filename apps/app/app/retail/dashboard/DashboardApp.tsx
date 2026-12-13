@@ -1196,7 +1196,7 @@ export default function DashboardApp() {
               icon={<IconCustomers className="h-[18px] w-[18px]" />}
               alert={data.credit.customers_over_limit > 0}
             />
-            <StatCard label="Cash Today" value={formatPaisa(data.today.cash_paisa)} sub={`Cash sale (Cash+) − Expenses (Cash-) ${formatPaisa(data.today.cash_expenses_paisa ?? 0)} + Receiving (Cash+) ${formatPaisa(data.today.receiving_paisa ?? 0)} − H-Office (Cash-) ${formatPaisa(data.today.owner_cash_out_paisa ?? 0)} = Expected in drawer ${formatPaisa(data.today.expected_cash_paisa ?? data.today.cash_paisa)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
+            <StatCard label="Cash Today" value={formatPaisa(data.today.cash_paisa)} sub={`Cash sale (Cash+) − Expenses (Cash-) ${formatPaisa(data.today.cash_expenses_paisa ?? 0)} + Receiving (Cash+) ${formatPaisa(data.today.receiving_paisa ?? 0)} − Head Office (Cash-) ${formatPaisa(data.today.owner_cash_out_paisa ?? 0)} = Expected in drawer ${formatPaisa(data.today.expected_cash_paisa ?? data.today.cash_paisa)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
             <StatCard label="Card Today" value={formatPaisa(data.today.card_paisa)} sub="Card payments" icon={<IconAccounting className="h-[18px] w-[18px]" />} />
             <StatCard label="Credit Sales Today" value={formatPaisa(data.today.credit_paisa)} sub="Booked to the credit ledger" icon={<IconCustomers className="h-[18px] w-[18px]" />} />
             <StatCard label="Split Today" value={formatPaisa(data.today.split_paisa)} sub="Split bills total (counted in the methods above)" icon={<IconOrders className="h-[18px] w-[18px]" />} />

@@ -24,7 +24,7 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/h-office?from&to&branch=<id|all>
 //     [&account=<id>][&format=csv]
-// H-Office Report (229, owner Dec 10, 2026): account-wise
+// Head Office Report (229, owner Dec 10, 2026): account-wise
 // Received / Paid Out / Balance for the range, with the entries
 // of one account when selected. Export = screen. Owner /
 // supervisor only; branch lock respected.
@@ -120,7 +120,7 @@ export async function GET(req: Request) {
 
   if (params.get("format") === "csv") {
     const lines = [
-      "H-Office Report",
+      "Head Office Report",
       `From,${from},To,${to}`,
       "Account,Opening Balance (Rs),Received (Rs),Paid Out (Rs),Balance (Rs)",
       ...result.rows.map((r) =>

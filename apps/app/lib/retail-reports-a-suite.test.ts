@@ -185,7 +185,7 @@ test("A-01: income statement lines tie to net income", () => {
   assert.equal(netLine?.amount_paisa, 224_000);
 });
 
-test("A-01: receiving income typed to an income head adds to net income (H-Office excluded at the store)", () => {
+test("A-01: receiving income typed to an income head adds to net income (Head Office excluded at the store)", () => {
   const stmt = buildIncomeStatement({
     bills: 1,
     gross_paisa: 100_000,

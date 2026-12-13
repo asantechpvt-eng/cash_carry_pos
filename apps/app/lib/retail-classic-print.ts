@@ -68,7 +68,7 @@ export type ClassicKeyAction =
  *  Every counter popup renders as a modal dialog (role="dialog"
  *  aria-modal="true") — Product List, Recent Bills, checkout, Enter
  *  price, Shift Close / My Today, Till Money (Expense / Receiving /
- *  H-Office), the negative-stock Yes/No + sale-time confirm,
+ *  Head Office), the negative-stock Yes/No + sale-time confirm,
  *  Add customer, Bill Search, Delete row, Retrieve / Held bills,
  *  Sales return, void, batch/credit details, session, grid columns.
  *  The idle-lock overlay is the one dialog without aria-modal, so it

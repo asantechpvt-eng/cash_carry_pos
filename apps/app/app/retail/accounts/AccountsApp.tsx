@@ -23,6 +23,7 @@ import {
   ACCOUNT_HEAD_TYPES,
   SOURCE_LABELS,
   accountsRangeBounds,
+  displayMemo,
   entryDisplay,
   type AccountsRange,
 } from "@/lib/retail-accounts";
@@ -267,7 +268,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
           onReverse={(e) =>
             setConfirm({
               title: "Reverse this transaction?",
-              body: `${fmtDate(e.entry_date)} — ${e.memo ?? SOURCE_LABELS[e.source] ?? e.source} — ${formatPaisa(e.total_paisa)}. A mirror entry will be posted; the original stays.`,
+              body: `${fmtDate(e.entry_date)} — ${displayMemo(e.memo) ?? SOURCE_LABELS[e.source] ?? e.source} — ${formatPaisa(e.total_paisa)}. A mirror entry will be posted; the original stays.`,
               action: () =>
                 act(
                   async () => { await apiPost(`/api/retail/accounts/transactions/${e.id}/reverse`, {}); },
@@ -309,7 +310,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
             {detail.branch_name ? ` · ${detail.branch_name}` : ""}
             {detail.posted_by_name ? ` · ${detail.posted_by_name}` : ""}
           </p>
-          <p className="mb-4 text-muted">{detail.memo ?? "—"}</p>
+          <p className="mb-4 text-muted">{displayMemo(detail.memo) ?? "—"}</p>
           <table className="w-full">
             <thead className={theadCls}>
               <tr>
@@ -410,7 +411,7 @@ function TransactionsTable({
               <tr key={e.id} className={trCls}>
                 <td className={tdCls}>{fmtDate(e.entry_date)}</td>
                 <td className={tdCls}>
-                  <div className="font-medium text-ink">{e.memo ?? SOURCE_LABELS[e.source] ?? e.source}</div>
+                  <div className="font-medium text-ink">{displayMemo(e.memo) ?? SOURCE_LABELS[e.source] ?? e.source}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                     <span>{entryDisplay(e.source, e.memo, e.lines).sourceLabel}</span>
                     {entryDisplay(e.source, e.memo, e.lines).methodLabel && (

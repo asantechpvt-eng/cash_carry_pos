@@ -162,10 +162,10 @@ export interface CreateRetailExpenseInput {
    *  (Dec 11, owner) owner_pocket (ACC Account) is gone — the
    *  route refuses it; the store refuses it too.
    *  (Dec 11, owner ~11:07) "h_office": paid FROM a named
-   *  H-Office ledger account — balance goes down, drawer and
+   *  Head Office ledger account — balance goes down, drawer and
    *  bank untouched; needs hOfficeAccountId. */
   paidFrom?: "cash" | "card" | "bank" | "h_office";
-  /** H-Office account the expense is paid from (paidFrom h_office only). */
+  /** Head Office account the expense is paid from (paidFrom h_office only). */
   hOfficeAccountId?: string | null;
   /** Chosen bank for Bank Transfer; Card resolves Card Bank. */
   bankId?: string | null;
@@ -251,11 +251,11 @@ export async function createRetailExpense(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expenseDate)) {
     return fail(400, { error: "expenseDate must be YYYY-MM-DD" });
   }
-  // (Dec 11, owner ~11:07) H-Office is a real source: the server
+  // (Dec 11, owner ~11:07) Head Office is a real source: the server
   // requires the account when it is chosen — checked here, before
   // any query, so a missing account is a cheap plain 400.
   if (input.paidFrom === "h_office" && !input.hOfficeAccountId) {
-    return fail(400, { error: "Select the H-Office account this expense is paid from" });
+    return fail(400, { error: "Select the Head Office account this expense is paid from" });
   }
 
   // Branch: the user's own branch, else the first active branch
@@ -369,11 +369,11 @@ export async function createRetailExpense(
   // owner_pocket (ACC Account) before this runs; a direct caller
   // passing it anyway is refused here, never journalled.
   if ((paidFrom as string) === "owner_pocket") {
-    return fail(400, { error: "ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in an H-Office account." });
+    return fail(400, { error: "ACC Account is no longer a payment method — use Cash, Card or Bank Transfer, or record it in a Head Office account." });
   }
-  // (Dec 11, owner ~11:07) H-Office source: resolve the named
+  // (Dec 11, owner ~11:07) Head Office source: resolve the named
   // account — it must exist and be active. The balance goes down
-  // in the H-Office ledger (Paid Out); drawer and bank are
+  // in the Head Office ledger (Paid Out); drawer and bank are
   // untouched, and the journal credits Owner's Equity (3000).
   let hOfficeId: string | null = null;
   let hOfficeName: string | null = null;
@@ -384,7 +384,7 @@ export async function createRetailExpense(
       [input.hOfficeAccountId],
     );
     if (!acc.rows[0]) {
-      return fail(400, { error: "Select a valid H-Office account" });
+      return fail(400, { error: "Select a valid Head Office account" });
     }
     hOfficeId = acc.rows[0].id;
     hOfficeName = acc.rows[0].name;
@@ -395,7 +395,7 @@ export async function createRetailExpense(
       : paidFrom === "bank"
         ? `Bank Transfer — ${bankName}`
         : paidFrom === "h_office"
-          ? `H-Office — ${hOfficeName}`
+          ? `Head Office — ${hOfficeName}`
           : "Cash";
 
   const id = crypto.randomUUID();

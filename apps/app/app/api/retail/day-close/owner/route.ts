@@ -269,7 +269,7 @@ export async function GET(req: Request) {
     // kis cheez ki receiving hai, same total as the drawer line.
     const recTypeVals: unknown[] = [from, to];
     const recTypeRes = await client.query(
-      `SELECT CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name
+      `SELECT CASE WHEN h.id IS NOT NULL THEN 'Head Office — ' || h.name
                    WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
@@ -304,8 +304,8 @@ export async function GET(req: Request) {
             AND e.status = 'active' AND e.source_cash_count_id IS NULL${branchCond("e.branch_id", entryVals)}
          UNION ALL
          SELECT m.created_at, m.kind,
-                CASE WHEN m.kind = 'owner_cash_out' THEN 'H-Office'
-                     WHEN m.h_office_account_id IS NOT NULL THEN 'H-Office'
+                CASE WHEN m.kind = 'owner_cash_out' THEN 'Head Office'
+                     WHEN m.h_office_account_id IS NOT NULL THEN 'Head Office'
                      WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, NULL AS paid_by, m.note, m.payment_method,

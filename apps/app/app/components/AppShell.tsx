@@ -205,9 +205,9 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // menu entry with the same name.
   { href: "/retail/credit", label: "Customer", icon: IconAccounting },
   { href: "/retail/ledgers/suppliers", label: "Supplier/Vendor", icon: IconAccounting },
-  // H-Office (owner Dec 10, 2026): head-office money ledger beside
+  // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
-  { href: "/retail/h-office", label: "H-Office", icon: IconAccounting },
+  { href: "/retail/h-office", label: "Head Office", icon: IconAccounting },
   { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
   { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },

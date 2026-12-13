@@ -47,9 +47,9 @@ export interface EasyCashInputs {
   /** (223) Till receiving today: cash in without a bill/khata
    * (owner cash in, misc receiving) — raises expected cash. */
   receivingPaisa?: number;
-  /** (223) H-Office paid out today: cash paid to the H-Office
+  /** (223) Head Office paid out today: cash paid to the Head Office
    * account — lowers expected cash, Dr Owner's Equity. Drawer
-   * view: cash left the drawer. The H-Office ledger shows the
+   * view: cash left the drawer. The Head Office ledger shows the
    * same money as Received (balance up) — two views, one entry. */
   ownerCashOutPaisa?: number;
   /** Expenses recorded today paid from the drawer (cash). */

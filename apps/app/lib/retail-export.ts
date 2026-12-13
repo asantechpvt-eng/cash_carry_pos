@@ -1915,7 +1915,7 @@ export function cashPositionExportTable(
   const last = rows.length > 0 ? rows[rows.length - 1] : null;
   return {
     title: "Daily Cash Position Report (A-23)",
-    subtitle: `Cash that should be in the drawer at the end of each day, ${from} to ${to}. Expected closing = float + cash sales + split cash legs + customer receipts + cash receiving − cash refunds − supplier payments − expenses − cash paid to H-Office − safe drops − bank deposits. The totals row sums the flows; the closing, counted and variance totals are the last day's values.`,
+    subtitle: `Cash that should be in the drawer at the end of each day, ${from} to ${to}. Expected closing = float + cash sales + split cash legs + customer receipts + cash receiving − cash refunds − supplier payments − expenses − cash paid to Head Office − safe drops − bank deposits. The totals row sums the flows; the closing, counted and variance totals are the last day's values.`,
     columns: [
       { key: "date", header: "Day" },
       { key: "float_paisa", header: "Float (Rs)", format: "money" },
@@ -1926,7 +1926,7 @@ export function cashPositionExportTable(
       { key: "cash_refunds_paisa", header: "Cash Refunds — Cash- (Rs)", format: "money" },
       { key: "supplier_payments_paisa", header: "Supplier Payments — Cash- (Rs)", format: "money" },
       { key: "expenses_paisa", header: "Expenses — Cash- (Rs)", format: "money" },
-      { key: "owner_cash_out_paisa", header: "H-Office Paid — Cash- (Rs)", format: "money" },
+      { key: "owner_cash_out_paisa", header: "Head Office Paid — Cash- (Rs)", format: "money" },
       { key: "safe_drops_paisa", header: "Safe Drops — Cash- (Rs)", format: "money" },
       { key: "bank_deposits_paisa", header: "Bank Deposits — Cash- (Rs)", format: "money" },
       { key: "expected_closing_paisa", header: "Expected Closing (Rs)", format: "money" },

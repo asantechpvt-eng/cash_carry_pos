@@ -410,7 +410,7 @@ export async function GET(req: Request) {
     // (225, owner Dec 10) Receiving by TYPE for My Today — kis
     // cheez ki receiving hai, har type apni line, total wahi.
     const receivingByTypeRes = await client.query(
-      `SELECT CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name
+      `SELECT CASE WHEN h.id IS NOT NULL THEN 'Head Office — ' || h.name
                    WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
@@ -433,7 +433,7 @@ export async function GET(req: Request) {
     }));
     // (226, owner Dec 10 ~04:02) Har entry exact naam ke saath —
     // generic Expense/Receiving row nahi: expense head + paid to,
-    // receiving type + received from, H-Office taken by,
+    // receiving type + received from, Head Office taken by,
     // customer/supplier naam. My Today + Shift Close dono yahi list.
     const entryVals: unknown[] = [date];
     const branchCondE = (col: string) => {
@@ -453,8 +453,8 @@ export async function GET(req: Request) {
             AND e.source_cash_count_id IS NULL${branchCondE("e.branch_id")}
          UNION ALL
          SELECT m.created_at, m.kind,
-                CASE WHEN m.kind = 'owner_cash_out' THEN 'H-Office'
-                     WHEN m.h_office_account_id IS NOT NULL THEN 'H-Office'
+                CASE WHEN m.kind = 'owner_cash_out' THEN 'Head Office'
+                     WHEN m.h_office_account_id IS NOT NULL THEN 'Head Office'
                      WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
                 m.party_name, NULL AS paid_by, m.note, m.payment_method,

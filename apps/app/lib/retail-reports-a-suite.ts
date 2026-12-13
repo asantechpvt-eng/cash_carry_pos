@@ -390,7 +390,7 @@ export interface IncomeStatementFigures {
   cash_extra_paisa: number;
   /** (Dec 12, owner: receiving was missing) Till receiving credited
    *  to an income head (Scrap, Delivery Income, Other Income, or a
-   *  custom income type) in the range. H-Office receiving is NOT
+   *  custom income type) in the range. Head Office receiving is NOT
    *  here — it credits Owner's Equity (3000), never income. Absent
    *  on old callers = 0, never double-counted with manual profits. */
   receiving_income_paisa?: number;
@@ -500,7 +500,7 @@ export function buildIncomeStatement(
       record_type: "Cash Extra",
     },
     { label: "Add: Other income", amount_paisa: otherManualProfits, record_type: "Other Income" },
-    { label: "Add: Receiving income", amount_paisa: f.receiving_income_paisa ?? 0, note: "Till receiving typed to an income head (Scrap, Delivery Income, Other Income). H-Office receiving is not income — it credits Owner's Equity.", record_type: "Receiving" },
+    { label: "Add: Receiving income", amount_paisa: f.receiving_income_paisa ?? 0, note: "Till receiving typed to an income head (Scrap, Delivery Income, Other Income). Head Office receiving is not income — it credits Owner's Equity.", record_type: "Receiving" },
     { label: "Net income", amount_paisa: netIncome, bold: true, record_type: "Total" },
   ];
   return {
