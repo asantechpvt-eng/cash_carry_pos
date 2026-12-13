@@ -123,7 +123,7 @@ export async function createAccountHead(
     );
     if (dupName.rowCount) {
       return fail(409, {
-        error: `An expense head named "${input.name}" already exists — pick it from the list.`,
+        error: `An expense category named "${input.name}" already exists — pick it from the list.`,
       });
     }
     // (Dec 12, 2026) Till/Expenses popup code bug: the client only

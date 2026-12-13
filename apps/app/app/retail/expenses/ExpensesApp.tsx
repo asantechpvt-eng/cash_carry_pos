@@ -28,7 +28,7 @@
 // the audit trail but never count in any total.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { apiDelete, apiGet } from "@/lib/client";
+import { apiDelete, apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { filterExpenses } from "@/lib/retail-list-search";
 import { formatPaisa } from "@/lib/money";
@@ -68,6 +68,7 @@ interface ExpensesResponse {
   banks?: { id: string; name: string; is_card_bank: boolean }[];
   branches?: { id: string; name: string }[];
   can_create_head?: boolean;
+  is_owner?: boolean;
   total_paisa: number;
   this_month_total_paisa?: number;
   count: number;
@@ -120,6 +121,12 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
   const [category, setCategory] = useState("all");
   const [method, setMethod] = useState<PaidFromFilter>("all");
   const [addOpen, setAddOpen] = useState(autoOpenAdd);
+  // Owner-only add-category (Dec 13): Expense tab page only,
+  // never till popups. Server enforces owner-only too.
+  const [catOpen, setCatOpen] = useState(false);
+  const [catName, setCatName] = useState("");
+  const [catSaving, setCatSaving] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
   const [editing, setEditing] = useState<RetailExpenseRow | null>(null);
   const [deleteArmed, setDeleteArmed] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -222,6 +229,26 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
   const reportRange = customRange ?? (data ? { from: data.from, to: data.to } : karachiMonthRange());
   const reportHref = expenseReportHref(reportRange.from, reportRange.to);
 
+  const saveCategory = async () => {
+    const name = catName.trim();
+    if (!name) {
+      setCatError("Write the category name first.");
+      return;
+    }
+    setCatSaving(true);
+    setCatError(null);
+    try {
+      await apiPost("/api/retail/expenses/categories", { name });
+      setCatOpen(false);
+      setCatName("");
+      await load(customRange ? "all" : filter);
+    } catch (err) {
+      setCatError((err as Error).message);
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
   const voidExpense = async (e: RetailExpenseRow) => {
     if (deleteArmed !== e.id) {
       setDeleteArmed(e.id);
@@ -256,6 +283,15 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
             >
               + Add Expense
             </button>
+            {data?.is_owner && (
+              <button
+                type="button"
+                className={`${btnGhostCls} inline-flex min-h-12 items-center gap-1.5`}
+                onClick={() => { setCatError(null); setCatOpen(true); }}
+              >
+                + Add Expense Category
+              </button>
+            )}
             <Link href={reportHref} className={`${btnGhostCls} inline-flex min-h-12 items-center gap-1.5`}>
               Reports →
             </Link>
@@ -655,6 +691,39 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
         )}
       </div>
       </div>
+      {catOpen && data?.is_owner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setCatOpen(false)}>
+          <div
+            className="w-full max-w-md rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-extrabold text-ink">Add Expense Category</h3>
+            <p className="mt-1 text-sm text-muted">
+              The new category will appear in the expense list at once.
+            </p>
+            <label className="mt-4 block text-xs font-bold uppercase tracking-wider text-muted">
+              Category name
+            </label>
+            <input
+              autoFocus
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void saveCategory(); if (e.key === "Escape") setCatOpen(false); }}
+              placeholder="e.g. Generator Diesel"
+              className={`${inputCls} mt-1 w-full`}
+            />
+            {catError && <p className="mt-2 text-sm font-semibold text-red-500">{catError}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" className={btnGhostCls} onClick={() => setCatOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className={btnCls} disabled={catSaving} onClick={() => void saveCategory()}>
+                {catSaving ? "Saving…" : "Save Category"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {addOpen && (
         <AddExpenseModal
           heads={data?.expense_heads ?? []}

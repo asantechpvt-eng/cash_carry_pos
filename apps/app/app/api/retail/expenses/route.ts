@@ -74,6 +74,10 @@ export async function GET(req: Request) {
   // "+ Create Head" button that can only fail 403.
   const role = await sessionRole(session);
   const can_create_head = role === "owner" || role === "supervisor";
+  // (Dec 13, owner) Adding an expense category is owner-only,
+  // Expense tab page only — the page shows the button only when
+  // is_owner, and POST /expenses/categories enforces it.
+  const is_owner = role === "owner";
   // (223) Till Expense popup needs only the form options (heads /
   // banks / branches) — not the whole expense list.
   if (params.get("options") === "1") {
@@ -130,6 +134,7 @@ export async function GET(req: Request) {
     banks,
     branches,
     can_create_head,
+    is_owner,
     total_paisa,
     this_month_total_paisa,
     count: expenses.length,
