@@ -658,12 +658,15 @@ export function renderPrintHtml(table: ExportTable): string {
   const totals = table.totals
     ? `<tr class="totals">${table.columns.map((col, j) => cell(table.totals?.[j], col, true)).join("")}</tr>`
     : "";
-  const numericCount = table.columns.filter((c) => isNumericFormat(c)).length;
-  const textCount = Math.max(1, table.columns.length - numericCount);
-  const colgroup = `<colgroup>${table.columns.map((col) => {
-    const w = isNumericFormat(col) ? Math.min(15, 55 / Math.max(1, numericCount)) : 62 / textCount;
-    return `<col style="width:${w.toFixed(1)}%">`;
-  }).join("")}</colgroup>`;
+  const colWeight = (col: ExportColumn) =>
+    /product|item|name|description/i.test(col.header) ? 3.2
+    : /sku|code/i.test(col.header) ? 1.7
+    : isNumericFormat(col) ? 1.15
+    : 1.3;
+  const weightTotal = table.columns.reduce((sum, col) => sum + colWeight(col), 0);
+  const colgroup = `<colgroup>${table.columns.map((col) =>
+    `<col style="width:${((colWeight(col) / weightTotal) * 100).toFixed(1)}%">`,
+  ).join("")}</colgroup>`;
   const empty = table.rows.length === 0
     ? `<tr><td class="empty" colspan="${table.columns.length}">No rows in this report.</td></tr>`
     : "";
