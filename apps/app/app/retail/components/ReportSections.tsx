@@ -96,7 +96,7 @@ export function ExportButtons({ base, query }: { base: string; query?: string })
     setCanPrint(!!document.querySelector(".report-print-area"));
   }, []);
   return (
-    <span className="no-print ml-auto flex flex-wrap items-center gap-2">
+    <span className="no-print ml-auto flex flex-wrap items-center justify-end gap-2">
       <span className="text-xs text-muted">Export:</span>
       <a href={href("csv")} className={btnGhostCls}>CSV</a>
       <a href={href("pdf")} className={btnGhostCls}>PDF</a>

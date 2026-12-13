@@ -477,7 +477,7 @@ export default function CustomersApp() {
             : []),
         ]}
       >
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
           Search
           <input
             type="text"

@@ -6770,7 +6770,7 @@ function SupplierLedgersSection() {
             <LedgerRangeFilter range={range} onChange={setRange} />
           </div>
         </div>
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
           Search supplier
           <input
             type="text"
@@ -7896,18 +7896,12 @@ function PurchaseReturnsSection() {
             : []),
         ]}
       >
-        {range !== null ? (
-          <>
-            <FilterDateRange range={range} onChange={setRange} />
-            <button type="button" className={btnGhostCls} onClick={() => setRange(null)}>
-              All time
-            </button>
-          </>
-        ) : (
-          <button type="button" className={btnGhostCls} onClick={() => setRange(monthRangeDefaults)}>
-            Pick dates
-          </button>
-        )}
+        <FilterDateRange
+          range={range ?? monthRangeDefaults}
+          onChange={setRange}
+          onAllTime={() => setRange(null)}
+          allTimeActive={range === null}
+        />
         {report && report.all_branches.length > 1 && branchLock.canSwitch && (
           <FilterSelect
             label="Branch"
@@ -7936,7 +7930,7 @@ function PurchaseReturnsSection() {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
           Search
           <input
             className={inputCls}
@@ -7946,7 +7940,7 @@ function PurchaseReturnsSection() {
             aria-label="Search purchase returns"
           />
         </label>
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-2 @md:col-span-2">
+        <span className="col-span-full flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <ExportButtons base="/api/retail/exports/purchase-returns" query={exportQuery} />
           <a href="/retail/purchase-returns" className="text-sm font-semibold whitespace-nowrap text-accent underline underline-offset-2">
             Open Purchase Return
@@ -8161,18 +8155,12 @@ function BranchTransfersSection() {
             : []),
         ]}
       >
-        {range !== null ? (
-          <>
-            <FilterDateRange range={range} onChange={setRange} />
-            <button type="button" className={btnGhostCls} onClick={() => setRange(null)}>
-              All time
-            </button>
-          </>
-        ) : (
-          <button type="button" className={btnGhostCls} onClick={() => setRange(monthRangeDefaults)}>
-            Pick dates
-          </button>
-        )}
+        <FilterDateRange
+          range={range ?? monthRangeDefaults}
+          onChange={setRange}
+          onAllTime={() => setRange(null)}
+          allTimeActive={range === null}
+        />
         {report && report.all_branches.length > 1 && branchLock.canSwitch && (
           <FilterSelect
             label="Branch"
@@ -8193,7 +8181,7 @@ function BranchTransfersSection() {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
           Search
           <input
             className={inputCls}
@@ -8203,10 +8191,12 @@ function BranchTransfersSection() {
             aria-label="Search transfers"
           />
         </label>
-        <ExportButtons base="/api/retail/exports/transfers" query={exportQuery} />
-        <a href="/retail/transfers" className="text-sm font-semibold text-accent underline underline-offset-2">
-          Open Transfers
-        </a>
+        <span className="col-span-full flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          <ExportButtons base="/api/retail/exports/transfers" query={exportQuery} />
+          <a href="/retail/transfers" className="text-sm font-semibold whitespace-nowrap text-accent underline underline-offset-2">
+            Open Transfers
+          </a>
+        </span>
       </PremiumFilterBar>
       {report && report.categories.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter by category">

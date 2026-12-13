@@ -608,59 +608,76 @@ export function FilterDateRange({
   range,
   onChange,
   showQuick = true,
+  onAllTime,
+  allTimeActive = false,
 }: {
   range: { from: string; to: string };
   onChange: (range: { from: string; to: string }) => void;
   showQuick?: boolean;
+  /** Owner Dec 14, 2026: "All time" is a chip in the chips row,
+   *  never a big empty button column in the fields row. */
+  onAllTime?: () => void;
+  allTimeActive?: boolean;
 }) {
-  const active = matchQuickRange(range);
+  const active = allTimeActive ? null : matchQuickRange(range);
+  const chipCls = (on: boolean) =>
+    `rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+      on
+        ? "bg-grad-primary text-white"
+        : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+    }`;
   return (
-    <div className="min-w-0 flex-1 @md:col-span-2">
-      <span className="block text-xs font-semibold uppercase tracking-wider text-faint">
-        Date range
-      </span>
-      <div className="mt-1 grid grid-cols-2 items-end gap-2">
-        <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
-          From
-          <input
-            type="date"
-            className={inputCls}
-            value={range.from}
-            onChange={(e) => onChange({ ...range, from: e.target.value })}
-            aria-label="From date"
-          />
-        </label>
-        <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
-          To
-          <input
-            type="date"
-            className={inputCls}
-            value={range.to}
-            onChange={(e) => onChange({ ...range, to: e.target.value })}
-            aria-label="To date"
-          />
-        </label>
-      </div>
+    <>
       {showQuick && (
-        <div className="mt-2 flex flex-wrap gap-1.5 @md:flex-nowrap" role="group" aria-label="Quick date ranges">
+        <div
+          className="order-first col-span-full flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Quick date ranges"
+        >
           {QUICK_RANGES.map((q) => (
             <button
               key={q.key}
               type="button"
               aria-pressed={active === q.key}
               onClick={() => onChange(quickRange(q.key))}
-              className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                active === q.key
-                  ? "bg-grad-primary text-white"
-                  : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
-              }`}
+              className={chipCls(active === q.key)}
             >
               {q.label}
             </button>
           ))}
+          {onAllTime && (
+            <button
+              type="button"
+              aria-pressed={allTimeActive}
+              onClick={onAllTime}
+              className={chipCls(allTimeActive)}
+            >
+              All time
+            </button>
+          )}
         </div>
       )}
-    </div>
+      <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+        From
+        <input
+          type="date"
+          className={inputCls}
+          value={range.from}
+          onChange={(e) => onChange({ ...range, from: e.target.value })}
+          aria-label="From date"
+        />
+      </label>
+      <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+        To
+        <input
+          type="date"
+          className={inputCls}
+          value={range.to}
+          onChange={(e) => onChange({ ...range, to: e.target.value })}
+          aria-label="To date"
+        />
+      </label>
+    </>
   );
 }
 
