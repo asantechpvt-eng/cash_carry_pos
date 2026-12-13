@@ -112,6 +112,7 @@ function numValue(value: unknown): number {
 export function pdfCellText(value: unknown, col: ExportColumn): string {
   if (value === null || value === undefined) return "";
   if (col.format === "money") return formatPaisa(numValue(value));
+  if (col.format === "qty" && typeof value === "number") return String(Math.round(value * 1000) / 1000);
   if (col.format === "percent") return `${numValue(value)}%`;
   return String(value);
 }
@@ -652,9 +653,17 @@ export function renderPrintHtml(table: ExportTable): string {
       return `<tr class="${cls}">${table.columns.map((col, j) => cell(row[j], col, !!flags.bold)).join("")}</tr>`;
     })
     .join("");
+  // Totals as the last body row, NOT <tfoot>: browsers repeat a
+  // tfoot on every printed page.
   const totals = table.totals
-    ? `<tfoot><tr>${table.columns.map((col, j) => cell(table.totals?.[j], col, true)).join("")}</tr></tfoot>`
+    ? `<tr class="totals">${table.columns.map((col, j) => cell(table.totals?.[j], col, true)).join("")}</tr>`
     : "";
+  const numericCount = table.columns.filter((c) => isNumericFormat(c)).length;
+  const textCount = Math.max(1, table.columns.length - numericCount);
+  const colgroup = `<colgroup>${table.columns.map((col) => {
+    const w = isNumericFormat(col) ? Math.min(15, 55 / Math.max(1, numericCount)) : 62 / textCount;
+    return `<col style="width:${w.toFixed(1)}%">`;
+  }).join("")}</colgroup>`;
   const empty = table.rows.length === 0
     ? `<tr><td class="empty" colspan="${table.columns.length}">No rows in this report.</td></tr>`
     : "";
@@ -677,7 +686,7 @@ export function renderPrintHtml(table: ExportTable): string {
   .meta { display: flex; justify-content: space-between; gap: 24px; font-size: 10pt; color: #374151; margin-top: 10px; }
   .subtitle { font-size: 10.5pt; color: #1f2937; margin-top: 8px; }
   .rule { border-bottom: 2.5px solid #065f46; margin: 10px 0 0; }
-  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 10pt; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 10px; font-size: 10pt; }
   thead { display: table-header-group; }
   thead th { background: #065f46; color: #fff; font-weight: 700; text-align: left; padding: 7px 8px; border: 1px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tbody td { padding: 6px 8px; border: 1px solid #d7ded9; vertical-align: top; overflow-wrap: break-word; }
@@ -688,7 +697,7 @@ export function renderPrintHtml(table: ExportTable): string {
   td.bold { font-weight: 700; }
   td.neg { color: #b91c1c; }
   td.empty { text-align: center; color: #6b7280; font-style: italic; padding: 18px 8px; }
-  tfoot td { background: #e6f2ea; font-weight: 700; padding: 8px; border: 1px solid #b9d2c2; border-top: 2.5px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr.totals td { background: #e6f2ea; font-weight: 700; padding: 8px; border: 1px solid #b9d2c2; border-top: 2.5px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tr { break-inside: avoid; }
   .thanks { margin-top: 22px; font-size: 10.5pt; color: #374151; }
   .powered { text-align: center; margin-top: 14px; font-size: 9pt; color: #6b7280; }
@@ -707,7 +716,7 @@ export function renderPrintHtml(table: ExportTable): string {
     <div class="meta"><span>${table.rows.length} row${table.rows.length === 1 ? "" : "s"}</span><span>Printed ${escapeHtml(printedAt)}</span></div>
     ${table.subtitle ? `<div class="subtitle">${escapeHtml(table.subtitle)}</div>` : ""}
     <div class="rule"></div>
-    <table><thead><tr>${head}</tr></thead><tbody>${body}${empty}</tbody>${totals}</table>
+    <table>${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}${empty}${totals}</tbody></table>
     <div class="thanks">Thank you.</div><div class="powered">Powered by asanaipos.com</div>
   </div>
   <script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));</script>
