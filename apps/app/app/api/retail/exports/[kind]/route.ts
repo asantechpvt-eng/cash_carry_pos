@@ -273,7 +273,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const url = new URL(req.url);
   const formatRaw = url.searchParams.get("format") ?? "csv";
   if (!isRetailExportFormat(formatRaw)) {
-    return badRequest("format must be csv, pdf or xlsx");
+    return badRequest("format must be csv, pdf, xlsx or print");
   }
   const format = formatRaw;
   // Custom Report Builder downloads (owner Dec 7, 2026) carry

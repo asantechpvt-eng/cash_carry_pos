@@ -86,26 +86,23 @@ export function ExportButtons({ base, query }: { base: string; query?: string })
     params.set("format", format);
     return `${base}?${params.toString()}`;
   };
-  // Print (owner Dec 3, 2026: "hr reports ka print nikal skyn") —
-  // the button only appears where the page carries a
-  // .report-print-area (ReportPrintShell), so it never offers a
-  // whole-page print with the sidebar in it. The whole export row
-  // is .no-print: the links themselves never reach the paper.
-  const [canPrint, setCanPrint] = useState(false);
-  useEffect(() => {
-    setCanPrint(!!document.querySelector(".report-print-area"));
-  }, []);
+  // Print (owner Dec 3, 2026: "hr reports ka print nikal skyn";
+  // fixed Dec 14, 2026: the Dead Stock section Print printed the
+  // WHOLE Stock Health report edge-to-edge, because it called
+  // window.print() on the page). Print now opens the SAME export
+  // table as a premium print sheet (format=print) — a section
+  // button prints only its section, all filtered rows, with
+  // proper margins; the full-report button prints the full
+  // report. The whole export row is .no-print.
   return (
     <span className="no-print ml-auto flex flex-wrap items-center justify-end gap-2">
       <span className="text-xs text-muted">Export:</span>
       <a href={href("csv")} className={btnGhostCls}>CSV</a>
       <a href={href("pdf")} className={btnGhostCls}>PDF</a>
       <a href={href("xlsx")} className={btnGhostCls}>Excel</a>
-      {canPrint && (
-        <button type="button" onClick={() => window.print()} className={btnGhostCls}>
-          Print
-        </button>
-      )}
+      <a href={href("print")} target="_blank" rel="noreferrer" className={btnGhostCls}>
+        Print
+      </a>
     </span>
   );
 }

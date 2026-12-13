@@ -43,7 +43,7 @@ import {
   type TaxReportTotals,
 } from "./retail-tax-report.ts";
 
-export const RETAIL_EXPORT_FORMATS = ["csv", "pdf", "xlsx"] as const;
+export const RETAIL_EXPORT_FORMATS = ["csv", "pdf", "xlsx", "print"] as const;
 export type RetailExportFormat = (typeof RETAIL_EXPORT_FORMATS)[number];
 
 export function isRetailExportFormat(value: unknown): value is RetailExportFormat {
@@ -610,12 +610,117 @@ export async function renderXlsx(table: ExportTable): Promise<Buffer> {
   return Buffer.from(buf as ArrayBuffer);
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** Premium browser print page (owner Dec 14, 2026: dead-stock
+ *  section Print printed the whole Stock Health report, edge to
+ *  edge with no side space; Nimbus print page is the premium
+ *  reference). The SAME ExportTable the CSV/PDF/Excel carry —
+ *  section exports therefore print ONLY that section, all
+ *  filtered rows — as a standalone A4 sheet: centred shop
+ *  heading, report title, meta line, proper margins on every
+ *  side (page margin + sheet inset, so the table never touches
+ *  the paper edge even if the browser dialog margins are set to
+ *  None), shaded repeating column header, clean row spacing,
+ *  amounts right, totals band, footer page numbers. No cards,
+ *  no screen UI. Auto-opens the print dialog. */
+export function renderPrintHtml(table: ExportTable): string {
+  const printedAt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Karachi",
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(new Date());
+  const landscape = table.columns.length > 7;
+  const cell = (value: unknown, col: ExportColumn, bold = false) => {
+    const numeric = isNumericFormat(col);
+    const negative = col.format === "money" && typeof value === "number" && value < 0;
+    return `<td class="${numeric ? "num" : ""}${bold ? " bold" : ""}${negative ? " neg" : ""}">${escapeHtml(pdfCellText(value, col))}</td>`;
+  };
+  const head = table.columns
+    .map((col) => `<th class="${isNumericFormat(col) ? "num" : ""}">${escapeHtml(col.header)}</th>`)
+    .join("");
+  const body = table.rows
+    .map((row, i) => {
+      const flags = table.rowFlags?.[i] ?? {};
+      const cls = [i % 2 === 1 ? "zebra" : "", flags.highlight ? "highlight" : "", flags.bold ? "boldrow" : ""].filter(Boolean).join(" ");
+      return `<tr class="${cls}">${table.columns.map((col, j) => cell(row[j], col, !!flags.bold)).join("")}</tr>`;
+    })
+    .join("");
+  const totals = table.totals
+    ? `<tfoot><tr>${table.columns.map((col, j) => cell(table.totals?.[j], col, true)).join("")}</tr></tfoot>`
+    : "";
+  const empty = table.rows.length === 0
+    ? `<tr><td class="empty" colspan="${table.columns.length}">No rows in this report.</td></tr>`
+    : "";
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>${escapeHtml(table.title)}</title>
+<style>
+  @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 14mm 12mm 16mm;
+    @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9pt; color: #6b7280; }
+    @bottom-left { content: "AsanTech Retail POS"; font-size: 9pt; color: #6b7280; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e8ece9; font-family: Arial, Helvetica, sans-serif; color: #111827; }
+  .sheet { background: #fff; max-width: ${landscape ? "277mm" : "190mm"}; margin: 18px auto; padding: 14mm 12mm 12mm; box-shadow: 0 2px 14px rgba(0,0,0,.18); }
+  .toolbar { max-width: ${landscape ? "277mm" : "190mm"}; margin: 14px auto 0; text-align: right; }
+  .toolbar button { font: 600 14px Arial, sans-serif; padding: 8px 22px; border: 0; border-radius: 8px; background: #065f46; color: #fff; cursor: pointer; }
+  .shop { text-align: center; font-size: 16pt; font-weight: 600; margin-top: 4px; }
+  .shop-lines { text-align: center; font-size: 10.5pt; color: #374151; margin-top: 2px; }
+  .title { text-align: center; font-size: 19pt; font-weight: 800; letter-spacing: .2px; }
+  .meta { display: flex; justify-content: space-between; gap: 24px; font-size: 10pt; color: #374151; margin-top: 10px; }
+  .subtitle { font-size: 10.5pt; color: #1f2937; margin-top: 8px; }
+  .rule { border-bottom: 2.5px solid #065f46; margin: 10px 0 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 10pt; }
+  thead { display: table-header-group; }
+  thead th { background: #065f46; color: #fff; font-weight: 700; text-align: left; padding: 7px 8px; border: 1px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tbody td { padding: 6px 8px; border: 1px solid #d7ded9; vertical-align: top; overflow-wrap: break-word; }
+  tbody tr.zebra td { background: #f3f7f4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tbody tr.highlight td { background: #dcfce7; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tbody tr.boldrow td { border-top: 2px solid #065f46; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.bold { font-weight: 700; }
+  td.neg { color: #b91c1c; }
+  td.empty { text-align: center; color: #6b7280; font-style: italic; padding: 18px 8px; }
+  tfoot td { background: #e6f2ea; font-weight: 700; padding: 8px; border: 1px solid #b9d2c2; border-top: 2.5px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tr { break-inside: avoid; }
+  .thanks { margin-top: 22px; font-size: 10.5pt; color: #374151; }
+  .powered { text-align: center; margin-top: 14px; font-size: 9pt; color: #6b7280; }
+  @media print {
+    body { background: #fff; }
+    .toolbar { display: none !important; }
+    .sheet { max-width: none; margin: 0; padding: 2mm 3mm; box-shadow: none; }
+  }
+</style></head>
+<body>
+  <div class="toolbar"><button type="button" onclick="window.print()">Print</button></div>
+  <div class="sheet">
+    <div class="title">${escapeHtml(table.title)}</div>
+    ${table.shopName ? `<div class="shop">${escapeHtml(table.shopName)}</div>` : ""}
+    ${(table.shopLines ?? []).map((l) => `<div class="shop-lines">${escapeHtml(l)}</div>`).join("")}
+    <div class="meta"><span>${table.rows.length} row${table.rows.length === 1 ? "" : "s"}</span><span>Printed ${escapeHtml(printedAt)}</span></div>
+    ${table.subtitle ? `<div class="subtitle">${escapeHtml(table.subtitle)}</div>` : ""}
+    <div class="rule"></div>
+    <table><thead><tr>${head}</tr></thead><tbody>${body}${empty}</tbody>${totals}</table>
+    <div class="thanks">Thank you.</div><div class="powered">Powered by asanaipos.com</div>
+  </div>
+  <script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));</script>
+</body></html>`;
+}
+
 export async function renderExport(
   table: ExportTable,
   format: RetailExportFormat,
 ): Promise<Buffer | string> {
   if (format === "pdf") return renderPdf(table);
   if (format === "xlsx") return renderXlsx(table);
+  if (format === "print") return renderPrintHtml(table);
   return renderCsv(table);
 }
 
@@ -625,6 +730,11 @@ export async function exportFileResponse(
   format: RetailExportFormat,
 ): Promise<Response> {
   const body = await renderExport(table, format);
+  if (format === "print") {
+    return new Response(body as BodyInit, {
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   const contentType =
     format === "pdf"
       ? "application/pdf"

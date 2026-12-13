@@ -1829,7 +1829,13 @@ button {
 @media print {
   @page report-a4 {
     size: A4 portrait;
-    margin: 12mm 10mm 14mm;
+    /* Premium margins (owner Dec 14, 2026: "saido m bilkul b
+       space ni h" — table edge-to-edge; Nimbus print page is
+       the reference). Generous page margin PLUS the sheet
+       inset on .report-print-area below, so visible side
+       space survives even a browser dialog set to Margins:
+       None. */
+    margin: 14mm 12mm 16mm;
     @bottom-center {
       content: "Page " counter(page) " of " counter(pages);
       font-size: 10px;
@@ -1864,6 +1870,7 @@ button {
     display: block !important;
     color: #000 !important;
     background: #fff !important;
+    padding: 2mm 3mm !important;
   }
   /* The export row (CSV/PDF/Excel/Print) never reaches the paper. */
   .report-print-area .no-print {

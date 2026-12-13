@@ -19,8 +19,10 @@ import {
   isRetailExportFormat,
   manualProfitsExportTable,
   monthlyExportTable,
+  deadStockExportTable,
   renderCsv,
   renderPdf,
+  renderPrintHtml,
   renderXlsx,
   returnItemsExportTable,
   salesExportTable,
@@ -85,10 +87,11 @@ test("sales CSV: a split row's Payment cell carries the tender breakdown (Dec 3)
   assert.match(csv, /Split \(Cash Rs 1,000 · Card Rs 500\)/);
 });
 
-test("export formats: only csv/pdf/xlsx", () => {
+test("export formats: csv/pdf/xlsx/print", () => {
   assert.equal(isRetailExportFormat("csv"), true);
   assert.equal(isRetailExportFormat("pdf"), true);
   assert.equal(isRetailExportFormat("xlsx"), true);
+  assert.equal(isRetailExportFormat("print"), true);
   assert.equal(isRetailExportFormat("xls"), false);
   assert.match(exportFilename("sales", "pdf"), /^retail-sales-\d{4}-\d{2}-\d{2}\.pdf$/);
 });
@@ -620,4 +623,22 @@ test("purchase return export (Dec 13): sent/draft/cancelled claim kept apart, to
   assert.ok(lines.some((l) => l.startsWith("RTV-2,2026-12-13,2026-12-13,AMIN PLASTIC,Sent,return,,1,1,492.00")), "sent row");
   assert.ok(lines.some((l) => l.startsWith("RTV-1,2026-12-13,,AMIN PLASTIC,Draft,ES,,1,1,492.00")), "draft row, no sent date");
   assert.ok(lines.some((l) => l.includes("(sent claim only)") && l.endsWith(",492.00")), "totals claim is sent only, never blended");
+});
+
+test("section print sheet: only that section, premium margins (Dec 14)", () => {
+  const table = deadStockExportTable({
+    dead_stock: [
+      { sku: "101648", name: "TOYO NASIC GLASS SET 6 PCS", stock_qty: 99, stock_value_paisa: 4870800, last_sale_date: null, days_since_last_sale: null },
+    ],
+    suggested_reorder: [],
+    movers: { fast: [], slow: [] },
+  } as never, "No sale in 90 days.");
+  const html = renderPrintHtml({ ...table, shopName: "Alkareem Cash and Carry" });
+  assert.match(html, /Alkareem Cash and Carry/);
+  assert.match(html, /Dead Stock Report/);
+  assert.match(html, /TOYO NASIC GLASS SET 6 PCS/);
+  assert.doesNotMatch(html, /Suggested reorder|Fast movers|Slow movers|Stock ageing/);
+  assert.match(html, /@page \{ size: A4 portrait; margin: 14mm 12mm 16mm;/);
+  assert.match(html, /counter\(page\)/);
+  assert.match(html, /<tfoot>/);
 });
