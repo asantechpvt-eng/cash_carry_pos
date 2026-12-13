@@ -2846,7 +2846,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // 1280 — instead of viewport breakpoints that cannot see
     // the sidebar. flex-nowrap + shrinkable basis: one line,
     // even gaps, Exit in line, never wrap/scatter.
-    "flex-[1_1_auto] min-w-0 whitespace-nowrap rounded-lg border border-line bg-panel py-1 text-center font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(8.5px,0.8cqw,12px)] [padding-inline:clamp(2px,0.25cqw,6px)]";
+    "flex-[1_1_auto] min-w-0 whitespace-nowrap rounded-lg border border-line bg-panel py-1 text-center font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(8px,0.76cqw,12px)] [padding-inline:clamp(1px,0.2cqw,6px)]";
   // Compact row-button class for the held / sales-return panel lists
   // (layout batch Nov 18 2026 — KKR 79cd17d1: Recent Orders drawer rows
   // went 13px -> 12px, px-1.5 py-1, min-h-9; KKR's min-h-9 was
@@ -5092,7 +5092,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           justify-between spends the side space across the
           strip so every button holds one line). */}
       <section
-        className="@container flex flex-col gap-y-1 border-t border-line py-0 pl-24 pr-2 text-xs"
+        className="@container flex flex-col gap-y-1 border-t border-line py-0 pl-[76px] pr-2 text-xs"
         aria-label="Payment, print and counter shortcuts"
       >
         <div className="flex w-full flex-nowrap items-center justify-between gap-x-2 [font-size:clamp(10px,0.85cqw,12px)]">
@@ -5251,7 +5251,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             flex-nowrap (Dec 13): one line at every width,
             sidebar open or closed. */}
         <div
-          className="flex w-full flex-nowrap items-stretch gap-[3px]"
+          className="flex w-full flex-nowrap items-stretch gap-[2px]"
           role="toolbar"
           aria-label="Counter shortcuts"
         >
