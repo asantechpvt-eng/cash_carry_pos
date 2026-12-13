@@ -397,7 +397,7 @@ function TransactionsTable({
             <tr>
               <th className={thCls}>Date</th>
               <th className={thCls}>Narration</th>
-              <th className={thCls}>Account Heads</th>
+              <th className={thCls}>Accounts</th>
               <th className={thNumCls}>Debit</th>
               <th className={thNumCls}>Credit</th>
               <th className={thCls}>Branch</th>
