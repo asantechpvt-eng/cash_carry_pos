@@ -8,13 +8,16 @@
 // each taking the raw rows its report route already returns.
 //
 // PDF: jspdf (manual table drawing — no autotable dependency).
-// Excel: xlsx (SheetJS) — a real .xlsx workbook, numbers stay
-// numeric so the sheet can be summed; money cells are rupees with
-// a 2dp number format. No other PDF/Excel dependency existed in
-// the repo, so these two were added (apps/app package.json).
+// Excel: ExcelJS — a real .xlsx workbook, numbers stay numeric so
+// the sheet can be summed; money cells are rupees with an
+// Rs #,##0.00 number format. Premium formatting (owner Dec 13,
+// 2026: "excel sheet bkwas" — plain unformatted): merged centred
+// shop/title/filter heading, dark-green header row, zebra bordered
+// rows, shaded totals, fitted widths, freeze panes, print setup.
+// Downloads carry ONLY the report — no summary cards, no screen UI.
 
 import { jsPDF } from "jspdf";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
 import { formatPaisa } from "./money.ts";
 import { cashFlowLabel, cashFlowOfAmount } from "./cash-flow-label.ts";
@@ -476,60 +479,152 @@ export function renderPdf(table: ExportTable): Buffer {
 }
 
 // ---------------------------------------------------------------------------
-// Excel — a real .xlsx workbook (SheetJS). Numbers stay numeric so
-// the sheet can be summed; money cells carry a 2dp number format.
+// Excel — premium formatted .xlsx (ExcelJS). Numbers stay numeric
+// so the sheet can be summed; money cells carry Rs #,##0.00.
 // ---------------------------------------------------------------------------
 
-export function renderXlsx(table: ExportTable): Buffer {
-  const rows: (string | number)[][] = [];
-  if (table.shopName) rows.push([table.shopName]);
-  rows.push([table.title]);
-  if (table.subtitle) rows.push([table.subtitle]);
-  rows.push([`Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`]);
-  rows.push(table.columns.map((c) => c.header));
-  for (const row of table.rows) {
-    rows.push(row.map((value, i) => xlsxCellValue(value, table.columns[i])));
-  }
-  if (table.totals) {
-    rows.push(table.totals.map((value, i) => xlsxCellValue(value, table.columns[i])));
-  }
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  const headerRowIdx = (table.shopName ? 1 : 0) + (table.subtitle ? 3 : 2); // 0-based row of headers
-  // Money columns get a 2dp number format (data + totals rows).
-  for (let r = headerRowIdx + 1; r < rows.length; r++) {
-    table.columns.forEach((col, c) => {
-      if (col.format !== "money") return;
-      const addr = XLSX.utils.encode_cell({ r, c });
-      const cell = ws[addr];
-      if (cell) cell.z = "#,##0.00";
-    });
-  }
-  ws["!cols"] = table.columns.map((col, i) => {
-    let w = col.header.length;
-    for (const row of table.rows) {
-      w = Math.max(w, String(xlsxCellValue(row[i], col)).length);
-    }
-    return { wch: Math.min(Math.max(w + 2, 10), 42) };
-  });
-  ws["!freeze"] = { xSplit: 0, ySplit: headerRowIdx + 1 };
-  const wb = XLSX.utils.book_new();
+export async function renderXlsx(table: ExportTable): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "AsanTech Retail POS";
   const sheetName = table.title.replace(/[\\/?*[\]:]/g, "").slice(0, 31) || "Report";
-  XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  return Buffer.from(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
+  const ws = wb.addWorksheet(sheetName);
+  const nCols = Math.max(table.columns.length, 1);
+  const lastCol = ws.getColumn(nCols).letter;
+
+  // Column widths fitted to the widest value (money formatted).
+  ws.columns = table.columns.map((col, i) => {
+    let w = col.header.length;
+    const sample = (v: unknown) => {
+      const text =
+        col.format === "money"
+          ? `Rs ${(Math.round(numValue(v ?? 0)) / 100).toLocaleString("en-PK", { minimumFractionDigits: 2 })}`
+          : String(xlsxCellValue(v, col));
+      w = Math.max(w, text.length);
+    };
+    for (const row of table.rows) sample(row[i]);
+    if (table.totals) sample(table.totals[i]);
+    return { width: Math.min(Math.max(w + 2, 11), 44) };
+  });
+
+  // Heading block: shop, title, filter/date line, generated line,
+  // blank row — centred and merged, nothing else (no cards/UI).
+  let r = 1;
+  const heading = (text: string, size: number, bold: boolean, color: string, height: number) => {
+    ws.mergeCells(`A${r}:${lastCol}${r}`);
+    const cell = ws.getCell(`A${r}`);
+    cell.value = text;
+    cell.font = { name: "Calibri", size, bold, color: { argb: color } };
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    ws.getRow(r).height = height;
+    r += 1;
+  };
+  if (table.shopName) heading(table.shopName, 16, true, "FF14532D", 24);
+  for (const line of table.shopLines ?? []) heading(line, 10, false, "FF4B5563", 15);
+  heading(table.title, 14, true, "FF14532D", 21);
+  if (table.subtitle) heading(table.subtitle, 10, false, "FF4B5563", 15);
+  heading(`Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`, 9, false, "FF6B7280", 14);
+  ws.getRow(r).height = 6;
+  r += 1;
+
+  const headerRow = r;
+  const thin = { style: "thin" as const, color: { argb: "FFD9E2DC" } };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  table.columns.forEach((col, i) => {
+    const cell = ws.getCell(headerRow, i + 1);
+    cell.value = col.header;
+    cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF14532D" } };
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    cell.border = border;
+  });
+  ws.getRow(headerRow).height = 30;
+  r += 1;
+
+  const numFmt = (col: ExportColumn): string | undefined =>
+    col.format === "money"
+      ? '"Rs" #,##0.00;[Red]-"Rs" #,##0.00'
+      : col.format === "int"
+        ? "#,##0"
+        : col.format === "qty"
+          ? "#,##0.###"
+          : col.format === "percent"
+            ? '#,##0.0"%"'
+            : undefined;
+  const writeRow = (
+    row: unknown[],
+    flags: { bold?: boolean; highlight?: boolean },
+    stripe: boolean,
+    isTotals: boolean,
+  ) => {
+    const fill = isTotals || flags.highlight
+      ? "FFDCFCE7"
+      : flags.bold
+        ? "FFF0FDF4"
+        : stripe
+          ? "FFF3F7F4"
+          : undefined;
+    table.columns.forEach((col, i) => {
+      const cell = ws.getCell(r, i + 1);
+      cell.value = xlsxCellValue(row[i], col);
+      cell.font = { name: "Calibri", size: 11, bold: isTotals || !!flags.bold || !!flags.highlight };
+      cell.alignment = {
+        horizontal: isNumericFormat(col) ? "right" : "left",
+        vertical: "middle",
+        wrapText: !isNumericFormat(col),
+      };
+      const fmt = numFmt(col);
+      if (fmt && typeof cell.value === "number") cell.numFmt = fmt;
+      if (fill) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
+      cell.border = isTotals
+        ? { ...border, top: { style: "medium" as const, color: { argb: "FF14532D" } } }
+        : border;
+    });
+    r += 1;
+  };
+  table.rows.forEach((row, i) =>
+    writeRow(row, table.rowFlags?.[i] ?? {}, i % 2 === 1, false),
+  );
+  if (table.totals) writeRow(table.totals, { bold: true, highlight: true }, false, true);
+  if (table.rows.length === 0) {
+    ws.mergeCells(`A${r}:${lastCol}${r}`);
+    const cell = ws.getCell(`A${r}`);
+    cell.value = "No rows in this report.";
+    cell.font = { name: "Calibri", size: 11, italic: true, color: { argb: "FF4B5563" } };
+    cell.alignment = { horizontal: "center" };
+  }
+
+  ws.views = [{ state: "frozen", ySplit: headerRow }];
+  ws.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: nCols } };
+  ws.pageSetup = {
+    paperSize: 9, // A4
+    orientation: nCols > 7 ? "landscape" : "portrait",
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    margins: { left: 0.35, right: 0.35, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+    printTitlesRow: `${headerRow}:${headerRow}`,
+  };
+  ws.headerFooter.oddFooter =
+    "&L&9&K6B7280 AsanTech Retail POS&C&9&K6B7280 Page &P of &N";
+  const buf = await wb.xlsx.writeBuffer();
+  return Buffer.from(buf as ArrayBuffer);
 }
 
-export function renderExport(table: ExportTable, format: RetailExportFormat): Buffer | string {
+export async function renderExport(
+  table: ExportTable,
+  format: RetailExportFormat,
+): Promise<Buffer | string> {
   if (format === "pdf") return renderPdf(table);
   if (format === "xlsx") return renderXlsx(table);
   return renderCsv(table);
 }
 
-export function exportFileResponse(
+export async function exportFileResponse(
   table: ExportTable,
   kind: string,
   format: RetailExportFormat,
-): Response {
-  const body = renderExport(table, format);
+): Promise<Response> {
+  const body = await renderExport(table, format);
   const contentType =
     format === "pdf"
       ? "application/pdf"

@@ -109,7 +109,7 @@ export default function StockTransfersSection() {
   const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Transfers">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock moved between branches — sent, in transit and received, item by item. A transfer
         only ever moves stock between its own two locations: Branch 2 never takes Branch 1 stock
         and Branch 1 never takes Branch 2 stock.

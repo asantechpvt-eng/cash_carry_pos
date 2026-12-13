@@ -401,8 +401,8 @@ test("A-01 PDF carries Other Income, bold subtotal rows, whole subtitle", () => 
   assert.ok(!text.includes("\u2026"), "no cell truncated with an ellipsis");
 });
 
-test("Excel renders a real .xlsx whose cells hold the same figures as numbers", () => {
-  const xlsx = renderXlsx(topSellingExportTable([
+test("Excel renders a real .xlsx whose cells hold the same figures as numbers", async () => {
+  const xlsx = await renderXlsx(topSellingExportTable([
     { rank: 1, product_id: "p1", product_name: "Rice 1kg", category: "Grocery", units_sold: 5, bills: 2, avg_price_paisa: 50000, revenue_paisa: 250000, cost_paisa: 150000, profit_paisa: 100000, stock_qty: 3, daily_rate: 0.17, days_cover: 18, reorder_status: "ok" },
   ], 30));
   assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");
@@ -513,8 +513,8 @@ test("H customer sales export: CSV rows and totals tie to the screen figures", (
   assert.ok(lines.some((l) => l.startsWith("Total,3,2450.00,816.67")), "totals row: 3 visits, Rs 2,450 spent, Rs 816.67 avg bill");
 });
 
-test("H customer sales export: Excel holds the same figures as numbers", () => {
-  const xlsx = renderXlsx(customerSalesExportTable([
+test("H customer sales export: Excel holds the same figures as numbers", async () => {
+  const xlsx = await renderXlsx(customerSalesExportTable([
     { customer_name: "Bilal", is_walk_in: false, visits: 1, total_spent_paisa: 200_000, avg_bill_paisa: 200_000, first_visit: "2026-11-21", last_visit: "2026-11-21" },
   ], "2026-11-01", "2026-11-30"));
   assert.equal(xlsx.subarray(0, 2).toString("latin1"), "PK");

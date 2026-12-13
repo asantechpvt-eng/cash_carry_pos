@@ -983,7 +983,7 @@ export function SlowStockSection() {
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Slow / Dead Stock">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock that is not moving: dead stock first (no sale in {deadDays} days, or
         never sold), then the slowest sellers of the last 30 days. Value is at batch
         cost — the money locked on the shelf. Use Markdown or a Default Discount

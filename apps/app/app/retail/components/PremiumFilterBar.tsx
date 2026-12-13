@@ -753,7 +753,7 @@ export function PremiumFilterBar({
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   return (
-    <div className="@container overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
+    <div className="no-print @container overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
       <div className="h-1 bg-grad-primary" aria-hidden />
       <div className="space-y-3 px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">

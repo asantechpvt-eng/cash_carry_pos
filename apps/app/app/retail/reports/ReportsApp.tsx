@@ -2155,7 +2155,7 @@ function ExportsCard() {
   ];
   return (
     <Card title="Export CSV / PDF / Excel">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Download shop data as CSV, PDF or Excel files for spreadsheets or record keeping.
         Every file carries the same figures as the report on this page. Receipts and
         customer statements are printed from their own screens.
@@ -2253,7 +2253,7 @@ function CustomerAgeingSection() {
   const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Ageing Receivable Report (A-25)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What each customer owes, aged by how long it has been owed — oldest unpaid credit first,
         FIFO, from the credit ledger. The bucket totals tie exactly to the total outstanding, which
         ties to the credit ledger. Customers with no open balance do not appear here.
@@ -2418,7 +2418,7 @@ function CardBanksSection() {
 
   return (
     <Card title="Day wise Credit Card Banks Report (A-22)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card sales and bank-transfer sales shown separately — card money lands in the
         separate Card Bank, bank transfers in the bank account. Day-wise (A-22) and per
         bank (A-26). Split sales contribute only their card / bank-transfer legs. &ldquo;Unassigned (no bank
@@ -2586,7 +2586,7 @@ function BankSummarySection() {
   return (
     <Card title="Day Wise Bank Summary Report (A-27)">
       <ReportHeaderBand title="Day Wise Bank Summary" code="A-27" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately each day — card sales land in the
         separate Card Bank; bank transfers, deposits, customer receipts and supplier
         payments (negative) belong to the bank account. Till receivings by Bank Transfer
@@ -2752,7 +2752,7 @@ function IncomeStatementSection() {
 
   return (
     <Card title="Shop Income Statement Report (A-01)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The formal income statement: revenue ex-tax, discounts, returns, sales tax collected, net
         revenue, cost of goods sold at actual batch cost (net of returns), gross profit, stock audit
         variance from finalized stock counts (a shortage lowers net income, a surplus raises it),
@@ -2937,7 +2937,7 @@ function InventoryWorthSection() {
 
   return (
     <Card title="Net Inventory Worth Report (A-02)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock on hand: what it cost (batch cost), what it would sell for at the retail price, and
         the margin between them. Totals cover every product in stock; the table shows one page at
         a time. Download carries the full report.
@@ -3197,7 +3197,7 @@ function ReceivablePayableSection() {
   const suppliersPaging = usePagedRows(report?.suppliers ?? []);
   return (
     <Card title="Receivable and Payable Report (A-05)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What customers owe the shop and what the shop owes suppliers. Billed and paid are the
         range&apos;s activity; outstanding is always all-time, so it reconciles with the ledgers.
         Rows with no balance and no activity in the range do not appear.
@@ -3437,7 +3437,7 @@ function SupplierPayablesSection() {
 
   return (
     <Card title="Supplier Payables by Branch">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Part of the Receivable and Payable Report (A-05) — what the shop owes each supplier, per branch — the exact per-branch payable
         (GRNs of the branch, stored-branch returns and stored-branch manual rows,
         migration 177), from the same ledger the Supplier Ledger screen uses. The
@@ -3632,7 +3632,7 @@ function BankDepositsSection() {
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
       <ReportHeaderBand title="Bank Deposit Summary" code="A-21" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately — card bills land in the separate
         Card Bank; bank-paid bills, split bank parts, drawer deposits, customer receipts
         and supplier payments (negative) belong to the bank account. Default range is
@@ -3822,7 +3822,7 @@ function CustomerReceiptsSection() {
   const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Date Wise Customer Receipt/Payment Report (A-09)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Every credit-ledger entry in the range — billed on credit, received from customers,
         adjustments and openings — with a running outstanding balance. The balance starts at
         what customers owed before the range, so the last row is what they owe at the end of it.
@@ -3969,7 +3969,7 @@ function SupplierPaymentsSection() {
   const rowsPaging = usePagedRows(report?.by_supplier ?? []);
   return (
     <Card title="Date Wise Supplier Payments Report (A-10)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Money paid to suppliers in the range, by day and by supplier. Purchases are not here —
         a received GRN is the purchase truth and lives on the purchases report, so this can
         never double-count a purchase as a payment.
@@ -4120,7 +4120,7 @@ function CashPositionSection() {
   return (
     <Card title="Daily Cash Position Report (A-23)">
       <ReportHeaderBand title="Daily Cash Position" code="A-23" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The cash that should be in the drawer at the end of each day — float + cash sales +
         split cash legs + customer receipts + cash receiving, less cash refunds, supplier payments, expenses,
         cash paid to Head Office, safe drops and bank deposits — against the physically counted cash and the variance.
@@ -4320,7 +4320,7 @@ function ProductProfitSection() {
   const rowsPaging = usePagedRows(report?.lines ?? []);
   return (
     <Card title="Product Profit / Margin (G)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Per-product profit: revenue net of the bill discount allocated to the product and of
         returns, against COGS at actual batch cost net of returned batches. Best earners first.
         The totals tie to the income statement (A-01) when sales tax and receipt adjustments are
@@ -4608,7 +4608,7 @@ function BillProfitSection() {
   return (
     <Card title="Bill Wise Gross Profit">
       <ReportHeaderBand title="Bill Wise Gross Profit" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Gross profit on every bill (invoice): net sale after every discount and returns,
         minus COGS at actual batch cost. A credit bill&apos;s profit counts at sale time;
         void bills never count in totals. Click a bill to see its items.
@@ -4982,7 +4982,7 @@ function CustomerSalesSection() {
   const rowsPaging = usePagedRows(report?.customers ?? []);
   return (
     <Card title="Customer Sales / Visit Analysis (H)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Top customers by spend: how many bills each customer made (one bill is one visit), how
         much they spent net of returns, the average bill, and the first and last visit in the
         range. Bills with no customer attached are one &ldquo;Walking Customer&rdquo; row, so the
@@ -5132,7 +5132,7 @@ function SalespersonSalesSection() {
   const rowsPaging = usePagedRows(report?.salespersons ?? []);
   return (
     <Card title="Sales by Salesperson (C-11)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Who sold what: per salesperson, the bills they sold on, the lines and quantity, and
         gross, line discount and net. A line belongs to its own salesperson (the SP Code
         column) when it has one, otherwise to the bill&apos;s salesperson; lines with
@@ -5281,7 +5281,7 @@ function AuditTrailSection() {
 
   return (
     <Card title="Audit Trail (B)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The append-only record of sensitive actions for this shop — logins, discounts, voids,
         price changes, settings changes — newest first. Filter by action or by the person who
         did it. The list shows the latest 500 matching rows.
@@ -5514,7 +5514,7 @@ function BillAuditSection() {
 
   return (
     <Card title="Deleted / Edited Bill Audit (B)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Every bill that was voided, deleted, edited or adjusted by a return — who made
         the bill, who changed it and when, the amount before and after, and the reason.
         A completed bill is never edited or deleted here: a wrong bill is voided with a
@@ -5910,7 +5910,7 @@ function PriceChangeHistorySection() {
 
   return (
     <Card title="Price Change History (B)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Every price change for this shop — when it changed, who changed it, old price vs new
         price side by side. Product form edits, bulk price updates, batch cost edits and
         markdowns all land here, newest first.
@@ -6035,7 +6035,7 @@ function ZReportsSection() {
 
   return (
     <Card title="Receipt Printer Reports (Z / X)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The receipt-printer reports: the Z slip is the end-of-day close for the drawer; the X slip
         is the same figures mid-day, for the day so far. The X slip changes nothing — it only
         reads — and says so on the slip itself, so a mid-day check can never be mistaken for the
@@ -6196,7 +6196,7 @@ function StockHealthSection() {
             summary={`${report.suggested_reorder.length} products`}
             action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=reorder`} />}
           >
-            <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+            <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
               For each product: average daily sales over the last 30 days, how many days the
               current stock lasts at that rate, and the quantity needed to cover the lead
               time of {leadDays} days. Adjust the lead time in System Configuration.
@@ -6243,7 +6243,7 @@ function StockHealthSection() {
               </span>
             }
           >
-            <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+            <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
               Stock that has not sold for the chosen window. Pick a
               threshold, filter by category, and set a Default Discount
               on a row to clear it — the counter, the product list and
@@ -6571,7 +6571,7 @@ function AccountLedgerSection() {
   const rowsPaging = usePagedRows(report?.lines ?? []);
   return (
     <Card title="Account Ledger Report">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Every accounting account — opening balance, debits, credits and closing balance, read
         from the accounting journal. Balances are signed by account type: debit-normal accounts
         (asset, expense) show Dr − Cr; credit-normal accounts (liability, income, equity) show
@@ -6751,7 +6751,7 @@ function SupplierLedgersSection() {
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Supplier Report (A-04)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
         full record for openings, adjustments and pay runs.
       </p>
@@ -6911,7 +6911,7 @@ function StoreSalesSummarySection() {
   const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Store Wise Sale Summary">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Sales totals for each store (branch) — bills, gross, discount, total and payment split.
         Reconciles with day close, store for store.
       </p>
@@ -7091,7 +7091,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Inventory Average Cost Report">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Weighted average cost of every stocked product — batch cost value over the quantity on
         hand. A product with no stock has no average cost.
       </p>
@@ -7249,7 +7249,7 @@ function InventorySnapshotSection() {
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Inventory Snapshot Report">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock on hand right now, product by product and location by location. A snapshot is the
         stock as it stands — past snapshots are not recorded, so this report is always as of now.
       </p>
@@ -7423,7 +7423,7 @@ function CutSizeSection() {
 
   return (
     <Card title="Cut Size Report">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock by pack and unit size — each product&apos;s selling units, how many base units one
         pack holds, and how much stock that is in packs. (Nimbus calls this Cut Size; here a
         &ldquo;size&rdquo; is a selling pack — carton, dozen, bag — as set up on the product.)
@@ -7545,7 +7545,7 @@ function InventoryAgeingPurchaseSection() {
 
   return (
     <Card title="Inventory Ageing Report (Purchase Based)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         How old the stock on hand is, measured from the day each batch was received (purchased).
         Older stock is valued at its batch cost.
       </p>
@@ -7642,7 +7642,7 @@ function InventoryAgeingSaleSection() {
   const rowsPaging = usePagedRows(deadStock ?? []);
   return (
     <Card title="Inventory Ageing Report (Sale Based)">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         How long since each product last sold — dead stock first (no sale in{" "}
         {report?.settings.retail_dead_stock_days ?? "—"} days), then the slowest sellers.
       </p>
@@ -7851,7 +7851,7 @@ function PurchaseReturnsSection() {
 
   return (
     <Card title="Purchase Return Report">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock returned to suppliers — draft, sent and cancelled. Only a sent return has
         taken stock out and reduced what the shop owes the supplier; a draft is still
         pending and a cancelled return counts for nothing.
@@ -8125,7 +8125,7 @@ function BranchTransfersSection() {
   const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Branch Transfers Report">
-      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+      <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock moved between branches — sent, in transit and received, item by item. Pick a
         category below to see only that category; the download matches the filters above.
       </p>

@@ -2283,5 +2283,5 @@ const branchRole = await sessionRole(session);
   // Every kind leaves with the shop name for the PDF header band,
   // even arms that never call withShopName.
   const withShop = shopName && !table.shopName ? { ...table, shopName } : table;
-  return exportFileResponse(withShop, exportName, format);
+  return await exportFileResponse(withShop, exportName, format);
 }

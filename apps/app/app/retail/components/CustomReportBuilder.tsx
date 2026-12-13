@@ -1002,7 +1002,7 @@ export function CustomReportBuilder() {
   return (
     <div className="space-y-4" ref={topRef}>
       <Card title="Custom Report Builder">
-        <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
           Build any report yourself: pick a report type, filter it, choose the columns —
           then generate it, save it for later, and download it as CSV, PDF or Excel.
           The download carries exactly the filters you see on screen.

@@ -1894,6 +1894,12 @@ button {
     color: #000 !important;
     text-decoration: none !important;
   }
+  /* Screen navigation links ("Open Purchase Return" etc.) are UI,
+     not report content — never print (owner Dec 13, 2026: just
+     the report in every download/print). */
+  .report-print-area a[href^="/retail/"] {
+    display: none !important;
+  }
   /* Cards flatten to plain sections; scrolled table wrappers open
      up so no column is clipped at the page edge. */
   .report-print-area section {
