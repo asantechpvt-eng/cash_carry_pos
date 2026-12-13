@@ -661,6 +661,7 @@ export function renderPrintHtml(table: ExportTable): string {
   const colWeight = (col: ExportColumn) =>
     /product|item|name|description/i.test(col.header) ? 3.2
     : /sku|code/i.test(col.header) ? 1.7
+    : col.format === "money" ? 1.7
     : isNumericFormat(col) ? 1.15
     : 1.3;
   const weightTotal = table.columns.reduce((sum, col) => sum + colWeight(col), 0);
@@ -691,12 +692,12 @@ export function renderPrintHtml(table: ExportTable): string {
   .rule { border-bottom: 2.5px solid #065f46; margin: 10px 0 0; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 10px; font-size: 10pt; }
   thead { display: table-header-group; }
-  thead th { background: #065f46; color: #fff; font-weight: 700; text-align: left; padding: 7px 8px; border: 1px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  thead th { background: #065f46; color: #fff; font-weight: 700; text-align: left; padding: 7px 8px; overflow-wrap: break-word; border: 1px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tbody td { padding: 6px 8px; border: 1px solid #d7ded9; vertical-align: top; overflow-wrap: break-word; }
   tbody tr.zebra td { background: #f3f7f4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tbody tr.highlight td { background: #dcfce7; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tbody tr.boldrow td { border-top: 2px solid #065f46; }
-  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.num { text-align: right; white-space: nowrap; overflow: hidden; } th.num { text-align: right; }
   td.bold { font-weight: 700; }
   td.neg { color: #b91c1c; }
   td.empty { text-align: center; color: #6b7280; font-style: italic; padding: 18px 8px; }
