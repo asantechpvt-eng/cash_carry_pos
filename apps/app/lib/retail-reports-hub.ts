@@ -394,6 +394,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "purchase-returns",
+        title: "Purchase Return Report",
+        description: "Stock returned to suppliers (RTV) — draft, sent and cancelled, with the claim amount for each.",
+        keywords: "purchase return rtv return to vendor supplier claim draft sent cancelled",
+        roles: MANAGERS,
+      },
+      {
         id: "manual-profits",
         title: "Other income",
         description: "Profit entries recorded by hand.",

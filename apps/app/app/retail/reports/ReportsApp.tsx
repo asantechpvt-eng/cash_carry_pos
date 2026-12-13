@@ -99,6 +99,7 @@ import {
   PremiumFilterBar,
   karachiMonthRange,
   useRetailCustomers,
+  useRetailSuppliers,
   useRetailDepartments,
   useRetailProductSearch,
   type PickerOption,
@@ -7438,6 +7439,310 @@ function InventoryAgeingSaleSection() {
 }
 
 // ---------------------------------------------------------------------------
+// Purchase Return Report (owner Dec 13, 2026: "iski report kaha h ?
+// or iski report ka shorcut link ku ni h idr" — the Purchase Return
+// screen had no report of its own; sent returns only netted inside
+// the Purchases report). Every RTV in the period, draft / sent /
+// cancelled kept apart in the summary — only sent claim has moved
+// stock and the supplier payable. Rows come from
+// GET /api/retail/reports/purchase-returns (100/page); the export
+// downloads the full filtered set from the same query.
+// ---------------------------------------------------------------------------
+
+const PURCHASE_RETURN_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft",
+  sent: "Sent",
+  cancelled: "Cancelled",
+};
+
+interface PurchaseReturnReportApi {
+  rows: {
+    id: string;
+    return_no: string;
+    created_date: string;
+    sent_date: string | null;
+    supplier_name: string;
+    status: string;
+    reason: string | null;
+    grn_no: string | null;
+    line_count: number;
+    total_qty: number;
+    total_claim_paisa: number;
+  }[];
+  totals: {
+    count: number;
+    sent_count: number;
+    sent_claim_paisa: number;
+    draft_count: number;
+    draft_claim_paisa: number;
+    cancelled_count: number;
+    cancelled_claim_paisa: number;
+  };
+  total_rows: number;
+  page: number;
+  total_pages: number;
+  all_branches: { id: string; name: string }[];
+  branch_filter: string;
+}
+
+function PurchaseReturnsSection() {
+  const [range, setRange] = useState<{ from: string; to: string } | null>(monthRangeDefaults);
+  const [branch, setBranch] = useState("all");
+  const branchLock = useBranchLock();
+  useEffect(() => {
+    if (branchLock.ready && !branchLock.canSwitch && branchLock.boundBranchId) {
+      setBranch(branchLock.boundBranchId);
+    }
+  }, [branchLock.ready, branchLock.canSwitch, branchLock.boundBranchId]);
+  const [status, setStatus] = useState("all");
+  const [supplier, setSupplier] = useState("all");
+  const suppliers = useRetailSuppliers();
+  const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [report, setReport] = useState<PurchaseReturnReportApi | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  // Any filter change goes back to page 1 — page 3 of the old
+  // filter is not page 3 of the new one.
+  useEffect(() => {
+    setPage(1);
+  }, [range, branch, status, supplier, debouncedQ]);
+
+  const query = useMemo(() => {
+    const params = new URLSearchParams();
+    if (range !== null) {
+      params.set("from", range.from);
+      params.set("to", range.to);
+    } else {
+      params.set("all_time", "1");
+    }
+    if (branch !== "all") params.set("branch", branch);
+    if (status !== "all") params.set("status", status);
+    if (supplier !== "all") params.set("supplier_id", supplier);
+    if (debouncedQ !== "") params.set("q", debouncedQ);
+    return params;
+  }, [range, branch, status, supplier, debouncedQ]);
+
+  useEffect(() => {
+    let live = true;
+    const params = new URLSearchParams(query);
+    params.set("page", String(page));
+    (async () => {
+      try {
+        const res = await apiGet<PurchaseReturnReportApi>(
+          `/api/retail/reports/purchase-returns?${params.toString()}`,
+        );
+        if (live) {
+          setReport(res);
+          setError(null);
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [query, page]);
+
+  const exportQuery = useMemo(() => {
+    const params = new URLSearchParams(query);
+    params.delete("all_time");
+    return params.toString();
+  }, [query]);
+  const totals = report?.totals;
+  const firstShown = report && report.total_rows > 0 ? (report.page - 1) * 100 + 1 : 0;
+  const lastShown = report ? Math.min(report.page * 100, report.total_rows) : 0;
+
+  return (
+    <Card title="Purchase Return Report">
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+        Stock returned to suppliers — draft, sent and cancelled. Only a sent return has
+        taken stock out and reduced what the shop owes the supplier; a draft is still
+        pending and a cancelled return counts for nothing.
+      </p>
+      {totals && (
+        <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <StatCard label="Sent claim" value={formatPaisa(totals.sent_claim_paisa)} sub={`${totals.sent_count} sent ${totals.sent_count === 1 ? "return" : "returns"}`} icon={<span aria-hidden>Rs</span>} />
+          <StatCard label="Draft claim" value={formatPaisa(totals.draft_claim_paisa)} sub={`${totals.draft_count} draft ${totals.draft_count === 1 ? "return" : "returns"} — not sent yet`} icon={<span aria-hidden>Rs</span>} />
+          <StatCard label="Cancelled" value={formatPaisa(totals.cancelled_claim_paisa)} sub={`${totals.cancelled_count} cancelled — not counted`} icon={<span aria-hidden>Rs</span>} />
+          <StatCard label="Total returns" value={String(totals.count)} sub="In this filter" icon={<span aria-hidden>▦</span>} />
+        </div>
+      )}
+      <PremiumFilterBar
+        title="Filter purchase returns"
+        hasActiveFilters={
+          range === null || (branchLock.canSwitch && branch !== "all") || status !== "all" || supplier !== "all" || q !== ""
+        }
+        onClear={() => {
+          setRange(monthRangeDefaults);
+          setBranch(branchLock.canSwitch ? "all" : (branchLock.boundBranchId ?? "all"));
+          setStatus("all");
+          setSupplier("all");
+          setQ("");
+        }}
+        resultText={
+          report
+            ? `Showing ${firstShown}–${lastShown} of ${report.total_rows} returns`
+            : undefined
+        }
+        activeChips={[
+          ...(range === null
+            ? [{ key: "range", label: "All time", onRemove: () => setRange(monthRangeDefaults) }]
+            : []),
+          ...(branch !== "all" && branchLock.canSwitch
+            ? [{ key: "branch", label: `Branch: ${report?.all_branches.find((b) => b.id === branch)?.name ?? branch}`, onRemove: () => setBranch("all") }]
+            : []),
+          ...(status !== "all"
+            ? [{ key: "status", label: `Status: ${PURCHASE_RETURN_STATUS_LABELS[status] ?? status}`, onRemove: () => setStatus("all") }]
+            : []),
+          ...(supplier !== "all"
+            ? [{ key: "supplier", label: `Supplier: ${suppliers?.find((s) => s.id === supplier)?.label ?? supplier}`, onRemove: () => setSupplier("all") }]
+            : []),
+        ]}
+      >
+        {range !== null ? (
+          <>
+            <FilterDateRange range={range} onChange={setRange} />
+            <button type="button" className={btnGhostCls} onClick={() => setRange(null)}>
+              All time
+            </button>
+          </>
+        ) : (
+          <button type="button" className={btnGhostCls} onClick={() => setRange(monthRangeDefaults)}>
+            Pick dates
+          </button>
+        )}
+        {report && report.all_branches.length > 1 && branchLock.canSwitch && (
+          <FilterSelect
+            label="Branch"
+            value={branch}
+            onChange={setBranch}
+            options={[{ value: "all", label: "All branches" }, ...report.all_branches.map((b) => ({ value: b.id, label: b.name }))]}
+          />
+        )}
+        <FilterSelect
+          label="Supplier"
+          value={supplier}
+          onChange={setSupplier}
+          options={[
+            { value: "all", label: "All suppliers" },
+            ...(suppliers ?? []).map((s) => ({ value: s.id, label: s.label })),
+          ]}
+        />
+        <FilterSelect
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "draft", label: "Draft" },
+            { value: "sent", label: "Sent" },
+            { value: "cancelled", label: "Cancelled" },
+          ]}
+        />
+        <label className="block min-w-[200px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          Search
+          <input
+            className={inputCls}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Return no, supplier, GRN or reason"
+            aria-label="Search purchase returns"
+          />
+        </label>
+        <ExportButtons base="/api/retail/exports/purchase-returns" query={exportQuery} />
+        <a href="/retail/purchase-returns" className="text-sm font-semibold text-accent underline underline-offset-2">
+          Open Purchase Return
+        </a>
+      </PremiumFilterBar>
+      <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {report === null && !error && <p className="text-sm text-muted">Loading purchase returns…</p>}
+      {report && (
+        report.rows.length === 0 ? (
+          <EmptyNote>No purchase returns in this range. Create one from the Purchase Return screen.</EmptyNote>
+        ) : (
+          <>
+            <div className={tableWrapCls}>
+              <table className="w-full text-sm">
+                <thead className={reportTheadCls}>
+                  <tr>
+                    <th className={reportThCls}>Return</th>
+                    <th className={reportThCls}>Date</th>
+                    <th className={reportThCls}>Sent Date</th>
+                    <th className={reportThCls}>Supplier</th>
+                    <th className={reportThCls}>Status</th>
+                    <th className={reportThCls}>Reason</th>
+                    <th className={reportThCls}>GRN</th>
+                    <th className={reportThNumCls}>Lines</th>
+                    <th className={reportThNumCls}>Qty</th>
+                    <th className={reportThNumCls}>Claim</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.rows.map((r) => (
+                    <tr key={r.id} className={`border-t border-line ${trCls}`}>
+                      <td className={tdCls}>
+                        <span className="font-medium text-ink">{r.return_no}</span>
+                      </td>
+                      <td className={tdCls}>{r.created_date}</td>
+                      <td className={tdCls}>{r.sent_date ?? "—"}</td>
+                      <td className={tdCls}>{r.supplier_name}</td>
+                      <td className={tdCls}>{PURCHASE_RETURN_STATUS_LABELS[r.status] ?? r.status}</td>
+                      <td className={tdCls}>{r.reason ?? "—"}</td>
+                      <td className={tdCls}>{r.grn_no ?? "—"}</td>
+                      <td className={tdNumCls}>{r.line_count}</td>
+                      <td className={tdNumCls}>{r.total_qty}</td>
+                      <td className={tdNumCls}>{formatPaisa(r.total_claim_paisa)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className={reportTotalsRowCls}>
+                    <td className={tdCls} colSpan={9}>
+                      Sent claim total — {totals?.sent_count ?? 0} sent (draft {formatPaisa(totals?.draft_claim_paisa ?? 0)} pending, cancelled not counted)
+                    </td>
+                    <td className={tdNumCls}>{formatPaisa(totals?.sent_claim_paisa ?? 0)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            {report.total_pages > 1 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  ← Previous
+                </button>
+                <span className="text-sm text-muted">
+                  Page {report.page} of {report.total_pages} · Showing {firstShown}–{lastShown} of {report.total_rows}
+                </span>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={page >= report.total_pages}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Next →
+                </button>
+              </div>
+            )}
+          </>
+        )
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Branch Transfers Report (Dec 8, 2026, owner order: Branch 1 →
 // Branch 2 transfer record with a report in Reports AND in Stock,
 // category-wise). Item-level rows from
@@ -7728,6 +8033,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "missed-sales": () => <MissedSalesSection />,
   "cashier-exceptions": () => <ExceptionsSection />,
   purchases: () => <PurchasesSection />,
+  "purchase-returns": () => <PurchaseReturnsSection />,
   "stock-health": () => <StockHealthSection />,
   "inventory-worth": () => <InventoryWorthSection />,
   "product-profit": () => <ProductProfitSection />,

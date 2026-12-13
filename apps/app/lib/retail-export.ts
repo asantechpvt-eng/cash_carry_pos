@@ -1403,6 +1403,82 @@ export function transfersExportTable(
   };
 }
 
+// Purchase Return Report (owner Dec 13, 2026): one row per RTV,
+// totals keep sent / draft / cancelled claim apart — only sent
+// claim has moved stock and the supplier payable, so a single
+// blended total would overstate the claim.
+export interface PurchaseReturnReportExportRow {
+  return_no: string;
+  created_date: string;
+  sent_date: string | null;
+  supplier_name: string;
+  status: string;
+  reason: string | null;
+  grn_no: string | null;
+  line_count: number;
+  total_qty: number;
+  total_claim_paisa: number;
+}
+
+export function purchaseReturnsExportTable(
+  rows: readonly PurchaseReturnReportExportRow[],
+  from: string | null,
+  to: string | null,
+): ExportTable {
+  const range =
+    from !== null && to !== null
+      ? `From ${from} to ${to}`
+      : from !== null
+        ? `From ${from}`
+        : to !== null
+          ? `Up to ${to}`
+          : "All time";
+  const claimOf = (status: string) =>
+    rows.filter((r) => r.status === status).reduce((s, r) => s + r.total_claim_paisa, 0);
+  const statusLabel = (s: string) =>
+    s === "sent" ? "Sent" : s === "draft" ? "Draft" : s === "cancelled" ? "Cancelled" : s;
+  return {
+    title: "Purchase Return Report",
+    subtitle: `${range} · Sent claim ${formatPaisa(claimOf("sent"))} · Draft claim ${formatPaisa(claimOf("draft"))} · Cancelled ${formatPaisa(claimOf("cancelled"))} (not counted)`,
+    columns: [
+      { key: "return_no", header: "Return" },
+      { key: "created_date", header: "Date" },
+      { key: "sent_date", header: "Sent Date" },
+      { key: "supplier_name", header: "Supplier" },
+      { key: "status", header: "Status" },
+      { key: "reason", header: "Reason" },
+      { key: "grn_no", header: "GRN" },
+      { key: "line_count", header: "Lines", format: "qty" },
+      { key: "total_qty", header: "Qty", format: "qty" },
+      { key: "total_claim_paisa", header: "Claim (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.return_no,
+      r.created_date,
+      r.sent_date ?? "",
+      r.supplier_name,
+      statusLabel(r.status),
+      r.reason ?? "",
+      r.grn_no ?? "",
+      r.line_count,
+      r.total_qty,
+      r.total_claim_paisa,
+    ]),
+    totals: [
+      `Total — ${rows.length} ${rows.length === 1 ? "return" : "returns"} (sent claim only)`,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      rows.reduce((s, r) => s + r.line_count, 0),
+      rows.reduce((s, r) => s + r.total_qty, 0),
+      claimOf("sent"),
+    ],
+  };
+}
+
 export interface ExpenseExportRow {
   expense_date: string;
   category_name: string;

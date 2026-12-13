@@ -472,6 +472,32 @@ export default function StockApp({
             <Link href="/retail/stock/receive" className={btnCls}>
               Goods Receipt Note
             </Link>
+            {/* Reports shortcut (owner Dec 13, 2026): one tap from
+                this tab to its report — Purchase Returns, GRNs,
+                Audit Stock, Transfers and Stock each land on
+                their own report. Adjustments / Vendor Schemes
+                have no report of their own, so no button there. */}
+            {tab === "returns" ? (
+              <Link href="/retail/reports?report=purchase-returns" className={btnGhostCls}>
+                Reports →
+              </Link>
+            ) : tab === "grns" ? (
+              <Link href="/retail/reports?report=purchases" className={btnGhostCls}>
+                Reports →
+              </Link>
+            ) : tab === "audit" ? (
+              <Link href="/retail/reports?report=audit" className={btnGhostCls}>
+                Reports →
+              </Link>
+            ) : tab === "transfers" ? (
+              <Link href="/retail/reports?report=branch-transfers" className={btnGhostCls}>
+                Reports →
+              </Link>
+            ) : tab === "stock" ? (
+              <Link href="/retail/reports?report=inventory-worth" className={btnGhostCls}>
+                Reports →
+              </Link>
+            ) : null}
             <button
               type="button"
               className={btnGhostCls}

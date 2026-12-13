@@ -30,6 +30,7 @@ import {
   suppliersExportTable,
   topSellingExportTable,
   transfersExportTable,
+  purchaseReturnsExportTable,
 } from "./retail-export.ts";
 import { buildIncomeStatement } from "./retail-reports-a-suite.ts";
 
@@ -590,4 +591,33 @@ test("branch transfers export (Dec 8): same item-level rows as the report screen
   assert.ok(lines.some((l) => l.startsWith("Total,,,,,,,,15,,4500.00")), "totals row: qty + value");
   const allTime = transfersExportTable([], null, null);
   assert.equal(allTime.subtitle, "All time", "no dates = All time subtitle");
+});
+
+test("purchase return export (Dec 13): sent/draft/cancelled claim kept apart, total is sent only", () => {
+  const table = purchaseReturnsExportTable([
+    {
+      return_no: "RTV-2", created_date: "2026-12-13", sent_date: "2026-12-13",
+      supplier_name: "AMIN PLASTIC", status: "sent", reason: "return", grn_no: null,
+      line_count: 1, total_qty: 1, total_claim_paisa: 49200,
+    },
+    {
+      return_no: "RTV-1", created_date: "2026-12-13", sent_date: null,
+      supplier_name: "AMIN PLASTIC", status: "draft", reason: "ES", grn_no: null,
+      line_count: 1, total_qty: 1, total_claim_paisa: 49200,
+    },
+    {
+      return_no: "RTV-0", created_date: "2026-12-12", sent_date: null,
+      supplier_name: "AMIN PLASTIC", status: "cancelled", reason: null, grn_no: "GRN-9",
+      line_count: 2, total_qty: 3, total_claim_paisa: 10000,
+    },
+  ], "2026-12-01", "2026-12-31");
+  assert.equal(table.title, "Purchase Return Report");
+  assert.ok(table.subtitle?.includes("Sent claim Rs 492"), "subtitle carries sent claim");
+  assert.ok(table.subtitle?.includes("Draft claim Rs 492"), "subtitle carries draft claim apart");
+  const csv = renderCsv(table);
+  const lines = csv.trim().split("\r\n");
+  assert.ok(lines.some((l) => l.startsWith("Return,Date,Sent Date,Supplier,Status,Reason,GRN,Lines,Qty,Claim (Rs)")), "header row");
+  assert.ok(lines.some((l) => l.startsWith("RTV-2,2026-12-13,2026-12-13,AMIN PLASTIC,Sent,return,,1,1,492.00")), "sent row");
+  assert.ok(lines.some((l) => l.startsWith("RTV-1,2026-12-13,,AMIN PLASTIC,Draft,ES,,1,1,492.00")), "draft row, no sent date");
+  assert.ok(lines.some((l) => l.includes("(sent claim only)") && l.endsWith(",492.00")), "totals claim is sent only, never blended");
 });

@@ -9,7 +9,8 @@
 // Source (max 120), Amount (Rs), Note (optional, max 500).
 // The section below is the same component /retail/reports
 // renders, so the two can never disagree.
-import { PageHeader } from "../../components/ui";
+import Link from "next/link";
+import { PageHeader, btnGhostCls } from "../../components/ui";
 import { ManualProfitsSection, ReportPrintShell } from "../components/ReportSections";
 
 export default function ManualProfitsApp() {
@@ -20,6 +21,11 @@ export default function ManualProfitsApp() {
         subtitle="Profit the till did not capture, recorded by hand. It never touches the journal or the sales totals."
         back="sidebar"
         tone="light"
+        actions={
+          <Link href="/retail/reports?report=manual-profits" className={btnGhostCls}>
+            Reports →
+          </Link>
+        }
       />
       <div className="retail-scroll">
         <ReportPrintShell title="Other income">

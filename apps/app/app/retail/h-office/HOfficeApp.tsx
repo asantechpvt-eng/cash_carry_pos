@@ -6,6 +6,7 @@
 // Receiving of Head Office type land in that account's ledger.
 // This money does not change profit.
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
@@ -188,9 +189,14 @@ export default function HOfficeApp() {
         title="Head Office"
         subtitle="Head Office cash ledger · This cash does not change profit"
         actions={
-          <button type="button" className={btnCls} onClick={() => setAccountModal("new")}>
-            + Add Head Office Account
-          </button>
+          <>
+            <Link href="/retail/reports?report=h-office" className={btnGhostCls}>
+              Reports →
+            </Link>
+            <button type="button" className={btnCls} onClick={() => setAccountModal("new")}>
+              + Add Head Office Account
+            </button>
+          </>
         }
       />
       <ErrorBox error={error} onDismiss={() => setError(null)} />

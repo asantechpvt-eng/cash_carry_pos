@@ -16,6 +16,7 @@
 // is formally moved between them. All UI text is English.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { transferLocationLabel } from "@/lib/retail-transfer";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -381,9 +382,14 @@ export default function TransfersApp() {
         back="sidebar"
         tone="light"
         actions={
+          <>
+          <Link href="/retail/reports?report=branch-transfers" className={btnGhostCls}>
+            Reports →
+          </Link>
           <button type="button" className={btnCls} onClick={openWizard}>
             New Transfer
           </button>
+          </>
         }
       />
       <div className="retail-scroll space-y-4">

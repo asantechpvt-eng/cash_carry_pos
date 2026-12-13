@@ -62,6 +62,7 @@ import {
   priceChangeHistoryExportTable,
   productsExportTable,
   purchasesExportTable,
+  purchaseReturnsExportTable,
   receivablePayableExportTable,
   salesExportTable,
   discountedItemsExportTable,
@@ -164,6 +165,7 @@ import {
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 import { fetchPurchases } from "@/lib/retail-purchases-store";
+import { fetchPurchaseReturnReport } from "@/lib/retail-purchase-return-report-store";
 import {
   fetchLowStockThreshold,
   fetchStock,
@@ -322,7 +324,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
-    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers"
+    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers" || kind === "purchase-returns"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -364,7 +366,7 @@ export async function GET(req: Request, { params }: Ctx) {
   // (monthRange above would silently narrow an All-time download
   // to this month and the file would disagree with the screen).
   // "" here means "no bound"; the builder maps it back to null.
-  if (kind === "transfers") {
+  if (kind === "transfers" || kind === "purchase-returns") {
     const fromP = url.searchParams.get("from");
     const toP = url.searchParams.get("to");
     if (
@@ -397,6 +399,19 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     if ((url.searchParams.get("category") ?? "").length > 120) {
       return badRequest("category is too long");
+    }
+    if ((url.searchParams.get("q") ?? "").length > 120) {
+      return badRequest("q is too long");
+    }
+  }
+  if (kind === "purchase-returns") {
+    const statusRaw = url.searchParams.get("status") ?? "all";
+    if (!["all", "draft", "sent", "cancelled"].includes(statusRaw)) {
+      return badRequest("status must be one of: all, draft, sent, cancelled");
+    }
+    const supplierRaw = url.searchParams.get("supplier_id");
+    if (supplierRaw !== null && !/^[0-9a-f-]{36}$/i.test(supplierRaw)) {
+      return badRequest("supplier_id must be a valid id");
     }
     if ((url.searchParams.get("q") ?? "").length > 120) {
       return badRequest("q is too long");
@@ -665,7 +680,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax";
+    kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax";
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
@@ -683,7 +698,7 @@ const branchRole = await sessionRole(session);
     mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -2186,6 +2201,29 @@ const branchRole = await sessionRole(session);
             unit_cost_paisa: r.unit_cost_paisa,
             value_paisa: r.value_paisa,
           })),
+          from === "" ? null : from,
+          to === "" ? null : to,
+        ),
+      );
+    }
+    // purchase-returns (Dec 13, 2026, owner order): the Purchase
+    // Return Report — the same rows/totals the Reports screen
+    // shows, full filtered set (no pagination in the file).
+    if (kind === "purchase-returns") {
+      const { from, to } = range as { from: string; to: string };
+      const report = await fetchPurchaseReturnReport(client, {
+        from: from === "" ? null : from,
+        to: to === "" ? null : to,
+        supplierId: url.searchParams.get("supplier_id"),
+        status: url.searchParams.get("status") ?? "all",
+        q: (url.searchParams.get("q") ?? "").trim(),
+        branchId: branchFilter,
+        mainBranchId,
+        pageSize: null,
+      });
+      return withShopName(
+        purchaseReturnsExportTable(
+          report.rows,
           from === "" ? null : from,
           to === "" ? null : to,
         ),

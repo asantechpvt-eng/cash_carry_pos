@@ -91,6 +91,9 @@ export const RETAIL_EXPORT_KINDS = [
   // either authority.
   "fbr-tax",
   "pra-tax",
+  // Owner Dec 13, 2026: Purchase Return Report — same rows as the
+  // report screen, so the file can never disagree with it.
+  "purchase-returns",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 
