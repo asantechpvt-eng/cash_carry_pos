@@ -94,6 +94,10 @@ export const RETAIL_EXPORT_KINDS = [
   // Owner Dec 13, 2026: Purchase Return Report — same rows as the
   // report screen, so the file can never disagree with it.
   "purchase-returns",
+  // Owner Dec 14, 2026: Head Office + Receiving as Custom Report
+  // Builder datasets — same rows as their report screens.
+  "head-office",
+  "receiving",
 ] as const;
 export type RetailExportKind = (typeof RETAIL_EXPORT_KINDS)[number];
 

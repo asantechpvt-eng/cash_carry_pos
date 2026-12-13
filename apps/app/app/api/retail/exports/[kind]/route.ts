@@ -83,6 +83,8 @@ import {
   taxExportTable,
   topSellingExportTable,
   transfersExportTable,
+  headOfficeExportTable,
+  receivingExportTable,
   type ExportTable,
 } from "@/lib/retail-export";
 import { CUSTOMER_COLUMNS } from "@/lib/customers";
@@ -168,6 +170,12 @@ import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 import { fetchPurchases } from "@/lib/retail-purchases-store";
 import { fetchPurchaseReturnReport } from "@/lib/retail-purchase-return-report-store";
+import { fetchHOfficeAccounts, fetchHOfficeEntries } from "@/lib/retail-h-office-store";
+import { fetchReceivingReport } from "@/lib/retail-cash-movements-store";
+import {
+  applyBuilderExportOptions,
+  parseBuilderExportOptions,
+} from "@/lib/retail-builder-export";
 import {
   fetchLowStockThreshold,
   fetchStock,
@@ -326,7 +334,7 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "dashboard" || kind === "supplier-payables" || kind === "customer-sales" ||
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
-    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers" || kind === "purchase-returns"
+    kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving"
       ? ["owner", "supervisor"]
       : ["owner", "supervisor", "cashier"];
   const denied = await requireRole(session, roles);
@@ -359,7 +367,7 @@ export async function GET(req: Request, { params }: Ctx) {
       kind === "customer-sales" || kind === "salesperson-sales" || kind === "discounted-items" ||
       kind === "return-items" || kind === "account-ledger" || kind === "audit" ||
       kind === "bill-profit" || kind === "bill-audit" ||
-      kind === "fbr-tax" || kind === "pra-tax") {
+      kind === "fbr-tax" || kind === "pra-tax" || kind === "head-office" || kind === "receiving") {
     range = monthRange(url);
     if (!range) return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
@@ -682,7 +690,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax";
+    kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax";
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
@@ -700,7 +708,7 @@ const branchRole = await sessionRole(session);
     mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1289,10 +1297,17 @@ const branchRole = await sessionRole(session);
       // total for the same range. Without it the export keeps the
       // Reports view (every category), unchanged.
       const manualOnly = url.searchParams.get("manual") === "1";
-      const { expenses } = await fetchRetailExpenses(client, {
+      const { expenses: allExpenses } = await fetchRetailExpenses(client, {
         ...(range as { from: string; to: string }),
         manualOnly,
       });
+      // Builder category filter (owner Dec 14, 2026): one expense
+      // category only, exact name — the preview filters the same.
+      const expenseCategory = url.searchParams.get("category");
+      const expenses = (expenseCategory
+        ? allExpenses.filter((e) => e.category_name === expenseCategory)
+        : allExpenses
+      ).filter((e) => !isBuilderExport || e.status !== "voided");
       return expensesExportTable(expenses, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
     }
     if (kind === "manual-profits") {
@@ -2240,9 +2255,15 @@ const branchRole = await sessionRole(session);
         );
         supplierName = (nameRes.rows[0]?.name as string | undefined) ?? null;
       }
+      const prRows =
+        isBuilderExport && url.searchParams.get("group_by")
+          ? report.rows.map((r) =>
+              r.status === "sent" ? r : { ...r, total_claim_paisa: 0 },
+            )
+          : report.rows;
       return withShopName(
         purchaseReturnsExportTable(
-          report.rows,
+          prRows,
           from === "" ? null : from,
           to === "" ? null : to,
           {
@@ -2252,6 +2273,31 @@ const branchRole = await sessionRole(session);
           },
         ),
       );
+    }
+
+    // head-office / receiving (Dec 14, 2026, owner order): Custom
+    // Report Builder datasets — same rows as their report screens,
+    // branch lock already resolved into branchFilter above.
+    if (kind === "head-office") {
+      const { from, to } = range as { from: string; to: string };
+      const accounts = await fetchHOfficeAccounts(client, branchFilter);
+      const rows = [];
+      for (const account of accounts) {
+        const ledger = await fetchHOfficeEntries(client, account.id, from, to, branchFilter);
+        rows.push({
+          account_name: account.name,
+          opening_balance_paisa: account.opening_balance_paisa,
+          received_paisa: ledger.received_paisa,
+          paid_out_paisa: ledger.paid_out_paisa,
+          balance_paisa: account.balance_paisa,
+        });
+      }
+      return withShopName(headOfficeExportTable(rows, from, to));
+    }
+    if (kind === "receiving") {
+      const { from, to } = range as { from: string; to: string };
+      const rows = await fetchReceivingReport(client, from, to, branchFilter);
+      return withShopName(receivingExportTable(rows, from, to));
     }
     // stock-health: reuse the Wave 1 report builder so the file can
     // never disagree with the Reports screen. The dead-stock
@@ -2297,5 +2343,12 @@ const branchRole = await sessionRole(session);
   // Every kind leaves with the shop name for the PDF header band,
   // even arms that never call withShopName.
   const withShop = shopName && !table.shopName ? { ...table, shopName } : table;
-  return await exportFileResponse(withShop, exportName, format);
+  // Custom Report Builder downloads (owner Dec 14, 2026): the
+  // ticked columns, group-by, sort and search from the builder
+  // screen shape the file, and the header carries only the
+  // report title + date/filter line — no description, no cards.
+  const shaped = isBuilderExport
+    ? applyBuilderExportOptions(withShop, parseBuilderExportOptions(url.searchParams))
+    : withShop;
+  return await exportFileResponse(shaped, exportName, format);
 }

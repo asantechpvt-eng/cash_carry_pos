@@ -1275,6 +1275,7 @@ export function taxExportTable(rows: readonly TaxExportRow[]): ExportTable {
 export interface StockHealthFact {
   sku: string;
   name: string;
+  category?: string | null;
   stock_qty: number;
   stock_value_paisa: number;
   last_sale_date: string | null;
@@ -1338,16 +1339,17 @@ export function deadStockExportTable(
     columns: [
       { key: "sku", header: "SKU" },
       { key: "name", header: "Product" },
+      { key: "category", header: "Category" },
       { key: "stock_qty", header: "Stock Qty", format: "qty" },
       { key: "stock_value_paisa", header: "Locked Value (Rs)", format: "money" },
       { key: "last_sale_date", header: "Last Sale" },
       { key: "days_since_last_sale", header: "Days Since Last Sale" },
     ],
     rows: report.dead_stock.map((d) => [
-      d.sku, d.name, d.stock_qty, d.stock_value_paisa,
+      d.sku, d.name, d.category ?? "No category", d.stock_qty, d.stock_value_paisa,
       d.last_sale_date ?? "Never sold", d.days_since_last_sale ?? "",
     ]),
-    totals: ["Total", `${report.dead_stock.length} products`, totalQty, totalValue, "", ""],
+    totals: ["Total", `${report.dead_stock.length} products`, "", totalQty, totalValue, "", ""],
   };
 }
 
@@ -3342,5 +3344,104 @@ export function suppliersExportTable(rows: readonly DirectorySupplierExportRow[]
       r.name, r.contact_name ?? "", r.phone ?? "", r.email ?? "",
       r.address ?? "", r.payable_paisa, r.added_on,
     ]),
+  };
+}
+
+// Head Office + Receiving (owner Dec 14, 2026: every kind of
+// report from the Custom Report Builder — these two had a screen
+// report / till popup but no builder dataset and no PDF/Excel).
+export interface HeadOfficeExportRow {
+  account_name: string;
+  opening_balance_paisa: number;
+  received_paisa: number;
+  paid_out_paisa: number;
+  balance_paisa: number;
+}
+
+export function headOfficeExportTable(
+  rows: readonly HeadOfficeExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  return {
+    title: "Head Office Report",
+    subtitle: `From ${from} to ${to}`,
+    columns: [
+      { key: "account_name", header: "Account" },
+      { key: "opening_balance_paisa", header: "Opening Balance (Rs)", format: "money" },
+      { key: "received_paisa", header: "Received (Rs)", format: "money" },
+      { key: "paid_out_paisa", header: "Paid Out (Rs)", format: "money" },
+      { key: "balance_paisa", header: "Balance (Rs)", format: "money" },
+    ],
+    rows: rows.map((r) => [
+      r.account_name,
+      r.opening_balance_paisa,
+      r.received_paisa,
+      r.paid_out_paisa,
+      r.balance_paisa,
+    ]),
+    totals: [
+      "Total",
+      rows.reduce((s, r) => s + r.opening_balance_paisa, 0),
+      rows.reduce((s, r) => s + r.received_paisa, 0),
+      rows.reduce((s, r) => s + r.paid_out_paisa, 0),
+      rows.reduce((s, r) => s + r.balance_paisa, 0),
+    ],
+  };
+}
+
+export interface ReceivingExportRow {
+  business_date: string;
+  party_name: string | null;
+  receiving_type: string | null;
+  payment_method: string | null;
+  bank_name: string | null;
+  amount_paisa: number;
+  note: string | null;
+  created_by_name: string | null;
+  branch_name: string | null;
+}
+
+export function receivingExportTable(
+  rows: readonly ReceivingExportRow[],
+  from: string,
+  to: string,
+): ExportTable {
+  return {
+    title: "Receiving Report",
+    subtitle: `From ${from} to ${to}`,
+    columns: [
+      { key: "business_date", header: "Date" },
+      { key: "party_name", header: "Received From" },
+      { key: "receiving_type", header: "Type" },
+      { key: "payment_method", header: "Method" },
+      { key: "bank_name", header: "Bank" },
+      { key: "branch_name", header: "Branch" },
+      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
+      { key: "note", header: "Note" },
+      { key: "created_by_name", header: "Received By" },
+    ],
+    rows: rows.map((r) => [
+      r.business_date,
+      r.party_name ?? "",
+      r.receiving_type ?? "",
+      r.payment_method ?? "",
+      r.bank_name ?? "",
+      r.branch_name ?? "",
+      r.amount_paisa,
+      r.note ?? "",
+      r.created_by_name ?? "",
+    ]),
+    totals: [
+      "Total",
+      "",
+      "",
+      "",
+      "",
+      "",
+      rows.reduce((s, r) => s + r.amount_paisa, 0),
+      "",
+      "",
+    ],
   };
 }

@@ -107,7 +107,19 @@ interface Dataset {
     balance: boolean;
     status: boolean;
     applyToggles: boolean;
+    /** Free-text search box (preview + download). */
+    search?: boolean;
+    /** Category filter: fixed expense list, or free text. */
+    category?: "expense" | "text";
   };
+  /** Status choices when they differ from the stock ones. */
+  statusOptions?: { value: string; label: string }[];
+  /** Builder column keys the server export table also carries —
+   *  only these ride in cols/group/sort so the file always
+   *  matches the preview. Default: every column key. */
+  exportKeys?: string[];
+  /** Fetch every page (100/page APIs) so preview totals tie. */
+  paged?: boolean;
   columns: Column[];
   fetchUrl: (f: Filters) => string;
   mapRows: (res: Row) => Row[];
@@ -126,6 +138,13 @@ interface Filters {
   paymentType: ReceiptKindFilter;
   applyItem: boolean;
   applyDepartment: boolean;
+  search: string;
+  category: string;
+  groupBy: string;
+  sortBy: string;
+  sortDir: "asc" | "desc";
+  /** Generic status word for datasets with their own list. */
+  statusWord: string;
 }
 
 interface SavedReport {
@@ -145,6 +164,12 @@ interface SavedReport {
     paymentType?: ReceiptKindFilter;
     applyItem?: boolean;
     applyDepartment?: boolean;
+    search?: string;
+    category?: string;
+    groupBy?: string;
+    sortBy?: string;
+    sortDir?: "asc" | "desc";
+    statusWord?: string;
   };
 }
 
@@ -167,6 +192,24 @@ const RECEIPT_KIND_OPTIONS = [
   { value: "credit_sale", label: "Credit sale" },
   { value: "opening", label: "Opening" },
   { value: "adjustment", label: "Adjustment" },
+];
+
+const EXPENSE_CATEGORIES = [
+  "Operating", "Rent", "Utilities", "Supplies", "Marketing",
+  "Repairs", "Gas", "Transport", "Diesel", "Salary",
+];
+const PR_STATUS_OPTIONS = [
+  { value: "all", label: "All statuses" },
+  { value: "sent", label: "Sent" },
+  { value: "draft", label: "Draft" },
+  { value: "cancelled", label: "Cancelled" },
+];
+const TRANSFER_STATUS_OPTIONS = [
+  { value: "all", label: "All statuses" },
+  { value: "draft", label: "Draft" },
+  { value: "in_transit", label: "In transit" },
+  { value: "received", label: "Received" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 const RECEIPT_KIND_LABELS: Record<string, string> = {
@@ -240,7 +283,7 @@ const DATASETS: Dataset[] = [
       { key: "retail_price_paisa", label: "Retail Price", numeric: true, money: true },
       { key: "total_qty", label: "On Hand", numeric: true },
       { key: "stock_value_paisa", label: "Stock Value", numeric: true, money: true },
-      { key: "status_label", label: "Status" },
+      { key: "status", label: "Status" },
     ],
     fetchUrl: (f) => {
       const q = new URLSearchParams();
@@ -253,7 +296,7 @@ const DATASETS: Dataset[] = [
     mapRows: (res) =>
       ((res.items as Row[]) ?? []).map((r) => ({
         ...r,
-        status_label:
+        status:
           r.status === "low"
             ? "Low stock"
             : r.status === "out"
@@ -318,6 +361,7 @@ const DATASETS: Dataset[] = [
         };
       }),
     exportKind: "sales",
+    exportKeys: ["customer_name", "item_count", "total_paisa"],
     exportQuery: (f) => {
       const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
       if (f.item) q.set("itemId", f.item.sub ?? f.item.label);
@@ -434,6 +478,7 @@ const DATASETS: Dataset[] = [
         status: stockStatusLabel(r),
       })),
     exportKind: "stock",
+    exportKeys: ["name", "sku", "stock_value_paisa"],
     exportQuery: (f) => {
       const q = new URLSearchParams();
       if (f.department !== "all" && f.department !== "general")
@@ -635,7 +680,7 @@ const DATASETS: Dataset[] = [
   },
   {
     id: "expenses",
-    group: "Purchases",
+    group: "Accounts",
     label: "Expenses",
     hint: "Manual shop expenses in the range, by category.",
     supports: {
@@ -648,18 +693,37 @@ const DATASETS: Dataset[] = [
       balance: false,
       status: false,
       applyToggles: false,
+      search: true,
+      category: "expense",
     },
     columns: [
       { key: "expense_date", label: "Date" },
       { key: "category_name", label: "Category" },
-      { key: "note", label: "Note" },
+      { key: "account_name", label: "Account" },
+      { key: "branch_name", label: "Branch" },
+      { key: "paid_from", label: "Paid From" },
       { key: "amount_paisa", label: "Amount", numeric: true, money: true },
+      { key: "note", label: "Note" },
       { key: "status", label: "Status" },
+      { key: "created_by_name", label: "Recorded By" },
     ],
-    fetchUrl: () => "/api/retail/expenses?filter=all",
-    mapRows: (res) => (res.expenses as Row[]) ?? [],
+    fetchUrl: (f) =>
+      `/api/retail/reports/expenses?manual=1&from=${f.range.from}&to=${f.range.to}`,
+    // Voided expenses stay in the source report for audit but
+    // never count — the builder report drops them so its totals
+    // tie the source total exact (same rule in the export).
+    mapRows: (res) =>
+      ((res.expenses as Row[]) ?? []).filter((r) => r.status !== "voided"),
     exportKind: "expenses",
-    exportQuery: (f) => `manual=1&from=${f.range.from}&to=${f.range.to}`,
+    exportQuery: (f) => {
+      const q = new URLSearchParams({
+        manual: "1",
+        from: f.range.from,
+        to: f.range.to,
+      });
+      if (f.category) q.set("category", f.category);
+      return q.toString();
+    },
   },
   {
     id: "supplier-payments",
@@ -697,10 +761,359 @@ const DATASETS: Dataset[] = [
       return q.toString();
     },
   },
+  {
+    id: "purchase-returns",
+    group: "Purchases",
+    label: "Purchase returns",
+    hint: "Returns sent back to suppliers — claim by supplier and status. Only Sent claim has moved stock and payable.",
+    supports: { dates: true, item: false, customer: false, supplier: true, department: false, paymentType: false, balance: false, status: true, applyToggles: false, search: true },
+    statusOptions: PR_STATUS_OPTIONS,
+    paged: true,
+    columns: [
+      { key: "return_no", label: "Return" },
+      { key: "created_date", label: "Date" },
+      { key: "sent_date", label: "Sent Date" },
+      { key: "supplier_name", label: "Supplier" },
+      { key: "status", label: "Status" },
+      { key: "reason", label: "Reason" },
+      { key: "grn_no", label: "GRN" },
+      { key: "line_count", label: "Lines", numeric: true },
+      { key: "total_qty", label: "Qty", numeric: true },
+      { key: "total_claim_paisa", label: "Claim", numeric: true, money: true },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to, page: "1" });
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      if (f.statusWord !== "all") q.set("status", f.statusWord);
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return `/api/retail/reports/purchase-returns?${q.toString()}`;
+    },
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({
+      ...r,
+      status: r.status === "sent" ? "Sent" : r.status === "draft" ? "Draft" : r.status === "cancelled" ? "Cancelled" : r.status,
+    })),
+    exportKind: "purchase-returns",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.supplier) q.set("supplier_id", f.supplier.id);
+      if (f.statusWord !== "all") q.set("status", f.statusWord);
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return q.toString();
+    },
+  },
+  {
+    id: "dead-stock",
+    group: "Stock",
+    label: "Dead stock",
+    hint: "Products with stock but no sale for the shop's dead-stock days — locked value by category.",
+    supports: { dates: false, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true, category: "text" },
+    columns: [
+      { key: "sku", label: "SKU" },
+      { key: "name", label: "Product" },
+      { key: "category", label: "Category" },
+      { key: "stock_qty", label: "Stock Qty", numeric: true },
+      { key: "stock_value_paisa", label: "Locked Value", numeric: true, money: true },
+      { key: "last_sale_date", label: "Last Sale" },
+      { key: "days_since_last_sale", label: "Days Since Last Sale", numeric: true },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams();
+      if (f.category.trim()) q.set("category", f.category.trim());
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return `/api/retail/reports/stock-health?${q.toString()}`;
+    },
+    mapRows: (res) => {
+      const report = (res.report as Row) ?? {};
+      return ((report.dead_stock as Row[]) ?? []).map((r) => ({
+        ...r,
+        category: (r.category as string | null) ?? "No category",
+        last_sale_date: (r.last_sale_date as string | null) ?? "Never sold",
+      }));
+    },
+    exportKind: "stock-health",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ section: "dead" });
+      if (f.category.trim()) q.set("category", f.category.trim());
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return q.toString();
+    },
+  },
+  {
+    id: "head-office",
+    group: "Accounts",
+    label: "Head Office",
+    hint: "Head Office accounts — received, paid out and balance in the range.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "account_name", label: "Account" },
+      { key: "opening_balance_paisa", label: "Opening Balance", numeric: true, money: true },
+      { key: "received_paisa", label: "Received", numeric: true, money: true },
+      { key: "paid_out_paisa", label: "Paid Out", numeric: true, money: true },
+      { key: "balance_paisa", label: "Balance", numeric: true, money: true },
+    ],
+    fetchUrl: (f) => `/api/retail/reports/h-office?from=${f.range.from}&to=${f.range.to}`,
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "head-office",
+    exportQuery: (f) => `from=${f.range.from}&to=${f.range.to}`,
+  },
+  {
+    id: "receiving",
+    group: "Accounts",
+    label: "Receiving",
+    hint: "Money received at the till without a bill — who it came from, type and method.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "business_date", label: "Date" },
+      { key: "party_name", label: "Received From" },
+      { key: "receiving_type", label: "Type" },
+      { key: "payment_method", label: "Method" },
+      { key: "bank_name", label: "Bank" },
+      { key: "branch_name", label: "Branch" },
+      { key: "amount_paisa", label: "Amount", numeric: true, money: true },
+      { key: "note", label: "Note" },
+      { key: "created_by_name", label: "Received By" },
+    ],
+    fetchUrl: (f) => `/api/retail/reports/receiving?from=${f.range.from}&to=${f.range.to}`,
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "receiving",
+    exportQuery: (f) => `from=${f.range.from}&to=${f.range.to}`,
+  },
+  {
+    id: "salesperson-sales",
+    group: "Sales",
+    label: "Sales by salesperson",
+    hint: "Sales per salesperson in the range — bills, qty, gross, discount and net.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: true, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "salesperson_code", label: "SP Code" },
+      { key: "salesperson_name", label: "Salesperson" },
+      { key: "bills", label: "Bills", numeric: true },
+      { key: "lines", label: "Lines", numeric: true },
+      { key: "qty", label: "Qty Sold", numeric: true },
+      { key: "gross_paisa", label: "Gross", numeric: true, money: true },
+      { key: "discount_paisa", label: "Discount", numeric: true, money: true },
+      { key: "net_paisa", label: "Net", numeric: true, money: true },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.department !== "all") q.set("department", f.department);
+      return `/api/retail/reports/salesperson-sales?${q.toString()}`;
+    },
+    mapRows: (res) => (((res.rows ?? res.lines) as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "salesperson-sales",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.department !== "all") q.set("department", f.department);
+      return q.toString();
+    },
+  },
+  {
+    id: "sales-returns",
+    group: "Sales",
+    label: "Sales returns",
+    hint: "Every item returned by customers in the range, with amount returned.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: true, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "return_date", label: "Date" },
+      { key: "return_no", label: "Return #" },
+      { key: "product_name", label: "Item" },
+      { key: "unit_name", label: "Unit" },
+      { key: "qty", label: "Qty Returned", numeric: true },
+      { key: "rate_paisa", label: "Rate", numeric: true, money: true },
+      { key: "amount_paisa", label: "Amount Returned", numeric: true, money: true },
+      { key: "customer_name", label: "Customer" },
+      { key: "return_type_label", label: "Type" },
+      { key: "reason", label: "Reason" },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.department !== "all") q.set("department", f.department);
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return `/api/retail/reports/return-items?${q.toString()}`;
+    },
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "return-items",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.department !== "all") q.set("department", f.department);
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return q.toString();
+    },
+  },
+  {
+    id: "discounted-items",
+    group: "Sales",
+    label: "Discounted items",
+    hint: "Bill lines sold below their rate in the range, with the discount given.",
+    supports: { dates: true, item: true, customer: false, supplier: false, department: true, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "sale_date", label: "Date" },
+      { key: "product_name", label: "Product" },
+      { key: "unit_name", label: "Unit" },
+      { key: "qty", label: "Qty", numeric: true },
+      { key: "unit_price_paisa", label: "Rate", numeric: true, money: true },
+      { key: "gross_paisa", label: "Gross", numeric: true, money: true },
+      { key: "discount_paisa", label: "Discount", numeric: true, money: true },
+      { key: "line_total_paisa", label: "Net", numeric: true, money: true },
+      { key: "scheme_name", label: "Scheme" },
+      { key: "cashier_name", label: "Cashier" },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.department !== "all") q.set("department", f.department);
+      if (f.item) q.set("product_id", f.item.id);
+      return `/api/retail/reports/discounted-items?${q.toString()}`;
+    },
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "discounted-items",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.department !== "all") q.set("department", f.department);
+      if (f.item) q.set("product_id", f.item.id);
+      return q.toString();
+    },
+  },
+  {
+    id: "customer-ageing",
+    group: "Customers",
+    label: "Credit ageing",
+    hint: "Customer outstanding aged 0-30, 31-60, 61-90 and over 90 days, as of now.",
+    supports: { dates: false, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "name", label: "Customer" },
+      { key: "phone", label: "Phone" },
+      { key: "credit_limit_paisa", label: "Credit Limit", numeric: true, money: true },
+      { key: "outstanding_paisa", label: "Outstanding", numeric: true, money: true },
+      { key: "current_paisa", label: "Current 0-30", numeric: true, money: true },
+      { key: "days31to60_paisa", label: "31-60 Days", numeric: true, money: true },
+      { key: "days61to90_paisa", label: "61-90 Days", numeric: true, money: true },
+      { key: "over90_paisa", label: "Over 90 Days", numeric: true, money: true },
+      { key: "last_payment_at", label: "Last Payment" },
+    ],
+    fetchUrl: () => "/api/retail/reports/customer-ageing",
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "customer-ageing",
+    exportQuery: () => "",
+  },
+  {
+    id: "bank-summary",
+    group: "Accounts",
+    label: "Bank and card summary",
+    hint: "Day-wise bank and card money — card sales, transfers, deposits, receivings and payments per bank.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "date", label: "Day" },
+      { key: "bank_name", label: "Bank" },
+      { key: "card_paisa", label: "Card Sales", numeric: true, money: true },
+      { key: "card_total_paisa", label: "Card Total", numeric: true, money: true },
+      { key: "bank_transfer_paisa", label: "Bank Transfer", numeric: true, money: true },
+      { key: "deposit_paisa", label: "Deposits", numeric: true, money: true },
+      { key: "receiving_bank_transfer_paisa", label: "Receiving", numeric: true, money: true },
+      { key: "customer_receipt_paisa", label: "Bank Receipts", numeric: true, money: true },
+      { key: "supplier_payment_paisa", label: "Bank Supplier Payments", numeric: true, money: true },
+      { key: "expense_payment_paisa", label: "Bank Expenses", numeric: true, money: true },
+      { key: "bank_total_paisa", label: "Bank Total", numeric: true, money: true },
+    ],
+    fetchUrl: (f) => `/api/retail/reports/bank-summary?from=${f.range.from}&to=${f.range.to}`,
+    mapRows: (res) => (((res.rows ?? res.days) as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "bank-summary",
+    exportQuery: (f) => `from=${f.range.from}&to=${f.range.to}`,
+  },
+  {
+    id: "transfers",
+    group: "Stock",
+    label: "Branch transfers",
+    hint: "Stock moved between branches in the range, item by item with value.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: true, applyToggles: false, search: true, category: "text" },
+    statusOptions: TRANSFER_STATUS_OPTIONS,
+    columns: [
+      { key: "transfer_no", label: "Transfer" },
+      { key: "created_date", label: "Date" },
+      { key: "from_name", label: "From" },
+      { key: "to_name", label: "To" },
+      { key: "status", label: "Status" },
+      { key: "product_name", label: "Product" },
+      { key: "sku", label: "SKU" },
+      { key: "category", label: "Category" },
+      { key: "qty", label: "Qty", numeric: true },
+      { key: "unit_cost_paisa", label: "Unit Cost", numeric: true, money: true },
+      { key: "value_paisa", label: "Value", numeric: true, money: true },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.statusWord !== "all") q.set("status", f.statusWord);
+      if (f.category.trim()) q.set("category", f.category.trim());
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return `/api/retail/reports/transfers?${q.toString()}`;
+    },
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({
+      ...r,
+      from_name: (r.from_branch_name as string | null) ?? (r.from_location_name as string | null) ?? "",
+      to_name: (r.to_branch_name as string | null) ?? (r.to_location_name as string | null) ?? "",
+      category: (r.category as string | null) ?? "No category",
+    })),
+    exportKind: "transfers",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.statusWord !== "all") q.set("status", f.statusWord);
+      if (f.category.trim()) q.set("category", f.category.trim());
+      if (f.search.trim()) q.set("q", f.search.trim());
+      return q.toString();
+    },
+  },
+  {
+    id: "price-history",
+    group: "Items",
+    label: "Price change history",
+    hint: "Every price change in the range — old price, new price and who changed it.",
+    supports: { dates: true, item: true, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "created_at", label: "Date/Time" },
+      { key: "sku", label: "SKU" },
+      { key: "name", label: "Item" },
+      { key: "change", label: "Change" },
+      { key: "old_price", label: "Old Price" },
+      { key: "new_price", label: "New Price" },
+      { key: "change_amount", label: "Change Amount" },
+      { key: "actor_name", label: "Changed By" },
+      { key: "source", label: "Source" },
+    ],
+    fetchUrl: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.item) q.set("product_id", f.item.id);
+      return `/api/retail/reports/price-change-history?${q.toString()}`;
+    },
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "price-change-history",
+    exportQuery: (f) => {
+      const q = new URLSearchParams({ from: f.range.from, to: f.range.to });
+      if (f.item) q.set("product_id", f.item.id);
+      return q.toString();
+    },
+  },
+  {
+    id: "audit-trail",
+    group: "Accounts",
+    label: "Audit trail",
+    hint: "Sensitive actions recorded for this shop in the range, latest first.",
+    supports: { dates: true, item: false, customer: false, supplier: false, department: false, paymentType: false, balance: false, status: false, applyToggles: false, search: true },
+    columns: [
+      { key: "created_at", label: "Date/Time" },
+      { key: "actor_name", label: "Actor" },
+      { key: "action", label: "Action" },
+      { key: "entity_type", label: "Entity" },
+      { key: "entity_id", label: "Entity ID" },
+      { key: "details", label: "Details" },
+    ],
+    fetchUrl: (f) => `/api/retail/reports/audit-trail?from=${f.range.from}&to=${f.range.to}`,
+    mapRows: (res) => ((res.rows as Row[]) ?? []).map((r) => ({ ...r })),
+    exportKind: "audit-trail",
+    exportQuery: (f) => `from=${f.range.from}&to=${f.range.to}`,
+  },
 ];
 
 const REPORT_GROUPS: { label: string; options: { value: string; label: string }[] }[] =
-  ["Items", "Sales", "Stock", "Customers", "Suppliers", "Purchases"].map((g) => ({
+  ["Items", "Sales", "Stock", "Customers", "Suppliers", "Purchases", "Accounts"].map((g) => ({
     label: g,
     options: DATASETS.filter((d) => d.group === g).map((d) => ({
       value: d.id,
@@ -746,6 +1159,12 @@ export function CustomReportBuilder() {
   const [paymentType, setPaymentType] = useState<ReceiptKindFilter>("all");
   const [applyItem, setApplyItem] = useState(true);
   const [applyDepartment, setApplyDepartment] = useState(true);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [groupBy, setGroupBy] = useState("");
+  const [sortBy, setSortBy] = useState("");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [statusWord, setStatusWord] = useState("all");
   const [columns, setColumns] = useState<string[] | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   // Result paging (owner Dec 13, 2026: long reports scrolled
@@ -791,6 +1210,11 @@ export function CustomReportBuilder() {
     setGenerated(false);
     setApplyItem(true);
     setApplyDepartment(true);
+    setGroupBy("");
+    setSortBy("");
+    setSortDir("asc");
+    setStatusWord("all");
+    setCategory("");
   }, [datasetId]);
 
   const filters: Filters = useMemo(
@@ -805,6 +1229,12 @@ export function CustomReportBuilder() {
       paymentType,
       applyItem,
       applyDepartment,
+      search,
+      category,
+      groupBy,
+      sortBy,
+      sortDir,
+      statusWord,
     }),
     [
       range,
@@ -817,6 +1247,12 @@ export function CustomReportBuilder() {
       paymentType,
       applyItem,
       applyDepartment,
+      search,
+      category,
+      groupBy,
+      sortBy,
+      sortDir,
+      statusWord,
     ],
   );
 
@@ -826,6 +1262,17 @@ export function CustomReportBuilder() {
     try {
       const res = await apiGet<Row>(dataset.fetchUrl(filters));
       let list = dataset.mapRows(res);
+      // 100/page APIs: keep fetching so preview totals cover the
+      // whole filtered set and tie the source report exactly.
+      if (dataset.paged) {
+        const totalPages = Number(res.total_pages ?? 1);
+        for (let page = 2; page <= Math.min(totalPages, 200); page++) {
+          const url = new URL(dataset.fetchUrl(filters), "http://x");
+          url.searchParams.set("page", String(page));
+          const more = await apiGet<Row>(url.pathname + url.search);
+          list = [...list, ...dataset.mapRows(more)];
+        }
+      }
       // Client-side narrowing the APIs do not do: item / status on
       // stock (the API returns the whole list), one customer /
       // balance on customers, one supplier / balance on suppliers,
@@ -861,11 +1308,8 @@ export function CustomReportBuilder() {
       if (dataset.id === "customer-receipts" && paymentType !== "all") {
         list = list.filter((r) => r.kind_raw === paymentType);
       }
-      if (dataset.id === "expenses") {
-        list = list.filter(
-          (r) =>
-            String(r.expense_date ?? "") >= range.from && String(r.expense_date ?? "") <= range.to,
-        );
+      if (dataset.id === "expenses" && category) {
+        list = list.filter((r) => r.category_name === category);
       }
       setRows(list);
       setResultPage(1);
@@ -877,7 +1321,7 @@ export function CustomReportBuilder() {
     } finally {
       setLoading(false);
     }
-  }, [dataset, filters, item, customer, supplier, department, balance, status, paymentType, range]);
+  }, [dataset, filters, item, customer, supplier, department, balance, status, paymentType, category]);
 
   const save = () => {
     const name = saveName.trim();
@@ -899,6 +1343,12 @@ export function CustomReportBuilder() {
         paymentType,
         applyItem,
         applyDepartment,
+        search,
+        category,
+        groupBy,
+        sortBy,
+        sortDir,
+        statusWord,
       },
     };
     const next = [entry, ...loadSaved()];
@@ -924,6 +1374,12 @@ export function CustomReportBuilder() {
     setPaymentType(s.config.paymentType ?? "all");
     setApplyItem(s.config.applyItem ?? true);
     setApplyDepartment(s.config.applyDepartment ?? true);
+    setSearch(s.config.search ?? "");
+    setCategory(s.config.category ?? "");
+    setGroupBy(s.config.groupBy ?? "");
+    setSortBy(s.config.sortBy ?? "");
+    setSortDir(s.config.sortDir ?? "asc");
+    setStatusWord(s.config.statusWord ?? "all");
     setColumns(s.config.columns);
     setRows(null);
     setGenerated(false);
@@ -940,16 +1396,97 @@ export function CustomReportBuilder() {
     setSaved(next);
   };
 
-  const totals = useMemo(() => {
+  // The report as built: search, then group-by (sums), then sort.
+  // The download applies the same three server-side, so preview,
+  // print, PDF and Excel are one report.
+  const groupColumn = dataset.columns.find((c) => c.key === groupBy) ?? null;
+  const displayColumns = useMemo<Column[]>(() => {
+    if (!groupColumn) return activeColumns;
+    return [
+      groupColumn,
+      { key: "row_count", label: "Rows", numeric: true },
+      ...activeColumns.filter(
+        (c) =>
+          c.numeric &&
+          c.key !== groupColumn.key &&
+          !/days since|margin|\brate\b|unit cost|avg|average|limit/i.test(c.label),
+      ),
+    ];
+  }, [groupColumn, activeColumns]);
+  const displayRows = useMemo<Row[] | null>(() => {
     if (!rows) return null;
+    let list = rows;
+    const needle = search.trim().toLowerCase();
+    // Datasets whose API already searched server-side (q param)
+    // must not double-filter on fields the row no longer carries.
+    const serverSearched = ["purchase-returns", "dead-stock", "sales-returns", "transfers"].includes(dataset.id);
+    if (needle && !serverSearched) {
+      list = list.filter((r) =>
+        Object.values(r).some((v) =>
+          String(v ?? "").toLowerCase().includes(needle),
+        ),
+      );
+    }
+    if (groupColumn) {
+      const numeric = displayColumns.filter((c) => c.numeric && c.key !== "row_count");
+      const groups = new Map<string, Row>();
+      for (const r of list) {
+        const key = String(r[groupColumn.key] ?? "") || "—";
+        const g = groups.get(key) ?? { [groupColumn.key]: key, row_count: 0 };
+        g.row_count = Number(g.row_count) + 1;
+        for (const c of numeric) {
+          // Purchase-return claim counts only when Sent (draft /
+          // cancelled claim has not moved stock or payable) — the
+          // grouped total ties the source report's sent claim.
+          const skip =
+            dataset.id === "purchase-returns" &&
+            c.key === "total_claim_paisa" &&
+            r.status !== "Sent";
+          if (!skip)
+            g[c.key] =
+              Math.round((Number(g[c.key] ?? 0) + (Number(r[c.key]) || 0)) * 1000) / 1000;
+        }
+        groups.set(key, g);
+      }
+      list = [...groups.values()].sort((a, b) =>
+        String(a[groupColumn.key]).localeCompare(String(b[groupColumn.key])),
+      );
+    }
+    if (sortBy) {
+      const col = displayColumns.find((c) => c.key === sortBy);
+      if (col) {
+        const dir = sortDir === "desc" ? -1 : 1;
+        list = [...list].sort((a, b) => {
+          const cmp = col.numeric
+            ? (Number(a[sortBy]) || 0) - (Number(b[sortBy]) || 0)
+            : String(a[sortBy] ?? "").localeCompare(String(b[sortBy] ?? ""));
+          return cmp * dir;
+        });
+      }
+    }
+    return list;
+  }, [rows, search, groupColumn, displayColumns, sortBy, sortDir, dataset.id]);
+
+  const totals = useMemo(() => {
+    if (!displayRows) return null;
     const t: Record<string, number> = {};
-    for (const c of activeColumns) {
+    for (const c of displayColumns) {
       if (c.numeric) {
-        t[c.key] = rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0);
+        t[c.key] = displayRows.reduce(
+          (s, r) =>
+            s +
+            (dataset.id === "purchase-returns" &&
+            c.key === "total_claim_paisa" &&
+            !groupColumn &&
+            r.status !== "Sent"
+              ? 0
+              : Number(r[c.key]) || 0),
+          0,
+        );
       }
     }
     return t;
-  }, [rows, activeColumns]);
+  }, [displayRows, displayColumns, dataset.id, groupColumn]);
 
   const deptOptions = [
     { value: "all", label: "All departments" },
@@ -967,6 +1504,9 @@ export function CustomReportBuilder() {
     setPaymentType("all");
     setApplyItem(true);
     setApplyDepartment(true);
+    setSearch("");
+    setCategory("");
+    setStatusWord("all");
   };
 
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [];
@@ -992,6 +1532,16 @@ export function CustomReportBuilder() {
       label: `Stock: ${STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status}`,
       onRemove: () => setStatus("all"),
     });
+  if (search.trim())
+    activeChips.push({ key: "search", label: `Search: ${search.trim()}`, onRemove: () => setSearch("") });
+  if (category)
+    activeChips.push({ key: "category", label: `Category: ${category}`, onRemove: () => setCategory("") });
+  if (statusWord !== "all" && dataset.statusOptions)
+    activeChips.push({
+      key: "statusWord",
+      label: `Status: ${dataset.statusOptions.find((o) => o.value === statusWord)?.label ?? statusWord}`,
+      onRemove: () => setStatusWord("all"),
+    });
   if (paymentType !== "all")
     activeChips.push({
       key: "paymentType",
@@ -999,8 +1549,35 @@ export function CustomReportBuilder() {
       onRemove: () => setPaymentType("all"),
     });
 
+  const reportTitle = groupColumn
+    ? `${dataset.label} by ${groupColumn.label}`
+    : dataset.label;
+  const reportSubtitle = [
+    dataset.supports.dates ? `From ${range.from} to ${range.to}` : "As of now",
+    ...activeChips.map((c) => c.label),
+  ].join(" · ");
+  const exportable = (key: string) =>
+    !dataset.exportKeys || dataset.exportKeys.includes(key);
+  const builderExportQuery = () => {
+    const q = new URLSearchParams(dataset.exportQuery(filters));
+    q.set("source", "builder");
+    q.set("report_title", reportTitle);
+    q.set("report_subtitle", reportSubtitle);
+    const cols = activeColumns.map((c) => c.key).filter(exportable);
+    if (cols.length > 0) q.set("cols", cols.join(","));
+    if (groupBy && exportable(groupBy)) q.set("group_by", groupBy);
+    if (sortBy && exportable(sortBy)) {
+      q.set("sort_by", sortBy);
+      q.set("sort_dir", sortDir);
+    }
+    const serverSearched = ["purchase-returns", "dead-stock", "sales-returns", "transfers"].includes(dataset.id);
+    if (search.trim() && !serverSearched) q.set("search", search.trim());
+    return q.toString();
+  };
+
   return (
     <div className="space-y-4" ref={topRef}>
+      <div className="no-print">
       <Card title="Custom Report Builder">
         <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
           Build any report yourself: pick a report type, filter it, choose the columns —
@@ -1110,7 +1687,7 @@ export function CustomReportBuilder() {
                   setApplyDepartment(true);
                 }} options={deptOptions} />
               )}
-              {dataset.supports.status && (
+              {dataset.supports.status && !dataset.statusOptions && (
                 <FilterSelect label="Stock status" value={status} onChange={(v) => setStatus(v as StatusFilter)} options={STATUS_OPTIONS} />
               )}
               {dataset.supports.balance && (
@@ -1118,6 +1695,46 @@ export function CustomReportBuilder() {
               )}
               {dataset.supports.paymentType && (
                 <FilterSelect label="Payment type" value={paymentType} onChange={(v) => setPaymentType(v as ReceiptKindFilter)} options={RECEIPT_KIND_OPTIONS} />
+              )}
+              {dataset.statusOptions && (
+                <FilterSelect label="Status" value={statusWord} onChange={setStatusWord} options={dataset.statusOptions} />
+              )}
+              {dataset.supports.category === "expense" && (
+                <FilterSelect
+                  label="Category"
+                  value={category}
+                  onChange={setCategory}
+                  options={[
+                    { value: "", label: "All categories" },
+                    ...EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c })),
+                  ]}
+                />
+              )}
+              {dataset.supports.category === "text" && (
+                <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+                  Category
+                  <input
+                    type="text"
+                    className={inputCls}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="All categories"
+                    aria-label="Category"
+                  />
+                </label>
+              )}
+              {dataset.supports.search && (
+                <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+                  Search
+                  <input
+                    type="text"
+                    className={inputCls}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search in this report"
+                    aria-label="Search in this report"
+                  />
+                </label>
               )}
               {dataset.supports.applyToggles && (
                 <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-x-5 gap-y-2">
@@ -1180,11 +1797,50 @@ export function CustomReportBuilder() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-end gap-3">
+              <FilterSelect
+                label="Group by"
+                value={groupBy}
+                onChange={setGroupBy}
+                options={[
+                  { value: "", label: "No grouping" },
+                  ...dataset.columns
+                    .filter((c) => !c.numeric && exportable(c.key))
+                    .map((c) => ({ value: c.key, label: c.label })),
+                ]}
+              />
+              <FilterSelect
+                label="Sort by"
+                value={sortBy}
+                onChange={setSortBy}
+                options={[
+                  { value: "", label: "Default order" },
+                  ...dataset.columns
+                    .filter((c) => exportable(c.key))
+                    .map((c) => ({ value: c.key, label: c.label })),
+                ]}
+              />
+              <FilterSelect
+                label="Sort direction"
+                value={sortDir}
+                onChange={(v) => setSortDir(v as "asc" | "desc")}
+                options={[
+                  { value: "asc", label: "Ascending" },
+                  { value: "desc", label: "Descending" },
+                ]}
+              />
+              <span className="max-w-md text-xs leading-relaxed text-muted">
+                Group by sums the amount columns — for example Purchase returns by
+                Supplier, or Expenses by Category. The download carries the same
+                grouping, columns and sort.
+              </span>
+            </div>
+
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" className={btnCls} onClick={() => void generate()} disabled={loading}>
                 {loading ? "Generating…" : "Generate Report"}
               </button>
-              <ExportButtons base={`/api/retail/exports/${dataset.exportKind}`} query={dataset.exportQuery(filters)} />
+              <ExportButtons base={`/api/retail/exports/${dataset.exportKind}`} query={builderExportQuery()} />
               <span className="text-xs text-muted">
                 {dataset.supports.dates
                   ? `Range ${range.from} to ${range.to} — the download carries these same filters.`
@@ -1195,11 +1851,13 @@ export function CustomReportBuilder() {
         )}
       </Card>
 
+      </div>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
-      {generated && rows !== null && (
+      {generated && displayRows !== null && (
+        <div className="builder-result">
         <Card
-          title={`${dataset.label} — ${dataset.supports.dates ? `${range.from} to ${range.to}` : "as of now"}`}
+          title={`${reportTitle} — ${dataset.supports.dates ? `${range.from} to ${range.to}` : "as of now"}`}
           action={
             <span className="flex items-center gap-2">
               {/* Owner Dec 7, 2026: after Generate the result takes the
@@ -1214,24 +1872,24 @@ export function CustomReportBuilder() {
               <button type="button" className={btnGhostCls} onClick={() => window.print()}>
                 Print
               </button>
-              <ExportButtons base={`/api/retail/exports/${dataset.exportKind}`} query={dataset.exportQuery(filters)} />
+              <ExportButtons base={`/api/retail/exports/${dataset.exportKind}`} query={builderExportQuery()} />
             </span>
           }
         >
-          {rows.length === 0 ? (
+          {displayRows.length === 0 ? (
             <EmptyNote>No rows match these filters.</EmptyNote>
           ) : (
             <>
-              <p className="mb-3 text-sm text-muted">
-                {rows.length} rows — showing {(resultPage - 1) * 100 + 1}–{Math.min(rows.length, resultPage * 100)}
+              <p className="no-print mb-3 text-sm text-muted">
+                {displayRows.length} rows — showing {(resultPage - 1) * 100 + 1}–{Math.min(displayRows.length, resultPage * 100)}
                 {activeChips.length > 0 ? ` · ${activeChips.map((c) => c.label).join(" · ")}` : ""}
                 {" — "}the download below carries these same filters.
               </p>
-              <div className={tableWrapCls}>
+              <div className={`${tableWrapCls} no-print`}>
                 <table className="w-full text-sm">
                   <thead className={theadCls}>
                     <tr>
-                      {activeColumns.map((c) => (
+                      {displayColumns.map((c) => (
                         <th key={c.key} className={c.numeric ? thNumCls : thCls}>
                           {c.label}
                         </th>
@@ -1239,9 +1897,9 @@ export function CustomReportBuilder() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice((resultPage - 1) * 100, resultPage * 100).map((r, i) => (
+                    {displayRows.slice((resultPage - 1) * 100, resultPage * 100).map((r, i) => (
                       <tr key={i} className={`border-t border-line ${trCls}`}>
-                        {activeColumns.map((c) => (
+                        {displayColumns.map((c) => (
                           <td key={c.key} className={c.numeric ? tdNumCls : tdCls}>
                             {fmtCell(c, r[c.key])}
                           </td>
@@ -1252,9 +1910,9 @@ export function CustomReportBuilder() {
                   {totals && (
                     <tfoot>
                       <tr className="border-t-2 border-line font-bold text-ink">
-                        {activeColumns.map((c) => (
+                        {displayColumns.map((c) => (
                           <td key={c.key} className={c.numeric ? tdNumCls : tdCls}>
-                            {c.numeric ? fmtCell(c, totals[c.key] ?? 0) : c.key === activeColumns[0]?.key ? "Total" : ""}
+                            {c.numeric ? fmtCell(c, totals[c.key] ?? 0) : c.key === displayColumns[0]?.key ? "Total" : ""}
                           </td>
                         ))}
                       </tr>
@@ -1262,19 +1920,57 @@ export function CustomReportBuilder() {
                   )}
                 </table>
               </div>
-              {rows.length > 100 && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              {displayRows.length > 100 && (
+                <div className="no-print mt-3 flex flex-wrap items-center gap-2 text-sm">
                   <button type="button" className={btnGhostCls} disabled={resultPage <= 1} onClick={() => setResultPage((pg) => Math.max(1, pg - 1))}>← Previous</button>
-                  <span className="text-muted">Page {resultPage} of {Math.ceil(rows.length / 100)} — totals cover all {rows.length} rows</span>
-                  <button type="button" className={btnGhostCls} disabled={resultPage >= Math.ceil(rows.length / 100)} onClick={() => setResultPage((pg) => pg + 1)}>Next →</button>
+                  <span className="text-muted">Page {resultPage} of {Math.ceil(displayRows.length / 100)} — totals cover all {displayRows.length} rows</span>
+                  <button type="button" className={btnGhostCls} disabled={resultPage >= Math.ceil(displayRows.length / 100)} onClick={() => setResultPage((pg) => pg + 1)}>Next →</button>
                 </div>
               )}
+              {/* Print carries EVERY row, not just the screen page —
+                  and only the report: shop/title/filter header from
+                  the shell, this table, totals. No cards. */}
+              <div className="report-print-only">
+                <div className="builder-print-title">{reportTitle}</div>
+                <div className="builder-print-subtitle">{reportSubtitle}</div>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      {displayColumns.map((c) => (
+                        <th key={c.key} className={c.numeric ? "text-right" : ""}>{c.label}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayRows.map((r, i) => (
+                      <tr key={i}>
+                        {displayColumns.map((c) => (
+                          <td key={c.key} className={c.numeric ? "text-right" : ""}>{fmtCell(c, r[c.key])}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                  {totals && (
+                    <tfoot>
+                      <tr>
+                        {displayColumns.map((c) => (
+                          <td key={c.key} className={c.numeric ? "text-right" : ""}>
+                            {c.numeric ? fmtCell(c, totals[c.key] ?? 0) : c.key === displayColumns[0]?.key ? "Total" : ""}
+                          </td>
+                        ))}
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
             </>
           )}
         </Card>
+        </div>
       )}
 
       {/* Save + saved reports. */}
+      <div className="no-print">
       <Card title="Saved custom reports">
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
@@ -1319,6 +2015,7 @@ export function CustomReportBuilder() {
           </ul>
         )}
       </Card>
+      </div>
     </div>
   );
 }

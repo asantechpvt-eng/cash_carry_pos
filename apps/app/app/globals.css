@@ -1825,6 +1825,9 @@ button {
   .report-print-header {
     display: none !important;
   }
+  .report-print-only {
+    display: none !important;
+  }
 }
 @media print {
   @page report-a4 {
@@ -2013,6 +2016,33 @@ button {
   .report-print-meta {
     font-size: 12px;
     margin-top: 4px;
+  }
+  .report-print-only {
+    display: block !important;
+  }
+  /* Custom Report Builder print (owner Dec 14, 2026: perfect
+     design, no cards): the shell header carries the shop name;
+     the builder's own print block carries the exact report
+     title + date/filter line, so the generic shell title/meta
+     and the result card heading stay off the paper. Setup and
+     saved-reports cards are .no-print and never reach it. */
+  .report-print-area:has(.builder-result) .report-print-title,
+  .report-print-area:has(.builder-result) .report-print-meta {
+    display: none !important;
+  }
+  .builder-result section > div:first-child {
+    display: none !important;
+  }
+  .builder-print-title {
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .builder-print-subtitle {
+    text-align: center;
+    font-size: 12px;
+    margin-bottom: 12px;
   }
   /* Period and printed-at each take their own line. */
   .report-print-meta span {

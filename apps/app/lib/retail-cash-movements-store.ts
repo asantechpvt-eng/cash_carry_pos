@@ -505,3 +505,76 @@ export async function recordCashMovement(
         : expected - input.amount_paisa;
   return { movement: shape(res.rows[0]), expectedDrawerPaisa: after };
 }
+
+export interface ReceivingReportRow {
+  business_date: string;
+  party_name: string | null;
+  receiving_type: string | null;
+  payment_method: string | null;
+  bank_name: string | null;
+  amount_paisa: number;
+  note: string | null;
+  created_by_name: string | null;
+  branch_name: string | null;
+}
+
+/**
+ * Receiving report rows for a date range (owner Dec 14, 2026:
+ * Receiving as a Custom Report Builder dataset). Same movement
+ * rows the till/My Today show — kind='receiving' only, shift-date
+ * basis like fetchCashMovements, branch-scoped by the caller
+ * (null = all branches, owner only; the route enforces the lock).
+ */
+export async function fetchReceivingReport(
+  client: PoolClient,
+  from: string,
+  to: string,
+  branchId: string | null,
+): Promise<ReceivingReportRow[]> {
+  const shift = await fetchShiftSettings(client);
+  const params: unknown[] = [from, to];
+  let where = `m.kind = 'receiving'
+    AND ${businessShiftDateSql("m.business_date", "m.created_at", shift)} BETWEEN $1::date AND $2::date`;
+  if (branchId) {
+    params.push(branchId);
+    where += ` AND m.branch_id = $${params.length}`;
+  }
+  const res = await client.query(
+    `SELECT ${businessShiftDateSql("m.business_date", "m.created_at", shift)}::text AS business_date,
+            m.party_name,
+            COALESCE(h.name, a.name) AS receiving_type,
+            m.payment_method,
+            b.name AS bank_name,
+            m.amount_paisa,
+            m.note,
+            u.full_name AS created_by_name,
+            br.name AS branch_name
+       FROM retail_cash_movements m
+       LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
+       LEFT JOIN accounts a ON a.id = m.account_head_id
+       LEFT JOIN users u ON u.id = m.created_by
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+       LEFT JOIN branches br ON br.id = m.branch_id
+      WHERE ${where}
+      ORDER BY m.created_at`,
+    params,
+  );
+  return res.rows.map((r) => ({
+    business_date: String(r.business_date).slice(0, 10),
+    party_name: (r.party_name as string | null) ?? null,
+    receiving_type: (r.receiving_type as string | null) ?? null,
+    payment_method:
+      r.payment_method === "bank_transfer"
+        ? "Bank Transfer"
+        : r.payment_method === "card"
+          ? "Card"
+          : r.payment_method === "cash"
+            ? "Cash"
+            : ((r.payment_method as string | null) ?? null),
+    bank_name: (r.bank_name as string | null) ?? null,
+    amount_paisa: num(r.amount_paisa),
+    note: (r.note as string | null) ?? null,
+    created_by_name: (r.created_by_name as string | null) ?? null,
+    branch_name: (r.branch_name as string | null) ?? null,
+  }));
+}
