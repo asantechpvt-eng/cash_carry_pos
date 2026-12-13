@@ -737,7 +737,7 @@ export function FilterSelect({
  *  line up in even columns, date range / search pickers span two,
  *  no wrap scatter at any width. Parent card carries @container. */
 export const filterGridCls =
-  "grid grid-cols-1 items-end gap-3 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4 @7xl:grid-cols-6";
+  "grid grid-cols-1 items-end gap-3 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4 @6xl:grid-cols-6";
 
 // ---------------------------------------------------------------------------
 // The bar itself — premium card shell: gradient accent edge, fields,
