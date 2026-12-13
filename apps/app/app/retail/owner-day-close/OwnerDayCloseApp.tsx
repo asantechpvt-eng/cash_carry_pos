@@ -186,7 +186,7 @@ function StatCard({
   const negative = paisa < 0;
   if (tone === "hero") {
     return (
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 p-5 text-white shadow-lg shadow-emerald-900/20">
+      <div className="stat-card relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 p-5 text-white shadow-lg shadow-emerald-900/20">
         <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -bottom-14 -left-6 h-28 w-28 rounded-full bg-white/10" />
         <div className="relative text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-100">
@@ -211,7 +211,7 @@ function StatCard({
         : "from-teal-400 to-emerald-500";
   return (
     <div
-      className={`relative overflow-hidden rounded-3xl border p-5 shadow-sm ${
+      className={`stat-card relative overflow-hidden rounded-3xl border p-5 shadow-sm ${
         negative
           ? "border-red-500/40 bg-red-500/[0.06]"
           : "border-line bg-panel"

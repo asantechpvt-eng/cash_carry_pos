@@ -1277,7 +1277,7 @@ export function CustomReportBuilder() {
       {/* Save + saved reports. */}
       <Card title="Saved custom reports">
         <div className="mb-3 flex flex-wrap items-end gap-3">
-          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
             Save this report as
             <input
               type="text"

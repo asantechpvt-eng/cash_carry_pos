@@ -32,6 +32,7 @@ import { useState, type ReactNode } from "react";
 import { btnGhostCls } from "../../components/ui";
 import {
   FilterDateRange,
+  filterGridCls,
   FilterPicker,
   FilterSelect,
   useRetailCustomers,
@@ -142,7 +143,7 @@ export function NimbusReportFilter({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
+    <div className="@container overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
       <div className="h-1 bg-grad-primary" aria-hidden />
       <div className="space-y-3 px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
@@ -194,7 +195,7 @@ export function NimbusReportFilter({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className={filterGridCls}>
           {range && onRangeChange ? (
             <FilterDateRange range={range} onChange={onRangeChange} />
           ) : null}
@@ -239,7 +240,7 @@ export function NimbusReportFilter({
               </button>
             </div>
             {showMore && (
-              <div className="flex flex-wrap items-end gap-3">
+              <div className={filterGridCls}>
                 {item ? (
                   <FilterPicker
                     label="Item Code"
@@ -263,7 +264,7 @@ export function NimbusReportFilter({
                   />
                 ) : null}
                 {department ? (
-                  <span className="min-w-[180px] flex-1">
+                  <span className="block min-w-0">
                     <FilterSelect
                       label="Department"
                       value={department.value}
@@ -286,7 +287,7 @@ export function NimbusReportFilter({
           </>
         )}
         {extra ? (
-          <div className="flex flex-wrap items-end gap-3">{extra}</div>
+          <div className={filterGridCls}>{extra}</div>
         ) : null}
 
         {(applyDepartment || applyItem) && (

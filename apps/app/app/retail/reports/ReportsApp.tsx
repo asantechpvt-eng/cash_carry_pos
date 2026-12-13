@@ -2953,8 +2953,8 @@ function InventoryWorthSection() {
             <StatCard label="Products in Stock" value={String(report.total_rows)} sub={debouncedQuery === "" ? "With stock on hand" : "Matching your search"} icon={<span aria-hidden>▦</span>} />
             <StatCard label="On Hand Units" value={String(Math.round(report.total_qty * 1000) / 1000)} sub="All units in stock" icon={<span aria-hidden>#</span>} />
           </div>
-          <div className="mb-4 flex flex-wrap items-end gap-3">
-            <label className="block min-w-[240px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          <div className="mb-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-6">
+            <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint sm:col-span-2">
               Search product or SKU
               <input
                 className={inputCls}
@@ -6249,8 +6249,8 @@ function StockHealthSection() {
               on a row to clear it — the counter, the product list and
               return refunds all use the same discount at once.
             </p>
-            <div className="mb-3 flex flex-wrap items-end gap-2">
-              <label className="text-sm text-muted">
+            <div className="mb-3 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
                 No sale in
                 <select
                   className={inputCls}
@@ -6268,7 +6268,7 @@ function StockHealthSection() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm text-muted">
+              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint xl:col-span-2">
                 Search
                 <input
                   type="text"
@@ -6279,7 +6279,7 @@ function StockHealthSection() {
                   aria-label="Search dead stock products"
                 />
               </label>
-              <label className="text-sm text-muted">
+              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
                 Last sold from
                 <input
                   type="date"
@@ -6289,7 +6289,7 @@ function StockHealthSection() {
                   aria-label="Dead stock last sold from"
                 />
               </label>
-              <label className="text-sm text-muted">
+              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
                 Last sold to
                 <input
                   type="date"
@@ -6770,7 +6770,7 @@ function SupplierLedgersSection() {
             <LedgerRangeFilter range={range} onChange={setRange} />
           </div>
         </div>
-        <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
           Search supplier
           <input
             type="text"
@@ -7116,7 +7116,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
         onDownloadCsv={download}
         downloadDisabled={visible.length === 0}
         extra={
-          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
             Search product
             <input
               type="text"
@@ -7269,7 +7269,7 @@ function InventorySnapshotSection() {
         onDownloadCsv={download}
         downloadDisabled={visible.length === 0}
         extra={
-          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
             Search product
             <input
               type="text"
@@ -7449,7 +7449,7 @@ function CutSizeSection() {
         onDownloadCsv={download}
         downloadDisabled={visible.length === 0}
         extra={
-          <label className="block min-w-[220px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
             Search product
             <input
               type="text"
@@ -7936,7 +7936,7 @@ function PurchaseReturnsSection() {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
-        <label className="block min-w-[200px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
           Search
           <input
             className={inputCls}
@@ -7946,10 +7946,12 @@ function PurchaseReturnsSection() {
             aria-label="Search purchase returns"
           />
         </label>
-        <ExportButtons base="/api/retail/exports/purchase-returns" query={exportQuery} />
-        <a href="/retail/purchase-returns" className="text-sm font-semibold text-accent underline underline-offset-2">
-          Open Purchase Return
-        </a>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2 @md:col-span-2">
+          <ExportButtons base="/api/retail/exports/purchase-returns" query={exportQuery} />
+          <a href="/retail/purchase-returns" className="text-sm font-semibold whitespace-nowrap text-accent underline underline-offset-2">
+            Open Purchase Return
+          </a>
+        </span>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading purchase returns…</p>}
@@ -8191,7 +8193,7 @@ function BranchTransfersSection() {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
-        <label className="block min-w-[200px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
           Search
           <input
             className={inputCls}

@@ -501,7 +501,7 @@ export function FilterPicker({
   };
 
   return (
-    <div ref={boxRef} onKeyDown={onBoxKeyDown} className="relative min-w-[220px] flex-1">
+    <div ref={boxRef} onKeyDown={onBoxKeyDown} className="relative min-w-0 flex-1 @md:col-span-2">
       <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
         {label}
         {value ? (
@@ -615,12 +615,12 @@ export function FilterDateRange({
 }) {
   const active = matchQuickRange(range);
   return (
-    <div className="min-w-[280px] flex-1">
+    <div className="min-w-0 flex-1 @md:col-span-2">
       <span className="block text-xs font-semibold uppercase tracking-wider text-faint">
         Date range
       </span>
-      <div className="mt-1 flex flex-wrap items-end gap-2">
-        <label className="text-sm text-muted">
+      <div className="mt-1 grid grid-cols-2 items-end gap-2">
+        <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
           From
           <input
             type="date"
@@ -630,7 +630,7 @@ export function FilterDateRange({
             aria-label="From date"
           />
         </label>
-        <label className="text-sm text-muted">
+        <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
           To
           <input
             type="date"
@@ -642,7 +642,7 @@ export function FilterDateRange({
         </label>
       </div>
       {showQuick && (
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Quick date ranges">
+        <div className="mt-2 flex flex-wrap gap-1.5 @md:flex-nowrap" role="group" aria-label="Quick date ranges">
           {QUICK_RANGES.map((q) => (
             <button
               key={q.key}
@@ -686,7 +686,7 @@ export function FilterSelect({
   ariaLabel?: string;
 }) {
   return (
-    <label className="block min-w-[180px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+    <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
       {label}
       <select
         className={selectCls}
@@ -713,6 +713,14 @@ export function FilterSelect({
     </label>
   );
 }
+
+/** Aligned filter grid (owner Dec 13, 2026: filter layout over-spaced,
+ *  From/To stacked far left with huge empty space). Container-width
+ *  columns so the card fits sidebar-open and closed alike: fields
+ *  line up in even columns, date range / search pickers span two,
+ *  no wrap scatter at any width. Parent card carries @container. */
+export const filterGridCls =
+  "grid grid-cols-1 items-end gap-3 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4 @7xl:grid-cols-6";
 
 // ---------------------------------------------------------------------------
 // The bar itself — premium card shell: gradient accent edge, fields,
@@ -745,7 +753,7 @@ export function PremiumFilterBar({
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
+    <div className="@container overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
       <div className="h-1 bg-grad-primary" aria-hidden />
       <div className="space-y-3 px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
@@ -778,7 +786,7 @@ export function PremiumFilterBar({
             )}
           </span>
         </div>
-        {!collapsed && <div className="flex flex-wrap items-end gap-3">{children}</div>}
+        {!collapsed && <div className={filterGridCls}>{children}</div>}
         {activeChips && activeChips.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
             <span className="text-xs text-muted">Filtered by:</span>

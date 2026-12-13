@@ -1923,7 +1923,7 @@ button {
   }
   /* Premium print language (owner Dec 13, 2026: print design
      broken — cards clipped, headings plain): shaded repeating
-     header row, zebra rows, totals band, clean summary grid. */
+     header row, zebra rows, totals band. */
   .report-print-area thead th {
     background: #065f46 !important;
     color: #fff !important;
@@ -1949,10 +1949,13 @@ button {
     text-align: right !important;
     white-space: nowrap !important;
   }
-  .report-print-area .grid {
-    display: grid !important;
-    grid-template-columns: repeat(4, 1fr) !important;
-    gap: 8px !important;
+  /* Summary/stat cards never print (owner Dec 13, 2026: "print m
+     pdf etc m ye chezain ni ani chahye") — screen keeps the cards;
+     paper/PDF is heading, table and totals only. The grid that
+     held only cards collapses with them (no empty band). */
+  .report-print-area .stat-card,
+  .report-print-area .grid:has(> .stat-card) {
+    display: none !important;
   }
   .report-print-area section {
     break-inside: auto;
