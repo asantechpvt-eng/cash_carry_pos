@@ -1900,6 +1900,12 @@ button {
   .report-print-area a[href^="/retail/"] {
     display: none !important;
   }
+  /* Collapse arrows, heading marks and screen summaries are UI. */
+  .report-print-area .card-heading-mark,
+  .report-print-area .card-collapse-arrow,
+  .report-print-area .card-summary {
+    display: none !important;
+  }
   /* Cards flatten to plain sections; scrolled table wrappers open
      up so no column is clipped at the page edge. */
   .report-print-area section {

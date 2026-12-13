@@ -313,12 +313,12 @@ export function Card({
   const [open, setOpen] = useState(defaultOpen);
   const heading = (
     <>
-      <span className="h-4 w-1 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
+      <span className="card-heading-mark h-4 w-1 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
       {title}
       {collapsible && (
-        <span aria-hidden className="text-sm text-muted">{open ? "▾" : "▸"}</span>
+        <span aria-hidden className="card-collapse-arrow text-sm text-muted">{open ? "▾" : "▸"}</span>
       )}
-      {summary ? <span className="text-sm font-semibold text-muted">{summary}</span> : null}
+      {summary ? <span className="card-summary text-sm font-semibold text-muted">{summary}</span> : null}
     </>
   );
   return (

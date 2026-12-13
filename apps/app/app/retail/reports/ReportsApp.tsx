@@ -6186,7 +6186,7 @@ function StockHealthSection() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted">Full Stock Health report export:</span>
+            <span className="no-print text-sm text-muted">Full Stock Health report export:</span>
             <ExportButtons base="/api/retail/exports/stock-health" query={exportQuery} />
           </div>
 
@@ -6238,7 +6238,7 @@ function StockHealthSection() {
             summary={`${deadTotal} products · ${formatPaisa(deadValue)} locked`}
             action={
               <span className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-muted">Print dead stock only:</span>
+                <span className="no-print text-sm text-muted">Print dead stock only:</span>
                 <ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=dead`} />
               </span>
             }
@@ -6327,7 +6327,7 @@ function StockHealthSection() {
               <EmptyNote>No products match these filters.</EmptyNote>
             ) : (
               <>
-                <p className="mb-3 text-sm text-muted">
+                <p className="no-print mb-3 text-sm text-muted">
                   {deadTotal} dead product{deadTotal === 1 ? "" : "s"} ·{" "}
                   {formatPaisa(deadValue)} locked at batch cost
                   {totalPages > 1 && ` · Page ${page} of ${totalPages}`}
@@ -6344,7 +6344,7 @@ function StockHealthSection() {
                         <th className={reportThNumCls}>Stock Value</th>
                         <th className={reportThNumCls}>Retail</th>
                         <th className={reportThCls}>Discount</th>
-                        <th className={reportThCls}>Action</th>
+                        <th className={`${reportThCls} no-print`}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -6367,7 +6367,7 @@ function StockHealthSection() {
                               "—"
                             )}
                           </td>
-                          <td className={tdCls}>
+                          <td className={`${tdCls} no-print`}>
                             <DeadStockDiscountButton
                               productId={d.product_id}
                               productName={d.name}
@@ -6382,7 +6382,7 @@ function StockHealthSection() {
                   </table>
                 </div>
                 {totalPages > 1 && (
-                  <div className="mt-3 flex items-center gap-2">
+                  <div className="no-print mt-3 flex items-center gap-2">
                     <button
                       type="button"
                       className={btnGhostCls}
