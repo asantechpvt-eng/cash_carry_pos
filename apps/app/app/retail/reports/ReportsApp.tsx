@@ -7851,6 +7851,18 @@ function PurchaseReturnsSection() {
 
   return (
     <Card title="Purchase Return Report">
+      <span
+        hidden
+        data-print-filter-line={[
+          supplier !== "all"
+            ? `Supplier: ${suppliers?.find((x) => x.id === supplier)?.label ?? supplier}`
+            : "",
+          status !== "all" ? `Status: ${PURCHASE_RETURN_STATUS_LABELS[status] ?? status}` : "",
+          range === null ? "All time" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock returned to suppliers — draft, sent and cancelled. Only a sent return has
         taken stock out and reduced what the shop owes the supplier; a draft is still

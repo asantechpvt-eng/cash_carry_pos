@@ -2231,11 +2231,25 @@ const branchRole = await sessionRole(session);
         mainBranchId,
         pageSize: null,
       });
+      const supplierId = url.searchParams.get("supplier_id");
+      let supplierName: string | null = report.rows[0]?.supplier_name ?? null;
+      if (supplierId && !supplierName) {
+        const nameRes = await client.query(
+          "SELECT name FROM suppliers WHERE id = $1",
+          [supplierId],
+        );
+        supplierName = (nameRes.rows[0]?.name as string | undefined) ?? null;
+      }
       return withShopName(
         purchaseReturnsExportTable(
           report.rows,
           from === "" ? null : from,
           to === "" ? null : to,
+          {
+            supplierName: supplierId ? supplierName : null,
+            status: url.searchParams.get("status") ?? "all",
+            q: (url.searchParams.get("q") ?? "").trim(),
+          },
         ),
       );
     }

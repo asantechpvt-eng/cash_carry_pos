@@ -163,7 +163,13 @@ export function ReportPrintShell({
       const month =
         area.querySelector<HTMLInputElement>('input[type="month"]')?.value || null;
       if (periodRef.current) {
-        periodRef.current.textContent = reportPrintPeriod({ dates, month }) ?? "";
+        const period = reportPrintPeriod({ dates, month }) ?? "";
+        const filterLine =
+          area.querySelector<HTMLElement>("[data-print-filter-line]")?.dataset
+            .printFilterLine ?? "";
+        periodRef.current.textContent = [period, filterLine]
+          .filter(Boolean)
+          .join(" · ");
       }
       if (generatedRef.current) {
         generatedRef.current.textContent = reportPrintGeneratedAt(new Date());

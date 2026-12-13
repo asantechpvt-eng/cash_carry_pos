@@ -1597,6 +1597,7 @@ export function purchaseReturnsExportTable(
   rows: readonly PurchaseReturnReportExportRow[],
   from: string | null,
   to: string | null,
+  filter?: { supplierName?: string | null; status?: string; q?: string },
 ): ExportTable {
   const range =
     from !== null && to !== null
@@ -1612,7 +1613,7 @@ export function purchaseReturnsExportTable(
     s === "sent" ? "Sent" : s === "draft" ? "Draft" : s === "cancelled" ? "Cancelled" : s;
   return {
     title: "Purchase Return Report",
-    subtitle: `${range} · Sent claim ${formatPaisa(claimOf("sent"))} · Draft claim ${formatPaisa(claimOf("draft"))} · Cancelled ${formatPaisa(claimOf("cancelled"))} (not counted)`,
+    subtitle: `${range}${filter?.supplierName ? ` · Supplier: ${filter.supplierName}` : ""}${filter?.status && filter.status !== "all" ? ` · Status: ${statusLabel(filter.status)}` : ""}${filter?.q ? ` · Search: ${filter.q}` : ""} · Sent claim ${formatPaisa(claimOf("sent"))} · Draft claim ${formatPaisa(claimOf("draft"))} · Cancelled ${formatPaisa(claimOf("cancelled"))} (not counted)`,
     columns: [
       { key: "return_no", header: "Return" },
       { key: "created_date", header: "Date" },
