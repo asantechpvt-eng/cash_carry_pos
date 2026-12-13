@@ -95,6 +95,44 @@ test("flat_off is capped at the line total", () => {
   assert.equal(ev.lineDiscountsPaisa[0], 4000);
 });
 
+test("Default Discount flat amount is per item and scales with quantity (owner Dec 13)", () => {
+  // Owner screenshot: AISA MUSTRED OIL 500ML Rs 300, qty 3, Disc
+  // showed Rs 30 once (total Rs 870) — per item it is Rs 30 × 3
+  // = Rs 90, total Rs 810.
+  const ddFlat = scheme({
+    type: "flat_off",
+    config: { productId: P1, amountPaisa: 3000, defaultDiscount: true },
+  });
+  const at = (qty: number) =>
+    evaluateSchemes(
+      [line({ qty, unitPricePaisa: 30000, lineTotalPaisa: 30000 * qty })],
+      [ddFlat],
+      NOW,
+    ).lineDiscountsPaisa[0];
+  assert.equal(at(1), 3000);
+  assert.equal(at(2), 6000);
+  assert.equal(at(3), 9000);
+  assert.equal(30000 * 3 - at(3), 81000); // Rs 810 net
+  // Decimal quantity scales too, capped at the line total.
+  assert.equal(at(2.5), 7500);
+  const capped = scheme({
+    type: "flat_off",
+    config: { productId: P1, amountPaisa: 99999, defaultDiscount: true },
+  });
+  assert.equal(
+    evaluateSchemes([line({ qty: 3, unitPricePaisa: 4000, lineTotalPaisa: 12000 })], [capped], NOW)
+      .lineDiscountsPaisa[0],
+    12000,
+  );
+  // A promotion flat_off (no marker) stays per line, as labelled.
+  const promo = scheme({ type: "flat_off", config: { productId: P1, amountPaisa: 3000 } });
+  assert.equal(
+    evaluateSchemes([line({ qty: 3, unitPricePaisa: 30000, lineTotalPaisa: 90000 })], [promo], NOW)
+      .lineDiscountsPaisa[0],
+    3000,
+  );
+});
+
 test("buy_x_get_y produces free lines valued at the line price, no paisa discount", () => {
   const bxgy = scheme({ type: "buy_x_get_y", config: { productId: P1, buyQty: 2, getQty: 1 } });
   const ev = evaluateSchemes([line({ qty: 5, lineTotalPaisa: 50000 })], [bxgy], NOW);

@@ -15,7 +15,15 @@
 //     consume (the complete sets) are excluded from per-line schemes;
 //     leftover quantities on those lines still qualify.
 //   * percent_off rounds each line's discount DOWN to whole paisa.
-//   * flat_off is per matching line, capped at that line's total.
+//   * flat_off is per matching line, capped at that line's total —
+//     EXCEPT a product's Default Discount (config.defaultDiscount,
+//     owner Dec 13: "quantity brhany sy discount b to per item k
+//     hisb sy brhna chahye tha na?"): that amount is PER ITEM
+//     (Retaillion MAXUNITDISCRS, the net-unit-price displays and
+//     the return saving all read it per unit), so it scales with
+//     quantity — Rs 30 off × qty 3 = Rs 90 off, capped at the
+//     line total. Promotion flat_off / Happy Hours flat stay
+//     per line, exactly as their screens label them.
 //   * buy_x_get_y free quantity = floor(qty / buyQty) × getQty, and
 //     never more than the line qty itself. Free units are EXTRA
 //     units added at Rs 0 (buy 2 get 1: pay for 2, take 3).
@@ -235,7 +243,10 @@ export function describeScheme(
       text = `${c.percent ?? 0}% off ${target}`;
       break;
     case "flat_off":
-      text = `${rsText(c.amountPaisa ?? 0)} off each item line (${target})`;
+      text =
+        c.defaultDiscount === true
+          ? `${rsText(c.amountPaisa ?? 0)} off per item (${target})`
+          : `${rsText(c.amountPaisa ?? 0)} off each item line (${target})`;
       break;
     case "bundle": {
       const parts = (c.lines ?? []).map((l) => `${l.qty} item(s)`).join(" + ");
@@ -299,6 +310,23 @@ export function freeQtyFor(buyQty: number, getQty: number, purchasedQty: number)
   if (buyQty <= 0 || getQty <= 0 || purchasedQty < buyQty) return 0;
   const free = Math.floor(purchasedQty / buyQty) * getQty;
   return Math.min(free, purchasedQty);
+}
+
+/** (owner Dec 13) A flat_off scheme's discount for `qty` units of
+ *  a line worth `effectiveTotalPaisa`: a Default Discount amount
+ *  is per item, so it multiplies by quantity; a promotion
+ *  flat_off is per line, once. Both cap at the line total, so a
+ *  discount can never exceed what the line is worth. */
+function flatOffDiscountPaisa(
+  scheme: RetailScheme,
+  qty: number,
+  effectiveTotalPaisa: number,
+): number {
+  const amt = scheme.config.amountPaisa ?? 0;
+  if (amt <= 0 || qty <= 0) return 0;
+  const raw =
+    scheme.config.defaultDiscount === true ? Math.round(amt * qty) : amt;
+  return Math.min(raw, effectiveTotalPaisa);
 }
 
 export function evaluateSchemes(
@@ -399,8 +427,13 @@ export function evaluateSchemes(
           }
         }
       } else if (scheme.type === "flat_off") {
-        if (qty >= remainingQty[i]) {
-          best = Math.max(best, Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal));
+        // (owner Dec 13) A Default Discount is per item: the
+        // forgone saving for a consumed quantity is amount ×
+        // that quantity, even when a leftover stays. A promotion
+        // flat_off is per line — only forgone when the whole
+        // remaining line is consumed.
+        if (scheme.config.defaultDiscount === true || qty >= remainingQty[i]) {
+          best = Math.max(best, flatOffDiscountPaisa(scheme, qty, effectiveTotal));
         }
       }
     }
@@ -513,9 +546,8 @@ export function evaluateSchemes(
           bestFree = null;
         }
       } else if (scheme.type === "flat_off") {
-        const amt = scheme.config.amountPaisa ?? 0;
-        if (amt <= 0) continue;
-        const d = Math.min(amt, effectiveTotal);
+        const d = flatOffDiscountPaisa(scheme, qty, effectiveTotal);
+        if (d <= 0) continue;
         if (d > bestDiscount) {
           bestDiscount = d;
           bestScheme = scheme;
