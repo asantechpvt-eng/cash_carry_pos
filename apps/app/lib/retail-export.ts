@@ -1105,6 +1105,84 @@ export function stockHealthExportTable(report: StockHealthReportLike): ExportTab
   };
 }
 
+/** Dead stock only (owner Dec 13, 2026: "just iska print niklana
+ *  ho to kasy nikly ga") — the filtered dead list with its locked
+ *  total, nothing else from Stock Health. */
+export function deadStockExportTable(
+  report: StockHealthReportLike & { dead_stock_total?: number; dead_stock_value_paisa?: number },
+  filterNote?: string,
+): ExportTable {
+  const totalValue = report.dead_stock.reduce((s, d) => s + d.stock_value_paisa, 0);
+  const totalQty = report.dead_stock.reduce((s, d) => s + d.stock_qty, 0);
+  return {
+    title: "Dead Stock Report",
+    subtitle: `${report.dead_stock.length} dead products · locked value Rs ${(totalValue / 100).toLocaleString("en-PK", { minimumFractionDigits: 2 })}.${filterNote ? ` ${filterNote}` : ""}`,
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Product" },
+      { key: "stock_qty", header: "Stock Qty", format: "qty" },
+      { key: "stock_value_paisa", header: "Locked Value (Rs)", format: "money" },
+      { key: "last_sale_date", header: "Last Sale" },
+      { key: "days_since_last_sale", header: "Days Since Last Sale" },
+    ],
+    rows: report.dead_stock.map((d) => [
+      d.sku, d.name, d.stock_qty, d.stock_value_paisa,
+      d.last_sale_date ?? "Never sold", d.days_since_last_sale ?? "",
+    ]),
+    totals: ["Total", `${report.dead_stock.length} products`, totalQty, totalValue, "", ""],
+  };
+}
+
+export interface StockAgeingBucketLike {
+  label: string;
+  batch_count: number;
+  qty: number;
+  value_paisa: number;
+}
+
+/** One Stock Health section only (owner Dec 13, 2026: each section
+ *  prints separately). */
+export function stockHealthSectionExportTable(
+  section: "reorder" | "fast" | "slow" | "ageing",
+  report: StockHealthReportLike & { ageing?: StockAgeingBucketLike[] },
+): ExportTable {
+  if (section === "ageing") {
+    const buckets = report.ageing ?? [];
+    return {
+      title: "Stock Ageing Report",
+      subtitle: "Batch age from received date; older stock valued at batch cost.",
+      columns: [
+        { key: "label", header: "Batch Age" },
+        { key: "batch_count", header: "Batches", format: "int" },
+        { key: "qty", header: "Quantity on Hand", format: "qty" },
+        { key: "value_paisa", header: "Value at Cost (Rs)", format: "money" },
+      ],
+      rows: buckets.map((b) => [b.label, b.batch_count, b.qty, b.value_paisa]),
+      totals: ["Total", buckets.reduce((s, b) => s + b.batch_count, 0), buckets.reduce((s, b) => s + b.qty, 0), buckets.reduce((s, b) => s + b.value_paisa, 0)],
+    };
+  }
+  const rows = section === "reorder" ? report.suggested_reorder : section === "fast" ? report.movers.fast : report.movers.slow;
+  const title = section === "reorder" ? "Suggested Reorder Report" : section === "fast" ? "Fast Movers Report (30 days)" : "Slow Movers Report (30 days)";
+  return {
+    title,
+    subtitle: `${rows.length} products.`,
+    columns: [
+      { key: "sku", header: "SKU" },
+      { key: "name", header: "Product" },
+      { key: "stock_qty", header: "Stock Qty", format: "qty" },
+      { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
+      { key: "last_sale_date", header: "Last Sale" },
+      { key: "units_sold_30d", header: "Units Sold 30d", format: "qty" },
+      ...(section === "reorder" ? [{ key: "suggested_reorder_qty", header: "Suggested Reorder Qty", format: "qty" as const }] : []),
+    ],
+    rows: rows.map((r) => [
+      r.sku, r.name, r.stock_qty, r.stock_value_paisa, r.last_sale_date ?? "Never sold", r.units_sold_30d,
+      ...(section === "reorder" ? [r.suggested_reorder_qty ?? ""] : []),
+    ]),
+    totals: ["Total", `${rows.length} products`, rows.reduce((s, r) => s + r.stock_qty, 0), rows.reduce((s, r) => s + r.stock_value_paisa, 0), "", rows.reduce((s, r) => s + r.units_sold_30d, 0), ...(section === "reorder" ? [""] : [])],
+  };
+}
+
 /** The day-grouped sales report (GET /api/retail/reports/sales)
  *  as an export table, with the totals row the screen renders as
  *  its table footer. */

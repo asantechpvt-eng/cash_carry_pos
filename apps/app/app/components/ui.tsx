@@ -4,7 +4,7 @@
 // system (layered-elevation panels with a top sheen, emerald→teal
 // gradient primary actions, readable contrast). Every screen that
 // builds on these inherits the design-program upgrades centrally.
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { rememberBackReturn } from "@/lib/sidebar-scroll";
@@ -295,23 +295,52 @@ export function Card({
   title,
   children,
   action,
+  collapsible = false,
+  defaultOpen = true,
+  summary,
 }: {
   /** Plain text on most screens; a node where a heading carries a
    *  mark of its own (e.g. a section's colour dot — SectionName). */
   title: ReactNode;
   children: ReactNode;
   action?: ReactNode;
+  /** Owner Dec 13, 2026: "or collapse b lgy hony chahye" — section
+   *  header toggles the body; summary stays visible collapsed. */
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  summary?: ReactNode;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const heading = (
+    <>
+      <span className="h-4 w-1 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
+      {title}
+      {collapsible && (
+        <span aria-hidden className="text-sm text-muted">{open ? "▾" : "▸"}</span>
+      )}
+      {summary ? <span className="text-sm font-semibold text-muted">{summary}</span> : null}
+    </>
+  );
   return (
     <section className="panel-sheen rounded-2xl border border-line bg-panel p-6 shadow-lg transition-colors duration-200 hover:border-line2">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2.5 text-base font-extrabold tracking-tight text-ink">
-          <span className="h-4 w-1 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
-          {title}
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {collapsible ? (
+          <button
+            type="button"
+            className="flex items-center gap-2.5 text-left text-base font-extrabold tracking-tight text-ink"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {heading}
+          </button>
+        ) : (
+          <h2 className="flex items-center gap-2.5 text-base font-extrabold tracking-tight text-ink">
+            {heading}
+          </h2>
+        )}
         {action}
       </div>
-      <div className="card-body mt-4">{children}</div>
+      {(!collapsible || open) && <div className="card-body mt-4">{children}</div>}
     </section>
   );
 }

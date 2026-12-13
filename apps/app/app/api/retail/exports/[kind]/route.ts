@@ -72,7 +72,9 @@ import {
   salespersonSalesExportTable,
   salesReportExportTable,
   stockExportTable,
+  deadStockExportTable,
   stockHealthExportTable,
+  stockHealthSectionExportTable,
   supplierLedgerExportTable,
   supplierLedgerListExportTable,
   supplierPayablesExportTable,
@@ -2259,6 +2261,19 @@ const branchRole = await sessionRole(session);
       branchId: branchFilter,
       mainBranchId,
     });
+    const sectionParam = url.searchParams.get("section");
+    if (sectionParam === "reorder" || sectionParam === "fast" || sectionParam === "slow" || sectionParam === "ageing") {
+      return withShopName(stockHealthSectionExportTable(sectionParam, report));
+    }
+    if (sectionParam === "dead") {
+      const notes = [
+        `No sale in ${deadDays} days.`,
+        (url.searchParams.get("category") ?? "") !== "" ? `Category: ${url.searchParams.get("category")}.` : "",
+        (url.searchParams.get("q") ?? "") !== "" ? `Search: ${url.searchParams.get("q")}.` : "",
+        range?.from ? `Last sold ${range.from} to ${range.to}.` : "",
+      ].filter(Boolean).join(" ");
+      return withShopName(deadStockExportTable(report, notes));
+    }
     return stockHealthExportTable(report);
   });
   if (table === null) {

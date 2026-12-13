@@ -6186,11 +6186,16 @@ function StockHealthSection() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted">Stock health export:</span>
+            <span className="text-sm text-muted">Full Stock Health report export:</span>
             <ExportButtons base="/api/retail/exports/stock-health" query={exportQuery} />
           </div>
 
-          <Card title="Suggested reorder (based on recent sales)">
+          <Card
+            title="Suggested reorder (based on recent sales)"
+            collapsible
+            summary={`${report.suggested_reorder.length} products`}
+            action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=reorder`} />}
+          >
             <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
               For each product: average daily sales over the last 30 days, how many days the
               current stock lasts at that rate, and the quantity needed to cover the lead
@@ -6227,7 +6232,17 @@ function StockHealthSection() {
             )}
           </Card>
 
-          <Card title={`Dead stock — no sale in ${effectiveDeadDays} days`}>
+          <Card
+            title={`Dead stock — no sale in ${effectiveDeadDays} days`}
+            collapsible
+            summary={`${deadTotal} products · ${formatPaisa(deadValue)} locked`}
+            action={
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted">Print dead stock only:</span>
+                <ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=dead`} />
+              </span>
+            }
+          >
             <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
               Stock that has not sold for the chosen window. Pick a
               threshold, filter by category, and set a Default Discount
@@ -6392,7 +6407,13 @@ function StockHealthSection() {
           </Card>
 
           <div className="grid gap-6 xl:grid-cols-2">
-            <Card title="Fast movers — last 30 days">
+            <Card
+              title="Fast movers — last 30 days"
+              collapsible
+              defaultOpen={false}
+              summary={`Top ${Math.min(10, report.movers.fast.length)}`}
+              action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=fast`} />}
+            >
               {report.movers.fast.length === 0 ? (
                 <EmptyNote>No sales in the last 30 days.</EmptyNote>
               ) : (
@@ -6413,7 +6434,13 @@ function StockHealthSection() {
                 </div>
               )}
             </Card>
-            <Card title="Slow movers — last 30 days">
+            <Card
+              title="Slow movers — last 30 days"
+              collapsible
+              defaultOpen={false}
+              summary={`Top ${Math.min(10, report.movers.slow.length)}`}
+              action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=slow`} />}
+            >
               {report.movers.slow.length === 0 ? (
                 <EmptyNote>No sales in the last 30 days.</EmptyNote>
               ) : (
@@ -6436,7 +6463,13 @@ function StockHealthSection() {
             </Card>
           </div>
 
-          <Card title="Stock ageing — by batch age">
+          <Card
+            title="Stock ageing — by batch age"
+            collapsible
+            defaultOpen={false}
+            summary={formatPaisa(ageingValue)}
+            action={<ExportButtons base="/api/retail/exports/stock-health" query={`${exportQuery}&section=ageing`} />}
+          >
             <div className={tableWrapCls}>
               <table className="w-full text-sm">
                 <thead className={reportTheadCls}>
@@ -6618,7 +6651,7 @@ function AccountLedgerSection() {
             </div>
           )}
           {picked && (
-            <Card title={`${picked.code} — ${picked.name}: entries`}>
+            <Card title={`${picked.code} — ${picked.name}: entries`} collapsible>
               {report.lines.length === 0 ? (
                 <EmptyNote>No entries for this account in this range.</EmptyNote>
               ) : (
@@ -7665,7 +7698,7 @@ function InventoryAgeingSaleSection() {
             {rowsPaging.pager}
             </div>
           )}
-          <Card title="Slow movers — last 30 days">
+          <Card title="Slow movers — last 30 days" collapsible defaultOpen={false}>
             {slowMovers.length === 0 ? (
               <EmptyNote>No slow movers.</EmptyNote>
             ) : (
