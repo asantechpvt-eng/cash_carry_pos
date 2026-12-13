@@ -18,6 +18,7 @@ import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
 import {
+  branchBatchWhereClause,
   branchOfLocation,
   effectiveActorBranchId,
   fetchMainBranchId,
@@ -417,6 +418,71 @@ export async function createPurchaseReturn(
     }
     resolved.push({ product_id: item.product_id, batch_id: batchId, qty: item.qty, cost_paisa: cost, grn_item_id: item.grn_item_id });
   }
+  // (Dec 13, 2026 scan return) A branch-named return is blocked
+  // at creation when any product's total return qty passes that
+  // branch's stock on hand (Nimbus RTV sense; sell-without-stock
+  // never applies here). Branch staff may only name their own
+  // branch. The send-time deduction re-checks regardless.
+  if (input.branch_id) {
+    const br = await client.query("SELECT id FROM branches WHERE id = $1", [input.branch_id]);
+    if (br.rowCount === 0) return { error: "Branch not found" };
+    if (grnBranchId !== null && grnBranchId !== input.branch_id) {
+      return { error: "This return belongs to the GRN's branch" };
+    }
+    if (scopedCreate) {
+      const actor = await client.query<{ branch_id: string | null; role_name: string | null }>(
+        `SELECT u.branch_id, lower(r.name) AS role_name
+           FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
+        [session.userId],
+      );
+      const actorBranchId = effectiveActorBranchId(
+        actor.rows[0]?.role_name ?? null,
+        actor.rows[0]?.branch_id ?? null,
+        await fetchMainBranchId(client, session.tenantId),
+      );
+      if (actorBranchId !== null && actorBranchId !== input.branch_id) {
+        return { error: "Branch staff can only return their own branch's stock" };
+      }
+    }
+    const scope = await resolveBranchStockScope(client, session.tenantId, input.branch_id);
+    const clause = branchBatchWhereClause(scope, 2);
+    const wanted = new Map<string, number>();
+    for (const line of resolved) {
+      wanted.set(line.product_id, (wanted.get(line.product_id) ?? 0) + line.qty);
+    }
+    for (const [productId, qty] of wanted) {
+      const onHand = await client.query(
+        `SELECT COALESCE(SUM(qty_on_hand), 0) AS qty FROM stock_batches
+          WHERE product_id = $1${clause.sql}`,
+        [productId, ...clause.params],
+      );
+      const available = num(onHand.rows[0].qty);
+      if (qty > available + 1e-9) {
+        const p = await client.query("SELECT name, base_unit FROM products WHERE id = $1", [productId]);
+        return {
+          error: `Only ${available} ${p.rows[0]?.base_unit ?? ""} of "${p.rows[0]?.name ?? "this product"}" is in stock at this branch — more than the stock cannot be returned.`,
+        };
+      }
+    }
+    // A named batch also caps at its own stock.
+    const wantedBatch = new Map<string, number>();
+    for (const line of resolved) {
+      if (line.batch_id) wantedBatch.set(line.batch_id, (wantedBatch.get(line.batch_id) ?? 0) + line.qty);
+    }
+    for (const [batchId, qty] of wantedBatch) {
+      const b = await client.query(
+        `SELECT b.qty_on_hand, b.batch_no, p.name, p.base_unit FROM stock_batches b
+           JOIN products p ON p.id = b.product_id WHERE b.id = $1`,
+        [batchId],
+      );
+      const available = num(b.rows[0]?.qty_on_hand ?? 0);
+      if (qty > available + 1e-9) {
+        return {
+          error: `Only ${available} ${b.rows[0]?.base_unit ?? ""} of "${b.rows[0]?.name ?? "this product"}" is in batch ${b.rows[0]?.batch_no ?? ""} — more than the batch stock cannot be returned.`,
+        };
+      }
+    }
+  }
   const seq = await client.query<{ n: string }>(
     `SELECT COALESCE(MAX((substring(return_no FROM 5))::bigint), 0) + 1 AS n
        FROM retail_purchase_returns WHERE return_no ~ '^RTV-[0-9]+$'`,
@@ -427,7 +493,7 @@ export async function createPurchaseReturn(
     `INSERT INTO retail_purchase_returns
        (tenant_id, supplier_id, supplier_name, return_no, status, total_claim_paisa, created_by, reason, grn_id, branch_id)
      VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9) RETURNING id`,
-    [session.tenantId, input.supplier_id, input.supplier_name, returnNo, total, session.userId, input.reason, input.grn_id, grnBranchId],
+    [session.tenantId, input.supplier_id, input.supplier_name, returnNo, total, session.userId, input.reason, input.grn_id, input.branch_id ?? grnBranchId],
   );
   const returnId = head.rows[0].id as string;
   for (const line of resolved) {
@@ -752,4 +818,126 @@ export async function cancelPurchaseReturn(
     grn_id: row.grn_id,
   });
   return { purchaseReturn: await fetchReturnDetail(client, returnId) };
+}
+
+/**
+ * (Dec 13, 2026 scan return) Resolve a scanned/typed code — or a
+ * manual name/code search — to returnable products with the
+ * branch's stock, batches (FEFO order) and cost. Every code that
+ * resolves at the counter resolves here: primary barcode, SKU,
+ * alternate barcodes and nested carton/pack unit barcodes (the
+ * matched unit's factor says how many base units one scan is).
+ * Branch: the requested branch, else the actor's own, else the
+ * main branch; branch staff are refused another branch.
+ */
+export async function lookupReturnProducts(
+  client: PoolClient,
+  session: SessionClaims,
+  args: { code?: string | null; q?: string | null; id?: string | null; branchId?: string | null },
+): Promise<
+  | { branch_id: string | null; products: Record<string, unknown>[] }
+  | { error: string; notFound?: boolean }
+> {
+  const actor = await client.query<{ branch_id: string | null; role_name: string | null }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
+    [session.userId],
+  );
+  const mainBranchId = await fetchMainBranchId(client, session.tenantId);
+  const actorBranchId = effectiveActorBranchId(
+    actor.rows[0]?.role_name ?? null,
+    actor.rows[0]?.branch_id ?? null,
+    mainBranchId,
+  );
+  let branchId = args.branchId ?? actorBranchId ?? mainBranchId;
+  if (actorBranchId !== null) {
+    if (args.branchId && args.branchId !== actorBranchId) {
+      return { error: "Branch staff can only return their own branch's stock" };
+    }
+    branchId = actorBranchId;
+  }
+  if (branchId) {
+    const br = await client.query("SELECT id FROM branches WHERE id = $1", [branchId]);
+    if (br.rowCount === 0) return { error: "Branch not found" };
+  }
+  const scope = await resolveBranchStockScope(client, session.tenantId, branchId);
+
+  const code = (args.code ?? "").trim();
+  const q = (args.q ?? "").trim();
+  let rows: Record<string, unknown>[];
+  if (args.id) {
+    const res = await client.query(
+      `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
+        WHERE id = $1 AND is_active = true`,
+      [args.id],
+    );
+    rows = res.rows;
+  } else if (code) {
+    // Exact code first — primary, SKU, alternate, unit barcode.
+    const res = await client.query(
+      `SELECT p.id, p.name, p.sku, p.barcode, p.base_unit, p.cost_paisa,
+              u.unit_name AS scan_unit, u.factor_to_base AS scan_factor
+         FROM products p
+         LEFT JOIN product_units u ON u.product_id = p.id AND u.barcode = $1
+        WHERE p.is_active = true AND (
+          p.barcode = $1 OR p.sku = $1
+          OR p.id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
+          OR u.id IS NOT NULL
+        )
+        ORDER BY (u.id IS NOT NULL) DESC
+        LIMIT 1`,
+      [code],
+    );
+    rows = res.rows;
+    if (rows.length === 0) return { error: "Product not found — check the barcode and try again.", notFound: true };
+  } else if (q) {
+    const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+    const res = await client.query(
+      `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
+        WHERE is_active = true AND (
+          name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1
+          OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1)
+          OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1)
+        )
+        ORDER BY name LIMIT 20`,
+      [like],
+    );
+    rows = res.rows;
+  } else {
+    return { error: "Scan a product first" };
+  }
+
+  const products: Record<string, unknown>[] = [];
+  for (const r of rows) {
+    const clause = branchBatchWhereClause(scope, 2);
+    const batches = await client.query(
+      `SELECT id, batch_no, qty_on_hand, cost_paisa, expiry_date FROM stock_batches
+        WHERE product_id = $1 AND qty_on_hand > 0${clause.sql}
+        ORDER BY expiry_date NULLS LAST, received_at, id`,
+      [r.id as string, ...clause.params],
+    );
+    const batchRows = batches.rows.map((b) => ({
+      id: b.id as string,
+      batch_no: b.batch_no as string,
+      qty_on_hand: num(b.qty_on_hand),
+      cost_paisa: num(b.cost_paisa),
+      expiry_date: b.expiry_date ? String(b.expiry_date).slice(0, 10) : null,
+    }));
+    const stock = batchRows.reduce((sum, b) => sum + b.qty_on_hand, 0);
+    products.push({
+      product_id: r.id as string,
+      name: r.name as string,
+      sku: r.sku as string,
+      barcode: (r.barcode as string | null) ?? null,
+      base_unit: r.base_unit as string,
+      // Pooled claim cost = first-expiry batch cost when stock
+      // exists (that is what FEFO deducts), else catalog cost.
+      cost_paisa: batchRows[0]?.cost_paisa ?? num(r.cost_paisa),
+      stock_on_hand: Math.round(stock * 1000) / 1000,
+      batches: batchRows,
+      scan_factor: r.scan_factor != null ? num(r.scan_factor) : 1,
+      scan_unit: (r.scan_unit as string | null) ?? null,
+    });
+  }
+  return { branch_id: branchId, products };
 }
