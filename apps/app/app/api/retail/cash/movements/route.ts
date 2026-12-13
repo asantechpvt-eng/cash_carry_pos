@@ -77,8 +77,8 @@ export async function GET(req: Request) {
       const banksRes = await client.query(
         "SELECT id, name, is_card_bank FROM retail_banks WHERE is_active = true ORDER BY is_card_bank, name",
       );
-      // (229, owner Dec 10) H-Office accounts for the till
-      // H-Office popup and the Receiving type list.
+      // (229, owner Dec 10) Head Office accounts for the till
+      // Head Office popup and the Receiving type list.
       const hOfficeRes = await client.query(
         "SELECT id, name FROM h_office_accounts WHERE is_active = true ORDER BY name",
       );
@@ -243,10 +243,10 @@ export async function POST(req: Request) {
       return error(400, "ACC Account — the name of the person who gave the money is required.");
     }
     if (outcome.error === "taken_by_required") {
-      return error(400, "H-Office — select the H-Office account the money was paid to.");
+      return error(400, "Head Office — select the Head Office account the money was paid to.");
     }
     if (outcome.error === "h_office_not_available") {
-      return error(400, "Select a valid H-Office account");
+      return error(400, "Select a valid Head Office account");
     }
     if (outcome.error === "bank_required") {
       return error(400, "Select the bank this receiving came into");
@@ -312,7 +312,7 @@ export async function DELETE(req: Request) {
       partyName: (row.party_name as string | null) ?? null,
       debitCode: (row.head_code as string | null) ?? undefined,
       typeName: row.h_office_name
-        ? `H-Office — ${row.h_office_name as string}`
+        ? `Head Office — ${row.h_office_name as string}`
         : row.head_code === "3000"
           ? "ACC Account"
           : ((row.head_name as string | null) ?? null),

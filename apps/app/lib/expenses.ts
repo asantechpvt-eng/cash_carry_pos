@@ -38,7 +38,7 @@ export function paidFromAccountCode(paidFrom: PaidFrom): string {
 /**
  * The journal account an expense paid this way is credited from
  * on a REPOST (edit): Cash 1000 / Card Clearing 1010 / Bank 1040 /
- * Owner's Equity 3000 (H-Office) — the same four codes the create
+ * Owner's Equity 3000 (Head Office) — the same four codes the create
  * path posts (lib/retail-expenses-store.ts). The old
  * paidFromAccountCode only knew cash/bank, so a card expense
  * edited on the Expenses page reposted against Cash and the Card
@@ -139,7 +139,7 @@ export async function updateExpense(
       paid_from: next.paid_from,
       // Repost credits the method's own account — Cash 1000 /
       // Card Clearing 1010 / Bank 1040 / Owner's Equity 3000
-      // (H-Office). Never Cash for a card expense.
+      // (Head Office). Never Cash for a card expense.
       credit_code: expenseCreditCode(next.paid_from as string),
     });
     if (isFailure(entry)) return entry;

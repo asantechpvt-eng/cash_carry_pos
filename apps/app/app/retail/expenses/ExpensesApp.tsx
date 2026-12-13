@@ -11,7 +11,7 @@
 //     + Refresh;
 //   - 4 stat cards: Total (current filter), This Month (same
 //     definition as the dashboard TOTAL EXPENSE KPI), Records,
-//     and Paid From (Cash / Bank Transfer / Card / H-Office);
+//     and Paid From (Cash / Bank Transfer / Card / Head Office);
 //   - filters in one tidy bar: date chips, then From/To + Expense
 //     Head + Paid From + Search in one row;
 //   - Expense Heads as proper cards (click = filter the list);
@@ -81,7 +81,7 @@ const PAID_FROM_OPTIONS: { value: PaidFromFilter; label: string }[] = [
   { value: "cash", label: "Cash" },
   { value: "bank", label: "Bank Transfer" },
   { value: "card", label: "Card" },
-  { value: "h_office", label: "H-Office" },
+  { value: "h_office", label: "Head Office" },
 ];
 
 function paidFromBadge(e: RetailExpenseRow): { label: string; cls: string } {
@@ -99,7 +99,7 @@ function paidFromBadge(e: RetailExpenseRow): { label: string; cls: string } {
     return { label: "ACC Account", cls: "bg-rose-500/12 text-rose-600" };
   if (e.paid_from === "h_office")
     return {
-      label: `H-Office — ${e.h_office_account_name ?? ""}`,
+      label: `Head Office — ${e.h_office_account_name ?? ""}`,
       cls: "bg-teal-500/12 text-teal-600",
     };
   return { label: "Cash", cls: "bg-amber-500/12 text-amber-600" };
@@ -659,7 +659,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                 </tr>
                 <tr className="text-xs text-muted">
                   <td colSpan={7} className="pb-1 pt-0">
-                    Cash {formatPaisa(shownTotals.cash)} · Bank Transfer {formatPaisa(shownTotals.bank)} · Card {formatPaisa(shownTotals.card)} · H-Office {formatPaisa(shownTotals.h_office)}
+                    Cash {formatPaisa(shownTotals.cash)} · Bank Transfer {formatPaisa(shownTotals.bank)} · Card {formatPaisa(shownTotals.card)} · Head Office {formatPaisa(shownTotals.h_office)}
                     {shownTotals.other > 0 ? ` · Other ${formatPaisa(shownTotals.other)}` : ""}
                   </td>
                 </tr>

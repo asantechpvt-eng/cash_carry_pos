@@ -28,7 +28,7 @@ export const PAYMENT_METHODS = [
   "easypaisa",
   // (Dec 11, owner) ACC Account is GONE as a payment method — the
   // owner pays/receives through Cash, Bank Transfer or Card, and
-  // owner money goes through a named H-Office ledger account.
+  // owner money goes through a named Head Office ledger account.
   // "owner_pocket" stays in this list ONLY so old rows (written
   // before Dec 11) still parse and display: every create path
   // refuses it now (see the routes + parseCashMovementBody).

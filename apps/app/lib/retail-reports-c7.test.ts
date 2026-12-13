@@ -137,7 +137,7 @@ test("A-23 cash position: expected closing is float + inflows − outflows; vari
   assert.equal(s.totals.voids_count, 1);
 });
 
-test("A-23 cash position: cash receiving in, cash paid to H-Office out — expected ties to Day Close", () => {
+test("A-23 cash position: cash receiving in, cash paid to Head Office out — expected ties to Day Close", () => {
   const s = buildCashPosition([
     {
       date: "2026-12-12", float_paisa: 0, cash_sales_paisa: 0, split_cash_paisa: 0,
@@ -149,7 +149,7 @@ test("A-23 cash position: cash receiving in, cash paid to H-Office out — expec
     },
   ]);
   // Dec 12 staging repro: customer cash Rs 444 + receiving cash
-  // Rs 666 (Rs 111 Scrap + Rs 555 H-Office) = Rs 1,110 expected;
+  // Rs 666 (Rs 111 Scrap + Rs 555 Head Office) = Rs 1,110 expected;
   // before the fix A-23 read only Rs 444 (the receiving was missing).
   assert.equal(s.days[0].expected_closing_paisa, 111_000);
   assert.equal(s.totals.receiving_cash_paisa, 66_600);
@@ -163,7 +163,7 @@ test("A-23 cash position: cash receiving in, cash paid to H-Office out — expec
       cod_paisa: 0, voids_count: 0, voids_paisa: 0,
     },
   ]);
-  // Till pay Rs 1,000 TO H-Office leaves the drawer — the mirror
+  // Till pay Rs 1,000 TO Head Office leaves the drawer — the mirror
   // leg of receiving, or Expected overstates by the payment.
   assert.equal(s2.days[0].expected_closing_paisa, 0);
   assert.equal(s2.totals.owner_cash_out_paisa, 100_000);

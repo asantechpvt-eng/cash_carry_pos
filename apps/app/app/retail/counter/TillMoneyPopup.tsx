@@ -216,7 +216,7 @@ function ReceivingPopup({
   // (225, owner Dec 10 ~03:45) Receiving type — kis cheez ki
   // receiving hai, select karna lazmi hai (Expense head jaisi
   // sense). (Dec 11, owner) ACC Account type is gone — owner
-  // cash-in goes through a named H-Office account in this list;
+  // cash-in goes through a named Head Office account in this list;
   // naya type yahin se banta hai aur agli dafa dropdown mein khud
   // aata hai.
   const [heads, setHeads] = useState<
@@ -227,7 +227,7 @@ function ReceivingPopup({
   // (227, owner Dec 10 ~04:54) Payment method — paisa kahan gaya:
   // Cash drawer, Bank Transfer bank, Card Card Bank. (Dec 11)
   // ACC Account method is gone — owner money goes through a
-  // named H-Office account instead.
+  // named Head Office account instead.
   const [method, setMethod] = useState<ReceivingMethod>("cash");
   const [banks, setBanks] = useState<
     { id: string; name: string; is_card_bank: boolean }[]
@@ -240,16 +240,16 @@ function ReceivingPopup({
   const [customers, setCustomers] = useState<PopupCustomer[] | null>(null);
   const [custQuery, setCustQuery] = useState("");
   const [customer, setCustomer] = useState<PopupCustomer | null>(null);
-  // (229, owner Dec 10) H-Office accounts — till H-Office paid
+  // (229, owner Dec 10) Head Office accounts — till Head Office paid
   // out selects one; Receiving type list carries them too.
   const [hAccounts, setHAccounts] = useState<{ id: string; name: string }[]>([]);
   const [hAccountId, setHAccountId] = useState("");
   const [newHAccount, setNewHAccount] = useState("");
   // (230, owner Dec 10 ~21:33) "h-office ku ni raha udr jo ledger
   // bnyn gy wo account idr types mn any chahye" — live par abhi koi
-  // H-Office account bana hi nahi tha, is liye type list se H-Office
-  // ghayab tha. Ab H-Office hamesha list mein hai: har account apni
-  // type, aur account na ho to "H-Office — new account" select kar
+  // Head Office account bana hi nahi tha, is liye type list se Head Office
+  // ghayab tha. Ab Head Office hamesha list mein hai: har account apni
+  // type, aur account na ho to "Head Office — new account" select kar
   // ke naam yahin likh do, ledger khud ban jata hai.
   const [hNewMode, setHNewMode] = useState(false);
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
@@ -306,9 +306,9 @@ function ReceivingPopup({
   const hOfficeName =
     newHAccount.trim() || hAccounts.find((a) => a.id === hAccountId)?.name || "";
   const typeName = hNewMode && !newHAccount.trim()
-    ? "H-Office — new account"
+    ? "Head Office — new account"
     : hOfficeSelected
-    ? `H-Office — ${hOfficeName}`
+    ? `Head Office — ${hOfficeName}`
     : newHead.trim() ||
       heads.find((h) => h.id === headId)?.label ||
       "Other Income";
@@ -421,7 +421,7 @@ function ReceivingPopup({
             : `added to the Card Bank, drawer unchanged`;
       onSaved(
         isOut
-          ? `H-Office saved — ${formatPaisa(amountPaisa)} (Cash-) paid to ${hOfficeName} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
+          ? `Head Office saved — ${formatPaisa(amountPaisa)} (Cash-) paid to ${hOfficeName} from the drawer. Expected cash is now ${formatPaisa(res.expectedDrawerPaisa)} (see My Today).`
           : `Receiving saved — ${typeName}${party.trim() ? ` from ${party.trim()}` : ""} ${formatPaisa(amountPaisa)} (${METHOD_LABELS[method]}${method === "cash" ? " · Cash+" : ""}) ${landing} (see My Today).`,
       );
       onClose();
@@ -461,7 +461,7 @@ function ReceivingPopup({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={isOut ? "H-Office" : "Add Receiving"}
+      aria-label={isOut ? "Head Office" : "Add Receiving"}
       onClick={onClose}
     >
       <div
@@ -469,7 +469,7 @@ function ReceivingPopup({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-0.5 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-ink">{isOut ? "H-Office" : "Add Receiving"}</h2>
+          <h2 className="text-lg font-bold text-ink">{isOut ? "Head Office" : "Add Receiving"}</h2>
           <DialogCloseButton onClose={onClose} />
         </div>
         {/* Owner Dec 10 ~11:54: paragraph under the heading removed — popup saaf. */}
@@ -628,13 +628,13 @@ function ReceivingPopup({
                       autoFocus
                     >
                       {heads.length === 0 && <option value="">Loading types…</option>}
-                      <optgroup label="H-Office">
+                      <optgroup label="Head Office">
                         {hAccounts.map((a) => (
                           <option key={a.id} value={`h:${a.id}`}>
-                            H-Office — {a.name}
+                            Head Office — {a.name}
                           </option>
                         ))}
-                        <option value="h:new">H-Office — new account</option>
+                        <option value="h:new">Head Office — new account</option>
                       </optgroup>
                       {heads.map((h) => (
                         <option key={h.id} value={h.id}>
@@ -646,21 +646,21 @@ function ReceivingPopup({
                 </div>
               )}
               {hNewMode && (
-                <CompactField label="H-Office account name *">
+                <CompactField label="Head Office account name *">
                   <input
                     className={compactInputCls}
                     value={newHAccount}
                     onChange={(e) => setNewHAccount(e.target.value)}
                     placeholder="Account name, e.g. Head Office"
                     maxLength={120}
-                    aria-label="New H-Office account name"
+                    aria-label="New Head Office account name"
                     autoFocus
                   />
                 </CompactField>
               )}
               {hOfficeSelected && (
                 <p className="text-xs text-muted">
-                  Cash received from the H-Office account {hOfficeName} — it leaves the H-Office ledger (Paid Out) and comes into the drawer. It does not change profit.
+                  Cash received from the Head Office account {hOfficeName} — it leaves the Head Office ledger (Paid Out) and comes into the drawer. It does not change profit.
                 </p>
               )}
               <CompactField label="Payment method *">
@@ -692,7 +692,7 @@ function ReceivingPopup({
           {isOut && (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <CompactField label="H-Office account *">
+                <CompactField label="Head Office account *">
                   <select
                     className={compactInputCls}
                     value={newHAccount.trim() ? "" : hAccountId}
@@ -700,7 +700,7 @@ function ReceivingPopup({
                       setHAccountId(e.target.value);
                       setNewHAccount("");
                     }}
-                    aria-label="H-Office account"
+                    aria-label="Head Office account"
                     autoFocus
                   >
                     <option value="">
@@ -720,12 +720,12 @@ function ReceivingPopup({
                     onChange={(e) => setNewHAccount(e.target.value)}
                     placeholder="Account name"
                     maxLength={120}
-                    aria-label="New H-Office account"
+                    aria-label="New Head Office account"
                   />
                 </CompactField>
               </div>
               <p className="text-xs text-muted">
-                Cash paid out from the drawer to this H-Office account. H-Office shows it as Received and the balance goes up. It does not change profit.
+                Cash paid out from the drawer to this Head Office account. Head Office shows it as Received and the balance goes up. It does not change profit.
               </p>
             </>
           )}
@@ -799,7 +799,7 @@ function ReceivingPopup({
               className={`${btnCls} h-10 flex-1`}
               disabled={!complete || busy}
             >
-              {busy ? "Saving…" : isOut ? "Save H-Office" : "Save Receiving"}
+              {busy ? "Saving…" : isOut ? "Save Head Office" : "Save Receiving"}
             </button>
             <button
               type="button"

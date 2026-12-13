@@ -209,7 +209,7 @@ export const PAID_FROM_LABELS: Record<string, string> = {
   cash: "Cash",
   bank: "Bank Transfer",
   card: "Card",
-  h_office: "H-Office",
+  h_office: "Head Office",
   owner_pocket: "ACC Account",
 };
 
@@ -226,7 +226,7 @@ export interface PaidFromTotals {
 /**
  * Totals by Paid From over fetched rows (owner Dec 12, 2026:
  * the premium Expenses page shows what Cash / Bank Transfer /
- * Card / H-Office each paid). Active rows only — a voided row
+ * Card / Head Office each paid). Active rows only — a voided row
  * stays listed for the audit trail but never counts, the same
  * rule as summarizeRetailExpenseRows. Legacy owner_pocket rows
  * land in `other` (the method no longer exists, but old rows do).

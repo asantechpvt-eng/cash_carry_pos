@@ -21,7 +21,7 @@ export interface CashMovementInput {
    *  (retail_banks id) — null for safe drops, which have no bank. */
   bank_id: string | null;
   /** (225, owner Dec 10) Receiving type/head (accounts id): an
-   *  income head, or Owner's Equity (3000) for an H-Office
+   *  income head, or Owner's Equity (3000) for a Head Office
    *  receiving. Null on other kinds and on receiving recorded
    *  before types existed (those journalled to Other Income). */
   account_head_id: string | null;
@@ -29,7 +29,7 @@ export interface CashMovementInput {
    *  store creates the income head in the same transaction. */
   new_head_name: string | null;
   /** (226, owner Dec 10) Who the money came from (receiving) or
-   *  who took it (H-Office) — "name b ay na k kis ny liye". */
+   *  who took it (Head Office) — "name b ay na k kis ny liye". */
   party_name: string | null;
   /** (227, owner Dec 10) How a receiving came: Cash (drawer),
    *  Bank Transfer (named bank) or Card (Card Bank). (Dec 11)
@@ -37,11 +37,11 @@ export interface CashMovementInput {
    *  refuses it; old rows still carry the value for display.
    *  Other kinds are always cash. */
   payment_method: "cash" | "bank_transfer" | "card" | "owner_pocket";
-  /** (229, owner Dec 10) H-Office account this entry belongs to:
-   *  till H-Office paid out, or a Receiving of H-Office type.
+  /** (229, owner Dec 10) Head Office account this entry belongs to:
+   *  till Head Office paid out, or a Receiving of Head Office type.
    *  The entry lands in that account's ledger. */
   h_office_account_id: string | null;
-  /** (229) A new H-Office account named in the popup itself. */
+  /** (229) A new Head Office account named in the popup itself. */
   new_h_office_name: string | null;
 }
 
@@ -107,12 +107,12 @@ export function parseCashMovementBody(
   // (227, owner Dec 10 ~04:54) Receiving payment method — paisa
   // kahan gaya: Cash drawer, Bank Transfer bank, Card Card Bank.
   // (Dec 11, owner) ACC Account is NO LONGER a payment method —
-  // owner money goes through a named H-Office account instead.
+  // owner money goes through a named Head Office account instead.
   let paymentMethod: CashMovementInput["payment_method"] = "cash";
   const rawMethodRaw = body.paymentMethod ?? body.payment_method;
   if (rawMethodRaw !== undefined && rawMethodRaw !== null && rawMethodRaw !== "") {
     if (kind !== "receiving" && kind !== "owner_cash_out") {
-      return { error: "Only a receiving or H-Office entry has a payment method" };
+      return { error: "Only a receiving or Head Office entry has a payment method" };
     }
     const v = typeof rawMethodRaw === "string"
       ? rawMethodRaw.trim().toLowerCase().replace(/[\s-]+/g, "_")
@@ -120,7 +120,7 @@ export function parseCashMovementBody(
     const norm = v === "bank" ? "bank_transfer"
       : v === "acc_account" ? "owner_pocket" : v;
     if (norm === "owner_pocket") {
-      return { error: "ACC Account is no longer a payment method — use Cash, Bank Transfer or Card, or record it in an H-Office account." };
+      return { error: "ACC Account is no longer a payment method — use Cash, Bank Transfer or Card, or record it in a Head Office account." };
     }
     if (norm !== "cash" && norm !== "bank_transfer" && norm !== "card") {
       return { error: "paymentMethod must be Cash, Bank Transfer or Card" };
@@ -168,16 +168,16 @@ export function parseCashMovementBody(
       return { error: "Select a receiving type or make a new one, not both" };
     }
     // (Dec 11, owner) ACC Account as a TYPE is gone too — owner
-    // cash-in goes through a named H-Office account, never an
+    // cash-in goes through a named Head Office account, never an
     // unnamed ACC Account head.
     if (rawNewHead.trim().toLowerCase() === "acc account") {
-      return { error: "ACC Account is replaced by H-Office — pick an H-Office account in the receiving type list." };
+      return { error: "ACC Account is replaced by Head Office — pick a Head Office account in the receiving type list." };
     }
     newHeadName = rawNewHead.trim();
   }
-  // (229, owner Dec 10) H-Office account: select an existing
-  // account or name a new one — on a till H-Office paid out, or
-  // on a Receiving (the H-Office type). Never both.
+  // (229, owner Dec 10) Head Office account: select an existing
+  // account or name a new one — on a till Head Office paid out, or
+  // on a Receiving (the Head Office type). Never both.
   let hOfficeAccountId: string | null = null;
   const rawHOffice = body.hOfficeAccountId ?? body.h_office_account_id;
   if (rawHOffice !== undefined && rawHOffice !== null && rawHOffice !== "") {
@@ -185,7 +185,7 @@ export function parseCashMovementBody(
       return { error: "hOfficeAccountId must be a valid id" };
     }
     if (kind !== "receiving" && kind !== "owner_cash_out") {
-      return { error: "Only a receiving or H-Office entry names an H-Office account" };
+      return { error: "Only a receiving or Head Office entry names a Head Office account" };
     }
     hOfficeAccountId = rawHOffice;
   }
@@ -196,15 +196,15 @@ export function parseCashMovementBody(
       return { error: "newHOfficeName must be text up to 120 characters" };
     }
     if (kind !== "receiving" && kind !== "owner_cash_out") {
-      return { error: "Only a receiving or H-Office entry names an H-Office account" };
+      return { error: "Only a receiving or Head Office entry names a Head Office account" };
     }
     if (hOfficeAccountId) {
-      return { error: "Select an H-Office account or make a new one, not both" };
+      return { error: "Select a Head Office account or make a new one, not both" };
     }
     newHOfficeName = rawNewHOffice.trim();
   }
   if ((hOfficeAccountId || newHOfficeName) && (accountHeadId || newHeadName)) {
-    return { error: "An H-Office receiving has no other type — pick one" };
+    return { error: "A Head Office receiving has no other type — pick one" };
   }
   let partyName: string | null = null;
   const rawParty = body.partyName ?? body.party_name;
@@ -213,17 +213,17 @@ export function parseCashMovementBody(
       return { error: "partyName must be text up to 120 characters" };
     }
     if (kind !== "receiving" && kind !== "owner_cash_out") {
-      return { error: "Only a receiving or H-Office entry names a person" };
+      return { error: "Only a receiving or Head Office entry names a person" };
     }
     partyName = rawParty.trim();
   }
-  // (Dec 10, 2026 full-sweep fix) H-Office "Taken By" is
+  // (Dec 10, 2026 full-sweep fix) Head Office "Taken By" is
   // required on the server too, not only in the popup — a direct
   // API call must not save owner_cash_out with no person name
   // (the ACC Account Report would show person "—").
   if (kind === "owner_cash_out" && !partyName && !hOfficeAccountId && !newHOfficeName) {
     return {
-      error: "H-Office — select the H-Office account the money was paid to.",
+      error: "Head Office — select the Head Office account the money was paid to.",
     };
   }
   return {

@@ -93,7 +93,7 @@ export interface ReceivingHeadOption {
  * carry has no service charges, so it never shows in this list.
  * (Dec 11, owner) ACC Account (Owner's Equity, code 3000) is NOT
  * a receiving type any more either — owner cash-in goes through
- * a named H-Office account in the same list. Old rows keep head
+ * a named Head Office account in the same list. Old rows keep head
  * 3000 and still read "ACC Account" in history and reports.
  */
 export async function fetchReceivingHeads(
@@ -249,7 +249,7 @@ export async function recordCashMovement(
     cap = Math.max(count.counted_cash_paisa - already, 0);
   }
   // (223) Receiving is cash IN — never capped by the drawer.
-  // (229) H-Office paid by Bank Transfer / Card never left the
+  // (229) Head Office paid by Bank Transfer / Card never left the
   // drawer, so it is not capped by it either.
   const drawerCapped =
     input.kind !== "receiving" &&
@@ -270,14 +270,14 @@ export async function recordCashMovement(
   // head, or create the new income head named in the popup — same
   // transaction, so the type exists exactly when the receiving
   // does. No type selected keeps the old Other Income journal.
-  // (229, owner Dec 10) H-Office account: resolve the selected
+  // (229, owner Dec 10) Head Office account: resolve the selected
   // account, or create the new one named in the popup — same
   // transaction. The account name rides party_name so My Today /
   // Shift Close / Day Close name the exact account, and a
-  // Receiving of H-Office type credits Owner's Equity (3000):
+  // Receiving of Head Office type credits Owner's Equity (3000):
   // head-office money is never income, profit never moves.
   // (Dec 11, owner correction) That receiving is money OUT of
-  // the H-Office account — the ledger shows it as Paid Out and
+  // the Head Office account — the ledger shows it as Paid Out and
   // the balance goes down; the drawer goes up.
   let hOfficeId: string | null = null;
   let hOfficeName: string | null = null;
@@ -323,7 +323,7 @@ export async function recordCashMovement(
     );
     headId = equity.rows[0]?.id ?? null;
     headCode = "3000";
-    headLabel = `H-Office — ${hOfficeName}`;
+    headLabel = `Head Office — ${hOfficeName}`;
   }
   if (input.kind === "receiving" && (input.account_head_id || input.new_head_name)) {
     await ensureChartOfAccounts(client, tenantId);
@@ -369,14 +369,14 @@ export async function recordCashMovement(
       headLabel = head.rows[0].name;
     }
   }
-  // (Dec 11, owner) Defence-in-depth only: a non-H-Office
+  // (Dec 11, owner) Defence-in-depth only: a non-Head Office
   // head-3000 receiving can no longer be created (the type list
   // and the head lookup above both exclude 3000), but if one ever
   // reached here it still needs the giver's name.
   if (input.kind === "receiving" && headCode === "3000" && !hOfficeId && !input.party_name?.trim()) {
     return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
   }
-  // (Dec 10, 2026 full-sweep fix) H-Office "Taken By"
+  // (Dec 10, 2026 full-sweep fix) Head Office "Taken By"
   // server-enforced here as well as in the body parser, so no
   // caller can record owner_cash_out without naming who took it.
   if (input.kind === "owner_cash_out" && !partyName?.trim()) {

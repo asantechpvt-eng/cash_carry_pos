@@ -10,7 +10,7 @@ import { expenseCreditCode } from "./expenses.ts";
 // against Cash (1000); the Card Bank never got its money back.
 // The repost must credit the method's own account: Cash 1000 /
 // Card Clearing 1010 / Bank 1040 / Owner's Equity 3000
-// (H-Office) — the same four codes the create path posts.
+// (Head Office) — the same four codes the create path posts.
 test("repost credit codes match the create path, per method", () => {
   assert.equal(expenseCreditCode("cash"), "1000");
   assert.equal(expenseCreditCode("card"), "1010");

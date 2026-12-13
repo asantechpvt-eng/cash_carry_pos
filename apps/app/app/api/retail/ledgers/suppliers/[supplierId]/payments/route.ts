@@ -94,11 +94,11 @@ export async function POST(req: Request, { params }: Ctx) {
   const method = parsePaymentMethod(body.method);
   if (method === null) return badRequest("Unknown payment method");
   // (Dec 11, owner) ACC Account is no longer a payment method —
-  // owner money goes through a named H-Office account. The
+  // owner money goes through a named Head Office account. The
   // parse still recognises the old label so old rows read, but
   // no NEW payment may use it.
   if (method === "owner_pocket") {
-    return badRequest("ACC Account is no longer a payment method — use Cash, Bank Transfer, Card or Cheque, or record it in an H-Office account.");
+    return badRequest("ACC Account is no longer a payment method — use Cash, Bank Transfer, Card or Cheque, or record it in a Head Office account.");
   }
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");

@@ -198,8 +198,8 @@ export async function fetchBankBalances(
           WHERE t.kind = 'payment'
             AND t.payment_method IN ('bank_transfer', 'cheque', 'card')
          UNION ALL
-         -- (229) H-Office paid by Bank Transfer / Card: OUT of
-         -- that bank, same leg the H-Office ledger reads.
+         -- (229) Head Office paid by Bank Transfer / Card: OUT of
+         -- that bank, same leg the Head Office ledger reads.
          SELECT CASE WHEN m.payment_method = 'card'
                      THEN COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) ELSE m.bank_id END,
                 CASE WHEN m.payment_method = 'card'
@@ -470,11 +470,11 @@ export async function journalReceivingReversal(
   });
 }
 
-/** (223, owner Dec 10) H-Office received: cash paid to the
- * H-Office account. Dr Owner's Equity / Cr Cash — the drawer
- * drops, the H-Office ledger shows it as Received (balance up).
+/** (223, owner Dec 10) Head Office received: cash paid to the
+ * Head Office account. Dr Owner's Equity / Cr Cash — the drawer
+ * drops, the Head Office ledger shows it as Received (balance up).
  * (Dec 11, owner correction) It was labelled "paid out" in the
- * ledger; paying TO H-Office is a deposit INTO H-Office. */
+ * ledger; paying TO Head Office is a deposit INTO Head Office. */
 export async function journalOwnerCashOut(
   client: PoolClient,
   session: SessionClaims,
@@ -496,7 +496,7 @@ export async function journalOwnerCashOut(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `H-Office — ${args.partyName?.trim() || "Head Office"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}${methodMemoSuffix(method, args.bankName)}`,
+    memo: `Head Office — ${args.partyName?.trim() || "Head Office"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}${methodMemoSuffix(method, args.bankName)}`,
     debitCode: ACCOUNT_CODES.ownerEquity,
     creditCode: paymentMethodAccountCode(method),
     amountPaisa: args.amountPaisa,
@@ -523,7 +523,7 @@ export async function journalOwnerCashOutReversal(
     branchId: args.branchId,
     entryDate: args.entryDate,
     sourceRef: args.movementId,
-    memo: `H-Office cancelled — ${args.partyName?.trim() || "Head Office"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}${methodMemoSuffix(method, args.bankName)}`,
+    memo: `Head Office cancelled — ${args.partyName?.trim() || "Head Office"}${args.note?.trim() ? ` (${args.note.trim()})` : ""}${methodMemoSuffix(method, args.bankName)}`,
     debitCode: paymentMethodAccountCode(method),
     creditCode: ACCOUNT_CODES.ownerEquity,
     amountPaisa: args.amountPaisa,

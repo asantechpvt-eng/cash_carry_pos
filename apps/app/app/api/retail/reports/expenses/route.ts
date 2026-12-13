@@ -71,7 +71,7 @@ export async function GET(req: Request) {
       `SELECT m.id, m.kind, m.business_date::text AS business_date,
               m.counter_no, m.amount_paisa, m.note, m.party_name,
               m.payment_method, rb.name AS bank_name,
-              CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name
+              CASE WHEN h.id IS NOT NULL THEN 'Head Office — ' || h.name
                    WHEN a.code = '3000' THEN 'ACC Account'
                    ELSE COALESCE(a.name, 'Other Income') END AS type_name,
               b.name AS branch_name, u.full_name AS created_by_name,

@@ -110,7 +110,7 @@ test("owner cash out lowers expected cash exact; receiving parse for owner_cash_
   if ("input" in ok) assert.equal(ok.input.party_name, "Kazim Khan");
 });
 
-// (Dec 10, 2026 full-sweep fix) H-Office "Taken By" is
+// (Dec 10, 2026 full-sweep fix) Head Office "Taken By" is
 // server-enforced: owner_cash_out with no person name (or a blank
 // one) is rejected by the parser — the popup requirement alone
 // left a direct-API hole.
@@ -132,7 +132,7 @@ test("cash withdrawal Taken By: owner_cash_out without a name is rejected", () =
   ]) {
     const res = parseCashMovementBody(body);
     assert.ok("error" in res, JSON.stringify(body));
-    if ("error" in res) assert.match(res.error, /H-Office account/);
+    if ("error" in res) assert.match(res.error, /Head Office account/);
   }
   // Receiving without a name stays allowed (optional for non-ACC
   // types; ACC receiving is enforced in the store).
@@ -163,7 +163,7 @@ test("receiving payment method: Cash/Bank/Card parse exact, ACC refused (227)", 
   }
   // (Dec 11, owner) ACC Account is no longer a payment method —
   // the parser refuses it and points at Cash / Bank / Card /
-  // H-Office instead.
+  // Head Office instead.
   for (const raw of ["ACC Account", "owner_pocket", "acc_account"]) {
     const refused = parseCashMovementBody({
       kind: "receiving",
@@ -210,7 +210,7 @@ test("receiving payment method: Cash/Bank/Card parse exact, ACC refused (227)", 
   }
   // (Dec 11, owner) ACC Account is no longer a payment method —
   // the parser refuses it and points at Cash / Bank / Card /
-  // H-Office instead.
+  // Head Office instead.
   for (const raw of ["ACC Account", "owner_pocket", "acc_account"]) {
     const refused = parseCashMovementBody({
       kind: "receiving",
@@ -238,8 +238,8 @@ test("receiving payment method: Cash/Bank/Card parse exact, ACC refused (227)", 
   }));
 });
 
-// (229, owner Dec 10) H-Office: till paid out names an account
-// (existing or new), Receiving carries the H-Office type, and
+// (229, owner Dec 10) Head Office: till paid out names an account
+// (existing or new), Receiving carries the Head Office type, and
 // Bank Transfer / Card paid out parse with their bank.
 test("h-office: account select, new account, bank paid out parse exact (229)", () => {
   const accId = "123e4567-e89b-12d3-a456-426614174000";
@@ -278,7 +278,7 @@ test("h-office: account select, new account, bank paid out parse exact (229)", (
   });
   assert.ok("error" in both);
   // (Dec 11, owner) ACC Account method is refused outright —
-  // with H-Office or without it.
+  // with Head Office or without it.
   const acc = parseCashMovementBody({
     kind: "receiving", businessDate: "2026-12-10",
     amountPaisa: 70000, hOfficeAccountId: accId, paymentMethod: "ACC Account",

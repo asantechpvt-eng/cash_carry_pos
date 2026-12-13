@@ -17,12 +17,12 @@ import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 
 // GET /api/retail/reports/owner-capital?from&to&branch=<id|all>[&format=csv]
 // — ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name). Date-wise ACC Account in / H-Office out, against
+// name). Date-wise ACC Account in / Head Office out, against
 // what, with a running total:
 //   Capital in   — expense paid by ACC Account, supplier payment
 //                  by ACC Account, counter Receiving
-//   H-Office — customer receipt into ACC Account (owner took
-//                  the shop's money), H-Office from counter
+//   Head Office — customer receipt into ACC Account (owner took
+//                  the shop's money), Head Office from counter
 // Every row is the same entry Account Transactions / Account Heads
 // read (journal-backed), so figures tie everywhere. Owner /
 // supervisor only; a cashier gets 403. Export = screen (same rows).
@@ -112,7 +112,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'capital_in',
                 'Cash receiving',
-                CASE WHEN h.id IS NOT NULL THEN 'H-Office — ' || h.name ELSE 'ACC Account' END,
+                CASE WHEN h.id IS NOT NULL THEN 'Head Office — ' || h.name ELSE 'ACC Account' END,
                 m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            JOIN accounts a ON a.id = m.account_head_id AND a.code = '3000'
@@ -123,14 +123,14 @@ export async function GET(req: Request) {
             AND m.business_date >= $1::date AND m.business_date <= $2::date
             AND ($3::uuid IS NULL OR m.branch_id = $3)
          UNION ALL
-         -- (Dec 11, owner ~11:07) Expense paid FROM an H-Office
+         -- (Dec 11, owner ~11:07) Expense paid FROM a Head Office
          -- account: the journal credits Owner's Equity (3000), so
          -- the equity view reads it as capital in — against
-         -- 'Expense', name 'head (H-Office — account)'. The
-         -- H-Office ledger shows the same row as Paid Out.
+         -- 'Expense', name 'head (Head Office — account)'. The
+         -- Head Office ledger shows the same row as Paid Out.
          SELECT e.expense_date::text, e.created_at, 'capital_in',
                 'Expense',
-                a.name || ' (H-Office — ' || h.name || ')',
+                a.name || ' (Head Office — ' || h.name || ')',
                 e.note, e.paid_to, e.amount_paisa, b.name, u.full_name
            FROM expenses e
            JOIN accounts a ON a.id = e.account_id
@@ -169,7 +169,7 @@ export async function GET(req: Request) {
             AND ($3::uuid IS NULL OR m.branch_id = $3)
          UNION ALL
          SELECT m.business_date::text, m.created_at, 'drawings_out',
-                'H-Office', 'H-Office',
+                'Head Office', 'Head Office',
                 m.note, m.party_name, m.amount_paisa, b.name, u.full_name
            FROM retail_cash_movements m
            LEFT JOIN branches b ON b.id = m.branch_id
@@ -224,11 +224,11 @@ export async function GET(req: Request) {
 
   if (params.get("format") === "csv") {
     const lines = [
-      "Date,Type,Against,Name,Person,Note,Branch,Recorded by,Capital In (Rs),H-Office (Rs),Running Total (Rs)",
+      "Date,Type,Against,Name,Person,Note,Branch,Recorded by,Capital In (Rs),Head Office (Rs),Running Total (Rs)",
       ...result.rows.map((r) =>
         [
           r.date,
-          r.direction === "capital_in" ? "ACC Account" : "H-Office",
+          r.direction === "capital_in" ? "ACC Account" : "Head Office",
           r.against_type,
           r.against_name ?? "",
           r.person ?? "",

@@ -50,7 +50,7 @@ function paidFromLabel(e: RetailExpenseRow): string {
     return `Bank Transfer${e.bank_name ? ` · ${e.bank_name}` : ""}`;
   if (e.paid_from === "owner_pocket") return "ACC Account";
   if (e.paid_from === "h_office")
-    return `H-Office — ${e.h_office_account_name ?? ""}`;
+    return `Head Office — ${e.h_office_account_name ?? ""}`;
   return "Cash";
 }
 

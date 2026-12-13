@@ -1,24 +1,24 @@
-// H-Office ledger store (229, owner Dec 10, 2026 ~19:19).
+// Head Office ledger store (229, owner Dec 10, 2026 ~19:19).
 // Named head-office accounts, like a supplier ledger: money paid
 // out from the till and money received through Receiving both land
 // here as retail_cash_movements rows linked by h_office_account_id,
 // so the ledger balance, My Today, Shift Close, Day Close,
-// Account Transactions and the H-Office Report always agree.
-// DIRECTION (Dec 11, owner correction — till pay to H-Office was
+// Account Transactions and the Head Office Report always agree.
+// DIRECTION (Dec 11, owner correction — till pay to Head Office was
 // shown as Paid Out, balance fell; it must rise): the ledger is
-// read from the H-Office account's view, NOT the drawer's.
-//   Received  = money paid INTO the H-Office account (till
-//               H-Office pay, H-Office page Receive Cash) —
+// read from the Head Office account's view, NOT the drawer's.
+//   Received  = money paid INTO the Head Office account (till
+//               Head Office pay, Head Office page Receive Cash) —
 //               kind 'owner_cash_out'. Balance goes UP.
-//   Paid Out  = money taken OUT of the H-Office account
-//               (Receiving via H-Office type, H-Office page
+//   Paid Out  = money taken OUT of the Head Office account
+//               (Receiving via Head Office type, Head Office page
 //               Pay Cash, and expenses paid FROM the account) —
 //               kind 'receiving' or an expense with paid_from
 //               'h_office'. Balance goes DOWN.
 // Balance = opening + received - paid out. The journal still
-// moves Owner's Equity (3000): paying H-Office is Dr 3000 /
+// moves Owner's Equity (3000): paying Head Office is Dr 3000 /
 // Cr Cash (drawer down, equity down — head office took the
-// shop's cash), receiving from H-Office is Dr Cash / Cr 3000
+// shop's cash), receiving from Head Office is Dr Cash / Cr 3000
 // (drawer up, equity up — head office put cash in). So the
 // ledger balance is the MIRROR of the equity sub-balance, and
 // the ACC Account Report (equity view) shows the same rows
@@ -114,7 +114,7 @@ export async function fetchHOfficeEntries(
         AND ($3::uuid IS NULL OR branch_id = $3)`,
     [accountId, from, branchId],
   );
-  // (Dec 11, owner ~11:07) Expenses paid from this H-Office
+  // (Dec 11, owner ~11:07) Expenses paid from this Head Office
   // account before the range also lower the opening running total.
   const beforeExp = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS total
@@ -163,8 +163,8 @@ export async function fetchHOfficeEntries(
   const entries = res.rows.map((r) => {
     const amount = num(r.amount_paisa);
     // (Dec 11, owner correction) owner_cash_out = money INTO the
-    // H-Office account (Received, balance up); receiving = money
-    // OUT of the H-Office account (Paid Out, balance down).
+    // Head Office account (Received, balance up); receiving = money
+    // OUT of the Head Office account (Paid Out, balance down).
     // (Dec 11, owner ~11:07) An expense paid FROM the account is
     // money OUT too — Paid Out, balance down, source Expense.
     const isIn = r.kind === "owner_cash_out";

@@ -1419,7 +1419,7 @@ interface ExpenseRow {
 
 // ---------------------------------------------------------------------------
 // ACC Account Report (owner Dec 10, 2026 ~01:38-01:39, exact
-// name) — ACC Account in / H-Office out, date-wise with a
+// name) — ACC Account in / Head Office out, date-wise with a
 // running total: supplier payments, expenses, cash receiving,
 // customer receipts. Owner/supervisor only (API 403 for cashier).
 // ---------------------------------------------------------------------------
@@ -1516,7 +1516,7 @@ function OwnerCapitalSection() {
         </a>
         <span className="text-xs text-muted">
           {report
-            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · H-Office ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
+            ? `Capital in ${formatPaisa(report.capital_in_paisa)} · Head Office ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
             : ""}
         </span>
       </PremiumFilterBar>
@@ -1540,7 +1540,7 @@ function OwnerCapitalSection() {
         <p className="text-sm text-muted">Loading ACC Account Report…</p>
       )}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No ACC Account or H-Office entries in this range.</EmptyNote>
+        <EmptyNote>No ACC Account or Head Office entries in this range.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1554,7 +1554,7 @@ function OwnerCapitalSection() {
                 <th className={reportThCls}>Note</th>
                 <th className={reportThCls}>Branch</th>
                 <th className={reportThNumCls}>Capital In</th>
-                <th className={reportThNumCls}>H-Office</th>
+                <th className={reportThNumCls}>Head Office</th>
                 <th className={reportThNumCls}>Running Total</th>
               </tr>
             </thead>
@@ -1564,7 +1564,7 @@ function OwnerCapitalSection() {
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${r.direction === "capital_in" ? "bg-emerald-500/12 text-emerald-600" : "bg-rose-500/12 text-rose-600"}`}>
-                      {r.direction === "capital_in" ? "ACC Account" : "H-Office"}
+                      {r.direction === "capital_in" ? "ACC Account" : "Head Office"}
                     </span>
                   </td>
                   <td className={tdCls}>{r.against_type}</td>
@@ -1654,8 +1654,8 @@ function HOfficeSection() {
 
   const drill = report?.rows.find((r) => r.account_id === account);
   return (
-    <Card title="H-Office Report">
-      <ReportHeaderBand title="H-Office Report" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
+    <Card title="Head Office Report">
+      <ReportHeaderBand title="Head Office Report" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all" || account !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
@@ -1669,7 +1669,7 @@ function HOfficeSection() {
         </label>
         <label className="text-sm text-muted">
           Account
-          <select className={inputCls} value={account} onChange={(e) => setAccount(e.target.value)} aria-label="H-Office account">
+          <select className={inputCls} value={account} onChange={(e) => setAccount(e.target.value)} aria-label="Head Office account">
             <option value="">All accounts</option>
             {(report?.rows ?? []).map((r) => (
               <option key={r.account_id} value={r.account_id}>{r.account_name}</option>
@@ -1689,9 +1689,9 @@ function HOfficeSection() {
         </span>
       </PremiumFilterBar>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {report === null && !error && <p className="text-sm text-muted">Loading H-Office Report…</p>}
+      {report === null && !error && <p className="text-sm text-muted">Loading Head Office Report…</p>}
       {report && (report.rows.length === 0 ? (
-        <EmptyNote>No H-Office account yet. Make one in the H-Office tab.</EmptyNote>
+        <EmptyNote>No Head Office account yet. Make one in the Head Office tab.</EmptyNote>
       ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
@@ -1901,7 +1901,7 @@ function ExpensesSection() {
                       <td className={tdCls}>{e.category_name}</td>
                       <td className={tdCls}>{e.account_name}</td>
                       <td className={tdNumCls}><ReportMoney paisa={e.amount_paisa} mode="out" /><CashFlowBadge direction={e.paid_from === "cash" ? "out" : null} /></td>
-                      <td className={tdCls}>{e.paid_from === "h_office" || e.paid_from === "owner_pocket" ? `H-Office${e.h_office_account_name ? ` — ${e.h_office_account_name}` : ""}` : e.paid_from === "bank" ? `Bank Transfer${e.bank_name ? ` — ${e.bank_name}` : ""}` : e.paid_from === "card" ? "Card" : "Cash"}</td>
+                      <td className={tdCls}>{e.paid_from === "h_office" || e.paid_from === "owner_pocket" ? `Head Office${e.h_office_account_name ? ` — ${e.h_office_account_name}` : ""}` : e.paid_from === "bank" ? `Bank Transfer${e.bank_name ? ` — ${e.bank_name}` : ""}` : e.paid_from === "card" ? "Card" : "Cash"}</td>
                       <td className={tdCls}>{e.paid_to ? `To ${e.paid_to}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
                       <td className={tdCls}>{e.status}</td>
                     </tr>
@@ -1943,8 +1943,8 @@ function ExpensesSection() {
                   {(report.receiving ?? []).map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{r.business_date}</td>
-                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "H-Office" : (r.type_name ?? "Other Income")}</td>
-                      <td className={tdCls}>{r.party_name ? `${r.kind === "owner_cash_out" ? "H-Office —" : "From"} ${r.party_name}${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "—")}</td>
+                      <td className={tdCls}>{r.kind === "owner_cash_out" ? "Head Office" : (r.type_name ?? "Other Income")}</td>
+                      <td className={tdCls}>{r.party_name ? `${r.kind === "owner_cash_out" ? "Head Office —" : "From"} ${r.party_name}${r.note ? ` — ${r.note}` : ""}` : (r.note ?? "—")}</td>
                       <td className={tdCls}>{r.branch_name ?? "—"}</td>
                       <td className={tdCls}>{r.counter_no}</td>
                       <td className={tdCls}>{r.created_by_name ?? "—"}</td>
@@ -1952,7 +1952,7 @@ function ExpensesSection() {
                     </tr>
                   ))}
                   <tr className={`border-t border-line ${trCls} font-semibold`}>
-                    <td className={tdCls} colSpan={6}>Total receiving − H-Office {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
+                    <td className={tdCls} colSpan={6}>Total receiving − Head Office {formatPaisa(report.owner_cash_out_total_paisa ?? 0)}</td>
                     <td className={tdNumCls}>{formatPaisa((report.receiving_total_paisa ?? 0) - (report.owner_cash_out_total_paisa ?? 0))}</td>
                   </tr>
                 </tbody>
@@ -3885,7 +3885,7 @@ function CashPositionSection() {
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The cash that should be in the drawer at the end of each day — float + cash sales +
         split cash legs + customer receipts + cash receiving, less cash refunds, supplier payments, expenses,
-        cash paid to H-Office, safe drops and bank deposits — against the physically counted cash and the variance.
+        cash paid to Head Office, safe drops and bank deposits — against the physically counted cash and the variance.
         Card, bank-transfer, credit and Cash on Delivery sales are money that is not in the
         drawer, so they are shown separately below. Receipts, supplier payments and expenses
         are counted as cash here because those ledgers record no payment method.
@@ -3911,7 +3911,7 @@ function CashPositionSection() {
                   <th className={reportThNumCls}>Refunds <span className="text-red-500">Cash-</span></th>
                   <th className={reportThNumCls}>Suppl. Paid <span className="text-red-500">Cash-</span></th>
                   <th className={reportThNumCls}>Expenses <span className="text-red-500">Cash-</span></th>
-                  <th className={reportThNumCls}>H-Office Paid <span className="text-red-500">Cash-</span></th>
+                  <th className={reportThNumCls}>Head Office Paid <span className="text-red-500">Cash-</span></th>
                   <th className={reportThNumCls}>Safe Drops <span className="text-red-500">Cash-</span></th>
                   <th className={reportThNumCls}>Deposits <span className="text-red-500">Cash-</span></th>
                   <th className={reportThNumCls}>Expected</th>
