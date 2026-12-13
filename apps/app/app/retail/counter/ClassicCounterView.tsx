@@ -2837,18 +2837,16 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   };
 
   const barBtn =
-    // Laptop-responsive fix (Dec 5, owner screenshots): the
-    // function bar wrapped to two rows at 1280/1366 ("Shift Close /
-    // Exit" dropped). Below 1400px the buttons step down to 11px
-    // so the whole strip holds one line; 1400px+ is unchanged.
-    // Bottom-bar fit (Dec 10 ~04:38, owner: "button 2nd line m
-    // chly gy hn… bottom bar k sides m space h"): Expense /
-    // Receiving / Head Office joined the strip and Day
-    // Close + Exit wrapped again while side space sat empty.
-    // Buttons step down a notch below 1400px (10.5px, tighter
-    // padding) and the full 12px size + kbd hints return only
-    // at 1700px+, where the row provably fits one line.
-    "rounded-lg border border-line bg-panel px-[3px] py-1 text-[10.5px] max-[1300px]:px-[2px] max-[1300px]:text-[10px] font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-[1400px]:px-1 min-[1400px]:text-[11px] min-[1700px]:px-1.5 min-[1700px]:text-xs";
+    // Bottom-bar fit (owner Dec 13 ~22:27-22:28: "bottom sy ye
+    // ku hila hua h… sb screen pr set kro" + sidebar-open shot
+    // with Head Office / My Today / Shift Close / Exit scattered
+    // on a second row): the strip is a CSS container and the
+    // buttons size in cqw units, so they compact with the
+    // strip's REAL width — sidebar open or closed, 1920/1366/
+    // 1280 — instead of viewport breakpoints that cannot see
+    // the sidebar. flex-nowrap + shrinkable basis: one line,
+    // even gaps, Exit in line, never wrap/scatter.
+    "flex-[1_1_auto] min-w-0 whitespace-nowrap rounded-lg border border-line bg-panel py-1 text-center font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(8.5px,0.8cqw,12px)] [padding-inline:clamp(2px,0.25cqw,6px)]";
   // Compact row-button class for the held / sales-return panel lists
   // (layout batch Nov 18 2026 — KKR 79cd17d1: Recent Orders drawer rows
   // went 13px -> 12px, px-1.5 py-1, min-h-9; KKR's min-h-9 was
@@ -5094,9 +5092,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           justify-between spends the side space across the
           strip so every button holds one line). */}
       <section
-        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line py-0 pl-24 pr-2 text-xs min-[1700px]:gap-x-5"
+        className="@container flex flex-col gap-y-1 border-t border-line py-0 pl-24 pr-2 text-xs"
         aria-label="Payment, print and counter shortcuts"
       >
+        <div className="flex w-full flex-nowrap items-center justify-between gap-x-2 [font-size:clamp(10px,0.85cqw,12px)]">
         <p className="flex shrink-0 items-center gap-1.5">
           <span className="text-muted">Holding</span>
           <span
@@ -5116,7 +5115,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="shrink-0 text-muted">Payment Mode</span>
             <div
-              className="flex flex-wrap gap-1"
+              className="flex flex-nowrap gap-1"
               role="group"
               aria-label="Payment method"
               title="Payment mode — F1 cycles (Alt+M too)"
@@ -5139,8 +5138,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     aria-pressed={checkoutMethod === t}
                     className={
                       checkoutMethod === t
-                        ? "rounded-lg bg-[#1b2f4a] px-2 py-[3px] text-[11px] font-bold text-white shadow ring-1 ring-inset ring-white/20 transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
-                        : "rounded-lg border border-line bg-inset px-2 py-[3px] text-[11px] font-bold text-muted transition hover:text-ink active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+                        ? "whitespace-nowrap rounded-lg bg-[#1b2f4a] py-[3px] font-bold text-white shadow ring-1 ring-inset ring-white/20 transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(9.5px,0.78cqw,11px)] [padding-inline:clamp(4px,0.45cqw,8px)]"
+                        : "whitespace-nowrap rounded-lg border border-line bg-inset py-[3px] font-bold text-muted transition hover:text-ink active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(9.5px,0.78cqw,11px)] [padding-inline:clamp(4px,0.45cqw,8px)]"
                     }
                   >
                     {COUNTER_TENDER_LABELS[t]}
@@ -5159,7 +5158,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             in the ONE strip since the Nov 30 ~19:03 merge. The
             Print on/off checkbox moved into the side cart
             (rail) Nov 30 ~19:12, labelled just "Print". */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="flex flex-nowrap items-center gap-x-3">
         {/* (173, Candela C5) Receipt copies (1–5) + receipt type
             + stickers with receipt. The copies count is how many
             times the print path sends the slip; the type marks
@@ -5245,11 +5244,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           Stickers
         </label>
         </div>
+        </div>
         {/* Function-bar buttons (Nov 30 ~19:03, owner order):
             the old second row merged into this ONE strip —
-            every button reachable here, nothing dropped. */}
+            every button reachable here, nothing dropped.
+            flex-nowrap (Dec 13): one line at every width,
+            sidebar open or closed. */}
         <div
-          className="flex w-full flex-wrap items-center justify-between gap-[3px] min-[1700px]:gap-2"
+          className="flex w-full flex-nowrap items-stretch gap-[3px]"
           role="toolbar"
           aria-label="Counter shortcuts"
         >
@@ -5267,7 +5269,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             {/* Alt+P hint hides below 1700px (Dec 5 responsive
                 fix — same rule as Alt+L below): the strip must
                 stay one line at laptop widths. Title keeps it. */}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
               Alt+P
             </kbd>
           </button>
@@ -5284,7 +5286,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             {/* The Alt+L hint hides below 1700px (Dec 1 drive):
                 the strip must stay one line at 1280 or the rail
                 overflows at 720 height. The title keeps the key. */}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
               Alt+L
             </kbd>
           </button>
@@ -5300,19 +5302,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           </button>
           <button type="button" className={barBtn} onClick={() => setRecentBillsOpen(true)} aria-pressed={recentBillsOpen} title="Today's bills, newest first — view, reprint, return, void (F9)">
             Recent Bills{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
               F9
             </kbd>
           </button>
           <button type="button" className={barBtn} disabled={lines.length === 0 || !canHold} onClick={onHold} title="Hold this bill — shared with this shop's counters (Alt+G)">
             Hold{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
               Alt+G
             </kbd>
           </button>
           <button type="button" className={barBtn} onClick={() => togglePanel("held")} aria-pressed={openPanel === "held"} title="Retrieve a held bill (Alt+T)">
             Retrieve{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-1 text-[10px] font-bold min-[1700px]:inline">
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
               Alt+T
             </kbd>
           </button>

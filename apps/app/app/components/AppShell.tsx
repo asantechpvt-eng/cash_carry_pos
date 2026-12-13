@@ -24,6 +24,9 @@ import { cacheCurrentDocument } from "@/lib/page-cache";
 import {
   classifyUnreachable,
   fetchWithRetries,
+  recordProbeFailure,
+  OFFLINE_BROWSER_GRACE_MS,
+  OFFLINE_REPROBE_MS,
   type OfflineKind,
 } from "@/lib/connectivity";
 import {
@@ -1225,6 +1228,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     offlineRef.current = offline;
   }, [offline]);
+  // Sustained-failure streak (owner Dec 13 ~22:26: "server not
+  // reach b bar bar araha h" on a healthy server): one failed
+  // probe never raises the banner; consecutive failures do.
+  // Success resets the streak and clears the banner at once.
+  const probeFailuresRef = useRef(0);
+  const reprobeTimerRef = useRef<number | null>(null);
+  const browserOfflineTimerRef = useRef<number | null>(null);
 
   const applyLiveMe = useCallback((d: {
     tenant?: { id?: string; name: string; slug: string } | null;
@@ -1246,6 +1256,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     });
     setMeStatus("ready");
     meReadyRef.current = true;
+    probeFailuresRef.current = 0;
+    if (reprobeTimerRef.current !== null) {
+      window.clearTimeout(reprobeTimerRef.current);
+      reprobeTimerRef.current = null;
+    }
     setOffline(false);
     setOfflineKind(null);
     setSessionExpired(false);
@@ -1310,6 +1325,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return true;
   }, []);
 
+  const refreshMeRef = useRef<() => Promise<void>>(async () => {});
   const refreshMe = useCallback(async () => {
     // Cache first — the network only ever REPLACES this identity.
     applyCachedIdentity();
@@ -1402,15 +1418,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       if (!meReadyRef.current) {
         setMeStatus((s) => (s === "loading" ? "failed" : s));
       }
-      setOffline(true);
-      setOfflineKind(
-        classifyUnreachable(
-          typeof navigator !== "undefined" && navigator.onLine === false,
-        ),
-      );
+      // Sustained failure only (Dec 13 flap fix): this probe
+      // already retried 3 bounded attempts; the banner still
+      // waits for a second consecutive failed probe, with the
+      // confirming re-probe scheduled here. A single slow poll
+      // or one 502 during a deploy swap shows nothing.
+      const verdict = recordProbeFailure(probeFailuresRef.current);
+      probeFailuresRef.current = verdict.failures;
+      if (verdict.declare) {
+        setOffline(true);
+        setOfflineKind(
+          classifyUnreachable(
+            typeof navigator !== "undefined" && navigator.onLine === false,
+          ),
+        );
+      } else if (reprobeTimerRef.current === null) {
+        reprobeTimerRef.current = window.setTimeout(() => {
+          reprobeTimerRef.current = null;
+          void refreshMeRef.current();
+        }, OFFLINE_REPROBE_MS);
+      }
     }
   }, [applyLiveMe, applyCachedIdentity]);
 
+  refreshMeRef.current = refreshMe;
   useEffect(() => {
     if (bare) return;
     void refreshMe();
@@ -1443,8 +1474,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       if (inFlight) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       inFlight = true;
-      setOffline(false);
-      setOfflineKind(null);
+      // No optimistic clear (Dec 13 flap fix): the banner/pill
+      // clear only when the probe actually succeeds
+      // (applyLiveMe) — clearing on every focus/online hint and
+      // re-raising on the failed probe was the flap cycle.
+      if (browserOfflineTimerRef.current !== null) {
+        window.clearTimeout(browserOfflineTimerRef.current);
+        browserOfflineTimerRef.current = null;
+      }
       void (async () => {
         try {
           await attemptServerPinUpgrade(pinStorage, sessionPinStorage);
@@ -1455,8 +1492,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       })();
     };
     const onOffline = () => {
-      setOffline(true);
-      setOfflineKind("browser");
+      // Grace period: a Wi-Fi blip that recovers inside it
+      // never shows the banner (Dec 13 flap fix).
+      if (browserOfflineTimerRef.current !== null) return;
+      browserOfflineTimerRef.current = window.setTimeout(() => {
+        browserOfflineTimerRef.current = null;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          setOffline(true);
+          setOfflineKind("browser");
+        }
+      }, OFFLINE_BROWSER_GRACE_MS);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") handleOnline();
@@ -1466,8 +1511,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", handleOnline);
     document.addEventListener("visibilitychange", onVisible);
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setOffline(true);
-      setOfflineKind("browser");
+      onOffline();
     } else {
       // Already online at mount: an offline unlock earlier in this
       // page session may be waiting for its server confirmation.
@@ -1475,7 +1519,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     const watchdog = window.setInterval(() => {
       if (typeof navigator === "undefined" || navigator.onLine === false) return;
-      if (offlineRef.current || hasPendingPin(sessionPinStorage)) handleOnline();
+      if (
+        offlineRef.current ||
+        probeFailuresRef.current > 0 ||
+        hasPendingPin(sessionPinStorage)
+      )
+        handleOnline();
     }, 15000);
     return () => {
       window.removeEventListener("online", handleOnline);
@@ -1483,6 +1532,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", handleOnline);
       document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(watchdog);
+      if (browserOfflineTimerRef.current !== null) {
+        window.clearTimeout(browserOfflineTimerRef.current);
+        browserOfflineTimerRef.current = null;
+      }
     };
   }, [bare, refreshMe]);
 

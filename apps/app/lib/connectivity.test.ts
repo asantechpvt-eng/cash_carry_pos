@@ -94,3 +94,19 @@ test("fetchWithRetries: a hanging fetch times out per attempt and retries", asyn
   );
   assert.equal(calls, 2);
 });
+
+import { recordProbeFailure, OFFLINE_FAILURES_TO_DECLARE } from "./connectivity.ts";
+
+test("recordProbeFailure: one failure never declares, sustained does", () => {
+  const first = recordProbeFailure(0);
+  assert.equal(first.failures, 1);
+  assert.equal(first.declare, false);
+  let streak = first.failures;
+  let verdict = first;
+  while (!verdict.declare) {
+    verdict = recordProbeFailure(streak);
+    streak = verdict.failures;
+  }
+  assert.equal(streak, OFFLINE_FAILURES_TO_DECLARE);
+  assert.equal(recordProbeFailure(streak).declare, true);
+});

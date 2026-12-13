@@ -194,9 +194,14 @@ import ClassicCounterView from "./ClassicCounterView";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import TillMoneyPopup, { type TillMoneyMode } from "./TillMoneyPopup";
 import {
-  sessionBlocksPunching,
+  effectiveSessionState,
+  sessionGateVisible,
+  sessionInputBlocked,
+  sessionScopeKey,
   shouldOpenSessionPopupFromPill,
+  type ScopedCashSession,
 } from "@/lib/retail-session-prompt";
+import { OFFLINE_BROWSER_GRACE_MS } from "@/lib/connectivity";
 import AddCustomerPopup from "./AddCustomerPopup";
 import BatchDetailsPopup from "./BatchDetailsPopup";
 import CreditInfoPopup from "./CreditInfoPopup";
@@ -703,6 +708,12 @@ export default function CounterApp() {
   const [tierPricingEnabled, setTierPricingEnabled] = useState(true);
   const [branches, setBranches] = useState<BranchRow[]>([]);
   const [branchId, setBranchId] = useState<string>("");
+  // True once the catalog load has settled which branch this
+  // counter sells from (owner Dec 13 session-popup flash: the
+  // session verdict must never be fetched for the unresolved
+  // branch-less scope — it reads "not_open" while Branch 1's
+  // session is open, flashing the gate).
+  const [branchResolved, setBranchResolved] = useState(false);
   const [counterNo, setCounterNo] = useState<number>(1);
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1489,6 +1500,7 @@ export default function CounterApp() {
       }
       return data.userBranchId || data.branches?.[0]?.id || "";
     });
+    setBranchResolved(true);
     // Phase 4 (168): branch overrides for the preview branch + the
     // department this counter is bound to (null when unbound).
     setBranchPrices(
@@ -2023,13 +2035,22 @@ export default function CounterApp() {
   // not_open / closed, the session popup blocks the counter
   // (Classic + Cards, mouse and shortcuts alike). Session ON
   // never pops up — the header pill is enough.
-  const [sessionState, setSessionState] = useState<
-    "not_open" | "open" | "closed" | null
-  >(null);
-  const [sessionFloatPaisa, setSessionFloatPaisa] = useState(0);
-  const sessionBlocking = sessionBlocksPunching(sessionState);
-  const sessionBlockingRef = useRef(false);
-  sessionBlockingRef.current = sessionBlocking;
+  const [scopedSession, setScopedSession] =
+    useState<ScopedCashSession | null>(null);
+  const sessionScope = sessionScopeKey(branchId, counterNo, branchResolved);
+  const sessionState = effectiveSessionState(scopedSession, sessionScope);
+  const sessionFloatPaisa =
+    scopedSession && sessionScope && scopedSession.scope === sessionScope
+      ? scopedSession.floatPaisa
+      : 0;
+  // Gate popup: confirmed not-open/closed for THIS branch+counter
+  // only. Unknown (branch unresolved / fetch in flight) shows
+  // nothing — no flash when the session is already open — while
+  // input stays held until "open" is confirmed for this scope.
+  const sessionBlocking = sessionGateVisible(sessionState);
+  const sessionInputHeld = sessionInputBlocked(sessionState);
+  const sessionBlockingRef = useRef(true);
+  sessionBlockingRef.current = sessionInputHeld;
   const sessionBusinessDate = useCallback(
     () =>
       new Intl.DateTimeFormat("en-CA", {
@@ -2044,7 +2065,13 @@ export default function CounterApp() {
   // session fetches; an older counter's "open" must never overwrite
   // this counter's closed gate (drive-proven race, Dec 12).
   const sessionReqRef = useRef(0);
+  const sessionRetryRef = useRef<number | null>(null);
+  const loadSessionRef = useRef<() => Promise<void>>(async () => {});
   const loadSession = useCallback(async () => {
+    // No verdict for an unresolved branch — that branch-less
+    // scope is exactly what flashed the gate (Dec 13).
+    if (!sessionScope) return;
+    const scope = sessionScope;
     const req = ++sessionReqRef.current;
     try {
       const query = new URLSearchParams({ counter: String(counterNo) });
@@ -2053,15 +2080,39 @@ export default function CounterApp() {
         session: { state: "not_open" | "open" | "closed"; float_paisa: number };
       }>(`/api/retail/day-close/session?${query.toString()}`);
       if (req !== sessionReqRef.current) return;
-      setSessionState(res.session.state);
-      setSessionFloatPaisa(res.session.float_paisa);
+      if (sessionRetryRef.current !== null) {
+        window.clearTimeout(sessionRetryRef.current);
+        sessionRetryRef.current = null;
+      }
+      setScopedSession({
+        scope,
+        state: res.session.state,
+        floatPaisa: res.session.float_paisa,
+      });
     } catch {
-      /* session state unknown (offline) — do not trap the till */
+      // State unknown — popup stays down, input stays held, and
+      // the verdict is re-fetched until the server answers.
+      if (req !== sessionReqRef.current) return;
+      if (sessionRetryRef.current === null) {
+        sessionRetryRef.current = window.setTimeout(() => {
+          sessionRetryRef.current = null;
+          void loadSessionRef.current();
+        }, 5000);
+      }
     }
-  }, [counterNo, branchId]);
+  }, [counterNo, branchId, sessionScope]);
+  loadSessionRef.current = loadSession;
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
+  useEffect(
+    () => () => {
+      if (sessionRetryRef.current !== null) {
+        window.clearTimeout(sessionRetryRef.current);
+      }
+    },
+    [],
+  );
   // Mirror for the global key handler: while either popup is
   // open, no counter shortcut fires behind it (End must not pay
   // the bill underneath).
@@ -2971,6 +3022,12 @@ export default function CounterApp() {
       priceOverridePaisa: number | null = null,
       stockApproved = false,
     ) => {
+      // Session gate (owner Dec 10 + Dec 13 flash fix): no line
+      // is punched until the session is CONFIRMED open for this
+      // branch+counter. While the verdict is still loading the
+      // add is held silently — the popup only appears on a
+      // confirmed not-open/closed verdict.
+      if (sessionBlockingRef.current) return;
       // The tally rule (lib/retail-bill.ts) lives in addBillLine:
       // a new product+unit appends at the bottom; one already in
       // the bill merges (qty grows) and MOVES to the bottom, so
@@ -4970,11 +5027,28 @@ export default function CounterApp() {
     setSerialAvailable(isWebSerialAvailable());
     setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
     void refreshOutbox();
+    let offlineTimer: number | null = null;
     const on = () => {
+      if (offlineTimer !== null) {
+        window.clearTimeout(offlineTimer);
+        offlineTimer = null;
+      }
       setIsOnline(true);
       void syncOutbox();
     };
-    const off = () => setIsOnline(false);
+    // Grace before naming the counter offline (owner Dec 13:
+    // "server not reach b bar bar araha h") — a Wi-Fi blip that
+    // recovers inside the grace never flips the banner/pill.
+    // Sales attempted inside the grace still queue on failure.
+    const off = () => {
+      if (offlineTimer !== null) return;
+      offlineTimer = window.setTimeout(() => {
+        offlineTimer = null;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          setIsOnline(false);
+        }
+      }, OFFLINE_BROWSER_GRACE_MS);
+    };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     // Browsers do not always fire online/offline reliably — retry on
@@ -4983,6 +5057,7 @@ export default function CounterApp() {
     return () => {
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
+      if (offlineTimer !== null) window.clearTimeout(offlineTimer);
       clearInterval(t);
     };
   }, [refreshOutbox, syncOutbox]);
@@ -9813,7 +9888,13 @@ export default function CounterApp() {
                 onChanged={() => {
                   // Session opened / re-opened — punching
                   // starts; header pill shows the float.
-                  setSessionState("open");
+                  if (sessionScope) {
+                    setScopedSession((prev) => ({
+                      scope: sessionScope,
+                      state: "open",
+                      floatPaisa: prev?.floatPaisa ?? 0,
+                    }));
+                  }
                   void loadSession();
                 }}
               />
@@ -9836,7 +9917,13 @@ export default function CounterApp() {
             // Owner Dec 10 ~21:57: shift close ke baad punching
             // screen band, opening float gate foran.
             setDayClosePopup(null);
-            setSessionState("closed");
+            if (sessionScope) {
+              setScopedSession((prev) => ({
+                scope: sessionScope,
+                state: "closed",
+                floatPaisa: prev?.floatPaisa ?? 0,
+              }));
+            }
             void loadSession();
           }}
         />

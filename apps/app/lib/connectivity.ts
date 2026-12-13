@@ -81,3 +81,41 @@ export async function fetchWithRetries(
   }
   throw lastError;
 }
+
+// Sustained-failure declaration (owner Dec 13 ~22:26: "server
+// not reach b bar bar araha h" while the server was healthy).
+// The flap cycle: the shell watchdog cleared the banner
+// OPTIMISTICALLY on every focus/online hint and every 15 s,
+// then the re-probe failed again (one slow /api/me past its
+// 4 s bound ×3 attempts, or a single 502 during a deploy swap)
+// and the banner came back — on/off forever. Now:
+//   * a failed probe only COUNTS; the banner declares after
+//     OFFLINE_FAILURES_TO_DECLARE consecutive failed probes
+//     (each probe is already 3 bounded attempts), with a
+//     re-probe scheduled between them;
+//   * a browser "offline" event gets a grace period — Wi-Fi
+//     blips that recover inside it never show anything;
+//   * recovery is instant on the first successful probe, and
+//     nothing clears the banner optimistically before that.
+
+/** Consecutive failed identity probes before the banner shows. */
+export const OFFLINE_FAILURES_TO_DECLARE = 2;
+
+/** How long the browser must stay offline before it is named. */
+export const OFFLINE_BROWSER_GRACE_MS = 8000;
+
+/** Delay before the confirming re-probe after a first failure. */
+export const OFFLINE_REPROBE_MS = 6000;
+
+export interface OfflineProbeVerdict {
+  /** Consecutive failures after this one. */
+  failures: number;
+  /** True when this failure is sustained enough to declare. */
+  declare: boolean;
+}
+
+/** Record one failed probe against the current streak. */
+export function recordProbeFailure(failuresSoFar: number): OfflineProbeVerdict {
+  const failures = failuresSoFar + 1;
+  return { failures, declare: failures >= OFFLINE_FAILURES_TO_DECLARE };
+}
