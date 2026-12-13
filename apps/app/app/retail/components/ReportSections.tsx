@@ -78,6 +78,75 @@ import { useBranchLock } from "./useBranchLock";
 // figures on screen.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Shared report paging (owner Dec 13, 2026: "jitni b reports hn isi
+// flow k sath set kro phrr ta k scroll na krna pry"). Every report
+// table shows 100 rows a page with the same Previous/Next +
+// Showing X-Y of N controls; totals/footers and exports always
+// cover the full filtered set.
+// ---------------------------------------------------------------------------
+
+export const REPORT_PAGE_SIZE = 100;
+
+export function ReportPager({
+  page,
+  total,
+  onPage,
+}: {
+  page: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  if (total <= REPORT_PAGE_SIZE) return null;
+  const totalPages = Math.ceil(total / REPORT_PAGE_SIZE);
+  const from = (page - 1) * REPORT_PAGE_SIZE + 1;
+  const to = Math.min(total, page * REPORT_PAGE_SIZE);
+  const lo = Math.max(1, Math.min(page - 2, totalPages - 4));
+  const numbers: number[] = [];
+  for (let n = lo; n <= Math.min(totalPages, lo + 4); n += 1) numbers.push(n);
+  return (
+    <div className="no-print mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <button type="button" className={btnGhostCls} disabled={page <= 1} onClick={() => onPage(Math.max(1, page - 1))}>
+        ← Previous
+      </button>
+      {numbers.map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={n === page ? btnCls : btnGhostCls}
+          onClick={() => onPage(n)}
+          aria-current={n === page ? "page" : undefined}
+        >
+          {n}
+        </button>
+      ))}
+      <button type="button" className={btnGhostCls} disabled={page >= totalPages} onClick={() => onPage(Math.min(totalPages, page + 1))}>
+        Next →
+      </button>
+      <span className="text-muted">
+        Showing {from}–{to} of {total} rows
+      </span>
+    </div>
+  );
+}
+
+export function usePagedRows<T>(rows: readonly T[]) {
+  const [page, setPage] = useState(1);
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  useEffect(() => {
+    setPage(1);
+  }, [total]);
+  return {
+    paged: rows.slice((safePage - 1) * REPORT_PAGE_SIZE, safePage * REPORT_PAGE_SIZE),
+    page: safePage,
+    total,
+    setPage,
+    pager: <ReportPager page={safePage} total={total} onPage={setPage} />,
+  };
+}
+
 export function ExportButtons({ base, query }: { base: string; query?: string }) {
   const href = (format: string) => {
     const params = new URLSearchParams(query ?? "");
@@ -465,6 +534,7 @@ export function PurchasesSection() {
     }
   }
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Purchases report">
       <NimbusReportFilter
@@ -544,7 +614,7 @@ export function PurchasesSection() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((g) => (
+                {rowsPaging.paged.map((g) => (
                   <tr key={g.grn_no} className={`border-t border-line ${trCls}`}>
                     <td className={`${tdCls} font-medium text-ink`}>{g.grn_no}</td>
                     <td className={tdCls}>{g.created_at.slice(0, 10)}</td>
@@ -573,6 +643,7 @@ export function PurchasesSection() {
                 ))}
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )
       )}
@@ -713,6 +784,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
   );
   const needsOrderCount = rows.filter((r) => r.reorder_status === "order" || r.reorder_status === "low").length;
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Top selling products">
       <NimbusReportFilter
@@ -859,7 +931,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((r) => (
+                  {rowsPaging.paged.map((r) => (
                     <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdNumCls} font-semibold text-ink`}>{r.rank}</td>
                       <td className={tdCls}>{r.product_name}</td>
@@ -880,6 +952,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
                   ))}
                 </tbody>
               </table>
+            {rowsPaging.pager}
             </div>
           </>
         )
@@ -974,6 +1047,7 @@ export function SlowStockSection() {
   const deadDays = report?.settings.retail_dead_stock_days ?? 90;
   const lockedValue = rows.reduce((s, r) => s + r.stock_value_paisa, 0);
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Slow / Dead Stock">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -1028,7 +1102,7 @@ export function SlowStockSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((r) => (
+                  {rowsPaging.paged.map((r) => (
                     <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>
                         <span className="block font-medium text-ink">{r.name}</span>
@@ -1081,6 +1155,7 @@ export function SlowStockSection() {
                   ))}
                 </tbody>
               </table>
+            {rowsPaging.pager}
             </div>
           </>
         )
@@ -1158,6 +1233,7 @@ export function ManualProfitsSection() {
     }
   };
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Other income">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
@@ -1224,7 +1300,7 @@ export function ManualProfitsSection() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => (
+                {rowsPaging.paged.map((r) => (
                   <tr key={r.id} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{r.profit_date}</td>
                     <td className={tdCls}>{r.source}</td>
@@ -1242,6 +1318,7 @@ export function ManualProfitsSection() {
                 </tr>
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )
       )}
@@ -1305,6 +1382,7 @@ export function ExceptionsSection() {
     { voids_count: 0, voids_paisa: 0, discounts_count: 0, discounts_paisa: 0, overrides_count: 0, overrides_paisa: 0 },
   );
 
+  const rowsPaging = usePagedRows(rows ?? []);
   return (
     <Card title="Cashier exceptions">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
@@ -1335,7 +1413,7 @@ export function ExceptionsSection() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rowsPaging.paged.map((r) => (
                 <tr key={`${r.cashier_user_id}::${r.business_date}`} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{r.business_date}</td>
                   <td className={tdCls}>{r.cashier_name ?? "—"}</td>
@@ -1359,6 +1437,7 @@ export function ExceptionsSection() {
               </tr>
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -1427,6 +1506,7 @@ export function MissedSalesSection() {
     };
   }, [range]);
 
+  const rowsPaging = usePagedRows(rows ?? []);
   return (
     <Card title="Missed Sales">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
@@ -1466,7 +1546,7 @@ export function MissedSalesSection() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rowsPaging.paged.map((r) => (
                 <tr key={r.id} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{missedDateTime(r.created_at)}</td>
                   <td className={tdCls}>
@@ -1484,6 +1564,7 @@ export function MissedSalesSection() {
               ))}
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -1578,6 +1659,7 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
     };
   }, [range, department, item, generation]);
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Discounted Items Detail">
       <NimbusReportFilter
@@ -1629,7 +1711,7 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
               </tr>
             </thead>
             <tbody>
-              {visible.map((r, i) => (
+              {rowsPaging.paged.map((r, i) => (
                 <tr key={`${r.sale_id}-${i}`} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{r.sale_date}</td>
                   <td className={tdCls}>
@@ -1658,6 +1740,7 @@ export function DiscountedItemsSection({ initialDepartment }: { initialDepartmen
               </tr>
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -1748,6 +1831,7 @@ export function ReturnItemsSection({ initialDepartment }: { initialDepartment?: 
     return q.toString();
   })();
 
+  const rowsPaging = usePagedRows(rows ?? []);
   return (
     <Card title="Return Items Report">
       <NimbusReportFilter
@@ -1813,7 +1897,7 @@ export function ReturnItemsSection({ initialDepartment }: { initialDepartment?: 
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
+              {rowsPaging.paged.map((r, i) => (
                 <tr key={`${r.return_no}-${r.return_date}-${i}`} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{r.return_date}</td>
                   <td className={tdCls}>{r.return_no}</td>
@@ -1842,6 +1926,7 @@ export function ReturnItemsSection({ initialDepartment }: { initialDepartment?: 
               </tr>
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -1941,6 +2026,7 @@ export function AuditReportSection() {
   const fmtQty = (qty: number) =>
     Number.isInteger(qty) ? String(qty) : String(Math.round(qty * 1000) / 1000);
 
+  const rowsPaging = usePagedRows(rows ?? []);
   return (
     <ReportPrintShell title="Audit Stock Report">
       <Card title="Audit Stock Report">
@@ -2020,7 +2106,7 @@ export function AuditReportSection() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r, i) => (
+                {rowsPaging.paged.map((r, i) => (
                   <tr
                     key={`${r.session_id}-${r.sku}-${i}`}
                     className={`border-t border-line ${trCls}`}
@@ -2068,6 +2154,7 @@ export function AuditReportSection() {
                 </tr>
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )}
       </Card>

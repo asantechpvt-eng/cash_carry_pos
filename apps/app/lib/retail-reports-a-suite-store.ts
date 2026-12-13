@@ -527,30 +527,165 @@ export async function fetchIncomeStatement(
 
 export async function fetchInventoryWorth(
   client: PoolClient,
+  filter?: { q?: string; category?: string },
 ): Promise<ReturnType<typeof summarizeInventoryWorth>> {
   const res = await client.query(
-    `SELECT p.id AS product_id, p.sku, p.name, p.base_unit AS unit,
+    `SELECT p.id AS product_id, p.sku, p.name,
+            COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') AS category,
+            p.base_unit AS unit,
             COALESCE(SUM(b.qty_on_hand), 0) AS qty_on_hand,
             COALESCE(SUM(b.qty_on_hand * b.cost_paisa), 0) AS cost_value_paisa,
             COALESCE(p.retail_price_paisa, 0) AS retail_price_paisa
        FROM products p
        LEFT JOIN stock_batches b ON b.product_id = p.id AND b.qty_on_hand > 0
       WHERE p.is_active = true
-      GROUP BY p.id, p.sku, p.name, p.base_unit, p.retail_price_paisa
+      GROUP BY p.id, p.sku, p.name, p.category, p.base_unit, p.retail_price_paisa
      HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
+        AND ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
+        AND ($2 = '' OR COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') = $2)
       ORDER BY p.name`,
+    [(filter?.q ?? "").trim(), (filter?.category ?? "").trim()],
   );
   return summarizeInventoryWorth(
     res.rows.map((r) => ({
       product_id: r.product_id as string,
       name: r.name as string,
       sku: r.sku as string,
+      category: r.category as string,
       unit: r.unit as string,
       qty_on_hand: num(r.qty_on_hand),
       cost_value_paisa: Math.round(num(r.cost_value_paisa)),
       retail_price_paisa: num(r.retail_price_paisa),
     })),
   );
+}
+
+export type InventoryWorthSort = "cost" | "retail" | "margin" | "qty" | "name";
+
+/**
+ * A-02 screen page (owner Dec 13, 2026: "ye report m itni scrolling
+ * ku h" — every stock row was loaded to the browser). Server-side
+ * paging + search + sort; the totals/count describe the whole
+ * filtered set, so the summary cards and footer tie exactly while
+ * only one page of rows crosses the wire. The export keeps using
+ * fetchInventoryWorth above (full report, unchanged).
+ */
+export async function fetchInventoryWorthPage(
+  client: PoolClient,
+  opts: { page: number; pageSize: number; q: string; sort: InventoryWorthSort; category?: string },
+): Promise<{
+  lines: ReturnType<typeof summarizeInventoryWorth>["lines"];
+  total_rows: number;
+  page: number;
+  page_size: number;
+  total_qty: number;
+  total_cost_paisa: number;
+  total_retail_paisa: number;
+  total_margin_paisa: number;
+  categories: {
+    category: string;
+    products: number;
+    total_qty: number;
+    total_cost_paisa: number;
+    total_retail_paisa: number;
+    total_margin_paisa: number;
+  }[];
+}> {
+  const pageSize = Math.min(200, Math.max(10, Math.floor(opts.pageSize) || 100));
+  const page = Math.max(1, Math.floor(opts.page) || 1);
+  const q = opts.q.trim();
+  const category = (opts.category ?? "").trim();
+  const orderBy = {
+    cost: "cost_value_paisa DESC, name ASC",
+    retail: "retail_value_paisa DESC, name ASC",
+    margin: "margin_paisa DESC, name ASC",
+    qty: "qty_on_hand DESC, name ASC",
+    name: "name ASC",
+  }[opts.sort];
+  const cte = `
+    WITH agg AS (
+      SELECT p.id AS product_id, p.sku, p.name,
+             COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') AS category,
+             p.base_unit AS unit,
+             COALESCE(SUM(b.qty_on_hand), 0) AS qty_on_hand,
+             COALESCE(SUM(b.qty_on_hand * b.cost_paisa), 0) AS cost_value_paisa,
+             COALESCE(p.retail_price_paisa, 0) AS retail_price_paisa
+        FROM products p
+        LEFT JOIN stock_batches b ON b.product_id = p.id AND b.qty_on_hand > 0
+       WHERE p.is_active = true
+       GROUP BY p.id, p.sku, p.name, p.category, p.base_unit, p.retail_price_paisa
+      HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
+    ), worth AS (
+      SELECT product_id, sku, name, category, unit, qty_on_hand,
+             ROUND(cost_value_paisa) AS cost_value_paisa,
+             retail_price_paisa,
+             ROUND(qty_on_hand * retail_price_paisa) AS retail_value_paisa,
+             ROUND(qty_on_hand * retail_price_paisa) - ROUND(cost_value_paisa) AS margin_paisa
+        FROM agg
+    ), searched AS (
+      SELECT * FROM worth
+       WHERE $1 = '' OR name ILIKE '%' || $1 || '%' OR sku ILIKE '%' || $1 || '%'
+    ), filtered AS (
+      SELECT * FROM searched WHERE $2 = '' OR category = $2
+    )`;
+  const totals = await client.query(
+    `${cte}
+     SELECT COUNT(*) AS total_rows,
+            COALESCE(SUM(qty_on_hand), 0) AS total_qty,
+            COALESCE(SUM(cost_value_paisa), 0) AS total_cost_paisa,
+            COALESCE(SUM(retail_value_paisa), 0) AS total_retail_paisa,
+            COALESCE(SUM(margin_paisa), 0) AS total_margin_paisa
+       FROM filtered`,
+    [q, category],
+  );
+  const categoryRows = await client.query(
+    `${cte}
+     SELECT category, COUNT(*) AS products,
+            COALESCE(SUM(qty_on_hand), 0) AS total_qty,
+            COALESCE(SUM(cost_value_paisa), 0) AS total_cost_paisa,
+            COALESCE(SUM(retail_value_paisa), 0) AS total_retail_paisa,
+            COALESCE(SUM(margin_paisa), 0) AS total_margin_paisa
+       FROM searched GROUP BY category ORDER BY total_cost_paisa DESC, category ASC`,
+    [q, category],
+  );
+  const totalRows = num(totals.rows[0]?.total_rows);
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const res = await client.query(
+    `${cte}
+     SELECT * FROM filtered ORDER BY ${orderBy} LIMIT $3 OFFSET $4`,
+    [q, category, pageSize, (safePage - 1) * pageSize],
+  );
+  const summary = summarizeInventoryWorth(
+    res.rows.map((r) => ({
+      product_id: r.product_id as string,
+      name: r.name as string,
+      sku: r.sku as string,
+      category: r.category as string,
+      unit: r.unit as string,
+      qty_on_hand: num(r.qty_on_hand),
+      cost_value_paisa: Math.round(num(r.cost_value_paisa)),
+      retail_price_paisa: num(r.retail_price_paisa),
+    })),
+  );
+  return {
+    lines: summary.lines,
+    total_rows: totalRows,
+    page: safePage,
+    page_size: pageSize,
+    total_qty: num(totals.rows[0]?.total_qty),
+    total_cost_paisa: Math.round(num(totals.rows[0]?.total_cost_paisa)),
+    total_retail_paisa: Math.round(num(totals.rows[0]?.total_retail_paisa)),
+    total_margin_paisa: Math.round(num(totals.rows[0]?.total_margin_paisa)),
+    categories: categoryRows.rows.map((r) => ({
+      category: r.category as string,
+      products: num(r.products),
+      total_qty: num(r.total_qty),
+      total_cost_paisa: Math.round(num(r.total_cost_paisa)),
+      total_retail_paisa: Math.round(num(r.total_retail_paisa)),
+      total_margin_paisa: Math.round(num(r.total_margin_paisa)),
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------

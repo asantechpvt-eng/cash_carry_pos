@@ -748,6 +748,10 @@ export function CustomReportBuilder() {
   const [applyDepartment, setApplyDepartment] = useState(true);
   const [columns, setColumns] = useState<string[] | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
+  // Result paging (owner Dec 13, 2026: long reports scrolled
+  // forever — All Items is the whole catalog). Totals still cover
+  // every row; the download carries the full report.
+  const [resultPage, setResultPage] = useState(1);
   const [generated, setGenerated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -864,6 +868,7 @@ export function CustomReportBuilder() {
         );
       }
       setRows(list);
+      setResultPage(1);
       setGenerated(true);
       setConfigOpen(false);
     } catch (e) {
@@ -1218,7 +1223,7 @@ export function CustomReportBuilder() {
           ) : (
             <>
               <p className="mb-3 text-sm text-muted">
-                {rows.length} rows
+                {rows.length} rows — showing {(resultPage - 1) * 100 + 1}–{Math.min(rows.length, resultPage * 100)}
                 {activeChips.length > 0 ? ` · ${activeChips.map((c) => c.label).join(" · ")}` : ""}
                 {" — "}the download below carries these same filters.
               </p>
@@ -1234,7 +1239,7 @@ export function CustomReportBuilder() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((r, i) => (
+                    {rows.slice((resultPage - 1) * 100, resultPage * 100).map((r, i) => (
                       <tr key={i} className={`border-t border-line ${trCls}`}>
                         {activeColumns.map((c) => (
                           <td key={c.key} className={c.numeric ? tdNumCls : tdCls}>
@@ -1257,6 +1262,13 @@ export function CustomReportBuilder() {
                   )}
                 </table>
               </div>
+              {rows.length > 100 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                  <button type="button" className={btnGhostCls} disabled={resultPage <= 1} onClick={() => setResultPage((pg) => Math.max(1, pg - 1))}>← Previous</button>
+                  <span className="text-muted">Page {resultPage} of {Math.ceil(rows.length / 100)} — totals cover all {rows.length} rows</span>
+                  <button type="button" className={btnGhostCls} disabled={resultPage >= Math.ceil(rows.length / 100)} onClick={() => setResultPage((pg) => pg + 1)}>Next →</button>
+                </div>
+              )}
             </>
           )}
         </Card>

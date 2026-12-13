@@ -1529,8 +1529,16 @@ const branchRole = await sessionRole(session);
       return withShopName(incomeStatementExportTable(statement.lines, from, to));
     }
     if (kind === "inventory-worth") {
-      const worth = await fetchInventoryWorth(client);
-      return withShopName(inventoryWorthExportTable(worth.lines));
+      // Category/search follow the A-02 screen (owner Dec 13, 2026);
+      // no filter = the full report as before.
+      const category = (url.searchParams.get("category") ?? "").trim();
+      const q = (url.searchParams.get("q") ?? "").trim();
+      const worth = await fetchInventoryWorth(client, { q, category });
+      const notes = [
+        category !== "" ? `Category: ${category}.` : "",
+        q !== "" ? `Search: ${q}.` : "",
+      ].filter(Boolean).join(" ");
+      return withShopName(inventoryWorthExportTable(worth.lines, notes || undefined));
     }
     if (kind === "receivable-payable") {
       const { from, to } = range as { from: string; to: string };

@@ -1763,6 +1763,7 @@ export function incomeStatementExportTable(
 export interface InventoryWorthExportRow {
   sku: string;
   name: string;
+  category?: string;
   unit: string;
   qty_on_hand: number;
   cost_value_paisa: number;
@@ -1773,6 +1774,7 @@ export interface InventoryWorthExportRow {
 
 export function inventoryWorthExportTable(
   rows: readonly InventoryWorthExportRow[],
+  filterNote?: string,
 ): ExportTable {
   const totals = rows.reduce(
     (s, r) => ({
@@ -1784,10 +1786,11 @@ export function inventoryWorthExportTable(
   );
   return {
     title: "Net Inventory Worth Report (A-02)",
-    subtitle: "Stock on hand: what it cost (batch cost), what it would sell for at the retail price, and the margin between them.",
+    subtitle: "Stock on hand: what it cost (batch cost), what it would sell for at the retail price, and the margin between them." + (filterNote ? ` ${filterNote}` : ""),
     columns: [
       { key: "sku", header: "SKU" },
       { key: "name", header: "Product" },
+      { key: "category", header: "Category" },
       { key: "unit", header: "Unit" },
       { key: "qty_on_hand", header: "On Hand", format: "qty" },
       { key: "cost_value_paisa", header: "Cost Value (Rs)", format: "money" },
@@ -1796,10 +1799,10 @@ export function inventoryWorthExportTable(
       { key: "margin_percent", header: "Margin %", format: "percent" },
     ],
     rows: rows.map((r) => [
-      r.sku, r.name, r.unit, r.qty_on_hand, r.cost_value_paisa,
+      r.sku, r.name, r.category ?? "Uncategorized", r.unit, r.qty_on_hand, r.cost_value_paisa,
       r.retail_value_paisa, r.margin_paisa, r.margin_percent ?? "",
     ]),
-    totals: ["Total", "", "", 0, totals.cost, totals.retail, totals.margin, ""],
+    totals: ["Total", "", "", "", 0, totals.cost, totals.retail, totals.margin, ""],
   };
 }
 

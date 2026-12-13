@@ -80,6 +80,7 @@ import {
   ReturnItemsSection,
   AuditReportSection,
   TopSellingSection,
+  usePagedRows,
   karachiMonthRangeDefaults,
   karachiToday,
   monthRangeDefaults,
@@ -303,6 +304,8 @@ function SalesReportSection() {
   }, [range, branch, department, customer, item, supplier, reportType, applyDepartment, applyItem, generation]);
 
   const exportQuery = `from=${range.from}&to=${range.to}&groupBy=${reportType}${branch !== "all" ? `&branch=${branch}` : ""}${applyDepartment && department !== "all" ? `&department=${department}` : ""}${customer ? `&customer_id=${customer.id}` : ""}${applyItem && item ? `&product_id=${item.id}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}`;
+  const itemPaging = usePagedRows(itemReport?.rows ?? []);
+  const salesPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Store Sales Report (C-01)">
       <ReportHeaderBand
@@ -402,7 +405,7 @@ function SalesReportSection() {
                 </tr>
               </thead>
               <tbody>
-                {itemReport.rows.map((r) => (
+                {itemPaging.paged.map((r) => (
                   <tr key={r.key} className={`border-t border-line ${trCls}`}>
                     <td className={`${tdCls} font-medium text-ink`}>{r.product_name}</td>
                     <td className={tdCls}>{r.sku}</td>
@@ -426,6 +429,7 @@ function SalesReportSection() {
                 </tr>
               </tfoot>
             </table>
+          {itemPaging.pager}
           </div>
         )
       )}
@@ -453,7 +457,7 @@ function SalesReportSection() {
                 </tr>
               </thead>
               <tbody>
-                {report.rows.map((r) => (
+                {salesPaging.paged.map((r) => (
                   <tr key={r.key} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{r.key}</td>
                     <td className={tdNumCls}>{r.bills}</td>
@@ -487,6 +491,7 @@ function SalesReportSection() {
                 </tr>
               </tbody>
             </table>
+          {salesPaging.pager}
           </div>
         )
       )}
@@ -1477,6 +1482,7 @@ function OwnerCapitalSection() {
     return () => { live = false; };
   }, [range, branch, person]);
 
+  const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="ACC Account Report">
       <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
@@ -1560,7 +1566,7 @@ function OwnerCapitalSection() {
               </tr>
             </thead>
             <tbody>
-              {report.rows.map((r, i) => (
+              {rowsPaging.paged.map((r, i) => (
                 <tr key={`${r.date}-${i}`} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{r.date}</td>
                   <td className={tdCls}>
@@ -1594,6 +1600,7 @@ function OwnerCapitalSection() {
               </tr>
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       ))}
     </Card>
@@ -1654,6 +1661,8 @@ function HOfficeSection() {
   }, [range, branch, account]);
 
   const drill = report?.rows.find((r) => r.account_id === account);
+  const rowsPaging = usePagedRows(report?.rows ?? []);
+  const drillPaging = usePagedRows(drill?.entries ?? []);
   return (
     <Card title="Head Office Report">
       <ReportHeaderBand title="Head Office Report" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
@@ -1706,7 +1715,7 @@ function HOfficeSection() {
               </tr>
             </thead>
             <tbody>
-              {report.rows.map((r) => (
+              {rowsPaging.paged.map((r) => (
                 <tr key={r.account_id} className={`border-t border-line ${trCls}`}>
                   <td className={`${tdCls} font-semibold`}>
                     <button type="button" className="underline" onClick={() => setAccount(account === r.account_id ? "" : r.account_id)}>
@@ -1728,6 +1737,7 @@ function HOfficeSection() {
               </tr>
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       ))}
       {drill?.entries && (
@@ -1745,7 +1755,7 @@ function HOfficeSection() {
               </tr>
             </thead>
             <tbody>
-              {drill.entries.map((e) => (
+              {drillPaging.paged.map((e) => (
                 <tr key={e.id} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>{e.date}</td>
                   <td className={tdCls}>{e.type === "received" ? "Received" : "Paid Out"}</td>
@@ -1758,6 +1768,7 @@ function HOfficeSection() {
               ))}
             </tbody>
           </table>
+        {drillPaging.pager}
         </div>
       )}
     </Card>
@@ -1819,6 +1830,8 @@ function ExpensesSection() {
     return () => { live = false; };
   }, [range]);
 
+  const rowsPaging = usePagedRows(visible);
+  const receivingPaging = usePagedRows(report?.receiving ?? []);
   return (
     <Card title="Shop Accounting Transaction / Expense Report (A-06)">
       <PremiumFilterBar title="Filter" hasActiveFilters={false}>
@@ -1896,7 +1909,7 @@ function ExpensesSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((e) => (
+                  {rowsPaging.paged.map((e) => (
                     <tr key={e.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{e.expense_date}</td>
                       <td className={tdCls}>{e.category_name}</td>
@@ -1909,6 +1922,7 @@ function ExpensesSection() {
                   ))}
                 </tbody>
               </table>
+            {rowsPaging.pager}
             </div>
             </>
           )}
@@ -1941,7 +1955,7 @@ function ExpensesSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(report.receiving ?? []).map((r) => (
+                  {receivingPaging.paged.map((r) => (
                     <tr key={r.id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>{r.business_date}</td>
                       <td className={tdCls}>{r.kind === "owner_cash_out" ? "Head Office" : (r.type_name ?? "Other Income")}</td>
@@ -1958,6 +1972,7 @@ function ExpensesSection() {
                   </tr>
                 </tbody>
               </table>
+            {receivingPaging.pager}
             </div>
           )}
         </>
@@ -2015,6 +2030,7 @@ function LedgersSection() {
 
   const totalOutstanding = customers?.reduce((s, c) => s + c.outstanding_paisa, 0) ?? 0;
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Customer Report (A-03)">
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -2062,7 +2078,7 @@ function LedgersSection() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((c) => (
+                {rowsPaging.paged.map((c) => (
                   <tr key={c.id} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}><span className="font-medium text-ink">{c.name}</span>{c.over_limit ? <span className="ml-2 text-xs font-semibold text-red-600">Over limit</span> : null}</td>
                     <td className={tdCls}>{c.phone}</td>
@@ -2086,6 +2102,7 @@ function LedgersSection() {
                 </tr>
               </tbody>
             </table>
+          {rowsPaging.pager}
           </div>
         )
       )}
@@ -2233,6 +2250,7 @@ function CustomerAgeingSection() {
   const totalFor = (key: string) =>
     report?.totals.buckets.find((b) => b.key === key)?.amountPaisa ?? 0;
 
+  const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Ageing Receivable Report (A-25)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -2274,7 +2292,7 @@ function CustomerAgeingSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.rows.map((r) => {
+                  {rowsPaging.paged.map((r) => {
                     // (T9 3.2) One-click khata reminder from the
                     // ageing row — outstanding + the oldest bucket
                     // as the age phrase; hidden without a number.
@@ -2335,6 +2353,7 @@ function CustomerAgeingSection() {
                   </tr>
                 </tfoot>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </>
@@ -2796,6 +2815,7 @@ interface InventoryWorthLine {
   product_id: string;
   sku: string;
   name: string;
+  category: string;
   unit: string;
   qty_on_hand: number;
   cost_value_paisa: number;
@@ -2808,25 +2828,52 @@ function InventoryWorthSection() {
   const [report, setReport] = useState<{
     business_name: string | null;
     lines: InventoryWorthLine[];
+    total_rows: number;
+    page: number;
+    page_size: number;
     total_qty: number;
     total_cost_paisa: number;
     total_retail_paisa: number;
     total_margin_paisa: number;
+    categories: {
+      category: string;
+      products: number;
+      total_qty: number;
+      total_cost_paisa: number;
+      total_retail_paisa: number;
+      total_margin_paisa: number;
+    }[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [category, setCategory] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
+  const [sort, setSort] = useState("cost");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(query.trim());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     let live = true;
     (async () => {
       try {
-        const res = await apiGet<{
-          business_name: string | null;
-          lines: InventoryWorthLine[];
-          total_qty: number;
-          total_cost_paisa: number;
-          total_retail_paisa: number;
-          total_margin_paisa: number;
-        }>("/api/retail/reports/inventory-worth");
+        const params = new URLSearchParams({
+          page: String(page),
+          page_size: String(pageSize),
+          sort,
+        });
+        if (debouncedQuery !== "") params.set("q", debouncedQuery);
+        if (category !== "") params.set("category", category);
+        const res = await apiGet<NonNullable<typeof report>>(
+          `/api/retail/reports/inventory-worth?${params.toString()}`,
+        );
         if (live) {
           setReport(res);
           setError(null);
@@ -2838,72 +2885,252 @@ function InventoryWorthSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [page, pageSize, sort, debouncedQuery, category]);
+
+  const totalPages = report ? Math.max(1, Math.ceil(report.total_rows / report.page_size)) : 1;
+  const fromRow = report && report.total_rows > 0 ? (report.page - 1) * report.page_size + 1 : 0;
+  const toRow = report ? Math.min(report.total_rows, report.page * report.page_size) : 0;
+  const marginPercent =
+    report && report.total_retail_paisa > 0
+      ? Math.round((report.total_margin_paisa / report.total_retail_paisa) * 1000) / 10
+      : null;
+  const pageNumbers = (() => {
+    const pages: number[] = [];
+    const lo = Math.max(1, Math.min(page - 2, totalPages - 4));
+    for (let n = lo; n <= Math.min(totalPages, lo + 4); n += 1) pages.push(n);
+    return pages;
+  })();
+  const pager = report && report.total_rows > 0 && (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <button
+        type="button"
+        className={btnGhostCls}
+        disabled={page <= 1}
+        onClick={() => setPage((p) => Math.max(1, p - 1))}
+      >
+        ← Previous
+      </button>
+      {pageNumbers.map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={n === report.page ? btnCls : btnGhostCls}
+          onClick={() => setPage(n)}
+          aria-current={n === report.page ? "page" : undefined}
+        >
+          {n}
+        </button>
+      ))}
+      <button
+        type="button"
+        className={btnGhostCls}
+        disabled={page >= totalPages}
+        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+      >
+        Next →
+      </button>
+      <span className="text-muted">
+        Showing {fromRow}–{toRow} of {report.total_rows} products
+      </span>
+    </div>
+  );
 
   return (
     <Card title="Net Inventory Worth Report (A-02)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Stock on hand: what it cost (batch cost), what it would sell for at the retail price, and
-        the margin between them. Retail value is quantity × current retail price; the footer is the
-        sum of the rows above it.
+        the margin between them. Totals cover every product in stock; the table shows one page at
+        a time. Download carries the full report.
       </p>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <ExportButtons base="/api/retail/exports/inventory-worth" />
-      </div>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && !error && <p className="text-sm text-muted">Loading inventory worth…</p>}
       {report && (
         <>
+          <div className="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-5">
+            <StatCard label="Total Cost Value" value={formatPaisa(report.total_cost_paisa)} sub="Stock at batch cost" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="Total Retail Value" value={formatPaisa(report.total_retail_paisa)} sub="At current retail price" icon={<span aria-hidden>Rs</span>} />
+            <StatCard label="Total Margin" value={formatPaisa(report.total_margin_paisa)} sub={marginPercent === null ? "Retail minus cost" : `${marginPercent}% of retail value`} icon={<span aria-hidden>%</span>} />
+            <StatCard label="Products in Stock" value={String(report.total_rows)} sub={debouncedQuery === "" ? "With stock on hand" : "Matching your search"} icon={<span aria-hidden>▦</span>} />
+            <StatCard label="On Hand Units" value={String(Math.round(report.total_qty * 1000) / 1000)} sub="All units in stock" icon={<span aria-hidden>#</span>} />
+          </div>
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <label className="block min-w-[240px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+              Search product or SKU
+              <input
+                className={inputCls}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Type product name or SKU…"
+                aria-label="Search product or SKU"
+              />
+            </label>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+              Category
+              <select
+                className={inputCls}
+                value={category}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Category"
+              >
+                <option value="">All Categories</option>
+                {(report.categories ?? []).map((c) => (
+                  <option key={c.category} value={c.category}>
+                    {c.category} ({c.products})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+              Sort by
+              <select
+                className={inputCls}
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Sort by"
+              >
+                <option value="cost">Cost Value (high first)</option>
+                <option value="retail">Retail Value (high first)</option>
+                <option value="margin">Margin (high first)</option>
+                <option value="qty">On Hand (high first)</option>
+                <option value="name">Product Name (A–Z)</option>
+              </select>
+            </label>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+              Rows per page
+              <select
+                className={inputCls}
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                aria-label="Rows per page"
+              >
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={200}>200</option>
+              </select>
+            </label>
+            <ExportButtons
+              base="/api/retail/exports/inventory-worth"
+              query={new URLSearchParams({
+                ...(category !== "" ? { category } : {}),
+                ...(debouncedQuery !== "" ? { q: debouncedQuery } : {}),
+              }).toString()}
+            />
+          </div>
+          {(report.categories ?? []).length > 1 && (
+            <div className="mb-4">
+              <p className="mb-2 text-sm font-semibold text-ink">Category Summary — click a category to filter</p>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={reportTheadCls}>
+                    <tr>
+                      <th className={reportThCls}>Category</th>
+                      <th className={reportThNumCls}>Products</th>
+                      <th className={reportThNumCls}>On Hand</th>
+                      <th className={reportThNumCls}>Cost Value</th>
+                      <th className={reportThNumCls}>Retail Value</th>
+                      <th className={reportThNumCls}>Margin</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.categories.map((c) => (
+                      <tr
+                        key={c.category}
+                        className={`border-t border-line ${trCls} cursor-pointer ${category === c.category ? "bg-emerald-50 font-semibold" : ""}`}
+                        onClick={() => {
+                          setCategory(category === c.category ? "" : c.category);
+                          setPage(1);
+                        }}
+                        title={category === c.category ? "Click to show all categories" : `Show only ${c.category}`}
+                      >
+                        <td className={`${tdCls} font-medium text-ink`}>{c.category}</td>
+                        <td className={tdNumCls}>{c.products}</td>
+                        <td className={tdNumCls}>{Math.round(c.total_qty * 1000) / 1000}</td>
+                        <td className={tdNumCls}>{formatPaisa(c.total_cost_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(c.total_retail_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(c.total_margin_paisa)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className={reportTotalsRowCls}>
+                      <td className={tdCls}>All Categories — Total</td>
+                      <td className={tdNumCls}>{report.categories.reduce((sum, c) => sum + c.products, 0)}</td>
+                      <td className={tdNumCls}>{Math.round(report.categories.reduce((sum, c) => sum + c.total_qty, 0) * 1000) / 1000}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.categories.reduce((sum, c) => sum + c.total_cost_paisa, 0))}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.categories.reduce((sum, c) => sum + c.total_retail_paisa, 0))}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.categories.reduce((sum, c) => sum + c.total_margin_paisa, 0))}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          )}
           <div className="mb-3 text-center">
             <p className="text-lg font-bold text-ink">{report.business_name ?? "Net Inventory Worth Report"}</p>
             <p className="text-sm font-semibold text-ink">Net Inventory Worth Report (A-02)</p>
             <p className="text-sm text-muted">As of {karachiToday()}</p>
           </div>
           {report.lines.length === 0 ? (
-            <EmptyNote>No stock on hand.</EmptyNote>
+            <EmptyNote>{debouncedQuery === "" ? "No stock on hand." : "No product matches your search."}</EmptyNote>
           ) : (
-            <div className={tableWrapCls}>
-              <table className="w-full text-sm">
-                <thead className={reportTheadCls}>
-                  <tr>
-                    <th className={reportThCls}>SKU</th>
-                    <th className={reportThCls}>Product</th>
-                    <th className={reportThCls}>Unit</th>
-                    <th className={reportThNumCls}>On Hand</th>
-                    <th className={reportThNumCls}>Cost Value</th>
-                    <th className={reportThNumCls}>Retail Value</th>
-                    <th className={reportThNumCls}>Margin</th>
-                    <th className={reportThNumCls}>Margin %</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.lines.map((l) => (
-                    <tr key={l.product_id} className={`border-t border-line ${trCls}`}>
-                      <td className={tdCls}>{l.sku}</td>
-                      <td className={`${tdCls} font-medium text-ink`}>{l.name}</td>
-                      <td className={tdCls}>{l.unit}</td>
-                      <td className={tdNumCls}>{Math.round(l.qty_on_hand * 1000) / 1000}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.cost_value_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.retail_value_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(l.margin_paisa)}</td>
-                      <td className={tdNumCls}>{l.margin_percent === null ? "—" : `${l.margin_percent}%`}</td>
+            <>
+              <div className="mb-3">{pager}</div>
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={reportTheadCls}>
+                    <tr>
+                      <th className={reportThCls}>SKU</th>
+                      <th className={reportThCls}>Product</th>
+                      <th className={reportThCls}>Category</th>
+                      <th className={reportThCls}>Unit</th>
+                      <th className={reportThNumCls}>On Hand</th>
+                      <th className={reportThNumCls}>Cost Value</th>
+                      <th className={reportThNumCls}>Retail Value</th>
+                      <th className={reportThNumCls}>Margin</th>
+                      <th className={reportThNumCls}>Margin %</th>
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className={reportTotalsRowCls}>
-                    <td className={tdCls}>Total</td>
-                    <td className={tdCls} />
-                    <td className={tdCls} />
-                    <td className={tdNumCls}>{Math.round(report.total_qty * 1000) / 1000}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.total_cost_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.total_retail_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(report.total_margin_paisa)}</td>
-                    <td className={tdNumCls} />
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {report.lines.map((l) => (
+                      <tr key={l.product_id} className={`border-t border-line ${trCls}`}>
+                        <td className={tdCls}>{l.sku}</td>
+                        <td className={`${tdCls} font-medium text-ink`}>{l.name}</td>
+                        <td className={tdCls}>{l.category}</td>
+                        <td className={tdCls}>{l.unit}</td>
+                        <td className={tdNumCls}>{Math.round(l.qty_on_hand * 1000) / 1000}</td>
+                        <td className={tdNumCls}>{formatPaisa(l.cost_value_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(l.retail_value_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(l.margin_paisa)}</td>
+                        <td className={tdNumCls}>{l.margin_percent === null ? "—" : `${l.margin_percent}%`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className={reportTotalsRowCls}>
+                      <td className={tdCls}>Total</td>
+                      <td className={tdCls}>{report.total_rows} products</td>
+                      <td className={tdCls}>{category === "" ? "All Categories" : category}</td>
+                      <td className={tdCls} />
+                      <td className={tdNumCls}>{Math.round(report.total_qty * 1000) / 1000}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.total_cost_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.total_retail_paisa)}</td>
+                      <td className={tdNumCls}>{formatPaisa(report.total_margin_paisa)}</td>
+                      <td className={tdNumCls}>{marginPercent === null ? "—" : `${marginPercent}%`}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <div className="mt-3">{pager}</div>
+            </>
           )}
         </>
       )}
@@ -2966,6 +3193,8 @@ function ReceivablePayableSection() {
     };
   }, [range]);
 
+  const customersPaging = usePagedRows(report?.customers ?? []);
+  const suppliersPaging = usePagedRows(report?.suppliers ?? []);
   return (
     <Card title="Receivable and Payable Report (A-05)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3016,7 +3245,7 @@ function ReceivablePayableSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.customers.map((c) => (
+                  {customersPaging.paged.map((c) => (
                     <tr key={c.id} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>{c.name}</td>
                       <td className={tdCls}>{c.phone}</td>
@@ -3038,6 +3267,7 @@ function ReceivablePayableSection() {
                   </tr>
                 </tfoot>
               </table>
+            {customersPaging.pager}
             </div>
           )}
           {(report.customer_groups ?? []).length > 0 && (
@@ -3088,7 +3318,7 @@ function ReceivablePayableSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.suppliers.map((s) => (
+                  {suppliersPaging.paged.map((s) => (
                     <tr key={s.id} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>{s.name}</td>
                       <td className={tdCls}>{s.phone}</td>
@@ -3108,6 +3338,7 @@ function ReceivablePayableSection() {
                   </tr>
                 </tfoot>
               </table>
+            {suppliersPaging.pager}
             </div>
           )}
         </>
@@ -3397,6 +3628,7 @@ function BankDepositsSection() {
   }, [range, branch]);
 
   const exportQuery = `from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}`;
+  const rowsPaging = usePagedRows(report?.entries ?? []);
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
       <ReportHeaderBand title="Bank Deposit Summary" code="A-21" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
@@ -3512,7 +3744,7 @@ function BankDepositsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.entries.map((e, i) => (
+                    {rowsPaging.paged.map((e, i) => (
                       <tr key={`${e.created_at}::${i}`} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{e.date}</td>
                         <td className={`${tdCls} font-medium text-ink`}>{e.bank_name ?? "Unassigned (no bank recorded)"}</td>
@@ -3527,6 +3759,7 @@ function BankDepositsSection() {
                     ))}
                   </tbody>
                 </table>
+              {rowsPaging.pager}
               </div>
             </>
           )}
@@ -3586,6 +3819,7 @@ function CustomerReceiptsSection() {
     };
   }, [range]);
 
+  const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Date Wise Customer Receipt/Payment Report (A-09)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3663,7 +3897,7 @@ function CustomerReceiptsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.rows.map((r, i) => (
+                    {rowsPaging.paged.map((r, i) => (
                       <tr key={`${r.created_at}::${i}`} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{r.date}</td>
                         <td className={`${tdCls} font-medium text-ink`}>{r.customer_name}</td>
@@ -3675,6 +3909,7 @@ function CustomerReceiptsSection() {
                     ))}
                   </tbody>
                 </table>
+              {rowsPaging.pager}
               </div>
             </>
           )}
@@ -3731,6 +3966,7 @@ function SupplierPaymentsSection() {
     };
   }, [range]);
 
+  const rowsPaging = usePagedRows(report?.by_supplier ?? []);
   return (
     <Card title="Date Wise Supplier Payments Report (A-10)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -3791,7 +4027,7 @@ function SupplierPaymentsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.by_supplier.map((s) => (
+                    {rowsPaging.paged.map((s) => (
                       <tr key={s.supplier_id} className={`border-t border-line ${trCls}`}>
                         <td className={`${tdCls} font-medium text-ink`}>{s.supplier_name}</td>
                         <td className={tdNumCls}><ReportMoney paisa={s.paid_paisa} mode="out" /></td>
@@ -3800,6 +4036,7 @@ function SupplierPaymentsSection() {
                     ))}
                   </tbody>
                 </table>
+              {rowsPaging.pager}
               </div>
             </>
           )}
@@ -4080,6 +4317,7 @@ function ProductProfitSection() {
     };
   }, [range, item, department, supplier, applyDepartment, applyItem, generation]);
 
+  const rowsPaging = usePagedRows(report?.lines ?? []);
   return (
     <Card title="Product Profit / Margin (G)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -4144,7 +4382,7 @@ function ProductProfitSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.lines.map((l) => (
+                  {rowsPaging.paged.map((l) => (
                     <tr key={l.product_id} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>{l.name}</td>
                       <td className={tdCls}>{l.sku}</td>
@@ -4174,6 +4412,7 @@ function ProductProfitSection() {
                   </tr>
                 </tfoot>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </>
@@ -4740,6 +4979,7 @@ function CustomerSalesSection() {
     };
   }, [range, customer, department, generation]);
 
+  const rowsPaging = usePagedRows(report?.customers ?? []);
   return (
     <Card title="Customer Sales / Visit Analysis (H)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -4795,7 +5035,7 @@ function CustomerSalesSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.customers.map((c) => (
+                  {rowsPaging.paged.map((c) => (
                     <tr key={c.customer_id ?? "__walk_in__"} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>
                         {c.customer_name}
@@ -4820,6 +5060,7 @@ function CustomerSalesSection() {
                   </tr>
                 </tfoot>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </>
@@ -4888,6 +5129,7 @@ function SalespersonSalesSection() {
     };
   }, [range, department, generation]);
 
+  const rowsPaging = usePagedRows(report?.salespersons ?? []);
   return (
     <Card title="Sales by Salesperson (C-11)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -4940,7 +5182,7 @@ function SalespersonSalesSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.salespersons.map((s) => (
+                  {rowsPaging.paged.map((s) => (
                     <tr key={s.salesperson_id ?? "__none__"} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-mono`}>{s.salesperson_code ?? "—"}</td>
                       <td className={`${tdCls} font-medium text-ink`}>
@@ -4969,6 +5211,7 @@ function SalespersonSalesSection() {
                   </tr>
                 </tfoot>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </>
@@ -5927,6 +6170,7 @@ function StockHealthSection() {
     return params.toString();
   })();
 
+  const reorderPaging = usePagedRows(report?.suggested_reorder ?? []);
   return (
     <div className="space-y-6">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -5967,7 +6211,7 @@ function StockHealthSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.suggested_reorder.map((s) => (
+                    {reorderPaging.paged.map((s) => (
                       <tr key={s.product_id} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}><span className="font-medium text-ink">{s.name}</span> <span className="text-xs text-faint">{s.sku}</span></td>
                         <td className={tdNumCls}>{fmtQty(s.stock_qty, s.base_unit)}</td>
@@ -5978,6 +6222,7 @@ function StockHealthSection() {
                     ))}
                   </tbody>
                 </table>
+              {reorderPaging.pager}
               </div>
             )}
           </Card>
@@ -6290,6 +6535,7 @@ function AccountLedgerSection() {
 
   const picked = accountId === "all" ? null : (report?.accounts.find((a) => a.account_id === accountId) ?? null);
   const exportQuery = `from=${range.from}&to=${range.to}${accountId !== "all" ? `&account_id=${accountId}` : ""}`;
+  const rowsPaging = usePagedRows(report?.lines ?? []);
   return (
     <Card title="Account Ledger Report">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -6390,7 +6636,7 @@ function AccountLedgerSection() {
                       </tr>
                     </thead>
                     <tbody>
-                      {report.lines.map((l) => (
+                      {rowsPaging.paged.map((l) => (
                         <tr key={l.entry_id} className={`border-t border-line ${trCls}`}>
                           <td className={tdCls}>{l.entry_date}</td>
                           <td className={tdCls}>{l.source}</td>
@@ -6403,6 +6649,7 @@ function AccountLedgerSection() {
                       ))}
                     </tbody>
                   </table>
+                {rowsPaging.pager}
                 </div>
               )}
             </Card>
@@ -6468,6 +6715,7 @@ function SupplierLedgersSection() {
     return list.filter((r) => r.name.toLowerCase().includes(q) || r.phone.toLowerCase().includes(q));
   }, [rows, query]);
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Supplier Report (A-04)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -6523,7 +6771,7 @@ function SupplierLedgersSection() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => (
+              {rowsPaging.paged.map((r) => (
                 <tr key={r.id} className={`border-t border-line ${trCls}`}>
                   <td className={tdCls}>
                     <span className="block font-semibold text-ink">{r.name}</span>
@@ -6556,6 +6804,7 @@ function SupplierLedgersSection() {
               </tfoot>
             )}
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -6626,6 +6875,7 @@ function StoreSalesSummarySection() {
     { value: "general", label: "General (no department)" },
     ...(departments ?? []).map((d) => ({ value: d.id, label: d.label })),
   ];
+  const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Store Wise Sale Summary">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -6686,7 +6936,7 @@ function StoreSalesSummarySection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.rows.map((r) => (
+                  {rowsPaging.paged.map((r) => (
                     <tr key={r.key} className={`border-t border-line ${trCls}`}>
                       <td className={`${tdCls} font-medium text-ink`}>{branchName(r.key)}</td>
                       <td className={tdNumCls}>{r.bills}</td>
@@ -6712,6 +6962,7 @@ function StoreSalesSummarySection() {
                   </tr>
                 </tfoot>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
         </div>
@@ -6804,6 +7055,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
     downloadCsv("inventory-average-cost.csv", csv);
   };
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Inventory Average Cost Report">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -6865,7 +7117,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => (
+              {rowsPaging.paged.map((r) => (
                 <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
                   <td className={`${tdCls} font-medium text-ink`}>{r.name}</td>
                   <td className={tdCls}>{r.sku}</td>
@@ -6889,6 +7141,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
               </tr>
             </tfoot>
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -6960,6 +7213,7 @@ function InventorySnapshotSection() {
     downloadCsv("inventory-snapshot.csv", csv);
   };
 
+  const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Inventory Snapshot Report">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -7018,7 +7272,7 @@ function InventorySnapshotSection() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => (
+              {rowsPaging.paged.map((r) => (
                 <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
                   <td className={`${tdCls} font-medium text-ink`}>
                     {r.name} <span className="text-xs text-faint">{r.sku}</span>
@@ -7036,6 +7290,7 @@ function InventorySnapshotSection() {
               ))}
             </tbody>
           </table>
+        {rowsPaging.pager}
         </div>
       )}
     </Card>
@@ -7351,6 +7606,7 @@ function InventoryAgeingSaleSection() {
     );
   };
 
+  const rowsPaging = usePagedRows(deadStock ?? []);
   return (
     <Card title="Inventory Ageing Report (Sale Based)">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -7392,7 +7648,7 @@ function InventoryAgeingSaleSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {deadStock.map((d) => (
+                  {rowsPaging.paged.map((d) => (
                     <tr key={d.product_id} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>
                         <span className="font-medium text-ink">{d.name}</span>{" "}
@@ -7406,6 +7662,7 @@ function InventoryAgeingSaleSection() {
                   ))}
                 </tbody>
               </table>
+            {rowsPaging.pager}
             </div>
           )}
           <Card title="Slow movers — last 30 days">
@@ -7830,6 +8087,7 @@ function BranchTransfersSection() {
     .filter(Boolean)
     .join("&");
 
+  const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="Branch Transfers Report">
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
@@ -7971,7 +8229,7 @@ function BranchTransfersSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.rows.map((r) => (
+                  {rowsPaging.paged.map((r) => (
                     <tr key={`${r.transfer_id}:${r.product_id}`} className={`border-t border-line ${trCls}`}>
                       <td className={tdCls}>
                         <span className="font-medium text-ink">{r.transfer_no}</span>
@@ -8002,6 +8260,7 @@ function BranchTransfersSection() {
                   </tr>
                 </tfoot>
               </table>
+            {rowsPaging.pager}
             </div>
           </>
         )

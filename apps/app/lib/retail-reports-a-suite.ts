@@ -521,6 +521,7 @@ export interface InventoryWorthRow {
   product_id: string;
   name: string;
   sku: string;
+  category: string;
   unit: string;
   qty_on_hand: number;
   cost_value_paisa: number;

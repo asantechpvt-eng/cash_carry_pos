@@ -364,8 +364,8 @@ test("A-01: cash shortage + cash extra break out without double-counting", () =>
 
 test("A-02: inventory worth — retail value, margin and totals tie", () => {
   const worth = summarizeInventoryWorth([
-    { product_id: "p1", name: "Sugar", sku: "S1", unit: "kg", qty_on_hand: 10, cost_value_paisa: 100_000, retail_price_paisa: 15_000 },
-    { product_id: "p2", name: "Rice", sku: "R1", unit: "kg", qty_on_hand: 4, cost_value_paisa: 36_000, retail_price_paisa: 13_000 },
+    { product_id: "p1", name: "Sugar", sku: "S1", category: "Grocery", unit: "kg", qty_on_hand: 10, cost_value_paisa: 100_000, retail_price_paisa: 15_000 },
+    { product_id: "p2", name: "Rice", sku: "R1", category: "Grocery", unit: "kg", qty_on_hand: 4, cost_value_paisa: 36_000, retail_price_paisa: 13_000 },
   ]);
   assert.equal(worth.total_cost_paisa, 136_000);
   assert.equal(worth.total_retail_paisa, 202_000);
