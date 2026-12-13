@@ -640,5 +640,5 @@ test("section print sheet: only that section, premium margins (Dec 14)", () => {
   assert.doesNotMatch(html, /Suggested reorder|Fast movers|Slow movers|Stock ageing/);
   assert.match(html, /@page \{ size: A4 portrait; margin: 14mm 12mm 16mm;/);
   assert.match(html, /counter\(page\)/);
-  assert.match(html, /<tfoot>/);
+  assert.match(html, /class="totals"/);
 });
