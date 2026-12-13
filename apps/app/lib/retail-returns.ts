@@ -75,6 +75,10 @@ export interface PurchaseReturnInput {
   reason: string;
   /** (211) The GRN being returned against; null for free-form. */
   grn_id: string | null;
+  /** (Dec 13, 2026 scan return) The branch whose stock the
+   *  return draws from; null = old free-form/GRN paths. When
+   *  named, creation blocks any line above that branch's stock. */
+  branch_id: string | null;
   items: PurchaseReturnLineInput[];
 }
 
@@ -125,6 +129,12 @@ export function parsePurchaseReturnBody(
     if (!isUuid(rawGrn)) return { error: "grnId must be a valid id" };
     grn_id = rawGrn;
   }
+  let branch_id: string | null = null;
+  const rawBranch = body.branchId ?? body.branch_id;
+  if (rawBranch !== undefined && rawBranch !== null && rawBranch !== "") {
+    if (!isUuid(rawBranch)) return { error: "branchId must be a valid id" };
+    branch_id = rawBranch;
+  }
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 100) {
     return { error: "items must be a non-empty array (max 100)" };
   }
@@ -166,5 +176,5 @@ export function parsePurchaseReturnBody(
     }
     items.push({ product_id: productId, batch_id, qty: raw.qty, cost_paisa, grn_item_id });
   }
-  return { supplier_name: supplierRaw.trim(), supplier_id, reason, grn_id, items };
+  return { supplier_name: supplierRaw.trim(), supplier_id, reason, grn_id, branch_id, items };
 }

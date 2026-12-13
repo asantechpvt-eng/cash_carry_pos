@@ -6,10 +6,22 @@
 // StockApp below the product stock table. All writes go through the
 // retail APIs; every figure shown comes from those responses.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
+import {
+  RETAIL_BRANCH_CHANGED_EVENT,
+  readStoredRetailBranch,
+} from "@/lib/retail-branch-selection";
+import {
+  addReturnScan,
+  returnLineOverStock,
+  returnLineStockCap,
+  trimQty,
+  type ReturnScanLine,
+  type ReturnScanProduct,
+} from "@/lib/retail-purchase-return-scan";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import {
   filterPurchaseReturns,
@@ -844,6 +856,8 @@ interface ReturnRow {
 }
 
 interface ReturnDetailLine {
+  product_id?: string;
+  batch_id?: string | null;
   product_name: string;
   product_sku: string;
   base_unit: string;
@@ -855,6 +869,8 @@ interface ReturnDetailLine {
 interface ReturnDetail {
   id: string;
   return_no: string;
+  supplier_id?: string | null;
+  branch_id?: string | null;
   supplier_name: string;
   status: string;
   total_claim_paisa: number;
@@ -902,30 +918,32 @@ const RTV_PRINT_CSS = `
 // (211) Purchase Returns tab — exported so the Stock page can
 // render it as its own tab (owner Dec 7: "purchase return ki tab
 // bnao"). The form + the list of earlier returns live here.
-export function ReturnsSection({ products, onStockChanged, initialProductId = null, initialBatchId = null }: { products: Wave1Product[]; onStockChanged: () => void; initialProductId?: string | null; initialBatchId?: string | null }) {
+export function ReturnsSection({ products: _products, onStockChanged, initialProductId = null, initialBatchId = null }: { products: Wave1Product[]; onStockChanged: () => void; initialProductId?: string | null; initialBatchId?: string | null }) {
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [supplier, setSupplier] = useState("");
-  // (211) Batch-row RETURN pre-selection: the Stock page's Return
-  // button opens this tab with a product + batch already chosen.
-  // The section mounts fresh with the tab, so the initial state
-  // is the pre-selection; changing the product clears the batch.
-  const [productId, setProductId] = useState(initialProductId ?? "");
-  const [batchId, setBatchId] = useState(initialBatchId ?? "");
-  const [qty, setQty] = useState("");
-  // (211) Reason is required on every return, free-form or GRN.
+  const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [reason, setReason] = useState("");
+  // (Dec 13, 2026 scan return) Multi-item scan lines.
+  const [lines, setLines] = useState<ReturnScanLine[]>([]);
+  const [scan, setScan] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
+  const [searchResults, setSearchResults] = useState<ReturnScanProduct[]>([]);
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const [branchAll, setBranchAll] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const scanRef = useRef<HTMLInputElement | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  // (211) Detail + printable slip for one return.
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
-  const visible = useMemo(
-    () => filterPurchaseReturns(rows, query),
-    [rows, query],
-  );
+  const visible = useMemo(() => filterPurchaseReturns(rows, query), [rows, query]);
+  const totalClaim = lines.reduce((sum, l) => sum + Math.round(l.qty * l.cost_paisa), 0);
+  const totalQty = lines.reduce((sum, l) => sum + l.qty, 0);
+  const anyOverStock = lines.some((l) => returnLineOverStock(l));
 
   const load = useCallback(async () => {
     try {
@@ -936,31 +954,214 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
-
-  // Header refresh button: re-fetch this section in place.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await apiGet<{ suppliers: { id: string; name: string }[] }>("/api/retail/suppliers");
+        setSuppliers(res.suppliers ?? []);
+      } catch {
+        // Supplier list is a helper — free text still works.
+      }
+    })();
+  }, []);
+  // Branch selection (header switcher): scan stock is that
+  // branch's stock. "All branches" cannot return stock.
+  useEffect(() => {
+    const apply = (value: string | null) => {
+      setBranchAll(value === "all");
+      setBranchId(value && value !== "all" ? value : null);
+    };
+    apply(readStoredRetailBranch());
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail !== "") apply(detail);
+    };
+    window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
+  }, []);
+  useEffect(() => { scanRef.current?.focus(); }, []);
   useRetailRefresh(() => load());
 
-  const product = products.find((p) => p.product_id === productId);
+  const lookup = useCallback(
+    async (params: Record<string, string>) => {
+      const qs = new URLSearchParams(params);
+      if (branchId) qs.set("branch", branchId);
+      const res = await apiGet<{ branch_id: string | null; products: ReturnScanProduct[] }>(
+        `/api/retail/purchase-returns/lookup?${qs.toString()}`,
+      );
+      if (res.branch_id && !branchId) setBranchId(res.branch_id);
+      return res.products ?? [];
+    },
+    [branchId],
+  );
+
+  const addProduct = useCallback((product: ReturnScanProduct, batchId = "") => {
+    setLines((prev) => {
+      const result = addReturnScan(prev, product, batchId);
+      if (result.error) setErr(result.error);
+      else {
+        setErr(null);
+        setNotice(
+          `${product.name} added${product.scan_unit ? ` (${product.scan_unit} = ${trimQty(product.scan_factor)} ${product.base_unit})` : ""}. Scan the next product.`,
+        );
+      }
+      return result.lines;
+    });
+    setSearchResults([]);
+    setScan("");
+    requestAnimationFrame(() => scanRef.current?.focus());
+  }, []);
+
+  // (211) Batch-row RETURN pre-selection: first line, batch chosen.
+  const initialLoaded = useRef(false);
+  useEffect(() => {
+    if (!initialProductId || initialLoaded.current) return;
+    initialLoaded.current = true;
+    void (async () => {
+      try {
+        const found = await lookup({ id: initialProductId });
+        if (found[0]) addProduct(found[0], initialBatchId ?? "");
+      } catch (e) {
+        setErr((e as Error).message);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialProductId]);
+
+  async function onScanEnter() {
+    const code = scan.trim();
+    if (!code || scanBusy) return;
+    if (branchAll) {
+      setErr("Select Branch 1 or Branch 2 first — a return comes from one branch's stock.");
+      return;
+    }
+    setScanBusy(true);
+    setErr(null);
+    try {
+      const found = await lookup({ code });
+      if (found[0]) addProduct(found[0]);
+    } catch (e) {
+      // Not an exact code — manual name/code search fallback.
+      try {
+        const results = await lookup({ q: code });
+        if (results.length === 1) {
+          addProduct(results[0]);
+        } else if (results.length > 1) {
+          setSearchResults(results);
+          setNotice("More than one product matches — pick the right one below.");
+        } else {
+          setErr("Product not found — check the barcode and try again.");
+          setScan("");
+          scanRef.current?.focus();
+        }
+      } catch {
+        setErr((e as Error).message);
+        setScan("");
+        scanRef.current?.focus();
+      }
+    } finally {
+      setScanBusy(false);
+    }
+  }
+
+  function setLineQty(index: number, value: string) {
+    const qty = Number(value);
+    setLines((prev) =>
+      prev.map((l, i) => (i === index ? { ...l, qty: Number.isFinite(qty) ? qty : 0 } : l)),
+    );
+  }
+
+  function setLineBatch(index: number, batchId: string) {
+    setLines((prev) =>
+      prev.map((l, i) => {
+        if (i !== index) return l;
+        const batch = l.batches.find((b) => b.id === batchId);
+        return { ...l, batch_id: batchId, cost_paisa: batch ? batch.cost_paisa : l.cost_paisa };
+      }),
+    );
+  }
 
   async function create() {
     setErr(null);
-    if (!supplier.trim()) { setErr("Supplier name is required."); return; }
-    if (!productId || !(Number(qty) > 0)) { setErr("Choose a product and a quantity above 0."); return; }
+    setNotice(null);
+    if (!supplier.trim()) { setErr("Select the supplier first."); return; }
+    if (lines.length === 0) { setErr("Scan at least one product to return."); return; }
+    if (lines.some((l) => !(l.qty > 0))) { setErr("Every line needs a quantity above 0."); return; }
+    if (anyOverStock) {
+      const over = lines.find((l) => returnLineOverStock(l)) as ReturnScanLine;
+      setErr(`Only ${trimQty(returnLineStockCap(over))} ${over.base_unit} of "${over.name}" is in stock — more than the stock cannot be returned.`);
+      return;
+    }
     if (!reason.trim()) { setErr("Reason is required — why is this stock going back?"); return; }
+    if (branchAll) { setErr("Select Branch 1 or Branch 2 first — a return comes from one branch's stock."); return; }
+    const supplierMatch = suppliers.find(
+      (s) => s.name.trim().toLowerCase() === supplier.trim().toLowerCase(),
+    );
     setBusy(true);
     try {
-      await apiPost("/api/retail/purchase-returns", {
+      const res = await apiPost<{ purchaseReturn: ReturnDetail }>("/api/retail/purchase-returns", {
         supplierName: supplier.trim(),
+        supplierId: supplierMatch?.id,
         reason: reason.trim(),
-        items: [{ productId, batchId: batchId || undefined, qty: Number(qty) }],
+        branchId: branchId ?? undefined,
+        items: lines.map((l) => ({
+          productId: l.product_id,
+          batchId: l.batch_id || undefined,
+          qty: l.qty,
+          costPaisa: l.cost_paisa,
+        })),
       });
-      setQty("");
+      if (editingId) {
+        await apiPost(`/api/retail/purchase-returns/${editingId}/cancel`, {}).catch(() => undefined);
+        setEditingId(null);
+      }
+      setLines([]);
       setReason("");
+      setNotice(`Draft ${res.purchaseReturn.return_no} created — check it below, then Send to supplier.`);
       await load();
+      scanRef.current?.focus();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function editDraft(r: ReturnRow) {
+    setErr(null);
+    setDetailBusy(true);
+    try {
+      const res = await apiGet<{ purchaseReturn: ReturnDetail }>(`/api/retail/purchase-returns/${r.id}`);
+      const d = res.purchaseReturn;
+      const loaded: ReturnScanLine[] = [];
+      for (const item of d.items) {
+        if (!item.product_id) continue;
+        const found = await lookup({ id: item.product_id });
+        const product = found[0];
+        if (!product) continue;
+        loaded.push({
+          product_id: product.product_id,
+          name: product.name,
+          sku: product.sku,
+          barcode: product.barcode,
+          base_unit: product.base_unit,
+          cost_paisa: item.cost_paisa,
+          stock_on_hand: product.stock_on_hand,
+          batches: product.batches,
+          batch_id: item.batch_id ?? "",
+          qty: item.qty,
+        });
+      }
+      setSupplier(d.supplier_name);
+      setReason(d.reason ?? "");
+      setLines(loaded);
+      setEditingId(d.id);
+      setNotice(`Editing draft ${d.return_no} — change the lines, then Save draft return.`);
+      scanRef.current?.focus();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setDetailBusy(false);
     }
   }
 
@@ -982,7 +1183,9 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
     setSendingId(id);
     setErr(null);
     try {
-      await apiPost(`/api/retail/purchase-returns/${id}/send`, {});
+      await apiPost(`/api/retail/purchase-returns/${id}/send`, {
+        branchId: branchId ?? undefined,
+      });
       await load();
       onStockChanged();
     } catch (e) {
@@ -992,8 +1195,6 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
     }
   }
 
-  // (228, owner Dec 10 full-sweep) Cancel reversal — draft is
-  // marked cancelled; sent brings stock + payable back.
   async function cancelReturn(r: ReturnRow) {
     const msg =
       r.status === "sent"
@@ -1021,42 +1222,182 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
           <button type="button" onClick={() => setErr(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
         </p>
       )}
-      <div className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {notice && (
+        <p className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-3 py-2 text-sm text-emerald-200 flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+        </p>
+      )}
+      {branchAll && (
+        <p className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-sm text-amber-200">
+          Select Branch 1 or Branch 2 first — a return comes from one branch&apos;s stock.
+        </p>
+      )}
+      {editingId && (
+        <p className="mb-3 text-sm text-muted">
+          Editing a draft return.{" "}
+          <button type="button" className="font-medium text-emerald-300 hover:underline" onClick={() => { setEditingId(null); setLines([]); }}>
+            Stop editing
+          </button>
+        </p>
+      )}
+      <div className="mb-4 grid gap-3 md:grid-cols-2">
         <label className="text-sm text-muted">
-          Supplier name
-          <input className={inputCls} value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Ali Traders" />
-        </label>
-        <label className="text-sm text-muted">
-          Product
-          <select className={inputCls} value={productId} onChange={(e) => { setProductId(e.target.value); setBatchId(""); }}>
-            <option value="">Select a product…</option>
-            {products.map((p) => (
-              <option key={p.product_id} value={p.product_id}>{p.name} ({p.sku})</option>
+          Supplier
+          <input
+            className={inputCls}
+            value={supplier}
+            onChange={(e) => setSupplier(e.target.value)}
+            placeholder="Type to search supplier…"
+            list="purchase-return-suppliers"
+            aria-label="Supplier"
+          />
+          <datalist id="purchase-return-suppliers">
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.name} />
             ))}
-          </select>
-        </label>
-        <label className="text-sm text-muted">
-          Batch (optional)
-          <select className={inputCls} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-            <option value="">Pooled (first-expiry first)</option>
-            {(product?.batches ?? []).map((b) => (
-              <option key={b.id} value={b.id}>Batch {b.batch_no} — {String(b.qty_on_hand)} on hand</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm text-muted">
-          Quantity to return (base units)
-          <input className={inputCls} type="number" step="any" min={0} value={qty} onChange={(e) => setQty(e.target.value)} placeholder="10" />
+          </datalist>
         </label>
         <label className="text-sm text-muted">
           Reason (required)
           <input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="e.g. Damaged goods, expired stock" />
         </label>
-        <div className="flex items-end">
-          <button type="button" className={btnCls} disabled={busy} onClick={() => void create()}>
-            {busy ? "Creating…" : "Create draft return"}
-          </button>
+      </div>
+      <label className="mb-4 block text-sm font-medium text-ink">
+        Scan product
+        <input
+          ref={scanRef}
+          className={`${inputCls} mt-1 py-3 text-base`}
+          value={scan}
+          onChange={(e) => setScan(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void onScanEnter();
+            }
+          }}
+          placeholder="Scan barcode, or type product name / code and press Enter"
+          aria-label="Scan product"
+          autoComplete="off"
+        />
+        <span className="mt-1 block text-xs font-normal text-muted">
+          {scanBusy ? "Finding product…" : "Every scan adds the product below. Scanning the same product again increases its quantity."}
+        </span>
+      </label>
+      {searchResults.length > 0 && (
+        <div className={`${tableWrapCls} mb-4`}>
+          <table className="w-full text-sm">
+            <tbody>
+              {searchResults.map((r) => (
+                <tr key={r.product_id} className={`border-t border-line ${trCls}`}>
+                  <td className={tdCls}>
+                    <span className="font-medium text-ink">{r.name}</span>
+                    <span className="block text-xs text-muted">{r.barcode ?? r.sku} · Stock {trimQty(r.stock_on_hand)} {r.base_unit}</span>
+                  </td>
+                  <td className={`${tdCls} text-right`}>
+                    <button type="button" className={btnGhostCls} onClick={() => addProduct(r)}>Add</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+      )}
+      {lines.length > 0 && (
+        <div className={`${tableWrapCls} mb-4`}>
+          <table className="w-full text-sm">
+            <thead className={theadCls}>
+              <tr>
+                <th className={thCls}>Product</th>
+                <th className={thCls}>Batch</th>
+                <th className={thNumCls}>Stock</th>
+                <th className={thNumCls}>Return Qty</th>
+                <th className={thNumCls}>Cost</th>
+                <th className={thNumCls}>Claim</th>
+                <th className={thCls}>Remove</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const over = returnLineOverStock(l);
+                return (
+                  <tr key={`${l.product_id}-${l.batch_id}-${i}`} className={`border-t border-line ${trCls}`}>
+                    <td className={tdCls}>
+                      <span className="font-medium text-ink">{l.name}</span>
+                      <span className="block text-xs text-muted">{l.barcode ?? l.sku}</span>
+                      {over && (
+                        <span className="block text-xs font-medium text-red-300">
+                          Only {trimQty(returnLineStockCap(l))} {l.base_unit} in stock — reduce the quantity.
+                        </span>
+                      )}
+                    </td>
+                    <td className={tdCls}>
+                      <select
+                        className={inputCls}
+                        value={l.batch_id}
+                        onChange={(e) => setLineBatch(i, e.target.value)}
+                        aria-label={`Batch for ${l.name}`}
+                      >
+                        <option value="">Pooled (first-expiry first)</option>
+                        {l.batches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            Batch {b.batch_no} — {trimQty(b.qty_on_hand)} on hand{b.expiry_date ? ` · Exp ${b.expiry_date}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className={tdNumCls}>{trimQty(l.stock_on_hand)} {l.base_unit}</td>
+                    <td className={tdNumCls}>
+                      <input
+                        className={`${inputCls} w-24 text-right ${over ? "border-red-500/60" : ""}`}
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={l.qty === 0 ? "" : l.qty}
+                        onChange={(e) => setLineQty(i, e.target.value)}
+                        aria-label={`Return quantity for ${l.name}`}
+                      />
+                    </td>
+                    <td className={tdNumCls}>{formatPaisa(l.cost_paisa)}</td>
+                    <td className={`${tdNumCls} font-medium text-ink`}>{formatPaisa(Math.round(l.qty * l.cost_paisa))}</td>
+                    <td className={tdCls}>
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        onClick={() => setLines((prev) => prev.filter((_, x) => x !== i))}
+                        aria-label={`Remove ${l.name}`}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-3">
+            <span className="text-sm text-muted">
+              {lines.length} product{lines.length === 1 ? "" : "s"} · {trimQty(totalQty)} units
+            </span>
+            <span className="text-base font-bold text-ink">
+              Total claim: {formatPaisa(totalClaim)}
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="mb-6 flex flex-wrap gap-2">
+        <button type="button" className={btnCls} disabled={busy || lines.length === 0} onClick={() => void create()}>
+          {busy ? "Creating…" : editingId ? "Save draft return" : "Create draft return"}
+        </button>
+        {lines.length > 0 && (
+          <button
+            type="button"
+            className={btnGhostCls}
+            onClick={() => { setLines([]); setSearchResults([]); scanRef.current?.focus(); }}
+          >
+            Clear lines
+          </button>
+        )}
       </div>
       {rows.length === 0 ? (
         <EmptyNote>No purchase returns yet. Create a draft, check it, then send it to deduct the stock and record the supplier claim.</EmptyNote>
@@ -1114,9 +1455,14 @@ export function ReturnsSection({ products, onStockChanged, initialProductId = nu
                   <td className={tdCls}>
                     <div className="flex flex-wrap gap-1">
                       {r.status === "draft" && (
-                        <button type="button" className={btnGhostCls} disabled={sendingId === r.id} onClick={() => void send(r.id)}>
-                          {sendingId === r.id ? "Sending…" : "Send to supplier"}
-                        </button>
+                        <>
+                          <button type="button" className={btnGhostCls} disabled={detailBusy} onClick={() => void editDraft(r)}>
+                            Edit
+                          </button>
+                          <button type="button" className={btnGhostCls} disabled={sendingId === r.id} onClick={() => void send(r.id)}>
+                            {sendingId === r.id ? "Sending…" : "Send to supplier"}
+                          </button>
+                        </>
                       )}
                       {r.status !== "cancelled" && (
                         <button type="button" className={btnGhostCls} disabled={cancellingId === r.id} onClick={() => void cancelReturn(r)}>
