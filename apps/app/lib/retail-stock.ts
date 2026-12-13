@@ -149,8 +149,18 @@ function optString(value: unknown, max = 200): string | null | undefined {
 }
 
 /** A quantity in base units: finite, > 0, at most 3 decimal places
- *  (the numeric(14,3) columns), or null when invalid. */
+ *  (the numeric(14,3) columns), or null when invalid. A numeric
+ *  string is accepted too — the Direct Purchase popup keeps qty as
+ *  the typed string ("100"), and rejecting it made every stock-in
+ *  line read as quantity 0 (owner Dec 13, 2026: QTY 100, Total
+ *  Rs 0, "must be above 0"). The string form is strict: digits with
+ *  an optional 1–3 decimal fraction, nothing else. */
 export function parseQty(value: unknown): number | null {
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (!/^\d+(\.\d{1,3})?$/.test(s) && !/^\.\d{1,3}$/.test(s)) return null;
+    value = Number(s);
+  }
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   if (value <= 0 || value > 1_000_000_000) return null;
   if (Math.abs(value * 1000 - Math.round(value * 1000)) > 1e-6) return null;

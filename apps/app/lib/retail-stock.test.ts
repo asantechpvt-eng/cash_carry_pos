@@ -16,6 +16,7 @@ import {
   isExpiringSoon,
   isLowStock,
   parseGrnBody,
+  parseQty,
   planBatchMerges,
   stockStatus,
   weightedAverageCostPaisa,
@@ -107,6 +108,25 @@ test("parseGrnBody rejects missing supplier, empty items, bad qty, both cost spe
   assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, cost: 10, costPaisa: 1000 }] }));
   assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: P1, qty: 1, expiryDate: "2026-02-31" }] }));
   assert.ok("error" in parseGrnBody({ supplierName: "X", items: [{ productId: "nope", qty: 1 }] }));
+});
+
+test("parseQty accepts the typed string qty from the Direct Purchase popup (owner Dec 13 qty-0 bug)", () => {
+  // The popup keeps qty as the typed string; rejecting it made
+  // QTY 100 x COST Rs 492 total Rs 0 with "must be above 0".
+  assert.equal(parseQty("100"), 100);
+  assert.equal(parseQty("1"), 1);
+  assert.equal(parseQty("2.5"), 2.5);
+  assert.equal(parseQty(" 10.125 "), 10.125);
+  assert.equal(parseQty(".5"), 0.5);
+  assert.equal(parseQty(100), 100);
+  assert.equal(parseQty("0"), null);
+  assert.equal(parseQty(""), null);
+  assert.equal(parseQty("-5"), null);
+  assert.equal(parseQty("1.0001"), null);
+  assert.equal(parseQty("10a"), null);
+  assert.equal(parseQty("1,000"), null);
+  assert.equal(parseQty(null), null);
+  assert.equal(parseQty(undefined), null);
 });
 
 test("GRN totals round qty x cost to integer paisa", () => {
