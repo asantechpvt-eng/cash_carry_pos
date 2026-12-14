@@ -84,7 +84,7 @@ export function RetailReceipt({
   return (
     <>
       <style>{SCREEN_HIDE_CSS}</style>
-      <div className="receipt-print retail-receipt-print mx-auto max-w-[320px] rounded-sm bg-white p-4 font-mono text-[13px] leading-5 text-neutral-900">
+      <div className="receipt-print retail-receipt-print mx-auto max-w-[320px] rounded-sm bg-white p-4 font-mono text-[13px] font-bold leading-5 text-neutral-900">
         <div className="text-center">
           {/* Owner Dec 15: Alkareem logo at the top instead of
               the shop name (cropped B/W, big and clean);
@@ -94,7 +94,7 @@ export function RetailReceipt({
             <img
               src="/branding/alkareem-logo-slip.png"
               alt="AL-KAREEM CASH & CARRY"
-              className="mx-auto mb-1 w-[220px] max-w-full"
+              className="mx-auto mb-1 w-[160px] max-w-full"
             />
           ) : (
             <>

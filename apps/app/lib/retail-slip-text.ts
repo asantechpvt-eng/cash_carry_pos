@@ -228,12 +228,18 @@ export function retailReceiptText(
 
   out.push("=".repeat(width));
   // (Owner Dec 14, 2026) Sales person above only.
+  // Owner Dec 15 01:29: font bold/clear, missing aati hai.
+  // GS ! double-height for the NET AMOUNT line only (height
+  // magnification does not change char width, so the 44-char
+  // line still fits with margins); reset right after.
   out.push(
-    row(
-      receipt.is_return ? "REFUND" : "NET AMOUNT",
-      `Rs ${money(receipt.grand_total_paisa)}`,
-      width,
-    ),
+    "\x1d!\x01" +
+      row(
+        receipt.is_return ? "REFUND" : "NET AMOUNT",
+        `Rs ${money(receipt.grand_total_paisa)}`,
+        width,
+      ) +
+      "\x1d!\x00",
   );
 
   // Payment block.
@@ -317,10 +323,18 @@ export function retailReceiptText(
   // prints on the paper edge (owner Dec 15 photo: left chars
   // cut). Longest possible line = 1 + 44 = 45 chars.
   const inset = out.map((line) => ` ${line}`);
+  // Bold + Font A for the whole slip (owner Dec 15 01:29:
+  // "font size bold karo clear nahi aata missing aati hai").
+  // ESC M 0 = Font A (12-dot chars: 45 chars x 12 = 540 dots,
+  // inside the 576-dot printable area with margin both
+  // sides — bold does not widen Font A chars, nothing cuts).
+  // ESC E 1 = bold on. Agent prints text raw after ESC @, so
+  // these commands take effect from the first line.
+  const boldPrefix = "\x1bM\x00\x1bE\x01";
   // Feed before cut (owner Dec 15 photo: margins fixed but the
   // bottom blank space was too much — 18 lines + the printer
   // agent's own feed). 6 blank lines clear the cutter/tear bar
   // so the footer is never cut or stuck to the next slip,
   // without wasting paper.
-  return inset.join("\n") + "\n".repeat(6);
+  return boldPrefix + inset.join("\n") + "\n".repeat(6);
 }

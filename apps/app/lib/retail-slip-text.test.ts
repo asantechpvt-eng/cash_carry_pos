@@ -51,7 +51,10 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /BALANCE\s+190/);
   assert.match(text, /YOU HAVE SAVED Rs\. 90/);
   assert.doesNotMatch(text, /restaurant|kitchen|takeaway|dine/i);
-  for (const line of text.split("\n")) {
+  // ESC/POS bold/Font A prefix (owner Dec 15 01:29).
+  assert.ok(text.startsWith("\x1bM\x00\x1bE\x01"));
+  const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
+  for (const line of printable.split("\n")) {
     // Dec 15 POS-80 photo: 48 chars cut both edges. Content is
     // 44 + 1-space left inset = max 45, amounts fully inside.
     assert.ok(line.length <= 45, `line too wide (${line.length}): ${line}`);
@@ -176,7 +179,12 @@ test("text slip: branch address + phones under header, long item name wraps full
   const joined = lines.join(" ");
   assert.match(joined, /LOUD BB POLISH EXTRA SHINE FAMILY PACK 500ML BOTTLE/);
   assert.ok(lines.includes(".."), "short dot name prints as-is");
-  for (const line of text.split("\n")) assert.ok(line.length <= 45, line);
+  // Bold/Font A prefix + double-height NET (owner Dec 15
+  // 01:29: font bold karo clear nahi aata).
+  assert.ok(text.startsWith("\x1bM\x00\x1bE\x01"), "bold Font A prefix");
+  assert.match(text, /\x1d!\x01NET AMOUNT.*\x1d!\x00/);
+  const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
+  for (const line of printable.split("\n")) assert.ok(line.length <= 45, line);
 });
 
 test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details below", async () => {
@@ -196,12 +204,14 @@ test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details be
   assert.doesNotMatch(html, />Alkareem Cash and Carry</);
   assert.match(html, /Chona wala road, Hasilpur, 62F/);
   assert.match(html, /03218852041, 03014862590/);
-  // Raster is a GS v 0 command, 60 bytes/row x 269 rows.
+  // Raster is a GS v 0 command, 53 bytes/row x 191 rows
+  // (owner Dec 15 01:29: logo chota — 272 dots + 152-dot pad).
+  assert.match(html, /width:160px/);
   const raster = Buffer.from(ALKAREEM_SLIP_LOGO_RASTER_BASE64, "base64");
   assert.deepEqual([...raster.subarray(0, 4)], [0x1d, 0x76, 0x30, 0x00]);
-  assert.equal(raster[4] + raster[5] * 256, 60);
-  assert.equal(raster[6] + raster[7] * 256, 269);
-  assert.equal(raster.length, 8 + 60 * 269);
+  assert.equal(raster[4] + raster[5] * 256, 53);
+  assert.equal(raster[6] + raster[7] * 256, 191);
+  assert.equal(raster.length, 8 + 53 * 191);
   // Text slip with logo: name line skipped, branch details stay.
   const data = retailReceiptToReceiptData(
     shapeRetailReceipt(

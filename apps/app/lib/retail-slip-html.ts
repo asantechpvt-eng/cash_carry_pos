@@ -41,7 +41,7 @@ function esc(value: string): string {
 function docWrap(widthPx: number, body: string): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
-    `<style>@page { margin: 0; } body { margin: 0; font-family: "Courier New", monospace; font-size: 13px; color: #111; }</style></head>` +
+    `<style>@page { margin: 0; } body { margin: 0; font-family: "Courier New", monospace; font-size: 13px; font-weight: 700; color: #111; }</style></head>` +
     // Safe side margins + balanced bottom feed (owner Dec 15
     // photos: edges cut, previous footer stuck, then too much
     // bottom space at 96px — 36px clears the cutter).

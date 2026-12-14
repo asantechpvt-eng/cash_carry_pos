@@ -60,7 +60,7 @@ export function premiumSlipHeaderHtml(input: {
   // Owner Dec 15: Alkareem logo at the top instead of the shop
   // name (cropped, big, B/W); branch/address/phones below it.
   const headerTop = isAlkareemShopName(input.shopName)
-    ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:220px;max-width:100%;height:auto;"/>`
+    ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:160px;max-width:100%;height:auto;"/>`
     : `<div style="font-size:${nameSize}px;font-weight:800;">${escPremium(input.shopName)}</div>`;
   return (
     `<div style="text-align:center;">` +
