@@ -171,6 +171,8 @@ import {
   checkoutProfitItems,
   computeCheckoutLinePaisa,
   discountPercentFromUnitDiscountPaisa,
+  formatDiscountPercent,
+  totalDiscountPercent,
   isValidCheckoutSaleDate,
   parseReceiptAdjustmentPaisa,
   resolveCreditCashSplit,
@@ -4670,7 +4672,18 @@ export default function CounterApp() {
     }
     const n = Number(trimmed);
     if (!Number.isFinite(n) || n < 0) return;
-    const pct = Math.min(n, 100);
+    // (Owner Dec 14, 2026) Input is the TOTAL discount percent
+    // (DISC Rs / gross, Default Discount included); the manual
+    // slice is what remains after the scheme slice.
+    const lineIndex = lines.findIndex((l) => l.key === key);
+    const grossPaisa = line
+      ? Math.round((line.priceOverridePaisa ?? line.unitPricePaisa) * Math.abs(line.qty))
+      : 0;
+    const schemePaisa = lineSchemeDiscountsPaisa[lineIndex] ?? 0;
+    const totalPaisa = grossPaisa > 0 ? (Math.min(n, 100) / 100) * grossPaisa : 0;
+    const pct = grossPaisa > 0
+      ? Math.min((Math.max(totalPaisa - schemePaisa, 0) / grossPaisa) * 100, 100)
+      : Math.min(n, 100);
     setLines((prev) =>
       prev.map((l) => (l.key === key ? { ...l, discountPercent: pct } : l)),
     );
@@ -8863,7 +8876,7 @@ export default function CounterApp() {
                             type="text"
                             inputMode="decimal"
                             placeholder=""
-                            value={line.discountPercent > 0 ? String(line.discountPercent) : ""}
+                            value={formatDiscountPercent(totalDiscountPercent({ lineDiscPaisa: Math.abs(lineMoney[lineIndex]?.discountPaisa ?? 0) + (lineSchemeDiscountsPaisa[lineIndex] ?? 0), unitPricePaisa: line.priceOverridePaisa ?? line.unitPricePaisa, qty: line.qty }))}
                             onChange={(e) => setLineDiscountPercent(line.key, e.target.value)}
                             aria-label={`Discount percent for ${line.name}`}
                             title={

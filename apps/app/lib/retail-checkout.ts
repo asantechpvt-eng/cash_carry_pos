@@ -150,6 +150,27 @@ export function unitDiscountPaisaForLine(line: CheckoutLineInput): number {
  *  U.Dist, a zero price or a zero quantity all mean no discount.
  *  The sale payload still carries discountPercent — the server
  *  recomputes the same discount from it, so no API change. */
+/** (Owner Dec 14, 2026 — "Discount percentage mn b convert ni ho
+ *  raha") Total line discount percent: DISC Rs 150 on Rs 1,250 =
+ *  12%, Rs 50 on Rs 1,400 = 3.57%. Includes Default Discount /
+ *  scheme slice — the DISC column figure over gross. */
+export function totalDiscountPercent(args: {
+  lineDiscPaisa: number;
+  unitPricePaisa: number;
+  qty: number;
+}): number {
+  const gross = Math.round(args.unitPricePaisa * Math.abs(args.qty));
+  if (!(gross > 0) || !(args.lineDiscPaisa > 0)) return 0;
+  const pct = (Math.min(args.lineDiscPaisa, gross) / gross) * 100;
+  return Math.min(Math.round(pct * 100) / 100, 100);
+}
+
+/** Display form: 12 / 3.57 / "" for zero. */
+export function formatDiscountPercent(pct: number): string {
+  if (!(pct > 0)) return "";
+  return String(Math.round(pct * 100) / 100);
+}
+
 export function discountPercentFromUnitDiscountPaisa(args: {
   unitDiscountPaisa: number;
   unitPricePaisa: number;

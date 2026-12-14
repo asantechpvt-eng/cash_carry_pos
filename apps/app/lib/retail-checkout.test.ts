@@ -10,6 +10,8 @@ import {
   computeGiveChangePaisa,
   computePartialRemainderPaisa,
   discountPercentFromUnitDiscountPaisa,
+  formatDiscountPercent,
+  totalDiscountPercent,
   estimateCheckoutProfitPaisa,
   checkoutProfitItems,
   isExactChargeMethod,
@@ -439,4 +441,13 @@ test("credit cash split: typed Cash Paid splits cash / credit (Dec 10)", () => {
     resolveCreditCashSplit({ totalPaisa: 100000, cashPaidPaisa: 150000 }),
     { kind: "paid", cashPaisa: 150000, creditPaisa: 0 },
   );
+});
+
+test("total discount percent converts Rs to % (owner Dec 14)", () => {
+  assert.equal(totalDiscountPercent({ lineDiscPaisa: 15000, unitPricePaisa: 125000, qty: 1 }), 12);
+  assert.equal(totalDiscountPercent({ lineDiscPaisa: 5000, unitPricePaisa: 140000, qty: 1 }), 3.57);
+  assert.equal(formatDiscountPercent(12), "12");
+  assert.equal(formatDiscountPercent(3.57), "3.57");
+  assert.equal(formatDiscountPercent(0), "");
+  assert.equal(totalDiscountPercent({ lineDiscPaisa: 0, unitPricePaisa: 140000, qty: 1 }), 0);
 });

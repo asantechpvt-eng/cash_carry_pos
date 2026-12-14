@@ -61,7 +61,7 @@ export function retailReceiptText(
   receipt: ReceiptData,
   opts: { bill: boolean; printBalance?: boolean },
 ): string {
-  const width = receipt.paper_width_mm === 58 ? 32 : 42;
+  const width = receipt.paper_width_mm === 58 ? 32 : 48; // 80mm full width (owner Dec 14: right space khatam)
   const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];

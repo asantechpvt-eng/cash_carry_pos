@@ -98,7 +98,7 @@ export function retailReceiptHtml(
   opts: { bill: boolean; printBalance?: boolean },
 ): string {
   return docWrap(
-    receipt.paper_width_mm === 58 ? 260 : 340,
+    receipt.paper_width_mm === 58 ? 260 : 372,
     retailReceiptBodyHtml(receipt, opts),
   );
 }

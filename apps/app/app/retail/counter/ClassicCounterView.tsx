@@ -155,6 +155,8 @@ import {
 } from "@/lib/retail-sales-page";
 import {
   computeCheckoutLinePaisa,
+  formatDiscountPercent,
+  totalDiscountPercent,
   type CheckoutLinePaisa,
 } from "@/lib/retail-checkout";
 import {
@@ -4027,12 +4029,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             line.qty;
                           if (paisa === null || paisa < 0 || grossPaisa <= 0)
                             return;
-                          const manualPaisa = Math.max(
-                            paisa - schemeDiscPaisa,
-                            0,
-                          );
                           const pct = Math.min(
-                            (manualPaisa / grossPaisa) * 100,
+                            (paisa / grossPaisa) * 100,
                             100,
                           );
                           onSetLineDiscountPercent(line.key, String(pct));
@@ -4073,11 +4071,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                           className="tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-right text-sm font-semibold text-ink outline-none disabled:opacity-40"
                           type="text"
                           inputMode="decimal"
-                          value={
-                            line.discountPercent > 0
-                              ? String(line.discountPercent)
-                              : ""
-                          }
+                          value={formatDiscountPercent(
+                            totalDiscountPercent({
+                              lineDiscPaisa: lineDiscPaisa,
+                              unitPricePaisa:
+                                line.priceOverridePaisa ?? line.unitPricePaisa,
+                              qty: line.qty,
+                            }),
+                          )}
                           onChange={(e) =>
                             onSetLineDiscountPercent(line.key, e.target.value)
                           }

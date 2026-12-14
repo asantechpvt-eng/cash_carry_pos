@@ -52,7 +52,7 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /YOU HAVE SAVED Rs\. 90/);
   assert.doesNotMatch(text, /restaurant|kitchen|takeaway|dine/i);
   for (const line of text.split("\n")) {
-    assert.ok(line.length <= 42, `line too wide (${line.length}): ${line}`);
+    assert.ok(line.length <= 48, `line too wide (${line.length}): ${line}`);
   }
 });
 
