@@ -87,6 +87,13 @@ import {
 } from "@/lib/retail-tax-report";
 import { formatPaisa } from "@/lib/money";
 import { RESET_CATEGORIES } from "@/lib/retail-data-reset";
+import {
+  asanPrintPrinters,
+  clearAsanPrintCache,
+  isAsanPrintRunning,
+} from "@/lib/asanprint-client";
+import { qzAvailable } from "@/lib/qz-client";
+import { sendPrinterTestPrint } from "@/lib/retail-direct-print";
 import type { MonthSummary } from "@/lib/retail-month-close";
 
 /** Counter payment toggles (088, Xona parity Phase 2) — Card,
@@ -1029,8 +1036,7 @@ function CashCard() {
                 <span className="block text-xs text-muted">
                   When a cash bill completes at the counter, the drawer attached to the cashier
                   printer opens automatically. With no drawer attached nothing happens — the sale
-                  is never blocked or delayed by it. Set the cashier printer under Settings →
-                  Printers first.
+                  is never blocked or delayed by it. Set the Bill printer in the Printers card below first.
                 </span>
               </span>
             </label>
@@ -1074,6 +1080,249 @@ function CashCard() {
   );
 }
 
+
+
+/** Printers (237, owner Dec 14, 2026: direct printer
+ *  integration) — the three Windows printer names direct
+ *  printing routes to: Bill (thermal slip), Label (barcode
+ *  labels) and A4 / Report. Names must match Windows exactly.
+ *  Bill slips print silently through AsanPrint first, then QZ
+ *  Tray; labels and report sheets go through QZ Tray; anything
+ *  unavailable falls back to the browser print dialog and a
+ *  sale is never blocked. Saved via /api/settings/printers
+ *  (owner, PIN-verified session). */
+function PrintersCard() {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [billPrinter, setBillPrinter] = useState("");
+  const [labelPrinter, setLabelPrinter] = useState("");
+  const [reportPrinter, setReportPrinter] = useState("");
+  const [asanPrint, setAsanPrint] = useState<boolean | null>(null);
+  const [qz, setQz] = useState<boolean | null>(null);
+  const [pcPrinters, setPcPrinters] = useState<string[] | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+
+  const checkStatus = useCallback(async () => {
+    clearAsanPrintCache();
+    const [running, printers, qzUp] = await Promise.all([
+      isAsanPrintRunning().catch(() => false),
+      asanPrintPrinters().catch(() => null),
+      qzAvailable().catch(() => false),
+    ]);
+    setAsanPrint(running);
+    setPcPrinters(printers);
+    setQz(qzUp);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const data = await apiGet<{
+          printers: {
+            invoice_printer: string | null;
+            label_printer: string | null;
+            report_printer: string | null;
+          };
+        }>("/api/settings/printers");
+        setBillPrinter(data.printers.invoice_printer ?? "");
+        setLabelPrinter(data.printers.label_printer ?? "");
+        setReportPrinter(data.printers.report_printer ?? "");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to load printer settings");
+      } finally {
+        setLoaded(true);
+      }
+      void checkStatus();
+    })();
+  }, [checkStatus]);
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/settings/printers", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          invoicePrinter: billPrinter.trim(),
+          labelPrinter: labelPrinter.trim(),
+          reportPrinter: reportPrinter.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        printers?: {
+          invoice_printer: string | null;
+          label_printer: string | null;
+          report_printer: string | null;
+        };
+        error?: string;
+      };
+      if (!res.ok || !data.printers) {
+        throw new Error(data.error ?? "The printer settings could not be saved.");
+      }
+      setBillPrinter(data.printers.invoice_printer ?? "");
+      setLabelPrinter(data.printers.label_printer ?? "");
+      setReportPrinter(data.printers.report_printer ?? "");
+      setNotice("Printer settings saved. Bills will print directly to the Bill printer.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The printer settings could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onTest(roleLabel: string, printer: string) {
+    setError(null);
+    setNotice(null);
+    if (!printer.trim()) {
+      setError(`Write the ${roleLabel} printer name first, then test.`);
+      return;
+    }
+    setTesting(roleLabel);
+    try {
+      const outcome = await sendPrinterTestPrint({ printer, roleLabel });
+      if (outcome === "sent") {
+        setNotice(`Test print sent to ${printer.trim()}. Check the printer.`);
+      } else if (outcome === "not-connected") {
+        setError(
+          "Printer not connected on this PC — AsanPrint is not running and QZ Tray was not found. Start AsanPrint on this PC, then test again. Printing still works through the browser dialog meanwhile.",
+        );
+      } else {
+        setError(
+          `Test print failed for ${printer.trim()}. Check the printer is on, has paper, and the name matches Windows exactly.`,
+        );
+      }
+      void checkStatus();
+    } finally {
+      setTesting(null);
+    }
+  }
+
+  const statusLine = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return "Not set — browser print dialog will open.";
+    if (pcPrinters && pcPrinters.length > 0) {
+      return pcPrinters.includes(trimmed)
+        ? "Found on this PC."
+        : "Not found on this PC — check the name matches Windows exactly.";
+    }
+    return asanPrint
+      ? "AsanPrint is running on this PC."
+      : "AsanPrint is not running on this PC.";
+  };
+
+  const fields: {
+    label: string;
+    hint: string;
+    value: string;
+    set: (v: string) => void;
+    placeholder: string;
+  }[] = [
+    {
+      label: "Bill printer",
+      hint: "Thermal slip printer at the counter. Paid bills print here directly, no dialog.",
+      value: billPrinter,
+      set: setBillPrinter,
+      placeholder: "e.g. BlackCopper 80mm Series(1)",
+    },
+    {
+      label: "Label printer",
+      hint: "Barcode label printer. Barcode labels and stickers print here directly.",
+      value: labelPrinter,
+      set: setLabelPrinter,
+      placeholder: "e.g. Label Printer",
+    },
+    {
+      label: "A4 / Report printer",
+      hint: "Office printer for report sheets. Report Print goes here directly.",
+      value: reportPrinter,
+      set: setReportPrinter,
+      placeholder: "e.g. HP LaserJet",
+    },
+  ];
+
+  return (
+    <Card title="Printers">
+      {!loaded ? (
+        <p className="text-sm text-muted">Loading printer settings…</p>
+      ) : (
+        <form onKeyDown={handleEnterToNextField} onSubmit={onSave} className="space-y-5">
+          <p className="text-sm leading-relaxed text-muted">
+            Write each printer name exactly as Windows shows it on the counter PC.
+            Bills print directly with no dialog when AsanPrint is running on that PC
+            (QZ Tray is the second path); if neither is available, the browser print
+            dialog opens instead and the sale is never blocked.
+          </p>
+          <p
+            role="status"
+            className={`rounded-xl border px-3.5 py-2.5 text-sm shadow-sm ${
+              asanPrint
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            }`}
+          >
+            {asanPrint === null
+              ? "Checking this PC for AsanPrint…"
+              : asanPrint
+                ? `AsanPrint is running on this PC${pcPrinters && pcPrinters.length > 0 ? ` — printers found: ${pcPrinters.join(", ")}` : ""}.`
+                : `AsanPrint is not running on this PC${qz ? " — QZ Tray was found and will be used" : " and QZ Tray was not found"}. Start AsanPrint on the counter PC for direct bill printing.`}
+          </p>
+          <div className="grid gap-5 lg:grid-cols-3">
+            {fields.map((f) => (
+              <div key={f.label} className="space-y-2">
+                <Field label={f.label} hint={f.hint}>
+                  <input
+                    value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                    className={inputCls}
+                    placeholder={f.placeholder}
+                    aria-label={f.label}
+                    list="retail-pc-printers"
+                  />
+                </Field>
+                <p className="text-xs text-muted">{statusLine(f.value)}</p>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={testing !== null}
+                  onClick={() => void onTest(f.label, f.value)}
+                >
+                  {testing === f.label ? "Sending test…" : `Test ${f.label.toLowerCase()}`}
+                </button>
+              </div>
+            ))}
+          </div>
+          {pcPrinters && pcPrinters.length > 0 && (
+            <datalist id="retail-pc-printers">
+              {pcPrinters.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          )}
+          {notice && (
+            <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300 flex items-start justify-between gap-2">
+              <span className="min-w-0 flex-1">{notice}</span>
+              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" title="Dismiss" className="shrink-0 rounded-md px-1 text-sm leading-none opacity-70 transition hover:opacity-100">×</button>
+            </p>
+          )}
+          <ErrorBox error={error} onDismiss={() => setError(null)} />
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className={btnCls} disabled={busy}>
+              {busy ? "Saving…" : "Save printer settings"}
+            </button>
+            <button type="button" className={btnGhostCls} onClick={() => void checkStatus()}>
+              Check this PC again
+            </button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+}
 
 /** Shift Time (231, owner Dec 10, 2026: 07:00 AM to 03:00 AM) —
  *  GET/PATCH /api/retail/settings/shift. Sales after midnight up
@@ -3270,6 +3519,10 @@ export default function RetailSettingsApp() {
 
       <div id="settings-cash" className="scroll-mt-24">
       <CashCard />
+      </div>
+
+      <div id="settings-printers" className="scroll-mt-24">
+      <PrintersCard />
       </div>
 
       <div id="settings-shift-time" className="scroll-mt-24">

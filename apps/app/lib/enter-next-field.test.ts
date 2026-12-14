@@ -59,7 +59,7 @@ const WIRED: Array<[string, number]> = [
   ["../app/retail/customers/CustomersApp.tsx", 1],
   ["../app/retail/suppliers/SuppliersApp.tsx", 1],
   ["../app/retail/expenses/AddExpenseModal.tsx", 1],
-  ["../app/retail/settings/RetailSettingsApp.tsx", 19],
+  ["../app/retail/settings/RetailSettingsApp.tsx", 20], // + Printers card (Dec 14)
   ["../app/retail/branches/BranchesApp.tsx", 1],
   ["../app/retail/departments/DepartmentsApp.tsx", 1],
   ["../app/retail/branch-prices/BranchPricesApp.tsx", 1],

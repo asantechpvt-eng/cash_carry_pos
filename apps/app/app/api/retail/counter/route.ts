@@ -425,20 +425,33 @@ export async function GET(req: Request) {
       // counter then never attempts a kick.
       cash: await fetchRetailCashSettings(client),
       printer: await (async () => {
+        // (237, owner Dec 14) All three retail printer names ride
+        // the counter payload (cashiers cannot read
+        // /api/settings/printers): Bill (invoice), Label and
+        // A4/Report. Branch row wins per name, tenant default
+        // fills the gaps; null = browser-dialog fallback.
+        type PrinterRow = {
+          invoice_printer: string | null;
+          label_printer: string | null;
+          report_printer: string | null;
+        };
+        const cols = "invoice_printer, label_printer, report_printer";
         const own = userBranchId
           ? await client.query(
-              "SELECT invoice_printer FROM printer_settings WHERE branch_id = $1",
+              `SELECT ${cols} FROM printer_settings WHERE branch_id = $1`,
               [userBranchId],
             )
-          : { rowCount: 0, rows: [] as { invoice_printer: string | null }[] };
-        if (own.rowCount && own.rowCount > 0 && own.rows[0].invoice_printer) {
-          return { invoice: own.rows[0].invoice_printer as string };
-        }
+          : { rowCount: 0, rows: [] as PrinterRow[] };
         const fallback = await client.query(
-          "SELECT invoice_printer FROM printer_settings WHERE branch_id IS NULL",
+          `SELECT ${cols} FROM printer_settings WHERE branch_id IS NULL`,
         );
-        const name = fallback.rows[0]?.invoice_printer as string | null | undefined;
-        return { invoice: name ?? null };
+        const o = (own.rows[0] ?? {}) as Partial<PrinterRow>;
+        const f = (fallback.rows[0] ?? {}) as Partial<PrinterRow>;
+        return {
+          invoice: o.invoice_printer ?? f.invoice_printer ?? null,
+          label: o.label_printer ?? f.label_printer ?? null,
+          report: o.report_printer ?? f.report_printer ?? null,
+        };
       })(),
       // Phase 4 (168): branch price overrides for the preview
       // branch + the department this counter is bound to (null when

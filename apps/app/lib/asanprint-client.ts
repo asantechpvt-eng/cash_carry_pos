@@ -1,0 +1,114 @@
+"use client";
+
+// AsanPrint client — silent local printing without QZ Tray
+// (owner Dec 14, 2026: direct printer integration for Cash &
+// Carry, "wo kro yrrr" — the same chain the restaurant POS uses).
+//
+// AsanPrint is a small Windows .exe that runs on the counter PC
+// and listens on http://localhost:8080 (localhost only). It
+// prints plain text to the named Windows printer through the
+// Print Spooler in RAW mode — perfect for 80mm thermal slip
+// printers, no popup, no certificate, no "Allow" prompt, and it
+// works offline because it never leaves the PC.
+//
+// API contract (AsanPrint v1/v2, ~/workspace/asanprint/README.md):
+//   GET  /status   -> { ok: true, version: "x.y.z" }
+//   GET  /printers -> { ok: true, printers: ["Name", ...] }
+//   POST /print    -> { printer, text, cut? }
+//                     -> { ok: true } | { ok: false, error }
+//
+// Failure doctrine (the standing print rule): printing must
+// NEVER block or lose a sale. Every function here resolves to a
+// plain result and never throws; the caller falls through to QZ
+// Tray, then to the browser print dialog. Detection is cached
+// 30s so a missing AsanPrint never stalls the till on every bill.
+
+export const ASANPRINT_BASE_URL = "http://localhost:8080";
+
+const DETECTION_CACHE_TTL_MS = 30_000;
+const STATUS_TIMEOUT_MS = 2_000;
+const PRINT_TIMEOUT_MS = 15_000;
+
+let cachedRunning: boolean | null = null;
+let cachedAt = 0;
+
+async function fetchJson(
+  path: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<{ ok?: unknown; version?: unknown; printers?: unknown; error?: unknown } | null> {
+  if (typeof window === "undefined" || typeof fetch === "undefined") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${ASANPRINT_BASE_URL}${path}`, {
+      ...init,
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { ok?: unknown };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** True when AsanPrint answers on this PC right now (30s cache).
+ *  Never throws. */
+export async function isAsanPrintRunning(): Promise<boolean> {
+  const now = Date.now();
+  if (cachedRunning !== null && now - cachedAt < DETECTION_CACHE_TTL_MS) {
+    return cachedRunning;
+  }
+  const body = await fetchJson("/status", { method: "GET" }, STATUS_TIMEOUT_MS);
+  const running = body?.ok === true;
+  cachedRunning = running;
+  cachedAt = now;
+  return running;
+}
+
+/** Forget the cached detection result (settings test print). */
+export function clearAsanPrintCache(): void {
+  cachedRunning = null;
+  cachedAt = 0;
+}
+
+/** The Windows printer names AsanPrint can see on this PC, or
+ *  null when AsanPrint is not running. Never throws. */
+export async function asanPrintPrinters(): Promise<string[] | null> {
+  const body = await fetchJson("/printers", { method: "GET" }, STATUS_TIMEOUT_MS);
+  if (body?.ok !== true || !Array.isArray(body.printers)) return null;
+  return body.printers.filter((p): p is string => typeof p === "string");
+}
+
+export interface AsanPrintResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** Send a plain-text slip to a named Windows printer via
+ *  AsanPrint. Never throws; { ok: false } means the caller
+ *  falls through to QZ / the browser dialog. */
+export async function printViaAsanPrint(
+  printer: string,
+  text: string,
+): Promise<AsanPrintResult> {
+  if (!printer.trim() || !text) {
+    return { ok: false, error: "printer-and-text-required" };
+  }
+  const body = await fetchJson(
+    "/print",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ printer, text, cut: true }),
+    },
+    PRINT_TIMEOUT_MS,
+  );
+  if (body?.ok === true) return { ok: true };
+  return {
+    ok: false,
+    error: typeof body?.error === "string" ? body.error : "unreachable",
+  };
+}

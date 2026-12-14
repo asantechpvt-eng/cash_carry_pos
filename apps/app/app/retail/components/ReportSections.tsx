@@ -69,6 +69,10 @@ import {
   trCls,
 } from "../../components/ui";
 import { useBranchLock } from "./useBranchLock";
+import {
+  fetchRetailPrinterNames,
+  sendRetailHtmlDirect,
+} from "@/lib/retail-direct-print";
 import { ReportPager, usePagedRows } from "./PagedList";
 export { ReportPager, usePagedRows };
 
@@ -111,10 +115,38 @@ export function ReportSearchField({
 }
 
 export function ExportButtons({ base, query }: { base: string; query?: string }) {
+  const [printing, setPrinting] = useState(false);
   const href = (format: string) => {
     const params = new URLSearchParams(query ?? "");
     params.set("format", format);
     return `${base}?${params.toString()}`;
+  };
+  // (237, owner Dec 14) Direct report printing: with an A4 /
+  // Report printer configured (Settings -> Printers) the print
+  // sheet goes silently to it via QZ Tray; otherwise the sheet
+  // opens in a tab with the browser dialog, exactly as before.
+  const onPrint = async () => {
+    if (printing) return;
+    setPrinting(true);
+    try {
+      const names = await fetchRetailPrinterNames();
+      if (names.report) {
+        const res = await fetch(href("print"));
+        if (res.ok) {
+          const html = await res.text();
+          const sentTo = await sendRetailHtmlDirect({
+            printer: names.report,
+            html,
+          });
+          if (sentTo) return;
+        }
+      }
+      window.open(href("print"), "_blank", "noreferrer");
+    } catch {
+      window.open(href("print"), "_blank", "noreferrer");
+    } finally {
+      setPrinting(false);
+    }
   };
   // Print (owner Dec 3, 2026: "hr reports ka print nikal skyn";
   // fixed Dec 14, 2026: the Dead Stock section Print printed the
@@ -130,9 +162,9 @@ export function ExportButtons({ base, query }: { base: string; query?: string })
       <a href={href("csv")} className={btnGhostCls}>CSV</a>
       <a href={href("pdf")} className={btnGhostCls}>PDF</a>
       <a href={href("xlsx")} className={btnGhostCls}>Excel</a>
-      <a href={href("print")} target="_blank" rel="noreferrer" className={btnGhostCls}>
-        Print
-      </a>
+      <button type="button" onClick={() => void onPrint()} disabled={printing} className={btnGhostCls}>
+        {printing ? "Printing…" : "Print"}
+      </button>
     </span>
   );
 }

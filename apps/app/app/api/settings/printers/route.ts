@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 
 const COLS = `id, branch_id, invoice_printer, kot_printer, kds_routing,
-  created_at, updated_at`;
+  label_printer, report_printer, created_at, updated_at`;
 
 // GET /api/settings/printers?branchId= — the branch's printer routing, or
 // the tenant-wide default when the branch has no row of its own.
@@ -45,6 +45,8 @@ export async function GET(req: Request) {
       branch_id: branchId,
       invoice_printer: null,
       kot_printer: null,
+      label_printer: null,
+      report_printer: null,
       kds_routing: {},
       scope: branchId ? "branch" : "tenant",
     };
@@ -69,6 +71,20 @@ export async function PUT(req: Request) {
   if (invoicePrinter === undefined) return badRequest("invoicePrinter must be a string");
   const kotPrinter = optString(body.kotPrinter, 200);
   if (kotPrinter === undefined) return badRequest("kotPrinter must be a string");
+  // (237, owner Dec 14) Retail routing: the barcode label printer
+  // and the A4 / report printer beside invoice_printer (the Bill
+  // printer). Absent key keeps the stored name, so an older
+  // caller saving only invoice/kot never wipes them.
+  const labelPrinter =
+    body.labelPrinter === undefined ? undefined : optString(body.labelPrinter, 200);
+  if (labelPrinter === undefined && body.labelPrinter !== undefined) {
+    return badRequest("labelPrinter must be a string");
+  }
+  const reportPrinter =
+    body.reportPrinter === undefined ? undefined : optString(body.reportPrinter, 200);
+  if (reportPrinter === undefined && body.reportPrinter !== undefined) {
+    return badRequest("reportPrinter must be a string");
+  }
   const kdsRouting = body.kdsRouting ?? {};
   if (typeof kdsRouting !== "object" || Array.isArray(kdsRouting)) {
     return badRequest("kdsRouting must be an object");
@@ -82,7 +98,11 @@ export async function PUT(req: Request) {
       );
       if (branch.rowCount === 0) return null;
     }
-    const existing = await client.query<{ id: string }>(
+    const existing = await client.query<{
+      id: string;
+      label_printer: string | null;
+      report_printer: string | null;
+    }>(
       "SELECT id FROM printer_settings WHERE branch_id IS NOT DISTINCT FROM $1",
       [branchId],
     );
@@ -91,21 +111,32 @@ export async function PUT(req: Request) {
       res = await client.query(
         `UPDATE printer_settings
             SET invoice_printer = $2, kot_printer = $3, kds_routing = $4,
+                label_printer = $5, report_printer = $6,
                 updated_at = now()
           WHERE id = $1 RETURNING ${COLS}`,
-        [existing.rows[0].id, invoicePrinter, kotPrinter, JSON.stringify(kdsRouting)],
+        [
+          existing.rows[0].id,
+          invoicePrinter,
+          kotPrinter,
+          JSON.stringify(kdsRouting),
+          labelPrinter === undefined ? existing.rows[0].label_printer : labelPrinter,
+          reportPrinter === undefined ? existing.rows[0].report_printer : reportPrinter,
+        ],
       );
     } else {
       res = await client.query(
         `INSERT INTO printer_settings
-           (tenant_id, branch_id, invoice_printer, kot_printer, kds_routing)
-         VALUES ($1,$2,$3,$4,$5) RETURNING ${COLS}`,
+           (tenant_id, branch_id, invoice_printer, kot_printer, kds_routing,
+            label_printer, report_printer)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${COLS}`,
         [
           session.tenantId,
           branchId,
           invoicePrinter,
           kotPrinter,
           JSON.stringify(kdsRouting),
+          labelPrinter ?? null,
+          reportPrinter ?? null,
         ],
       );
     }

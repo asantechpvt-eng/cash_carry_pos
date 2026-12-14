@@ -125,6 +125,7 @@
 // its minHeight.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { isAsanPrintRunning } from "@/lib/asanprint-client";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
 import { retailUnitLabel } from "@/lib/retail-card";
@@ -559,6 +560,10 @@ interface ClassicCounterViewProps {
   onPrintLast: () => void;
   canPrintLast: boolean;
   invoicePrinter: string | null;
+  /** (237, owner Dec 14) Label + A4/Report printer names for the
+   *  Ready Printer panel. */
+  labelPrinter?: string | null;
+  reportPrinter?: string | null;
   billInProgress: boolean;
   errorMsg: string | null;
   notice: string | null;
@@ -1102,6 +1107,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onPrintLast,
     canPrintLast,
     invoicePrinter,
+    labelPrinter,
+    reportPrinter,
     billInProgress,
     errorMsg,
     notice,
@@ -2699,11 +2706,13 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   }, [trxFilter, recentSales]);
 
   // Ready Printer: configured routing from the settings API.
-  // Retail has no kitchen/KOT printing (owner Dec 5, 2026: no
-  // restaurant mention or mixing in the Cash & Carry POS), so the
-  // panel only ever reads the invoice printer.
+  // (237, owner Dec 14) Bill, Label and A4/Report printers, plus
+  // whether AsanPrint is running on this PC right now.
   const [printerInfo, setPrinterInfo] = useState<{
     invoice: string | null;
+    label: string | null;
+    report: string | null;
+    asanPrint: boolean | null;
   } | null>(null);
   const [printerLoading, setPrinterLoading] = useState(false);
   const openPrinterPanel = () => {
@@ -2713,17 +2722,24 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     const qs = branchId
       ? `?branchId=${encodeURIComponent(branchId)}`
       : "";
-    fetch(`/api/settings/printers${qs}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.printers) {
-          setPrinterInfo({
-            invoice: d.printers.invoice_printer ?? null,
-          });
-        }
-      })
-      .catch(() => {})
-      .finally(() => setPrinterLoading(false));
+    void (async () => {
+      try {
+        const [d, asanPrint] = await Promise.all([
+          fetch(`/api/settings/printers${qs}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+          isAsanPrintRunning().catch(() => false),
+        ]);
+        setPrinterInfo({
+          invoice: d?.printers?.invoice_printer ?? invoicePrinter ?? null,
+          label: d?.printers?.label_printer ?? labelPrinter ?? null,
+          report: d?.printers?.report_printer ?? reportPrinter ?? null,
+          asanPrint,
+        });
+      } finally {
+        setPrinterLoading(false);
+      }
+    })();
   };
 
   // Sales Return — IN PLACE (Nov 2026 fix): the old button
@@ -5981,22 +5997,30 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                   <p className="text-muted">Checking printers…</p>
                 ) : (
                   <>
-                    <p className="flex justify-between gap-2">
-                      <span className="text-muted">Invoice printer</span>
-                      <span className="font-semibold text-ink">
-                        {printerInfo?.invoice ?? invoicePrinter ?? "Not configured"}
-                      </span>
-                    </p>
+                    {(
+                      [
+                        ["Bill printer", printerInfo?.invoice ?? invoicePrinter],
+                        ["Label printer", printerInfo?.label ?? labelPrinter],
+                        ["A4 / Report printer", printerInfo?.report ?? reportPrinter],
+                      ] as const
+                    ).map(([label, name]) => (
+                      <p key={label} className="flex justify-between gap-2">
+                        <span className="text-muted">{label}</span>
+                        <span className="font-semibold text-ink">
+                          {name ?? "Not configured"}
+                        </span>
+                      </p>
+                    ))}
                     <p
                       className={`mt-2 font-semibold ${
-                        (printerInfo?.invoice ?? invoicePrinter)
+                        printerInfo?.asanPrint
                           ? "text-emerald-300"
                           : "text-amber-300"
                       }`}
                     >
-                      {(printerInfo?.invoice ?? invoicePrinter)
-                        ? "Ready — the invoice printer is configured."
-                        : "Not configured — set the invoice printer in System Configuration first."}
+                      {printerInfo?.asanPrint
+                        ? "AsanPrint is running — bills print directly, no dialog."
+                        : "AsanPrint is not running on this PC — bills use QZ Tray or the browser dialog. Set printers in System Configuration → Printers."}
                     </p>
                     <a
                       href="/retail/settings"

@@ -33,6 +33,11 @@ import {
   netUnitPriceAfterDefaultDiscount,
 } from "@/lib/retail-schemes";
 import { sortByGrnSequence } from "@/lib/retail-stock";
+import { retailStickersHtml, type StickerLabel } from "@/lib/retail-stickers";
+import {
+  fetchRetailPrinterNames,
+  sendRetailHtmlDirect,
+} from "@/lib/retail-direct-print";
 import BarcodeSvg from "../../../components/BarcodeSvg";
 import {
   ProductPager,
@@ -186,6 +191,8 @@ export default function LabelsApp() {
   // the GRN's lines in GRN line sequence order.
   const grnId = searchParams.get("grn") ?? "";
   const [error, setError] = useState<string | null>(null);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
   // (speed round 3) Server page (100 rows) + server search, bins
   // riding the page (bins=1) — neither the whole catalog nor the
   // whole stock list downloads to open this screen. The selection
@@ -268,6 +275,37 @@ export default function LabelsApp() {
     return out;
   }, [grnSequence, selected, codeByProduct]);
 
+  // (237, owner Dec 14) Direct label printing: with a Label
+  // printer configured (Settings -> Printers) the sheet goes
+  // silently to it via QZ Tray (barcode bars stay real);
+  // otherwise the browser print dialog as before.
+  async function printLabels() {
+    if (labelProducts.length === 0 || printing) return;
+    setPrinting(true);
+    setPrintNotice(null);
+    try {
+      const names = await fetchRetailPrinterNames();
+      const labels: StickerLabel[] = labelProducts.map(({ product, code }) => ({
+        name: `${product.name}${labelUnitName(product, code) ? ` — ${labelUnitName(product, code)}` : ""}`,
+        pricePaisa: labelPricePaisa(product, code),
+        code,
+      }));
+      const sentTo = await sendRetailHtmlDirect({
+        printer: names.label,
+        html: retailStickersHtml(labels),
+      });
+      if (sentTo) {
+        setPrintNotice(`Labels sent to ${sentTo}.`);
+      } else {
+        window.print();
+      }
+    } catch {
+      window.print();
+    } finally {
+      setPrinting(false);
+    }
+  }
+
   function setCopies(product: ProductRow, copies: number) {
     setSelected((cur) => {
       const next = new Map(cur);
@@ -285,13 +323,16 @@ export default function LabelsApp() {
         subtitle="Select products, choose how many labels each one needs, then print. Each label shows the product name, the retail price and its barcode or SKU code."
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
-          <button type="button" className={btnCls} onClick={() => window.print()} disabled={labelProducts.length === 0}>
-            Print Labels
+          <button type="button" className={btnCls} onClick={() => void printLabels()} disabled={labelProducts.length === 0 || printing}>
+            {printing ? "Printing…" : "Print Labels"}
           </button>
         }
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {printNotice && (
+        <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300">{printNotice}</p>
+      )}
 
       <Card title="Select Products">
         {grnSequence !== null && grnBarDismissedFor !== grnSequence && (
@@ -398,7 +439,7 @@ export default function LabelsApp() {
             ))}
           </div>
           <div className="mt-5">
-            <button type="button" className={btnGhostCls} onClick={() => window.print()}>Print Labels</button>
+            <button type="button" className={btnGhostCls} onClick={() => void printLabels()} disabled={printing}>{printing ? "Printing…" : "Print Labels"}</button>
           </div>
         </Card>
       )}

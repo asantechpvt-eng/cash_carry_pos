@@ -249,7 +249,11 @@ import {
 } from "@/lib/retail-cash-settings";
 import { shouldKickDrawer } from "@/lib/retail-drawer";
 import { idleLockDue } from "@/lib/retail-idle-lock";
-import { kickCashDrawer, sendRetailBillQz } from "@/lib/qz-client";
+import { kickCashDrawer } from "@/lib/qz-client";
+import {
+  sendRetailBillDirect,
+  sendRetailHtmlDirect,
+} from "@/lib/retail-direct-print";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
 import { apiGet, type ReceiptData } from "@/lib/client";
 import {
@@ -1072,6 +1076,10 @@ export default function CounterApp() {
     resolveRetailCashSettings(null),
   );
   const [invoicePrinter, setInvoicePrinter] = useState<string | null>(null);
+  // (237, owner Dec 14) Label + A4/Report printer names ride the
+  // same counter payload for direct printing.
+  const [labelPrinter, setLabelPrinter] = useState<string | null>(null);
+  const [reportPrinter, setReportPrinter] = useState<string | null>(null);
   // Idle auto-lock (165): the till locks after the owner's
   // configured idle minutes. The bill is KEPT — locking never
   // clears work in progress — and the sign-in PIN unlocks it.
@@ -1478,7 +1486,11 @@ export default function CounterApp() {
     if (data.gst) setGst(data.gst);
     if (data.receipt) setReceiptSettings(data.receipt);
     if (data.cash) setCashSettings(resolveRetailCashSettings(data.cash));
-    if (data.printer) setInvoicePrinter(data.printer.invoice ?? null);
+    if (data.printer) {
+      setInvoicePrinter(data.printer.invoice ?? null);
+      setLabelPrinter(data.printer.label ?? null);
+      setReportPrinter(data.printer.report ?? null);
+    }
     setTierPricingEnabled(data.tierPricingEnabled !== false);
     setBranches(data.branches ?? []);
     // Branch (Dec 8, 2026 — Branch Switcher): the header switcher's
@@ -2783,14 +2795,13 @@ export default function CounterApp() {
     }
   }, [lastReceipt]);
 
-  // Direct print (Nov 2026): the silent send for a Classic receipt
-  // or bill, on the invoice printer. Returns the printer name when
-  // the slip was sent, null on any failure — the caller falls back
-  // to the browser dialog; a print failure never throws, never
-  // blocks the sale. The silent path is the existing QZ Tray send
-  // (lib/qz-client.ts `sendRetailBillQz` — the retail slip
-  // builder's send; no AsanPrint client exists in this repo yet;
-  // when one lands, this is the one place to point it at).
+  // Direct print (Nov 2026; chain completed Dec 14, 2026): the
+  // silent send for a Classic/Cards receipt or bill, on the Bill
+  // printer. Returns the printer name when the slip was sent,
+  // null on any failure — the caller falls back to the browser
+  // dialog; a print failure never throws, never blocks the sale.
+  // Chain (lib/retail-direct-print.ts): AsanPrint text first (the
+  // restaurant chain), then QZ Tray HTML, then the browser.
   // (173, Candela C5) Receipt copies: the slip is sent once per
   // copy (receipt.copies, 1–5). A failed copy aborts the rest and
   // returns null so the caller falls back to the browser dialog
@@ -2801,15 +2812,15 @@ export default function CounterApp() {
       try {
         const copies = Math.max(1, Math.min(5, receipt.copies ?? 1));
         for (let i = 0; i < copies; i++) {
-          const outcome = await sendRetailBillQz({
+          const sentTo = await sendRetailBillDirect({
             receipt,
             bill,
-            names: { cashier: invoicePrinter, kitchen: null },
+            printer: invoicePrinter,
             // (Dec 2, Candela rail) "Print Balance" rides every
             // direct print (sale, reprint, bill).
             printBalance,
           });
-          if (outcome !== "sent") return null;
+          if (!sentTo) return null;
         }
         return invoicePrinter;
       } catch {
@@ -5754,9 +5765,10 @@ export default function CounterApp() {
         }
       }
       // (173, Candela C5) Stickers with receipt — a label sheet
-      // for the sold lines (one per unit, capped at 24), through
-      // the browser print iframe: the QZ direct path has no label
-      // format, so the stickers always open the browser dialog.
+      // for the sold lines (one per unit, capped at 24).
+      // (237, owner Dec 14) With a Label printer configured the
+      // sheet goes silently to it (QZ HTML — barcode bars stay
+      // real); otherwise the browser print iframe as before.
       // Online sales only — an offline-queued sale's receipt
       // already opens the browser dialog, and a second sheet
       // would stack on it; reprint those labels from the stock
@@ -5765,9 +5777,17 @@ export default function CounterApp() {
       if (printStickers) {
         const labels = buildStickerLabels(lines, productById);
         if (labels.length > 0) {
-          printReceiptHtmlViaBrowser(retailStickersHtml(labels));
-          printSuffix +=
-            " Stickers opened in the browser print dialog.";
+          const sentTo = await sendRetailHtmlDirect({
+            printer: labelPrinter,
+            html: retailStickersHtml(labels),
+          });
+          if (sentTo) {
+            printSuffix += ` Stickers sent to ${sentTo}.`;
+          } else {
+            printReceiptHtmlViaBrowser(retailStickersHtml(labels));
+            printSuffix +=
+              " Stickers opened in the browser print dialog.";
+          }
         }
       }
       setLastReceipt(receipt);
@@ -8194,6 +8214,8 @@ export default function CounterApp() {
           onPrintLast={printLast}
           canPrintLast={lastReceipt !== null || recentSales.length > 0}
           invoicePrinter={invoicePrinter}
+          labelPrinter={labelPrinter}
+          reportPrinter={reportPrinter}
           schemeDiscountPaisa={schemeDiscountPaisa}
           lineSchemeDiscountsPaisa={lineSchemeDiscountsPaisa}
           schemeFreeValuePaisa={schemeFreeValuePaisa}

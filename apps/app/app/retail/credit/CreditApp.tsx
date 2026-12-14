@@ -48,7 +48,8 @@ import {
   retailReceiptToReceiptData,
 } from "@/lib/retail-classic-print";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
-import { qzPrintHtml, sendRetailBillQz } from "@/lib/qz-client";
+import { qzPrintHtml } from "@/lib/qz-client";
+import { sendRetailBillDirect } from "@/lib/retail-direct-print";
 import {
   ledgerBills,
   retailLedgerSlipHtml,
@@ -653,16 +654,17 @@ export default function CreditApp({
   };
 
   const sendSlip = async (receipt: ReceiptData): Promise<boolean> => {
-    if (!invoicePrinter) return false;
-    const outcome = await sendRetailBillQz({
+    // (237, owner Dec 14) Direct chain: AsanPrint text first,
+    // then QZ HTML, then the caller's browser dialog.
+    const sentTo = await sendRetailBillDirect({
       receipt,
       bill: false,
-      names: { cashier: invoicePrinter, kitchen: null },
+      printer: invoicePrinter,
       // Ledger prints always carry the balance lines — the
       // khata standing is the point of these slips.
       printBalance: true,
     });
-    return outcome === "sent";
+    return sentTo !== null;
   };
 
   /** Print ONE bill's slip (the row's Print button). */
