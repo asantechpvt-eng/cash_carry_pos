@@ -9,7 +9,7 @@ name: Cash & Carry Offline POS (.exe)
 on:
   workflow_dispatch:
   push:
-    branches: [retail-offline-exe]
+    branches: [main, retail-offline-exe]
     paths:
       - "offline/**"
       - ".github/workflows/offline-exe.yml"
