@@ -212,11 +212,17 @@ export async function GET(req: Request) {
     // the existing per-line discountPercent path and never trusts
     // the preview.
     const phase1 = await fetchRetailPhase1Settings(client);
-    const marked = await fetchMarkdownBatches(client, {
-      enabled: phase1.retail_markdown_enabled,
-      percent: phase1.retail_markdown_percent,
-      hoursBeforeExpiry: phase1.retail_markdown_hours_before_expiry,
-    });
+    const marked = await fetchMarkdownBatches(
+      client,
+      {
+        enabled: phase1.retail_markdown_enabled,
+        percent: phase1.retail_markdown_percent,
+        hoursBeforeExpiry: phase1.retail_markdown_hours_before_expiry,
+      },
+      // (speed audit Dec 14) Only the returned slice's markdown is
+      // ever read below — scope the batch scan to it.
+      { productIds: products.map((p) => p.id as string) },
+    );
     const markdownByProduct = new Map<string, number>();
     for (const b of marked) {
       // The markdown list is expiry-ordered, so the first batch per
@@ -317,6 +323,24 @@ export async function GET(req: Request) {
     const gatedProducts = canViewMargin
       ? productsWithMarkdown
       : productsWithMarkdown.map((p) => ({ ...p, cost_paisa: null }));
+    // (speed audit Dec 14, owner "code likhny sy foran ku ni ata")
+    // Search / exact-code slices return LEAN: the till's search
+    // paths read only products + schemes (settings, branches,
+    // coupons, payable etc. were loaded once with the counter and
+    // are retained client-side). Running ~15 extra sequential
+    // settings/ledger queries on every keystroke search and every
+    // scan was pure latency. Full/browse loads below are unchanged.
+    if (qParam || barcodeParam) {
+      return {
+        products: gatedProducts,
+        canViewMargin,
+        schemes: activeSchemes,
+        schemesEnabled: wave2.retail_schemes_enabled,
+        branchPriceOverrides,
+        departmentTill,
+        previewBranchId,
+      };
+    }
     const branches = await client.query(
       // (Dec 2, slip design) address + phone ride along so the
       // printed slip can show them under the shop name.

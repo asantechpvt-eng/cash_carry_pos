@@ -87,6 +87,11 @@ export async function fetchStockHealth(
   const branchId = opts.branchId ?? null;
   const windowDays = [7, 30, 90].includes(opts.windowDays ?? 30) ? (opts.windowDays as number) : 30;
   const mainBranchId = opts.mainBranchId ?? null;
+  // (speed audit Dec 14) Search push-down: with a q the catalog
+  // scan narrows in SQL (trigram indexes on name/sku); the JS
+  // filterFactsByQuery below still applies, so figures are exact
+  // even if the ILIKE pattern is a superset.
+  const qNeedle = (opts.q ?? "").trim();
   const products = await client.query(
     `SELECT p.id, p.sku, p.name, p.base_unit, p.category, p.retail_price_paisa,
             COALESCE(b.stock_qty, 0) AS stock_qty,
@@ -116,8 +121,10 @@ export async function fetchStockHealth(
                  OR (s.branch_id IS NULL AND $1 = $2::uuid))
           GROUP BY i.product_id
        ) s ON s.product_id = p.id
-      WHERE p.is_active = true ORDER BY p.name`,
-    [branchId, mainBranchId, windowDays],
+      WHERE p.is_active = true
+        AND ($4::text = '' OR p.name ILIKE '%' || $4 || '%' OR p.sku ILIKE '%' || $4 || '%')
+      ORDER BY p.name`,
+    [branchId, mainBranchId, windowDays, qNeedle],
   );
   const facts: ProductSalesFact[] = products.rows.map((r) => ({
     product_id: r.id as string,
@@ -181,6 +188,17 @@ export async function fetchStockHealth(
     slow_stock = slow.map(attach);
   }
 
+  const sectionFacts = filterFactsByCategory(searched, opts.category);
+  const sectionIds = new Set(sectionFacts.map((f) => f.product_id));
+  // (speed audit Dec 14) With a search, ageing only needs the
+  // searched products' batches — scope in SQL instead of reading
+  // every batch and filtering in JS.
+  const batchValues: unknown[] = [branchId, mainBranchId];
+  let batchScopeSql = "";
+  if (qNeedle) {
+    batchValues.push([...sectionIds]);
+    batchScopeSql = ` AND sb.product_id = ANY($${batchValues.length})`;
+  }
   const batches = await client.query(
     `SELECT sb.product_id, sb.qty_on_hand, sb.cost_paisa,
             (sb.received_at AT TIME ZONE 'Asia/Karachi')::date::text AS received_date
@@ -188,8 +206,8 @@ export async function fetchStockHealth(
        LEFT JOIN stock_locations loc ON loc.id = sb.location_id
       WHERE sb.qty_on_hand > 0
         AND ($1::uuid IS NULL OR loc.branch_id = $1
-             OR (loc.branch_id IS NULL AND $1 = $2::uuid))`,
-    [branchId, mainBranchId],
+             OR (loc.branch_id IS NULL AND $1 = $2::uuid))${batchScopeSql}`,
+    batchValues,
   );
   const batchFacts: BatchAgeFact[] = batches.rows.map((r) => ({
     product_id: r.product_id as string,
@@ -197,9 +215,6 @@ export async function fetchStockHealth(
     cost_paisa: num(r.cost_paisa),
     received_date: r.received_date as string,
   }));
-
-  const sectionFacts = filterFactsByCategory(searched, opts.category);
-  const sectionIds = new Set(sectionFacts.map((f) => f.product_id));
   const sectionBatches =
     (opts.q ?? "").trim() || (opts.category ?? "") !== ""
       ? batchFacts.filter((b) => sectionIds.has(b.product_id))

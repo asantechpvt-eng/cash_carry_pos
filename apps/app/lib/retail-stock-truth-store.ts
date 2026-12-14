@@ -499,7 +499,30 @@ export interface MarkdownBatch {
 export async function fetchMarkdownBatches(
   client: PoolClient,
   rule: MarkdownRule,
+  opts?: { productIds?: string[] },
 ): Promise<MarkdownBatch[]> {
+  // (speed audit Dec 14) SQL superset filter: a batch can only be
+  // marked when it carries a manual percent, or the rule is on and
+  // its expiry is inside the rule window (generous day bounds —
+  // effectiveMarkdownPercent below stays the exact truth). This
+  // ran on EVERY counter load/search and scanned every batch with
+  // stock joined to products. productIds scopes it to the counter
+  // slice actually being returned.
+  const values: unknown[] = [];
+  let scopeSql = "";
+  if (opts?.productIds !== undefined) {
+    if (opts.productIds.length === 0) return [];
+    values.push(opts.productIds);
+    scopeSql = ` AND b.product_id = ANY($${values.length})`;
+  }
+  let ruleSql = "";
+  if (rule.enabled) {
+    const windowDays = Math.ceil(Math.max(rule.hoursBeforeExpiry, 0) / 24) + 1;
+    values.push(windowDays);
+    ruleSql = ` OR (b.expiry_date IS NOT NULL
+              AND b.expiry_date >= (now() AT TIME ZONE 'Asia/Karachi')::date - 1
+              AND b.expiry_date <= (now() AT TIME ZONE 'Asia/Karachi')::date + $${values.length}::int)`;
+  }
   const res = await client.query(
     `SELECT b.id AS batch_id, b.product_id, p.name AS product_name, p.sku,
             p.base_unit, b.batch_no, b.expiry_date::text AS expiry_date,
@@ -509,8 +532,10 @@ export async function fetchMarkdownBatches(
        FROM stock_batches b
        JOIN products p ON p.id = b.product_id
        LEFT JOIN stock_locations l ON l.id = b.location_id
-      WHERE b.qty_on_hand > 0 AND p.is_active = true
+      WHERE b.qty_on_hand > 0 AND p.is_active = true${scopeSql}
+        AND (b.markdown_percent IS NOT NULL${ruleSql})
       ORDER BY b.expiry_date NULLS LAST, p.name, b.batch_no`,
+    values,
   );
   const now = new Date();
   const out: MarkdownBatch[] = [];

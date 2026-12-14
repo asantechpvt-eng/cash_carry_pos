@@ -80,25 +80,43 @@ export async function fetchPerBranchStockValue(
     "SELECT id FROM branches ORDER BY created_at, name LIMIT 1",
   );
   const mainBranchId = main.rows[0]?.id ?? null;
+  // (speed audit Dec 14) Aggregate in SQL — this read every batch
+  // row into JS on every dashboard/consolidated load. Per-batch
+  // rounding matches stockValueByBranch exactly
+  // (SUM(ROUND(qty*cost))), and the pure helper still shapes the
+  // result (zero rows for empty branches, name sort) from one
+  // synthetic row per branch group.
   const rows = await client.query(
     `SELECT COALESCE(l.branch_id, $1) AS branch_id,
             br.name AS branch_name,
-            b.qty_on_hand, b.cost_paisa
+            COALESCE(SUM(ROUND(b.qty_on_hand * b.cost_paisa)), 0) AS stock_value_paisa,
+            COUNT(*)::int AS batch_count
        FROM stock_batches b
        LEFT JOIN stock_locations l ON l.id = b.location_id
        LEFT JOIN branches br ON br.id = COALESCE(l.branch_id, $1)
-      WHERE b.qty_on_hand > 0`,
+      WHERE b.qty_on_hand > 0
+      GROUP BY COALESCE(l.branch_id, $1), br.name`,
     [mainBranchId],
   );
-  return stockValueByBranch(
+  const shaped = stockValueByBranch(
     rows.rows.map((r) => ({
       branch_id: (r.branch_id as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
-      qty_on_hand: num(r.qty_on_hand),
-      cost_paisa: num(r.cost_paisa),
+      qty_on_hand: 1,
+      cost_paisa: num(r.stock_value_paisa),
     })),
     branches,
   );
+  const countByBranch = new Map(
+    rows.rows.map((r) => [
+      (r.branch_id as string | null) ?? "",
+      num(r.batch_count),
+    ]),
+  );
+  return shaped.map((row) => ({
+    ...row,
+    batch_count: countByBranch.get(row.branch_id ?? "") ?? 0,
+  }));
 }
 
 /** Per-branch credit outstanding (FIFO attribution, see

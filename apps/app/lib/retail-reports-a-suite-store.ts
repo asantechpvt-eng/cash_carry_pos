@@ -613,6 +613,7 @@ export async function fetchInventoryWorthPage(
         FROM products p
         LEFT JOIN stock_batches b ON b.product_id = p.id AND b.qty_on_hand > 0
        WHERE p.is_active = true
+         AND ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
        GROUP BY p.id, p.sku, p.name, p.category, p.base_unit, p.retail_price_paisa
       HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
     ), worth AS (
@@ -628,16 +629,11 @@ export async function fetchInventoryWorthPage(
     ), filtered AS (
       SELECT * FROM searched WHERE $2 = '' OR category = $2
     )`;
-  const totals = await client.query(
-    `${cte}
-     SELECT COUNT(*) AS total_rows,
-            COALESCE(SUM(qty_on_hand), 0) AS total_qty,
-            COALESCE(SUM(cost_value_paisa), 0) AS total_cost_paisa,
-            COALESCE(SUM(retail_value_paisa), 0) AS total_retail_paisa,
-            COALESCE(SUM(margin_paisa), 0) AS total_margin_paisa
-       FROM filtered`,
-    [q, category],
-  );
+  // (speed audit Dec 14) The full-catalog CTE ran three times
+  // (totals + categories + page). Totals derive exactly from the
+  // category rows: filtered = searched narrowed to one category,
+  // so with a category the totals are that row, without one they
+  // are the sum of all rows. Same rounded per-product values.
   const categoryRows = await client.query(
     `${cte}
      SELECT category, COUNT(*) AS products,
@@ -648,7 +644,27 @@ export async function fetchInventoryWorthPage(
        FROM searched GROUP BY category ORDER BY total_cost_paisa DESC, category ASC`,
     [q, category],
   );
-  const totalRows = num(totals.rows[0]?.total_rows);
+  const totalsRows =
+    category === ""
+      ? categoryRows.rows
+      : categoryRows.rows.filter((r) => r.category === category);
+  const totals = {
+    total_rows: totalsRows.reduce((s, r) => s + num(r.products), 0),
+    total_qty: totalsRows.reduce((s, r) => s + num(r.total_qty), 0),
+    total_cost_paisa: totalsRows.reduce(
+      (s, r) => s + num(r.total_cost_paisa),
+      0,
+    ),
+    total_retail_paisa: totalsRows.reduce(
+      (s, r) => s + num(r.total_retail_paisa),
+      0,
+    ),
+    total_margin_paisa: totalsRows.reduce(
+      (s, r) => s + num(r.total_margin_paisa),
+      0,
+    ),
+  };
+  const totalRows = totals.total_rows;
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
   const safePage = Math.min(page, totalPages);
   const res = await client.query(
@@ -673,10 +689,10 @@ export async function fetchInventoryWorthPage(
     total_rows: totalRows,
     page: safePage,
     page_size: pageSize,
-    total_qty: num(totals.rows[0]?.total_qty),
-    total_cost_paisa: Math.round(num(totals.rows[0]?.total_cost_paisa)),
-    total_retail_paisa: Math.round(num(totals.rows[0]?.total_retail_paisa)),
-    total_margin_paisa: Math.round(num(totals.rows[0]?.total_margin_paisa)),
+    total_qty: totals.total_qty,
+    total_cost_paisa: Math.round(totals.total_cost_paisa),
+    total_retail_paisa: Math.round(totals.total_retail_paisa),
+    total_margin_paisa: Math.round(totals.total_margin_paisa),
     categories: categoryRows.rows.map((r) => ({
       category: r.category as string,
       products: num(r.products),
