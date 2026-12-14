@@ -158,9 +158,6 @@ export async function buildRetailBrief(
   session: SessionClaims,
   role: string,
 ): Promise<RoleBrief> {
-  // English only in Cash & Carry (owner Dec 14, 2026): Asan always
-  // answers in simple English, whatever language the question is in.
-  lang = "en";
   const isManager = role === "owner" || role === "supervisor";
   const pin = session.pinVerified === true;
   const today = todayInTenantTz();
