@@ -695,8 +695,32 @@ export default function CounterApp() {
   const [productCache, setProductCache] = useState<Map<string, ProductRow>>(new Map());
   const browseRef = useRef<ProductRow[]>([]);
   const [catalogSeq, setCatalogSeq] = useState(0);
+  // (Dec 14, owner: code search late load hota hai) Exact-code
+  // mirror of the cache for the search effect: a code fetched
+  // before resolves from here in the same keystroke, before any
+  // server round-trip. First-wins per code, same precedence as
+  // codeIndex (barcode/unit/alt before SKU is applied at lookup).
+  const exactCodeCacheRef = useRef({
+    byBarcode: new Map<string, ProductRow>(),
+    bySku: new Map<string, ProductRow>(),
+  });
   const accumulateProducts = useCallback((list: ProductRow[]) => {
     if (list.length === 0) return;
+    for (const p of list) {
+      const codes = [
+        p.barcode,
+        ...p.units.map((u) => u.barcode),
+        ...(p.altBarcodes ?? []),
+      ];
+      for (const c of codes) {
+        if (c && !exactCodeCacheRef.current.byBarcode.has(c)) {
+          exactCodeCacheRef.current.byBarcode.set(c, p);
+        }
+      }
+      if (!exactCodeCacheRef.current.bySku.has(p.sku)) {
+        exactCodeCacheRef.current.bySku.set(p.sku, p);
+      }
+    }
     setProductCache((prev) => {
       const next = new Map(prev);
       for (const p of list) next.set(p.id, p);
@@ -1538,37 +1562,83 @@ export default function CounterApp() {
 
   // (speed-46810, owner Dec 8) Server-side search: the counter no
   // longer holds the whole catalog, so typing searches the server
-  // (trigram index, ~0.5 s at 46,810 products) instead of the
-  // client list. Debounced so fast typing / a scanner burst fires
-  // once; a stale response (an older query landing later) is
-  // dropped. Clearing the search returns the browse shelf.
-  // Re-runs after a reload (catalogSeq) so a post-sale load never
-  // leaves a live search's grid empty.
+  // instead of the client list. Clearing the search returns the
+  // browse shelf. Re-runs after a reload (catalogSeq) so a
+  // post-sale load never leaves a live search's grid empty.
+  // (Dec 14, owner: "ye code search krta hu but ye late load hota
+  // h foran ku ni ata") The old path waited a flat 250 ms
+  // debounce, then ran the substring ILIKE search, and showed a
+  // false "No items match" the whole time. Now: an exact code
+  // already in the cache shows in the same keystroke; a
+  // digits-only code goes straight to the exact `barcode=`
+  // equality lookup (unique-indexed, incl. nested unit and
+  // alternate barcodes) with no debounce; other text debounces
+  // 120 ms. `searchPending` drives "Searching…" so a loading
+  // search never reads as no-match. Stale responses are aborted
+  // and seq-dropped.
   const searchSeqRef = useRef(0);
+  const [searchPending, setSearchPending] = useState(false);
   useEffect(() => {
     const q = search.trim();
     if (!q) {
+      searchSeqRef.current += 1;
+      setSearchPending(false);
       setProducts(browseRef.current);
       return;
     }
     const seq = ++searchSeqRef.current;
-    const t = setTimeout(() => {
+    const cachedExact =
+      exactCodeCacheRef.current.byBarcode.get(q) ??
+      exactCodeCacheRef.current.bySku.get(q) ??
+      null;
+    if (cachedExact) {
+      // Instant: the dropdown/grid shows the exact item now; the
+      // server confirm below only refreshes stock/price.
+      setProducts([cachedExact]);
+      setSearchPending(false);
+    } else {
+      setSearchPending(true);
+    }
+    const digitsOnly = /^\d+$/.test(q);
+    const controller = new AbortController();
+    const fetchSlice = async (param: "barcode" | "q") => {
       const params = new URLSearchParams();
       if (branchId) params.set("branchId", branchId);
       if (counterNo !== undefined) params.set("counterNo", String(counterNo));
-      params.set("q", q);
-      fetch(`/api/retail/counter?${params.toString()}`)
-        .then((res) => res.json().catch(() => ({})))
-        .then((data) => {
+      params.set(param, q);
+      const res = await fetch(`/api/retail/counter?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      return {
+        list: (data.products ?? []) as ProductRow[],
+        schemes: data.schemes,
+      };
+    };
+    const run = async () => {
+      try {
+        // Exact code first for digits: one indexed equality read.
+        // A miss (partial code typed by hand) falls through to
+        // the substring search so partial codes still narrow.
+        let result = digitsOnly ? await fetchSlice("barcode") : null;
+        if (!result || result.list.length === 0) {
           if (seq !== searchSeqRef.current) return;
-          const list = (data.products ?? []) as ProductRow[];
-          accumulateProducts(list);
-          mergeSchemes(data.schemes);
-          setProducts(list);
-        })
-        .catch(() => {});
-    }, 250);
-    return () => clearTimeout(t);
+          result = await fetchSlice("q");
+        }
+        if (seq !== searchSeqRef.current) return;
+        accumulateProducts(result.list);
+        mergeSchemes(result.schemes);
+        setProducts(result.list);
+        setSearchPending(false);
+      } catch {
+        if (seq === searchSeqRef.current) setSearchPending(false);
+      }
+    };
+    const t = setTimeout(() => void run(), digitsOnly ? 0 : 120);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes]);
 
   const loadRecent = useCallback(async () => {
@@ -3389,18 +3459,31 @@ export default function CounterApp() {
   // grid. Results accumulate into the cache, so a picked product
   // is resolvable everywhere afterwards.
   const searchCounterProducts = useCallback(
-    async (q: string): Promise<ProductRow[]> => {
-      const params = new URLSearchParams();
-      if (branchId) params.set("branchId", branchId);
-      if (counterNo !== undefined) params.set("counterNo", String(counterNo));
-      params.set("q", q);
-      try {
+    async (qRaw: string): Promise<ProductRow[]> => {
+      const q = qRaw.trim();
+      const fetchSlice = async (param: "barcode" | "q") => {
+        const params = new URLSearchParams();
+        if (branchId) params.set("branchId", branchId);
+        if (counterNo !== undefined) params.set("counterNo", String(counterNo));
+        params.set(param, q);
         const res = await fetch(`/api/retail/counter?${params.toString()}`);
         const data = await res.json().catch(() => ({}));
-        const list = (data.products ?? []) as ProductRow[];
-        accumulateProducts(list);
-        mergeSchemes(data.schemes);
-        return list;
+        return {
+          list: (data.products ?? []) as ProductRow[],
+          schemes: data.schemes,
+        };
+      };
+      try {
+        // (Dec 14) Digits-only = exact code first (indexed
+        // equality incl. nested/alternate barcodes); a miss
+        // falls through to the substring search.
+        let result = /^\d+$/.test(q) ? await fetchSlice("barcode") : null;
+        if (!result || result.list.length === 0) {
+          result = await fetchSlice("q");
+        }
+        accumulateProducts(result.list);
+        mergeSchemes(result.schemes);
+        return result.list;
       } catch {
         return [];
       }
@@ -8085,6 +8168,7 @@ export default function CounterApp() {
           entryRef={classicEntryRef}
           billGridRef={classicGridRef}
           search={search}
+          searchPending={searchPending}
           onSearchChange={setSearch}
           onEntrySubmit={onEntrySubmit}
           onEntrySubmitRemote={onEntrySubmitRemote}
@@ -8300,11 +8384,13 @@ export default function CounterApp() {
         <div className="min-w-0 flex-1">
           {visibleProducts.length === 0 ? (
             <p className="py-8 text-sm text-muted">
-              {products.length === 0
-                ? "No products are available yet. Add products in the Retail Catalog first."
-                : deptFilter !== "all"
-                  ? "No products in this department match this search."
-                  : "No products match this search."}
+              {searchPending && search.trim()
+                ? "Searching…"
+                : products.length === 0
+                  ? "No products are available yet. Add products in the Retail Catalog first."
+                  : deptFilter !== "all"
+                    ? "No products in this department match this search."
+                    : "No products match this search."}
             </p>
           ) : (
             <>

@@ -222,6 +222,11 @@ interface ClassicCounterViewProps {
    *  is visible, exactly like the Cards list. */
   billGridRef?: RefObject<HTMLDivElement | null>;
   search: string;
+  /** (Dec 14, owner: code search late) True while the server
+   *  search for the current text is still loading — the entry
+   *  dropdown shows "Searching…" instead of a false
+   *  "No items match" during the wait. */
+  searchPending?: boolean;
   onSearchChange: (value: string) => void;
   /** Add by typed code with a quantity. True when a line was
    *  added (exact barcode / scale barcode / SKU as the Item
@@ -987,6 +992,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     entryRef,
     billGridRef,
     search,
+    searchPending,
     onSearchChange,
     onEntrySubmit,
     onEntrySubmitRemote,
@@ -3613,7 +3619,9 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           !entryMatch &&
           nameMatches.length === 0 && (
             <p className="mt-1.5 text-xs text-muted">
-              No items match “{search.trim()}” — check the spelling or try a code.
+              {searchPending
+                ? "Searching…"
+                : `No items match “${search.trim()}” — check the spelling or try a code.`}
             </p>
           )}
       </section>

@@ -166,6 +166,7 @@ export async function fetchCounterCatalog(
   const values: unknown[] = [];
   let where = `WHERE is_active = true AND is_sellable = true`;
   let limitSql = ``;
+  let orderSql = `ORDER BY name`;
   if (opts?.barcode) {
     values.push(opts.barcode);
     const p = `$${values.length}`;
@@ -178,6 +179,15 @@ export async function fetchCounterCatalog(
     values.push(`%${opts.q}%`);
     const p = `$${values.length}`;
     where += ` AND (name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${p}))`;
+    // (Dec 14, owner: code search late) An exact code/SKU match
+    // sorts FIRST, so a typed code is never buried under (or cut
+    // off by) substring matches in the top-50 slice.
+    values.push(opts.q);
+    const exact = `$${values.length}`;
+    orderSql = `ORDER BY CASE WHEN barcode = ${exact} OR sku = ${exact}
+        OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${exact})
+        OR id IN (SELECT product_id FROM product_units WHERE barcode = ${exact})
+      THEN 0 ELSE 1 END, name`;
     const n = Math.min(Math.max(opts.limit ?? 50, 1), 500);
     limitSql = ` LIMIT ${n}`;
   } else if (opts?.limit) {
@@ -195,7 +205,7 @@ export async function fetchCounterCatalog(
             not_for_discount, allow_price_change, allow_below_cost_sale,
             floating_price, user_price, no_barcode_print,
             sales_tax_mode, sales_tax_percent, sales_tax_value_paisa
-       FROM products ${where} ORDER BY name${limitSql}`,
+       FROM products ${where} ${orderSql}${limitSql}`,
     values,
   );
   const ids = products.rows.map((r) => r.id as string);

@@ -97,20 +97,33 @@ export default function ProductListPopup(props: {
   // filtering the products prop, as before). Debounced; a stale
   // response is dropped.
   const [remoteResults, setRemoteResults] = useState<ProductRow[] | null>(null);
+  const [remotePending, setRemotePending] = useState(false);
   const remoteSeqRef = useRef(0);
   useEffect(() => {
     if (!fetchRemoteProducts) return;
     const q = query.trim();
     if (!q) {
+      remoteSeqRef.current += 1;
+      setRemotePending(false);
       setRemoteResults(null);
       return;
     }
     const seq = ++remoteSeqRef.current;
-    const t = setTimeout(() => {
-      void fetchRemoteProducts(q).then((list) => {
-        if (seq === remoteSeqRef.current) setRemoteResults(list);
-      });
-    }, 250);
+    setRemotePending(true);
+    // (Dec 14, owner: code search late) Digits-only code fires
+    // at once (exact lookup server-side); name text debounces
+    // 120 ms. Was a flat 250 ms for everything.
+    const t = setTimeout(
+      () => {
+        void fetchRemoteProducts(q).then((list) => {
+          if (seq === remoteSeqRef.current) {
+            setRemoteResults(list);
+            setRemotePending(false);
+          }
+        });
+      },
+      /^\d+$/.test(q) ? 0 : 120,
+    );
     return () => clearTimeout(t);
   }, [query, fetchRemoteProducts]);
 
@@ -314,7 +327,9 @@ export default function ProductListPopup(props: {
               {shown.length === 0 ? (
                 <tr>
                   <td colSpan={canViewCost ? 10 : 9} className="px-2 py-4 text-muted">
-                    No items match that search.
+                    {remotePending && query.trim()
+                      ? "Searching…"
+                      : "No items match that search."}
                   </td>
                 </tr>
               ) : (
