@@ -37,7 +37,6 @@ import { NO_BATCH } from "./retail-stock.ts";
 import {
   RESET_CATEGORIES,
   describeScope,
-  resetCategory,
   type ParsedDataReset,
   type ResetScope,
   type ResetTableStep,
@@ -75,24 +74,43 @@ function chunks<T>(items: T[], size: number): T[][] {
 function rootPredicate(
   step: ResetTableStep,
   scope: ResetScope,
+  branchId: string | null,
 ): { sql: string; params: unknown[] } {
-  if (scope.type === "all" || !step.dateColumn) return { sql: "", params: [] };
-  const col =
-    step.dateKind === "timestamptz"
-      ? `(${step.dateColumn} AT TIME ZONE 'Asia/Karachi')::date`
-      : step.dateColumn;
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (scope.type === "range" && step.dateColumn) {
+    const col =
+      step.dateKind === "timestamptz"
+        ? `(${step.dateColumn} AT TIME ZONE 'Asia/Karachi')::date`
+        : step.dateColumn;
+    params.push(scope.from, scope.to);
+    clauses.push(`${col} >= $${params.length - 1}::date AND ${col} <= $${params.length}::date`);
+  }
+  if (branchId && step.branchColumn) {
+    params.push(branchId);
+    clauses.push(`${step.branchColumn} = $${params.length}::uuid`);
+  }
+  if (step.extraWhere) clauses.push(`(${step.extraWhere})`);
   return {
-    sql: ` WHERE ${col} >= $1::date AND ${col} <= $2::date`,
-    params: [scope.from, scope.to],
+    sql: clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "",
+    params,
   };
+}
+
+/** Canonical category order (restore insert order), filtered to
+ *  the ticked set — deletes run in the exact reverse so FK
+ *  references from transactional rows to master rows clear first. */
+function canonicalCategories(keys: string[]) {
+  return RESET_CATEGORIES.filter((c) => keys.includes(c.key));
 }
 
 async function selectRootRows(
   client: PoolClient,
   step: ResetTableStep,
   scope: ResetScope,
+  branchId: string | null,
 ): Promise<Row[]> {
-  const { sql, params } = rootPredicate(step, scope);
+  const { sql, params } = rootPredicate(step, scope, branchId);
   const res = await client.query(`SELECT * FROM ${step.table}${sql}`, params);
   return res.rows as Row[];
 }
@@ -122,7 +140,7 @@ async function deleteByIds(
   let deleted = 0;
   for (const part of chunks(ids, ID_CHUNK)) {
     const res = await client.query(
-      `DELETE FROM ${table} WHERE id = ANY($1::uuid[])`,
+      `DELETE FROM ${table} WHERE id::text = ANY($1::text[])`,
       [part],
     );
     deleted += res.rowCount ?? 0;
@@ -153,7 +171,7 @@ async function insertRows(
       return `(${placeholders.join(", ")})`;
     });
     const res = await client.query(
-      `INSERT INTO ${table} (${colSql}) VALUES ${tuples.join(", ")} ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO ${table} (${colSql}) OVERRIDING SYSTEM VALUE VALUES ${tuples.join(", ")} ON CONFLICT DO NOTHING`,
       params,
     );
     inserted += res.rowCount ?? 0;
@@ -186,14 +204,15 @@ export async function runDataReset(
   parsed: ParsedDataReset,
 ): Promise<DataResetResult> {
   const { categories, scope } = parsed;
+  const branchId = parsed.branchId ?? null;
+  const ordered = canonicalCategories(categories);
 
   // ---- 1. Snapshot: collect every row in scope, plan order. ----
   const payload: Record<string, Row[]> = {};
   const counts: Record<string, number> = {};
   const categoryCounts: Record<string, number> = {};
 
-  for (const key of categories) {
-    const category = resetCategory(key)!;
+  for (const category of ordered) {
     let categoryTotal = 0;
     for (const step of category.tables) {
       const rows = step.parentTable
@@ -202,12 +221,20 @@ export async function runDataReset(
             step,
             (payload[step.parentTable] ?? []).map((r) => String(r.id)),
           )
-        : await selectRootRows(client, step, scope);
-      payload[step.table] = rows;
-      counts[step.table] = rows.length;
+        : await selectRootRows(client, step, scope, branchId);
+      // A table can appear in two categories (cash movements in
+      // Expenses/Receiving and in Day Close) — union by id so the
+      // snapshot holds each row once.
+      const existing = payload[step.table] ?? [];
+      const seen = new Set(existing.map((r) => String(r.id)));
+      payload[step.table] = [
+        ...existing,
+        ...rows.filter((r) => !seen.has(String(r.id))),
+      ];
+      counts[step.table] = payload[step.table].length;
       categoryTotal += rows.length;
     }
-    categoryCounts[key] = categoryTotal;
+    categoryCounts[category.key] = categoryTotal;
   }
 
   // Stock quantities the reset is about to change (zeroing and/or
@@ -331,9 +358,18 @@ export async function runDataReset(
   // Stock zeroing (after reversal, so a both-selected reset simply
   // ends at zero everywhere).
   if (categories.includes("stock")) {
-    await client.query(
-      `UPDATE stock_batches SET qty_on_hand = 0, updated_at = now() WHERE qty_on_hand <> 0`,
-    );
+    if (branchId) {
+      await client.query(
+        `UPDATE stock_batches SET qty_on_hand = 0, updated_at = now()
+          WHERE qty_on_hand <> 0
+            AND location_id IN (SELECT id FROM stock_locations WHERE branch_id = $1)`,
+        [branchId],
+      );
+    } else {
+      await client.query(
+        `UPDATE stock_batches SET qty_on_hand = 0, updated_at = now() WHERE qty_on_hand <> 0`,
+      );
+    }
   }
 
   // Expense journal reversals (ledger nets to zero; the original
@@ -369,8 +405,10 @@ export async function runDataReset(
   }
 
   // ---- 3. Deletes, children first (reverse plan order). ----
-  for (const key of categories) {
-    const category = resetCategory(key)!;
+  // audit_log is append-only (165); migration 238 allows its DELETE
+  // only inside this transaction via the app.data_reset flag.
+  await client.query(`SELECT set_config('app.data_reset', '1', true)`);
+  for (const category of [...ordered].reverse()) {
     for (const step of [...category.tables].reverse()) {
       const ids = (payload[step.table] ?? []).map((r) => String(r.id));
       if (ids.length > 0) await deleteByIds(client, step.table, ids);
@@ -380,6 +418,7 @@ export async function runDataReset(
   await audit(client, session, "retail.data_reset", "retail_data_reset_snapshot", snapshotId, {
     categories,
     scope,
+    branch_id: branchId,
     scope_label: describeScope(scope),
     counts,
     category_counts: categoryCounts,
@@ -472,10 +511,14 @@ export async function restoreLastReset(
     freshJournalByExpense.set(record.expense_id, String(fresh.id));
   }
 
-  // Rows back, parents first (plan order).
-  for (const key of categories) {
-    const category = resetCategory(key);
-    if (!category) continue;
+  // Rows back, parents first (canonical order), with retry
+  // passes: a few cross-category references point "backwards"
+  // (credit rows reference sales, purchase returns reference
+  // GRNs), so a table whose FK parent is not back yet is retried
+  // on the next pass. Each attempt runs under a savepoint so an
+  // FK failure does not abort the whole restore transaction.
+  const pending = new Map<string, Row[]>();
+  for (const category of canonicalCategories(categories)) {
     for (const step of category.tables) {
       let rows = (payload[step.table] ?? []) as Row[];
       if (step.table === "expenses") {
@@ -484,7 +527,35 @@ export async function restoreLastReset(
           return freshId ? { ...row, journal_entry_id: freshId } : row;
         });
       }
-      restoredCounts[step.table] = await insertRows(client, step.table, rows);
+      if (rows.length > 0 && !pending.has(step.table)) {
+        pending.set(step.table, rows);
+      }
+    }
+  }
+  for (let pass = 0; pending.size > 0; pass++) {
+    if (pass > 6) {
+      throw new Error(
+        `Restore could not insert: ${[...pending.keys()].join(", ")}`,
+      );
+    }
+    let progressed = false;
+    for (const [table, rows] of [...pending]) {
+      await client.query("SAVEPOINT data_reset_restore");
+      try {
+        restoredCounts[table] = await insertRows(client, table, rows);
+        await client.query("RELEASE SAVEPOINT data_reset_restore");
+        pending.delete(table);
+        progressed = true;
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT data_reset_restore");
+        await client.query("RELEASE SAVEPOINT data_reset_restore");
+        if (pass === 6) throw err;
+      }
+    }
+    if (!progressed && pending.size > 0 && pass === 6) {
+      throw new Error(
+        `Restore could not insert: ${[...pending.keys()].join(", ")}`,
+      );
     }
   }
 
@@ -510,4 +581,42 @@ export async function restoreLastReset(
   });
 
   return { snapshotId, restoredCounts };
+}
+
+/** Preview counts per category for the tick list — same scope and
+ *  branch predicates as the reset itself, ids only. */
+export async function fetchResetCounts(
+  client: PoolClient,
+  scope: ResetScope,
+  branchId: string | null,
+): Promise<Record<string, number>> {
+  const idsByTable: Record<string, string[]> = {};
+  const counts: Record<string, number> = {};
+  for (const category of RESET_CATEGORIES) {
+    let total = 0;
+    for (const step of category.tables) {
+      let ids: string[];
+      if (step.parentTable) {
+        const parentIds = idsByTable[step.parentTable] ?? [];
+        ids = [];
+        for (const part of chunks(parentIds, ID_CHUNK)) {
+          const res = await client.query(
+            `SELECT id FROM ${step.table} WHERE ${step.parentColumn} = ANY($1::uuid[])`,
+            [part],
+          );
+          ids.push(...res.rows.map((r: Row) => String(r.id)));
+        }
+      } else {
+        const { sql, params } = rootPredicate(step, scope, branchId);
+        const res = await client.query(`SELECT id FROM ${step.table}${sql}`, params);
+        ids = res.rows.map((r: Row) => String(r.id));
+      }
+      const existing = idsByTable[step.table] ?? [];
+      const seen = new Set(existing);
+      idsByTable[step.table] = [...existing, ...ids.filter((id) => !seen.has(id))];
+      total += ids.length;
+    }
+    counts[category.key] = total;
+  }
+  return counts;
 }

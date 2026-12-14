@@ -12,14 +12,22 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { verifySupervisorPin } from "@/lib/pin";
 import { pgErrorResponse } from "@/lib/pg-errors";
-import { DATA_RESET_ROLES, parseDataResetBody } from "@/lib/retail-data-reset";
-import { fetchLastReset, runDataReset } from "@/lib/retail-data-reset-store";
+import {
+  DATA_RESET_ROLES,
+  parseDataResetBody,
+  parseResetScope,
+} from "@/lib/retail-data-reset";
+import {
+  fetchLastReset,
+  fetchResetCounts,
+  runDataReset,
+} from "@/lib/retail-data-reset-store";
 
-// /api/retail/data-reset (183, owner order Nov 29) — Settings →
-// Data Reset. Owner + Manager (supervisor) + PIN-gated. GET returns
-// the last reset's info (for the Restore button); POST runs a
-// reset: snapshot first, then delete, one transaction
-// (lib/retail-data-reset-store).
+// /api/retail/data-reset (183, owner order Nov 29; tick options
+// Dec 14) — Settings → Data Reset. Owner only + owner PIN. GET
+// returns the last reset's info and, with ?preview=1, per-category
+// counts for the tick list; POST runs a reset: snapshot first,
+// then delete, one transaction (lib/retail-data-reset-store).
 
 async function gate() {
   const session = await requireSession();
@@ -33,13 +41,35 @@ async function gate() {
   return { session };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const { session, denied } = await gate();
   if (denied) return denied;
+  const url = new URL(req.url);
   const lastReset = await withTenant(session!.tenantId, (client) =>
     fetchLastReset(client),
   );
-  return NextResponse.json({ lastReset });
+  if (url.searchParams.get("preview") !== "1") {
+    return NextResponse.json({ lastReset });
+  }
+  const scope =
+    url.searchParams.get("scope") === "range"
+      ? parseResetScope({
+          type: "range",
+          from: url.searchParams.get("from") ?? "",
+          to: url.searchParams.get("to") ?? "",
+        })
+      : ({ type: "all" } as const);
+  if ("error" in scope) return badRequest(scope.error);
+  const branchParam = url.searchParams.get("branchId");
+  const branchId =
+    branchParam &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(branchParam)
+      ? branchParam
+      : null;
+  const counts = await withTenant(session!.tenantId, (client) =>
+    fetchResetCounts(client, scope, branchId),
+  );
+  return NextResponse.json({ lastReset, counts });
 }
 
 export async function POST(req: Request) {
@@ -53,8 +83,8 @@ export async function POST(req: Request) {
   try {
     const outcome = await withTenant(session!.tenantId, async (client) => {
       const approver = await verifySupervisorPin(client, parsed.pin);
-      if (!approver) {
-        return { status: 401, payload: { error: "Incorrect PIN" } } as const;
+      if (!approver || approver.roleName.toLowerCase() !== "owner") {
+        return { status: 401, payload: { error: "Incorrect owner PIN" } } as const;
       }
       const result = await runDataReset(client, session!, parsed);
       return {
@@ -69,6 +99,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(outcome.payload, { status: outcome.status });
   } catch (err) {
+    console.error("data-reset failed", err);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

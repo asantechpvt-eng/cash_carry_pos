@@ -28,6 +28,7 @@ import {
 } from "./retail-data-reset.ts";
 import {
   fetchLastReset,
+  fetchResetCounts,
   restoreLastReset,
   runDataReset,
 } from "./retail-data-reset-store.ts";
@@ -65,7 +66,11 @@ function rowDate(table: string, row: Row): string {
         ? "expense_date"
         : table === "retail_cash_counts" || table === "retail_cash_movements"
           ? "business_date"
-          : "created_at";
+          : table === "retail_manual_profits"
+            ? "profit_date"
+            : table === "till_sessions"
+              ? "opened_at"
+              : "created_at";
   return String(row[col] ?? "").slice(0, 10);
 }
 
@@ -95,6 +100,25 @@ class FakeDb {
     retail_loyalty_transactions: [],
     retail_held_receipts: [],
     retail_purchase_returns: [],
+    retail_purchase_return_lines: [],
+    retail_sale_schemes: [],
+    retail_fbr_queue: [],
+    retail_opening_stock: [],
+    retail_opening_stock_lines: [],
+    h_office_accounts: [],
+    till_sessions: [],
+    suppliers: [],
+    khata_entries: [],
+    khata_reminders: [],
+    retail_customer_prices: [],
+    product_units: [],
+    product_barcodes: [],
+    retail_schemes: [],
+    retail_branch_prices: [],
+    retail_price_tiers: [],
+    retail_product_bom: [],
+    retail_purchase_order_items: [],
+    retail_missed_sales: [],
     stock_batches: [],
     retail_data_reset_snapshots: [],
     retail_closed_months: [],
@@ -409,24 +433,47 @@ class FakeDb {
       return this.q([]);
     }
 
+    if (
+      s.startsWith("SAVEPOINT") ||
+      s.startsWith("RELEASE SAVEPOINT") ||
+      s.startsWith("ROLLBACK TO SAVEPOINT") ||
+      s.includes("set_config('app.data_reset'")
+    ) {
+      return this.q([]);
+    }
+
     // ---- generic table ops ----
-    const selectStar = s.match(/^SELECT \* FROM (\w+)(.*)$/);
+    const selectStar = s.match(/^SELECT (\*|id) FROM (\w+)(.*)$/);
     if (selectStar) {
-      const [, table, rest] = selectStar;
+      const [, cols, table, rest] = selectStar;
       let rows = [...(this.tables[table] ?? [])];
       const anyMatch = rest.match(/WHERE (\w+) = ANY\(\$1::uuid\[\]\)/);
       if (anyMatch) {
         const ids = new Set((p[0] as unknown as string[]).map(String));
         rows = rows.filter((r) => ids.has(String(r[anyMatch[1]])));
-      } else if (rest.includes(">= $1::date")) {
-        rows = rows.filter((r) => {
-          const d = rowDate(table, r);
-          return d >= String(p[0]) && d <= String(p[1]);
-        });
+      } else {
+        if (rest.includes("kind IN ('receiving', 'owner_cash_out')")) {
+          rows = rows.filter((r) =>
+            ["receiving", "owner_cash_out"].includes(String(r.kind)),
+          );
+        }
+        const dateMatch = rest.match(/>= \$(\d+)::date AND .*<= \$(\d+)::date/);
+        if (dateMatch) {
+          rows = rows.filter((r) => {
+            const d = rowDate(table, r);
+            return d >= String(p[Number(dateMatch[1]) - 1]) && d <= String(p[Number(dateMatch[2]) - 1]);
+          });
+        }
+        const branchMatch = rest.match(/branch_id = \$(\d+)::uuid/);
+        if (branchMatch) {
+          rows = rows.filter(
+            (r) => String(r.branch_id) === String(p[Number(branchMatch[1]) - 1]),
+          );
+        }
       }
-      return this.q(rows);
+      return this.q(cols === "id" ? rows.map((r) => ({ id: r.id })) : rows);
     }
-    const deleteMatch = s.match(/^DELETE FROM (\w+) WHERE id = ANY\(\$1::uuid\[\]\)/);
+    const deleteMatch = s.match(/^DELETE FROM (\w+) WHERE id::text = ANY\(\$1::text\[\]\)/);
     if (deleteMatch) {
       const table = deleteMatch[1];
       const ids = new Set((p[0] as unknown as string[]).map(String));
@@ -434,7 +481,7 @@ class FakeDb {
       this.tables[table] = this.tables[table].filter((r) => !ids.has(String(r.id)));
       return { rows: [], rowCount: before - this.tables[table].length };
     }
-    const insertMatch = s.match(/^INSERT INTO (\w+) \(([^)]+)\) VALUES/);
+    const insertMatch = s.match(/^INSERT INTO (\w+) \(([^)]+)\) OVERRIDING SYSTEM VALUE VALUES/);
     if (insertMatch) {
       const table = insertMatch[1];
       const cols = insertMatch[2].split(",").map((c) => c.trim().replace(/"/g, ""));
@@ -489,14 +536,14 @@ function seedSale(db: FakeDb, id: string, saleDate: string, totalPaisa: number) 
 
 test("parseDataResetBody: valid body, dedupes categories", () => {
   const parsed = parseDataResetBody({
-    categories: ["sales", "sales", "credit"],
+    categories: ["sales", "sales", "held"],
     scope: { type: "range", from: "2026-11-01", to: "2026-11-30" },
     confirm: "RESET",
     pin: "4709",
   });
   assert.ok(!("error" in parsed));
   if (!("error" in parsed)) {
-    assert.deepEqual(parsed.categories, ["sales", "credit"]);
+    assert.deepEqual(parsed.categories, ["sales", "held"]);
     assert.deepEqual(parsed.scope, { type: "range", from: "2026-11-01", to: "2026-11-30" });
   }
 });
@@ -525,7 +572,7 @@ test("parseDataResetBody: refuses missing category / scope / confirm / PIN", () 
   );
 });
 
-test("plans never touch master data and list parents before children", () => {
+test("plans never touch protected tables and list parents before children", () => {
   const planned = new Set<string>();
   for (const category of RESET_CATEGORIES) {
     const seen = new Set<string>();
@@ -545,14 +592,12 @@ test("plans never touch master data and list parents before children", () => {
   }
 });
 
-test("data reset gate: owner + manager (supervisor) only — pinned", () => {
-  // Owner order Nov 29, 2026: Data Reset access = owner + manager.
-  // "supervisor" is the Manager / Supervisor role name in the DB.
-  // Every Data Reset API surface gates on this one list; widening
-  // or narrowing it must be a deliberate, reviewed change. Month
-  // Closing keeps its own owner-only gate (not this list).
-  assert.deepEqual([...DATA_RESET_ROLES], ["owner", "supervisor"]);
-  for (const refused of ["cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+test("data reset gate: owner only — pinned", () => {
+  // Owner order Dec 14, 2026: Data Reset is for the owner only
+  // (supersedes Nov 29 owner + manager). Every Data Reset API
+  // surface gates on this one list.
+  assert.deepEqual([...DATA_RESET_ROLES], ["owner"]);
+  for (const refused of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
     assert.ok(
       !(DATA_RESET_ROLES as readonly string[]).includes(refused),
       `${refused} must stay refused by the data reset gate`,
@@ -564,7 +609,7 @@ test("data reset gate: owner + manager (supervisor) only — pinned", () => {
 // Store round-trips
 // ------------------------------------------------------------------
 
-test("reset: range-scoped sales+credit wipe, masters intact, restore brings rows back", async () => {
+test("reset: range-scoped sales wipe, masters + credit intact, restore brings rows back", async () => {
   const db = new FakeDb();
   seedSale(db, "sale-in", "2026-11-10", 14500);
   seedSale(db, "sale-out", "2026-10-05", 20000);
@@ -575,18 +620,21 @@ test("reset: range-scoped sales+credit wipe, masters intact, restore brings rows
   const client = db.asClient();
 
   const result = await runDataReset(client, session(), {
-    categories: ["sales", "credit"],
+    categories: ["sales"],
     scope: { type: "range", from: "2026-11-01", to: "2026-11-30" },
+    branchId: null,
     pin: "4709",
   });
 
-  // Only the in-range sale + its children + in-range khata are gone.
+  // Only the in-range sale + its children are gone; credit stays.
   assert.deepEqual(db.tables.retail_sales.map((r) => r.id), ["sale-out"]);
   assert.deepEqual(db.tables.retail_sale_items.map((r) => r.id), ["sale-out-item"]);
   assert.deepEqual(db.tables.retail_sale_batches.map((r) => r.id), ["sale-out-batch"]);
-  assert.deepEqual(db.tables.credit_transactions.map((r) => r.id), ["ct-out"]);
+  assert.deepEqual(
+    db.tables.credit_transactions.map((r) => r.id).sort(),
+    ["ct-in", "ct-out"],
+  );
   assert.equal(result.counts["retail_sales"], 1);
-  assert.equal(result.counts["credit_transactions"], 1);
   // Masters untouched.
   assert.equal(db.tables.products.length, 1);
   assert.equal(db.tables.customers.length, 1);
@@ -655,6 +703,7 @@ test("reset: posted GRN quantities are reversed out of stock, clamped at 0", asy
   const result = await runDataReset(client, session(), {
     categories: ["grns"],
     scope: { type: "all" },
+    branchId: null,
     pin: "4709",
   });
   assert.equal(db.tables.retail_grns.length, 0);
@@ -685,6 +734,7 @@ test("reset: stock category zeroes batches, restore puts quantities back", async
   await runDataReset(client, session(), {
     categories: ["stock"],
     scope: { type: "all" },
+    branchId: null,
     pin: "4709",
   });
   assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 0);
@@ -728,6 +778,7 @@ test("reset: expense journal is reversed (not deleted); restore re-posts it", as
   await runDataReset(client, session(), {
     categories: ["expenses"],
     scope: { type: "all" },
+    branchId: null,
     pin: "4709",
   });
   assert.equal(db.tables.expenses.length, 0);
@@ -827,4 +878,109 @@ test("month close: summary math, enforcement, double-close, reopen", async () =>
   assert.equal(await assertRetailMonthOpen(client, "2026-10-15"), null);
   const reopenAgain = await reopenRetailMonth(client, session(), "2026-10");
   assert.ok("error" in reopenAgain && reopenAgain.status === 404);
+});
+
+test("parse: products tick auto-ticks dependencies; master + branch refused", () => {
+  const parsed = parseDataResetBody({
+    categories: ["products"],
+    scope: { type: "all" },
+    confirm: "RESET",
+    pin: "4709",
+  });
+  assert.ok(!("error" in parsed));
+  if (!("error" in parsed)) {
+    assert.deepEqual(parsed.categories, [
+      "products",
+      "sales",
+      "purchase_returns",
+      "grns",
+      "stock",
+    ]);
+  }
+  const refused = parseDataResetBody({
+    categories: ["products"],
+    scope: { type: "all" },
+    branchId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    confirm: "RESET",
+    pin: "4709",
+  });
+  assert.ok("error" in refused);
+});
+
+test("reset: sales only — products, stock, customers stay exact", async () => {
+  const db = new FakeDb();
+  seedSale(db, "sale-1", "2026-12-01", 10000);
+  db.tables.stock_batches.push({
+    id: BATCH1, tenant_id: TENANT, product_id: P1, batch_no: "B1",
+    expiry_date: null, qty_on_hand: 7,
+  });
+  const counts = await fetchResetCounts(db.asClient(), { type: "all" }, null);
+  assert.equal(counts.sales, 3);
+  assert.equal(counts.products, 2); // product + its batch
+  await runDataReset(db.asClient(), session(), {
+    categories: ["sales"],
+    scope: { type: "all" },
+    branchId: null,
+    pin: "4709",
+  });
+  assert.equal(db.tables.retail_sales.length, 0);
+  assert.equal(db.tables.products.length, 1);
+  assert.equal(db.tables.customers.length, 1);
+  assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 7);
+});
+
+test("reset: stock only zeroes quantities, products and sales stay", async () => {
+  const db = new FakeDb();
+  seedSale(db, "sale-1", "2026-12-01", 10000);
+  db.tables.stock_batches.push({
+    id: BATCH1, tenant_id: TENANT, product_id: P1, batch_no: "B1",
+    expiry_date: null, qty_on_hand: 7,
+  });
+  await runDataReset(db.asClient(), session(), {
+    categories: ["stock"],
+    scope: { type: "all" },
+    branchId: null,
+    pin: "4709",
+  });
+  assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 0);
+  assert.equal(db.tables.products.length, 1);
+  assert.equal(db.tables.retail_sales.length, 1);
+});
+
+test("reset: fresh start (all ticks) zeroes every category, restore works", async () => {
+  const db = new FakeDb();
+  seedSale(db, "sale-1", "2026-12-01", 10000);
+  db.tables.stock_batches.push({
+    id: BATCH1, tenant_id: TENANT, product_id: P1, batch_no: "B1",
+    expiry_date: null, qty_on_hand: 7,
+  });
+  db.tables.suppliers.push({ id: "sup-1", tenant_id: TENANT, name: "Amin" });
+  db.tables.supplier_transactions.push({
+    id: "st-1", tenant_id: TENANT, supplier_id: "sup-1",
+    created_at: "2026-12-01T10:00:00Z", amount_paisa: 500,
+  });
+  db.tables.credit_transactions.push({
+    id: "ct-1", tenant_id: TENANT, customer_id: CUST1,
+    created_at: "2026-12-01T10:00:00Z", amount_paisa: 300,
+  });
+  const all = RESET_CATEGORIES.map((c) => c.key);
+  await runDataReset(db.asClient(), session(), {
+    categories: all,
+    scope: { type: "all" },
+    branchId: null,
+    pin: "4709",
+  });
+  for (const table of [
+    "products", "customers", "suppliers", "retail_sales",
+    "credit_transactions", "supplier_transactions", "stock_batches",
+  ]) {
+    assert.equal(db.tables[table].length, 0, `${table} must be empty`);
+  }
+  const restored = await restoreLastReset(db.asClient(), session());
+  assert.ok(!("error" in restored));
+  assert.equal(db.tables.products.length, 1);
+  assert.equal(db.tables.customers.length, 1);
+  assert.equal(db.tables.suppliers.length, 1);
+  assert.equal(db.tables.retail_sales.length, 1);
+  assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 7);
 });

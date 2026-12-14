@@ -15,8 +15,8 @@ import { DATA_RESET_ROLES } from "@/lib/retail-data-reset";
 import { restoreLastReset } from "@/lib/retail-data-reset-store";
 
 // POST /api/retail/data-reset/restore (183) — restore the LAST
-// data reset from its snapshot. Owner + Manager (supervisor) +
-// PIN-gated, like the reset itself.
+// data reset from its snapshot. Owner only + owner PIN, like the
+// reset itself.
 
 export async function POST(req: Request) {
   const session = await requireSession();
@@ -37,8 +37,8 @@ export async function POST(req: Request) {
   try {
     const outcome = await withTenant(session.tenantId, async (client) => {
       const approver = await verifySupervisorPin(client, pin);
-      if (!approver) {
-        return { status: 401, payload: { error: "Incorrect PIN" } } as const;
+      if (!approver || approver.roleName.toLowerCase() !== "owner") {
+        return { status: 401, payload: { error: "Incorrect owner PIN" } } as const;
       }
       const result = await restoreLastReset(client, session);
       if ("error" in result) {
@@ -54,6 +54,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(outcome.payload, { status: outcome.status });
   } catch (err) {
+    console.error("data-reset restore failed", err);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

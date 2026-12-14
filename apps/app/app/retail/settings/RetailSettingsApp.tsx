@@ -86,7 +86,11 @@ import {
   taxReadinessChecklist,
 } from "@/lib/retail-tax-report";
 import { formatPaisa } from "@/lib/money";
-import { RESET_CATEGORIES } from "@/lib/retail-data-reset";
+import {
+  RESET_CATEGORIES,
+  RESET_DEPENDENCIES,
+  expandResetCategories,
+} from "@/lib/retail-data-reset";
 import {
   asanPrintPrinters,
   clearAsanPrintCache,
@@ -2733,14 +2737,13 @@ function ScaleTestCard() {
   );
 }
 
-/** Data Reset (183, owner order Nov 29) — category-wise wipe of
- *  transactional data (Settings → Data Reset). Owner + Manager
- *  (supervisor) + PIN, type-RESET confirmation; the server
- *  snapshots everything first and the last reset can be restored
- *  from this card. Master data (products, customers, suppliers,
- *  users, settings) is never deleted — the categories come from
- *  lib/retail-data-reset.ts. The card hides itself when the API
- *  refuses the caller (403 — every role except owner/manager). */
+/** Data Reset (183, owner order Nov 29; tick options Dec 14) —
+ *  tick what to reset, unticked data stays (Settings → Data
+ *  Reset). Owner only + owner PIN, type-RESET confirmation; the
+ *  server snapshots everything first (automatic backup) and the
+ *  last reset can be restored from this card. Categories, counts
+ *  and dependencies come from lib/retail-data-reset.ts. The card
+ *  hides itself when the API refuses the caller (403). */
 interface LastResetInfo {
   id: string;
   categories: string[];
@@ -2765,22 +2768,36 @@ function DataResetCard() {
   const [pin, setPin] = useState("");
   const [restorePin, setRestorePin] = useState("");
   const [lastReset, setLastReset] = useState<LastResetInfo | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [branchId, setBranchId] = useState("");
 
   const load = useCallback(async () => {
     try {
       // Raw fetch (not apiGet) so a 403 — the API refusing this
       // role — hides the card instead of showing an error in it.
-      const res = await fetch("/api/retail/data-reset");
+      const preview = new URLSearchParams({
+        preview: "1",
+        scope: scopeType === "range" && from && to ? "range" : "all",
+      });
+      if (scopeType === "range" && from && to) {
+        preview.set("from", from);
+        preview.set("to", to);
+      }
+      if (branchId) preview.set("branchId", branchId);
+      const res = await fetch(`/api/retail/data-reset?${preview.toString()}`);
       if (res.status === 403) {
         setVisible(false);
         return;
       }
       const data = (await res.json().catch(() => ({}))) as {
         lastReset?: LastResetInfo | null;
+        counts?: Record<string, number>;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error ?? "Failed to load data reset info");
       setLastReset(data.lastReset ?? null);
+      if (data.counts) setCounts(data.counts);
       setVisible(true);
     } catch (e) {
       // A non-403 failure (offline, server error) keeps the card
@@ -2790,10 +2807,16 @@ function DataResetCard() {
     } finally {
       setLoaded(true);
     }
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeType, from, to, branchId]);
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    apiGet<{ branches: { id: string; name: string }[] }>("/api/branches")
+      .then((d) => setBranches(d.branches ?? []))
+      .catch(() => setBranches([]));
+  }, []);
 
   // Header refresh button: re-fetch this section in place.
   useRetailRefresh(() => load());
@@ -2801,11 +2824,29 @@ function DataResetCard() {
   function toggleCategory(key: string) {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+      if (next.has(key)) {
+        next.delete(key);
+        // Unticking a dependency also unticks what needs it.
+        for (const [ownerKey, deps] of Object.entries(RESET_DEPENDENCIES)) {
+          if ((deps as string[]).includes(key)) next.delete(ownerKey);
+        }
+      } else {
+        next.add(key);
+        for (const dep of expandResetCategories([key as never])) next.add(dep);
+        // Master ticks are all-time, all-branches only.
+        if (RESET_CATEGORIES.find((c) => c.key === key)?.master) {
+          setBranchId("");
+          setScopeType("all");
+        }
+      }
       return next;
     });
   }
+
+  const previewTotal = [...selected].reduce(
+    (sum, key) => sum + (counts[key] ?? 0),
+    0,
+  );
 
   async function onReset(e: FormEvent) {
     e.preventDefault();
@@ -2831,6 +2872,7 @@ function DataResetCard() {
       }>("/api/retail/data-reset", {
         categories: [...selected],
         scope: scopeType === "all" ? { type: "all" } : { type: "range", from, to },
+        branchId: branchId || null,
         confirm: confirmText,
         pin,
       });
@@ -2875,19 +2917,51 @@ function DataResetCard() {
   const scopeLabel = (s: LastResetInfo["scope"]) =>
     s.type === "all" ? "all data" : `${s.from} to ${s.to}`;
 
-  // Hidden until the API accepts this caller (owner / manager);
+  // Hidden until the API accepts this caller (owner only);
   // every other role gets a 403 and never sees the card.
   if (!loaded || !visible) return null;
   return (
     <SettingsCard id="data-reset" title="Data Reset" summary="Owner only — choose what to clear">
         <div className="space-y-6">
           <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            Delete transactional data category by category — for a date range or
-            all time. Products, customers, suppliers, users and settings are{" "}
-            <strong className="text-ink2">never</strong> deleted. Before anything
-            is deleted, a full backup snapshot is saved, and the last reset can
-            be restored from this card.
+            Tick what to reset — anything unticked stays, including products
+            and stock. Owner only. Before anything is deleted, an automatic
+            backup snapshot is saved, and the last reset can be restored from
+            this card. Users and settings are never deleted.
           </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => setSelected(new Set(["sales"]))}
+            >
+              Sales only
+            </button>
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => {
+                setSelected(new Set(RESET_CATEGORIES.map((c) => c.key)));
+                setBranchId("");
+                setScopeType("all");
+              }}
+            >
+              Fresh start (everything)
+            </button>
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => setSelected(new Set())}
+            >
+              Clear ticks
+            </button>
+            {selected.size > 0 && (
+              <span className="text-sm font-medium text-ink2">
+                {previewTotal.toLocaleString()} record(s) will be deleted
+              </span>
+            )}
+          </div>
 
           <form onKeyDown={handleEnterToNextField} onSubmit={onReset} className="space-y-5">
             <div className="grid gap-2.5 sm:grid-cols-2">
@@ -2903,7 +2977,14 @@ function DataResetCard() {
                     onChange={() => toggleCategory(cat.key)}
                   />
                   <span>
-                    <span className="block text-sm font-medium text-ink2">{cat.label}</span>
+                    <span className="block text-sm font-medium text-ink2">
+                      {cat.label}
+                      {counts[cat.key] !== undefined && (
+                        <span className="ml-2 rounded-full bg-inset px-2 py-0.5 text-xs text-muted">
+                          {counts[cat.key].toLocaleString()}
+                        </span>
+                      )}
+                    </span>
                     <span className="block text-xs leading-relaxed text-muted">{cat.hint}</span>
                   </span>
                 </label>
@@ -2931,6 +3012,20 @@ function DataResetCard() {
                   All data
                 </label>
               </div>
+              <Field label="Branch">
+                <select
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">All branches</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               {scopeType === "range" && (
                 <>
                   <Field label="From">
