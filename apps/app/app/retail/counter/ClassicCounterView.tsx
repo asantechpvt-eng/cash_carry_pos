@@ -127,6 +127,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { useRouter } from "next/navigation";
 import { isAsanPrintRunning } from "@/lib/asanprint-client";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
+import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
 import { retailUnitLabel } from "@/lib/retail-card";
 import {
@@ -5728,7 +5729,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                                     >
                                       <span className="min-w-0 break-words font-semibold text-ink">
                                         {l.name}
-                                        {l.unitName ? ` · ${l.unitName}` : ""}
+                                        {slipUnitSuffix(l.name, l.unitName)}
                                       </span>
                                       <span className="shrink-0 text-muted">
                                         {formatBillQty(l.qty)} ×{" "}

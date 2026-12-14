@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
 import { DialogCloseButton } from "../../components/ui";
 import { formatBillQty } from "@/lib/retail-bill";
+import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { todayInKarachi } from "@/lib/retail-sale";
 import { billPaymentLines } from "@/lib/retail-whatsapp";
 import { WhatsAppBillButton } from "../components/WhatsAppBillButton";
@@ -467,7 +468,7 @@ export function RecentBillsScreen(props: {
                       >
                         <span className="min-w-0 break-words font-semibold text-ink">
                           {it.product_name}
-                          {it.unit_name ? ` · ${it.unit_name}` : ""}
+                          {slipUnitSuffix(it.product_name, it.unit_name)}
                         </span>
                         <span className="shrink-0 text-muted">
                           {formatBillQty(num(it.qty))} ×{" "}
