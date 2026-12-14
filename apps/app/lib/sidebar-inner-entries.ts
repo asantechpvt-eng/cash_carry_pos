@@ -100,6 +100,8 @@ export const RETAIL_SETTINGS_SECTIONS: readonly {
   { id: "wave2", label: "Schemes, Blind Close, Loyalty & Recovery", keywords: "schemes blind close loyalty recovery" },
   { id: "counter-behaviour", label: "Counter Behaviour", keywords: "counter behaviour" },
   { id: "cash", label: "Cash Handling", keywords: "cash handling" },
+  { id: "printers", label: "Printers", keywords: "printers printer bill label report print asanprint" },
+  { id: "shift-time", label: "Shift Time", keywords: "shift time start end" },
   { id: "bakery-dept", label: "Department Store — Transfers, Schemes & Loyalty", keywords: "department store transfers schemes loyalty" },
   { id: "store-hours", label: "Store Hours", keywords: "store hours opening times" },
   { id: "scale-test", label: "Weighing Scale Test", keywords: "weighing scale test weight" },

@@ -407,7 +407,7 @@ export default function UsersApp() {
           </p>
         )}
 
-        <Card title="Add user">
+        <Card title="Add user" collapsible summary="New counter or staff login">
           <form onSubmit={onAdd} onKeyDown={handleEnterToNextField} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Full name">
               <input

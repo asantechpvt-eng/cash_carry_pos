@@ -24,6 +24,7 @@ import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import HoursEditor from "../../components/HoursEditor";
 import ColorSchemeCard from "./ColorSchemeCard";
+import { SettingsCard, SettingsOpenContext } from "./SettingsCard";
 import {
   emptyOpeningHours,
   isOpenNow,
@@ -43,7 +44,6 @@ import {
   type RetailTaxSettings,
 } from "@/lib/retail-tax-settings";
 import {
-  Card,
   ErrorBox,
   Field,
   PageHeader,
@@ -233,7 +233,7 @@ function BanksCard() {
   }
 
   return (
-    <Card title="Banks — Card & Bank-Transfer Accounts">
+    <SettingsCard id="banks" title="Banks — Card & Bank-Transfer Accounts" summary="Card Bank and bank accounts">
       <p className="text-sm leading-relaxed text-muted">
         Card money and bank money are separate accounts. The bank marked
         <strong> Card Bank</strong> receives every card payment; bank transfers and deposits
@@ -381,7 +381,7 @@ function BanksCard() {
           <ErrorBox error={error} onDismiss={() => setError(null)} />
         </>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 function CounterPaymentsCard() {
@@ -439,7 +439,7 @@ function CounterPaymentsCard() {
   }
 
   return (
-    <Card title="Counter Payments — Card, JazzCash & EasyPaisa">
+    <SettingsCard id="counter-payments" title="Counter Payments — Card, JazzCash & EasyPaisa" summary="Payment methods on the counter">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -482,7 +482,7 @@ function CounterPaymentsCard() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -556,7 +556,7 @@ function Wave3Card() {
   }
 
   return (
-    <Card title="Weighing Scales, GST on Bills & Tax Authority">
+    <SettingsCard id="wave3" title="Weighing Scales, GST on Bills & Tax Authority" summary="Scale, GST and tax authority">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -604,7 +604,7 @@ function Wave3Card() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -691,7 +691,7 @@ function Wave2Card() {
   }
 
   return (
-    <Card title="Schemes, Blind Close, Loyalty & Recovery">
+    <SettingsCard id="wave2" title="Schemes, Blind Close, Loyalty & Recovery" summary="Schemes, loyalty and recovery">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -758,7 +758,7 @@ function Wave2Card() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -846,7 +846,7 @@ function CounterBehaviourCard() {
   }
 
   return (
-    <Card title="Counter Behaviour">
+    <SettingsCard id="counter-behaviour" title="Counter Behaviour" summary="How the counter behaves">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -932,7 +932,7 @@ function CounterBehaviourCard() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -1023,7 +1023,7 @@ function CashCard() {
   }
 
   return (
-    <Card title="Cash Handling">
+    <SettingsCard id="cash" title="Cash Handling" summary="Opening float and drawer">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -1076,7 +1076,7 @@ function CashCard() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -1246,7 +1246,7 @@ function PrintersCard() {
   ];
 
   return (
-    <Card title="Printers">
+    <SettingsCard id="printers" title="Printers" summary="Bill, label and report printers">
       {!loaded ? (
         <p className="text-sm text-muted">Loading printer settings…</p>
       ) : (
@@ -1320,7 +1320,7 @@ function PrintersCard() {
           </div>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -1383,7 +1383,7 @@ function ShiftTimeCard() {
   }
 
   return (
-    <Card title="Shift Time">
+    <SettingsCard id="shift-time" title="Shift Time" summary="Shift start and end time">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -1413,7 +1413,7 @@ function ShiftTimeCard() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -1521,7 +1521,7 @@ function BusinessProfileCard() {
   }
 
   return (
-    <Card title="Business Profile">
+    <SettingsCard id="business-profile" title="Business Profile" summary="Shop name, address and phone">
       {!loaded ? (
         <p className="text-sm text-muted">Loading business profile…</p>
       ) : (
@@ -1590,7 +1590,7 @@ function BusinessProfileCard() {
           </div>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -1785,7 +1785,7 @@ function ReceiptCard() {
   const qrPreview = pendingQrPreview ?? (qrRemoved ? null : qrImageUrl);
 
   return (
-    <Card title="Receipt — Logo, Thank You Note & Scan to Pay">
+    <SettingsCard id="receipt" title="Receipt — Logo, Thank You Note & Scan to Pay" summary="Receipt logo, note and QR">
       {!loaded ? (
         <p className="text-sm text-muted">Loading receipt settings…</p>
       ) : (
@@ -1932,7 +1932,7 @@ function ReceiptCard() {
           </div>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2030,7 +2030,7 @@ function OperationsCard() {
   }
 
   return (
-    <Card title="Stock & Pricing Operations">
+    <SettingsCard id="operations" title="Stock & Pricing Operations" summary="Stock and pricing switches">
       {!loaded ? (
         <p className="text-sm text-muted">Loading operations settings…</p>
       ) : (
@@ -2087,7 +2087,7 @@ function OperationsCard() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2183,7 +2183,7 @@ function StockTruthCard() {
   }
 
   return (
-    <Card title="Purchase Orders, Reorder & Markdown">
+    <SettingsCard id="stock-truth" title="Purchase Orders, Reorder & Markdown" summary="Reorder and markdown rules">
       {!loaded ? (
         <p className="text-sm text-muted">Loading stock settings…</p>
       ) : (
@@ -2237,7 +2237,7 @@ function StockTruthCard() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2318,7 +2318,7 @@ function Phase4Card() {
   }
 
   return (
-    <Card title={showChainRows ? "Branches, Department Tills & Roles" : "Roles & Access"}>
+    <SettingsCard id="phase4" title={showChainRows ? "Branches, Department Tills & Roles" : "Roles & Access"} summary="Branches, tills and access">
       {!loaded ? (
         <p className="text-sm text-muted">{showChainRows ? "Loading branch, till & roles settings…" : "Loading roles settings…"}</p>
       ) : (
@@ -2380,7 +2380,7 @@ function Phase4Card() {
           </button>
         </form>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2451,7 +2451,7 @@ function BakeryDeptCard() {
 
   if (!loaded || !visible) return null;
   return (
-    <Card title="Bakery & Department Store — Transfers, Schemes & Loyalty">
+    <SettingsCard id="bakery-dept" title="Bakery & Department Store — Transfers, Schemes & Loyalty" summary="Transfers, schemes and loyalty">
       <form onKeyDown={handleEnterToNextField} onSubmit={onSave} className="space-y-5">
         <div className="space-y-3">
           <label className="flex items-start gap-2 text-sm text-ink2">
@@ -2490,7 +2490,7 @@ function BakeryDeptCard() {
         </div>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
       </form>
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2553,7 +2553,7 @@ function StoreHoursCard() {
 
   if (!loaded) return null;
   return (
-    <Card title="Store Hours">
+    <SettingsCard id="store-hours" title="Store Hours" summary="Opening hours">
       <form onKeyDown={handleEnterToNextField} onSubmit={onSave} className="space-y-5">
         <p className="text-sm text-muted">
           When this shop opens and closes each day — {branchName || "the main branch"}
@@ -2576,7 +2576,7 @@ function StoreHoursCard() {
         </div>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
       </form>
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2671,7 +2671,7 @@ function ScaleTestCard() {
   if (!loaded) return null;
   const serialAvailable = isWebSerialAvailable();
   return (
-    <Card title="Weighing Scale Test">
+    <SettingsCard id="scale-test" title="Weighing Scale Test" summary="Test the weighing scale">
       <div className="space-y-5">
         <p className="text-sm text-muted">
           Two checks: connect a real scale and watch live weights, and test a weight barcode against the
@@ -2729,7 +2729,7 @@ function ScaleTestCard() {
         </form>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
       </div>
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -2879,7 +2879,7 @@ function DataResetCard() {
   // every other role gets a 403 and never sees the card.
   if (!loaded || !visible) return null;
   return (
-    <Card title="Data Reset">
+    <SettingsCard id="data-reset" title="Data Reset" summary="Owner only — choose what to clear">
         <div className="space-y-6">
           <p className="max-w-2xl text-sm leading-relaxed text-muted">
             Delete transactional data category by category — for a date range or
@@ -2993,7 +2993,7 @@ function DataResetCard() {
           )}
           <ErrorBox error={error} onDismiss={() => setError(null)} />
         </div>
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -3083,7 +3083,7 @@ function MonthClosingCard() {
   }
 
   return (
-    <Card title="Month Closing">
+    <SettingsCard id="month-closing" title="Month Closing" summary="Close the month">
       {!loaded ? (
         <p className="text-sm text-muted">Loading month closing…</p>
       ) : (
@@ -3161,7 +3161,7 @@ function MonthClosingCard() {
           <ErrorBox error={error} onDismiss={() => setError(null)} />
         </div>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -3171,6 +3171,9 @@ export default function RetailSettingsApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const searchParams = useSearchParams();
+  // Settings collapse (owner Dec 14, 2026): sections start
+  // closed; a ?section= deep link opens that one section.
+  const [openSection, setOpenSection] = useState<string | null>(null);
   // Sidebar Find deep link (owner order, 7 Dec 2026: "is m andr
   // wali tabs b ayn search m") — ?section=<id> scrolls that
   // settings section into view. The wrapper divs exist from the
@@ -3181,6 +3184,7 @@ export default function RetailSettingsApp() {
   useEffect(() => {
     const section = searchParams.get("section");
     if (!section) return;
+    setOpenSection(section);
     // Cards grow as their data loads, so a single early scroll
     // gets clamped short of the section (staging drive Dec 9:
     // Banks stayed 2678px down). Retry briefly until the
@@ -3305,6 +3309,9 @@ export default function RetailSettingsApp() {
         : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
 
   return (
+    <SettingsOpenContext.Provider
+      value={{ openId: openSection, setOpenId: setOpenSection }}
+    >
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="System Configuration"
@@ -3327,7 +3334,7 @@ export default function RetailSettingsApp() {
       </div>
 
       <div id="settings-tax-fbr" className="scroll-mt-24">
-      <Card title="Tax, FBR & PRA">
+      <SettingsCard id="tax-fbr" title="Tax, FBR & PRA" summary="GST rate and FBR readiness">
         {!loaded ? (
           <p className="text-sm text-muted">Loading tax settings…</p>
         ) : (
@@ -3487,7 +3494,7 @@ export default function RetailSettingsApp() {
             <ErrorBox error={error} onDismiss={() => setError(null)} />
           </form>
         )}
-      </Card>
+      </SettingsCard>
       </div>
 
       <div id="settings-operations" className="scroll-mt-24">
@@ -3562,5 +3569,6 @@ export default function RetailSettingsApp() {
       </div>
       </div>
     </div>
+    </SettingsOpenContext.Provider>
   );
 }

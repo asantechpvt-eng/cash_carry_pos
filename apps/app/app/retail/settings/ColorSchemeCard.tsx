@@ -29,10 +29,10 @@ import {
 import {
   btnCls,
   btnGhostCls,
-  Card,
   ErrorBox,
   inputCls,
 } from "../../components/ui";
+import { SettingsCard } from "./SettingsCard";
 
 const FIELD_LABELS: Record<ColorSchemeField, { label: string; hint: string }> =
   {
@@ -261,7 +261,7 @@ export default function ColorSchemeCard() {
   }
 
   return (
-    <Card title="Color Scheme — Light & Dark">
+    <SettingsCard id="color-scheme" title="Color Scheme — Light & Dark" summary="Light and dark colors">
       {!loaded ? (
         <p className="text-sm text-muted">Loading color scheme…</p>
       ) : (
@@ -400,6 +400,6 @@ export default function ColorSchemeCard() {
           </div>
         </div>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
