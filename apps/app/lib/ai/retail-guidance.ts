@@ -1364,7 +1364,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.reminders",
-    menu: { label: "Credit Reminders", href: "/retail/credit/reminders" },
+    menu: { label: "Customer", href: "/retail/credit" },
     what: {
       en: "Credit Reminders lists every customer who owes money, with the due date — and lets you send them a WhatsApp reminder. A customer's due date is the oldest unpaid bill's date plus the credit due days (default 30 days).",
       roman: "Udhaar Reminders mein har wo customer hai jis ke paise baqi hain, due date ke sath — aur aap use WhatsApp par reminder bhej sakte hain. Customer ki due date us ke sab se purane unpaid bill ki date plus khata due days hoti hai (default 30 din).",
@@ -1372,21 +1372,21 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Credit Reminders from the sidebar (under Credit).",
+        "Open the Customer tab and press the Credit Reminders button at the top.",
         "The list shows every owing customer with the outstanding amount, due date and status — Overdue, Due today, or Due in a few days — overdue first.",
         "Press Send Reminder on a customer — a WhatsApp message opens with the shop name, amount and due date already written. Nothing is sent by itself; you press send in WhatsApp.",
         "Once reminded, the date is saved as \"Reminded on\" so nobody is chased twice.",
         "To change the due window (owner/supervisor only): change the due days on the same page — the default is 30 days.",
       ],
       roman: [
-        "Sidebar se Udhaar Reminders kholein (Credit ke neeche).",
+        "Customer tab kholein aur upar Credit Reminders button dabayein.",
         "List mein har owing customer nazar aata hai — outstanding amount, due date aur status (Overdue, Due today, ya Due in a few days) — overdue pehle.",
         "Customer par Send Reminder dabayein — WhatsApp message khul jayega jis mein shop ka naam, amount aur due date pehle se likhi hogi. Khud kuch send nahi hota; aap WhatsApp mein send dabate hain.",
         "Reminder bhejne ke baad date \"Reminded on\" ke tor par save ho jati hai taake kisi ko do dafa na kaha jaye.",
         "Due window badalne ke liye (sirf owner/supervisor): usi page par due days badlein — default 30 din hai.",
       ],
       ur: [
-        "سائیڈبار سے Udhaar Reminders کھولیں (Credit کے نیچے)۔",
+        "Customer tab کھولیں اور اوپر Credit Reminders بٹن دبائیں۔",
         "فہرست میں ہر واجب الادا کسٹمر نظر آتا ہے — واجب الادا رقم، مقررہ تاریخ اور حیثیت (Overdue، Due today، یا Due in a few days) — واجب الادا پہلے۔",
         "کسٹمر پر Send Reminder دبائیں — WhatsApp پیغام کھل جائے گا جس میں دکان کا نام، رقم اور مقررہ تاریخ پہلے سے لکھی ہوگی۔ خود کچھ نہیں بھیجا جاتا؛ آپ WhatsApp میں بھیجیں دبائیں۔",
         "یاد دہانی بھیجنے کے بعد تاریخ \"Reminded on\" کے طور پر محفوظ ہو جاتی ہے تاکہ کسی کو دو دفعہ نہ کہا جائے۔",

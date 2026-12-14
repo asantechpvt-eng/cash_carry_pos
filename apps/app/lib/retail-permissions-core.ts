@@ -116,7 +116,6 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view"] },
   { key: "reports", label: "Reports", href: "/retail/reports", inner: ["reports_view", "profit_view", "export_data"] },
   { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
-  { key: "credit-reminders", label: "Credit Reminders", href: "/retail/credit/reminders", inner: ["customer_receipt"] },
   { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses", "export_data"] },
   { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"] },
   { key: "top-selling", label: "Top Selling", href: "/retail/top-selling", inner: ["reports_view"] },

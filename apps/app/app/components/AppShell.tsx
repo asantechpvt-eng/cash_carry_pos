@@ -188,9 +188,8 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // below, beside Supplier/Vendor. The A-03 report page
   // (/retail/ledgers/customers) has no menu entry; it lives in
   // Reports as "Customer Report (A-03)".
-  // Udhaar Reminders (owner Dec 8, 2026): khata customers who owe,
-  // with due dates + one-click WhatsApp reminders.
-  { href: "/retail/credit/reminders", label: "Credit Reminders", icon: IconAccounting },
+  // Credit Reminders (owner Dec 15, 2026): no sidebar entry — a
+  // small button inside the Customer tab opens it.
   // Retail Expenses (Xona full-parity, Nov 2026): the manual
   // expenses page — owner/supervisor only, like its API.
   { href: "/retail/expenses", label: "Expenses", icon: IconBanknote },
@@ -758,7 +757,7 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/reports": ["reports_view"],
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],
-  "/retail/credit/reminders": ["customer_receipt"],
+  "/retail/credit/reminders": ["customers_manage", "customer_receipt", "credit_sale"],
   "/retail/expenses": ["expenses", "export_data"],
   "/retail/sales": ["reports_view", "export_data", "void_bill"],
   "/retail/top-selling": ["reports_view"],

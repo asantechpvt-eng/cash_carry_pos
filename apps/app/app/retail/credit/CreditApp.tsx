@@ -820,6 +820,9 @@ export default function CreditApp({
             >
               + Add Customer
             </button>
+            <a href="/retail/credit/reminders" className={btnGhostCls}>
+              Credit Reminders
+            </a>
             <a href="/retail/ledgers/customers" className={btnGhostCls}>
               Customer Report (A-03)
             </a>
