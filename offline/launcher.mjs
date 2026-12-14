@@ -26,7 +26,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 const DATA = resolve(process.env.OFFLINE_DATA_DIR || join(HERE, ".data"));
 const PGDATA = join(DATA, "pgdata");
-const ENV_FILE = join(HERE, ".env.local");
+const ENV_FILE = process.env.OFFLINE_ENV_FILE || join(HERE, ".env.local");
+const IS_WINDOWS = process.platform === "win32";
+const EXE = IS_WINDOWS ? ".exe" : "";
 const APP_PORT = Number(process.env.OFFLINE_APP_PORT || 3100);
 const PG_PORT = Number(process.env.OFFLINE_PG_PORT || 55432);
 const PRINTER_PORT = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
@@ -36,6 +38,7 @@ function log(msg) { console.log(`[offline-pos] ${msg}`); }
 
 function pgBinDir() {
   if (process.env.OFFLINE_PG_BIN) return process.env.OFFLINE_PG_BIN;
+  if (IS_WINDOWS) return null;
   const base = "/usr/lib/postgresql";
   if (existsSync(base)) {
     const versions = readdirSync(base).sort().reverse();
@@ -58,7 +61,7 @@ function pgCommand(bin, args) {
 }
 
 function runPg(binDir, name, args, opts = {}) {
-  const { cmd, args: full } = pgCommand(join(binDir, name), args);
+  const { cmd, args: full } = pgCommand(join(binDir, name + EXE), args);
   const r = spawnSync(cmd, full, { encoding: "utf8", ...opts });
   if (r.status !== 0 && !opts.allowFail) {
     throw new Error(`${name} failed: ${(r.stderr || r.stdout || "").slice(-800)}`);
@@ -92,7 +95,7 @@ function loadOrCreateEnv() {
 function psql(binDir, env, args, db = DB_NAME) {
   const url = `postgres://postgres@127.0.0.1:${PG_PORT}/${db}`;
   const r = spawnSync(
-    join(binDir, "psql"),
+    join(binDir, "psql" + EXE),
     [url, "-v", "ON_ERROR_STOP=1", "-q", ...args],
     { encoding: "utf8", env: { ...process.env, PGPASSWORD: "" } },
   );
@@ -124,7 +127,9 @@ export async function setupDatabase() {
     log("Starting local database...");
     runPg(binDir, "pg_ctl", [
       "-D", PGDATA, "-l", join(DATA, "postgres.log"), "-w",
-      "-o", `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1`,
+      "-o", IS_WINDOWS
+        ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1`
+        : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1`,
       "start",
     ]);
   }
@@ -170,7 +175,7 @@ async function main() {
   const { binDir, env } = await setupDatabase();
   const urls = databaseUrls(env);
   const { seedDemo } = await import("./seed.mjs");
-  await seedDemo(urls.admin, HERE);
+  await seedDemo(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
   if (mode === "setup") {
     log("Setup complete. Database is running on this PC.");
     return;
@@ -181,7 +186,7 @@ async function main() {
 
   // Two layouts: the repo (apps/app + node_modules/next) and the
   // packaged folder (app/apps/app/server.js, Next standalone).
-  const standaloneServer = join(ROOT, "app", "apps", "app", "server.js");
+  const standaloneServer = process.env.OFFLINE_APP_SERVER || join(ROOT, "app", "apps", "app", "server.js");
   const appDir = join(ROOT, "apps", "app");
   const built = existsSync(join(appDir, ".next", "BUILD_ID"));
   const nextBin = join(ROOT, "node_modules", "next", "dist", "bin", "next");
@@ -198,7 +203,7 @@ async function main() {
     appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", "127.0.0.1"];
     log("Starting POS app (dev version, first start is slower)...");
   }
-  const app = spawn(process.execPath, appArgs, {
+  const app = spawn(process.env.OFFLINE_NODE || process.execPath, appArgs, {
     cwd: appCwd,
     stdio: "inherit",
     env: {
@@ -212,6 +217,7 @@ async function main() {
       HOSTNAME: "127.0.0.1",
       // The offline POS must never call the live server.
       NEXT_PUBLIC_OFFLINE_POS: "1",
+      ELECTRON_RUN_AS_NODE: "1",
     },
   });
   log(`Open the POS in the browser: http://127.0.0.1:${APP_PORT}`);
@@ -221,7 +227,8 @@ async function main() {
     if (stopping) return;
     stopping = true;
     log("Stopping POS app, printer and database...");
-    app.kill("SIGTERM");
+    if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
+    else app.kill("SIGTERM");
     printer.close();
     setTimeout(() => {
       runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true });
@@ -233,6 +240,7 @@ async function main() {
   app.on("exit", (code) => { if (!stopping) stop(code ?? 1); });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+import { pathToFileURL } from "node:url";
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((e) => { console.error(`[offline-pos] ${e.message}`); process.exit(1); });
 }

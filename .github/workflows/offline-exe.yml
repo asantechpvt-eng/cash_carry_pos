@@ -1,0 +1,173 @@
+name: Cash & Carry Offline POS (.exe)
+
+# Owner Dec 15, 2026: "offline wali app to hmari .exe wali file bnni
+# thi action mn" — build the Windows installer in GitHub Actions.
+# The .exe bundles the POS app, the embedded POS-80 printer service
+# and PostgreSQL. Shop data lives in %APPDATA%\CashCarryOfflinePOS
+# and is never deleted by install/update/uninstall.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [retail-offline-exe]
+    paths:
+      - "offline/**"
+      - ".github/workflows/offline-exe.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build POS app (Next standalone)
+        working-directory: apps/app
+        env:
+          NODE_ENV: production
+        run: ../../node_modules/.bin/next build
+
+      - name: Stage app resources
+        run: node offline/stage-windows.mjs
+
+      - name: Bundle PostgreSQL 16 (Windows binaries)
+        shell: pwsh
+        run: |
+          $url = "https://get.enterprisedb.com/postgresql/postgresql-16.4-1-windows-x64-binaries.zip"
+          Invoke-WebRequest $url -OutFile pg.zip
+          Expand-Archive pg.zip -DestinationPath pg-extract
+          $dest = "offline/dist/win-stage/resources/pgsql"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          foreach ($d in @("bin", "lib", "share")) {
+            Copy-Item "pg-extract/pgsql/$d" "$dest/$d" -Recurse
+          }
+          # Keep only what the offline POS runs; drop the rest of bin.
+          $keep = @("postgres.exe","initdb.exe","pg_ctl.exe","psql.exe","pg_dump.exe")
+          Get-ChildItem "$dest/bin" -Filter *.exe | Where-Object { $keep -notcontains $_.Name } | Remove-Item
+          & "$dest/bin/postgres.exe" --version
+
+      - name: Smoke test — first-run setup with bundled database
+        shell: pwsh
+        env:
+          OFFLINE_PG_BIN: ${{ github.workspace }}\offline\dist\win-stage\resources\pgsql\bin
+          OFFLINE_DATA_DIR: ${{ runner.temp }}\offline-smoke\data
+          OFFLINE_ENV_FILE: ${{ runner.temp }}\offline-smoke\.env.local
+          OFFLINE_SEED_DIR: ${{ runner.temp }}\offline-smoke
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\offline-smoke" | Out-Null
+          node offline/dist/win-stage/resources/offline/launcher.mjs setup
+          if (-not (Test-Path "$env:RUNNER_TEMP\offline-smoke\demo-login.txt")) {
+            throw "demo-login.txt was not created"
+          }
+          Write-Host "First-run setup OK (database + migrations + demo shop)"
+
+      - name: Smoke test — POS app + printer service start
+        shell: pwsh
+        env:
+          OFFLINE_PG_BIN: ${{ github.workspace }}\offline\dist\win-stage\resources\pgsql\bin
+          OFFLINE_DATA_DIR: ${{ runner.temp }}\offline-smoke\data
+          OFFLINE_ENV_FILE: ${{ runner.temp }}\offline-smoke\.env.local
+          OFFLINE_SEED_DIR: ${{ runner.temp }}\offline-smoke
+          OFFLINE_APP_SERVER: ${{ github.workspace }}\offline\dist\win-stage\resources\app\apps\app\server.js
+        run: |
+          $proc = Start-Process node -ArgumentList "offline/dist/win-stage/resources/offline/launcher.mjs" -PassThru -NoNewWindow
+          try {
+            $ok = $false
+            foreach ($i in 1..60) {
+              Start-Sleep -Seconds 2
+              try {
+                $r = Invoke-WebRequest "http://127.0.0.1:3100/login" -UseBasicParsing -TimeoutSec 3
+                if ($r.StatusCode -eq 200) { $ok = $true; break }
+              } catch { }
+            }
+            if (-not $ok) { throw "POS login page did not come up on 127.0.0.1:3100" }
+            $p = Invoke-RestMethod "http://127.0.0.1:8080/status" -TimeoutSec 5
+            if (-not $p.ok) { throw "Printer service status not ok" }
+            Write-Host "POS app + embedded printer service OK"
+          } finally {
+            & "$env:OFFLINE_PG_BIN\pg_ctl.exe" -D "$env:OFFLINE_DATA_DIR\pgdata" -m fast stop
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Build .exe installer (Electron + NSIS)
+        working-directory: offline/desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win nsis --x64
+
+      - name: Installer facts
+        id: facts
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "offline/desktop/dist/*.exe" | Select-Object -First 1
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          $sizeMb = [math]::Round($exe.Length / 1MB, 1)
+          Write-Host "EXE: $($exe.Name)  $sizeMb MB  sha256 $hash"
+          "exe_name=$($exe.Name)" >> $env:GITHUB_OUTPUT
+          "exe_path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          "exe_size_mb=$sizeMb" >> $env:GITHUB_OUTPUT
+          "exe_sha256=$hash" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CashCarry-Offline-POS-Setup
+          path: |
+            offline/desktop/dist/*.exe
+            offline/desktop/dist/latest.yml
+          retention-days: 90
+
+      - name: Publish release with the .exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "offline-pos-v1.0.0-build${{ github.run_number }}"
+          $notes = @"
+          Cash & Carry Offline POS for Windows — one app: counter, local database and POS-80 printer inside. No internet needed to sell.
+
+          Install: download the .exe, run it, desktop icon "Cash & Carry Offline POS" se kholein. Pehli dafa demo shop banta hai; login details %APPDATA%\CashCarryOfflinePOS\demo-login.txt mein milengi.
+          Shop data %APPDATA%\CashCarryOfflinePOS mein rehta hai — update/uninstall se delete nahi hota.
+          Size: ${{ steps.facts.outputs.exe_size_mb }} MB. SHA256: ${{ steps.facts.outputs.exe_sha256 }}
+          "@
+          gh release create $tag "${{ steps.facts.outputs.exe_path }}" "offline/desktop/dist/latest.yml" --title "Cash & Carry Offline POS $tag" --notes $notes
+          Write-Host "Release: $tag"
+
+      # The build team has no GitHub API login on the dev VM, so the
+      # workflow itself records the result on a status branch that
+      # can be read back with plain git fetch.
+      - name: Record build status branch
+        if: always()
+        shell: pwsh
+        run: |
+          $status = "${{ job.status }}"
+          $lines = @(
+            "status=$status",
+            "run=${{ github.run_number }}",
+            "commit=${{ github.sha }}",
+            "exe=${{ steps.facts.outputs.exe_name }}",
+            "size_mb=${{ steps.facts.outputs.exe_size_mb }}",
+            "sha256=${{ steps.facts.outputs.exe_sha256 }}",
+            "release=offline-pos-v1.0.0-build${{ github.run_number }}",
+            "finished=$(Get-Date -Format o)"
+          )
+          $dir = "$env:RUNNER_TEMP\status-branch"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Location $dir
+          git init -q -b offline-exe-build-status
+          $lines | Set-Content BUILD-STATUS.txt
+          git config user.email "actions@github.com"
+          git config user.name "GitHub Actions"
+          git add BUILD-STATUS.txt
+          git commit -qm "offline exe build ${{ github.run_number }}: $status"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" offline-exe-build-status

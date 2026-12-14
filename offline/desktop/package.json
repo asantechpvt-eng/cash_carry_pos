@@ -1,0 +1,66 @@
+{
+  "author": "AsanTech (Pvt) Ltd",
+  "build": {
+    "appId": "com.asanaipos.cashcarry.offline",
+    "directories": {
+      "output": "dist"
+    },
+    "extraResources": [
+      {
+        "filter": [
+          "**/*"
+        ],
+        "from": "../dist/win-stage/resources",
+        "to": "."
+      }
+    ],
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "nsis": {
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "oneClick": false,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "shortcutName": "Cash & Carry Offline POS"
+    },
+    "productName": "Cash & Carry Offline POS",
+    "win": {
+      "artifactName": "CashCarry-Offline-POS-Setup-${version}.exe",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "nsis"
+        }
+      ]
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://cashcarry.asanaipos.com/offline-updates/"
+      }
+    ]
+  },
+  "description": "Cash & Carry Offline POS \u2014 counter, local database and POS-80 printer in one Windows app. No internet needed to sell.",
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "name": "cash-carry-offline-pos",
+  "private": true,
+  "scripts": {
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "version": "1.0.0",
+  "dependencies": {
+    "electron-updater": "6.3.9"
+  }
+}
