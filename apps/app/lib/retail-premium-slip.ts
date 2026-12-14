@@ -38,9 +38,9 @@ export function escPremium(value: string): string {
  *  letter-spaced, so the document type reads at a glance. */
 export function premiumSlipTitleHtml(title: string): string {
   return (
-    `<div style="text-align:center;border-top:2px solid #111;` +
-    `border-bottom:2px solid #111;margin:10px 0 0;padding:5px 0;` +
-    `font-size:14px;font-weight:800;letter-spacing:1.5px;">` +
+    `<div style="text-align:center;background:#111;color:#fff;` +
+    `margin:10px 0 0;padding:6px 0;` +
+    `font-size:15px;font-weight:800;letter-spacing:2.5px;">` +
     `${escPremium(title)}</div>`
   );
 }

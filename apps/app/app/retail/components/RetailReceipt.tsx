@@ -84,7 +84,7 @@ export function RetailReceipt({
   return (
     <>
       <style>{SCREEN_HIDE_CSS}</style>
-      <div className="receipt-print retail-receipt-print mx-auto max-w-[320px] rounded-sm bg-white p-4 font-mono text-[13px] font-bold leading-5 text-neutral-900">
+      <div className="receipt-print retail-receipt-print mx-auto max-w-[352px] rounded-sm bg-white p-3 font-sans text-[13px] font-bold leading-5 text-neutral-900">
         <div className="text-center">
           {/* Owner Dec 15: Alkareem logo at the top instead of
               the shop name (cropped B/W, big and clean);
@@ -119,7 +119,7 @@ export function RetailReceipt({
         {/* Premium slip language (Dec 12, 2026): the document
             title band under the shop header, same as the A4
             invoice and every other slip. */}
-        <p className="mt-2 border-y-2 border-neutral-900 py-1 text-center text-sm font-extrabold tracking-[0.15em]">
+        <p className="mt-2 bg-neutral-900 py-1.5 text-center text-[15px] font-extrabold tracking-[0.2em] text-white">
           {receipt.isReturn ? "SALES RETURN" : "SALES INVOICE"}
         </p>
         <p className="mt-1 text-center text-xs font-bold">
@@ -164,44 +164,63 @@ export function RetailReceipt({
         )}
         {/* Owner Dec 15 02:29 alignment: one label/value grid,
             colon in one vertical line (same as print slips). */}
-        <div className="mt-3 border border-neutral-900 px-2 py-1.5 text-xs">
+        <div className="mt-3 border-[1.5px] border-neutral-900 px-2 py-1.5 text-xs">
           {(
             [
-              ["INVOICE #", receipt.billRef],
-              ["DATE", retailSlipDate(receipt.createdAt)],
-              ["CUST NAME", receipt.customerName ?? "Walking Customer"],
-              ["COUNTER", String(receipt.counterNo)],
-              ...(receipt.note ? [["REFERENCE", receipt.note]] : []),
-              ...(receipt.salespersonName
-                ? [["SALES PERSON", receipt.salespersonName]]
+              [
+                ["INVOICE #", receipt.billRef],
+                ["DATE", retailSlipDate(receipt.createdAt)],
+              ],
+              [
+                ["CUST NAME", receipt.customerName ?? "Walking Customer"],
+                ["COUNTER", String(receipt.counterNo)],
+              ],
+              ...(receipt.salespersonName || receipt.note
+                ? [
+                    [
+                      receipt.salespersonName
+                        ? ["SALES PERSON", receipt.salespersonName]
+                        : ["REFERENCE", receipt.note ?? ""],
+                      receipt.salespersonName && receipt.note
+                        ? ["REFERENCE", receipt.note]
+                        : ["", ""],
+                    ],
+                  ]
                 : []),
-            ] as [string, string][]
-          ).map(([label, value]) => (
-            <div key={label} className="grid grid-cols-[104px_10px_1fr]">
-              <span>{label}</span>
-              <span>:</span>
-              <span className="font-bold">{value}</span>
+            ] as [string, string][][]
+          ).map((pair, i) => (
+            <div key={i} className="grid grid-cols-2">
+              {pair.map(([label, value], j) => (
+                <span key={j} className={j === 1 ? "pl-2" : "pr-2"}>
+                  {label && (
+                    <>
+                      <span className="text-neutral-700">{label}:</span>{" "}
+                      <span className="font-bold">{value}</span>
+                    </>
+                  )}
+                </span>
+              ))}
             </div>
           ))}
         </div>
         <table className="mt-3 w-full table-fixed border-collapse text-[13px]">
           <colgroup>
-            <col className="w-[34%]" />
-            <col className="w-[18%]" />
-            <col className="w-[14%]" />
-            <col className="w-[14%]" />
-            <col className="w-[20%]" />
+            <col className="w-[38%]" />
+            <col className="w-[16%]" />
+            <col className="w-[12%]" />
+            <col className="w-[12%]" />
+            <col className="w-[22%]" />
           </colgroup>
           <thead>
-            <tr className="border-y border-neutral-900 text-xs">
-              <th className="py-0.5 text-left font-bold">ITEM NAME</th>
-              <th className="py-0.5 text-right font-bold">RATE</th>
-              <th className="py-0.5 text-right font-bold">QTY</th>
+            <tr className="bg-neutral-900 text-xs text-white">
+              <th className="px-0.5 py-1 text-left font-bold">ITEM NAME</th>
+              <th className="px-0.5 py-1 text-right font-bold">RATE</th>
+              <th className="px-0.5 py-1 text-right font-bold">QTY</th>
               {/* (194, owner Dec 3) The ACC/Candela DISC. column —
                   the line's discount prints in the line; TOTAL
                   is already net of it. */}
-              <th className="py-0.5 text-right font-bold">DISC.</th>
-              <th className="py-0.5 text-right font-bold">TOTAL</th>
+              <th className="px-0.5 py-1 text-right font-bold">DISC.</th>
+              <th className="px-0.5 py-1 text-right font-bold">TOTAL</th>
             </tr>
           </thead>
           <tbody>
@@ -343,7 +362,7 @@ export function RetailReceipt({
           </>
         )}
         <div className="my-2 border-t border-double" />
-        <div className="flex items-baseline justify-between text-base font-bold">
+        <div className="flex items-baseline justify-between text-[17px] font-extrabold">
           <span>{receipt.isReturn ? "REFUND" : "NET AMOUNT"}</span>
           <span>{formatPaisa(receipt.totalPaisa, "")}</span>
         </div>
