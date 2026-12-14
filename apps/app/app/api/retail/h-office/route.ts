@@ -114,7 +114,8 @@ export async function GET(req: Request) {
     }
     return { accounts, banks: banks.rows, branches: scoped.branches, detail };
   });
-  return NextResponse.json(result);
+  const role = await sessionRole(session);
+  return NextResponse.json({ ...result, is_owner: role === "owner" });
 }
 
 function parseAccountBody(body: Record<string, unknown>) {
@@ -144,6 +145,11 @@ function parseAccountBody(body: Record<string, unknown>) {
 export async function POST(req: Request) {
   const { session, denied } = await gate();
   if (denied || !session) return denied;
+  // (Owner Dec 15, 2026) Head Office account create sirf owner,
+  // sirf is page se — till se kabhi nahi.
+  if ((await sessionRole(session)) !== "owner") {
+    return forbidden("Only the owner can create a Head Office account");
+  }
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseAccountBody(body);

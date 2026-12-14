@@ -16,10 +16,10 @@ import { createAccountHead } from "@/lib/retail-accounts-store";
 import { fetchExpenseHeads } from "@/lib/retail-expenses-store";
 
 // POST /api/retail/expenses/categories — { name }: add one
-// expense category. Owner Dec 13, 2026: category creation is
-// OWNER-only and lives on the Expense tab page only — never on
-// the till popups (select-only there) and there is no Account
-// Heads tab. Supervisor/cashier attempts get a plain 403. The
+// expense category. Owner Dec 15, 2026: owner/admin
+// (owner + supervisor) bana sakte hain — Expense tab par button,
+// till expense popup mein bhi owner/admin ko hi. Cashier
+// select-only, plain 403. There is no Account Heads tab. The
 // server allocates the account code; a duplicate name is a
 // plain 409. The new category appears in the expense select,
 // filters and category cards at once.
@@ -33,8 +33,8 @@ export async function POST(req: Request) {
   const permDenied = await requirePermission(session, "expenses");
   if (permDenied) return permDenied;
   const role = await sessionRole(session);
-  if (role !== "owner") {
-    return forbidden("Only the owner can add an expense category");
+  if (role !== "owner" && role !== "supervisor") {
+    return forbidden("Only the owner or admin can add an expense category");
   }
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

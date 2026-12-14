@@ -67,12 +67,15 @@ export default function AddExpenseModal({
   branches,
   onClose,
   onSaved,
+  canCreateCategory = false,
 }: {
   heads: ExpenseHeadOption[];
   banks: ExpenseBankOption[];
   branches: ExpenseBranchOption[];
   onClose: () => void;
   onSaved: () => void;
+  /** Owner/admin only (Dec 15) — cashier select-only. */
+  canCreateCategory?: boolean;
 }) {
   const today = useMemo(() => currentShiftDate(), []);
   const [heads, setHeads] = useState(initialHeads);
@@ -87,6 +90,9 @@ export default function AddExpenseModal({
   const [hOfficeAccountId, setHOfficeAccountId] = useState("");
   const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
+  const [catOpen, setCatOpen] = useState(false);
+  const [catName, setCatName] = useState("");
+  const [catBusy, setCatBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEscapeClose(true, onClose);
 
@@ -122,6 +128,27 @@ export default function AddExpenseModal({
     date <= today &&
     (paidFrom !== "bank" || bankId !== "") &&
     (paidFrom !== "h_office" || hOfficeAccountId !== "");
+
+  const saveCategory = async () => {
+    const name = catName.trim();
+    if (!name || catBusy) return;
+    setCatBusy(true);
+    setError(null);
+    try {
+      const d = await apiPost<{
+        category: ExpenseHeadOption;
+        expense_heads: ExpenseHeadOption[];
+      }>("/api/retail/expenses/categories", { name });
+      setHeads(d.expense_heads ?? [...heads, d.category]);
+      setHeadId(d.category.id);
+      setCatName("");
+      setCatOpen(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCatBusy(false);
+    }
+  };
 
   const save = async () => {
     if (!complete || busy) return;
@@ -208,6 +235,15 @@ export default function AddExpenseModal({
                   </option>
                 ))}
               </select>
+              {canCreateCategory && !catOpen && (
+                <button
+                  type="button"
+                  className="mt-1 text-[13px] font-semibold text-emerald-700 underline"
+                  onClick={() => setCatOpen(true)}
+                >
+                  + Add Expense Category
+                </button>
+              )}
             </CompactField>
 
             <CompactField label="Amount (Rs) *">
@@ -249,7 +285,27 @@ export default function AddExpenseModal({
               </CompactField>
             )}
           </div>
-
+          {canCreateCategory && catOpen && (
+            <div className="flex items-end gap-2 rounded-xl border border-line bg-inset p-3">
+              <CompactField label="New expense category" className="min-w-0 flex-1">
+                <input
+                  className={compactInputCls}
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  placeholder="e.g. Generator Diesel"
+                  maxLength={120}
+                  aria-label="New expense category name"
+                  autoFocus
+                />
+              </CompactField>
+              <button type="button" className={`${btnCls} h-10`} disabled={catBusy || !catName.trim()} onClick={() => void saveCategory()}>
+                {catBusy ? "Saving…" : "Save Category"}
+              </button>
+              <button type="button" className={`${btnGhostCls} h-10`} onClick={() => setCatOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          )}
 
           <CompactField label="Paid From *">
             <div className="mt-1 flex gap-1.5">

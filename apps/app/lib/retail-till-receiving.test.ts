@@ -241,7 +241,7 @@ test("receiving payment method: Cash/Bank/Card parse exact, ACC refused (227)", 
 // (229, owner Dec 10) Head Office: till paid out names an account
 // (existing or new), Receiving carries the Head Office type, and
 // Bank Transfer / Card paid out parse with their bank.
-test("h-office: account select, new account, bank paid out parse exact (229)", () => {
+test("h-office: account select, new account refused, bank paid out parse exact (229)", () => {
   const accId = "123e4567-e89b-12d3-a456-426614174000";
   const bankId = "223e4567-e89b-12d3-a456-426614174000";
   const out = parseCashMovementBody({
@@ -254,8 +254,8 @@ test("h-office: account select, new account, bank paid out parse exact (229)", (
     kind: "owner_cash_out", businessDate: "2026-12-10",
     amountPaisa: 50000, newHOfficeName: "Head Office",
   });
-  assert.ok("input" in fresh);
-  if ("input" in fresh) assert.equal(fresh.input.new_h_office_name, "Head Office");
+  assert.ok("error" in fresh);
+  if ("error" in fresh) assert.match(fresh.error, /Head Office page only/);
   const bankOut = parseCashMovementBody({
     kind: "owner_cash_out", businessDate: "2026-12-10",
     amountPaisa: 50000, hOfficeAccountId: accId,
