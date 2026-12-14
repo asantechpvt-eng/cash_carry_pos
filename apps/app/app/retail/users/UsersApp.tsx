@@ -203,7 +203,7 @@ export default function UsersApp() {
   const [myUserId, setMyUserId] = useState<string>("");
   const [creatableRoles, setCreatableRoles] = useState<{ role: string; label: string }[]>([]);
   const [myPermissions, setMyPermissions] = useState<string[]>([]);
-  const [addTicks, setAddTicks] = useState<string[]>(presetPermissionsForRole("cashier"));
+  const [addTicks, setAddTicks] = useState<string[]>(presetPermissionsForRole("counter"));
   const [editTicks, setEditTicks] = useState<string[]>([]);
   // No-bakery sweep (Dec 7 2026): the per-row role list is the
   // business-type set — a retail tenant never sees Karigar here.
@@ -276,8 +276,8 @@ export default function UsersApp() {
 
   useEffect(() => {
     if (!role && creatableRoles.length > 0) {
-      const cashier = creatableRoles.find((r) => r.role === "cashier");
-      setRole(cashier ? "cashier" : creatableRoles[0].role);
+      const counter = creatableRoles.find((r) => r.role === "counter");
+      setRole(counter ? "counter" : creatableRoles[0].role);
     }
   }, [creatableRoles, role]);
 
@@ -1275,10 +1275,10 @@ export default function UsersApp() {
             </li>
             <li>
               <strong className="text-ink">Manager / Supervisor</strong> — runs the shop;
-              can add cashier and purchase officer users.
+              can add counter and purchase officer users.
             </li>
             <li>
-              <strong className="text-ink">Cashier / Salesman</strong> — the counter.
+              <strong className="text-ink">Counter / Salesman</strong> — the counter.
             </li>
             <li>
               <strong className="text-ink">Stock Keeper</strong> — stock and transfers.

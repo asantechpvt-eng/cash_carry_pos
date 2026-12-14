@@ -12,6 +12,7 @@ import {
 import {
   parseRolePermissionsBody,
   RETAIL_MODULE_KEYS,
+  normalizeRetailRole,
   RETAIL_MATRIX_ROLES,
   type RolePermissionRow,
 } from "@/lib/retail-roles-core";
@@ -54,7 +55,7 @@ export async function GET() {
     const permissions: RolePermissionRow[] = [];
     for (const role of RETAIL_MATRIX_ROLES) {
       for (const module of RETAIL_MODULE_KEYS) {
-        const stored = rows.find((r) => r.role === role && r.module === module);
+        const stored = rows.find((r) => normalizeRetailRole(r.role) === role && r.module === module);
         permissions.push({
           role,
           module,

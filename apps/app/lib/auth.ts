@@ -64,7 +64,7 @@ export async function readSession(): Promise<SessionClaims | null> {
       userId: payload.sub,
       tenantId: payload.tid,
       pinVerified: payload.pin === true,
-      role: typeof payload.role === "string" ? payload.role : null,
+      role: typeof payload.role === "string" ? (payload.role === "counter" ? "cashier" : payload.role) : null,
       sessionId: typeof payload.sid === "string" ? payload.sid : null,
     };
   } catch {
@@ -89,7 +89,8 @@ export async function resolveUserRole(
         WHERE u.id = $1`,
       [userId],
     );
-    return rows[0]?.role_name ?? null;
+    const r = rows[0]?.role_name ?? null;
+    return r === "counter" ? "cashier" : r;
   });
 }
 

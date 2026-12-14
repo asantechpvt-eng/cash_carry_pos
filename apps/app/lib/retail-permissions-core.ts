@@ -190,11 +190,19 @@ export function permissionLabel(key: string): string {
   return permissionDef(key)?.label ?? key;
 }
 
+/** Counter replaced Cashier (owner Dec 15); ceilings/legacy lists
+ *  still key the counter seat as "cashier" internally. */
+function seatRole(role: string | null | undefined): string | null {
+  if (!role) return null;
+  return role === "counter" ? "cashier" : role;
+}
+
 /** May this role hold this tick at all? */
 export function roleCanHoldPermission(
   role: string | null | undefined,
   key: string,
 ): boolean {
+  role = seatRole(role);
   if (!role) return false;
   if (role === "owner") return true;
   return permissionDef(key)?.roles.includes(role) ?? false;
@@ -204,6 +212,7 @@ export function roleCanHoldPermission(
 export function legacyPermissionsForRole(
   role: string | null | undefined,
 ): string[] {
+  role = seatRole(role);
   if (role === "owner") return [...RETAIL_PERMISSION_KEYS];
   if (!role) return [];
   return RETAIL_PERMISSIONS.filter((p) => p.legacyRoles.includes(role)).map(
@@ -218,7 +227,7 @@ export function legacyPermissionsForRole(
 export function presetPermissionsForRole(
   role: string | null | undefined,
 ): string[] {
-  switch (role) {
+  switch (seatRole(role)) {
     case "owner":
       return [...RETAIL_PERMISSION_KEYS];
     case "supervisor":
@@ -267,6 +276,7 @@ export function effectivePermissions(
   role: string | null | undefined,
   rows: readonly UserPermissionRow[],
 ): string[] {
+  role = seatRole(role);
   if (role === "owner") return [...RETAIL_PERMISSION_KEYS];
   if (!role) return [];
   const stored = new Map(rows.map((r) => [r.permission, r.allowed]));

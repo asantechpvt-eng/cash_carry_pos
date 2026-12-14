@@ -107,7 +107,7 @@ export function retailModuleHref(key: string): string | null {
 export const RETAIL_MATRIX_ROLES = [
   "owner",
   "supervisor",
-  "cashier",
+  "counter",
   "salesman",
   "stock_keeper",
   "karigar",
@@ -120,7 +120,7 @@ export type RetailMatrixRole = (typeof RETAIL_MATRIX_ROLES)[number];
 export const RETAIL_MATRIX_ROLE_LABELS: Record<RetailMatrixRole, string> = {
   owner: "Owner",
   supervisor: "Manager / Supervisor",
-  cashier: "Cashier",
+  counter: "Counter",
   salesman: "Salesman",
   stock_keeper: "Stock Keeper",
   karigar: "Karigar",
@@ -138,6 +138,15 @@ export function isRetailMatrixRole(value: unknown): value is RetailMatrixRole {
     typeof value === "string" &&
     (RETAIL_MATRIX_ROLES as readonly string[]).includes(value)
   );
+}
+
+/** Owner Dec 15: counters hi cashier hain — the Cashier role is gone,
+ *  replaced by Counter. Legacy stored "cashier" rows read as counter. */
+export function normalizeRetailRole(
+  role: string | null | undefined,
+): string | null {
+  if (!role) return null;
+  return role === "cashier" ? "counter" : role;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,7 +272,7 @@ export function buildDeniedSet(
 ): Set<string> {
   const denied = new Set<string>();
   for (const row of rows) {
-    if (row.allowed === false) denied.add(`${row.role}:${row.module}`);
+    if (row.allowed === false) denied.add(`${normalizeRetailRole(row.role)}:${row.module}`);
   }
   return denied;
 }
@@ -282,7 +291,7 @@ export function roleModuleAllowed(args: {
   denied: ReadonlySet<string>;
 }): boolean {
   if (!args.rolesEnabled) return true;
-  const role = args.role ?? null;
+  const role = normalizeRetailRole(args.role);
   if (!role) return true;
   if (role === "owner") return true;
   return !args.denied.has(`${role}:${args.module}`);
@@ -309,8 +318,8 @@ export function parseRolePermissionsBody(
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       return { error: `${label}: each row must be an object` };
     }
-    const role = raw.role;
-    if (typeof role !== "string" || !isRetailMatrixRole(role)) {
+    const role = normalizeRetailRole(typeof raw.role === "string" ? raw.role : null);
+    if (!role || !isRetailMatrixRole(role)) {
       return { error: `${label}: role must be a retail role` };
     }
     if (role === "owner") {
