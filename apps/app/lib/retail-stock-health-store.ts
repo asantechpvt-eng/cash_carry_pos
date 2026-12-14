@@ -123,6 +123,12 @@ export async function fetchStockHealth(
        ) s ON s.product_id = p.id
       WHERE p.is_active = true
         AND ($4::text = '' OR p.name ILIKE '%' || $4 || '%' OR p.sku ILIKE '%' || $4 || '%')
+        -- (speed audit Dec 14) Every section (dead/slow stock>0,
+        -- movers/reorder units>0) ignores products with neither
+        -- stock nor window sales, yet all ~46k catalog rows were
+        -- shipped to JS and classified on every load. Exact same
+        -- facts for every figure the report produces.
+        AND (COALESCE(b.stock_qty, 0) > 0 OR COALESCE(s.units_sold_30d, 0) > 0)
       ORDER BY p.name`,
     [branchId, mainBranchId, windowDays, qNeedle],
   );
