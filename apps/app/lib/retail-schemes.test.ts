@@ -133,6 +133,42 @@ test("Default Discount flat amount is per item and scales with quantity (owner D
   );
 });
 
+test("Default Discount divides by nested child factor (owner Dec 14)", () => {
+  // Parent ACC KAJU 1KG Rs 2,800, Default Discount Rs 100.
+  // Child 500G (factor 0.5, Rs 1,400) -> Rs 50 off; child 250G
+  // (0.25) -> Rs 25; qty 2 of 500G -> Rs 100. Carton factor 12
+  // scales up the same way.
+  const dd = scheme({
+    type: "flat_off",
+    config: { productId: P1, amountPaisa: 10000, defaultDiscount: true },
+  });
+  const at = (qty: number, factorToBase: number, unitPricePaisa: number) =>
+    evaluateSchemes(
+      [line({ qty, factorToBase, unitPricePaisa, lineTotalPaisa: unitPricePaisa * qty })],
+      [dd],
+      NOW,
+    ).lineDiscountsPaisa[0];
+  assert.equal(at(1, 1, 280000), 10000);
+  assert.equal(at(1, 0.5, 140000), 5000);
+  assert.equal(at(1, 0.25, 90000), 2500);
+  assert.equal(at(2, 0.5, 140000), 10000);
+  assert.equal(at(1, 12, 3360000), 120000);
+  // Unit saving / net price helpers divide identically.
+  assert.equal(
+    defaultDiscountUnitSavingPaisa(140000, { type: "flat_off", amountPaisa: 10000 }, 0.5),
+    5000,
+  );
+  assert.equal(
+    netUnitPriceAfterDefaultDiscount(140000, { type: "flat_off", amountPaisa: 10000 }, 0.5),
+    135000,
+  );
+  // Percent is of the child price already — factor must not change it.
+  assert.equal(
+    defaultDiscountUnitSavingPaisa(140000, { type: "percent_off", percent: 10 }, 0.5),
+    14000,
+  );
+});
+
 test("buy_x_get_y produces free lines valued at the line price, no paisa discount", () => {
   const bxgy = scheme({ type: "buy_x_get_y", config: { productId: P1, buyQty: 2, getQty: 1 } });
   const ev = evaluateSchemes([line({ qty: 5, lineTotalPaisa: 50000 })], [bxgy], NOW);

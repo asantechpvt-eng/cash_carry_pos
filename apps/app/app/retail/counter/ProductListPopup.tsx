@@ -326,8 +326,9 @@ export default function ProductListPopup(props: {
                   const dd = defaultDiscountValueFromPayload(
                     p.default_discount,
                   );
-                  const netOf = (gross: number) =>
-                    gross - defaultDiscountUnitSavingPaisa(gross, dd);
+                  const netOf = (gross: number, factor = 1) =>
+                    gross -
+                    defaultDiscountUnitSavingPaisa(gross, dd, factor);
                   const baseGross = priceFor(p, null, 1).unitPricePaisa;
                   const baseSaving = defaultDiscountUnitSavingPaisa(
                     baseGross,
@@ -338,7 +339,7 @@ export default function ProductListPopup(props: {
                       ? p.units
                           .map(
                             (u) =>
-                              `${u.unit_name} ${formatPaisa(netOf(priceFor(p, u, 1).unitPricePaisa))}`,
+                              `${u.unit_name} ${formatPaisa(netOf(priceFor(p, u, 1).unitPricePaisa, Number(u.factor_to_base)))}`,
                           )
                           .join(" · ")
                       : undefined;

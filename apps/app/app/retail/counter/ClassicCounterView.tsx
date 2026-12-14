@@ -5483,7 +5483,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               const unitGross = priceFor(p, u, 1).unitPricePaisa;
                               return `${u.unit_name} ${formatPaisa(
                                 unitGross -
-                                  defaultDiscountUnitSavingPaisa(unitGross, dd),
+                                  defaultDiscountUnitSavingPaisa(
+                                    unitGross,
+                                    dd,
+                                    Number(u.factor_to_base),
+                                  ),
                               )}`;
                             })
                             .join(" · ")}`}

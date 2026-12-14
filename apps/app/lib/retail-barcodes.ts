@@ -143,3 +143,28 @@ export function mintBarcodeSeries(
     `2${body}${String(i + 1).padStart(4, "0")}`,
   );
 }
+
+/** (owner Dec 14) Child items of a parent product: every nested
+ *  unit that is not the base unit itself — a 500G child of a 1KG
+ *  parent (factor 0.5), a 250G child (0.25), a carton (12).
+ *  Biggest first. nestedLevels above stays pack-only (>1) for
+ *  the stock breakdown; this is the parent/child visibility list
+ *  the product screens show ("Parent · 2 child items",
+ *  "Child: ACC KAJU 500G — 0.5 of parent"). */
+export function childUnits<T extends NestedLevel>(units: readonly T[]): T[] {
+  return units
+    .filter(
+      (u) =>
+        Number.isFinite(u.factorToBase) &&
+        u.factorToBase > 0 &&
+        u.factorToBase !== 1,
+    )
+    .slice()
+    .sort((a, b) => b.factorToBase - a.factorToBase);
+}
+
+/** "0.5 of parent" / "12 of parent" — how much of the parent
+ *  product one child item contains. */
+export function childFactorLabel(factorToBase: number): string {
+  return `${trimNum(factorToBase)} of parent`;
+}

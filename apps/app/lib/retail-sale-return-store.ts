@@ -822,6 +822,7 @@ async function resolveManualReturnLines(
         : netUnitPriceAfterDefaultDiscount(
             catalogRate,
             defaultDiscountByProduct.get(line.productId),
+            factorToBase,
           );
     const ratePaisa = Math.trunc(line.ratePaisa);
     const floatingPrice = p.floating_price === true;

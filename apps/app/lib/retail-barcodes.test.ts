@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  childFactorLabel,
+  childUnits,
   containsNextLevel,
   mintBarcodeCandidate,
   mintBarcodeSeries,
@@ -55,4 +57,15 @@ test("minted codes are 12 digits, in-store prefix, series in order", () => {
   assert.equal(new Set(series).size, 5);
   assert.equal(mintBarcodeSeries(9999, rand).length, 200);
   assert.equal(mintBarcodeSeries(0, rand).length, 1);
+});
+
+test("child items include smaller sizes, biggest first (owner Dec 14)", () => {
+  const half: NestedLevel = { unitName: "ACC KAJU 500G", factorToBase: 0.5, barcode: "121213", retailPricePaisa: 140000 };
+  const quarter: NestedLevel = { unitName: "ACC KAJU 250G", factorToBase: 0.25, barcode: "121214", retailPricePaisa: 90000 };
+  assert.deepEqual(
+    childUnits([quarter, pieceUnit, half, carton]).map((u) => u.unitName),
+    ["Carton", "ACC KAJU 500G", "ACC KAJU 250G"],
+  );
+  assert.equal(childFactorLabel(0.5), "0.5 of parent");
+  assert.equal(childFactorLabel(12), "12 of parent");
 });

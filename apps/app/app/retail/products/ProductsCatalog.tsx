@@ -36,7 +36,7 @@ import {
   type RetailProductRow,
 } from "@/lib/retail-catalog";
 import { retailUnitLabel } from "@/lib/retail-card";
-import { nestedChainLabel } from "@/lib/retail-barcodes";
+import { childFactorLabel, childUnits, nestedChainLabel } from "@/lib/retail-barcodes";
 import { retailStickersHtml } from "@/lib/retail-stickers";
 import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
 import BarcodeSvg from "../../components/BarcodeSvg";
@@ -108,6 +108,26 @@ function netRetailPrice(p: {
   return { netPaisa: p.retail_price_paisa - saving, savingPaisa: saving };
 }
 
+/** (owner Dec 14) A parent product's child items (nested units):
+ *  "ACC KAJU 500G — 0.5 of parent · Rs 1,400 · barcode 121213".
+ *  The list payload already carries units; this only words them
+ *  so parent/child is obvious at a glance. */
+function childItemLines(p: RetailProductRow): string[] {
+  return childUnits(
+    (p.units ?? []).map((u) => ({
+      unitName: u.unit_name,
+      factorToBase: Number(u.factor_to_base),
+      barcode: u.barcode,
+      retailPricePaisa: u.retail_price_paisa,
+    })),
+  ).map(
+    (u) =>
+      `Child: ${u.unitName || "Child item"} — ${childFactorLabel(u.factorToBase)}${
+        u.retailPricePaisa !== null ? ` · ${formatPaisa(u.retailPricePaisa)}` : ""
+      }${u.barcode ? ` · barcode ${u.barcode}` : ""}`,
+  );
+}
+
 function SummaryRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 py-1.5">
@@ -140,8 +160,7 @@ function UnitsMatrix({
   if (units.length === 0) {
     return (
       <p className="text-sm text-muted">
-        Sold only by the {baseUnit}. Add pack units (carton, pack) to sell the
-        same product in larger sizes.
+        Sold only by the {baseUnit}. Add child items (carton, pack, or a smaller size) to sell the same product in other sizes.
       </p>
     );
   }
@@ -150,7 +169,7 @@ function UnitsMatrix({
       <table className="w-full text-sm">
         <thead className={theadCls}>
           <tr>
-            <th className={thCls}>Unit</th>
+            <th className={thCls}>Child Item</th>
             <th className={thCls}>Barcode</th>
             <th className={thNumCls}>Retail Price</th>
             <th className={thNumCls}>Purchase Conv. Factor</th>
@@ -159,7 +178,14 @@ function UnitsMatrix({
         <tbody className="divide-y divide-line">
           {units.map((u, i) => (
             <tr key={i} className={trCls}>
-              <td className={`${tdCls} font-medium`}>{u.unitName}</td>
+              <td className={`${tdCls} font-medium`}>
+                {u.unitName}
+                {Number(u.factor) > 0 && Number(u.factor) !== 1 && (
+                  <span className="block text-xs font-medium text-emerald-600">
+                    Child item — {childFactorLabel(Number(u.factor))}
+                  </span>
+                )}
+              </td>
               <td className={tdCls}>{u.barcode ?? "—"}</td>
               <td className={tdNumCls}>
                 {u.retailPaisa === null ? (
@@ -1807,7 +1833,12 @@ export default function ProductsCatalog({
                   Nested unit barcodes (from the pack sizes below) are
                   shown read-only; alternates are added/removed here
                   and save immediately, like the grouping popups. */}
-              <FormSection title="Alternate Barcodes">
+              <FormSection
+                key={`alt-${editing?.id ?? "new"}`}
+                title={`Alternate Barcodes${altBarcodes && altBarcodes.length > 0 ? ` (${altBarcodes.length})` : ""}`}
+                defaultOpen
+                wide
+              >
                 {!editing ? (
                   <p className="text-sm text-muted">Save the product first, then add alternate barcodes.</p>
                 ) : (
@@ -1916,11 +1947,13 @@ export default function ProductsCatalog({
                 )}
               </FormSection>
 
-              <FormSection title="Nested Barcodes — Carton → Pack → Piece" hasError={Boolean(fieldErrors.units)} wide>
+              <FormSection key={`child-${editing?.id ?? "new"}`} title="Child Items (Nested Barcodes)" hasError={Boolean(fieldErrors.units)} wide>
                 <p className="mb-2 text-xs text-muted">
-                  Each level has its own barcode and price. Scanning a carton sells the whole carton,
-                  scanning a pack sells one pack, scanning a piece sells one piece — stock is counted
-                  in {draft.baseUnit.trim() || "piece"}s, so it always stays exact.
+                  This product is the parent. Each child item has its own barcode and price — a carton,
+                  a pack, or a smaller size like 500G of a 1KG parent (contains 0.5). Scanning the child
+                  barcode sells that child item; stock is counted in {draft.baseUnit.trim() || "piece"}s,
+                  so it always stays exact. The Default Discount divides the same way: Rs 100 off the
+                  parent is Rs 50 off a 0.5 child.
                 </p>
                 {draft.units.some((u) => Number(u.factorToBase) > 1) && (
                   <p className="mb-2 inline-block rounded-full bg-emerald-500/15 px-3 py-1 text-sm font-semibold text-emerald-300">
@@ -1956,10 +1989,10 @@ export default function ProductsCatalog({
                         <input value={u.retailPrice} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, retailPrice: e.target.value } : x)) })} className={inputCls} placeholder="Level Price Rs" inputMode="decimal" aria-label="Unit retail price" />
                         <button type="button" className={btnDangerCls} onClick={() => set({ units: draft.units.filter((_, j) => j !== i) })}>Remove</button>
                       </div>
-                      {Number(u.factorToBase) > 1 && (
+                      {Number(u.factorToBase) > 0 && Number(u.factorToBase) !== 1 && (
                         <p className="mt-1 text-xs text-muted">
-                          1 {u.unitName.trim() || "level"} = {u.factorToBase} {draft.baseUnit.trim() || "piece"}
-                          {u.barcode.trim() ? ` · scan ${u.barcode.trim()} to sell one ${u.unitName.trim() || "level"}` : " · add or generate its barcode so it can be scanned"}
+                          Child of {draft.name.trim() || "this product"} — 1 {u.unitName.trim() || "child item"} = {u.factorToBase} {draft.baseUnit.trim() || "piece"} ({childFactorLabel(Number(u.factorToBase))})
+                          {u.barcode.trim() ? ` · scan ${u.barcode.trim()} to sell one ${u.unitName.trim() || "child item"}` : " · add or generate its barcode so it can be scanned"}
                         </p>
                       )}
                     </div>
@@ -1967,7 +2000,7 @@ export default function ProductsCatalog({
                 </div>
                 {fieldErrors.units && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.units}</span>}
                 <button type="button" className={`${btnGhostCls} mt-2`} onClick={() => set({ units: [...draft.units, { ...emptyUnitDraft }] })}>
-                  + Add level (carton / pack)
+                  + Add child item (carton / pack / smaller size)
                 </button>
               </FormSection>
 
@@ -2634,7 +2667,8 @@ export default function ProductsCatalog({
               // The list payload has no stock figure; a badge is shown
               // ONLY if the row itself carries batches (see lib note).
               const stock = stockFromBatches(p.batches);
-              const unitCount = p.units?.length ?? 0;
+              const childLines = childItemLines(p);
+              const unitCount = childLines.length;
               const { netPaisa, savingPaisa } = netRetailPrice(p);
               return (
                 <div key={p.id} className="flex flex-col gap-2">
@@ -2651,7 +2685,7 @@ export default function ProductsCatalog({
                     code={p.barcode ?? p.sku}
                     extraLine={`Cost ${formatPaisa(p.cost_paisa)}${
                       unitCount > 0
-                        ? ` · ${unitCount} unit${unitCount === 1 ? "" : "s"}`
+                        ? ` · Parent · ${unitCount} child item${unitCount === 1 ? "" : "s"}`
                         : ""
                     }${p.department_id ? ` · ${departmentName(p.department_id)}` : ""}${
                       p.not_for_discount ? " · No discount" : ""
@@ -2659,6 +2693,15 @@ export default function ProductsCatalog({
                     onClick={() => void selectProduct(p)}
                     ariaLabel={`View ${p.name}`}
                   />
+                  {childLines.length > 0 && (
+                    <span className="block space-y-0.5 px-0.5">
+                      {childLines.map((line) => (
+                        <span key={line} className="block text-xs font-medium text-emerald-600">
+                          ↳ {line}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                   <span className="flex gap-2 px-0.5">
                     <button type="button" className={btnGhostCls} onClick={() => startEdit(p)}>Edit</button>
                     {p.is_active && (
@@ -2703,6 +2746,16 @@ export default function ProductsCatalog({
                       <button type="button" className="font-medium text-ink underline-offset-2 hover:underline" onClick={() => void selectProduct(p)}>
                         {p.name}
                       </button>
+                      {childItemLines(p).length > 0 && (
+                        <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                          Parent · {childItemLines(p).length} child item{childItemLines(p).length === 1 ? "" : "s"}
+                        </span>
+                      )}
+                      {childItemLines(p).map((line) => (
+                        <span key={line} className="block pl-3 text-xs font-medium text-emerald-600">
+                          ↳ {line}
+                        </span>
+                      ))}
                     </td>
                     <td className={tdCls}>{p.brand ?? "—"}</td>
                     <td className={tdCls}>{p.category ?? "—"}</td>

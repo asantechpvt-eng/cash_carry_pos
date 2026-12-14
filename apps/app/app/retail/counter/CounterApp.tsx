@@ -3548,7 +3548,11 @@ export default function CounterApp() {
         const gross = resolveUnitPricePaisa(product, u, effectiveRate);
         return {
           label: u.unit_name,
-          pricePaisa: netUnitPriceAfterDefaultDiscount(gross, dd),
+          pricePaisa: netUnitPriceAfterDefaultDiscount(
+            gross,
+            dd,
+            Number(u.factor_to_base),
+          ),
           grossPaisa: gross,
         };
       }),
@@ -3770,6 +3774,12 @@ export default function CounterApp() {
           value: defaultDiscountValueFromPayload(
             productById.get(l.productId)?.default_discount,
           ),
+          factorToBase: (() => {
+            const u = productById
+              .get(l.productId)
+              ?.units.find((x) => x.id === l.unitId);
+            return u ? Number(u.factor_to_base) : 1;
+          })(),
         })
       : 0,
   );
@@ -3865,6 +3875,12 @@ export default function CounterApp() {
                 unitId: l.unitId,
                 category: productById.get(l.productId)?.category ?? null,
                 qty: l.qty,
+                factorToBase: (() => {
+                  const u = productById
+                    .get(l.productId)
+                    ?.units.find((x) => x.id === l.unitId);
+                  return u ? Number(u.factor_to_base) : 1;
+                })(),
                 unitPricePaisa: l.unitPricePaisa,
                 lineTotalPaisa: lineMoney[i]?.totalPaisa ?? computeLineTotalPaisa(l.unitPricePaisa, l.qty),
                 // (Dec 3) A return line (negative qty) is not a
@@ -5574,6 +5590,12 @@ export default function CounterApp() {
                         defaultDiscountValueFromPayload(
                           productById.get(l.productId)?.default_discount,
                         ),
+                        (() => {
+                          const u = productById
+                            .get(l.productId)
+                            ?.units.find((x) => x.id === l.unitId);
+                          return u ? Number(u.factor_to_base) : 1;
+                        })(),
                       ),
                 ...(l.discountPercent > 0 &&
                 productById.get(l.productId)?.not_for_discount !== true
@@ -6045,6 +6067,12 @@ export default function CounterApp() {
                                   productById.get(l.productId)
                                     ?.default_discount,
                                 ),
+                                (() => {
+                                  const u = productById
+                                    .get(l.productId)
+                                    ?.units.find((x) => x.id === l.unitId);
+                                  return u ? Number(u.factor_to_base) : 1;
+                                })(),
                               ),
                       })),
                   ],
@@ -10687,6 +10715,7 @@ export default function CounterApp() {
             netUnitPriceAfterDefaultDiscount(
               resolveUnitPricePaisa(product, unit, "retail"),
               defaultDiscountValueFromPayload(product.default_discount),
+              unit ? Number(unit.factor_to_base) : 1,
             )
           }
           canEditPrice={canEditPrice}

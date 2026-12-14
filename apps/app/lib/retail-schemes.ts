@@ -111,6 +111,13 @@ export interface SchemeBillLine {
   unitId: string | null;
   category: string | null;
   qty: number;
+  /** (owner Dec 14) Base units in ONE of this line's units — a
+   *  nested child unit (500G of a 1KG parent) is 0.5, a carton
+   *  of 12 is 12. Absent = 1 (the base unit itself). A flat
+   *  Default Discount is per BASE item, so it divides/scales by
+   *  this factor: Rs 100 off the 1KG parent = Rs 50 off its
+   *  500G child, Rs 25 off a 250G child. */
+  factorToBase?: number;
   unitPricePaisa: number;
   lineTotalPaisa: number;
 }
@@ -321,11 +328,16 @@ function flatOffDiscountPaisa(
   scheme: RetailScheme,
   qty: number,
   effectiveTotalPaisa: number,
+  factorToBase = 1,
 ): number {
   const amt = scheme.config.amountPaisa ?? 0;
   if (amt <= 0 || qty <= 0) return 0;
+  const factor =
+    Number.isFinite(factorToBase) && factorToBase > 0 ? factorToBase : 1;
   const raw =
-    scheme.config.defaultDiscount === true ? Math.round(amt * qty) : amt;
+    scheme.config.defaultDiscount === true
+      ? Math.round(amt * qty * factor)
+      : amt;
   return Math.min(raw, effectiveTotalPaisa);
 }
 
@@ -433,7 +445,7 @@ export function evaluateSchemes(
         // flat_off is per line — only forgone when the whole
         // remaining line is consumed.
         if (scheme.config.defaultDiscount === true || qty >= remainingQty[i]) {
-          best = Math.max(best, flatOffDiscountPaisa(scheme, qty, effectiveTotal));
+          best = Math.max(best, flatOffDiscountPaisa(scheme, qty, effectiveTotal, line.factorToBase));
         }
       }
     }
@@ -546,7 +558,7 @@ export function evaluateSchemes(
           bestFree = null;
         }
       } else if (scheme.type === "flat_off") {
-        const d = flatOffDiscountPaisa(scheme, qty, effectiveTotal);
+        const d = flatOffDiscountPaisa(scheme, qty, effectiveTotal, line.factorToBase);
         if (d <= 0) continue;
         if (d > bestDiscount) {
           bestDiscount = d;
@@ -961,10 +973,16 @@ export function defaultDiscountValueFromPayload(
 export function defaultDiscountUnitSavingPaisa(
   unitPricePaisa: number,
   value: DefaultDiscountValue | null | undefined,
+  factorToBase = 1,
 ): number {
   if (!value || unitPricePaisa <= 0) return 0;
   if (value.type === "flat_off") {
-    return Math.min(Math.max(Math.trunc(value.amountPaisa), 0), unitPricePaisa);
+    const factor =
+      Number.isFinite(factorToBase) && factorToBase > 0 ? factorToBase : 1;
+    return Math.min(
+      Math.round(Math.max(Math.trunc(value.amountPaisa), 0) * factor),
+      unitPricePaisa,
+    );
   }
   const pct = value.percent;
   if (!(pct > 0)) return 0;
@@ -978,8 +996,12 @@ export function defaultDiscountUnitSavingPaisa(
 export function netUnitPriceAfterDefaultDiscount(
   unitPricePaisa: number,
   value: DefaultDiscountValue | null | undefined,
+  factorToBase = 1,
 ): number {
-  return unitPricePaisa - defaultDiscountUnitSavingPaisa(unitPricePaisa, value);
+  return (
+    unitPricePaisa -
+    defaultDiscountUnitSavingPaisa(unitPricePaisa, value, factorToBase)
+  );
 }
 
 /** (owner Dec 6 ~17:18, negative-qty return lines) The
@@ -1004,11 +1026,13 @@ export function billReturnLineSavingPaisa(args: {
   /** The signed bill quantity (negative for a return line). */
   qty: number;
   value: DefaultDiscountValue | null | undefined;
+  factorToBase?: number;
 }): number {
   if (!(args.qty < 0) || !(args.unitPricePaisa > 0)) return 0;
   const unitSaving = defaultDiscountUnitSavingPaisa(
     args.unitPricePaisa,
     args.value,
+    args.factorToBase ?? 1,
   );
   if (unitSaving <= 0) return 0;
   const returnedQty = Math.abs(args.qty);

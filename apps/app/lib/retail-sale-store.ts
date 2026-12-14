@@ -941,6 +941,7 @@ export async function createRetailSale(
             unitId: l.unitId,
             category: l.category,
             qty: l.qty,
+            factorToBase: l.factorToBase,
             unitPricePaisa: l.unitPricePaisa,
             lineTotalPaisa: l.lineTotalPaisa,
           })),
