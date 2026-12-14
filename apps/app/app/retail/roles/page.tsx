@@ -1,12 +1,10 @@
-import { requireAdminSession } from "@/lib/guard";
-import RolesApp from "./RolesApp";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-// Roles & Access (Phase 4, migration 168) — the role × module
-// matrix. Owner only at the API; the sidebar entry renders for
-// owners only. The owner can never be restricted.
-export default async function RetailRolesPage() {
-  await requireAdminSession();
-  return <RolesApp />;
+// Owner Dec 15, 2026: Users and User Security are ONE tab. The old
+// Security Users address lands on Users, where the access matrix
+// (Counter 1, Counter 2, everyone) lives.
+export default function RetailRolesPage() {
+  redirect("/retail/users");
 }

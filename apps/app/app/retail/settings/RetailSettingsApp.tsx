@@ -2364,8 +2364,8 @@ function Phase4Card() {
                 Roles &amp; access control
                 <span className="block text-xs text-muted">
                   When on, the access matrix in{" "}
-                  <Link href="/retail/roles" className="font-semibold underline">
-                    Roles &amp; Access
+                  <Link href="/retail/users" className="font-semibold underline">
+                    Users
                   </Link>{" "}
                   decides who can open each screen (enforced by the server, not just hidden). When off, everyone keeps the access they have today. The owner always has full access, on or off.
                 </span>

@@ -304,8 +304,6 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/purchase-returns", label: "Purchase Return", icon: IconInventory },
   { href: "/retail/transfers", label: "Transfers", icon: IconInventory },
   { href: "/retail/settings", label: "System Configuration", icon: IconSettings },
-  // Phase 4 (168): Roles & Access — owner only, like Retail Settings.
-  { href: "/retail/roles", label: "Security Users", icon: IconSettings },
   // Owner user management (Dec 3 2026): the owner adds users with
   // roles himself — owner + manager, matching its API's gates.
   { href: "/retail/users", label: "Users", icon: IconCustomers },

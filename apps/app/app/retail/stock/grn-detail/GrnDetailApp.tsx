@@ -198,7 +198,7 @@ const RELATED_OPS: { label: string; href: string; note: string }[] = [
   { label: "Product Definition", href: "/retail/products", note: "Catalog & product master" },
   { label: "Item BarCode Printing", href: "/retail/stock/label-templates", note: "Sticker templates — print labels for these products" },
   { label: "System Configuration", href: "/retail/settings", note: "Retail settings" },
-  { label: "Security Users", href: "/retail/roles", note: "Roles & permissions" },
+  { label: "Users", href: "/retail/users", note: "Users & access matrix" },
 ];
 
 function fmtDate(value: string | null): string {

@@ -69,7 +69,7 @@ export const RETAIL_MODULES = [
   { key: "purchases", label: "Purchases", href: "/retail/purchases" },
   { key: "transfers", label: "Transfers", href: "/retail/transfers" },
   { key: "settings", label: "System Configuration", href: "/retail/settings" },
-  { key: "roles", label: "Security Users", href: "/retail/roles" },
+  { key: "roles", label: "Users", href: "/retail/users" },
   // Owner user management (Dec 3 2026): the owner adds users with
   // roles himself. Its own module so the matrix can restrict it
   // like every other screen (default allowed; the API's role gates

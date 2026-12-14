@@ -2051,7 +2051,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "settings.roles",
     menu: { label: "System Configuration", href: "/retail/settings" },
     what: {
-      en: "Roles & Access (System Configuration) decides which role can open which screen. Security Users is the same area's users list.",
+      en: "Users is the one tab for users and security: add users there and tick each person's access in the access matrix (Counter 1, Counter 2, everyone).",
       roman: "Roles & Access (System Configuration) se tay hota hai kon sa role kon si screen khol sakta hai. Security Users usi area ki users list hai.",
       ur: "Roles & Access (System Configuration) سے طے ہوتا ہے کون سا کردار کون سی اسکرین کھول سکتا ہے۔ Security Users اسی حصے کی صارفین کی فہرست ہے۔",
     },
@@ -2059,7 +2059,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open System Configuration from the sidebar (owner only).",
         "Open the Roles & Access card to allow or block a module per role.",
-        "Open Security Users from the sidebar to manage the roles list itself.",
+        "Open Users from the sidebar — the access matrix there ticks what each user may do.",
         "The owner can never be restricted.",
       ],
       roman: [

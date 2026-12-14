@@ -21,6 +21,7 @@ import {
   isRetailMatrixRole,
   retailMatrixRolesForBusinessType,
 } from "@/lib/retail-roles-core";
+import RolesApp from "../roles/RolesApp";
 import {
   PERMISSION_GROUPS,
   RETAIL_PERMISSIONS,
@@ -206,6 +207,7 @@ export default function UsersApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [matrixBusyUserId, setMatrixBusyUserId] = useState<string | null>(null);
 
   // Add-user form
   const [name, setName] = useState("");
@@ -359,6 +361,40 @@ export default function UsersApp() {
     }, "Permissions saved — they apply from the user's next action.");
   }
 
+  // Access matrix (owner Dec 15, 2026): one row per user —
+  // Counter 1, Counter 2, everyone — tick/untick saves at once
+  // through the same permissions API the server gates enforce.
+  async function onMatrixToggle(u: RetailUserRow, key: string, ticked: boolean) {
+    const prev = u.permissions ?? [];
+    const next = ticked ? [...prev, key] : prev.filter((k) => k !== key);
+    setUsers((rows) =>
+      rows.map((r) =>
+        r.user_id === u.user_id
+          ? { ...r, permissions: next, permissions_custom: true }
+          : r,
+      ),
+    );
+    setMatrixBusyUserId(u.user_id);
+    setError(null);
+    try {
+      await api(`/api/retail/users/${u.user_id}/permissions`, {
+        method: "PUT",
+        body: JSON.stringify({ permissions: next }),
+      });
+      const def = RETAIL_PERMISSIONS.find((d) => d.key === key);
+      setNotice(
+        `${def?.label ?? key} ${ticked ? "given to" : "removed from"} ${u.full_name} — applies from their next action.`,
+      );
+    } catch (err) {
+      setUsers((rows) =>
+        rows.map((r) => (r.user_id === u.user_id ? { ...r, permissions: prev } : r)),
+      );
+      setError(err instanceof Error ? err.message : "Permission save failed");
+    } finally {
+      setMatrixBusyUserId(null);
+    }
+  }
+
   async function onBranchSave(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}/branch`, {
@@ -409,7 +445,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="Add users for this shop, give each one a role, and tick exactly what they may do. Login is by username + password; the PIN is for the till."
+        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, everyone."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -610,16 +646,6 @@ export default function UsersApp() {
                                     onClick={() => openAction(u, "role")}
                                   >
                                     Role
-                                  </button>
-                                )}
-                                {!isMe && u.role_name !== "owner" && businessType !== "bakery" && (
-                                  <button
-                                    type="button"
-                                    className={btnGhostCls}
-                                    disabled={busy}
-                                    onClick={() => openAction(u, "permissions")}
-                                  >
-                                    Permissions
                                   </button>
                                 )}
                                 {isOwner && !isMe && u.role_name !== "owner" && branches.length > 1 && (
@@ -861,6 +887,109 @@ export default function UsersApp() {
           )}
         </Card>
 
+        {businessType !== "bakery" && (
+          <Card
+            title="Access matrix"
+            summary="Tick what each person may do — saves at once"
+          >
+            <p className="mb-3 text-sm text-muted">
+              One row per user, one tick per permission. Tick Reports for
+              Counter 1 and Reports opens for them; untick it and Reports
+              is blocked — on screen and by direct link. The owner always
+              has full access and cannot be restricted.
+            </p>
+            {!loaded ? (
+              <p className="text-sm text-muted">Loading users…</p>
+            ) : (
+              <div className={`${tableWrapCls} overflow-x-auto`}>
+                <table className="text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={`${thCls} sticky left-0 z-10 bg-surface`} rowSpan={2}>
+                        User
+                      </th>
+                      {PERMISSION_GROUPS.map((g) => (
+                        <th
+                          key={g.key}
+                          className={`${thCls} border-l border-line text-center`}
+                          colSpan={RETAIL_PERMISSIONS.filter((d) => d.group === g.key).length}
+                        >
+                          {g.label}
+                        </th>
+                      ))}
+                    </tr>
+                    <tr>
+                      {RETAIL_PERMISSIONS.map((d) => (
+                        <th
+                          key={d.key}
+                          className={`${thCls} w-[76px] min-w-[76px] text-center align-bottom text-xs leading-tight`}
+                          title={d.meaning}
+                        >
+                          {d.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {users.map((u) => {
+                      const manage = canManage(u) && u.user_id !== myUserId;
+                      return (
+                        <tr key={u.user_id} className={trCls}>
+                          <td className={`${tdCls} sticky left-0 z-10 min-w-[180px] bg-surface font-medium`}>
+                            {u.full_name}
+                            <span className="block text-xs font-normal text-muted">
+                              {roleLabel(u.role_name)}
+                              {u.logged_in ? " · Logged in" : ""}
+                              {!u.is_active ? " · Inactive" : ""}
+                            </span>
+                          </td>
+                          {RETAIL_PERMISSIONS.map((d) => {
+                            if (u.role_name === "owner") {
+                              return (
+                                <td key={d.key} className={`${tdCls} text-center text-muted`}>
+                                  ✓
+                                </td>
+                              );
+                            }
+                            const ceilingLocked = !roleCanHoldPermission(u.role_name, d.key);
+                            const actorLocked = !isOwner && !myPermissions.includes(d.key);
+                            const locked = ceilingLocked || actorLocked || !manage;
+                            const ticked =
+                              (u.permissions ?? []).includes(d.key) && !ceilingLocked;
+                            return (
+                              <td key={d.key} className={`${tdCls} text-center`}>
+                                <input
+                                  type="checkbox"
+                                  checked={ticked}
+                                  disabled={locked || matrixBusyUserId === u.user_id}
+                                  onChange={(e) =>
+                                    void onMatrixToggle(u, d.key, e.target.checked)
+                                  }
+                                  aria-label={`${d.label} for ${u.full_name}`}
+                                  title={
+                                    ceilingLocked
+                                      ? "Not available for this role."
+                                      : actorLocked
+                                        ? "You do not have this yourself, so you cannot give it."
+                                        : d.meaning
+                                  }
+                                  className="h-5 w-5 accent-emerald-600 disabled:opacity-40"
+                                />
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        )}
+
+        {isOwner && <RolesApp embedded />}
+
         <Card title="Roles in short">
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
             <li>
@@ -890,7 +1019,7 @@ export default function UsersApp() {
             )}
           </ul>
           <p className="mt-3 text-sm text-muted">
-            Per-user permission ticks above decide each person's work. Which screens each role can open is set in Security Users.
+            The access matrix above decides each person's work — one tick per user and permission, all on this one tab.
           </p>
         </Card>
       </div>
