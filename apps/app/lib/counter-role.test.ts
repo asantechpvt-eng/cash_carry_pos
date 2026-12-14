@@ -8,6 +8,7 @@ import {
   RETAIL_MATRIX_ROLES,
   RETAIL_MATRIX_ROLE_LABELS,
   normalizeRetailRole,
+  isRetailMatrixRole,
   retailMatrixRolesForBusinessType,
   buildDeniedSet,
   roleModuleAllowed,
@@ -37,4 +38,9 @@ test("counter role: legacy cashier reads as counter, ticks exact", () => {
   assert.equal(roleCanHoldPermission("counter", "expenses"), true);
   const denied = buildDeniedSet([{ role: "cashier", module: "stock", allowed: false }]);
   assert.equal(roleModuleAllowed({ rolesEnabled: true, role: "counter", module: "stock", denied }), false);
+});
+
+test("counter gate: session cashier value normalizes into matrix", () => {
+  assert.equal(isRetailMatrixRole(normalizeRetailRole("cashier")), true);
+  assert.equal(isRetailMatrixRole("cashier"), false);
 });

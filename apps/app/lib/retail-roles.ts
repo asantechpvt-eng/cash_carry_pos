@@ -9,6 +9,7 @@ import { sessionRole, type SessionClaims } from "@/lib/api";
 import { fetchRetailPhase4SettingsSafe } from "@/lib/retail-phase4-settings-store";
 import {
   isRetailMatrixRole,
+  normalizeRetailRole,
   retailModuleLabel,
   type RetailModuleKey,
   type RolePermissionRow,
@@ -25,7 +26,7 @@ export async function requireRetailModule(
   session: SessionClaims,
   module: RetailModuleKey,
 ): Promise<NextResponse | null> {
-  const role = await sessionRole(session);
+  const role = normalizeRetailRole(await sessionRole(session));
   if (!role || role === "owner") return null;
   if (!isRetailMatrixRole(role)) return null;
   const denied = await withTenant(session.tenantId, async (client) => {
@@ -57,7 +58,7 @@ export async function requireRetailModule(
 export async function fetchMyDeniedModules(
   session: SessionClaims,
 ): Promise<string[]> {
-  const role = await sessionRole(session);
+  const role = normalizeRetailRole(await sessionRole(session));
   if (!role || role === "owner") return [];
   if (!isRetailMatrixRole(role)) return [];
   return withTenant(session.tenantId, async (client) => {
