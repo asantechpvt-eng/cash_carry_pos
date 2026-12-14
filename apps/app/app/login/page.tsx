@@ -524,9 +524,9 @@ export default function LoginPage() {
           </>
         )}
         <label className="mt-6 block text-sm font-medium text-ink2">
-          Email
+          Username
           <input
-            type="email"
+            type="text"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}

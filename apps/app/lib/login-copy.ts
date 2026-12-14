@@ -42,12 +42,12 @@ export interface LoginCopy {
 
 export const LOGIN_COPY_RESTAURANT: LoginCopy = {
   subtitle: "Sign in to your restaurant",
-  emailPlaceholder: "you@restaurant.com",
+  emailPlaceholder: "Username",
 };
 
 export const LOGIN_COPY_RETAIL: LoginCopy = {
   subtitle: "Sign in to your store",
-  emailPlaceholder: "you@store.com",
+  emailPlaceholder: "Username",
 };
 
 /** Neutral wording for a device with no business-type signal yet
@@ -55,7 +55,7 @@ export const LOGIN_COPY_RETAIL: LoginCopy = {
  *  suite (audit fix, Dec 6, 2026). */
 export const LOGIN_COPY_NEUTRAL: LoginCopy = {
   subtitle: "Sign in to your shop",
-  emailPlaceholder: "you@shop.com",
+  emailPlaceholder: "Username",
 };
 
 /** Login copy for a business type. Accepts the RAW value (unknown)

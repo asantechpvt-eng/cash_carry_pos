@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const password = typeof body?.password === "string" ? body.password : "";
   if (!email || !password) {
     return NextResponse.json(
-      { error: "Email and password are required" },
+      { error: "Username and password are required" },
       { status: 400 },
     );
   }
@@ -35,14 +35,14 @@ export async function POST(req: Request) {
   // Same message for unknown email and wrong password (no user enumeration).
   if (!user || !user.password_hash) {
     return NextResponse.json(
-      { error: "Invalid email or password" },
+      { error: "Invalid username or password" },
       { status: 401 },
     );
   }
   const ok = await bcrypt.compare(password, user.password_hash);
   if (!ok) {
     return NextResponse.json(
-      { error: "Invalid email or password" },
+      { error: "Invalid username or password" },
       { status: 401 },
     );
   }

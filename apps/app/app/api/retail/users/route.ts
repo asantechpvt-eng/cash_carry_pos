@@ -318,7 +318,7 @@ export async function POST(req: Request) {
   try {
     const result = await withTenant(session.tenantId, async (client) => {
       const dupe = await client.query(
-        "SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1",
+        "SELECT id FROM users WHERE email IS NOT NULL AND (lower(email) = lower($1) OR lower(split_part(email, '@', 1)) = lower(split_part($1, '@', 1))) LIMIT 1",
         [parsed.email],
       );
       if (dupe.rowCount && dupe.rowCount > 0) return { conflict: true as const };

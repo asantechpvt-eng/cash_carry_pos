@@ -221,6 +221,7 @@ export default function UsersApp() {
   const [action, setAction] = useState<RowAction>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState("");
   const [editBranch, setEditBranch] = useState("");
   const [newPin, setNewPin] = useState("");
@@ -282,6 +283,7 @@ export default function UsersApp() {
     setAction(next);
     setEditName(u.full_name);
     setEditPhone(u.phone ?? "");
+    setEditEmail(u.email ?? "");
     setEditRole(u.role_name ?? "");
     setEditTicks(u.permissions ?? []);
     setEditBranch(u.branch_id ?? branches[0]?.id ?? "");
@@ -327,14 +329,14 @@ export default function UsersApp() {
       setPhone("");
       setPassword("");
       setPin("");
-    }, "User added — they can log in with their email and password.");
+    }, "User added — they can log in with their username and password.");
   }
 
   async function onEditSave(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: editName, phone: editPhone }),
+        body: JSON.stringify({ name: editName, phone: editPhone, email: editEmail }),
       });
     }, "User updated.");
   }
@@ -407,7 +409,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="Add users for this shop, give each one a role, and tick exactly what they may do. Login is by email + password; the PIN is for the till."
+        subtitle="Add users for this shop, give each one a role, and tick exactly what they may do. Login is by username + password; the PIN is for the till."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -429,13 +431,13 @@ export default function UsersApp() {
                 required
               />
             </Field>
-            <Field label="Login email" hint="The user logs in with this email.">
+            <Field label="Username" hint="Plain username works — no @ needed. Email also works.">
               <input
                 className={inputCls}
-                type="email"
+                type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. ali@shop.com"
+                placeholder="e.g. counter1"
                 required
               />
             </Field>
@@ -535,7 +537,7 @@ export default function UsersApp() {
                 <thead className={theadCls}>
                   <tr>
                     <th className={thCls}>Name</th>
-                    <th className={thCls}>Login email</th>
+                    <th className={thCls}>Username</th>
                     <th className={thCls}>Role</th>
                     <th className={thCls}>Branch</th>
                     <th className={thCls}>PIN</th>
@@ -681,6 +683,13 @@ export default function UsersApp() {
                                     className={inputCls}
                                     value={editName}
                                     onChange={(e) => setEditName(e.target.value)}
+                                  />
+                                </Field>
+                                <Field label="Username" hint="Plain username works — no @ needed.">
+                                  <input
+                                    className={inputCls}
+                                    value={editEmail}
+                                    onChange={(e) => setEditEmail(e.target.value)}
                                   />
                                 </Field>
                                 <Field label="Phone">
