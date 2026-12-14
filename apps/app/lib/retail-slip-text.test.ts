@@ -115,3 +115,19 @@ test("test print is a separate payload with feed, bill has no test header", asyn
   assert.match(src, /TEST PRINT - \$\{input\.roleLabel\}/);
   assert.match(src, /Direct printing is working\.\\n\\n\\n\\n\\n\\n/);
 });
+
+test("text slip clean: card + credit + note REFERENCE only when present", () => {
+  const card = retailReceiptText(
+    retailReceiptToReceiptData(shapeRetailReceipt(sale({ payment_method: "card", given_paisa: 81000, change_paisa: 0, note: "Gate 2" }))),
+    { bill: false },
+  );
+  assert.doesNotMatch(card, /MOP|USER NAME/);
+  assert.match(card, /REFERENCE  Gate 2/);
+  assert.match(card, /NET AMOUNT\s+Rs 810/);
+  const credit = retailReceiptText(
+    retailReceiptToReceiptData(shapeRetailReceipt(sale({ payment_method: "credit", given_paisa: 0, change_paisa: 0 }))),
+    { bill: false },
+  );
+  assert.doesNotMatch(credit, /MOP|REFERENCE|USER NAME/);
+  assert.match(credit, /Added to Credit\s+810/);
+});
