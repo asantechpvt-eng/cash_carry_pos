@@ -7819,18 +7819,21 @@ export default function CounterApp() {
         )}
         {/* Product List (Dec 1, Candela completion T3): the
             on-demand stock-help popup — the same shared popup
-            Classic opens with Alt+L / its function strip. Cards
-            has no Alt+L (the key map is Classic's), so the
-            button is its open path. */}
+            Classic opens with F3 / Alt+L / its function strip;
+            Cards key parity opens it with the same keys, and
+            this button is the visible open path (label F3). */}
         {!isClassic && (
           <button
             type="button"
             className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
             onClick={() => setCardsProductListOpen(true)}
             aria-pressed={cardsProductListOpen}
-            title="Open the product list — search, check stock, add items"
+            title="Open the product list — search, check stock, add items (F3 / Alt+L)"
           >
-            Product List
+            Product List{" "}
+            <kbd className="rounded border border-line bg-inset px-1 text-[10px] font-bold">
+              F3
+            </kbd>
           </button>
         )}
         {/* Shift Close / My Today (Dec 3 ~18:42, owner order):
