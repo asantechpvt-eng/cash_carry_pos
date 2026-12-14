@@ -3558,6 +3558,67 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             typing, shows at most 8, and picking one SELECTS it
             (the flow continues in Qty). Hidden once an item is
             selected. */}
+        {/* (Dec 14, owner: code likhne se item foran ana chahye)
+            An exact code match shows as a visible row the moment
+            it resolves — before this the exact match rendered
+            nothing at all (no dropdown, readout only after a
+            pick), so a typed code looked like it had not loaded
+            until Enter. Enter/click adds exactly as before. */}
+        {!entryPick &&
+          entryMatch &&
+          (() => {
+            const unit =
+              entryMatch.units.find((u) => u.barcode === search.trim()) ??
+              null;
+            const grossPrice = priceFor(entryMatch, unit, 1).unitPricePaisa;
+            const saving = defaultDiscountUnitSavingPaisa(
+              grossPrice,
+              defaultDiscountValueFromPayload(entryMatch.default_discount),
+              unit?.factor_to_base ?? 1,
+            );
+            const displayName =
+              unit && unit.unit_name && unit.unit_name !== entryMatch.name
+                ? unit.unit_name
+                : entryMatch.name;
+            return (
+              <ul
+                id="classic-entry-exact"
+                role="listbox"
+                aria-label="Exact code match"
+                className="absolute inset-x-4 top-full z-30 mt-1 overflow-hidden rounded-[5px] border border-line bg-panel shadow-xl"
+              >
+                <li role="option" aria-selected="true">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between gap-2 bg-sky-500/[0.12] px-2 py-1.5 text-left text-xs"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      resolveEntryText();
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold text-ink">
+                        {displayName}
+                      </span>
+                      <span className="block font-mono text-[11px] text-muted">
+                        {search.trim()}
+                      </span>
+                    </span>
+                    <span className="tnum shrink-0 text-right">
+                      <span className="block text-xs font-bold text-ink">
+                        {formatPaisa(grossPrice - saving)}
+                      </span>
+                      {saving > 0 && (
+                        <span className="block text-[10px] font-semibold text-emerald-400">
+                          −{formatPaisa(saving)}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            );
+          })()}
         {!entryPick && nameMatches.length > 0 && (
           <ul
             id="classic-entry-matches"

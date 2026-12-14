@@ -40,7 +40,7 @@ test("counter search: cached exact code shows instantly, pending drives Searchin
   assert.ok(counter.includes("exactCodeCacheRef.current.byBarcode.get(q)"));
   assert.ok(counter.includes("setProducts([cachedExact]);"));
   assert.ok(counter.includes("const [searchPending, setSearchPending] = useState(false);"));
-  assert.ok(counter.includes("searchPending={searchPending}"));
+  assert.ok(counter.includes("searchPending={searchPendingEffective}"));
   assert.ok(counter.includes('"Searching…"'));
 });
 
@@ -64,4 +64,20 @@ test("server substring search sorts exact code/SKU/alt/unit first", () => {
 test("enter still adds exact code remotely even if dropdown never rendered", () => {
   assert.ok(classic.includes("if (onEntrySubmit(code, 1, null)) {"));
   assert.ok(classic.includes("void onEntrySubmitRemote(code, 1, null).then(entryAdded);"));
+});
+
+test("no false no-match frame before the effect runs (settled query)", () => {
+  assert.ok(counter.includes("const [settledSearch, setSettledSearch] = useState"));
+  assert.ok(counter.includes("settledSearch !== search.trim()"));
+});
+
+test("exact code match renders a visible row in Classic", () => {
+  assert.ok(classic.includes('id="classic-entry-exact"'));
+  assert.ok(classic.includes('aria-label="Exact code match"'));
+});
+
+test("cards grid + classic name lookup include nested child name/barcode", () => {
+  assert.ok(counter.includes("p.units.flatMap((u) => [u.unit_name"));
+  const entry = readFileSync(new URL("./retail-classic-entry.ts", import.meta.url), "utf8");
+  assert.ok(entry.includes("(u.unit_name ?? \"\").toLowerCase().includes(q)"));
 });

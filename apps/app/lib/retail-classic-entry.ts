@@ -13,7 +13,7 @@ export interface EntryProductLike {
   barcode?: string | null;
   sku?: string | null;
   name: string;
-  units?: readonly { barcode?: string | null }[];
+  units?: readonly { barcode?: string | null; unit_name?: string | null }[];
   /** (171, Candela C3) Alternate barcodes — they scan and match
    *  in name lookup exactly like the primary barcode. */
   altBarcodes?: readonly string[];
@@ -65,7 +65,14 @@ export function findNameEntryProducts<T extends EntryProductLike>(
       p.name.toLowerCase().includes(q) ||
       (p.sku ?? "").toLowerCase().includes(q) ||
       (p.barcode ?? "").toLowerCase().includes(q) ||
-      (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q))
+      (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q)) ||
+      // (Dec 14) Nested child items find by their own name /
+      // barcode in the dropdown too, not only by exact code.
+      (p.units ?? []).some(
+        (u) =>
+          (u.unit_name ?? "").toLowerCase().includes(q) ||
+          (u.barcode ?? "").toLowerCase().includes(q),
+      )
     ) {
       out.push(p);
       if (out.length >= limit) break;

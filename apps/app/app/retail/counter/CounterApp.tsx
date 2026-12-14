@@ -1578,11 +1578,21 @@ export default function CounterApp() {
   // and seq-dropped.
   const searchSeqRef = useRef(0);
   const [searchPending, setSearchPending] = useState(false);
+  // The last query whose results are actually on screen. Until
+  // the current query settles, the UI must read "Searching…" —
+  // the effect below runs after the first render of a keystroke,
+  // so `searchPending` alone leaves one frame of false
+  // "No items match" (drive-proven Dec 14).
+  const [settledSearch, setSettledSearch] = useState("");
+  const searchPendingEffective =
+    searchPending ||
+    (search.trim().length >= 2 && settledSearch !== search.trim());
   useEffect(() => {
     const q = search.trim();
     if (!q) {
       searchSeqRef.current += 1;
       setSearchPending(false);
+      setSettledSearch("");
       setProducts(browseRef.current);
       return;
     }
@@ -1596,6 +1606,7 @@ export default function CounterApp() {
       // server confirm below only refreshes stock/price.
       setProducts([cachedExact]);
       setSearchPending(false);
+      setSettledSearch(q);
     } else {
       setSearchPending(true);
     }
@@ -1630,8 +1641,12 @@ export default function CounterApp() {
         mergeSchemes(result.schemes);
         setProducts(result.list);
         setSearchPending(false);
+        setSettledSearch(q);
       } catch {
-        if (seq === searchSeqRef.current) setSearchPending(false);
+        if (seq === searchSeqRef.current) {
+          setSearchPending(false);
+          setSettledSearch(q);
+        }
       }
     };
     const t = setTimeout(() => void run(), digitsOnly ? 0 : 120);
@@ -3595,7 +3610,18 @@ export default function CounterApp() {
     for (const p of cachedProducts) {
       m.set(
         p.id,
-        [p.name, p.sku, p.barcode ?? "", ...(p.altBarcodes ?? []), p.brand ?? ""]
+        [
+          p.name,
+          p.sku,
+          p.barcode ?? "",
+          ...(p.altBarcodes ?? []),
+          p.brand ?? "",
+          // (Dec 14) Nested child items: their own name and
+          // barcode must find the tile too — a child code
+          // (121213-type) fetched the parent slice but the grid
+          // filter hid it, reading as "No products match".
+          ...p.units.flatMap((u) => [u.unit_name ?? "", u.barcode ?? ""]),
+        ]
           .join("\n")
           .toLowerCase(),
       );
@@ -8168,7 +8194,7 @@ export default function CounterApp() {
           entryRef={classicEntryRef}
           billGridRef={classicGridRef}
           search={search}
-          searchPending={searchPending}
+          searchPending={searchPendingEffective}
           onSearchChange={setSearch}
           onEntrySubmit={onEntrySubmit}
           onEntrySubmitRemote={onEntrySubmitRemote}
@@ -8384,7 +8410,7 @@ export default function CounterApp() {
         <div className="min-w-0 flex-1">
           {visibleProducts.length === 0 ? (
             <p className="py-8 text-sm text-muted">
-              {searchPending && search.trim()
+              {searchPendingEffective && search.trim()
                 ? "Searching…"
                 : products.length === 0
                   ? "No products are available yet. Add products in the Retail Catalog first."
