@@ -158,6 +158,9 @@ export async function buildRetailBrief(
   session: SessionClaims,
   role: string,
 ): Promise<RoleBrief> {
+  // English only in Cash & Carry (owner Dec 14, 2026): Asan always
+  // answers in simple English, whatever language the question is in.
+  lang = "en";
   const isManager = role === "owner" || role === "supervisor";
   const pin = session.pinVerified === true;
   const today = todayInTenantTz();
@@ -257,8 +260,8 @@ export async function buildRetailBrief(
     data.khata = { total_paisa: khataTotal, debtors: debtors.slice(0, 5), count: debtors.length };
     facts.push(
       debtors.length > 0
-        ? `Khata outstanding: ${fmt(khataTotal)} across ${debtors.length} customer(s) — top: ${debtors.slice(0, 5).map((d) => `${d.name} ${fmt(d.outstanding_paisa)}`).join(", ")}.`
-        : "Khata outstanding: no customer owes anything.",
+        ? `Credit outstanding: ${fmt(khataTotal)} across ${debtors.length} customer(s) — top: ${debtors.slice(0, 5).map((d) => `${d.name} ${fmt(d.outstanding_paisa)}`).join(", ")}.`
+        : "Credit outstanding: no customer owes anything.",
     );
     if (!pin) pinRequired = true;
   }
@@ -276,7 +279,7 @@ export async function buildRetailBrief(
     if (khata) {
       cards.push({
         key: "retail_khata",
-        title: "Khata Outstanding",
+        title: "Credit Outstanding",
         lines: [
           { label: "Total", value: fmt(khata.total_paisa) },
           { label: "Customers", value: String(khata.count) },
@@ -478,6 +481,9 @@ export async function answerRetailQuestion(
   lang: Lang,
   police: (answer: string, factsText: string) => boolean,
 ): Promise<AskResult> {
+  // English only in Cash & Carry (owner Dec 14, 2026): Asan always
+  // answers in simple English, whatever language the question is in.
+  lang = "en";
   const isManager = role === "owner" || role === "supervisor";
   const base = { source: "template" as const, model_available: await aiModelAvailable(), cards: [] as AiCard[], action_id: null };
 
@@ -588,7 +594,7 @@ export async function answerRetailQuestion(
     retail_top_items: ["Top items today"],
     retail_low_stock: ["Low stock"],
     retail_expiring: ["Expiring soon"],
-    retail_khata: ["Khata outstanding"],
+    retail_khata: ["Credit outstanding"],
   };
   const prefixes = intentPrefixes[intent];
   const scopedLines = prefixes

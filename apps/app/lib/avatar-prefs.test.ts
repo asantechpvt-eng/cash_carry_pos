@@ -31,10 +31,10 @@ test("a stored document round-trips", () => {
   });
 });
 
-test("announcement language: stored Urdu survives, junk degrades to English", () => {
+test("announcement language: English only, stored Urdu becomes English", () => {
   assert.equal(
     parseAvatarPrefs(JSON.stringify({ announceLang: "ur" })).announceLang,
-    "ur",
+    "en",
   );
   assert.equal(
     parseAvatarPrefs(JSON.stringify({ announceLang: "roman" })).announceLang,

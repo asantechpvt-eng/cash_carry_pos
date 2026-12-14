@@ -17,7 +17,6 @@
 
 import {
   DEFAULT_ANNOUNCEMENT_LANG,
-  isAnnouncementLang,
   type AnnouncementLang,
 } from "./voice-announcements.ts";
 
@@ -77,7 +76,9 @@ export function parseAvatarPrefs(raw: string | null): AvatarPrefs {
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
     const o = v as Record<string, unknown>;
     if (typeof o.voice === "boolean") out.voice = o.voice;
-    if (isAnnouncementLang(o.announceLang)) out.announceLang = o.announceLang;
+    // English only (owner Dec 14, 2026): announcement language is
+    // always English, even if an older device saved Urdu.
+    out.announceLang = "en";
     if (o.size === "normal" || o.size === "small") out.size = o.size;
     if (typeof o.hidden === "boolean") out.hidden = o.hidden;
     if (o.style === "2d" || o.style === "3d") out.style = o.style;

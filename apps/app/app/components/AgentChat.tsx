@@ -388,7 +388,7 @@ export default function AgentChat({
           aria-label="Announcement language"
           className="flex overflow-hidden rounded-full border border-line"
         >
-          {(["en", "ur"] as const).map((l) => (
+          {(["en"] as const).map((l) => (
             <button
               key={l}
               type="button"
@@ -400,7 +400,7 @@ export default function AgentChat({
                   : "bg-raised text-faint hover:text-ink"
               }`}
             >
-              {l === "en" ? "EN" : "اردو"}
+              {"EN"}
             </button>
           ))}
         </span>

@@ -728,7 +728,7 @@ function AvatarCard({
             aria-label="Announcement language"
             className="flex shrink-0 overflow-hidden rounded-full border border-line"
           >
-            {(["en", "ur"] as const).map((l) => (
+            {(["en"] as const).map((l) => (
               <button
                 key={l}
                 type="button"
@@ -740,7 +740,7 @@ function AvatarCard({
                     : "bg-raised text-faint hover:text-ink"
                 }`}
               >
-                {l === "en" ? "English" : "اردو"}
+                {"English"}
               </button>
             ))}
           </span>

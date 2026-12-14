@@ -1300,7 +1300,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "customers.khata",
     menu: { label: "Customer", href: "/retail/credit" },
     what: {
-      en: "Khata (udhaar) is a customer's credit balance — sales on credit add to it, payments bring it down.",
+      en: "Credit is a customer's credit balance — sales on credit add to it, payments bring it down.",
       roman: "Khata (udhaar) customer ka credit balance hai — credit par sale se barhta hai, payment se kam hota hai.",
       ur: "کھاتہ (ادھار) کسٹمر کا کریڈٹ بیلنس ہے — ادھار پر سیل سے بڑھتا ہے، ادائیگی سے کم ہوتا ہے۔",
     },
@@ -1366,7 +1366,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "customers.reminders",
     menu: { label: "Credit Reminders", href: "/retail/credit/reminders" },
     what: {
-      en: "Udhaar Reminders lists every customer who owes money, with the due date — and lets you send them a WhatsApp reminder. A customer's due date is the oldest unpaid bill's date plus the khata due days (default 30 days).",
+      en: "Credit Reminders lists every customer who owes money, with the due date — and lets you send them a WhatsApp reminder. A customer's due date is the oldest unpaid bill's date plus the credit due days (default 30 days).",
       roman: "Udhaar Reminders mein har wo customer hai jis ke paise baqi hain, due date ke sath — aur aap use WhatsApp par reminder bhej sakte hain. Customer ki due date us ke sab se purane unpaid bill ki date plus khata due days hoti hai (default 30 din).",
       ur: "Udhaar Reminders میں ہر وہ کسٹمر ہے جس کے پیسے باقی ہیں، مقررہ تاریخ کے ساتھ — اور آپ اسے WhatsApp پر یاد دہانی بھیج سکتے ہیں۔ کسٹمر کی مقررہ تاریخ اس کے سب سے پرانے غیر ادا شدہ بل کی تاریخ جمع کھاتہ مقررہ دن ہوتی ہے (بطور پیش فرض 30 دن)۔",
     },

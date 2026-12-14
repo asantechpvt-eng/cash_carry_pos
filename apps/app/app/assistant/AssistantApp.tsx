@@ -153,7 +153,7 @@ export default function AssistantApp() {
                 </p>
                 <p className="text-xs text-faint">
                   {modelAvailable
-                    ? "Answers are built from your real figures — in English, Roman Urdu or Urdu, whichever you write in. Ask me to do something and I'll give you the steps instead."
+                    ? "Answers are built from your real figures, in simple English. Ask me to do something and I'll give you the steps instead."
                     : "The AI phrasing is offline — answers come straight from your figures and the POS guide. Ask me to do something and I'll give you the steps instead."}
                 </p>
               </div>

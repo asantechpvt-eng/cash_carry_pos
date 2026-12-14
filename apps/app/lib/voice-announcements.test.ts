@@ -122,10 +122,10 @@ test("(e) default announcement language is English when nothing is set", () => {
     parseAvatarPrefs(JSON.stringify({ voice: false })).voice,
     false,
   );
-  // A stored Urdu choice round-trips; junk degrades to English.
+  // English only (owner Dec 14): a stored Urdu choice becomes English.
   assert.equal(
     parseAvatarPrefs(JSON.stringify({ announceLang: "ur" })).announceLang,
-    "ur",
+    "en",
   );
   assert.equal(
     parseAvatarPrefs(JSON.stringify({ announceLang: "roman" })).announceLang,
@@ -134,8 +134,7 @@ test("(e) default announcement language is English when nothing is set", () => {
 });
 
 test("(e) the setting switches the announcement end to end", () => {
-  const prefs = parseAvatarPrefs(JSON.stringify({ announceLang: "ur" }));
-  const ur = announcementForNotification(PAID, prefs.announceLang)!;
+  const ur = announcementForNotification(PAID, "ur")!;
   // Urdu template, Urdu script, real figures in Urdu digits.
   assert.ok(containsUrduScript(ur), ur);
   assert.ok(ur.includes(toUrduDigits("123")), ur);
@@ -143,7 +142,7 @@ test("(e) the setting switches the announcement end to end", () => {
   assert.ok(!/[0-9]/.test(ur), `no Latin digits in the Urdu line: ${ur}`);
   // …and it takes the Urdu TTS path (Piper), while English takes
   // the English path (Piper when seeded, browser when learned down).
-  assert.equal(speechPathFor(ur, { knownDown: false }, prefs.announceLang === "ur" ? "ur" : "en"), "piper");
+  assert.equal(speechPathFor(ur, { knownDown: false }, "ur"), "piper");
   const en = announcementForNotification(PAID, "en")!;
   assert.ok(!containsUrduScript(en));
   assert.equal(speechPathFor(en, { knownDown: false }, "en"), "piper");

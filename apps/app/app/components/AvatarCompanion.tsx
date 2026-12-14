@@ -544,7 +544,7 @@ export default function AvatarCompanion({
               aria-label="Announcement language"
               className="flex shrink-0 overflow-hidden rounded-full border border-line"
             >
-              {(["en", "ur"] as const).map((l) => (
+              {(["en"] as const).map((l) => (
                 <button
                   key={l}
                   type="button"
@@ -556,7 +556,7 @@ export default function AvatarCompanion({
                       : "bg-raised text-faint hover:text-ink"
                   }`}
                 >
-                  {l === "en" ? "EN" : "اردو"}
+                  {"EN"}
                 </button>
               ))}
             </span>
