@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildPrintJob, startPrinter } from "./printer.mjs";
+
+test("print job: ESC @ head, text, feeds + GS V 0 cut tail", () => {
+  const job = buildPrintJob("HELLO", true);
+  assert.equal(job[0], 0x1b);
+  assert.equal(job[1], 0x40);
+  assert.ok(job.includes(Buffer.from("HELLO")));
+  assert.deepEqual([...job.subarray(-7)], [0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x00]);
+  const noCut = buildPrintJob("HELLO", false);
+  assert.ok(!noCut.includes(Buffer.from([0x1d, 0x56, 0x00])));
+});
+
+test("embedded printer protocol against mock CUPS", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "offline-printer-"));
+  const lpstat = join(dir, "lpstat");
+  const lp = join(dir, "lp");
+  writeFileSync(lpstat, `#!/bin/sh
+if [ "$1" = "-p" ]; then echo "printer POS-80 is idle."; echo "printer LabelPrinter is idle."; exit 0; fi
+if [ "$1" = "-d" ]; then echo "system default destination: POS-80"; exit 0; fi
+`);
+  writeFileSync(lp, `#!/bin/sh
+echo "$@" > ${dir}/lp-args.txt
+cat > ${dir}/job.bin
+`);
+  chmodSync(lpstat, 0o755);
+  chmodSync(lp, 0o755);
+  const env = { ...process.env, OFFLINE_LPSTAT: lpstat, OFFLINE_LP: lp };
+  const server = await startPrinter({ port: 0, env });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const status = await (await fetch(`${base}/status`)).json();
+    assert.equal(status.ok, true);
+    const printers = await (await fetch(`${base}/printers`)).json();
+    assert.deepEqual(printers.printers, ["LabelPrinter", "POS-80"]);
+    const printed = await (await fetch(`${base}/print`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ printer: "POS-80", text: "SLIP", cut: true }),
+    })).json();
+    assert.deepEqual(printed, { ok: true, printer: "POS-80" });
+    assert.equal(readFileSync(join(dir, "lp-args.txt"), "utf8").trim(), "-d POS-80 -o raw");
+    const job = readFileSync(join(dir, "job.bin"));
+    assert.equal(job[0], 0x1b);
+    assert.ok(job.includes(Buffer.from("SLIP")));
+    // Unknown printer falls back to the CUPS default.
+    const fallback = await (await fetch(`${base}/print`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ printer: "NoSuch", text: "X", cut: false }),
+    })).json();
+    assert.deepEqual(fallback, { ok: true, printer: "POS-80" });
+    const preflight = await fetch(`${base}/print`, { method: "OPTIONS" });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
+  } finally {
+    server.close();
+  }
+});
