@@ -19,6 +19,7 @@ import {
   type RetailReceiptSettings,
 } from "./retail-receipt-settings.ts";
 import { splitLegsFromStored } from "./retail-split.ts";
+import { nestedDisplayName } from "./retail-barcodes.ts";
 
 export interface RawRetailSaleItem {
   product_name: string;
@@ -445,7 +446,7 @@ export function shapeRetailReceipt(
       // only the scheme slice comes off here.
       const schemeDiscountPaisa = num(item.scheme_discount_paisa);
       return {
-        name: item.product_name,
+        name: nestedDisplayName(item.product_name, item.unit_name),
         unitName: name(item.unit_name),
         qty: num(item.qty),
         unitPricePaisa: num(item.unit_price_paisa),
@@ -575,7 +576,7 @@ function mixedReceiptBlock(sale: RawRetailSale): Pick<
             ? Math.round(num(item.orig_tax_paisa) * fraction)
             : 0;
         return {
-          name: item.product_name ?? "Returned item",
+          name: nestedDisplayName(item.product_name ?? "Returned item", item.unit_name),
           unitName: name(item.unit_name),
           qty: -qty,
           unitPricePaisa: num(item.unit_price_paisa),
@@ -671,7 +672,7 @@ export function shapeReturnReceipt(
       0,
     );
     return {
-      name: item?.product_name ?? "Item",
+      name: nestedDisplayName(item?.product_name ?? "Item", item?.unit_name),
       unitName: name(item?.unit_name),
       // Negative: the goods went back — the line reads as a
       // negative line ("-1 × Rs 145 → -Rs 145"). The slip's

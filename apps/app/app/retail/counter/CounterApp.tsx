@@ -15,6 +15,7 @@
 // bill was held is honoured instead of silently kept stale.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatPaisa, formatPaisaDigits, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
+import { nestedDisplayName } from "@/lib/retail-barcodes";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -370,6 +371,9 @@ export interface CartLine {
   productId: string;
   unitId: string | null;
   name: string;
+  /** Parent product name when this line is a nested child with
+   *  its own name (owner Dec 14) — shown as a small badge. */
+  parentName?: string | null;
   unitName: string | null;
   baseUnit: string;
   unitPricePaisa: number;
@@ -3112,7 +3116,11 @@ export default function CounterApp() {
           key: nextKey(),
           productId: product.id,
           unitId: unit?.id ?? null,
-          name: product.name,
+          name: nestedDisplayName(product.name, unit?.unit_name),
+          parentName:
+            nestedDisplayName(product.name, unit?.unit_name) !== product.name
+              ? product.name
+              : null,
           unitName: unit?.unit_name ?? null,
           baseUnit: product.base_unit,
           unitPricePaisa:
@@ -4432,6 +4440,11 @@ export default function CounterApp() {
       }
       const changed: CartLine = repriceLine({
         ...line,
+        name: nestedDisplayName(product.name, newUnit?.unit_name),
+        parentName:
+          nestedDisplayName(product.name, newUnit?.unit_name) !== product.name
+            ? product.name
+            : null,
         unitId: newUnit?.id ?? null,
         unitName: newUnit?.unit_name ?? null,
         qty: newQty,
@@ -8613,9 +8626,11 @@ export default function CounterApp() {
                       </div>
                       <p className="mt-0.5 truncate text-[11px] leading-[15px] text-faint">
                         {code && <span className="font-mono">{code}</span>}
-                        {line.unitName && (
+                        {line.parentName ? (
+                          <span>{code ? " · " : ""}Child of {line.parentName}</span>
+                        ) : line.unitName ? (
                           <span>{code ? " · " : ""}{line.unitName}</span>
-                        )}
+                        ) : null}
                         <span>
                           {(code || line.unitName) ? " · " : ""}
                           {formatBillQty(line.qty)} ×{" "}

@@ -34,6 +34,7 @@
 //     returned_* totals accumulate, so day-close / consolidated
 //     reports net returns without joining the return tables.
 import type { PoolClient } from "pg";
+import { nestedDisplayName } from "./retail-barcodes.ts";
 import {
   computeManualReturn,
   computeSaleReturn,
@@ -848,7 +849,7 @@ async function resolveManualReturnLines(
     }
     resolved.push({
       productId: line.productId,
-      productName,
+      productName: nestedDisplayName(productName, unit?.unit_name),
       unitId: unit ? unit.id : null,
       unitLabel: unit ? unit.unit_name : ((p.base_unit as string | null) ?? null),
       factorToBase,

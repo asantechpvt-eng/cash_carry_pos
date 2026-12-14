@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   childFactorLabel,
   childUnits,
+  nestedDisplayName,
   containsNextLevel,
   mintBarcodeCandidate,
   mintBarcodeSeries,
@@ -68,4 +69,11 @@ test("child items include smaller sizes, biggest first (owner Dec 14)", () => {
   );
   assert.equal(childFactorLabel(0.5), "0.5 of parent");
   assert.equal(childFactorLabel(12), "12 of parent");
+});
+
+test("nested child keeps own name, generic unit keeps parent (owner Dec 14)", () => {
+  assert.equal(nestedDisplayName("ACC KAJU 1KG", "ACC KAJU 500G"), "ACC KAJU 500G");
+  assert.equal(nestedDisplayName("ACC KAJU 1KG", "Pack"), "ACC KAJU 1KG");
+  assert.equal(nestedDisplayName("ACC KAJU 1KG", null), "ACC KAJU 1KG");
+  assert.equal(nestedDisplayName("ACC KAJU 1KG", "ACC KAJU 1KG"), "ACC KAJU 1KG");
 });

@@ -3782,6 +3782,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                           Price, not as a second line per row. */}
                       <span className="block truncate text-sm font-semibold leading-[18px] text-ink">
                         {line.name}
+                        {line.parentName && (
+                          <span className="ml-1.5 rounded-[5px] bg-emerald-500/15 px-1.5 py-px text-[10px] font-bold text-emerald-700">
+                            Child of {line.parentName}
+                          </span>
+                        )}
                         {isReturn && (
                           <span className="ml-1.5 rounded-[5px] bg-red-500/15 px-1.5 py-px text-[10px] font-bold text-red-300">
                             Return

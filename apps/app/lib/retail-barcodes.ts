@@ -168,3 +168,39 @@ export function childUnits<T extends NestedLevel>(units: readonly T[]): T[] {
 export function childFactorLabel(factorToBase: number): string {
   return `${trimNum(factorToBase)} of parent`;
 }
+
+const GENERIC_UNIT_NAMES = new Set([
+  "pack", "carton", "piece", "pieces", "box", "bag", "dozen", "case",
+  "bundle", "crate", "tray", "bottle", "can", "jar", "tin", "sachet",
+  "strip", "roll", "set", "pair", "kg", "g", "gram", "grams", "litre",
+  "liter", "ml", "unit", "item",
+]);
+
+/**
+ * (Owner Dec 14, 2026) A nested/child item keeps its OWN name
+ * everywhere — till line, slip, sale record, reports. When the
+ * child unit carries a real item name (ACC KAJU 500G under parent
+ * ACC KAJU 1KG) that name is the display name; the parent stays a
+ * separate badge. A generic unit word alone (Pack, Carton) is not
+ * an item name, so the parent name stays with the unit beside it.
+ */
+export function nestedDisplayName(
+  productName: string,
+  unitName: string | null | undefined,
+): string {
+  const unit = (unitName ?? "").trim();
+  if (!unit) return productName;
+  if (unit.toLowerCase() === productName.trim().toLowerCase()) {
+    return productName;
+  }
+  if (GENERIC_UNIT_NAMES.has(unit.toLowerCase())) return productName;
+  return unit;
+}
+
+/** True when the child has its own display name (parent = badge). */
+export function hasNestedOwnName(
+  productName: string,
+  unitName: string | null | undefined,
+): boolean {
+  return nestedDisplayName(productName, unitName) !== productName;
+}

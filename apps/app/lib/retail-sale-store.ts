@@ -9,6 +9,7 @@
 // all inside the one transaction the caller opened. Batches are read
 // FOR UPDATE in FEFO order so two counters cannot sell the same stock.
 import type { PoolClient } from "pg";
+import { nestedDisplayName } from "./retail-barcodes.ts";
 import {
   allocateFefoWithShortfall,
   computeSaleTotals,
@@ -850,7 +851,10 @@ export async function createRetailSale(
     });
     lines.push({
       productId: item.productId,
-      productName: p.name as string,
+      productName: nestedDisplayName(
+        p.name as string,
+        unitSnapshot ? (unitSnapshot.unit_name as string) : null,
+      ),
       category: (p.category as string | null) ?? null,
       departmentId: (p.department_id as string | null) ?? null,
       unitId: item.unitId,
