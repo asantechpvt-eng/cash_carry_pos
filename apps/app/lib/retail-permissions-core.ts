@@ -31,6 +31,8 @@
 // ceiling-locked ticks greyed with the reason, and the server
 // refuses to store them for a role that cannot hold them.
 
+import { allReports } from "@/lib/retail-reports-hub";
+
 export const PERMISSION_GROUPS = [
   { key: "counter", label: "Counter" },
   { key: "stock", label: "Stock & Products" },
@@ -55,7 +57,7 @@ export interface PermissionDef {
 const COUNTER_ROLES = ["owner", "supervisor", "cashier", "salesman"] as const;
 const SENIOR = ["owner", "supervisor"] as const;
 
-export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
+const BASE_PERMISSIONS: readonly PermissionDef[] = [
   // Counter
   { key: "sell", group: "counter", label: "Make sales", meaning: "Open the counter and complete bills.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "discount", group: "counter", label: "Give discount", meaning: "Type a line or bill discount, coupon or loyalty points at the counter.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
@@ -91,6 +93,27 @@ export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
   { key: "promotions_manage", group: "admin", label: "Promotions", meaning: "Create and edit discount schemes, coupons and product default discounts. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
 ] as const;
 
+
+/** One tick per hub report (owner Dec 15: reports andar kn kn c
+ *  reports access deni — fully breakdown). Legacy: supervisor +
+ *  accountant (they had See reports) keep every report; cashier
+ *  gets none until ticked, so Counter defaults are unchanged. */
+export const REPORT_PERMISSION_KEYS: readonly string[] = allReports().map(
+  (r) => `report:${r.id}`,
+);
+const REPORT_PERMISSIONS: readonly PermissionDef[] = allReports().map((r) => ({
+  key: `report:${r.id}`,
+  group: "reports" as const,
+  label: r.title,
+  meaning: r.title,
+  roles: ["owner", "supervisor", "cashier", "accountant"],
+  legacyRoles: ["owner", "supervisor", "accountant"],
+}));
+export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
+  ...BASE_PERMISSIONS,
+  ...REPORT_PERMISSIONS,
+];
+
 export type RetailPermissionKey = (typeof RETAIL_PERMISSIONS)[number]["key"];
 
 // Permission breakdown by main tab (owner Dec 15, 2026): the
@@ -114,7 +137,7 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"] },
   { key: "shift-close", label: "Shift Close", href: "/retail/day-close", inner: ["day_close"] },
   { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view"] },
-  { key: "reports", label: "Reports", href: "/retail/reports", inner: ["reports_view", "profit_view", "export_data"] },
+  { key: "reports", label: "Reports", href: "/retail/reports", inner: [...REPORT_PERMISSION_KEYS, "profit_view", "export_data"] },
   { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
   { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses", "export_data"] },
   { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"] },
@@ -249,7 +272,7 @@ export function presetPermissionsForRole(
       return [
         "stock_view", "reports_view", "profit_view", "export_data",
         "day_close", "expenses", "supplier_payment", "customer_receipt",
-        "banks_manage", "payroll_manage",
+        "banks_manage", "payroll_manage", ...REPORT_PERMISSION_KEYS,
       ];
     case "purchaser":
       return ["stock_view", "purchase", "products_manage", "labels"];

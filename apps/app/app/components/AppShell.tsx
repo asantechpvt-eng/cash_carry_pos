@@ -21,6 +21,7 @@ import {
   saveMeAsBootIdentity,
 } from "@/lib/boot-identity";
 import { cacheCurrentDocument } from "@/lib/page-cache";
+import { REPORT_PERMISSION_KEYS } from "@/lib/retail-permissions-core";
 import {
   classifyUnreachable,
   fetchWithRetries,
@@ -754,7 +755,7 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   // Owner Day Close is owner/supervisor only: a cashier's day_close
   // tick (session + own Shift Close) must not open it.
   "/retail/owner-day-close": ["reports_view"],
-  "/retail/reports": ["reports_view"],
+  "/retail/reports": ["reports_view", ...REPORT_PERMISSION_KEYS],
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],
   "/retail/credit/reminders": ["customers_manage", "customer_receipt", "credit_sale"],

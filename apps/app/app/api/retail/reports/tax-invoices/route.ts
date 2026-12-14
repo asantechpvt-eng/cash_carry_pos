@@ -52,7 +52,7 @@ const PAYMENT_METHODS = ["cash", "card", "credit", "split", "bank", "wallet"];
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "fbr-sales-tax");
   if (denied) return denied;
   const params = new URL(req.url).searchParams;
 

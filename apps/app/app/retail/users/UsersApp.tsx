@@ -1126,7 +1126,7 @@ export default function UsersApp() {
                         onChange={(e) =>
                           setTabPopup({ ...tabPopup, search: e.target.value })
                         }
-                        placeholder="Search inner options…"
+                        placeholder="Search…"
                         aria-label="Search inner options"
                       />
                       <button
@@ -1177,19 +1177,7 @@ export default function UsersApp() {
                                 })
                               }
                             />
-                            <span className="min-w-0">
-                              <span className="block text-sm font-medium">{d.label}</span>
-                              <span className="block text-xs text-muted">
-                                {ceilingLocked
-                                  ? "Not available for this role."
-                                  : actorLocked
-                                    ? "You do not have this yourself, so you cannot give it."
-                                    : d.meaning}
-                                {!locked && shared.length > 0
-                                  ? ` Also used in: ${shared.join(", ")}.`
-                                  : ""}
-                              </span>
-                            </span>
+                            <span className="min-w-0 text-sm font-medium">{d.label}</span>
                           </label>
                         );
                       })}

@@ -8569,6 +8569,7 @@ export default function ReportsApp() {
   const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
   const [role, setRole] = useState<string | null>(null);
+  const [myPerms, setMyPerms] = useState<string[] | null>(null);
   // Collapsible groups (owner Dec 1 + Dec 7): the working group (C —
   // Sales Reports) starts open, every other group starts closed and
   // opens with one click — the page stays clean and fits without
@@ -8589,6 +8590,10 @@ export default function ReportsApp() {
   const departments = useRetailDepartments();
 
   useEffect(() => {
+    void fetch("/api/retail/roles/my-permissions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setMyPerms((d?.permissions as string[] | undefined) ?? null))
+      .catch(() => {});
     void fetch("/api/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setRole((d?.role as string | undefined) ?? null))
@@ -8596,8 +8601,12 @@ export default function ReportsApp() {
   }, []);
 
   const active = findReport(searchParams.get("report"));
-  const activeVisible = active ? reportVisibleToRole(active, role) : false;
-  const groups = useMemo(() => searchReportGroups(query, role), [query, role]);
+  const activeVisible = active ? reportVisibleToRole(active, role) && (myPerms === null || role === "owner" || myPerms.includes(`report:${active.id}`)) : false;
+  const groups = useMemo(() => {
+    const g = searchReportGroups(query, role);
+    if (myPerms === null || role === "owner") return g;
+    return g.map((grp) => ({ ...grp, reports: grp.reports.filter((r) => myPerms.includes(`report:${r.id}`)) })).filter((grp) => grp.reports.length > 0);
+  }, [query, role, myPerms]);
   const searching = query.trim().length > 0;
   // The monthly chart API is owner/supervisor like every report API;
   // an unknown role (still loading) keeps it visible.

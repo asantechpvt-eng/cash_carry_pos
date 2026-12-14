@@ -23,7 +23,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "audit-trail");
   if (denied) return denied;
   const params = new URL(req.url).searchParams;
   const parsed = parseReportRange(params);

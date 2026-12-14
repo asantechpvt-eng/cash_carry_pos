@@ -228,3 +228,18 @@ test("permission breakdown: every tick is in a tab, main tick = any inner", () =
     ["expenses", "sell"],
   );
 });
+
+import { REPORT_PERMISSION_KEYS } from "./retail-permissions-core.ts";
+import { allReports } from "./retail-reports-hub.ts";
+test("full breakdown: one tick per hub report, counter none by default", () => {
+  assert.equal(REPORT_PERMISSION_KEYS.length, allReports().length);
+  const reportsTab = PERMISSION_TABS.find((t) => t.key === "reports")!;
+  for (const k of REPORT_PERMISSION_KEYS) assert.ok(reportsTab.inner.includes(k), k);
+  const counter = effectivePermissions("cashier", [
+    { permission: "sell", allowed: true },
+    { permission: "reports_view", allowed: false },
+  ]);
+  assert.equal(counter.filter((k) => k.startsWith("report:")).length, 0);
+  const sup = effectivePermissions("supervisor", []);
+  assert.equal(sup.filter((k) => k.startsWith("report:")).length, allReports().length);
+});
