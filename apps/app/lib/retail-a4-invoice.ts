@@ -18,6 +18,7 @@
 import type { RetailReceipt } from "./retail-receipt.ts";
 import { formatReceiptQty } from "./retail-receipt.ts";
 import { saleMethodDisplayLabel } from "./retail-split.ts";
+import { slipUnitSuffix } from "./retail-barcodes.ts";
 
 export interface A4InvoiceLine {
   srNo: number;
@@ -111,7 +112,7 @@ export function a4InvoiceTotals(receipt: RetailReceipt): A4InvoiceTotals {
     srNo: i + 1,
     name:
       line.name +
-      (line.unitName ? ` (${line.unitName})` : "") +
+      slipUnitSuffix(line.name, line.unitName) +
       (line.salespersonCode ? ` [${line.salespersonCode}]` : "") +
       (i >= receipt.lines.length ? " (Return)" : ""),
     unitPricePaisa: line.unitPricePaisa,

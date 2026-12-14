@@ -208,3 +208,16 @@ test("A4 date: reference form 22/Nov/2026 01:03:19 PM", () => {
   );
   assert.equal(formatA4InvoiceDate("not-a-date"), "not-a-date");
 });
+
+test("A4 line name: child name once, no parenthetical repeat (owner Dec 14)", () => {
+  const t = a4InvoiceTotals(
+    baseReceipt({
+      lines: [
+        { name: "ACC KAJU 250G", unitName: "ACC KAJU 250G", qty: 1, unitPricePaisa: 70000, discountPaisa: 2500, lineTotalPaisa: 67500, salespersonCode: null },
+        { name: "Sugar 1kg", unitName: "Pack", qty: 1, unitPricePaisa: 14500, discountPaisa: 0, lineTotalPaisa: 14500, salespersonCode: null },
+      ],
+    }),
+  );
+  assert.equal(t.lines[0].name, "ACC KAJU 250G");
+  assert.equal(t.lines[1].name, "Sugar 1kg (Pack)");
+});

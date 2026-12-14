@@ -23,6 +23,7 @@
 // behind it.
 import { formatPaisa } from "@/lib/money";
 import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
+import { samePersonName } from "@/lib/retail-barcodes";
 import {
   a4InvoiceMopLabel,
   a4InvoiceTotals,
@@ -116,9 +117,10 @@ export function RetailA4Invoice({
             </span>
           </p>
           {receipt.cashierName && <p>Cashier: {receipt.cashierName}</p>}
-          {receipt.salespersonName && (
-            <p>Sales Person: {receipt.salespersonName}</p>
-          )}
+          {receipt.salespersonName &&
+            !samePersonName(receipt.salespersonName, receipt.cashierName) && (
+              <p>Sales Person: {receipt.salespersonName}</p>
+            )}
           {receipt.note && <p>Reference: {receipt.note}</p>}
           {receipt.isReturn && (
             <>

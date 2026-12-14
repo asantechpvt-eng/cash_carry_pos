@@ -9,6 +9,8 @@ import {
   mintBarcodeSeries,
   nestedChainLabel,
   nestedLevels,
+  samePersonName,
+  slipUnitSuffix,
   stockLevelBreakdown,
   stockLevelLabel,
   type NestedLevel,
@@ -76,4 +78,14 @@ test("nested child keeps own name, generic unit keeps parent (owner Dec 14)", ()
   assert.equal(nestedDisplayName("ACC KAJU 1KG", "Pack"), "ACC KAJU 1KG");
   assert.equal(nestedDisplayName("ACC KAJU 1KG", null), "ACC KAJU 1KG");
   assert.equal(nestedDisplayName("ACC KAJU 1KG", "ACC KAJU 1KG"), "ACC KAJU 1KG");
+});
+
+test("slip duplicates: unit suffix + person name once (owner Dec 14)", () => {
+  assert.equal(slipUnitSuffix("ACC KAJU 250G", "ACC KAJU 250G"), "");
+  assert.equal(slipUnitSuffix("ACC KAJU 250G [usman]", "ACC KAJU 250G"), "");
+  assert.equal(slipUnitSuffix("Sugar 1kg", "Pack"), " (Pack)");
+  assert.equal(slipUnitSuffix("Sugar 1kg", null), "");
+  assert.equal(samePersonName("usman", "Usman"), true);
+  assert.equal(samePersonName("Ahmed", "Usman"), false);
+  assert.equal(samePersonName(null, "Usman"), false);
 });

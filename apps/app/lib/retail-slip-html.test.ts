@@ -670,3 +670,30 @@ test("return slip (194): DISC. column prints 0, no YOU HAVE SAVED", () => {
   assert.doesNotMatch(html, /YOU HAVE SAVED/);
   assert.doesNotMatch(html, /ITEM LEVEL DISCOUNT/);
 });
+
+test("slip duplicates: child name once + user name once (owner Dec 14)", () => {
+  const sale = cashSale();
+  sale.cashier_name = "Usman";
+  sale.salesperson_name = "usman";
+  sale.items = [
+    {
+      product_name: "ACC KAJU 1KG",
+      unit_name: "ACC KAJU 250G",
+      qty: 1,
+      unit_price_paisa: 70000,
+      line_total_paisa: 67500,
+      discount_paisa: 2500,
+    },
+  ];
+  sale.subtotal_paisa = 70000;
+  sale.discount_paisa = 2500;
+  sale.total_paisa = 67500;
+  const receipt = shapeRetailReceipt(sale, { receiptSettings: null });
+  const html = retailReceiptHtml(retailReceiptToReceiptData(receipt), {
+    bill: false,
+  });
+  assert.equal(html.split("ACC KAJU 250G").length - 1, 1);
+  assert.doesNotMatch(html, /SALES PERSON/);
+  assert.match(html, /USER NAME/);
+  assert.equal(html.toLowerCase().split("usman").length - 1, 1);
+});

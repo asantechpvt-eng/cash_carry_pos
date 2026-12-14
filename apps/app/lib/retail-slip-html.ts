@@ -28,6 +28,7 @@ import {
   premiumSlipFooterHtml,
   premiumSlipHeaderHtml,
 } from "./retail-premium-slip.ts";
+import { samePersonName, slipUnitSuffix } from "./retail-barcodes.ts";
 
 function esc(value: string): string {
   return value
@@ -207,7 +208,12 @@ export function retailReceiptBodyHtml(
     `<div>MOP&nbsp;&nbsp;${esc(mopLabel)}</div>`,
     `<div>REFERENCE${receipt.note ? `&nbsp;&nbsp;${esc(receipt.note)}` : ""}</div>`,
   ];
-  if (receipt.salesperson_name) {
+  // (Owner Dec 14, 2026) Same person as the cashier = the name
+  // prints once, under USER NAME below — not again here.
+  if (
+    receipt.salesperson_name &&
+    !samePersonName(receipt.salesperson_name, receipt.cashier_name)
+  ) {
     infoRows.push(
       row(
         `<span>SALES PERSON</span>`,
@@ -235,7 +241,7 @@ export function retailReceiptBodyHtml(
     `</tr>`;
   const itemRows = receipt.lines
     .map((line) => {
-      const name = `${esc(line.name)}${line.variant ? ` (${esc(line.variant)})` : ""}`;
+      const name = `${esc(line.name)}${esc(slipUnitSuffix(line.name, line.variant))}`;
       return (
         `<tr>` +
         `<td style="text-align:left;vertical-align:top;padding:1px 0;">${name}</td>` +

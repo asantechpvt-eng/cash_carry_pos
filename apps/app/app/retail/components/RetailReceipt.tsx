@@ -26,6 +26,7 @@ import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
 import { a4InvoiceMopLabel } from "@/lib/retail-a4-invoice";
 import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
+import { samePersonName, slipUnitSuffix } from "@/lib/retail-barcodes";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
 
 const SCREEN_HIDE_CSS = `
@@ -167,9 +168,10 @@ export function RetailReceipt({
           />
           <Row label="MOP" value={a4InvoiceMopLabel(receipt)} />
           <p>REFERENCE{receipt.note ? `  ${receipt.note}` : ""}</p>
-          {receipt.salespersonName && (
-            <Row label="SALES PERSON" value={receipt.salespersonName} />
-          )}
+          {receipt.salespersonName &&
+            !samePersonName(receipt.salespersonName, receipt.cashierName) && (
+              <Row label="SALES PERSON" value={receipt.salespersonName} />
+            )}
         </div>
         <table className="mt-3 w-full border-collapse text-[13px]">
           <thead>
@@ -189,7 +191,7 @@ export function RetailReceipt({
               <tr key={i}>
                 <td className="py-0.5 pr-1 align-top">
                   {line.name}
-                  {line.unitName ? ` (${line.unitName})` : ""}
+                  {slipUnitSuffix(line.name, line.unitName)}
                   {/* (188, Candela D3/I3) The line's own SP Code —
                       the same [CODE] the QZ direct print shows. */}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
@@ -214,7 +216,7 @@ export function RetailReceipt({
               <tr key={`ret-${i}`}>
                 <td className="py-0.5 pr-1 align-top">
                   {line.name}
-                  {line.unitName ? ` (${line.unitName})` : ""}
+                  {slipUnitSuffix(line.name, line.unitName)}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                   {" (Return)"}
                 </td>

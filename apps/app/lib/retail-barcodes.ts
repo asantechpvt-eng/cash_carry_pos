@@ -204,3 +204,38 @@ export function hasNestedOwnName(
 ): boolean {
   return nestedDisplayName(productName, unitName) !== productName;
 }
+
+/**
+ * (Owner Dec 14, 2026 — "item name b 2 dfa raha h") The slip's
+ * parenthetical unit suffix: " (Pack)" beside the parent name,
+ * but NOTHING when the display name already IS the unit name —
+ * a child with its own name (ACC KAJU 250G) printed twice as
+ * "ACC KAJU 250G (ACC KAJU 250G)". A trailing SP-code bracket on
+ * the display name ("ACC KAJU 250G [usman]") does not hide the
+ * duplicate either.
+ */
+export function slipUnitSuffix(
+  displayName: string,
+  unitName: string | null | undefined,
+): string {
+  const unit = (unitName ?? "").trim();
+  if (!unit) return "";
+  const bare = displayName.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
+  if (unit.toLowerCase() === bare.toLowerCase()) return "";
+  return ` (${unit})`;
+}
+
+/**
+ * (Owner Dec 14, 2026 — "USER NAME Usman 2 dfa araha h") True
+ * when two slip person names are the same person, so the slip
+ * prints the name once (SALES PERSON in the info box and USER
+ * NAME below both carried "usman"/"Usman").
+ */
+export function samePersonName(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const x = (a ?? "").trim().toLowerCase();
+  const y = (b ?? "").trim().toLowerCase();
+  return x !== "" && x === y;
+}
