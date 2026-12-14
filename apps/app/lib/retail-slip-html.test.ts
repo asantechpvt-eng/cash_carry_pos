@@ -79,7 +79,8 @@ test("cash slip: reference layout — header, info box, table, counts, NET AMOUN
   assert.match(html, /DATE 14\/11\/26/);
   assert.match(html, /CUST NAME/);
   assert.match(html, /Walking Customer/);
-  assert.match(html, /REFERENCE/);
+  assert.doesNotMatch(html, /REFERENCE/);
+  assert.doesNotMatch(html, /MOP/);
   assert.match(html, /COUNTER 7/);
   // Table.
   assert.match(html, /ITEM NAME/);
@@ -95,8 +96,7 @@ test("cash slip: reference layout — header, info box, table, counts, NET AMOUN
   assert.match(html, /ITEMS: 2/);
   assert.match(html, /UNITS: 6\.00/);
   // Totals + payment.
-  assert.match(html, /USER NAME/);
-  assert.match(html, /Hassan/);
+  assert.doesNotMatch(html, /USER NAME/);
   assert.match(html, /NET AMOUNT: 1,795/);
   assert.match(html, /CASH PAID/);
   assert.match(html, /2,295/);
@@ -478,7 +478,8 @@ test("browser slip carries the same reference layout + no restaurant wording", (
   assert.match(src, /YOU HAVE SAVED Rs\./);
   assert.match(src, /ITEMS:/);
   assert.match(src, /UNITS:/);
-  assert.match(src, /USER NAME/);
+  assert.doesNotMatch(src, /USER NAME/);
+  assert.doesNotMatch(src, /label="MOP"/);
   assert.match(src, /NET AMOUNT/);
   assert.match(src, /CASH PAID/);
   assert.match(src, /BALANCE/);
@@ -693,7 +694,8 @@ test("slip duplicates: child name once + user name once (owner Dec 14)", () => {
     bill: false,
   });
   assert.equal(html.split("ACC KAJU 250G").length - 1, 1);
-  assert.doesNotMatch(html, /SALES PERSON/);
-  assert.match(html, /USER NAME/);
+  assert.match(html, /SALES PERSON/);
+  assert.doesNotMatch(html, /USER NAME/);
+  assert.doesNotMatch(html, /MOP|REFERENCE/);
   assert.equal(html.toLowerCase().split("usman").length - 1, 1);
 });

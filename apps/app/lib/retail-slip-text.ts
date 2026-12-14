@@ -15,6 +15,7 @@
 import type { ReceiptData } from "./client.ts";
 import { formatPaisa } from "./money.ts";
 import { retailSlipDate, retailSlipQty } from "./retail-slip-html.ts";
+import { slipUnitSuffix } from "./retail-barcodes.ts";
 
 function money(paisa: number): string {
   return formatPaisa(paisa, "").trim();
@@ -116,13 +117,6 @@ export function retailReceiptText(
   const custName = receipt.customer?.name?.trim()
     ? receipt.customer.name
     : "Walking Customer";
-  const mopLabel = receipt.is_return
-    ? "Return"
-    : receipt.payments.length > 1
-      ? "Split"
-      : receipt.payments.length === 1
-        ? (receipt.payments[0].method ?? receipt.payments[0].type ?? "Cash")
-        : "Credit";
   out.push(rule);
   out.push(row(`INVOICE # ${receipt.order_label ?? "-"}`, `DATE ${retailSlipDate(receipt.created_at)}`, width));
   out.push(
@@ -132,8 +126,9 @@ export function retailReceiptText(
       width,
     ),
   );
-  out.push(`MOP  ${mopLabel}`);
-  out.push(`REFERENCE${receipt.note ? `  ${receipt.note}` : ""}`);
+  // (Owner Dec 14, 2026) No MOP line (CASH PAID below says it);
+  // REFERENCE only when a note exists.
+  if (receipt.note) out.push(`REFERENCE  ${receipt.note}`);
   if (receipt.salesperson_name) out.push(row("SALES PERSON", receipt.salesperson_name, width));
   out.push(rule);
 
@@ -141,7 +136,7 @@ export function retailReceiptText(
   out.push(row("ITEM NAME", "RATE   QTY  DISC.   TOTAL", width));
   out.push(rule);
   for (const line of receipt.lines) {
-    const name = `${line.name}${line.variant ? ` (${line.variant})` : ""}`;
+    const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
     for (const w of wrap(name, width)) out.push(w);
     const figures =
       `${money(line.unit_price_paisa).padStart(9)}` +
@@ -222,7 +217,7 @@ export function retailReceiptText(
   }
 
   out.push("=".repeat(width));
-  if (receipt.cashier_name) out.push(`USER NAME  ${receipt.cashier_name}`);
+  // (Owner Dec 14, 2026) Sales person above only.
   out.push(
     row(
       receipt.is_return ? "REFUND" : "NET AMOUNT",
@@ -308,5 +303,7 @@ export function retailReceiptText(
   );
   if (opts.bill) out.push(center("This bill is not a paid receipt.", width));
   out.push(center("Powered by asanaipos.com", width));
-  return out.join("\n") + "\n";
+  // Feed before cut: blank lines so the last lines clear the
+  // cutter (owner photo Dec 14: YOU HAVE SAVED cut off).
+  return out.join("\n") + "\n\n\n\n\n\n";
 }

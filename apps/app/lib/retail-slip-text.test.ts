@@ -74,3 +74,44 @@ test("text slip: in-progress bill is marked not paid", () => {
   assert.match(text, /BILL - NOT A PAID RECEIPT/);
   assert.doesNotMatch(text, /CASH PAID/);
 });
+
+test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/USER NAME, SALES PERSON once, feed at end", () => {
+  const data = retailReceiptToReceiptData(
+    shapeRetailReceipt(
+      sale({
+        salesperson_name: "usman",
+        subtotal_paisa: 140000,
+        discount_paisa: 5000,
+        total_paisa: 135000,
+        given_paisa: 135000,
+        change_paisa: 0,
+        items: [
+          {
+            product_name: "ACC KAJU 1KG",
+            unit_name: "ACC KAJU 500G",
+            qty: 1,
+            unit_price_paisa: 140000,
+            discount_paisa: 5000,
+            line_total_paisa: 135000,
+          },
+        ],
+      }),
+    ),
+  );
+  const text = retailReceiptText(data, { bill: false });
+  assert.equal(text.split("ACC KAJU 500G").length - 1, 1);
+  assert.doesNotMatch(text, /MOP|REFERENCE|USER NAME|TEST PRINT/);
+  assert.equal(text.split("SALES PERSON").length - 1, 1);
+  assert.equal(text.toLowerCase().split("usman").length - 1, 1);
+  assert.match(text, /NET AMOUNT\s+Rs 1,350/);
+  assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
+  assert.match(text, /YOU HAVE SAVED Rs\. 50/);
+  assert.ok(text.endsWith("\n\n\n\n\n\n"), "feed blank lines before cut");
+});
+
+test("test print is a separate payload with feed, bill has no test header", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./retail-direct-print.ts", import.meta.url), "utf8");
+  assert.match(src, /TEST PRINT - \$\{input\.roleLabel\}/);
+  assert.match(src, /Direct printing is working\.\\n\\n\\n\\n\\n\\n/);
+});

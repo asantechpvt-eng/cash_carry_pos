@@ -23,7 +23,6 @@
 // behind it.
 import { formatPaisa } from "@/lib/money";
 import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
-import { samePersonName } from "@/lib/retail-barcodes";
 import {
   a4InvoiceMopLabel,
   a4InvoiceTotals,
@@ -97,7 +96,7 @@ export function RetailA4Invoice({
         {/* --- MOP left, receipt / register / date right --- */}
         <div className="mt-4 flex items-start justify-between gap-6 text-[13px]">
           <p>
-            Mop: <span className="font-semibold">{a4InvoiceMopLabel(receipt)}</span>
+            Payment: <span className="font-semibold">{a4InvoiceMopLabel(receipt)}</span>
           </p>
           <div className="text-right">
             <p>
@@ -116,9 +115,7 @@ export function RetailA4Invoice({
               {receipt.customerName ?? "Walking Customer"}
             </span>
           </p>
-          {receipt.cashierName && <p>Cashier: {receipt.cashierName}</p>}
-          {receipt.salespersonName &&
-            !samePersonName(receipt.salespersonName, receipt.cashierName) && (
+          {receipt.salespersonName && (
               <p>Sales Person: {receipt.salespersonName}</p>
             )}
           {receipt.note && <p>Reference: {receipt.note}</p>}

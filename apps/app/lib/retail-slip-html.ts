@@ -10,7 +10,7 @@
 // reference photo (ACC Cash & Carry) — shop name, address, phone,
 // "NO RETURN OR EXCHANGE WITHOUT BILL", an INVOICE # / DATE /
 // CUST NAME / REFERENCE box, an ITEM NAME | RATE | QTY | TOTAL
-// table, ITEMS + UNITS counts, USER NAME + NET AMOUNT, CASH PAID,
+// table, ITEMS + UNITS counts, NET AMOUNT, CASH PAID,
 // BALANCE, "PLEASE VISIT AGAIN ...... THANKS". No restaurant
 // wording anywhere in the output (pinned by test).
 //
@@ -28,7 +28,7 @@ import {
   premiumSlipFooterHtml,
   premiumSlipHeaderHtml,
 } from "./retail-premium-slip.ts";
-import { samePersonName, slipUnitSuffix } from "./retail-barcodes.ts";
+import { slipUnitSuffix } from "./retail-barcodes.ts";
 
 function esc(value: string): string {
   return value
@@ -42,7 +42,7 @@ function docWrap(widthPx: number, body: string): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<style>@page { margin: 0; } body { margin: 0; font-family: "Courier New", monospace; font-size: 13px; color: #111; }</style></head>` +
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px;">${body}</div></body></html>`
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 28px;">${body}</div></body></html>`
   );
 }
 
@@ -187,13 +187,6 @@ export function retailReceiptBodyHtml(
   const custName = receipt.customer?.name?.trim()
     ? receipt.customer.name
     : "Walking Customer";
-  const mopLabel = receipt.is_return
-    ? "Return"
-    : receipt.payments.length > 1
-      ? "Split"
-      : receipt.payments.length === 1
-        ? (receipt.payments[0].method ?? receipt.payments[0].type ?? "Cash")
-        : "Credit";
   const infoRows: string[] = [
     row(
       `<span>INVOICE # <strong>${esc(receipt.order_label ?? "—")}</strong></span>`,
@@ -205,15 +198,13 @@ export function retailReceiptBodyHtml(
         ? `<span>COUNTER ${receipt.order_number}</span>`
         : "",
     ),
-    `<div>MOP&nbsp;&nbsp;${esc(mopLabel)}</div>`,
-    `<div>REFERENCE${receipt.note ? `&nbsp;&nbsp;${esc(receipt.note)}` : ""}</div>`,
   ];
-  // (Owner Dec 14, 2026) Same person as the cashier = the name
-  // prints once, under USER NAME below — not again here.
-  if (
-    receipt.salesperson_name &&
-    !samePersonName(receipt.salesperson_name, receipt.cashier_name)
-  ) {
+  // (Owner Dec 14, 2026) No MOP line; REFERENCE only with a note.
+  if (receipt.note) {
+    infoRows.push(`<div>REFERENCE&nbsp;&nbsp;${esc(receipt.note)}</div>`);
+  }
+  // (Owner Dec 14, 2026) SALES PERSON here only.
+  if (receipt.salesperson_name) {
     infoRows.push(
       row(
         `<span>SALES PERSON</span>`,
@@ -353,18 +344,10 @@ export function retailReceiptBodyHtml(
     }
   }
 
-  // --- USER NAME + NET AMOUNT ----------------------------------
+  // --- NET AMOUNT (owner Dec 14, 2026) ----------
   parts.push(`<div style="border-top:3px double #111;margin:8px 0;"></div>`);
   parts.push(
-    `<table style="width:100%;border-collapse:collapse;"><tr>` +
-      `<td style="text-align:left;vertical-align:top;">USER NAME` +
-      (receipt.cashier_name
-        ? `<br/><span style="font-size:12px;">${esc(receipt.cashier_name)}</span>`
-        : "") +
-      `</td>` +
-      `<td style="text-align:right;vertical-align:top;">` +
-      `<span style="font-size:15px;font-weight:800;">${receipt.is_return ? "REFUND" : "NET AMOUNT"}: ${money(receipt.grand_total_paisa)}</span>` +
-      `</td></tr></table>`,
+    `<div style="text-align:right;font-size:15px;font-weight:800;">${receipt.is_return ? "REFUND" : "NET AMOUNT"}: ${money(receipt.grand_total_paisa)}</div>`,
   );
 
   // --- Payment block -------------------------------------------

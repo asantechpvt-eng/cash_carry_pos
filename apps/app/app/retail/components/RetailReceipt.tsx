@@ -7,8 +7,7 @@
 // Candela-style slip from the owner's reference photo: shop name,
 // address, phone, "NO RETURN OR EXCHANGE WITHOUT BILL", an
 // INVOICE # / DATE / CUST NAME / REFERENCE box, an ITEM NAME |
-// RATE | QTY | TOTAL table, ITEMS + UNITS counts, USER NAME +
-// NET AMOUNT, CASH PAID, BALANCE, "PLEASE VISIT AGAIN ......
+// RATE | QTY | TOTAL table, ITEMS + UNITS counts, NET AMOUNT, CASH PAID, BALANCE, "PLEASE VISIT AGAIN ......
 // THANKS". The QZ direct print renders the same content through
 // lib/retail-slip-html.ts — the two must never drift on figures
 // or wording (both are pinned by tests). No restaurant wording
@@ -23,10 +22,9 @@
 import type { ReactNode } from "react";
 import { formatPaisa } from "@/lib/money";
 import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
-import { a4InvoiceMopLabel } from "@/lib/retail-a4-invoice";
 import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
-import { samePersonName, slipUnitSuffix } from "@/lib/retail-barcodes";
+import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
 
 const SCREEN_HIDE_CSS = `
@@ -166,10 +164,8 @@ export function RetailReceipt({
             label={`CUST NAME  ${receipt.customerName ?? "Walking Customer"}`}
             value={`COUNTER ${receipt.counterNo}`}
           />
-          <Row label="MOP" value={a4InvoiceMopLabel(receipt)} />
-          <p>REFERENCE{receipt.note ? `  ${receipt.note}` : ""}</p>
-          {receipt.salespersonName &&
-            !samePersonName(receipt.salespersonName, receipt.cashierName) && (
+          {receipt.note ? <p>REFERENCE  {receipt.note}</p> : null}
+          {receipt.salespersonName && (
               <Row label="SALES PERSON" value={receipt.salespersonName} />
             )}
         </div>
@@ -325,13 +321,7 @@ export function RetailReceipt({
           </>
         )}
         <div className="my-2 border-t border-double" />
-        <div className="flex justify-between">
-          <span>
-            USER NAME
-            {receipt.cashierName && (
-              <span className="block text-xs">{receipt.cashierName}</span>
-            )}
-          </span>
+        <div className="flex justify-end">
           <span className="text-base font-bold">
             {receipt.isReturn ? "REFUND" : "NET AMOUNT"}:{" "}
             {formatPaisa(receipt.totalPaisa, "")}
