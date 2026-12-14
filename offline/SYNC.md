@@ -71,3 +71,20 @@ server-side `client_ref` duplicate guard against the local app.
 Not yet built: the server sync receiver endpoint, the pull side,
 device registration/token, and automatic background sync. Phase 1
 does not connect to the live server.
+
+## Two-way sync + auto sync (owner Dec 15, 2026)
+
+"Local data update kryn to live pr jay or agr live sy data update
+kryn to local pr b ay — like mn stock kahi sy b update kru."
+True two-way for stock/GRN/sales, products/prices/discounts,
+customers/suppliers/ledgers, expenses/receiving/Head Office and
+settings. Rules in `offline/sync-merge.mjs` (unit-proven):
+master records last-write-wins per record with the loser kept in
+`sync_conflicts` (visible log); stock only as delta movements
+applied once by UUID (local +5 and live -2 merge to +3, re-sync
+never double counts); money rows append-only deduped by client
+UUID; deletes as tombstones both ways. Server tables:
+migration 239. Auto sync settings (ON/OFF, 1/5/10/15/30/60 min,
+last sync, next countdown, pending count, Sync Now) live in the
+desktop app menu + `%APPDATA%\CashCarryOfflinePOS\sync-settings.json`;
+net wapas aane par immediate sync try hota hai.

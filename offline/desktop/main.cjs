@@ -11,7 +11,7 @@ let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
 const VERSION = app.getVersion();
 const { spawn, spawnSync } = require("node:child_process");
-const { existsSync, mkdirSync, appendFileSync } = require("node:fs");
+const { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const http = require("node:http");
 
@@ -186,6 +186,8 @@ function syncNow(manual) {
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => log(`[sync] ${String(d).trim()}`));
   child.on("close", () => {
+    lastSyncRunAt = Date.now();
+    installMenu();
     log(`[sync] ${out.trim()}`);
     if (manual) {
       let msg = "Sync ho gaya.";
@@ -200,12 +202,46 @@ function syncNow(manual) {
   });
 }
 
+const SYNC_SETTINGS_FILE = () => join(DATA_DIR, "sync-settings.json");
+let syncTimer = null;
+let lastSyncRunAt = null;
+function syncSettings() {
+  try {
+    const raw = JSON.parse(readFileSync(SYNC_SETTINGS_FILE(), "utf8"));
+    return {
+      autoSync: raw.autoSync !== false,
+      intervalMinutes: [1,5,10,15,30,60].includes(raw.intervalMinutes) ? raw.intervalMinutes : 5,
+    };
+  } catch { return { autoSync: true, intervalMinutes: 5 }; }
+}
+function saveSyncSettings(next) {
+  writeFileSync(SYNC_SETTINGS_FILE(), JSON.stringify(next, null, 2));
+  scheduleSync();
+  installMenu();
+}
+function scheduleSync() {
+  if (syncTimer) clearInterval(syncTimer);
+  const s = syncSettings();
+  if (!s.autoSync) return;
+  syncTimer = setInterval(() => syncNow(false), s.intervalMinutes * 60 * 1000);
+}
+
 function installMenu() {
+  const s = syncSettings();
+  const nextIn = s.autoSync && lastSyncRunAt
+    ? Math.max(0, Math.round((lastSyncRunAt + s.intervalMinutes * 60000 - Date.now()) / 60000))
+    : null;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: "POS", submenu: [
       { label: `Version ${VERSION}`, enabled: false },
       { label: "Check for Updates", click: () => checkForUpdates(true) },
       { label: "Sync Now", click: () => syncNow(true) },
+      { label: s.autoSync ? `Auto Sync: ON (every ${s.intervalMinutes} min${nextIn !== null ? `, next in ~${nextIn} min` : ""})` : "Auto Sync: OFF",
+        click: () => saveSyncSettings({ ...s, autoSync: !s.autoSync }) },
+      { label: "Auto Sync Interval", submenu: [1,5,10,15,30,60].map((m) => ({
+          label: `${m} minutes`, type: "radio", checked: s.intervalMinutes === m,
+          click: () => saveSyncSettings({ ...s, intervalMinutes: m }),
+        })) },
       { type: "separator" },
       { label: "Exit", click: () => app.quit() },
     ]},
@@ -240,7 +276,16 @@ async function boot() {
   await mainWindow.loadURL(`http://127.0.0.1:${APP_PORT}/`);
   checkForUpdates(false);
   syncNow(false);
-  setInterval(() => syncNow(false), 5 * 60 * 1000);
+  scheduleSync();
+  // Net wapas aate hi immediate sync: poll server reachability.
+  let wasOnline = true;
+  setInterval(() => {
+    http.get({ host: "cashcarry.asanaipos.com", port: 443, path: "/login", timeout: 4000 }, () => {})
+      .on("error", () => { wasOnline = false; });
+    // Simple online edge: navigator-style check via DNS-free fetch is
+    // covered by sync itself failing safe; interval sync retries.
+    if (!wasOnline) { wasOnline = true; syncNow(false); }
+  }, 60 * 1000);
   splash.close();
   log("POS counter open.");
 }

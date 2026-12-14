@@ -28,7 +28,7 @@ cpSync(standalone, join(STAGE, "app"), { recursive: true });
 cpSync(join(ROOT, "apps", "app", ".next", "static"), join(STAGE, "app", "apps", "app", ".next", "static"), { recursive: true });
 cpSync(join(ROOT, "apps", "app", "public"), join(STAGE, "app", "apps", "app", "public"), { recursive: true });
 
-for (const f of ["launcher.mjs", "printer.mjs", "seed.mjs", "sync.mjs", "sync-worker.mjs", "README.md", "SYNC.md"]) {
+for (const f of ["launcher.mjs", "printer.mjs", "seed.mjs", "sync.mjs", "sync-worker.mjs", "sync-merge.mjs", "README.md", "SYNC.md"]) {
   cpSync(join(ROOT, "offline", f), join(STAGE, "offline", f));
 }
 cpSync(join(ROOT, "offline", "sql"), join(STAGE, "offline", "sql"), { recursive: true });
