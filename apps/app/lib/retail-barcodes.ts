@@ -239,3 +239,20 @@ export function samePersonName(
   const y = (b ?? "").trim().toLowerCase();
   return x !== "" && x === y;
 }
+
+/**
+ * (Owner Dec 14, 2026 — "Nested item ka barcode id parent wali e
+ * arahi h") The code a bill LINE shows: a nested child's own
+ * barcode, never the parent's. Parent/base line = product
+ * barcode or SKU. Child without own barcode falls back to parent.
+ */
+export function lineDisplayCode(
+  product: { barcode?: string | null; sku?: string | null; units?: Array<{ id: string; barcode?: string | null }> } | null | undefined,
+  unitId: string | null | undefined,
+): string {
+  if (product && unitId) {
+    const unit = product.units?.find((u) => u.id === unitId);
+    if (unit?.barcode?.trim()) return unit.barcode.trim();
+  }
+  return product?.barcode?.trim() || product?.sku?.trim() || "";
+}

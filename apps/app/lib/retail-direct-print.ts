@@ -152,7 +152,7 @@ export async function sendPrinterTestPrint(input: {
     `Printer: ${printer}\n` +
     // Feed blank lines so the test slip clears the cutter and
     // never merges with the next bill (owner photo Dec 14).
-    `Direct printing is working.\n\n\n\n\n\n`;
+    `Direct printing is working.\n\n\n\n\n\n\n\n\n\n\n`;
   try {
     if (await isAsanPrintRunning()) {
       const sent = await printViaAsanPrint(printer, text);

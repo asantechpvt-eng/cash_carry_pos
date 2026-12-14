@@ -305,5 +305,5 @@ export function retailReceiptText(
   out.push(center("Powered by asanaipos.com", width));
   // Feed before cut: blank lines so the last lines clear the
   // cutter (owner photo Dec 14: YOU HAVE SAVED cut off).
-  return out.join("\n") + "\n\n\n\n\n\n";
+  return out.join("\n") + "\n\n\n\n\n\n\n\n\n\n\n";
 }

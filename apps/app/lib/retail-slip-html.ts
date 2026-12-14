@@ -42,7 +42,7 @@ function docWrap(widthPx: number, body: string): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<style>@page { margin: 0; } body { margin: 0; font-family: "Courier New", monospace; font-size: 13px; color: #111; }</style></head>` +
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 28px;">${body}</div></body></html>`
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 56px;page-break-after:always;">${body}</div></body></html>`
   );
 }
 

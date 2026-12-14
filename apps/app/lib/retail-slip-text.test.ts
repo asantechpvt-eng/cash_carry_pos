@@ -106,14 +106,14 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   assert.match(text, /NET AMOUNT\s+Rs 1,350/);
   assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
   assert.match(text, /YOU HAVE SAVED Rs\. 50/);
-  assert.ok(text.endsWith("\n\n\n\n\n\n"), "feed blank lines before cut");
+  assert.ok(text.endsWith("\n\n\n\n\n\n\n\n\n\n\n"), "feed blank lines before cut");
 });
 
 test("test print is a separate payload with feed, bill has no test header", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./retail-direct-print.ts", import.meta.url), "utf8");
   assert.match(src, /TEST PRINT - \$\{input\.roleLabel\}/);
-  assert.match(src, /Direct printing is working\.\\n\\n\\n\\n\\n\\n/);
+  assert.match(src, /Direct printing is working\.\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n/);
 });
 
 test("text slip clean: card + credit + note REFERENCE only when present", () => {

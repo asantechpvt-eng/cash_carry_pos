@@ -612,7 +612,7 @@ export function ManualReturnModal(props: {
                       {p.line.product.name}
                     </span>
                     <span className="block text-xs text-muted">
-                      {p.line.product.sku}
+                      {p.line.product.units.find((u) => u.id === p.line.unitId)?.barcode ?? p.line.product.sku}
                       {editable
                         ? ""
                         : " · rate locked (price change not allowed)"}

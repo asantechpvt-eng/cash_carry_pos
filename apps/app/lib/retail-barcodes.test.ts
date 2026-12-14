@@ -9,6 +9,7 @@ import {
   mintBarcodeSeries,
   nestedChainLabel,
   nestedLevels,
+  lineDisplayCode,
   samePersonName,
   slipUnitSuffix,
   stockLevelBreakdown,
@@ -88,4 +89,15 @@ test("slip duplicates: unit suffix + person name once (owner Dec 14)", () => {
   assert.equal(samePersonName("usman", "Usman"), true);
   assert.equal(samePersonName("Ahmed", "Usman"), false);
   assert.equal(samePersonName(null, "Usman"), false);
+});
+
+test("nested child line shows own barcode ID, parent shows parent (owner Dec 14)", () => {
+  const product = { barcode: "121212", sku: "121212", units: [
+    { id: "u500", barcode: "121213" }, { id: "u250", barcode: "121214" },
+  ]};
+  assert.equal(lineDisplayCode(product, "u500"), "121213");
+  assert.equal(lineDisplayCode(product, "u250"), "121214");
+  assert.equal(lineDisplayCode(product, null), "121212");
+  assert.equal(lineDisplayCode({ barcode: null, sku: "S1", units: [{ id: "u", barcode: null }] }, "u"), "S1");
+  assert.equal(lineDisplayCode(null, "u500"), "");
 });

@@ -127,7 +127,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { useRouter } from "next/navigation";
 import { isAsanPrintRunning } from "@/lib/asanprint-client";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
-import { slipUnitSuffix } from "@/lib/retail-barcodes";
+import { lineDisplayCode, slipUnitSuffix } from "@/lib/retail-barcodes";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
 import { retailUnitLabel } from "@/lib/retail-card";
 import {
@@ -3657,7 +3657,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       {p.name}
                     </span>
                     <span className="block font-mono text-[11px] text-muted">
-                      {p.barcode ?? p.sku}
+                      {(() => { const q = search.trim().toLowerCase(); const u = p.units?.find((x) => x.barcode?.toLowerCase() === q || x.unit_name.toLowerCase().includes(q)); return u?.barcode ?? p.barcode ?? p.sku; })()}
                     </span>
                   </span>
                   <span className="tnum shrink-0 text-right">
@@ -3772,7 +3772,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               {lines.map((line, lineIndex) => {
                 const step = qtyStepForBaseUnit(line.baseUnit);
                 const product = productById.get(line.productId);
-                const code = product?.barcode ?? product?.sku ?? "";
+                const code = lineDisplayCode(product, line.unitId);
                 // (194, owner Dec 3) The line's scheme /
                 // Default-Discount saving — the grid DISC shows
                 // manual + scheme and TOTAL is fully net, the

@@ -15,7 +15,7 @@
 // bill was held is honoured instead of silently kept stale.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatPaisa, formatPaisaDigits, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
-import { nestedDisplayName } from "@/lib/retail-barcodes";
+import { lineDisplayCode, nestedDisplayName } from "@/lib/retail-barcodes";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -8709,7 +8709,7 @@ export default function CounterApp() {
                 {lines.map((line, lineIndex) => {
                   const step = qtyStepForBaseUnit(line.baseUnit);
                   const product = productById.get(line.productId);
-                  const code = product?.barcode ?? product?.sku ?? null;
+                  const code = lineDisplayCode(product, line.unitId) || null;
                   // (194, owner Dec 3) Cards parity with the
                   // Classic grid: the card total is fully net of
                   // the line's scheme / Default-Discount saving
