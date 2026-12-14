@@ -271,9 +271,9 @@ export async function POST(req: Request) {
   ) {
     return forbidden("The Karigar role is only available for bakery tenants");
   }
-  if (parsed.password.length < 8) {
+  if (parsed.password.length < 4) {
     return NextResponse.json(
-      { error: "Password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { error: "Password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }

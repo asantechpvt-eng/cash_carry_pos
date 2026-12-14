@@ -144,9 +144,9 @@ export async function POST(req: Request) {
   if (!EMAIL_RE.test(ownerEmail)) {
     return NextResponse.json({ error: "Owner email is invalid" }, { status: 400 });
   }
-  if (ownerPassword.length < 8) {
+  if (ownerPassword.length < 4) {
     return NextResponse.json(
-      { error: "Owner password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { error: "Owner password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }

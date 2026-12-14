@@ -618,7 +618,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
     if (createLogin) {
       if (!newEmail.trim()) { setError("Enter the login email"); return; }
       if (!newRole) { setError("Choose a role"); return; }
-      if (newPassword.length < 8) { setError("Password must be at least 8 characters"); return; }
+      if (newPassword.length < 4) { setError("Password must be at least 4 characters"); return; }
       if (newPin && !/^\d{4,6}$/.test(newPin)) { setError("PIN must be 4–6 digits"); return; }
     }
     const validationError = profileValidationError();
@@ -808,7 +808,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               <Field label="Login email">
                 <input className={inputCls} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="name@shop.pk" required />
               </Field>
-              <Field label="Password" hint="At least 8 characters — the staff member logs in with this.">
+              <Field label="Password" hint="At least 4 characters — the staff member logs in with this.">
                 <input className={inputCls} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
               </Field>
               <Field label="PIN (optional)" hint="4–6 digits for till approvals. Leave blank for none.">

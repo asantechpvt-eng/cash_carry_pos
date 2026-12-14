@@ -480,7 +480,7 @@ export default function UsersApp() {
                 </select>
               </Field>
             )}
-            <Field label="Password" hint="At least 8 characters.">
+            <Field label="Password" hint="At least 4 characters.">
               <input
                 className={inputCls}
                 type="password"
@@ -821,7 +821,7 @@ export default function UsersApp() {
                           <tr key={`${u.user_id}-password`} className={trCls}>
                             <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
-                                <Field label="New password" hint="At least 8 characters.">
+                                <Field label="New password" hint="At least 4 characters.">
                                   <input
                                     className={inputCls}
                                     type="password"

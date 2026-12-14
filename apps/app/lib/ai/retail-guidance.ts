@@ -1822,13 +1822,13 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open Payroll & HR, then Employees.",
         "Press Add staff member and fill Full name, Login email, Phone, Role, Branch and Inventory section (required).",
-        "Set the Login password (at least 8 characters) and the PIN (4–6 digits).",
+        "Set the Login password (at least 4 characters) and the PIN (4–6 digits).",
         "Save — the staff member can log in with the email and password. Salary and pay settings are not on this form; they live in Payroll & HR (owner only).",
       ],
       roman: [
         "Payroll & HR kholein, phir Employees.",
         "Add staff member dabayein aur Full name, Login email, Phone, Role, Branch aur Inventory section (required) bharein.",
-        "Login password (kam se kam 8 characters) aur PIN (4–6 digits) set karein.",
+        "Login password (kam se kam 4 characters) aur PIN (4–6 digits) set karein.",
         "Save karein — staff member email aur password se log in kar sakta hai. Salary aur pay settings is form par nahi hain; wo Payroll & HR mein hain (sirf owner).",
       ],
       ur: [
