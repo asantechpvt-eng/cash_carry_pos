@@ -625,11 +625,20 @@ export default function ProductsCatalog({
     category: initialNewCategory ?? "",
   });
   const [editing, setEditing] = useState<RetailProductRow | null>(null);
+  // Owner Dec 14, 2026: "Add product ko by default collapse
+  // lgao" — the Add/Edit form starts COLLAPSED on page load
+  // (header only), so the product list is right there. Edit
+  // from the list (or the top Add product button) opens it
+  // expanded and smooth-scrolls the screen to it. The one
+  // exception: arriving via ?newCategory= means the owner
+  // came here to add, so the form starts open.
+  const [formOpen, setFormOpen] = useState(Boolean(initialNewCategory));
   const [step, setStep] = useState<"form" | "preview">("form");
   const [fieldErrors, setFieldErrors] = useState<DraftErrors>({});
   const [busy, setBusy] = useState(false);
 
   const formRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   // (speed-46810) The list page: one server page (100 rows) with
   // the current search + filters as SQL params. A stale response
@@ -727,6 +736,21 @@ export default function ProductsCatalog({
   const scrollToForm = () =>
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
+  /** Owner Dec 14, 2026: Edit/Add opens the (collapsed-by-
+   *  default) form expanded and the screen smooth-scrolls to
+   *  it — "edit product ka collapse open ho k screen waha
+   *  pohnch jay". Focus lands on the first field (Product
+   *  name) once the open render has painted. */
+  function openFormAndScroll() {
+    setFormOpen(true);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollToForm();
+        nameInputRef.current?.focus({ preventScroll: true });
+      });
+    });
+  }
+
   function resetForm() {
     setDraft(emptyProductDraft);
     setEditing(null);
@@ -739,11 +763,21 @@ export default function ProductsCatalog({
     setAltBarcodes(null);
     setAltError(null);
     setAltPopup(null);
+    // Cancel / save done: back to the collapsed header, so
+    // the list is right below the notice — no endless form.
+    setFormOpen(false);
+  }
+
+  /** Cancel from the form/preview: collapse and bring the
+   *  (now one-line) form header + list back into view. */
+  function cancelForm() {
+    resetForm();
+    requestAnimationFrame(() => scrollToForm());
   }
 
   function startNew() {
     resetForm();
-    scrollToForm();
+    openFormAndScroll();
   }
 
   // (170, Candela C2) Save the grouping popup: create the row, then
@@ -798,7 +832,7 @@ export default function ProductsCatalog({
     setError(null);
     void loadBom(product.id);
     void loadAltBarcodes(product.id);
-    scrollToForm();
+    openFormAndScroll();
   }
 
   // (171, Candela C3) BOM + alternate barcodes for the product being
@@ -1032,6 +1066,9 @@ export default function ProductsCatalog({
       const wasEditing = editing;
       resetForm();
       await load();
+      // Saved: form collapsed (resetForm), bring its header +
+      // the success notice + list back into view.
+      requestAnimationFrame(() => scrollToForm());
       if (wasEditing && detail?.product.id === wasEditing.id) setDetail(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -1133,8 +1170,11 @@ export default function ProductsCatalog({
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
       {/* ---------------- New / Edit + Preview → Confirm ---------------- */}
-      <div ref={formRef} className="retail-product-form">
+      <div ref={formRef} className="retail-product-form scroll-mt-4">
         <Card
+          collapsible
+          open={formOpen}
+          onOpenChange={setFormOpen}
           title={
             step === "preview"
               ? editing
@@ -1269,7 +1309,7 @@ export default function ProductsCatalog({
                 <button type="button" className={btnCls} disabled={busy} onClick={() => void onConfirm()}>
                   {busy ? "Saving…" : editing ? "Confirm & Save changes" : "Confirm & Add product"}
                 </button>
-                <button type="button" className={btnGhostCls} disabled={busy} onClick={resetForm}>
+                <button type="button" className={btnGhostCls} disabled={busy} onClick={cancelForm}>
                   Cancel
                 </button>
               </div>
@@ -1307,6 +1347,7 @@ export default function ProductsCatalog({
                 <div className="grid gap-y-1">
                 <Row label="Product name">
                   <input
+                    ref={nameInputRef}
                     value={draft.name}
                     onChange={(e) => { set({ name: e.target.value }); if (fieldErrors.name) setFieldErrors((f) => ({ ...f, name: undefined })); }}
                     className={`${inputCls} ${fieldErrors.name ? errCls : ""}`}
@@ -2139,7 +2180,7 @@ export default function ProductsCatalog({
                 </label>
                 <div className="ml-auto flex items-center gap-2">
                   <button type="submit" className={btnCls}>{editing ? "Preview changes →" : "Preview product →"}</button>
-                  {editing && <button type="button" className={btnGhostCls} onClick={resetForm}>Cancel</button>}
+                  <button type="button" className={btnGhostCls} onClick={cancelForm}>Cancel</button>
                 </div>
               </div>
               <ErrorBox error={error} onDismiss={() => setError(null)} />

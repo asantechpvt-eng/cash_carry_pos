@@ -298,6 +298,8 @@ export function Card({
   collapsible = false,
   defaultOpen = false,
   summary,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   /** Plain text on most screens; a node where a heading carries a
    *  mark of its own (e.g. a section's colour dot — SectionName). */
@@ -312,8 +314,21 @@ export function Card({
   collapsible?: boolean;
   defaultOpen?: boolean;
   summary?: ReactNode;
+  /** Controlled open state (owner Dec 14, 2026: Product
+   *  Definition Add product starts collapsed, but Edit/Add
+   *  must open it from code and scroll to it). When set, the
+   *  parent owns the state; the header click reports through
+   *  onOpenChange instead of toggling internal state. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean | ((o: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(open) : next;
+    if (controlledOpen === undefined) setInternalOpen(value);
+    onOpenChange?.(value);
+  };
   const heading = (
     <>
       <span className="card-heading-mark h-4 w-1 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
