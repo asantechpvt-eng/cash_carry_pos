@@ -958,7 +958,7 @@ export default function UsersApp() {
                 <table className="text-sm">
                   <thead className={theadCls}>
                     <tr>
-                      <th className={`${thCls} sticky left-0 z-10 bg-surface`}>
+                      <th className={`${thCls} sticky left-0 z-10 bg-panel`}>
                         User
                       </th>
                       {PERMISSION_TABS.map((tab) => (
@@ -997,7 +997,7 @@ export default function UsersApp() {
                           className={`${trCls} cursor-pointer ${selected ? "bg-emerald-500/10" : ""}`}
                           onClick={() => setSelectedUserId(u.user_id)}
                         >
-                          <td className={`${tdCls} sticky left-0 z-10 min-w-[180px] bg-surface font-medium`}>
+                          <td className={`${tdCls} sticky left-0 z-10 min-w-[180px] bg-panel font-medium`}>
                             {u.full_name}
                             {selected && (
                               <span className="ml-2 text-xs font-semibold text-emerald-700">
@@ -1095,7 +1095,7 @@ export default function UsersApp() {
               onClick={() => setTabPopup(null)}
             >
               <div
-                className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-surface p-5 shadow-xl"
+                className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-panel p-5 shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="mb-1 flex items-start justify-between gap-3">
