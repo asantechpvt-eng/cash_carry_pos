@@ -16,6 +16,7 @@ import {
   resolveUserRole,
   type SessionClaims,
 } from "@/lib/auth";
+import { activeSessionStillHeld } from "@/lib/active-session";
 import {
   FEATURE_LABELS,
   tenantBakeryAllowed,
@@ -36,7 +37,23 @@ export const unauthorized = () => error(401, "Not signed in");
 export const forbidden = (m = "Not allowed for your role") => error(403, m);
 
 export async function requireSession(): Promise<SessionClaims | null> {
-  return readSession();
+  const session = await readSession();
+  if (!session) return null;
+  // One account, one active login (owner Dec 15, 2026): a token that
+  // claimed the account at login dies the moment the account is
+  // released (logout / owner force logout / stale takeover) — the
+  // registry check is one indexed lookup and also touches the
+  // heartbeat. Pre-feature tokens carry no session id and are
+  // grandfathered until logout/expiry; /api/me claims for them.
+  if (session.sessionId) {
+    const held = await activeSessionStillHeld({
+      tenantId: session.tenantId,
+      userId: session.userId,
+      sessionId: session.sessionId,
+    }).catch(() => true); // registry hiccup must never lock the till
+    if (!held) return null;
+  }
+  return session;
 }
 
 /**

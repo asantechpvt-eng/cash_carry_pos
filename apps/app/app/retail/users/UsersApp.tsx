@@ -57,6 +57,8 @@ interface RetailUserRow {
   role_name: string | null;
   branch_name: string | null;
   has_pin: boolean;
+  logged_in?: boolean;
+  session_source?: string | null;
   permissions: string[];
   permissions_custom: boolean;
 }
@@ -382,6 +384,15 @@ export default function UsersApp() {
     }, "Password reset — give the new password to the user.");
   }
 
+  async function onForceLogout(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/force-logout`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    }, `${u.full_name} logged out — they can log in again now.`);
+  }
+
   async function onToggleActive(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}/active`, {
@@ -572,6 +583,11 @@ export default function UsersApp() {
                             ) : (
                               <Pill tone="red">Inactive</Pill>
                             )}
+                            {u.logged_in && (
+                              <span className="block text-xs text-muted">
+                                Logged in{u.session_source === "offline" ? " (offline POS)" : ""}
+                              </span>
+                            )}
                           </td>
                           <td className={`${tdCls} text-right`}>
                             {manage ? (
@@ -630,6 +646,16 @@ export default function UsersApp() {
                                 >
                                   Reset password
                                 </button>
+                                {isOwner && !isMe && u.logged_in && (
+                                  <button
+                                    type="button"
+                                    className={btnDangerCls}
+                                    disabled={busy}
+                                    onClick={() => void onForceLogout(u)}
+                                  >
+                                    Force logout
+                                  </button>
+                                )}
                                 {!isMe && (
                                   <button
                                     type="button"

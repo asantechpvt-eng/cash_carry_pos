@@ -91,11 +91,16 @@ export async function GET() {
               u.staff_code, u.is_active, u.branch_id,
               r.name AS role_name, b.name AS branch_name,
               (c.pin_hash IS NOT NULL) AS has_pin,
+              (s.user_id IS NOT NULL
+                 AND s.last_seen_at > now() - interval '30 minutes')
+                AS logged_in,
+              s.source AS session_source,
               u.created_at
          FROM users u
          LEFT JOIN roles r ON r.id = u.role_id
          LEFT JOIN branches b ON b.id = u.branch_id
          LEFT JOIN user_credentials c ON c.user_id = u.id
+         LEFT JOIN user_active_sessions s ON s.user_id = u.id
         -- Record-only staff (owner Dec 8, 2026: email NULL + role NULL)
         -- are payroll records, not login accounts — they never appear
         -- on the Users screen; they live under Payroll & HR.
