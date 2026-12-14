@@ -83,7 +83,7 @@ export function RetailReceipt({
   return (
     <>
       <style>{SCREEN_HIDE_CSS}</style>
-      <div className="receipt-print retail-receipt-print mx-auto max-w-[372px] rounded-sm bg-white p-3 font-mono text-[13px] leading-5 text-neutral-900">
+      <div className="receipt-print retail-receipt-print mx-auto max-w-[320px] rounded-sm bg-white p-4 font-mono text-[13px] leading-5 text-neutral-900">
         <div className="text-center">
           {receipt.logoUrl && (
             <img

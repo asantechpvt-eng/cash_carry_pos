@@ -42,7 +42,9 @@ function docWrap(widthPx: number, body: string): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<style>@page { margin: 0; } body { margin: 0; font-family: "Courier New", monospace; font-size: 13px; color: #111; }</style></head>` +
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 56px;page-break-after:always;">${body}</div></body></html>`
+    // Safe side margins + long bottom feed (owner Dec 15 photo:
+    // edges cut, previous footer stuck to next slip).
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 12px 96px;page-break-after:always;">${body}</div></body></html>`
   );
 }
 
@@ -98,7 +100,8 @@ export function retailReceiptHtml(
   opts: { bill: boolean; printBalance?: boolean },
 ): string {
   return docWrap(
-    receipt.paper_width_mm === 58 ? 260 : 372,
+    // 320px fits the 80mm printable area with margins (372 cut).
+    receipt.paper_width_mm === 58 ? 240 : 320,
     retailReceiptBodyHtml(receipt, opts),
   );
 }

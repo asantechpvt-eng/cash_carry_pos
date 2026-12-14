@@ -147,12 +147,13 @@ export async function sendPrinterTestPrint(input: {
   const printer = input.printer.trim();
   if (!printer) return "failed";
   const text =
-    `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
-    `TEST PRINT - ${input.roleLabel}\n` +
-    `Printer: ${printer}\n` +
+    // 1-space left inset like the bill slip (edges cut, Dec 15).
+    ` ${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
+    ` TEST PRINT - ${input.roleLabel}\n` +
+    ` Printer: ${printer}\n` +
     // Feed blank lines so the test slip clears the cutter and
-    // never merges with the next bill (owner photo Dec 14).
-    `Direct printing is working.\n\n\n\n\n\n\n\n\n\n\n`;
+    // never merges with the next bill (owner photos Dec 14-15).
+    ` Direct printing is working.${"\n".repeat(18)}`;
   try {
     if (await isAsanPrintRunning()) {
       const sent = await printViaAsanPrint(printer, text);

@@ -61,7 +61,13 @@ export function retailReceiptText(
   receipt: ReceiptData,
   opts: { bill: boolean; printBalance?: boolean },
 ): string {
-  const width = receipt.paper_width_mm === 58 ? 32 : 48; // 80mm full width (owner Dec 14: right space khatam)
+  // (Owner Dec 15, 2026 photo, POS-80 real print) 48 chars is
+  // wider than the printable area: first chars cut on the left,
+  // last digit cut on the right (CASH PAID 220 printed "20").
+  // 44-char content + a 1-space left inset (added at return)
+  // keeps every amount fully inside with a safe margin both
+  // sides; 58mm paper gets the same treatment (30 + inset).
+  const width = receipt.paper_width_mm === 58 ? 30 : 44;
   const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
@@ -303,7 +309,12 @@ export function retailReceiptText(
   );
   if (opts.bill) out.push(center("This bill is not a paid receipt.", width));
   out.push(center("Powered by asanaipos.com", width));
-  // Feed before cut: blank lines so the last lines clear the
-  // cutter (owner photo Dec 14: YOU HAVE SAVED cut off).
-  return out.join("\n") + "\n\n\n\n\n\n\n\n\n\n\n";
+  // Left inset: one leading space on every line so nothing
+  // prints on the paper edge (owner Dec 15 photo: left chars
+  // cut). Longest possible line = 1 + 44 = 45 chars.
+  const inset = out.map((line) => ` ${line}`);
+  // Feed before cut: generous blank lines so the footer clears
+  // the cutter/tear bar and never sticks to the top of the next
+  // slip (owner photos Dec 14-15: previous footer on next bill).
+  return inset.join("\n") + "\n".repeat(18);
 }

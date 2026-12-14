@@ -52,7 +52,10 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /YOU HAVE SAVED Rs\. 90/);
   assert.doesNotMatch(text, /restaurant|kitchen|takeaway|dine/i);
   for (const line of text.split("\n")) {
-    assert.ok(line.length <= 48, `line too wide (${line.length}): ${line}`);
+    // Dec 15 POS-80 photo: 48 chars cut both edges. Content is
+    // 44 + 1-space left inset = max 45, amounts fully inside.
+    assert.ok(line.length <= 45, `line too wide (${line.length}): ${line}`);
+    if (line.trim()) assert.ok(line.startsWith(" "), `no left inset: ${line}`);
   }
 });
 
@@ -106,14 +109,18 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   assert.match(text, /NET AMOUNT\s+Rs 1,350/);
   assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
   assert.match(text, /YOU HAVE SAVED Rs\. 50/);
-  assert.ok(text.endsWith("\n\n\n\n\n\n\n\n\n\n\n"), "feed blank lines before cut");
+  assert.ok(text.endsWith("\n".repeat(18)), "feed blank lines before cut");
+  // Amounts complete at the right edge, never cut (Dec 15:
+  // CASH PAID 220 printed "20" at 48 chars).
+  const cashLine = text.split("\n").find((l) => l.includes("CASH PAID")) ?? "";
+  assert.ok(cashLine.endsWith("1,350") && cashLine.length <= 45, cashLine);
 });
 
 test("test print is a separate payload with feed, bill has no test header", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./retail-direct-print.ts", import.meta.url), "utf8");
   assert.match(src, /TEST PRINT - \$\{input\.roleLabel\}/);
-  assert.match(src, /Direct printing is working\.\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n/);
+  assert.match(src, /Direct printing is working\.\$\{"\\n"\.repeat\(18\)\}/);
 });
 
 test("text slip clean: card + credit + note REFERENCE only when present", () => {
