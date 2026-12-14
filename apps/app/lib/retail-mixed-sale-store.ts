@@ -66,7 +66,7 @@ export type CreateMixedSaleOutcome =
       mixed?: undefined;
       ret?: undefined;
     }
-  | { error: string; status: number; code?: string };
+  | { error: string; status: number; code?: string; shortPaisa?: number; overPaisa?: number; totalPaisa?: number; receivedPaisa?: number };
 
 /**
  * Create a mixed bill: a new sale carrying return lines from
@@ -209,7 +209,7 @@ export type CreateBillReturnSaleOutcome =
       mixed?: undefined;
       ret?: undefined;
     }
-  | { error: string; status: number; code?: string };
+  | { error: string; status: number; code?: string; shortPaisa?: number; overPaisa?: number; totalPaisa?: number; receivedPaisa?: number };
 
 /**
  * Create a bill carrying negative-quantity return lines: a new

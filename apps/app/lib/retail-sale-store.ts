@@ -30,6 +30,7 @@ import { computeCouponDiscountPaisa } from "@/lib/retail-coupons";
 import { fetchCouponByCode, redeemCoupon } from "@/lib/retail-coupons-store";
 import { fetchRetailCounterSettings } from "@/lib/retail-counter-settings-store";
 import { computeCheckoutLinePaisa } from "@/lib/retail-checkout";
+import { MAX_CASH_OVER_PAISA } from "@/lib/retail-cash-short";
 import {
   computeCustomerDiscountPaisa,
   effectiveCustomerDiscountPercent,
@@ -348,7 +349,15 @@ export type CreateSaleOutcome =
        *  sale never carries a recorded return. */
       ret?: undefined;
     }
-  | { error: string; status: number; code?: string };
+  | {
+      error: string;
+      status: number;
+      code?: string;
+      shortPaisa?: number;
+      overPaisa?: number;
+      totalPaisa?: number;
+      receivedPaisa?: number;
+    };
 
 /**
  * Create a completed retail sale. Returns a plain outcome object —
@@ -1354,6 +1363,29 @@ export async function createRetailSale(
     const legsTotal = input.splitLegs.reduce((s, l) => s + l.amountPaisa, 0);
     // (189) The legs settle the NET payable on a mixed bill.
     if (legsTotal !== netPayablePaisa) {
+      // (Owner Dec 15, 2026) Split kam ya Rs 4,999 se zyada over:
+      // counter wahi Payment short / too much popup sound ke
+      // saath dikhata hai.
+      if (legsTotal < netPayablePaisa) {
+        return {
+          error: "Payment short",
+          status: 400,
+          code: "payment_short",
+          shortPaisa: netPayablePaisa - legsTotal,
+          totalPaisa: netPayablePaisa,
+          receivedPaisa: legsTotal,
+        };
+      }
+      if (legsTotal - netPayablePaisa > MAX_CASH_OVER_PAISA) {
+        return {
+          error: "Payment too much",
+          status: 400,
+          code: "payment_too_much",
+          overPaisa: legsTotal - netPayablePaisa,
+          totalPaisa: netPayablePaisa,
+          receivedPaisa: legsTotal,
+        };
+      }
       return {
         error: "The split payment legs must add up to the bill total",
         status: 400,
@@ -1382,10 +1414,30 @@ export async function createRetailSale(
     // the legs-sum check above — a Credit leg is khata, not
     // money in hand, so given legitimately sits below the net.
     return {
-      error: `Amount given is less than the bill total of Rs ${(
-        netPayablePaisa / 100
-      ).toLocaleString("en-PK")}`,
+      error: "Payment short",
       status: 400,
+      code: "payment_short",
+      shortPaisa: netPayablePaisa - totals.given_paisa,
+      totalPaisa: netPayablePaisa,
+      receivedPaisa: totals.given_paisa,
+    };
+  }
+  // (Owner Dec 15, 2026) Cash zyada diff max Rs 4,999 allow
+  // (change wapas), zyada block — bill 2,005 cash 7,004 allow,
+  // 7,005 block. PARTIAL/credit explicit flow unchanged.
+  if (
+    !isPartial &&
+    !input.splitLegs &&
+    effectiveMethod === "cash" &&
+    totals.given_paisa - netPayablePaisa > MAX_CASH_OVER_PAISA
+  ) {
+    return {
+      error: "Payment too much",
+      status: 400,
+      code: "payment_too_much",
+      overPaisa: totals.given_paisa - netPayablePaisa,
+      totalPaisa: netPayablePaisa,
+      receivedPaisa: totals.given_paisa,
     };
   }
 

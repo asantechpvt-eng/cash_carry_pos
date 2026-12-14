@@ -187,6 +187,15 @@ import {
 } from "@/lib/retail-split";
 import { grossProfitEstimatePaisa } from "@/lib/retail-dashboard";
 import {
+  isCashOverPaid,
+  isCashShortPaid,
+  paymentOverPaisa,
+  paymentShortPaisa,
+  splitOverPaisa,
+  splitShortPaisa,
+} from "@/lib/retail-cash-short";
+import { playPaymentShortSound } from "@/app/components/alerts";
+import {
   buildStickerLabels,
   retailStickersHtml,
 } from "@/lib/retail-stickers";
@@ -1238,6 +1247,36 @@ export default function CounterApp() {
     };
   } | null>(null);
   const negativeStockConfirmedRef = useRef(false);
+  // (Owner Dec 15, 2026) Cash-short block popup: cash kam par bill
+  // End nahi hoga — "Payment short" popup WITH SOUND, short amount
+  // saaf, KOI button nahi; Esc / click outside band, cashier cash
+  // theek kare. No rounding tolerance.
+  const [cashShortPopup, setCashShortPopup] = useState<{
+    kind: "short" | "over";
+    amountPaisa: number;
+    totalPaisa: number;
+    receivedPaisa: number;
+  } | null>(null);
+  const showCashShortPopup = (totalPaisa: number, receivedPaisa: number) => {
+    setCashShortPopup({
+      kind: "short",
+      amountPaisa: paymentShortPaisa(totalPaisa, receivedPaisa),
+      totalPaisa,
+      receivedPaisa,
+    });
+    playPaymentShortSound();
+  };
+  // Cash zyada diff Rs 4,999 se zyada — same popup, same sound,
+  // no button (owner Dec 15, 2026).
+  const showCashOverPopup = (totalPaisa: number, receivedPaisa: number) => {
+    setCashShortPopup({
+      kind: "over",
+      amountPaisa: paymentOverPaisa(totalPaisa, receivedPaisa),
+      totalPaisa,
+      receivedPaisa,
+    });
+    playPaymentShortSound();
+  };
   // (Owner Dec 9 2026 ~08:38, Nimbus-style) Punch-time Yes/No:
   // an add that takes the bill past the branch on-hand parks
   // here until the cashier answers. Yes replays the exact add;
@@ -2705,6 +2744,7 @@ export default function CounterApp() {
   useEscapeClose(negativeStockConfirm !== null, () =>
     setNegativeStockConfirm(null),
   );
+  useEscapeClose(cashShortPopup !== null, () => setCashShortPopup(null));
   const submitCardsDeleteRow = () => {
     const ls = linesRef.current;
     const n = Math.trunc(Number(cardsDeleteRowText));
@@ -4466,8 +4506,25 @@ export default function CounterApp() {
       : effectiveCheckoutStatus !== "unpaid" &&
         BANKED_TENDERS.includes(checkoutMethod) &&
         !effectivePaymentBankId);
+  // Cash short / zyada par Complete click bhi popup laye (disabled
+  // button khamosh rehta) — completion intercept block karta hai.
+  const cashBlockAttempt =
+    !splitOpen &&
+    (isCashShortPaid({
+      method: checkoutMethod,
+      paymentStatus: effectiveCheckoutStatus,
+      totalPaisa: netPayable,
+      receivedPaisa,
+    }) ||
+      isCashOverPaid({
+        method: checkoutMethod,
+        paymentStatus: effectiveCheckoutStatus,
+        totalPaisa: netPayable,
+        receivedPaisa,
+      }));
   const canCompleteCheckout =
-    (splitOpen ? railSplit.ok : checkoutValidation.ok) &&
+    ((splitOpen ? railSplit.ok : checkoutValidation.ok) ||
+      cashBlockAttempt) &&
     isValidCheckoutSaleDate(saleDate, todayInKarachi()) &&
     !bankRequiredMissing;
   // Show Profit (145): the payable total minus the lines at their
@@ -6449,6 +6506,43 @@ export default function CounterApp() {
       );
       return "failed";
     }
+    // (Owner Dec 15, 2026) Cash-short / cash-zyada block: PAID
+    // cash kam ho, ya extra diff Rs 4,999 se zyada ho, bill End
+    // nahi hoga — English popup WITH SOUND, KOI button nahi.
+    // Credit/PARTIAL explicit flow unchanged. Split legs kam ya
+    // Rs 4,999 se zyada over hon to wahi popup.
+    if (lines.length > 0 && netPayable > 0) {
+      if (inSplitMode) {
+        if (splitShortPaisa(netPayable, splitLegsTotalPaisa) > 0) {
+          showCashShortPopup(netPayable, splitLegsTotalPaisa);
+          return "failed";
+        }
+        if (splitOverPaisa(netPayable, splitLegsTotalPaisa) > 0) {
+          showCashOverPopup(netPayable, splitLegsTotalPaisa);
+          return "failed";
+        }
+      } else if (
+        isCashShortPaid({
+          method: effMethod,
+          paymentStatus: effStatus,
+          totalPaisa: netPayable,
+          receivedPaisa: effReceivedPaisa,
+        })
+      ) {
+        showCashShortPopup(netPayable, effReceivedPaisa ?? 0);
+        return "failed";
+      } else if (
+        isCashOverPaid({
+          method: effMethod,
+          paymentStatus: effStatus,
+          totalPaisa: netPayable,
+          receivedPaisa: effReceivedPaisa,
+        })
+      ) {
+        showCashOverPopup(netPayable, effReceivedPaisa ?? 0);
+        return "failed";
+      }
+    }
     if (inSplitMode) {
       if (!railSplit.ok) {
         setSplitError(railSplit.error);
@@ -6662,6 +6756,22 @@ export default function CounterApp() {
             pending: { approvalPin, overrides, fromRail: opts?.fromRail },
           });
           return "needs-negative-stock-confirm";
+        }
+        // Server cash-short / zyada block (race: total badal gaya)
+        // — wahi popup sound ke saath.
+        if (data.code === "payment_short" || data.code === "payment_too_much") {
+          const received =
+            typeof data.receivedPaisa === "number"
+              ? data.receivedPaisa
+              : (effReceivedPaisa ?? splitLegsTotalPaisa);
+          const total =
+            typeof data.totalPaisa === "number" ? data.totalPaisa : netPayable;
+          if (data.code === "payment_short") {
+            showCashShortPopup(total, received);
+          } else {
+            showCashOverPopup(total, received);
+          }
+          return "failed";
         }
         reportError(data.error ?? "The bill could not be completed.");
         if (res.status === 409) {
@@ -6954,9 +7064,16 @@ export default function CounterApp() {
         })();
         return;
       }
-      const typed = receivedRupees;
-      openCheckout();
-      setReceivedRupees(typed);
+      // (Owner Dec 15, 2026) Classic cash kam: bill End nahi,
+      // Payment short popup sound ke saath. PARTIAL explicit
+      // (customer + status partial) purana modal flow rakhta hai.
+      if (effectiveCheckoutStatus === "partial" && selectedCustomer) {
+        const typed = receivedRupees;
+        openCheckout();
+        setReceivedRupees(typed);
+        return;
+      }
+      showCashShortPopup(netPayable, tendered);
       return;
     }
     openCheckout();
@@ -10716,6 +10833,56 @@ export default function CounterApp() {
                 Sell anyway
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cash-short / cash-zyada block popup (owner Dec 15, 2026):
+          English, sound on open, KOI button nahi — Esc ya click
+          outside band hota hai, cashier cash theek kare. */}
+      {cashShortPopup && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 am-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={
+            cashShortPopup.kind === "short" ? "Payment short" : "Payment too much"
+          }
+          onClick={() => setCashShortPopup(null)}
+        >
+          <div
+            className="w-[min(380px,94vw)] rounded-[5px] border-2 border-red-600 bg-panel p-5 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-xl font-black text-red-600">
+              {cashShortPopup.kind === "short"
+                ? "Payment short"
+                : "Payment too much"}
+            </h2>
+            <p className="mt-2 text-base font-bold text-ink">
+              {cashShortPopup.kind === "short"
+                ? `Cash is short by ${formatPaisa(cashShortPopup.amountPaisa)}`
+                : `Cash is ${formatPaisa(cashShortPopup.amountPaisa)} too much`}
+            </p>
+            <div className="mt-3 space-y-1 text-sm text-muted">
+              <p>
+                Bill total:{" "}
+                <span className="font-bold text-ink">
+                  {formatPaisa(cashShortPopup.totalPaisa)}
+                </span>
+              </p>
+              <p>
+                Cash received:{" "}
+                <span className="font-bold text-ink">
+                  {formatPaisa(cashShortPopup.receivedPaisa)}
+                </span>
+              </p>
+            </div>
+            <p className="mt-4 text-xs text-muted">
+              {cashShortPopup.kind === "short"
+                ? "Take the full cash first. Press Esc or click outside to close."
+                : "Extra cash can be at most Rs 4,999. Press Esc or click outside to close."}
+            </p>
           </div>
         </div>
       )}

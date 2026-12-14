@@ -419,7 +419,7 @@ export async function POST(req: Request) {
       // counter can offer the confirm popup instead of a dead end.
       return outcome.code
         ? NextResponse.json(
-            { error: outcome.error, code: outcome.code },
+            { error: outcome.error, code: outcome.code, shortPaisa: outcome.shortPaisa, overPaisa: outcome.overPaisa, totalPaisa: outcome.totalPaisa, receivedPaisa: outcome.receivedPaisa },
             { status: outcome.status },
           )
         : error(outcome.status, outcome.error);
