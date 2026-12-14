@@ -8,6 +8,9 @@ import {
   RETAIL_PERMISSION_KEYS,
   salePermissionNeeds,
   validatePermissionGrant,
+  PERMISSION_TABS,
+  applyTabTicks,
+  tabMainOn,
 } from "./retail-permissions-core.ts";
 
 test("existing users keep today's access: no rows = legacy role set", () => {
@@ -201,5 +204,27 @@ test("sale payload needs: discount / price / credit / returns detected", () => {
   assert.deepEqual(
     salePermissionNeeds({ ...base, hasReturnLines: true }),
     ["sell", "returns"],
+  );
+});
+
+test("permission breakdown: every tick is in a tab, main tick = any inner", () => {
+  const covered = new Set(PERMISSION_TABS.flatMap((t) => t.inner));
+  for (const key of RETAIL_PERMISSION_KEYS) assert.ok(covered.has(key), key);
+  for (const tab of PERMISSION_TABS) {
+    assert.ok(tab.inner.length > 0, tab.label);
+    for (const k of tab.inner) assert.ok(RETAIL_PERMISSION_KEYS.includes(k), k);
+  }
+  const stock = PERMISSION_TABS.find((t) => t.label === "Stock")!;
+  assert.equal(tabMainOn(stock, ["sell"]), false);
+  assert.equal(tabMainOn(stock, ["sell", "stock_view"]), true);
+  // Popup save replaces only that tab's inner ticks.
+  assert.deepEqual(
+    applyTabTicks(["sell", "stock_view", "labels", "expenses"], stock, ["stock_adjust"]).sort(),
+    ["expenses", "sell", "stock_adjust"],
+  );
+  // Main OFF clears the tab inner ticks, other work stays.
+  assert.deepEqual(
+    applyTabTicks(["sell", "stock_view", "expenses"], stock, []).sort(),
+    ["expenses", "sell"],
   );
 });

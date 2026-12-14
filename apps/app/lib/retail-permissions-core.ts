@@ -93,6 +93,85 @@ export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
 
 export type RetailPermissionKey = (typeof RETAIL_PERMISSIONS)[number]["key"];
 
+// Permission breakdown by main tab (owner Dec 15, 2026): the
+// access matrix columns are the sidebar tab names. Clicking a
+// tab opens its inner options; each inner option is one of the
+// permission ticks above, so the server gates stay exactly the
+// same. Main tick ON (any inner ticked) = the tab shows in that
+// user's sidebar with only the ticked inner work open; main tick
+// OFF (no inner ticked) = the tab does not show at all. A tick
+// can belong to more than one tab (e.g. See reports opens
+// Reports, Sales and Dashboard) — the popup says so plainly.
+export interface PermissionTab {
+  key: string;
+  label: string;
+  href: string;
+  inner: readonly string[];
+}
+
+export const PERMISSION_TABS: readonly PermissionTab[] = [
+  { key: "counter", label: "Sale And Return", href: "/retail/counter", inner: ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale"] },
+  { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"] },
+  { key: "shift-close", label: "Shift Close", href: "/retail/day-close", inner: ["day_close"] },
+  { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view", "day_close"] },
+  { key: "reports", label: "Reports", href: "/retail/reports", inner: ["reports_view", "profit_view", "export_data"] },
+  { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
+  { key: "credit-reminders", label: "Credit Reminders", href: "/retail/credit/reminders", inner: ["customer_receipt"] },
+  { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses", "export_data"] },
+  { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"] },
+  { key: "top-selling", label: "Top Selling", href: "/retail/top-selling", inner: ["reports_view"] },
+  { key: "other-income", label: "Other Income", href: "/retail/manual-profits", inner: ["profit_view", "accounts_view"] },
+  { key: "account-transactions", label: "Account Transactions", href: "/retail/accounts/transactions", inner: ["accounts_view", "export_data"] },
+  { key: "customer", label: "Customer", href: "/retail/credit", inner: ["customers_manage", "customer_receipt", "credit_sale"] },
+  { key: "supplier-vendor", label: "Supplier/Vendor", href: "/retail/ledgers/suppliers", inner: ["supplier_payment", "purchase"] },
+  { key: "head-office", label: "Head Office", href: "/retail/h-office", inner: ["expenses", "reports_view"] },
+  { key: "supplier", label: "Supplier", href: "/retail/suppliers", inner: ["purchase", "supplier_payment"] },
+  { key: "products", label: "Product Definition", href: "/retail/products", inner: ["products_manage", "delete_product", "labels", "stock_view"] },
+  { key: "categories", label: "Categories", href: "/retail/categories", inner: ["products_manage"] },
+  { key: "prices", label: "Product Price", href: "/retail/prices", inner: ["price_change", "products_manage"] },
+  { key: "branch-prices", label: "Branch Prices", href: "/retail/branch-prices", inner: ["price_change"] },
+  { key: "stock", label: "Stock", href: "/retail/stock", inner: ["stock_view", "stock_adjust", "labels", "export_data"] },
+  { key: "grn", label: "Goods Received Note", href: "/retail/purchases", inner: ["purchase", "stock_view", "labels"] },
+  { key: "purchase-return", label: "Purchase Return", href: "/retail/purchase-returns", inner: ["purchase", "stock_view"] },
+  { key: "transfers", label: "Transfers", href: "/retail/transfers", inner: ["stock_view", "stock_adjust"] },
+  { key: "payroll", label: "Payroll & HR", href: "/payroll", inner: ["payroll_manage"] },
+  { key: "branches", label: "Branches", href: "/retail/branches", inner: ["branches_manage"] },
+  { key: "departments", label: "Departments", href: "/retail/departments", inner: ["branches_manage"] },
+  { key: "settings", label: "Settings", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"] },
+  { key: "users", label: "Users", href: "/retail/users", inner: ["users_manage"] },
+] as const;
+
+/** Inner ticks of a tab that this user currently holds. */
+export function tabTickedInner(tab: PermissionTab, ticks: readonly string[]): string[] {
+  return tab.inner.filter((k) => ticks.includes(k));
+}
+
+/** Main tick state: ON when any inner option is ticked. */
+export function tabMainOn(tab: PermissionTab, ticks: readonly string[]): boolean {
+  return tabTickedInner(tab, ticks).length > 0;
+}
+
+/** Other tabs that share an inner tick (shown in the popup). */
+export function tabsSharingTick(key: string, exceptTabKey: string): string[] {
+  return PERMISSION_TABS.filter((t) => t.key !== exceptTabKey && t.inner.includes(key)).map(
+    (t) => t.label,
+  );
+}
+
+/**
+ * Apply a tab popup save: replace only this tab's inner ticks in
+ * the user's full tick set; every other tick stays untouched.
+ */
+export function applyTabTicks(
+  currentTicks: readonly string[],
+  tab: PermissionTab,
+  nextInner: readonly string[],
+): string[] {
+  const kept = currentTicks.filter((k) => !tab.inner.includes(k));
+  const added = tab.inner.filter((k) => nextInner.includes(k));
+  return [...kept, ...added];
+}
+
 export const RETAIL_PERMISSION_KEYS = RETAIL_PERMISSIONS.map((p) => p.key);
 
 export function isRetailPermissionKey(
