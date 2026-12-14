@@ -329,6 +329,6 @@ export function retailDayCloseAnnouncement(lang: AnnouncementLang): string {
  *  language. */
 export function testVoiceLine(lang: AnnouncementLang): string {
   return lang === "ur"
-    ? "میں آسان ہوں۔ آواز کے اعلانات آن ہیں۔"
-    : "This is Asan. Voice announcements are on.";
+    ? "میں آسان ہوں۔ یہ میری آواز ہے۔"
+    : "This is Asan. This is my voice.";
 }

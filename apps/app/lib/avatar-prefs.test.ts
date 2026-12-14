@@ -8,9 +8,9 @@ import {
   parseAvatarPrefs,
 } from "./avatar-prefs.ts";
 
-test("defaults: avatar on, voice ON (owner order 19 Oct 2026), English announcements, normal size, 2D style", () => {
+test("defaults: avatar on, voice OFF/mute (owner order 14 Dec 2026), English announcements, normal size, 2D style", () => {
   assert.deepEqual(defaultAvatarPrefs(), {
-    voice: true,
+    voice: false,
     announceLang: "en",
     size: "normal",
     hidden: false,
@@ -73,7 +73,7 @@ test("malformed storage degrades field by field, never throws", () => {
   );
   assert.deepEqual(
     parseAvatarPrefs(JSON.stringify({ hidden: true, junk: 1 })),
-    { voice: true, announceLang: "en", size: "normal", hidden: true, style: "2d" },
+    { voice: false, announceLang: "en", size: "normal", hidden: true, style: "2d" },
   );
 });
 

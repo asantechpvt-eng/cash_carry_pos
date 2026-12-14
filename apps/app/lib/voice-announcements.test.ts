@@ -107,10 +107,17 @@ test("(e) default announcement language is English when nothing is set", () => {
   assert.equal(DEFAULT_ANNOUNCEMENT_LANG, "en");
   assert.equal(defaultAvatarPrefs().announceLang, "en");
   assert.equal(parseAvatarPrefs(null).announceLang, "en");
-  // …and voice announcements default ON (owner order).
-  assert.equal(defaultAvatarPrefs().voice, true);
-  assert.equal(parseAvatarPrefs(null).voice, true);
-  // A stored explicit OFF is respected (the default only fills gaps).
+  // …and voice announcements default OFF/mute (owner order,
+  // 14 Dec 2026: "iski voice bydefault mute rkho").
+  assert.equal(defaultAvatarPrefs().voice, false);
+  assert.equal(parseAvatarPrefs(null).voice, false);
+  assert.equal(parseAvatarPrefs("{}").voice, false);
+  // Stored explicit choices are respected (the default only
+  // fills gaps): ON stays ON, OFF stays OFF.
+  assert.equal(
+    parseAvatarPrefs(JSON.stringify({ voice: true })).voice,
+    true,
+  );
   assert.equal(
     parseAvatarPrefs(JSON.stringify({ voice: false })).voice,
     false,
@@ -149,7 +156,7 @@ test("(e) the setting switches the announcement end to end", () => {
 test("greeting and test lines exist in both languages", () => {
   assert.match(spokenGreeting("en"), /Asan/);
   assert.ok(containsUrduScript(spokenGreeting("ur")));
-  assert.match(testVoiceLine("en"), /Voice announcements are on/);
+  assert.match(testVoiceLine("en"), /This is my voice/);
   assert.ok(containsUrduScript(testVoiceLine("ur")));
 });
 

@@ -18,7 +18,7 @@
 // The character is one inline SVG (no assets, no libraries) with CSS
 // transform/opacity loops (globals.css .avatar-*): a gentle bob, a
 // blink, and a talking mouth while a bubble is up. Voice
-// announcements are ON by default (owner order, 19 Oct 2026) and
+// announcements are OFF/mute by default (owner order, 14 Dec 2026) and
 // speak via lib/tts (Piper first, browser fallback) when the voice
 // pref is on AND the global notification mute is off; the spoken
 // text is the bilingual announcement template for the event

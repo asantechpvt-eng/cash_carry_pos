@@ -9,11 +9,11 @@
 // unit-tested); the IO half is window-guarded and never throws — a
 // corrupt or unavailable store degrades to the defaults.
 //
-// VOICE DEFAULT — owner order, 19 Oct 2026: voice announcements
-// are ON by default ("order jb b pay ho to ye boly"). This
-// supersedes the Phase-1 default-OFF rule for alert speech. The
-// flip applies to users with NO stored record; a stored explicit
-// voice:false (the user switched it off) is always respected.
+// VOICE DEFAULT — owner order, 14 Dec 2026: voice announcements
+// are OFF (mute) by default ("iski voice bydefault mute rkho").
+// This supersedes the 19 Oct 2026 default-ON rule. The default
+// fills gaps only: a stored explicit choice (voice:true switched
+// on by the user, or voice:false) is always respected.
 
 import {
   DEFAULT_ANNOUNCEMENT_LANG,
@@ -33,7 +33,7 @@ export type AvatarStyle = "2d" | "3d";
 
 export interface AvatarPrefs {
   /** Speak alerts + chat replies aloud (Piper-first, browser
-   *  fallback). Default ON (owner order, 19 Oct 2026). */
+   *  fallback). Default OFF/mute (owner order, 14 Dec 2026). */
   voice: boolean;
   /** Language of the SPOKEN ANNOUNCEMENTS only — "en" or "ur".
    *  Set from Asan's settings (Account → AI Avatar card, or the
@@ -49,7 +49,7 @@ export interface AvatarPrefs {
 
 export function defaultAvatarPrefs(): AvatarPrefs {
   return {
-    voice: true,
+    voice: false,
     announceLang: DEFAULT_ANNOUNCEMENT_LANG,
     size: "normal",
     hidden: false,
