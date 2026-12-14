@@ -93,6 +93,7 @@ export interface AsanPrintResult {
 export async function printViaAsanPrint(
   printer: string,
   text: string,
+  logoRasterBase64?: string | null,
 ): Promise<AsanPrintResult> {
   if (!printer.trim() || !text) {
     return { ok: false, error: "printer-and-text-required" };
@@ -102,7 +103,16 @@ export async function printViaAsanPrint(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ printer, text, cut: true }),
+      body: JSON.stringify({
+        printer,
+        text,
+        cut: true,
+        // ESC/POS raster logo printed before the text (agent
+        // v1.2.0+; older agents ignore the field).
+        ...(logoRasterBase64
+          ? { logo_raster_base64: logoRasterBase64 }
+          : {}),
+      }),
     },
     PRINT_TIMEOUT_MS,
   );

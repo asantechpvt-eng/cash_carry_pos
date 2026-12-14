@@ -178,3 +178,41 @@ test("text slip: branch address + phones under header, long item name wraps full
   assert.ok(lines.includes(".."), "short dot name prints as-is");
   for (const line of text.split("\n")) assert.ok(line.length <= 45, line);
 });
+
+test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details below", async () => {
+  const { premiumSlipHeaderHtml } = await import("./retail-premium-slip.ts");
+  const { ALKAREEM_SLIP_LOGO_RASTER_BASE64, isAlkareemShopName } =
+    await import("./retail-slip-logo.ts");
+  assert.ok(isAlkareemShopName("Alkareem Cash and Carry"));
+  assert.ok(!isAlkareemShopName("Some Other Shop"));
+  const html = premiumSlipHeaderHtml({
+    shopName: "Alkareem Cash and Carry",
+    branchName: "Branch 1",
+    branchAddress: "Chona wala road, Hasilpur, 62F",
+    branchPhone: "03218852041, 03014862590",
+    title: "SALES INVOICE",
+  });
+  assert.match(html, /<img src="data:image\/png;base64,/);
+  assert.doesNotMatch(html, />Alkareem Cash and Carry</);
+  assert.match(html, /Chona wala road, Hasilpur, 62F/);
+  assert.match(html, /03218852041, 03014862590/);
+  // Raster is a GS v 0 command, 60 bytes/row x 269 rows.
+  const raster = Buffer.from(ALKAREEM_SLIP_LOGO_RASTER_BASE64, "base64");
+  assert.deepEqual([...raster.subarray(0, 4)], [0x1d, 0x76, 0x30, 0x00]);
+  assert.equal(raster[4] + raster[5] * 256, 60);
+  assert.equal(raster[6] + raster[7] * 256, 269);
+  assert.equal(raster.length, 8 + 60 * 269);
+  // Text slip with logo: name line skipped, branch details stay.
+  const data = retailReceiptToReceiptData(
+    shapeRetailReceipt(
+      sale({
+        branch_address: "Chona wala road, Hasilpur, 62F",
+        branch_phone: "03218852041, 03014862590",
+      }),
+    ),
+  );
+  const text = retailReceiptText(data, { bill: false, logo: true });
+  assert.doesNotMatch(text, /Alkareem Cash and Carry/);
+  assert.match(text, /Branch 1/);
+  assert.match(text, /Chona wala road, Hasilpur, 62F/);
+});

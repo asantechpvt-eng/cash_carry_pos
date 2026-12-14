@@ -23,6 +23,10 @@ import {
 } from "./asanprint-client";
 import { qzAvailable, qzPrintHtml } from "./qz-client";
 import { retailReceiptText } from "./retail-slip-text";
+import {
+  ALKAREEM_SLIP_LOGO_RASTER_BASE64,
+  isAlkareemShopName,
+} from "./retail-slip-logo";
 import { retailReceiptHtml } from "./retail-slip-html";
 import type { ReceiptData } from "./client";
 
@@ -93,11 +97,17 @@ export async function sendRetailBillDirect(input: {
   if (!printer) return null;
   try {
     if (await isAsanPrintRunning()) {
+      const logo = isAlkareemShopName(input.receipt.tenant_name);
       const text = retailReceiptText(input.receipt, {
         bill: input.bill,
         printBalance: input.printBalance,
+        logo,
       });
-      const sent = await printViaAsanPrint(printer, text);
+      const sent = await printViaAsanPrint(
+        printer,
+        text,
+        logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
+      );
       if (sent.ok) return printer;
     }
   } catch {

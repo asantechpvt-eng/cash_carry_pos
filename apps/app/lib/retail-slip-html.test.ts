@@ -395,10 +395,9 @@ test("slip shop name: the setting prints small at the top, Powered by closes the
   const html = retailReceiptHtml(retailReceiptToReceiptData(shaped), {
     bill: false,
   });
-  assert.match(
-    html,
-    /font-size:13px;font-weight:800;">Alkareem Cash and Carry</,
-  );
+  // Owner Dec 15: logo instead of the shop name at the top.
+  assert.match(html, /<img src="data:image\/png;base64,/);
+  assert.doesNotMatch(html, />Alkareem Cash and Carry</);
   // The Business Name does not also print — one name at the top.
   assert.doesNotMatch(html, /Cashcarry Demo/);
   // The Powered by footer is the very last line, after the
@@ -451,7 +450,7 @@ test("powered-by footer also closes the in-progress bill", () => {
     createdAt: "2026-12-03T10:00:00.000Z",
   });
   const html = retailReceiptHtml(data, { bill: true });
-  assert.match(html, /font-size:13px;font-weight:800;">Alkareem Cash and Carry</);
+  assert.match(html, /<img src="data:image\/png;base64,/);
   assert.match(html, /Powered by/);
 });
 

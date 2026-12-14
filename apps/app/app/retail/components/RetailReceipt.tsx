@@ -26,6 +26,7 @@ import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
+import { isAlkareemShopName } from "@/lib/retail-slip-logo";
 
 const SCREEN_HIDE_CSS = `
 @media screen {
@@ -85,17 +86,28 @@ export function RetailReceipt({
       <style>{SCREEN_HIDE_CSS}</style>
       <div className="receipt-print retail-receipt-print mx-auto max-w-[320px] rounded-sm bg-white p-4 font-mono text-[13px] leading-5 text-neutral-900">
         <div className="text-center">
-          {receipt.logoUrl && (
+          {/* Owner Dec 15: Alkareem logo at the top instead of
+              the shop name (cropped B/W, big and clean);
+              branch/address/phones below. Other shops keep
+              their logo/name as before. */}
+          {isAlkareemShopName(receipt.shopName) ? (
             <img
-              src={receipt.logoUrl}
-              alt=""
-              className="mx-auto mb-2 max-h-[72px] max-w-[180px] object-contain"
+              src="/branding/alkareem-logo-slip.png"
+              alt="AL-KAREEM CASH & CARRY"
+              className="mx-auto mb-1 w-[220px] max-w-full"
             />
+          ) : (
+            <>
+              {receipt.logoUrl && (
+                <img
+                  src={receipt.logoUrl}
+                  alt=""
+                  className="mx-auto mb-2 max-h-[72px] max-w-[180px] object-contain"
+                />
+              )}
+              <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} font-bold`}>{receipt.shopName}</p>
+            </>
           )}
-          {/* (193) The slip's own shop-name setting prints small
-              (owner: "chota kr k"); the Business Name keeps
-              today's size. */}
-          <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} font-bold`}>{receipt.shopName}</p>
           {receipt.branchName && <p className="text-xs">{receipt.branchName}</p>}
           {receipt.branchAddress && (
             <p className="text-xs">{receipt.branchAddress}</p>

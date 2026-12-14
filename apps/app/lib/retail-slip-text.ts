@@ -59,7 +59,7 @@ function row(label: string, value: string, width: number): string {
 
 export function retailReceiptText(
   receipt: ReceiptData,
-  opts: { bill: boolean; printBalance?: boolean },
+  opts: { bill: boolean; printBalance?: boolean; logo?: boolean },
 ): string {
   // (Owner Dec 15, 2026 photo, POS-80 real print) 48 chars is
   // wider than the printable area: first chars cut on the left,
@@ -72,8 +72,12 @@ export function retailReceiptText(
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
 
-  // Header: shop, branch, address, phone, title.
-  for (const line of wrap(receipt.tenant_name, width)) out.push(center(line, width));
+  // Header: shop, branch, address, phone, title. With the
+  // logo raster printed above the text (owner Dec 15), the
+  // shop name line is skipped — the logo carries the name.
+  if (!opts.logo) {
+    for (const line of wrap(receipt.tenant_name, width)) out.push(center(line, width));
+  }
   if (receipt.branch_name) out.push(center(receipt.branch_name, width));
   if (receipt.branch_address) {
     for (const line of wrap(receipt.branch_address, width)) out.push(center(line, width));
