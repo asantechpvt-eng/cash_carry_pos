@@ -152,8 +152,10 @@ export async function sendPrinterTestPrint(input: {
     ` TEST PRINT - ${input.roleLabel}\n` +
     ` Printer: ${printer}\n` +
     // Feed blank lines so the test slip clears the cutter and
-    // never merges with the next bill (owner photos Dec 14-15).
-    ` Direct printing is working.${"\n".repeat(18)}`;
+    // never merges with the next bill (owner photos Dec 14-15);
+    // 6 lines, balanced like the bill slip (Dec 15: too much
+    // bottom space at 18).
+    ` Direct printing is working.${"\n".repeat(6)}`;
   try {
     if (await isAsanPrintRunning()) {
       const sent = await printViaAsanPrint(printer, text);

@@ -313,8 +313,10 @@ export function retailReceiptText(
   // prints on the paper edge (owner Dec 15 photo: left chars
   // cut). Longest possible line = 1 + 44 = 45 chars.
   const inset = out.map((line) => ` ${line}`);
-  // Feed before cut: generous blank lines so the footer clears
-  // the cutter/tear bar and never sticks to the top of the next
-  // slip (owner photos Dec 14-15: previous footer on next bill).
-  return inset.join("\n") + "\n".repeat(18);
+  // Feed before cut (owner Dec 15 photo: margins fixed but the
+  // bottom blank space was too much — 18 lines + the printer
+  // agent's own feed). 6 blank lines clear the cutter/tear bar
+  // so the footer is never cut or stuck to the next slip,
+  // without wasting paper.
+  return inset.join("\n") + "\n".repeat(6);
 }

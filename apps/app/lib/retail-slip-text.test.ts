@@ -109,7 +109,7 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   assert.match(text, /NET AMOUNT\s+Rs 1,350/);
   assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
   assert.match(text, /YOU HAVE SAVED Rs\. 50/);
-  assert.ok(text.endsWith("\n".repeat(18)), "feed blank lines before cut");
+  assert.ok(text.endsWith("\n".repeat(6)) && !text.endsWith("\n".repeat(7)), "balanced feed before cut");
   // Amounts complete at the right edge, never cut (Dec 15:
   // CASH PAID 220 printed "20" at 48 chars).
   const cashLine = text.split("\n").find((l) => l.includes("CASH PAID")) ?? "";
@@ -120,7 +120,7 @@ test("test print is a separate payload with feed, bill has no test header", asyn
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./retail-direct-print.ts", import.meta.url), "utf8");
   assert.match(src, /TEST PRINT - \$\{input\.roleLabel\}/);
-  assert.match(src, /Direct printing is working\.\$\{"\\n"\.repeat\(18\)\}/);
+  assert.match(src, /Direct printing is working\.\$\{"\\n"\.repeat\(6\)\}/);
 });
 
 test("text slip clean: card + credit + note REFERENCE only when present", () => {
@@ -137,4 +137,44 @@ test("text slip clean: card + credit + note REFERENCE only when present", () => 
   );
   assert.doesNotMatch(credit, /MOP|REFERENCE|USER NAME/);
   assert.match(credit, /Added to Credit\s+810/);
+});
+
+test("text slip: branch address + phones under header, long item name wraps full (owner Dec 15)", () => {
+  const data = retailReceiptToReceiptData(
+    shapeRetailReceipt(
+      sale({
+        branch_address: "Chona wala road, Hasilpur, 62F",
+        branch_phone: "03218852041, 03014862590",
+        items: [
+          {
+            product_name: "LOUD BB POLISH EXTRA SHINE FAMILY PACK 500ML BOTTLE",
+            unit_name: null,
+            qty: 1,
+            unit_price_paisa: 9800,
+            discount_paisa: 0,
+            line_total_paisa: 9800,
+          },
+          {
+            product_name: "..",
+            unit_name: null,
+            qty: 1,
+            unit_price_paisa: 9800,
+            discount_paisa: 0,
+            line_total_paisa: 9800,
+          },
+        ],
+      }),
+    ),
+  );
+  const text = retailReceiptText(data, { bill: false });
+  const lines = text.split("\n").map((l) => l.trim());
+  const addrIdx = lines.findIndex((l) => l.includes("Chona wala road, Hasilpur, 62F"));
+  const phoneIdx = lines.findIndex((l) => l.includes("03218852041, 03014862590"));
+  const titleIdx = lines.findIndex((l) => l === "SALES INVOICE");
+  assert.ok(addrIdx > 0 && phoneIdx > addrIdx && titleIdx > phoneIdx, text);
+  // Full long name present across wrapped lines, never truncated.
+  const joined = lines.join(" ");
+  assert.match(joined, /LOUD BB POLISH EXTRA SHINE FAMILY PACK 500ML BOTTLE/);
+  assert.ok(lines.includes(".."), "short dot name prints as-is");
+  for (const line of text.split("\n")) assert.ok(line.length <= 45, line);
 });
