@@ -7726,6 +7726,8 @@ export default function CounterApp() {
         </button>
         {!isClassic && (
           <>
+            {canDo("expenses") && (
+            <>
             <button
               type="button"
               className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
@@ -7753,6 +7755,8 @@ export default function CounterApp() {
             >
               Head Office
             </button>
+            </>
+            )}
             <button
               type="button"
               className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
@@ -8055,9 +8059,9 @@ export default function CounterApp() {
         <ClassicCounterView
           onOpenDayClose={() => setDayClosePopup("close")}
           onOpenMyToday={() => setDayClosePopup("today")}
-          onOpenTillExpense={() => setTillMoneyPopup("expense")}
-          onOpenTillReceiving={() => setTillMoneyPopup("receiving")}
-          onOpenTillOwnerOut={() => setTillMoneyPopup("owner_out")}
+          onOpenTillExpense={canDo("expenses") ? () => setTillMoneyPopup("expense") : undefined}
+          onOpenTillReceiving={canDo("expenses") ? () => setTillMoneyPopup("receiving") : undefined}
+          onOpenTillOwnerOut={canDo("expenses") ? () => setTillMoneyPopup("owner_out") : undefined}
           entryRef={classicEntryRef}
           billGridRef={classicGridRef}
           search={search}
