@@ -113,7 +113,7 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "counter", label: "Sale And Return", href: "/retail/counter", inner: ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale"] },
   { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"] },
   { key: "shift-close", label: "Shift Close", href: "/retail/day-close", inner: ["day_close"] },
-  { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view", "day_close"] },
+  { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view"] },
   { key: "reports", label: "Reports", href: "/retail/reports", inner: ["reports_view", "profit_view", "export_data"] },
   { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
   { key: "credit-reminders", label: "Credit Reminders", href: "/retail/credit/reminders", inner: ["customer_receipt"] },
