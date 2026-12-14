@@ -5,6 +5,7 @@ name: Cash & Carry Offline POS (.exe)
 # The .exe bundles the POS app, the embedded POS-80 printer service
 # and PostgreSQL. Shop data lives in %APPDATA%\CashCarryOfflinePOS
 # and is never deleted by install/update/uninstall.
+# Retrigger Dec 15, 2026 ~02:40 PKT: runs 1-3 cancelled, fresh build.
 
 on:
   workflow_dispatch:
