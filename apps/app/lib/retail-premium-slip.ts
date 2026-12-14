@@ -72,7 +72,7 @@ export function premiumSlipHeaderHtml(input: {
       ? `<div style="font-size:12px;">${escPremium(input.branchAddress)}</div>`
       : "") +
     (input.branchPhone
-      ? `<div style="font-size:12px;">MOB: ${escPremium(input.branchPhone)}</div>`
+      ? `<div style="font-size:12px;">Phone: ${escPremium(input.branchPhone)}</div>`
       : "") +
     `</div>` +
     premiumSlipTitleHtml(input.title)

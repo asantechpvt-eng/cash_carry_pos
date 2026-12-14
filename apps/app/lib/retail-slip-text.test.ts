@@ -132,7 +132,7 @@ test("text slip clean: card + credit + note REFERENCE only when present", () => 
     { bill: false },
   );
   assert.doesNotMatch(card, /MOP|USER NAME/);
-  assert.match(card, /REFERENCE  Gate 2/);
+  assert.match(card, /REFERENCE\s+: Gate 2/);
   assert.match(card, /NET AMOUNT\s+Rs 810/);
   const credit = retailReceiptText(
     retailReceiptToReceiptData(shapeRetailReceipt(sale({ payment_method: "credit", given_paisa: 0, change_paisa: 0 }))),
@@ -225,4 +225,34 @@ test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details be
   assert.doesNotMatch(text, /Alkareem Cash and Carry/);
   assert.match(text, /Branch 1/);
   assert.match(text, /Chona wala road, Hasilpur, 62F/);
+});
+
+test("text slip alignment grid (owner Dec 15 02:29): info colon column, item columns, one right edge", () => {
+  const text = retailReceiptText(
+    retailReceiptToReceiptData(shapeRetailReceipt(sale({}))),
+    { bill: false },
+  );
+  const lines = text.replace(/\x1bM\x00\x1bE\x01/, "").split("\n");
+  // Header centred consistently (leading inset + centre pad).
+  const noReturn = lines.find((l) => l.includes("NO RETURN")) ?? "";
+  assert.equal(noReturn, "      NO RETURN OR EXCHANGE WITHOUT BILL");
+  // Info labels: colon in one column, values in one column.
+  for (const label of ["INVOICE #", "DATE", "CUST NAME", "COUNTER"]) {
+    const line = lines.find((l) => l.trimStart().startsWith(label)) ?? "";
+    assert.equal(line.indexOf(":"), 14, `${label} colon column: ${line}`);
+  }
+  // Item header and figures share column ends (44 + inset).
+  const head = lines.find((l) => l.includes("ITEM NAME")) ?? "";
+  assert.equal(head.length, 45, head);
+  assert.ok(head.endsWith("TOTAL"), head);
+  assert.equal(head.indexOf("RATE") + 4, 21, head);
+  assert.equal(head.indexOf("QTY") + 3, 28, head);
+  assert.equal(head.indexOf("DISC.") + 5, 35, head);
+  const figures = lines.find((l) => /300\s+3\.00\s+90\s+810$/.test(l)) ?? "";
+  assert.equal(figures.length, 45, figures);
+  // NET / CASH / BALANCE amounts on the same right edge.
+  for (const label of ["NET AMOUNT", "BALANCE"]) {
+    const line = lines.find((l) => l.includes(label)) ?? "";
+    assert.equal(line.replace(/\x1d!.{1}/g, "").length, 45, line);
+  }
 });

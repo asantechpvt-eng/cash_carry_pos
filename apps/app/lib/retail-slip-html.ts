@@ -191,33 +191,33 @@ export function retailReceiptBodyHtml(
   const custName = receipt.customer?.name?.trim()
     ? receipt.customer.name
     : "Walking Customer";
+  // (Owner Dec 15 02:29 alignment) ONE label/value grid: every
+  // label in the same fixed column, colon in one vertical
+  // line, values starting in one column — the same grid the
+  // direct text slip prints.
+  const infoRow = (label: string, value: string) =>
+    `<tr><td style="text-align:left;vertical-align:top;width:104px;padding:1px 0;">${label}</td>` +
+    `<td style="text-align:left;vertical-align:top;width:10px;padding:1px 0;">:</td>` +
+    `<td style="text-align:left;vertical-align:top;padding:1px 0;">${value}</td></tr>`;
   const infoRows: string[] = [
-    row(
-      `<span>INVOICE # <strong>${esc(receipt.order_label ?? "—")}</strong></span>`,
-      `<span>DATE ${esc(retailSlipDate(receipt.created_at))}</span>`,
-    ),
-    row(
-      `<span>CUST NAME&nbsp;&nbsp;${esc(custName)}</span>`,
-      receipt.order_number > 0
-        ? `<span>COUNTER ${receipt.order_number}</span>`
-        : "",
-    ),
+    infoRow("INVOICE #", `<strong>${esc(receipt.order_label ?? "—")}</strong>`),
+    infoRow("DATE", esc(retailSlipDate(receipt.created_at))),
+    infoRow("CUST NAME", esc(custName)),
   ];
+  if (receipt.order_number > 0) {
+    infoRows.push(infoRow("COUNTER", String(receipt.order_number)));
+  }
   // (Owner Dec 14, 2026) No MOP line; REFERENCE only with a note.
   if (receipt.note) {
-    infoRows.push(`<div>REFERENCE&nbsp;&nbsp;${esc(receipt.note)}</div>`);
+    infoRows.push(infoRow("REFERENCE", esc(receipt.note)));
   }
   // (Owner Dec 14, 2026) SALES PERSON here only.
   if (receipt.salesperson_name) {
-    infoRows.push(
-      row(
-        `<span>SALES PERSON</span>`,
-        `<span>${esc(receipt.salesperson_name)}</span>`,
-      ),
-    );
+    infoRows.push(infoRow("SALES PERSON", esc(receipt.salesperson_name)));
   }
   parts.push(
-    `<div style="border:1px solid #111;margin-top:10px;padding:6px 8px;font-size:12px;">${infoRows.join("")}</div>`,
+    `<div style="border:1px solid #111;margin-top:10px;padding:6px 8px;font-size:12px;">` +
+      `<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${infoRows.join("")}</table></div>`,
   );
 
   // --- Item table ----------------------------------------------
@@ -225,25 +225,30 @@ export function retailReceiptBodyHtml(
   // RATE | QTY | DISC. | TOTAL — the line's discount prints IN
   // the line (the old "line discount" sub-row is gone; TOTAL is
   // already net of the DISC. figure).
+  // (Owner Dec 15 02:29 alignment) Fixed column widths
+  // (table-layout:fixed + colgroup): RATE / QTY / DISC. /
+  // TOTAL end in the same column on header and every line,
+  // TOTAL flush on the same right edge as NET / CASH PAID.
   const colHead =
-    `<table style="width:100%;border-collapse:collapse;font-size:12px;">` +
+    `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;">` +
+    `<colgroup><col style="width:34%"/><col style="width:18%"/><col style="width:14%"/><col style="width:14%"/><col style="width:20%"/></colgroup>` +
     `<tr style="border-top:1px solid #111;border-bottom:1px solid #111;">` +
     `<td style="text-align:left;font-weight:700;padding:2px 0;">ITEM NAME</td>` +
-    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">RATE</td>` +
-    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">QTY</td>` +
-    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">DISC.</td>` +
-    `<td style="text-align:right;font-weight:700;padding:2px 0 2px 10px;">TOTAL</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0;">RATE</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0;">QTY</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0;">DISC.</td>` +
+    `<td style="text-align:right;font-weight:700;padding:2px 0;">TOTAL</td>` +
     `</tr>`;
   const itemRows = receipt.lines
     .map((line) => {
       const name = `${esc(line.name)}${esc(slipUnitSuffix(line.name, line.variant))}`;
       return (
         `<tr>` +
-        `<td style="text-align:left;vertical-align:top;padding:1px 0;">${name}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${money(line.unit_price_paisa)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${retailSlipQty(line.qty)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${money(line.line_discount_paisa)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:1px 0 1px 10px;">${money(line.line_total_paisa)}</td>` +
+        `<td style="text-align:left;vertical-align:top;padding:1px 4px 1px 0;word-wrap:break-word;">${name}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0;">${money(line.unit_price_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0;">${retailSlipQty(line.qty)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0;">${money(line.line_discount_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:1px 0;">${money(line.line_total_paisa)}</td>` +
         `</tr>`
       );
     })
@@ -256,7 +261,11 @@ export function retailReceiptBodyHtml(
     0,
   );
   parts.push(
-    `<div style="margin-top:6px;font-size:13px;">ITEMS: ${receipt.lines.length}&nbsp;&nbsp;&nbsp;UNITS: ${retailSlipQty(units)}</div>`,
+    row(
+      `<span>ITEMS: ${receipt.lines.length}</span>`,
+      `<span>UNITS: ${retailSlipQty(units)}</span>`,
+      "margin-top:6px;font-size:13px;",
+    ),
   );
 
   // --- Breakdown (only when a figure needs reconciling) --------
@@ -350,8 +359,13 @@ export function retailReceiptBodyHtml(
 
   // --- NET AMOUNT (owner Dec 14, 2026) ----------
   parts.push(`<div style="border-top:3px double #111;margin:8px 0;"></div>`);
+  // Label left, amount right — same right edge as CASH PAID /
+  // BALANCE / item TOTAL (owner Dec 15 02:29 alignment).
   parts.push(
-    `<div style="text-align:right;font-size:15px;font-weight:800;">${receipt.is_return ? "REFUND" : "NET AMOUNT"}: ${money(receipt.grand_total_paisa)}</div>`,
+    `<table style="width:100%;border-collapse:collapse;"><tr>` +
+      `<td style="text-align:left;vertical-align:top;font-size:15px;font-weight:800;">${receipt.is_return ? "REFUND" : "NET AMOUNT"}</td>` +
+      `<td style="text-align:right;vertical-align:top;font-size:15px;font-weight:800;">${money(receipt.grand_total_paisa)}</td>` +
+      `</tr></table>`,
   );
 
   // --- Payment block -------------------------------------------

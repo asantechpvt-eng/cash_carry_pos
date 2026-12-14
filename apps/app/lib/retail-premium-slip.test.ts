@@ -34,7 +34,7 @@ test("premium header: shop, branch, address, phone, then the title", () => {
   });
   assert.match(html, /<img src="data:image\/png;base64,/);
   assert.match(html, /Bahawalpur Road/);
-  assert.match(html, /MOB: 03001234567/);
+  assert.match(html, /Phone: 03001234567/);
   assert.match(html, /GOODS RECEIVED NOTE/);
   assert.ok(
     html.indexOf("<img") < html.indexOf("GOODS RECEIVED NOTE"),

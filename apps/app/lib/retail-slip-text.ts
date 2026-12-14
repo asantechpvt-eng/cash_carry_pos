@@ -57,6 +57,23 @@ function row(label: string, value: string, width: number): string {
   return `${label}\n${" ".repeat(Math.max(0, width - value.length))}${value}`;
 }
 
+/** Info-box row (owner Dec 15 02:29: "alignment thk ni lg
+ *  rahi"): every label padded to the SAME column, colon in
+ *  one vertical line, values starting in one column —
+ *  INVOICE # / DATE / CUST NAME / COUNTER / REFERENCE /
+ *  SALES PERSON all read down a single grid. A long value
+ *  wraps under the value column, never under the label. */
+function infoRow(label: string, value: string, width: number): string[] {
+  const labelCol = 13; // "SALES PERSON" is the longest label
+  const prefix = `${label.padEnd(labelCol)}: `;
+  const valueWidth = Math.max(8, width - prefix.length);
+  const wrapped = wrap(value, valueWidth);
+  if (wrapped.length === 0) return [prefix.trimEnd()];
+  return wrapped.map((line, i) =>
+    i === 0 ? prefix + line : " ".repeat(prefix.length) + line,
+  );
+}
+
 export function retailReceiptText(
   receipt: ReceiptData,
   opts: { bill: boolean; printBalance?: boolean; logo?: boolean },
@@ -128,39 +145,56 @@ export function retailReceiptText(
     ? receipt.customer.name
     : "Walking Customer";
   out.push(rule);
-  out.push(row(`INVOICE # ${receipt.order_label ?? "-"}`, `DATE ${retailSlipDate(receipt.created_at)}`, width));
-  out.push(
-    row(
-      `CUST NAME  ${custName}`,
-      receipt.order_number > 0 ? `COUNTER ${receipt.order_number}` : "",
-      width,
-    ),
-  );
+  out.push(...infoRow("INVOICE #", receipt.order_label ?? "-", width));
+  out.push(...infoRow("DATE", retailSlipDate(receipt.created_at), width));
+  out.push(...infoRow("CUST NAME", custName, width));
+  if (receipt.order_number > 0) {
+    out.push(...infoRow("COUNTER", String(receipt.order_number), width));
+  }
   // (Owner Dec 14, 2026) No MOP line (CASH PAID below says it);
   // REFERENCE only when a note exists.
-  if (receipt.note) out.push(`REFERENCE  ${receipt.note}`);
-  if (receipt.salesperson_name) out.push(row("SALES PERSON", receipt.salesperson_name, width));
+  if (receipt.note) out.push(...infoRow("REFERENCE", receipt.note, width));
+  if (receipt.salesperson_name) {
+    out.push(...infoRow("SALES PERSON", receipt.salesperson_name, width));
+  }
   out.push(rule);
 
-  // Item table: name on its own wrapped lines, figures right.
-  out.push(row("ITEM NAME", "RATE   QTY  DISC.   TOTAL", width));
+  // Item table (owner Dec 15 02:29 alignment): ONE fixed grid
+  // for header and figures — RATE / QTY / DISC. / TOTAL each
+  // end in the same column on every line, TOTAL on the same
+  // right edge as NET / CASH PAID / BALANCE below. 44 chars:
+  // RATE ends 20, QTY 27, DISC. 34, TOTAL 44. 58mm (30):
+  // RATE ends 13, QTY 18, DISC. 23, TOTAL 30.
+  const totalCol = Math.round((width * 10) / 44);
+  const discCol = Math.round((width * 7) / 44);
+  const qtyCol = Math.round((width * 7) / 44);
+  const rateEnd = width - totalCol - discCol - qtyCol;
+  out.push(
+    "ITEM NAME" +
+      "RATE".padStart(rateEnd - "ITEM NAME".length) +
+      "QTY".padStart(qtyCol) +
+      "DISC.".padStart(discCol) +
+      "TOTAL".padStart(totalCol),
+  );
   out.push(rule);
   for (const line of receipt.lines) {
     const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
     for (const w of wrap(name, width)) out.push(w);
     const figures =
-      `${money(line.unit_price_paisa).padStart(9)}` +
-      `${retailSlipQty(line.qty).padStart(7)}` +
-      `${money(line.line_discount_paisa).padStart(7)}` +
-      `${money(line.line_total_paisa).padStart(10)}`;
-    out.push(figures.padStart(width));
+      `${money(line.unit_price_paisa).padStart(rateEnd)}` +
+      `${retailSlipQty(line.qty).padStart(qtyCol)}` +
+      `${money(line.line_discount_paisa).padStart(discCol)}` +
+      `${money(line.line_total_paisa).padStart(totalCol)}`;
+    out.push(figures);
   }
   out.push(rule);
   const units = receipt.lines.reduce(
     (sum, l) => sum + (receipt.is_return ? Math.abs(l.qty) : l.qty),
     0,
   );
-  out.push(`ITEMS: ${receipt.lines.length}   UNITS: ${retailSlipQty(units)}`);
+  out.push(
+    row(`ITEMS: ${receipt.lines.length}`, `UNITS: ${retailSlipQty(units)}`, width),
+  );
 
   // Breakdown (same figures/labels as the HTML slip).
   const itemLevelDiscount = receipt.lines.reduce(
