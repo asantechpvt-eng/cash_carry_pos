@@ -748,15 +748,21 @@ NAV_MODULES["/retail/purchase-returns"] = "purchases";
 // API enforces its tick server-side.
 const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/counter": ["sell"],
-  "/retail/dashboard": ["reports_view", "sell"],
+  // Dashboard figures + Sales list are report data: the sell tick
+  // alone must not open them for a limited counter cashier (owner
+  // Dec 14, 2026 Counter 1/2 limited IDs). Their APIs already
+  // require reports_view for retail.
+  "/retail/dashboard": ["reports_view"],
   "/retail/day-close": ["day_close"],
-  "/retail/owner-day-close": ["day_close"],
+  // Owner Day Close is owner/supervisor only: a cashier's day_close
+  // tick (session + own Shift Close) must not open it.
+  "/retail/owner-day-close": ["reports_view"],
   "/retail/reports": ["reports_view"],
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],
   "/retail/credit/reminders": ["customer_receipt"],
   "/retail/expenses": ["expenses"],
-  "/retail/sales": ["sell", "reports_view"],
+  "/retail/sales": ["reports_view"],
   "/retail/top-selling": ["reports_view"],
   "/retail/manual-profits": ["profit_view"],
   "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
@@ -791,6 +797,12 @@ function navVisible(
   myPermissions?: ReadonlySet<string> | null,
 ): boolean {
   if (navHiddenByBusinessType(href, businessType)) {
+    return false;
+  }
+  // Owner Day Close never renders for a cashier (owner Dec 14,
+  // 2026 limited counter IDs): their money screen is Shift Close
+  // + My Today, own slice. No tick opens this entry for them.
+  if (href === "/retail/owner-day-close" && role === "cashier") {
     return false;
   }
   // Limited-role scoping (071): a role with a nav allowlist
