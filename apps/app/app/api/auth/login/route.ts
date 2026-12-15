@@ -21,9 +21,11 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as {
     email?: unknown;
     password?: unknown;
+    remember?: unknown;
   } | null;
   const email = typeof body?.email === "string" ? body.email.trim() : "";
   const password = typeof body?.password === "string" ? body.password : "";
+  const remember = body?.remember === true;
   if (!email || !password) {
     return NextResponse.json(
       { error: "Username and password are required" },
@@ -95,8 +97,9 @@ export async function POST(req: Request) {
     pinVerified: false,
     role,
     sessionId,
+    remember,
   });
-  await setSessionCookie(token);
+  await setSessionCookie(token, remember);
   return NextResponse.json({
     ok: true,
     tenantId: user.tenant_id,

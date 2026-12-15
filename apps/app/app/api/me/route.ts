@@ -54,6 +54,7 @@ export async function GET() {
     if (claimed) {
       await setSessionCookie(
         await createSessionToken({ ...session, sessionId }),
+        session.remember,
       );
     }
   }

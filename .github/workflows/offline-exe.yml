@@ -20,6 +20,8 @@ on:
       - "offline/**"
       - "apps/app/app/login/**"
       - "apps/app/lib/tenant-branding*"
+      - "apps/app/lib/auth.ts"
+      - "apps/app/app/api/auth/**"
       - "apps/app/public/branding/**"
       - ".github/workflows/offline-exe.yml"
 

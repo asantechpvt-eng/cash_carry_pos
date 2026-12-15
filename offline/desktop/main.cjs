@@ -6,7 +6,7 @@
 // inside this app, no separate printer app) and the POS itself.
 // No internet is needed to sell.
 
-const { app, BrowserWindow, dialog, shell, Menu, ipcMain } = require("electron");
+const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
@@ -238,6 +238,55 @@ ipcMain.handle("offline:retry", async () => {
   if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
   transitioning = false;
   await boot().catch((e) => showStartupError(String(e.message || e)));
+  return true;
+});
+
+// Saved login (owner Dec 15, 2026: username/password yaad rakho,
+// account login stay kare): credentials encrypted with Windows
+// DPAPI (Electron safeStorage) in the app data folder — never
+// plain text. Only the local/LAN login page may read or write it.
+const SAVED_LOGIN_FILE = () => join(DATA_DIR, "saved-login.bin");
+function savedLoginSenderOk(event) {
+  try {
+    const url = new URL(event.senderFrame.url);
+    const host = url.hostname.toLowerCase();
+    const local =
+      host === "localhost" || host.endsWith(".local") ||
+      /^127\./.test(host) || /^10\./.test(host) ||
+      /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+    return local && url.pathname.startsWith("/login");
+  } catch { return false; }
+}
+ipcMain.handle("offline:saved-login-get", (event) => {
+  if (!savedLoginSenderOk(event)) return null;
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const plain = safeStorage.decryptString(readFileSync(SAVED_LOGIN_FILE()));
+    const saved = JSON.parse(plain);
+    if (typeof saved.username === "string" && typeof saved.password === "string") {
+      return { username: saved.username, password: saved.password };
+    }
+  } catch { /* nothing saved yet */ }
+  return null;
+});
+ipcMain.handle("offline:saved-login-save", (event, username, password) => {
+  if (!savedLoginSenderOk(event)) return false;
+  if (typeof username !== "string" || typeof password !== "string") return false;
+  if (!username || !password || username.length > 200 || password.length > 200) return false;
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(
+      SAVED_LOGIN_FILE(),
+      safeStorage.encryptString(JSON.stringify({ username, password })),
+      { mode: 0o600 },
+    );
+    return true;
+  } catch { return false; }
+});
+ipcMain.handle("offline:saved-login-clear", (event) => {
+  if (!savedLoginSenderOk(event)) return false;
+  try { rmSync(SAVED_LOGIN_FILE(), { force: true }); } catch { /* best effort */ }
   return true;
 });
 
@@ -647,7 +696,10 @@ async function boot() {
     height: 900,
     autoHideMenuBar: true,
     title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
-    webPreferences: { nodeIntegration: false, contextIsolation: true },
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+    },
   });
   mainWindow.maximize();
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

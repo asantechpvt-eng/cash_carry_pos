@@ -56,6 +56,6 @@ export async function POST(req: Request) {
     role,
     pinVerified: true,
   });
-  await setSessionCookie(token);
+  await setSessionCookie(token, session.remember);
   return NextResponse.json({ ok: true });
 }

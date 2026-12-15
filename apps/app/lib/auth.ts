@@ -15,6 +15,11 @@ import { withTenant } from "@asantech/db";
 
 export const SESSION_COOKIE = "asantech_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours — one long shift
+// Remember me (owner Dec 15, 2026): account stays signed in on this
+// device for 30 days. The password itself is never stored by the
+// web app — only the username is remembered in the browser; the
+// offline desktop app keeps the password in Windows secure storage.
+export const REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 function secret(): Uint8Array {
   const value = process.env.AUTH_SECRET;
@@ -35,6 +40,8 @@ export interface SessionClaims {
    * logout/expiry, claimed for them by /api/me when free.
    */
   sessionId?: string | null;
+  /** Remember-me long session (30 days) vs one shift (12 hours). */
+  remember?: boolean;
 }
 
 export async function createSessionToken(
@@ -45,11 +52,12 @@ export async function createSessionToken(
     pin: claims.pinVerified,
     role: claims.role,
     sid: claims.sessionId ?? null,
+    rem: claims.remember === true,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.userId)
     .setIssuedAt()
-    .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
+    .setExpirationTime(`${claims.remember ? REMEMBER_TTL_SECONDS : SESSION_TTL_SECONDS}s`)
     .sign(secret());
 }
 
@@ -66,6 +74,7 @@ export async function readSession(): Promise<SessionClaims | null> {
       pinVerified: payload.pin === true,
       role: typeof payload.role === "string" ? (payload.role === "counter" ? "cashier" : payload.role) : null,
       sessionId: typeof payload.sid === "string" ? payload.sid : null,
+      remember: payload.rem === true,
     };
   } catch {
     return null;
@@ -94,7 +103,7 @@ export async function resolveUserRole(
   });
 }
 
-export async function setSessionCookie(token: string): Promise<void> {
+export async function setSessionCookie(token: string, remember = false): Promise<void> {
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -103,7 +112,7 @@ export async function setSessionCookie(token: string): Promise<void> {
     // Staging is reached over plain HTTP inside the Docker network and via
     // Caddy's internal CA; only send Secure cookies when explicitly enabled.
     secure: process.env.COOKIE_SECURE === "true",
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge: remember ? REMEMBER_TTL_SECONDS : SESSION_TTL_SECONDS,
   });
 }
 

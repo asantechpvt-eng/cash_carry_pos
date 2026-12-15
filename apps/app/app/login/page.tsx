@@ -86,10 +86,15 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Premium branded login (6 Dec 2026): Remember me persists the
-  // EMAIL on this device only (never the password); the eye
+  // USERNAME on this device and keeps the account signed in for
+  // 30 days (owner Dec 15, 2026). On the web the password is
+  // never stored; in the offline desktop app it is kept in
+  // Windows secure storage via the offlineSavedLogin bridge.
+  // The eye
   // toggles password visibility; Forgot Password explains the
   // owner-reset path (there is no email reset in this POS).
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [hasSavedLoginBridge, setHasSavedLoginBridge] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   // Premium one-flow PIN step (owner order, 6 Dec 2026: "yaha pr
@@ -118,12 +123,33 @@ export default function LoginPage() {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("asantech.login.email");
-      if (saved) {
-        setEmail(saved);
-        setRemember(true);
-      }
+      if (saved) setEmail(saved);
     } catch {
       /* storage unavailable — the form still works */
+    }
+    // Offline desktop app: username + password from Windows
+    // secure storage, prefilled so the owner just presses Login
+    // (or the account is already signed in and this page is not
+    // shown at all).
+    const bridge = (
+      window as unknown as {
+        offlineSavedLogin?: {
+          get: () => Promise<{ username: string; password: string } | null>;
+        };
+      }
+    ).offlineSavedLogin;
+    if (bridge) {
+      setHasSavedLoginBridge(true);
+      bridge
+        .get()
+        .then((saved) => {
+          if (saved?.username) {
+            setEmail(saved.username);
+            setPassword(saved.password);
+            setRemember(true);
+          }
+        })
+        .catch(() => {});
     }
   }, []);
 
@@ -156,20 +182,37 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, remember }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Login failed");
         return;
       }
-      // Remember me: keep the email on this device for the next
-      // sign-in (email only — never the password).
+      // Remember me: keep the username on this device for the
+      // next sign-in. Web never stores the password; the offline
+      // desktop app stores it in Windows secure storage only.
       try {
         if (remember) {
           window.localStorage.setItem("asantech.login.email", email);
         } else {
           window.localStorage.removeItem("asantech.login.email");
+        }
+      } catch {
+        /* best-effort */
+      }
+      try {
+        const bridge = (
+          window as unknown as {
+            offlineSavedLogin?: {
+              save: (u: string, p: string) => Promise<boolean>;
+              clear: () => Promise<boolean>;
+            };
+          }
+        ).offlineSavedLogin;
+        if (bridge) {
+          if (remember) await bridge.save(email, password);
+          else await bridge.clear();
         }
       } catch {
         /* best-effort */
@@ -583,7 +626,9 @@ export default function LoginPage() {
                 onChange={(e) => setRemember(e.target.checked)}
                 className="h-4 w-4 rounded accent-[#1fa84a]"
               />
-              Remember me
+              {hasSavedLoginBridge
+                ? "Remember username and password"
+                : "Remember me"}
             </label>
             <button
               type="button"

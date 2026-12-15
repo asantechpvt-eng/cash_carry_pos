@@ -1,9 +1,18 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Only the first-run / role / startup-error screens use this bridge.
-// The POS itself runs with no preload and no Node access.
+// First-run / role / startup-error screens use offlineSetup.
+// The login page (offline desktop app only) uses offlineSavedLogin:
+// username + password kept in Windows secure storage (DPAPI via
+// Electron safeStorage), never plain text on disk. The main process
+// only answers these calls from the local/LAN login page.
 contextBridge.exposeInMainWorld("offlineSetup", {
   chooseRole: (role) => ipcRenderer.invoke("offline:choose-role", role),
   retry: () => ipcRenderer.invoke("offline:retry"),
   openLog: () => ipcRenderer.invoke("offline:open-log"),
+});
+contextBridge.exposeInMainWorld("offlineSavedLogin", {
+  get: () => ipcRenderer.invoke("offline:saved-login-get"),
+  save: (username, password) =>
+    ipcRenderer.invoke("offline:saved-login-save", username, password),
+  clear: () => ipcRenderer.invoke("offline:saved-login-clear"),
 });
