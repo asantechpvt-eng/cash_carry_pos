@@ -193,7 +193,11 @@ export async function setupDatabase() {
   psql(binDir, env, ["-c",
     "CREATE TABLE IF NOT EXISTS _offline_applied (file text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"]);
   const applied = new Set(
-    psql(binDir, env, ["-tAc", "SELECT file FROM _offline_applied"]).split("\n").filter(Boolean),
+    // Windows psql ends lines with \r\n; without trimming, applied
+    // names never match and every restart re-applies all migrations
+    // (run 8: second start died on "relation tenants already exists").
+    psql(binDir, env, ["-tAc", "SELECT file FROM _offline_applied"])
+      .split(/\r?\n/).map((f) => f.trim()).filter(Boolean),
   );
   const migDir = join(ROOT, "infra", "db", "init");
   const files = readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort();
