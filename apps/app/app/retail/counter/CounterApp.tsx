@@ -89,7 +89,9 @@ import {
   belowCostViolations,
   discountableGrossPaisa,
   floatingPriceMissing,
+  PRICE_BELOW_COST_ERROR,
   resolveProductSalesTax,
+  typedPriceBelowCost,
 } from "@/lib/retail-candela-c2-flags";
 import {
   RetailLocalStorageAdapter,
@@ -3288,6 +3290,21 @@ export default function CounterApp() {
         product.allow_price_change === false && product.floating_price !== true
           ? null
           : priceOverridePaisa;
+      // (owner Dec 15) Typed price cost se kam nahi — wholesale
+      // and retail alike, cost-equal allowed. A cashier's
+      // catalog carries no cost, so there the server block is
+      // the word (same English error, no cost figure shown).
+      if (
+        overridePaisa !== null &&
+        typedPriceBelowCost({
+          pricePaisa: overridePaisa,
+          factorToBase: unit ? Number(unit.factor_to_base) : 1,
+          costPaisa: product.cost_paisa ?? 0,
+        })
+      ) {
+        setErrorMsg(`"${product.name}": ${PRICE_BELOW_COST_ERROR}`);
+        return;
+      }
       billTouchedRef.current = true;
       selectTouchedLineRef.current = true;
       setLines((prev) => {
@@ -4900,6 +4917,21 @@ export default function CounterApp() {
     }
     const paisa = rupeesToPaisa(trimmed);
     if (paisa === null || paisa < 0) return;
+    // (owner Dec 15) Price edit below cost blocked, equal allowed.
+    if (
+      product &&
+      typedPriceBelowCost({
+        pricePaisa: paisa,
+        factorToBase: (() => {
+          const u = product.units.find((x) => x.id === line?.unitId);
+          return u ? Number(u.factor_to_base) : 1;
+        })(),
+        costPaisa: product.cost_paisa ?? 0,
+      })
+    ) {
+      setNotice(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
+      return;
+    }
     setLines((prev) =>
       prev.map((l) =>
         l.key === key

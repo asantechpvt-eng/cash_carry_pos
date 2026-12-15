@@ -95,7 +95,9 @@ import {
 import { computeRetailTax } from "@/lib/retail-tax";
 import {
   clampBillDiscountPaisa,
+  PRICE_BELOW_COST_ERROR,
   resolveProductSalesTax,
+  typedPriceBelowCost,
 } from "@/lib/retail-candela-c2-flags";
 import { receiptPercentBasePaisa, resolveBillDiscountPaisa } from "@/lib/retail-bill";
 import {
@@ -956,6 +958,24 @@ export async function createRetailSale(
     // compares the per-base-unit price against the product cost.
     const unitPrice =
       item.unitPricePaisa !== null ? item.unitPricePaisa : tiered.unitPricePaisa;
+    // (owner Dec 15: "price cost se kam na likh saken") A typed
+    // price — wholesale or retail price edit — can never be
+    // below the item cost for the sold unit, on ANY product
+    // (the allow-below-cost flag governs catalog prices, never
+    // a typed rate). Cost-equal is allowed.
+    if (
+      item.unitPricePaisa !== null &&
+      typedPriceBelowCost({
+        pricePaisa: item.unitPricePaisa,
+        factorToBase: factor,
+        costPaisa: num(p.cost_paisa),
+      })
+    ) {
+      return {
+        error: `"${p.name as string}": ${PRICE_BELOW_COST_ERROR}`,
+        status: 400,
+      };
+    }
     if (!allowBelowCostSale && unitPrice > 0) {
       const factorScaled = Math.round(factor * 10000);
       const costPaisa = num(p.cost_paisa);
