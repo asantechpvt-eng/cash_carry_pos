@@ -6034,8 +6034,13 @@ export default function CounterApp() {
     // see where the receipt went. (Dec 3, Cards shortcut parity:
     // both views honour the Print tick / F12 — Cards previously
     // never printed here, so its F12 flipped an invisible state.)
-    let printSuffix = "";
-    if (receipt) {
+    // End must feel instant (owner Dec 15: 5-10s slow): printing
+    // runs in the BACKGROUND — the bill clears and focus returns
+    // to search immediately, the slip prints alongside punching
+    // the next bill. Print outcome appends to the notice when done.
+    const printInBackground = async (): Promise<string> => {
+      let printSuffix = "";
+      if (!receipt) return printSuffix;
       if (printReceipt) {
         const sentTo = await tryDirectPrint(
           retailReceiptToReceiptData(receipt),
@@ -6047,6 +6052,7 @@ export default function CounterApp() {
           printSuffix =
             " Printer not connected — the browser print dialog opened instead.";
           printArmedRef.current = true;
+          setLastReceipt({ ...receipt });
         }
       }
       // (173, Candela C5) Stickers with receipt — a label sheet
@@ -6075,9 +6081,15 @@ export default function CounterApp() {
           }
         }
       }
-      setLastReceipt(receipt);
-    }
-    setNotice(message + printSuffix);
+      return printSuffix;
+    };
+    if (receipt) setLastReceipt(receipt);
+    setNotice(message);
+    void printInBackground().then((suffix) => {
+      if (suffix) {
+        setNotice((prev) => (prev === message ? prev + suffix : prev));
+      }
+    }).catch(() => {});
     publishDisplayRef.current?.("completed");
     // (Dec 8, 2026 — Asan voice) Speak the completed sale on this
     // device: bill number + net total, in the device's announcement
@@ -6164,8 +6176,10 @@ export default function CounterApp() {
     // resumed-credit intent.
     setSplitOpen(false);
     resumedCreditRef.current = false;
-    await load();
-    await loadRecent();
+    // Catalog/recent refresh in background — End never waits on
+    // a full counter reload before the next bill can be punched.
+    void load().catch(() => {});
+    void loadRecent().catch(() => {});
     if (classicModeRef.current) classicEntryRef.current?.focus();
     else searchRef.current?.focus();
   };
