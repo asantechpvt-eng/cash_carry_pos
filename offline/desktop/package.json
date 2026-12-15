@@ -18,7 +18,8 @@
       "main.cjs",
       "preload.cjs",
       "discovery.cjs",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "nsis": {
       "allowToChangeInstallationDirectory": true,
@@ -28,7 +29,10 @@
       "oneClick": false,
       "perMachine": false,
       "runAfterFinish": true,
-      "shortcutName": "Cash & Carry Offline POS"
+      "shortcutName": "Cash & Carry Offline POS",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "productName": "Cash & Carry Offline POS",
     "win": {
@@ -40,7 +44,8 @@
           ],
           "target": "nsis"
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
     "publish": [
       {

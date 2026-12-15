@@ -242,8 +242,16 @@ async function main() {
     return;
   }
 
-  const printer = await startPrinter({ port: PRINTER_PORT });
-  log(`Printer service ready on http://127.0.0.1:${PRINTER_PORT} (inside this app).`);
+  // Printer port busy (e.g. an older printer service still running)
+  // must never stop the POS from starting: log and continue, the
+  // existing service on that port answers the same protocol.
+  let printer = { close() {} };
+  try {
+    printer = await startPrinter({ port: PRINTER_PORT });
+    log(`Printer service ready on http://127.0.0.1:${PRINTER_PORT} (inside this app).`);
+  } catch (e) {
+    log(`Printer service port ${PRINTER_PORT} is busy (${e.code || e.message}); continuing without starting a second one.`);
+  }
 
   // Two layouts: the repo (apps/app + node_modules/next) and the
   // packaged folder (app/apps/app/server.js, Next standalone).

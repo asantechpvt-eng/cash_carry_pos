@@ -24,6 +24,7 @@ const http = require("node:http");
 const APP_PORT = 3100;
 const PG_PORT = 55432;
 const PRINTER_PORT = 8080;
+const APP_ICON = join(__dirname, "build", "icon.png");
 
 // resources/ in the installed app; offline/desktop/../../ in the repo.
 const RES = app.isPackaged
@@ -102,13 +103,14 @@ function startLauncher() {
   launcher.stderr.on("data", (d) => log(String(d).trimEnd()));
   launcher.on("exit", (code) => {
     log(`Launcher exited with code ${code}`);
+    launcher = null;
     if (!quitting) {
-      dialog.showErrorBox(
-        "Cash & Carry Offline POS",
-        "The POS stopped unexpectedly. Please start it again.\n" +
-          `Details are in:\n${LOG_FILE}`,
+      // Never dead-end on a dialog + quit (owner install crash):
+      // show a professional screen with Retry. Shop data is safe.
+      showStartupError(
+        "The POS could not start. Your shop data is safe. " +
+        "Please press Retry. If it happens again, restart the computer once and try again.",
       );
-      app.quit();
     }
   });
 }
@@ -138,7 +140,7 @@ function splashWindow() {
     height: 320,
     resizable: false,
     autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
   win.loadURL(
@@ -154,6 +156,69 @@ function splashWindow() {
   );
   return win;
 }
+
+// Professional startup-error screen with Retry (owner install crash
+// Dec 15: "POS stopped unexpectedly" dialog + quit is a dead end).
+function showStartupError(message) {
+  let tail = "";
+  try {
+    tail = readFileSync(LOG_FILE, "utf8").split(/\r?\n/).filter(Boolean).slice(-6).join("\n");
+  } catch { /* no log yet */ }
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const html = "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;
+  text-align:center;padding:28px;box-sizing:border-box}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  h1{margin:0 0 10px;font-size:30px} p{opacity:.88;margin:0 0 8px;font-size:15px;max-width:560px;line-height:1.55}
+  .row{display:flex;gap:12px;margin-top:22px;flex-wrap:wrap;justify-content:center}
+  button{border-radius:999px;padding:11px 26px;font-size:15px;cursor:pointer;border:0}
+  .retry{background:#1fa84a;color:#fff;font-weight:700}
+  .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45)}
+  pre{margin-top:24px;max-width:680px;width:100%;text-align:left;background:rgba(0,0,0,.35);
+  border-radius:12px;padding:12px 14px;font-size:11px;line-height:1.5;white-space:pre-wrap;opacity:.85}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>POS could not start</h1>
+  <p>${esc(message)}</p>
+  <div class="row">
+    <button class="retry" onclick="window.offlineSetup.retry()">Retry</button>
+    <button class="ghost" onclick="window.offlineSetup.openLog()">Open log file</button>
+    <button class="ghost" onclick="window.offlineSetup.chooseRole('counter')">This is a counter</button>
+  </div>
+  ${tail ? `<pre>${esc(tail)}</pre>` : ""}
+</body></html>`);
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = new BrowserWindow({
+      width: 860, height: 640, autoHideMenuBar: true,
+      title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
+      webPreferences: {
+        nodeIntegration: false, contextIsolation: true,
+        preload: join(__dirname, "preload.cjs"),
+      },
+    });
+    installMenu();
+  }
+  mainWindow.loadURL(html).catch(() => {});
+}
+
+ipcMain.handle("offline:retry", async () => {
+  log("Retry pressed on startup-error screen.");
+  quitting = false;
+  if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
+  await boot().catch((e) => showStartupError(String(e.message || e)));
+  return true;
+});
+
+ipcMain.handle("offline:open-log", () => {
+  try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* best effort */ }
+  if (existsSync(LOG_FILE)) shell.showItemInFolder(LOG_FILE);
+  else shell.openPath(DATA_DIR);
+  return true;
+});
 
 function checkForUpdates(manual) {
   if (!autoUpdater || !app.isPackaged) {
@@ -354,7 +419,7 @@ function setupHtml() {
 async function bootSetup() {
   mainWindow = new BrowserWindow({
     width: 860, height: 620, resizable: false, autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
@@ -446,7 +511,7 @@ function probeMain(host, port) {
 async function bootCounter(cfg) {
   mainWindow = new BrowserWindow({
     width: 1400, height: 900, autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
@@ -503,7 +568,7 @@ async function boot() {
   if (!roleCfg) {
     // Upgrade from a build without role setup: a computer that
     // already holds shop data is the main computer, no question.
-    if (existsSync(join(DATA_DIR, "data", "pgdata", "PG_VERSION"))) {
+    if (existsSync(join(DATA_DIR, "demo-login.txt"))) {
       roleCfg = { role: "main" };
       saveRoleConfig(roleCfg);
     } else {
@@ -514,20 +579,27 @@ async function boot() {
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
   startDiscoveryResponder();
   const splash = splashWindow();
-  startLauncher();
+  // A previous POS may still be serving (crash/restart overlap):
+  // reuse it instead of starting a second copy that dies on the
+  // busy port and takes the database down with it.
+  const alreadyRunning = await probeMain("127.0.0.1", APP_PORT);
+  if (alreadyRunning) log("POS already running on this computer; opening it.");
+  else startLauncher();
   try {
     await waitForApp();
   } catch (e) {
-    dialog.showErrorBox("Cash & Carry Offline POS", String(e.message || e));
-    stopAll();
-    app.quit();
+    splash.close();
+    showStartupError(
+      "The POS is taking too long to start. Your shop data is safe. " +
+      "Please press Retry. If it happens again, restart the computer once and try again.",
+    );
     return;
   }
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
   mainWindow.maximize();
