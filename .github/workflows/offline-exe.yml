@@ -421,7 +421,7 @@ jobs:
           $lines | Set-Content BUILD-STATUS.txt
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
-          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\smoke-app.log", "$env:RUNNER_TEMP\smoke-app.err.log", "$env:RUNNER_TEMP\offline smoke\data\postgres.log")) {
+          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\smoke-setup2.log", "$env:RUNNER_TEMP\smoke-setup3.log", "$env:RUNNER_TEMP\smoke-import.log", "$env:RUNNER_TEMP\smoke-app.log", "$env:RUNNER_TEMP\smoke-app.err.log", "$env:RUNNER_TEMP\offline smoke\data\postgres.log")) {
             if (Test-Path $f) { Get-Content $f -Tail 120 | Set-Content (Split-Path $f -Leaf) }
           }
           git add -A
