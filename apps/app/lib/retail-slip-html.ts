@@ -42,10 +42,10 @@ function docWrap(widthPx: number, body: string): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<style>@page { margin: 0; } body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; font-weight: 700; color: #111; }</style></head>` +
-    // Safe side margins + balanced bottom feed (owner Dec 15
-    // photos: edges cut, previous footer stuck, then too much
-    // bottom space — 12px clears the cutter, minimal tail).
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 12px;page-break-after:always;">${body}</div></body></html>`
+    // Safe side margins, NO bottom padding (owner Dec 15 16:00:
+    // design bilkul theek, sirf bottom space khatam — design
+    // change nahi). Footer is the last line, nothing after it.
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 0;page-break-after:always;">${body}</div></body></html>`
   );
 }
 

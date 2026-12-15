@@ -160,11 +160,9 @@ export async function sendPrinterTestPrint(input: {
     `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
     `TEST PRINT - ${input.roleLabel}\n` +
     `Printer: ${printer}\n` +
-    // Feed blank lines so the test slip clears the cutter and
-    // never merges with the next bill (owner photos Dec 14-15);
-    // 3 newlines like the bill slip (Dec 15 13:43: bottom
-    // space still too much at 6 + agent feed).
-    `Direct printing is working.${"\n".repeat(3)}`;
+    // No blank tail, like the bill slip (owner Dec 15 16:00
+    // bottom space khatam); agent feed clears the cutter.
+    `Direct printing is working.\n`;
   try {
     if (await isAsanPrintRunning()) {
       const sent = await printViaAsanPrint(printer, "\x1dL\x04\x00\x1bM\x01\x1bE\x01" + text);

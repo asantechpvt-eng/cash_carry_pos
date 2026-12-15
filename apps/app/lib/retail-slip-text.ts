@@ -404,10 +404,8 @@ export function retailReceiptText(
   const marginDots = receipt.paper_width_mm === 58 ? 7 : 4;
   const boldPrefix =
     `\x1dL${String.fromCharCode(marginDots)}\x00` + "\x1bM\x01\x1bE\x01";
-  // Feed before cut (owner Dec 15 13:43: slip neeche space ku —
-  // 6 lines + the agent's own ESC d 3 feed still left a long blank
-  // tail). 3 newlines (2 blank lines) + agent feed clears the
-  // cutter/tear bar so the footer is never cut or stuck to the
-  // next slip, with minimal paper waste.
-  return boldPrefix + out.join("\n") + "\n".repeat(3);
+  // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
+  // space khatam). One newline ends the footer line; the agent's
+  // own ESC d 3 feed alone clears the cutter/tear bar.
+  return boldPrefix + out.join("\n") + "\n";
 }

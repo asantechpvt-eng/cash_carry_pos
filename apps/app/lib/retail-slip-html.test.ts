@@ -68,7 +68,7 @@ test("cash slip: reference layout — header, info box, table, counts, NET AMOUN
     bill: false,
   });
   // Side space kam (owner Dec 15 14:28): 364px content + 4px padding.
-  assert.match(html, /width:364px;margin:0 auto;padding:8px 4px 12px/);
+  assert.match(html, /width:364px;margin:0 auto;padding:8px 4px 0;/);
   // Header: shop, branch, address, phone, no-return line.
   assert.match(html, /Cashcarry Demo/);
   assert.match(html, /Main Branch/);
