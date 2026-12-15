@@ -95,18 +95,37 @@ test("fetchWithRetries: a hanging fetch times out per attempt and retries", asyn
   assert.equal(calls, 2);
 });
 
-import { recordProbeFailure, OFFLINE_FAILURES_TO_DECLARE } from "./connectivity.ts";
+import {
+  recordProbeFailure,
+  OFFLINE_FAILURES_TO_DECLARE,
+  OFFLINE_SUSTAINED_MS,
+} from "./connectivity.ts";
 
-test("recordProbeFailure: one failure never declares, sustained does", () => {
-  const first = recordProbeFailure(0);
+test("recordProbeFailure: transient burst never declares, sustained does", () => {
+  const t0 = 1_000_000;
+  const first = recordProbeFailure(0, null, t0);
   assert.equal(first.failures, 1);
   assert.equal(first.declare, false);
-  let streak = first.failures;
+  // A burst of concurrent failures in the same second (the Dec 15
+  // false banner) must not declare however many arrive.
   let verdict = first;
-  while (!verdict.declare) {
-    verdict = recordProbeFailure(streak);
-    streak = verdict.failures;
+  for (let i = 0; i < 10; i += 1) {
+    verdict = recordProbeFailure(verdict.failures, verdict.firstFailureAt, t0 + i);
+    assert.equal(verdict.declare, false);
   }
-  assert.equal(streak, OFFLINE_FAILURES_TO_DECLARE);
-  assert.equal(recordProbeFailure(streak).declare, true);
+  // Still inside the sustained window: no declaration.
+  verdict = recordProbeFailure(
+    verdict.failures,
+    verdict.firstFailureAt,
+    t0 + OFFLINE_SUSTAINED_MS - 1,
+  );
+  assert.equal(verdict.declare, false);
+  // Sustained silence past the window with enough failures: declare.
+  verdict = recordProbeFailure(
+    verdict.failures,
+    verdict.firstFailureAt,
+    t0 + OFFLINE_SUSTAINED_MS,
+  );
+  assert.equal(verdict.declare, true);
+  assert.ok(verdict.failures >= OFFLINE_FAILURES_TO_DECLARE);
 });
