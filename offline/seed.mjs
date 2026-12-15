@@ -1,25 +1,17 @@
-// Offline POS shop seed — runs on first start, only when the
-// local database has no shop yet. Creates the Alkareem Cash and
-// Carry shop (same name/slug/branding as live cashcarry) so the
-// offline login and screens match live, with demo items so the
-// counter can be tested straight away. Login details are written
-// to demo-login.txt in the app data folder on this PC only
-// (never committed). An existing pre-branding 'offline-demo'
-// tenant is renamed in place on upgrade — users, passwords and
-// shop data are preserved.
+// Offline POS shop seed — first start creates the real shop:
+// Alkareem Cash and Carry (same name/slug/branding as live
+// cashcarry), Branch 1, Owner + Counter 1 accounts, POS-80
+// printer. No demo shop, no demo items. Login details are
+// written to login.txt in the app data folder on this PC only
+// (never committed). Older builds seeded an "Offline Demo
+// Store" with demo items — on upgrade that tenant is renamed
+// to the real shop and the demo items/users are removed or
+// renamed in place; real accounts, passwords and sales stay.
 //
-// Exact demo figures:
-//   Demo Tea 250g   SKU 1001  barcode 200000000001  Rs 500 / piece
-//                   Pack of 10 (nested child, own barcode
-//                   200000000002) Rs 4,800 / pack
-//                   Default discount 10%  -> net Rs 450 / piece,
-//                   Rs 4,320 / pack (proportional)
-//                   Stock 100 pieces in Branch 1 Main Store
-//   Demo Sugar 1kg  SKU 1002  barcode 200000000003  Rs 180, stock 50
-//   Bill printer name: POS-80
+// Bill printer name: POS-80
 
 import { randomBytes, randomInt } from "node:crypto";
-import { writeFileSync, chmodSync } from "node:fs";
+import { writeFileSync, chmodSync, existsSync, renameSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import pg from "pg";
@@ -28,7 +20,7 @@ function genPassword() {
   return randomBytes(9).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) + "7!";
 }
 
-export async function seedDemo(adminUrl, offlineDir) {
+export async function seedShop(adminUrl, offlineDir) {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
   try {
@@ -37,8 +29,8 @@ export async function seedDemo(adminUrl, offlineDir) {
     );
     if (existing.rowCount > 0) {
       const tenantId = existing.rows[0].id;
-      // Upgrade path: older builds seeded 'Offline Demo Store' /
-      // slug offline-demo, so login showed generic ASAN POS.
+      // Upgrade path: older builds seeded a demo store, so login
+      // showed generic ASAN POS instead of the real shop.
       // Rename to the live shop identity + branding settings;
       // accounts and data stay exactly as they are.
       await client.query(
@@ -61,6 +53,54 @@ export async function seedDemo(adminUrl, offlineDir) {
           WHERE tenant_id = $1 AND name = 'Branch 1'`,
         [tenantId],
       );
+      // Remove demo naming/data from older builds (owner Dec 15:
+      // demo naam/data hatao, asal naam). Demo items are deleted
+      // only when no sale ever used them; real data is untouched.
+      await client.query(
+        `UPDATE users SET full_name = 'Owner'
+          WHERE tenant_id = $1 AND full_name = 'Demo Owner'`,
+        [tenantId],
+      );
+      await client.query(
+        `UPDATE users SET full_name = 'Counter 1'
+          WHERE tenant_id = $1 AND full_name = 'Demo Cashier'`,
+        [tenantId],
+      );
+      await client.query(
+        `UPDATE roles SET name = 'counter'
+          WHERE tenant_id = $1 AND name = 'cashier'
+            AND NOT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $1 AND name = 'counter')`,
+        [tenantId],
+      );
+      await client.query(
+        `DELETE FROM retail_schemes
+          WHERE tenant_id = $1 AND name LIKE 'Default discount — Demo%'`,
+        [tenantId],
+      );
+      await client.query(
+        `DELETE FROM products p
+          WHERE p.tenant_id = $1
+            AND p.name IN ('Demo Tea 250g', 'Demo Sugar 1kg')
+            AND NOT EXISTS (
+              SELECT 1 FROM retail_sale_lines l WHERE l.product_id = p.id
+            )`,
+        [tenantId],
+      );
+      // login.txt is the real name; migrate the old demo file.
+      try {
+        const oldFile = join(offlineDir, "login.txt");
+        const loginFile = join(offlineDir, "login.txt");
+        if (existsSync(oldFile) && !existsSync(loginFile)) {
+          renameSync(oldFile, loginFile);
+        }
+        if (existsSync(loginFile)) {
+          const text = readFileSync(loginFile, "utf8")
+            .replace(/^.*offline login.*$/m, "Alkareem Cash and Carry offline login (this PC only — do not share)")
+            .replace(/^Cashier:/m, "Counter:");
+          writeFileSync(loginFile, text, { mode: 0o600 });
+          chmodSync(loginFile, 0o600);
+        }
+      } catch { /* login file migration is best-effort */ }
       return { seeded: false, tenantId };
     }
 
@@ -90,7 +130,7 @@ export async function seedDemo(adminUrl, offlineDir) {
        VALUES ($1, 'Main Store', 'store', $2) RETURNING id`,
       [tenantId, branchId],
     );
-    const locationId = location.rows[0].id;
+    void location;
 
     for (const [roleName, fullName, email, password, pin] of [
       ["owner", "Owner", "owner@offline.local", ownerPassword, ownerPin],
@@ -111,43 +151,6 @@ export async function seedDemo(adminUrl, offlineDir) {
       );
     }
 
-    const tea = await client.query(
-      `INSERT INTO products (tenant_id, sku, barcode, name, category, cost_paisa,
-                             retail_price_paisa, wholesale_price_paisa, base_unit)
-       VALUES ($1, '1001', '200000000001', 'Demo Tea 250g', 'Grocery', 40000, 50000, 48000, 'piece')
-       RETURNING id`,
-      [tenantId],
-    );
-    const teaId = tea.rows[0].id;
-    await client.query(
-      `INSERT INTO product_units (tenant_id, product_id, unit_name, factor_to_base, barcode, retail_price_paisa)
-       VALUES ($1, $2, 'Pack', 10, '200000000002', 480000)`,
-      [tenantId, teaId],
-    );
-    await client.query(
-      `INSERT INTO stock_batches (tenant_id, product_id, batch_no, qty_on_hand, cost_paisa, location_id)
-       VALUES ($1, $2, 'DEMO-1', 100, 40000, $3)`,
-      [tenantId, teaId, locationId],
-    );
-    await client.query(
-      `INSERT INTO retail_schemes (tenant_id, name, type, config, is_active)
-       VALUES ($1, 'Default discount — Demo Tea 250g', 'percent_off', $2, true)`,
-      [tenantId, JSON.stringify({ productId: teaId, percent: 10, defaultDiscount: true })],
-    );
-
-    const sugar = await client.query(
-      `INSERT INTO products (tenant_id, sku, barcode, name, category, cost_paisa,
-                             retail_price_paisa, wholesale_price_paisa, base_unit)
-       VALUES ($1, '1002', '200000000003', 'Demo Sugar 1kg', 'Grocery', 15000, 18000, 17000, 'piece')
-       RETURNING id`,
-      [tenantId],
-    );
-    await client.query(
-      `INSERT INTO stock_batches (tenant_id, product_id, batch_no, qty_on_hand, cost_paisa, location_id)
-       VALUES ($1, $2, 'DEMO-1', 50, 15000, $3)`,
-      [tenantId, sugar.rows[0].id, locationId],
-    );
-
     await client.query(
       `INSERT INTO printer_settings (tenant_id, branch_id, invoice_printer)
        VALUES ($1, $2, 'POS-80')`,
@@ -155,7 +158,7 @@ export async function seedDemo(adminUrl, offlineDir) {
     );
     await client.query("COMMIT");
 
-    const loginFile = join(offlineDir, "demo-login.txt");
+    const loginFile = join(offlineDir, "login.txt");
     writeFileSync(
       loginFile,
       [
@@ -167,7 +170,7 @@ export async function seedDemo(adminUrl, offlineDir) {
       { mode: 0o600 },
     );
     chmodSync(loginFile, 0o600);
-    console.log("[offline-pos] Alkareem Cash and Carry shop created. Login details: demo-login.txt in the app data folder.");
+    console.log("[offline-pos] Alkareem Cash and Carry shop created. Login details: login.txt in the app data folder.");
     return { seeded: true, tenantId, branchId };
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});

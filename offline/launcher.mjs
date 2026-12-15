@@ -4,7 +4,7 @@
 // Stopping the launcher stops all three. No internet is needed.
 //
 //   node offline/launcher.mjs          start (first run sets up)
-//   node offline/launcher.mjs setup    database + demo seed only
+//   node offline/launcher.mjs setup    database + shop seed only
 //
 // Settings (environment, all optional):
 //   OFFLINE_DATA_DIR   data folder        (default offline/.data)
@@ -379,8 +379,8 @@ async function main() {
   const mode = process.argv[2] || "start";
   const { binDir, env } = await setupDatabase();
   const urls = databaseUrls(env);
-  const { seedDemo } = await import("./seed.mjs");
-  await seedDemo(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
+  const { seedShop } = await import("./seed.mjs");
+  await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
   recordMainStatus(HOME_DIR, { hostname: process.env.COMPUTERNAME || null, ownerReady: false });
   if (mode === "setup") {
     await dailyBackup(binDir);

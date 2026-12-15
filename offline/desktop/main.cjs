@@ -761,7 +761,7 @@ async function boot() {
   if (!roleCfg) {
     // Upgrade from a build without role setup: a computer that
     // already holds shop data is the main computer, no question.
-    if (existsSync(join(DATA_DIR, "demo-login.txt"))) {
+    if (existsSync(join(DATA_DIR, "login.txt")) || existsSync(join(DATA_DIR, "demo-login.txt"))) {
       roleCfg = { role: "main" };
       saveRoleConfig(roleCfg);
     } else {

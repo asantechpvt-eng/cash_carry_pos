@@ -22,11 +22,11 @@ sh start-offline-pos.sh
 ```
 
 First start creates the local database, loads the shop data
-structure and a small demo shop, then opens everything:
+structure and the Alkareem Cash and Carry shop, then opens everything:
 
 - POS: http://127.0.0.1:3100
 - Printer service (inside this app): http://127.0.0.1:8080
-- Demo login details are written to `offline/demo-login.txt`
+- Login details are written to `login.txt` in the app data folder
   on this PC only.
 
 Press Ctrl+C in that terminal to stop. The POS, the printer
@@ -36,7 +36,7 @@ stay saved on this PC's disk for the next start.
 ## Settings
 
 - Bill printer name: POS Settings -> Printers -> Bill printer
-  (demo shop is set to `POS-80`).
+  (shop printer is set to `POS-80`).
 - Ports and data folder can be changed with environment values
   `OFFLINE_APP_PORT`, `OFFLINE_PRINTER_PORT`, `OFFLINE_PG_PORT`,
   `OFFLINE_DATA_DIR` (see `offline/launcher.mjs`).

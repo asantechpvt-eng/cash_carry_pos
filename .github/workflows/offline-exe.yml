@@ -106,10 +106,10 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\smoke-setup.log"
           Write-Host "[$(Get-Date -Format o)] first-run setup exit=$code"
           if ($code -ne 0) { throw "launcher setup failed" }
-          if (-not (Test-Path "$env:RUNNER_TEMP\offline smoke\demo-login.txt")) {
-            throw "demo-login.txt was not created"
+          if (-not (Test-Path "$env:RUNNER_TEMP\offline smoke\login.txt")) {
+            throw "login.txt was not created"
           }
-          Write-Host "First-run setup OK (database + migrations + demo shop)"
+          Write-Host "First-run setup OK (database + migrations + Alkareem shop)"
           # Restart proof: setup again with the database already
           # running and every migration applied must be a clean
           # no-op, never a psql/already-exists failure loop.
@@ -119,10 +119,12 @@ jobs:
           if ($code2 -ne 0) { throw "second setup (restart) failed" }
           Write-Host "Restart setup OK (idempotent)"
           # Branding proof: offline shop is Alkareem Cash and Carry
-          # (slug cashcarry, same as live), never Offline Demo Store.
+          # (slug cashcarry, same as live), never a demo store.
           $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants"
           Write-Host "Offline shop: $shop"
           if ($shop -ne "cashcarry|Alkareem Cash and Carry") { throw "offline shop branding wrong: $shop" }
+          $demo = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT count(*) FROM products WHERE name LIKE 'Demo %'"
+          if ($demo -ne "0") { throw "demo products present: $demo" }
           # Owner-PC regression proof (build14 same start error):
           # simulate the pre-14 psql era partial database — schema
           # objects exist but the applied-files record is gone, so
@@ -234,7 +236,7 @@ jobs:
           $notes = @"
           Cash & Carry Offline POS for Windows — one app: counter, local database and POS-80 printer inside. No internet needed to sell.
 
-          Install: download the .exe, run it, open the desktop icon "Cash & Carry Offline POS". First run asks Main computer or Counter: choose Main on the owner computer and Counter on every other computer - counters find the main computer automatically, no IP address to type. Main first run creates the demo shop; login details are in %APPDATA%\CashCarryOfflinePOS\demo-login.txt.
+          Install: download the .exe, run it, open the desktop icon "Cash & Carry Offline POS". First run asks Main computer or Counter: choose Main on the owner computer and Counter on every other computer - counters find the main computer automatically, no IP address to type. Main first run creates the Alkareem Cash and Carry shop; login details are in %APPDATA%\CashCarryOfflinePOS\login.txt.
           Shop data stays in %APPDATA%\CashCarryOfflinePOS — update/uninstall never deletes it.
           Size: ${{ steps.facts.outputs.exe_size_mb }} MB. SHA256: ${{ steps.facts.outputs.exe_sha256 }}
           "@
