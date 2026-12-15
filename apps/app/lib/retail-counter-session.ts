@@ -169,7 +169,7 @@ export function resolveReportScope(args: {
     !!args.permissions &&
     (Array.isArray(args.permissions)
       ? args.permissions.includes("branch_switch")
-      : args.permissions.has("branch_switch"));
+      : (args.permissions as ReadonlySet<string>).has("branch_switch"));
   if (role !== "owner" && !branchTicked) {
     const boundBranchId = args.userBranchId ?? args.mainBranchId ?? null;
     const requested = args.requestedBranchId ?? null;

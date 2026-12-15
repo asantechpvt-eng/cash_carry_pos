@@ -68,7 +68,7 @@ export function isBranchSwitchAllowed(
   if (!permissions) return false;
   const ticked = Array.isArray(permissions)
     ? permissions.includes("branch_switch")
-    : permissions.has("branch_switch");
+    : (permissions as ReadonlySet<string>).has("branch_switch");
   return ticked && ["supervisor","cashier","counter","salesman","stock_keeper","karigar","accountant","purchaser"].includes(r);
 }
 
