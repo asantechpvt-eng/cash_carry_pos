@@ -111,17 +111,22 @@ jobs:
           OFFLINE_SEED_DIR: ${{ runner.temp }}\offline-smoke
           OFFLINE_APP_SERVER: ${{ github.workspace }}\offline\dist\win-stage\resources\app\apps\app\server.js
         run: |
-          $proc = Start-Process node -ArgumentList "offline/dist/win-stage/resources/offline/launcher.mjs" -PassThru -NoNewWindow
+          $proc = Start-Process node -ArgumentList "offline/dist/win-stage/resources/offline/launcher.mjs" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\smoke-app.log" -RedirectStandardError "$env:RUNNER_TEMP\smoke-app.err.log"
           try {
             $ok = $false
             foreach ($i in 1..60) {
               Start-Sleep -Seconds 2
               try {
                 $r = Invoke-WebRequest "http://127.0.0.1:3100/login" -UseBasicParsing -TimeoutSec 3
+                Write-Host "login poll $i status=$($r.StatusCode)"
                 if ($r.StatusCode -eq 200) { $ok = $true; break }
-              } catch { }
+              } catch { if ($i % 10 -eq 0) { Write-Host "login poll $i error: $($_.Exception.Message)" } }
             }
-            if (-not $ok) { throw "POS login page did not come up on 127.0.0.1:3100" }
+            if (-not $ok) {
+              Get-Content "$env:RUNNER_TEMP\smoke-app.log" -Tail 60 -ErrorAction SilentlyContinue
+              Get-Content "$env:RUNNER_TEMP\smoke-app.err.log" -Tail 60 -ErrorAction SilentlyContinue
+              throw "POS login page did not come up on 127.0.0.1:3100"
+            }
             $p = Invoke-RestMethod "http://127.0.0.1:8080/status" -TimeoutSec 5
             if (-not $p.ok) { throw "Printer service status not ok" }
             Write-Host "POS app + embedded printer service OK"
@@ -216,7 +221,7 @@ jobs:
           $lines | Set-Content BUILD-STATUS.txt
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
-          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\offline-smoke\data\postgres.log")) {
+          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\smoke-app.log", "$env:RUNNER_TEMP\smoke-app.err.log", "$env:RUNNER_TEMP\offline-smoke\data\postgres.log")) {
             if (Test-Path $f) { Get-Content $f -Tail 120 | Set-Content (Split-Path $f -Leaf) }
           }
           git add -A
