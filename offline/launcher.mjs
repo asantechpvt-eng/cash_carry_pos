@@ -16,7 +16,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, chmodSync,
+  cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync,
+  rmSync, writeFileSync, chmodSync,
 } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -63,6 +64,58 @@ function pgBinDir() {
   return null;
 }
 
+// Owner other laptop, first install in Program Files (Dec 16):
+// "initdb failed", launcher exit 1, POS could not start. The
+// installed resources path is
+//   C:\\Program Files\\Cash & Carry Offline POS\\resources\\pgsql\\bin
+// initdb internally launches postgres bootstrap commands through a
+// shell on Windows, and the "&" in the product folder name splits
+// that command ("'Carry' is not recognized..."), so first-run
+// database creation dies before PG_VERSION is written. CI and the
+// owner PC (D:\\cashcarry, no "&") never hit it. Permanent fix:
+// when the bundled binaries live under a shell-metacharacter path,
+// copy pgsql (bin/lib/share) once into the app-data runtime folder
+// (no "&", always writable) and run every database tool from there.
+// Data itself already lives in %APPDATA% and never moves.
+export function pgBinNeedsRuntimeCopy(binDir) {
+  return /[&^%!]/.test(String(binDir || ""));
+}
+export function initdbArgs(pgData) {
+  // --locale=C: a laptop whose Windows regional locale does not
+  // match UTF8 (e.g. Urdu codepage) otherwise fails initdb with an
+  // encoding/locale mismatch on first install. C locale is the
+  // same on every PC; existing databases are untouched.
+  return ["-D", pgData, "-U", "postgres", "--auth=trust",
+    "-E", "UTF8", "--locale=C"];
+}
+function ensurePgBinDir(binDir) {
+  for (const name of ["initdb", "pg_ctl", "postgres"]) {
+    if (!existsSync(join(binDir, name + EXE))) {
+      throw new Error(
+        `Database program ${name}${EXE} is missing from ${binDir}. ` +
+        "Please reinstall the POS; your shop data is safe.");
+    }
+  }
+  if (!IS_WINDOWS || !pgBinNeedsRuntimeCopy(binDir)) return binDir;
+  const runtimeRoot = join(HOME_DIR, "runtime", "pgsql");
+  const runtimeBin = join(runtimeRoot, "bin");
+  const marker = join(runtimeRoot, ".copied-from.txt");
+  if (existsSync(join(runtimeBin, "initdb.exe")) && existsSync(marker)) {
+    return runtimeBin;
+  }
+  log("First run: preparing database programs in the app data folder...");
+  const srcRoot = dirname(binDir);
+  const tmpRoot = `${runtimeRoot}.tmp-${process.pid}`;
+  rmSync(tmpRoot, { recursive: true, force: true });
+  mkdirSync(dirname(runtimeRoot), { recursive: true });
+  cpSync(srcRoot, tmpRoot, { recursive: true });
+  writeFileSync(join(tmpRoot, ".copied-from.txt"), `${srcRoot}\n`);
+  rmSync(runtimeRoot, { recursive: true, force: true });
+  renameSync(tmpRoot, runtimeRoot);
+  log(`Database programs ready in ${runtimeRoot}`);
+  return runtimeBin;
+}
+
 // PostgreSQL refuses to run as root; on a normal counter PC the
 // launcher runs as the shop user and this is a plain direct run.
 function pgCommand(bin, args) {
@@ -85,7 +138,7 @@ function runPg(binDir, name, args, opts = {}) {
     throw new Error(`${name} failed to run (${r.error.code || r.error.message})`);
   }
   if (r.status !== 0 && !allowFail) {
-    throw new Error(`${name} failed: ${(r.stderr || r.stdout || "").slice(-800)}`);
+    throw new Error(`${name} failed (exit ${r.status}): ${`${r.stdout || ""}\n${r.stderr || ""}`.slice(-2000)}`);
   }
   return r;
 }
@@ -303,8 +356,8 @@ async function applyMigrations(env, attempt = 0) {
 }
 
 export async function setupDatabase() {
-  const binDir = pgBinDir();
-  if (!binDir) {
+  const foundBinDir = pgBinDir();
+  if (!foundBinDir) {
     throw new Error(
       "PostgreSQL was not found on this PC. Install it once with: " +
         "sudo apt install postgresql-16  (see offline/README.md)",
@@ -312,12 +365,34 @@ export async function setupDatabase() {
   }
   const env = loadOrCreateEnv();
   mkdirSync(DATA, { recursive: true });
+  // Prove the data folder is writable before initdb, with a plain
+  // message instead of a raw initdb failure on a locked profile.
+  try {
+    const probe = join(DATA, ".write-test");
+    writeFileSync(probe, "ok");
+    rmSync(probe, { force: true });
+  } catch (e) {
+    throw new Error(
+      `The POS data folder ${DATA} is not writable (${e.code || e.message}). ` +
+      "Please restart the computer and try again; your shop data is safe.");
+  }
+  const binDir = ensurePgBinDir(foundBinDir);
   if (process.getuid && process.getuid() === 0) {
     spawnSync("chown", ["-R", "postgres:postgres", DATA]);
   }
   if (!existsSync(join(PGDATA, "PG_VERSION"))) {
+    // A failed first initdb can leave a non-empty pgdata with no
+    // PG_VERSION; initdb then refuses every retry ("directory
+    // exists but is not empty") forever. Move the incomplete
+    // folder aside (nothing deleted) and create clean.
+    if (existsSync(PGDATA) && readdirSync(PGDATA).length > 0) {
+      const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+      const aside = `${PGDATA}-incomplete-${stamp}`;
+      renameSync(PGDATA, aside);
+      log(`Incomplete first-setup database folder moved aside as ${aside} (nothing deleted).`);
+    }
     log("First run: creating the local database folder...");
-    runPg(binDir, "initdb", ["-D", PGDATA, "-U", "postgres", "--auth=trust", "-E", "UTF8"]);
+    runPg(binDir, "initdb", initdbArgs(PGDATA));
   }
   const status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
   if (status.status !== 0) {

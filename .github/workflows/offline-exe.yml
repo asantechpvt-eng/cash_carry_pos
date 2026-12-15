@@ -197,6 +197,46 @@ jobs:
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           }
 
+
+      # Fresh-install simulation (owner other laptop, Dec 16):
+      # installed under "Program Files\Cash & Carry Offline POS" the
+      # "&" in the resources path broke initdb's internal shell
+      # commands and first start died. Simulate that exact layout
+      # with a brand-new data folder: setup must succeed by running
+      # the database programs from the app-data runtime copy.
+      - name: Smoke test — fresh install under Program Files ampersand path
+        id: smokefresh
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          OFFLINE_PG_PORT: "55433"
+        run: |
+          $install = "$env:RUNNER_TEMP\Program Files\Cash & Carry Offline POS"
+          $homeDir = "$env:RUNNER_TEMP\fresh laptop\CashCarryOfflinePOS"
+          New-Item -ItemType Directory -Force "$install" | Out-Null
+          New-Item -ItemType Directory -Force "$homeDir" | Out-Null
+          Copy-Item "offline/dist/win-stage/resources" "$install/resources" -Recurse
+          $env:OFFLINE_PG_BIN = "$install\resources\pgsql\bin"
+          $env:OFFLINE_DATA_DIR = "$homeDir\data"
+          $env:OFFLINE_HOME_DIR = $homeDir
+          $env:OFFLINE_ENV_FILE = "$homeDir\.env.local"
+          $env:OFFLINE_SEED_DIR = $homeDir
+          # Simulate the failed first attempt the owner already had:
+          # a non-empty pgdata with no PG_VERSION must not loop.
+          New-Item -ItemType Directory -Force "$homeDir\data\pgdata" | Out-Null
+          "partial" | Out-File "$homeDir\data\pgdata\leftover.txt"
+          cmd /c "node `"$install\resources\offline\launcher.mjs`" setup > %RUNNER_TEMP%\smoke-fresh.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke-fresh.log"
+          if ($code -ne 0) { throw "fresh Program Files install setup failed" }
+          if (-not (Test-Path "$homeDir\runtime\pgsql\bin\initdb.exe")) { throw "runtime database copy was not created" }
+          if (-not (Test-Path "$homeDir\data\pgdata\PG_VERSION")) { throw "fresh database was not created" }
+          if (-not (Test-Path "$homeDir\login.txt")) { throw "fresh login.txt was not created" }
+          $aside = Get-ChildItem "$homeDir\data" -Directory -Filter "pgdata-incomplete-*"
+          if (-not $aside) { throw "incomplete pgdata was not moved aside" }
+          Write-Host "Fresh Program Files install OK (runtime copy + clean database)"
+          & "$homeDir\runtime\pgsql\bin\pg_ctl.exe" -D "$homeDir\data\pgdata" -m fast stop
+
       - uses: actions/cache@v4
         with:
           path: |
@@ -354,6 +394,7 @@ jobs:
             "step_bundlepg=${{ steps.bundlepg.outcome }}",
             "step_smokesetup=${{ steps.smokesetup.outcome }}",
             "step_smokeapp=${{ steps.smokeapp.outcome }}",
+            "step_smokefresh=${{ steps.smokefresh.outcome }}",
             "step_electron=${{ steps.electron.outcome }}",
             "step_upload=${{ steps.upload.outcome }}",
             "step_release=${{ steps.release.outcome }}",

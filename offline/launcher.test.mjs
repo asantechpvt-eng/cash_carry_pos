@@ -3,7 +3,7 @@
 // as a plain literal (owner Dec 15: D: install "psql failed").
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareMigrationSql, isAlreadyExistsError, healDecision } from "./launcher.mjs";
+import { prepareMigrationSql, isAlreadyExistsError, healDecision, pgBinNeedsRuntimeCopy, initdbArgs } from "./launcher.mjs";
 
 test("strips psql meta-commands and substitutes password", () => {
   const sql = [
@@ -41,4 +41,23 @@ test("self-heal only with no real shop data", () => {
   assert.equal(healDecision({ nonDemoTenants: 0, salesRows: 0 }), true);
   assert.equal(healDecision({ nonDemoTenants: 1, salesRows: 0 }), false);
   assert.equal(healDecision({ nonDemoTenants: 0, salesRows: 3 }), false);
+});
+
+// Owner other laptop first install in Program Files: the "&" in
+// "Cash & Carry Offline POS" breaks initdb's internal shell
+// commands, so binaries must run from the app-data runtime copy.
+test("Program Files ampersand path needs runtime copy", () => {
+  assert.equal(pgBinNeedsRuntimeCopy(
+    "C:\\Program Files\\Cash & Carry Offline POS\\resources\\pgsql\\bin"), true);
+  assert.equal(pgBinNeedsRuntimeCopy(
+    "C:\\Users\\GMS\\AppData\\Local\\Programs\\Cash & Carry Offline POS\\resources\\pgsql\\bin"), true);
+  assert.equal(pgBinNeedsRuntimeCopy("D:\\cashcarry\\resources\\pgsql\\bin"), false);
+  assert.equal(pgBinNeedsRuntimeCopy(
+    "C:\\Users\\GMS\\AppData\\Roaming\\CashCarryOfflinePOS\\runtime\\pgsql\\bin"), false);
+});
+
+test("initdb pins UTF8 with C locale on every laptop", () => {
+  const args = initdbArgs("C:\\Users\\GMS\\AppData\\Roaming\\CashCarryOfflinePOS\\data\\pgdata");
+  assert.ok(args.includes("--locale=C"));
+  assert.ok(args.includes("UTF8"));
 });

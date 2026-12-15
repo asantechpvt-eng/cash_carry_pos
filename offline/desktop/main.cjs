@@ -148,7 +148,12 @@ function startLauncher() {
 function stopAll() {
   quitting = true;
   // Stop the database cleanly first, then the launcher tree.
-  const pgCtl = join(RES, "pgsql", "bin", "pg_ctl.exe");
+  // Database tools may run from the app-data runtime copy (install
+  // path contains "&", which breaks initdb shell commands).
+  const runtimePgCtl = join(DATA_DIR, "runtime", "pgsql", "bin", "pg_ctl.exe");
+  const pgCtl = existsSync(runtimePgCtl)
+    ? runtimePgCtl
+    : join(RES, "pgsql", "bin", "pg_ctl.exe");
   const pgData = join(DATA_DIR, "data", "pgdata");
   if (existsSync(pgCtl) && existsSync(join(pgData, "PG_VERSION"))) {
     spawnSync(pgCtl, ["-D", pgData, "-m", "fast", "-w", "stop"], {
