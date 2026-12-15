@@ -1077,7 +1077,7 @@ export async function createRetailSale(
         // (Dec 9) Branch-scoped schemes run only on their branch —
         // the resolved sale branch, never the client's word alone
         // (branch lock above already refused a foreign branch).
-        { branchId },
+        { branchId, rateType: effectiveRateType },
       );
       const subtotalNow = lines.reduce((a, l) => a + l.lineTotalPaisa, 0);
       // (Audit fix, Dec 6, 2026) The scheme saving is capped by

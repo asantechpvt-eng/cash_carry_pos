@@ -81,8 +81,11 @@ export default function ProductListPopup(props: {
    *  absent the popup filters its products prop, exactly as
    *  before. */
   fetchRemoteProducts?: (query: string) => Promise<ProductRow[]>;
+  /** (owner Dec 15) Wholesale bill: prices show gross — the
+   *  Default Discount never nets off a wholesale price. */
+  wholesale?: boolean;
 }) {
-  const { products, priceFor, onPick, onClose, onRecordMissedSale, canViewCost = false, fetchRemoteProducts } = props;
+  const { products, priceFor, onPick, onClose, onRecordMissedSale, canViewCost = false, fetchRemoteProducts, wholesale = false } = props;
   // Esc closes the popup (owner Dec 6) — global, not focus-bound.
   useEscapeClose(true, onClose);
   const [query, setQuery] = useState("");
@@ -338,9 +341,9 @@ export default function ProductListPopup(props: {
                   // (owner Dec 6) The list shows what the customer
                   // pays for one piece — net of the item's Default
                   // Discount, with the saving under the price.
-                  const dd = defaultDiscountValueFromPayload(
-                    p.default_discount,
-                  );
+                  const dd = wholesale
+                    ? undefined
+                    : defaultDiscountValueFromPayload(p.default_discount);
                   const netOf = (gross: number, factor = 1) =>
                     gross -
                     defaultDiscountUnitSavingPaisa(gross, dd, factor);

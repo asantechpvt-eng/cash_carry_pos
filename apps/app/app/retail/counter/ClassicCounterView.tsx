@@ -3573,11 +3573,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               entryMatch.units.find((u) => u.barcode === search.trim()) ??
               null;
             const grossPrice = priceFor(entryMatch, unit, 1).unitPricePaisa;
-            const saving = defaultDiscountUnitSavingPaisa(
-              grossPrice,
-              defaultDiscountValueFromPayload(entryMatch.default_discount),
-              unit?.factor_to_base ?? 1,
-            );
+            const saving =
+              rateMode === "wholesale"
+                ? 0
+                : defaultDiscountUnitSavingPaisa(
+                    grossPrice,
+                    defaultDiscountValueFromPayload(entryMatch.default_discount),
+                    unit?.factor_to_base ?? 1,
+                  );
             const displayName =
               unit && unit.unit_name && unit.unit_name !== entryMatch.name
                 ? unit.unit_name
@@ -3633,10 +3636,13 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               // customer pays for one piece — net of the item's
               // Default Discount, with the saving shown small.
               const grossPrice = priceFor(p, null, 1).unitPricePaisa;
-              const saving = defaultDiscountUnitSavingPaisa(
-                grossPrice,
-                defaultDiscountValueFromPayload(p.default_discount),
-              );
+              const saving =
+                rateMode === "wholesale"
+                  ? 0
+                  : defaultDiscountUnitSavingPaisa(
+                      grossPrice,
+                      defaultDiscountValueFromPayload(p.default_discount),
+                    );
               return (
               <li key={p.id ?? p.sku ?? p.name} role="option" aria-selected={i === highlight}>
                 <button
@@ -5542,9 +5548,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     // (owner Dec 6) Check Price answers what the
                     // customer pays — net of the item's Default
                     // Discount, saving shown small (units too).
-                    const dd = defaultDiscountValueFromPayload(
-                      p.default_discount,
-                    );
+                    const dd =
+                      rateMode === "wholesale"
+                        ? undefined
+                        : defaultDiscountValueFromPayload(p.default_discount);
                     const grossPrice = priceFor(p, null, 1).unitPricePaisa;
                     const saving = defaultDiscountUnitSavingPaisa(
                       grossPrice,
@@ -6232,6 +6239,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           products={products}
           priceFor={priceFor}
           canViewCost={canViewCost}
+          wholesale={rateMode === "wholesale"}
           fetchRemoteProducts={onSearchProducts}
           onPick={(p) => addFromList(p)}
           onClose={() => {

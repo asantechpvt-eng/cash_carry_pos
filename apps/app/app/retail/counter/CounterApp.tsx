@@ -343,6 +343,10 @@ export interface ProductRow {
     | { type: "flat_off"; amount_paisa: number }
     | { type: "percent_off"; percent: number }
     | null;
+  /** (owner Dec 15) Last sale rate per unit (key = unit id, ""
+   *  = base unit) — net paid per piece on the most recent sale.
+   *  The no-bill return starts at this rate. */
+  last_sale_rates?: Record<string, number>;
 }
 /** (155) Department row for the counter's filter chips. */
 interface DepartmentRow {
@@ -3741,7 +3745,12 @@ export default function CounterApp() {
     // (owner Dec 6) The card shows what the customer actually
     // pays — a Default-Discount item's hero price is net of its
     // standing discount, with the saving shown on the card.
-    const dd = defaultDiscountValueFromPayload(product.default_discount);
+    // (owner Dec 15) Wholesale typed price is already reduced —
+    // the card hero never nets the Default Discount off it.
+    const dd =
+      effectiveRate === "wholesale"
+        ? undefined
+        : defaultDiscountValueFromPayload(product.default_discount);
     const hero = cheapestPriceCandidate([
       {
         label: retailUnitLabel(product.base_unit),
@@ -3977,6 +3986,9 @@ export default function CounterApp() {
   // Discount product carries none — schemes never see it.
   const negLineSavingsPaisa = lines.map((l) =>
     l.qty < 0 &&
+    // (owner Dec 15) A wholesale bill never carried the Default
+    // Discount, so its return line refunds the full typed rate.
+    effectiveRate !== "wholesale" &&
     productById.get(l.productId)?.not_for_discount !== true
       ? billReturnLineSavingPaisa({
           unitPricePaisa: l.priceOverridePaisa ?? l.unitPricePaisa,
@@ -4107,9 +4119,9 @@ export default function CounterApp() {
             new Date(schemeClock),
             // (Dec 9) Branch-scoped schemes preview only on their
             // branch — the server re-checks on the sale branch.
-            { branchId: branchId || null },
+            { branchId: branchId || null, rateType: effectiveRate },
           ),
-    [lines, schemes, productById, lineMoney, schemeClock, branchId],
+    [lines, schemes, productById, lineMoney, schemeClock, branchId, effectiveRate],
   );
   const schemeDiscountPaisa = Math.min(
     schemeEval?.totalDiscountPaisa ?? 0,
@@ -10319,6 +10331,7 @@ export default function CounterApp() {
           products={products}
           priceFor={priceFor}
           canViewCost={canViewMargin}
+          wholesale={rateMode === "wholesale"}
           fetchRemoteProducts={searchCounterProducts}
           onPick={(product) => {
             // (Dec 8 ~19:45) Wholesale: close into the pending
@@ -11097,11 +11110,12 @@ export default function CounterApp() {
           products={products}
           fetchRemoteProducts={searchCounterProducts}
           defaultRateFor={(product, unit) =>
-            // (owner Dec 6) The starting refund rate is what the
-            // customer actually paid for one piece — a
-            // Default-Discount item starts at its net price
-            // (Rs 450 with Rs 10 off → Rs 440), never the full
-            // price. The rate stays editable as before.
+            // (owner Dec 15: "return jis rate sale usi rate
+            // return") The starting refund rate is the LAST SALE
+            // rate for this product+unit — what the customer
+            // actually paid last time, even if today's price
+            // moved. Never sold: today's net price (Dec 6 rule).
+            product.last_sale_rates?.[unit?.id ?? ""] ??
             netUnitPriceAfterDefaultDiscount(
               resolveUnitPricePaisa(product, unit, "retail"),
               defaultDiscountValueFromPayload(product.default_discount),

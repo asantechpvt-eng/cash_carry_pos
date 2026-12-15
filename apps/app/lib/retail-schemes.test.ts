@@ -710,3 +710,25 @@ test("parseSchemeBody validates Happy Hours, category Buy X Get Y and branch sco
     name: "X", type: "percent_off", config: { percent: 10, branchId: "not-a-uuid" },
   }));
 });
+
+test("wholesale bill: Default Discount never applies, promotions still do (owner Dec 15)", () => {
+  const ddFlat = scheme({
+    type: "flat_off",
+    config: { productId: P1, amountPaisa: 3000, defaultDiscount: true },
+  });
+  const ddPct = scheme({
+    type: "percent_off",
+    config: { productId: P1, percent: 10, defaultDiscount: true },
+  });
+  const promo = scheme({ type: "flat_off", config: { productId: P1, amountPaisa: 2000 } });
+  const bill = [line({ qty: 3, unitPricePaisa: 25000, lineTotalPaisa: 75000 })];
+  // Retail: default discount Rs 30 x 3 = Rs 90.
+  assert.equal(evaluateSchemes(bill, [ddFlat], NOW, { rateType: "retail" }).totalDiscountPaisa, 9000);
+  // Wholesale typed price already reduced: zero default discount.
+  assert.equal(evaluateSchemes(bill, [ddFlat], NOW, { rateType: "wholesale" }).totalDiscountPaisa, 0);
+  assert.equal(evaluateSchemes(bill, [ddPct], NOW, { rateType: "wholesale" }).totalDiscountPaisa, 0);
+  // A real promotion still applies on wholesale.
+  assert.equal(evaluateSchemes(bill, [ddFlat, promo], NOW, { rateType: "wholesale" }).totalDiscountPaisa, 2000);
+  // No rateType = retail behaviour, unchanged.
+  assert.equal(evaluateSchemes(bill, [ddFlat], NOW).totalDiscountPaisa, 9000);
+});

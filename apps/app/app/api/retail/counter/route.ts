@@ -307,6 +307,32 @@ export async function GET(req: Request) {
           });
     const defaultDiscountByProduct =
       resolveDefaultDiscountByProduct(activeSchemes);
+    // (owner Dec 15: "return jis rate sale usi rate return") Each
+    // product carries its LAST sale rate per unit — the net paid
+    // per piece on the most recent non-void sale line (line net
+    // minus its scheme/Default-Discount saving, over qty). The
+    // no-bill return starts at that rate, never today's price.
+    const lastRateByKey = new Map<string, number>();
+    if (products.length > 0) {
+      const lastRates = await client.query(
+        `SELECT DISTINCT ON (i.product_id, i.unit_id)
+                i.product_id, i.unit_id,
+                ROUND((i.line_total_paisa - i.scheme_discount_paisa)
+                      / NULLIF(i.qty, 0))::bigint AS rate_paisa
+           FROM retail_sale_items i
+           JOIN retail_sales s ON s.id = i.sale_id
+          WHERE i.product_id = ANY($1) AND i.qty > 0
+            AND s.status <> 'void'
+          ORDER BY i.product_id, i.unit_id, s.created_at DESC, i.created_at DESC`,
+        [products.map((p) => p.id as string)],
+      );
+      for (const r of lastRates.rows) {
+        lastRateByKey.set(
+          `${r.product_id as string}|${(r.unit_id as string | null) ?? ""}`,
+          Number(r.rate_paisa),
+        );
+      }
+    }
     const productsWithMarkdown = products.map((p) => {
       // Schemes never see a Not For Discount line at sale time,
       // so its price displays never promise the saving either.
@@ -316,6 +342,11 @@ export async function GET(req: Request) {
           : defaultDiscountByProduct.get(p.id as string);
       return {
         ...p,
+        last_sale_rates: Object.fromEntries(
+          [...lastRateByKey.entries()]
+            .filter(([k]) => k.startsWith(`${p.id as string}|`))
+            .map(([k, v]) => [k.slice((p.id as string).length + 1), v]),
+        ),
         markdown_percent: markdownByProduct.get(p.id as string) ?? 0,
         default_discount:
           dd === undefined
