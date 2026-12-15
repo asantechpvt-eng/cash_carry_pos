@@ -18,6 +18,9 @@ on:
     branches: [main, retail-offline-exe]
     paths:
       - "offline/**"
+      - "apps/app/app/login/**"
+      - "apps/app/lib/tenant-branding*"
+      - "apps/app/public/branding/**"
       - ".github/workflows/offline-exe.yml"
 
 permissions:
@@ -112,6 +115,11 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\smoke-setup2.log"
           if ($code2 -ne 0) { throw "second setup (restart) failed" }
           Write-Host "Restart setup OK (idempotent)"
+          # Branding proof: offline shop is Alkareem Cash and Carry
+          # (slug cashcarry, same as live), never Offline Demo Store.
+          $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants"
+          Write-Host "Offline shop: $shop"
+          if ($shop -ne "cashcarry|Alkareem Cash and Carry") { throw "offline shop branding wrong: $shop" }
           # Owner-PC regression proof (build14 same start error):
           # simulate the pre-14 psql era partial database — schema
           # objects exist but the applied-files record is gone, so

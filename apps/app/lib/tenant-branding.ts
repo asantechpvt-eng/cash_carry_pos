@@ -59,14 +59,40 @@ export function getTenantBranding(slug: unknown): TenantBranding | null {
 /**
  * The tenant slug a hostname belongs to: tenant subdomains are
  * `<slug>.asanaipos.com`, so the first label is the slug when it
- * names a branded tenant. Anything else (apex, staging, IPs,
- * localhost) resolves to null — the login page then falls back
- * to the device's boot-identity slug.
+ * names a branded tenant.
+ *
+ * Offline POS (owner Dec 15, 2026): the installed Cash & Carry app
+ * is served from the main computer itself — localhost on the main
+ * PC, a private LAN address (192.168.x.x etc.) on counters. There
+ * is no tenant subdomain there, so without this the offline login
+ * fell back to the generic "ASAN POS / Welcome back" screen
+ * instead of the live Alkareem Cash and Carry login. This repo
+ * ships only the Cash & Carry shop, so a local/private hostname
+ * is that shop. Public non-tenant hostnames still resolve to
+ * null and fall back to the device's boot-identity slug.
  */
 export function brandingSlugFromHostname(hostname: unknown): string | null {
   if (typeof hostname !== "string") return null;
-  const first = hostname.trim().toLowerCase().split(".")[0] ?? "";
-  return first in TENANT_BRANDING ? first : null;
+  const host = hostname.trim().toLowerCase().replace(/:\d+$/, "");
+  const first = host.split(".")[0] ?? "";
+  if (first in TENANT_BRANDING) return first;
+  if (host === "localhost" || host.endsWith(".local")) return "cashcarry";
+  const octets = host.split(".").map((part) => Number(part));
+  if (
+    octets.length === 4 &&
+    octets.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+  ) {
+    const [a, b] = octets;
+    if (
+      a === 127 ||
+      a === 10 ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31)
+    ) {
+      return "cashcarry";
+    }
+  }
+  return null;
 }
 
 /** Branding resolved from a hostname, or null. */

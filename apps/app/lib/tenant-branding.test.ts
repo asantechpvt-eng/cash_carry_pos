@@ -36,13 +36,32 @@ test("hostname first label resolves the tenant slug", () => {
   );
 });
 
-test("non-tenant hostnames resolve to null", () => {
+test("offline local/LAN hostnames resolve to Alkareem branding", () => {
+  // Installed offline POS: main PC = localhost, counters = the
+  // main computer's private LAN address. Login must match live.
+  for (const h of [
+    "localhost",
+    "localhost:3100",
+    "127.0.0.1",
+    "192.168.1.20",
+    "10.0.0.5",
+    "172.16.0.9",
+    "main-pc.local",
+  ]) {
+    assert.equal(brandingSlugFromHostname(h), "cashcarry", h);
+    assert.equal(
+      getTenantBrandingByHostname(h)?.displayName,
+      "Alkareem Cash and Carry",
+      h,
+    );
+  }
+});
+
+test("non-tenant public hostnames resolve to null", () => {
   for (const h of [
     "asanaipos.com",
-    "staging.asantech.local",
-    "localhost",
-    "127.0.0.1",
     "bakery-demo.asanaipos.com",
+    "8.8.8.8",
     "",
     null,
     undefined,

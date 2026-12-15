@@ -199,7 +199,7 @@ async function healPartialDatabase() {
   let facts;
   try {
     facts = {
-      nonDemoTenants: await countIfTable(probe, "tenants", "WHERE slug <> 'offline-demo'"),
+      nonDemoTenants: await countIfTable(probe, "tenants", "WHERE slug NOT IN ('offline-demo', 'cashcarry')"),
       salesRows: await countIfTable(probe, "retail_sales"),
     };
   } finally {
