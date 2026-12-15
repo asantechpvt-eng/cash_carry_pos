@@ -41,14 +41,28 @@ export async function seedShop(adminUrl, offlineDir) {
         [tenantId],
       );
       await client.query(
-        `INSERT INTO tenant_settings (tenant_id, brand_color, retail_receipt_shop_name, receipt_logo_url)
-         VALUES ($1, '#1fa84a', 'Alkareem Cash and Carry', '/branding/alkareem-logo-slip.png')
+        `INSERT INTO tenant_settings (tenant_id, brand_color, retail_receipt_shop_name, receipt_logo_url, retail_negative_stock_mode)
+         VALUES ($1, '#c1272d', 'Alkareem Cash and Carry', '/branding/alkareem-logo-slip.png', 'allow')
          ON CONFLICT (tenant_id) DO UPDATE
            SET brand_color = COALESCE(tenant_settings.brand_color, EXCLUDED.brand_color),
                retail_receipt_shop_name = COALESCE(tenant_settings.retail_receipt_shop_name, EXCLUDED.retail_receipt_shop_name),
                receipt_logo_url = COALESCE(tenant_settings.receipt_logo_url, EXCLUDED.receipt_logo_url)`,
         [tenantId],
       );
+      // Out-of-stock popup (owner Dec 16): live mode is "allow"
+      // (Yes/No popup). An install that never completed a sync
+      // still carries the old seed "block" — align it now; after
+      // a sync, tenant_settings pulls in full every time and
+      // live stays the source of truth.
+      await client.query(
+        `UPDATE tenant_settings SET retail_negative_stock_mode = 'allow'
+          WHERE tenant_id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM offline_sync_state
+               WHERE id = 1 AND full_import_completed_at IS NOT NULL
+            )`,
+        [tenantId],
+      ).catch(() => {});
       await client.query(
         `UPDATE branches
             SET address = COALESCE(address, 'Chona wala Road, Hasilpur, 62F'),
@@ -185,8 +199,8 @@ export async function seedShop(adminUrl, offlineDir) {
     );
     const branchId = branch.rows[0].id;
     await client.query(
-      `INSERT INTO tenant_settings (tenant_id, brand_color, retail_receipt_shop_name, receipt_logo_url)
-       VALUES ($1, '#1fa84a', 'Alkareem Cash and Carry', '/branding/alkareem-logo-slip.png')`,
+      `INSERT INTO tenant_settings (tenant_id, brand_color, retail_receipt_shop_name, receipt_logo_url, retail_negative_stock_mode)
+       VALUES ($1, '#c1272d', 'Alkareem Cash and Carry', '/branding/alkareem-logo-slip.png', 'allow')`,
       [tenantId],
     );
     const location = await client.query(

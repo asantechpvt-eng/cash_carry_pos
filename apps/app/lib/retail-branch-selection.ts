@@ -54,10 +54,22 @@ export function writeRetailBranchSelection(selection: string): void {
   );
 }
 
-/** May this role switch branches? The OWNER only — every other
- *  role is bound to their own branch. */
-export function isBranchSwitchAllowed(role: string | null | undefined): boolean {
-  return (role ?? "").toLowerCase() === "owner";
+/** May this user switch branches? Default OWNER only — counter
+ *  bilkul nahi (owner Dec 16, 2026). The owner may tick
+ *  "Change branch" in Users for a role; only then, with the
+ *  loaded permissions carrying branch_switch, may that user
+ *  switch. Fail-closed without permissions. */
+export function isBranchSwitchAllowed(
+  role: string | null | undefined,
+  permissions?: ReadonlySet<string> | readonly string[] | null,
+): boolean {
+  const r = (role ?? "").toLowerCase();
+  if (r === "owner") return true;
+  if (!permissions) return false;
+  const ticked = Array.isArray(permissions)
+    ? permissions.includes("branch_switch")
+    : permissions.has("branch_switch");
+  return ticked && ["supervisor","cashier","counter","salesman","stock_keeper","karigar","accountant","purchaser"].includes(r);
 }
 
 export interface BranchListRow {
@@ -79,6 +91,7 @@ export function resolveRetailBranchSelection(args: {
   userBranchId: string | null | undefined;
   role: string | null | undefined;
   stored?: string | null;
+  permissions?: ReadonlySet<string> | readonly string[] | null;
 }): string | null {
   const { branches, userBranchId, role } = args;
   if (branches.length === 0) return null;
@@ -86,7 +99,7 @@ export function resolveRetailBranchSelection(args: {
   // Default = Branch 1 by name (owner Dec 16), else first branch.
   const defaultBranch =
     branches.find((b) => b.name === "Branch 1") ?? branches[0];
-  if (!isBranchSwitchAllowed(role)) {
+  if (!isBranchSwitchAllowed(role, args.permissions)) {
     // Staff see only their own branch — even a stored "all".
     // No branch on the row (or a stale/inactive one) = Branch 1.
     if (userBranchId && branches.some((b) => b.id === userBranchId)) {

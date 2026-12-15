@@ -152,6 +152,8 @@ export function resolveReportScope(args: {
   mainBranchId?: string | null;
   /** The request explicitly asked for "all" branches. */
   requestedAll?: boolean;
+  /** Loaded ticks — branch_switch grants branch change. */
+  permissions?: ReadonlySet<string> | readonly string[] | null;
 }): ScopeResult {
   const role = (args.role ?? "").toLowerCase();
   if (role !== "owner" && role !== "supervisor" && role !== "cashier") {
@@ -163,7 +165,12 @@ export function resolveReportScope(args: {
     return { error: "Counter number must be a whole number of 1 or more" };
   }
   const counterNo = parsedCounter;
-  if (role !== "owner") {
+  const branchTicked =
+    !!args.permissions &&
+    (Array.isArray(args.permissions)
+      ? args.permissions.includes("branch_switch")
+      : args.permissions.has("branch_switch"));
+  if (role !== "owner" && !branchTicked) {
     const boundBranchId = args.userBranchId ?? args.mainBranchId ?? null;
     const requested = args.requestedBranchId ?? null;
     if (

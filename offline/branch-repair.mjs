@@ -18,7 +18,11 @@
 //   * every row in the branch-carrying shop tables whose
 //     branch_id points at an inactive or missing branch is mapped
 //     onto Branch 1. Live-imported rows already carry live branch
-//     ids and never move. Nothing is deleted.
+//     ids and never move. Shop data is never deleted — only the
+//     empty archived "Offline Demo Branch" row itself is removed
+//     after remapping (owner Dec 16: sirf Branch 1/2, default
+//     Branch 1; demo branch cleanup data-safe, remap not delete).
+//     If anything still references it, it stays inactive/hidden.
 
 // Shop tables whose branch_id must always name a live branch.
 // Deliberately absent: retail_branch_prices (unique per product+
@@ -103,5 +107,26 @@ export async function repairBranchMapping(client, tenantId) {
     )
     .catch(() => ({ rowCount: 0 }));
   remapped += filled.rowCount ?? 0;
-  return { branchId: def.id, remapped };
+  // Demo branch cleanup: remove the archived seed branch row once
+  // every shop row has been remapped onto Branch 1. Savepoint so a
+  // foreign-key reference elsewhere can never abort the import —
+  // then the row simply stays inactive and hidden from the UI.
+  let demoBranchesRemoved = 0;
+  const demo = branches.rows.filter(
+    (b) => b.name === "Offline Demo Branch" && b.id !== def.id,
+  );
+  for (const row of demo) {
+    await client.query("SAVEPOINT demo_branch_cleanup").catch(() => {});
+    const del = await client
+      .query("DELETE FROM branches WHERE id = $1 AND tenant_id = $2", [row.id, tenantId])
+      .catch(() => null);
+    if (del) {
+      demoBranchesRemoved += del.rowCount ?? 0;
+      await client.query("RELEASE SAVEPOINT demo_branch_cleanup").catch(() => {});
+    } else {
+      await client.query("ROLLBACK TO SAVEPOINT demo_branch_cleanup").catch(() => {});
+      await client.query("RELEASE SAVEPOINT demo_branch_cleanup").catch(() => {});
+    }
+  }
+  return { branchId: def.id, remapped, demoBranchesRemoved };
 }

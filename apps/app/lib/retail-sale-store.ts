@@ -597,12 +597,18 @@ export async function createRetailSale(
     [tenantId],
   );
   const businessType = businessTypeRow.rows[0]?.business_type ?? null;
+  const branchTick = await client.query<{ allowed: boolean }>(
+    `SELECT allowed FROM retail_user_permissions
+      WHERE user_id = $1 AND permission = 'branch_switch'`,
+    [cashierUserId],
+  ).catch(() => ({ rows: [] as { allowed: boolean }[] }));
   const refused = crossBranchSaleRefused({
     businessType,
     requestedBranchId: input.branchId ?? null,
     cashierBranchId,
     role: cashierRow.rows[0]?.role_name ?? null,
     mainBranchId: await fetchMainBranchId(client, tenantId),
+    permissions: branchTick.rows[0]?.allowed === true ? ["branch_switch"] : [],
   });
   if (refused) return { error: refused, status: 403 };
 

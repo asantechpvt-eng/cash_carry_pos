@@ -11,7 +11,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
+import { fetchMyPermissions, requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchReportScopeMeta,
   resolveReportScope,
@@ -201,6 +201,7 @@ export async function GET(req: Request) {
     userId: session.userId,
     requestedBranchId,
     requestedAll: branchParam === "all",
+    permissions: await fetchMyPermissions(session),
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;

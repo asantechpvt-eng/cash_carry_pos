@@ -29,10 +29,14 @@ export default function BranchSwitcher({
   userBranchId,
   multiBranchEnabled,
   akScheme = false,
+  permissions = null,
 }: {
   role: string | null;
   userBranchId: string | null | undefined;
   multiBranchEnabled: boolean;
+  /** Loaded permission ticks — branch change is owner-only by
+   *  default; a ticked "Change branch" grants the dropdown. */
+  permissions?: ReadonlySet<string> | null;
   /** Alkareem AK red/gold prominent pill (owner Dec 16). Other
    *  retail-family tenants keep the plain pill unchanged. */
   akScheme?: boolean;
@@ -82,6 +86,7 @@ export default function BranchSwitcher({
       userBranchId,
       role,
       stored: urlBranch ?? readStoredRetailBranch(),
+      permissions,
     });
     setSelection(resolved);
     // Stale stored selection (archived seed branch id after live
@@ -94,7 +99,7 @@ export default function BranchSwitcher({
     // Branch lock: staff selection is forced to their own branch —
     // overwrite any stored cross-branch value on this device and
     // clean the URL, so every screen follows their branch only.
-    if (!isBranchSwitchAllowed(role) && resolved) {
+    if (!isBranchSwitchAllowed(role, permissions) && resolved) {
       if (urlBranch !== null && urlBranch !== resolved) {
         const params = new URLSearchParams(searchParams.toString());
         params.delete("branch");
@@ -102,19 +107,19 @@ export default function BranchSwitcher({
         router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
       }
     }
-  }, [branches, userBranchId, role, searchParams, pathname, router]);
+  }, [branches, userBranchId, role, permissions, searchParams, pathname, router]);
 
   useEffect(() => {
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
       // Staff never follow a switch event away from their branch.
-      if (!isBranchSwitchAllowed(role)) return;
+      if (!isBranchSwitchAllowed(role, permissions)) return;
       if (typeof detail === "string" && detail !== "") setSelection(detail);
     };
     window.addEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
     return () =>
       window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
-  }, []);
+  }, [role, permissions]);
 
   // Close the dropdown on an outside tap.
   useEffect(() => {
@@ -151,7 +156,7 @@ export default function BranchSwitcher({
     selection === "all"
       ? "All branches"
       : (branches.find((b) => b.id === selection)?.name ?? branches[0].name);
-  const canSwitch = isBranchSwitchAllowed(role) && branches.length > 1;
+  const canSwitch = isBranchSwitchAllowed(role, permissions) && branches.length > 1;
 
   return (
     <div ref={boxRef} className="relative shrink-0">

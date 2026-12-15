@@ -58,7 +58,10 @@ export const IMPORT_TABLES = [
   { table: "retail_receipt_designs", pk: ["tenant_id", "kind"] },
   { table: "loyalty_settings", pk: ["tenant_id"] },
   { table: "printer_settings", pk: ["id"] },
-  { table: "tenant_settings", pk: ["tenant_id"] },
+  // Settings always pull in full (owner Dec 16: out-of-stock
+  // popup offline nahi aya — retail_negative_stock_mode must
+  // match live on every sync, not only when updated_at moves).
+  { table: "tenant_settings", pk: ["tenant_id"], fullSnapshot: true },
   { table: "retail_role_permissions", pk: ["tenant_id", "role", "module"] },
   { table: "retail_user_permissions", pk: ["tenant_id", "user_id", "permission"] },
   // Repair passes: references that could not be set on the first

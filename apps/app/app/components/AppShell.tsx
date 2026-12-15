@@ -2950,6 +2950,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       role={me?.role ?? null}
                       userBranchId={me?.user?.branch_id ?? null}
                       multiBranchEnabled={me?.features?.multi_branch === true}
+                      permissions={myPermissions}
                       akScheme={!!tenantBranding || (akHost && me?.businessType === "retail")}
                     />
                   )}

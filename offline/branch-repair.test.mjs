@@ -56,3 +56,49 @@ test("no branches: no crash, null default", async () => {
   const result = await repairBranchMapping(client, "tenant-1");
   assert.equal(result.branchId, null);
 });
+
+test("data preserve: counts before/after equal, demo branch removed, Branch 1/2 stay", async () => {
+  // Existing install after import: shop rows still on seed branch.
+  const branches = [ { ...SEED }, { ...B1 }, { ...B2 } ];
+  const shop = {
+    users: [{ branch_id: SEED.id }, { branch_id: B1.id }, { branch_id: null }],
+    retail_sales: [{ branch_id: SEED.id }, { branch_id: B2.id }],
+    stock_locations: [{ branch_id: SEED.id }],
+  };
+  const countsBefore = Object.fromEntries(
+    Object.entries(shop).map(([t, rows]) => [t, rows.length]),
+  );
+  const client = {
+    async query(sql, params) {
+      if (/SELECT id, name, code, is_active FROM branches/.test(sql)) {
+        return { rows: branches, rowCount: branches.length };
+      }
+      const upd = sql.match(/UPDATE (\w+) SET branch_id = \$1/);
+      if (upd && shop[upd[1]]) {
+        let n = 0;
+        for (const row of shop[upd[1]]) {
+          const stale = /IS NULL/.test(sql)
+            ? row.branch_id === null
+            : row.branch_id !== null && ![B1.id, B2.id].includes(row.branch_id);
+          if (stale) { row.branch_id = params[0]; n += 1; }
+        }
+        return { rowCount: n };
+      }
+      if (/DELETE FROM branches/.test(sql)) {
+        const i = branches.findIndex((b) => b.id === params[0]);
+        if (i >= 0) branches.splice(i, 1);
+        return { rowCount: i >= 0 ? 1 : 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const result = await repairBranchMapping(client, "tenant-1");
+  assert.equal(result.branchId, B1.id);
+  assert.equal(result.demoBranchesRemoved, 1);
+  assert.deepEqual(branches.map((b) => b.name), ["Branch 1", "Branch 2"]);
+  // Nothing deleted: every shop row still there, now on Branch 1/2.
+  for (const [table, rows] of Object.entries(shop)) {
+    assert.equal(rows.length, countsBefore[table], `${table} count preserved`);
+    for (const row of rows) assert.ok([B1.id, B2.id].includes(row.branch_id));
+  }
+});

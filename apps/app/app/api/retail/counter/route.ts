@@ -16,6 +16,7 @@ import {
 } from "@/lib/retail-permissions";
 import { fetchCounterCatalog } from "@/lib/retail-sale-store";
 import {
+  canSwitchBranch,
   crossBranchSaleRefused,
   effectiveActorBranchId,
   fetchMainBranchId,
@@ -141,6 +142,7 @@ export async function GET(req: Request) {
           cashierBranchId: userBranchId,
           role,
           mainBranchId,
+          permissions: myPermissions,
         });
         if (refused) return { error: refused, status: 403 };
         previewBranchId = branchIdParam;
@@ -431,7 +433,7 @@ export async function GET(req: Request) {
       canViewMargin,
       branches: branches.rows,
       userBranchId: actorBranchId ?? userBranchId,
-      canSwitchBranch: role === "owner",
+      canSwitchBranch: canSwitchBranch(role, myPermissions),
       role,
       departments,
       // Wave 1 (b3): lets the counter preview tier prices only when

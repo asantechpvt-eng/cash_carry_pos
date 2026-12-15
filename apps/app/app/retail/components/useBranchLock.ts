@@ -31,9 +31,10 @@ async function loadBranchLock(): Promise<BranchLockState> {
     boundBranchId: null, boundBranchName: null, branches: [],
   };
   try {
-    const [meRes, brRes] = await Promise.all([
+    const [meRes, brRes, permRes] = await Promise.all([
       fetch("/api/me", { credentials: "same-origin" }),
       fetch("/api/branches", { credentials: "same-origin" }),
+      fetch("/api/retail/roles/my-permissions", { credentials: "same-origin" }).catch(() => null),
     ]);
     if (!meRes.ok || !brRes.ok) return fallback;
     const me = (await meRes.json()) as {
@@ -43,7 +44,11 @@ async function loadBranchLock(): Promise<BranchLockState> {
     const br = (await brRes.json()) as { branches?: BranchListRow[] };
     const branches = (br.branches ?? []).map((b) => ({ id: b.id, name: b.name }));
     const role = me.role ?? null;
-    const canSwitch = isBranchSwitchAllowed(role);
+    const permData = permRes?.ok ? await permRes.json().catch(() => null) : null;
+    const permissions = Array.isArray(permData?.permissions)
+      ? (permData.permissions as string[])
+      : null;
+    const canSwitch = isBranchSwitchAllowed(role, permissions);
     const boundBranchId = canSwitch
       ? null
       : resolveRetailBranchSelection({
@@ -51,6 +56,7 @@ async function loadBranchLock(): Promise<BranchLockState> {
           userBranchId: me.user?.branch_id ?? null,
           role,
           stored: null,
+          permissions,
         });
     return {
       ready: true,

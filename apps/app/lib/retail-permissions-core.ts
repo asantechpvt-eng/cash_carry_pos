@@ -98,6 +98,11 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   // popup. Registration itself stays live-owner-credential only on
   // the server, tick or no tick.
   { key: "sync_popup", group: "admin", label: "Sync connection popup", meaning: "Open the header Sync popup (connect / reconnect the main computer, Sync Now, auto-sync settings). Owner only by default — tick to give another role access.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"], legacyRoles: ["owner"] },
+  // Branch change (owner Dec 16, 2026): default OWNER only.
+  // Counter bilkul nahi — a counter/staff user sees only their
+  // own branch pill, no dropdown, and the server refuses any
+  // other branch. Tick to give a role branch switching.
+  { key: "branch_switch", group: "admin", label: "Change branch", meaning: "Switch between Branch 1, Branch 2 and All branches from the header. Owner only by default — tick to give another role access.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"], legacyRoles: ["owner"] },
 ] as const;
 
 
@@ -173,6 +178,10 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   // Sync card. The tick opens the header popup — it does not by
   // itself open System Configuration (settings_manage does that).
   { key: "sync", label: "Sync", href: "/retail/settings", inner: ["sync_popup"] },
+  // Branch change (owner Dec 16): own matrix column, default
+  // owner only. The tick opens the header branch dropdown and
+  // the server branch lock — it does not open Branches manage.
+  { key: "branch-change", label: "Branch change", href: "/retail/branches", inner: ["branch_switch"] },
 ] as const;
 
 /** Inner ticks of a tab that this user currently holds. */
@@ -364,6 +373,26 @@ export function canOpenSyncPopup(
   return Array.isArray(permissions)
     ? permissions.includes("sync_popup")
     : (permissions as ReadonlySet<string>).has("sync_popup");
+}
+
+/** May this user change branch? (Owner Dec 16, 2026: default
+ *  owner only, counter bilkul nahi. Tick "Change branch" in
+ *  Users to give a role access.) Fail-closed: permissions not
+ *  loaded yet (null) = no, except the owner. Non-matrix roles
+ *  (waiter/kitchen/…) never switch, tick or no tick. */
+const BRANCH_SWITCH_ROLES = new Set([
+  "supervisor", "cashier", "counter", "salesman",
+  "stock_keeper", "karigar", "accountant", "purchaser",
+]);
+export function canChangeBranch(
+  role: string | null | undefined,
+  permissions: ReadonlySet<string> | readonly string[] | null | undefined,
+): boolean {
+  if (role === "owner") return true;
+  if (!role || !BRANCH_SWITCH_ROLES.has(role) || !permissions) return false;
+  return Array.isArray(permissions)
+    ? permissions.includes("branch_switch")
+    : (permissions as ReadonlySet<string>).has("branch_switch");
 }
 
 /** Parse a ticks payload: an array of permission keys (the ticked

@@ -12,6 +12,7 @@ import {
   applyTabTicks,
   tabMainOn,
   canOpenSyncPopup,
+  canChangeBranch,
 } from "./retail-permissions-core.ts";
 
 test("existing users keep today's access: no rows = legacy role set", () => {
@@ -35,11 +36,12 @@ test("existing users keep today's access: no rows = legacy role set", () => {
     assert.ok(!cashier.includes(k), `cashier legacy lacks ${k}`);
   }
   // Supervisor today: everything except owner-only settings and
-  // the owner-default Sync popup (owner Dec 16).
+  // the owner-default Sync popup + Branch change (owner Dec 16).
   const sup = effectivePermissions("supervisor", []);
   assert.ok(!sup.includes("settings_manage"));
   assert.ok(!sup.includes("sync_popup"));
-  assert.equal(sup.length, RETAIL_PERMISSION_KEYS.length - 2);
+  assert.ok(!sup.includes("branch_switch"));
+  assert.equal(sup.length, RETAIL_PERMISSION_KEYS.length - 3);
 });
 
 test("owner always full, even with stored unticks", () => {
@@ -290,4 +292,21 @@ test("sync popup: owner only by default, tick grants any role (Dec 16)", () => {
   // Matrix: Sync tab carries exactly the tick.
   const syncTab = PERMISSION_TABS.find((t) => t.key === "sync")!;
   assert.deepEqual([...syncTab.inner], ["sync_popup"]);
+});
+
+// Branch change permission (owner Dec 16): default owner only,
+// counter bilkul nahi; tick grants.
+test("branch_switch default owner only, tick grants counter", () => {
+  for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+    assert.ok(!effectivePermissions(role, []).includes("branch_switch"), `${role} default no branch_switch`);
+    assert.ok(!presetPermissionsForRole(role).includes("branch_switch"), `${role} preset no branch_switch`);
+  }
+  assert.ok(effectivePermissions("owner", []).includes("branch_switch"));
+  assert.equal(canChangeBranch("owner", null), true);
+  assert.equal(canChangeBranch("counter", ["sell"]), false);
+  assert.equal(canChangeBranch("counter", null), false);
+  assert.equal(canChangeBranch("counter", ["sell", "branch_switch"]), true);
+  assert.equal(canChangeBranch("waiter", ["branch_switch"]), false);
+  const tab = PERMISSION_TABS.find((t) => t.key === "branch-change")!;
+  assert.deepEqual([...tab.inner], ["branch_switch"]);
 });

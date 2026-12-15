@@ -422,7 +422,6 @@ test("shared and retail nav entries are not restaurant-suite classified", () => 
     // them via the allowlist below, not via this classifier.
     "/",
     "/owner-dashboard",
-    "/assistant",
     "/reports",
     "/customers",
     "/accounting",
@@ -430,7 +429,6 @@ test("shared and retail nav entries are not restaurant-suite classified", () => 
     "/payroll",
     "/loyalty",
     "/promotions",
-    "/feedback",
     "/settings",
     // The retail family's own entries are the mirror gate, not this one.
     "/retail/counter",
@@ -521,6 +519,9 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/retail/expenses",
     "/retail/expenses/add",
     "/retail/counter/display",
+    // Help group (owner Dec 16, 13-group menu).
+    "/assistant",
+    "/feedback",
   ]);
   for (const href of RETAIL_NAV_ALLOWLIST) {
     assert.equal(isRetailNavAllowed(href), true, href);
@@ -544,14 +545,12 @@ test("retail nav renders ONLY the allowlist — everything else is hidden", () =
     "/delivery",
     "/reservations",
     "/owner-dashboard",
-    "/assistant",
     "/reports",
     "/customers",
     "/accounting",
     "/inventory",
     "/loyalty",
     "/promotions",
-    "/feedback",
     "/settings",
   ];
   for (const href of hiddenForRetail) {
@@ -866,7 +865,8 @@ test("bakery nav allowlist is the retail allowlist plus Departments, the thirtee
   assert.deepEqual(
     [...BAKERY_NAV_ALLOWLIST],
     [
-      ...RETAIL_NAV_ALLOWLIST,
+      // Retail Help entries excluded — bakery unchanged.
+      ...RETAIL_NAV_ALLOWLIST.filter((h) => h !== "/assistant" && h !== "/feedback"),
       "/bakery/karkhana",
       "/bakery/raw-materials",
       "/bakery/recipes",
@@ -908,7 +908,7 @@ test("department-store nav allowlist is the retail allowlist (now including Depa
   assert.deepEqual(
     [...DEPARTMENT_NAV_ALLOWLIST],
     [
-      ...RETAIL_NAV_ALLOWLIST,
+      ...RETAIL_NAV_ALLOWLIST.filter((h) => h !== "/assistant" && h !== "/feedback"),
       // "/retail/departments" AND "/retail/branches" both arrive
       // via the retail spread (departments Dec 7, 2026;
       // branches Dec 8, 2026).

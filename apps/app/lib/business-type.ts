@@ -620,6 +620,10 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/expenses",
   "/retail/expenses/add",
   "/retail/counter/display",
+  // Help group (owner Dec 16, 13-group menu): AI Assistant +
+  // Feedback — without these the Help group never rendered.
+  "/assistant",
+  "/feedback",
 ] as const;
 
 /** May this href render in a RETAIL tenant's shell? */
@@ -641,7 +645,9 @@ export function isRetailNavAllowed(href: string): boolean {
  * Retail Settings instead), so a bakery has no branch management.
  */
 export const BAKERY_NAV_ALLOWLIST = [
-  ...RETAIL_NAV_ALLOWLIST,
+  // Help entries are retail-only (owner Dec 16 Cash & Carry menu);
+  // bakery sidebar stays exactly as before.
+  ...RETAIL_NAV_ALLOWLIST.filter((h) => h !== "/assistant" && h !== "/feedback"),
   "/bakery/karkhana",
   "/bakery/raw-materials",
   "/bakery/recipes",
@@ -678,7 +684,7 @@ export function isBakeryNavAllowed(href: string): boolean {
  * plus Branches (branch management at /retail/branches, D1).
  */
 export const DEPARTMENT_NAV_ALLOWLIST = [
-  ...RETAIL_NAV_ALLOWLIST,
+  ...RETAIL_NAV_ALLOWLIST.filter((h) => h !== "/assistant" && h !== "/feedback"),
   // "/retail/departments" AND "/retail/branches" both arrive via
   // the retail spread above (departments Dec 7, 2026; branches
   // Dec 8, 2026 — retail runs two branches too).

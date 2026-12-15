@@ -49,9 +49,19 @@ export function isHeadOfficeRole(role: string | null | undefined): boolean {
   return (role ?? "").toLowerCase() === "owner";
 }
 
-/** True when this role may switch branches — the owner only. */
-export function canSwitchBranch(role: string | null | undefined): boolean {
-  return isHeadOfficeRole(role);
+/** True when this user may switch branches — the owner by
+ *  default; another role only with the "Change branch"
+ *  (branch_switch) tick (owner Dec 16, 2026). */
+export function canSwitchBranch(
+  role: string | null | undefined,
+  permissions?: ReadonlySet<string> | readonly string[] | null,
+): boolean {
+  if (isHeadOfficeRole(role)) return true;
+  if (!permissions) return false;
+  const ticked = Array.isArray(permissions)
+    ? permissions.includes("branch_switch")
+    : permissions.has("branch_switch");
+  return ticked && ["supervisor","cashier","counter","salesman","stock_keeper","karigar","accountant","purchaser"].includes((role ?? "").toLowerCase());
 }
 
 /**
@@ -75,6 +85,8 @@ export function effectiveActorBranchId(
 /** The branch lock for one actor, resolved from DB facts. */
 export interface ActorBranchLock {
   isOwner: boolean;
+  /** May switch branches: owner, or branch_switch ticked. */
+  canSwitch: boolean;
   /** The branch a non-owner is bound to; null for the owner (and
    *  when the tenant has no branches at all). */
   boundBranchId: string | null;
@@ -91,10 +103,11 @@ export interface ActorBranchLock {
  * validation stays with each route).
  */
 export function branchLockRefused(
-  lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId">,
+  lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId"> &
+    Partial<Pick<ActorBranchLock, "canSwitch">>,
   requestedRaw: string | null | undefined,
 ): string | null {
-  if (lock.isOwner) return null;
+  if (lock.canSwitch ?? lock.isOwner) return null;
   const requested = (requestedRaw ?? "").trim();
   if (requested === "") return null;
   if (requested === "all" || (lock.boundBranchId !== null && requested !== lock.boundBranchId)) {
@@ -107,10 +120,10 @@ export function branchLockRefused(
  *  = every branch (null); non-owner always their bound branch. */
 export function lockedBranchId(
   lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId"> &
-    Partial<Pick<ActorBranchLock, "mainBranchId" | "branches">>,
+    Partial<Pick<ActorBranchLock, "mainBranchId" | "branches" | "canSwitch">>,
   requestedRaw: string | null | undefined,
 ): string | null {
-  if (!lock.isOwner) return lock.boundBranchId;
+  if (!(lock.canSwitch ?? lock.isOwner)) return lock.boundBranchId;
   const requested = (requestedRaw ?? "").trim();
   if (requested === "" || requested === "all") return null;
   // Stale branch id (owner Dec 16: after live-data import the
@@ -243,9 +256,11 @@ export function crossBranchSaleRefused(args: {
   /** Main branch (Branch 1) — the bound branch for a non-owner
    *  whose user row carries no branch. */
   mainBranchId?: string | null;
+  /** Loaded ticks — branch_switch grants cross-branch work. */
+  permissions?: ReadonlySet<string> | readonly string[] | null;
 }): string | null {
   if (!isBranchScopedBusinessType(args.businessType)) return null;
-  if (isHeadOfficeRole(args.role ?? null)) return null;
+  if (canSwitchBranch(args.role ?? null, args.permissions)) return null;
   if (!args.requestedBranchId) return null;
   const bound = args.cashierBranchId ?? args.mainBranchId ?? null;
   if (!bound) return null;
@@ -340,16 +355,31 @@ export async function fetchActorBranchLock(
     null;
   const userBranchId = user.rows[0]?.branch_id ?? null;
   const isOwner = isHeadOfficeRole(role);
+  // Branch change tick (owner Dec 16): explicit allowed row only;
+  // no row = owner-only default, counter bilkul nahi.
+  let canSwitch = isOwner;
+  if (!isOwner) {
+    const tick = await client.query<{ allowed: boolean }>(
+      `SELECT allowed FROM retail_user_permissions
+        WHERE user_id = $1 AND permission = 'branch_switch'`,
+      [userId],
+    ).catch(() => ({ rows: [] as { allowed: boolean }[] }));
+    canSwitch = canSwitchBranch(
+      role,
+      tick.rows[0]?.allowed === true ? ["branch_switch"] : [],
+    );
+  }
   // User-branch fallback (owner Dec 16): a user row pointing at an
   // inactive/missing branch (archived seed branch after import)
   // binds to Branch 1 — never an empty screen.
-  const boundBranchId = isOwner
+  const boundBranchId = canSwitch
     ? null
     : userBranchId && activeBranches.some((b) => b.id === userBranchId)
       ? userBranchId
       : mainBranchId;
   return {
     isOwner,
+    canSwitch,
     boundBranchId,
     mainBranchId,
     userBranchId,

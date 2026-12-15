@@ -285,6 +285,7 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   "/settings": "setup",
   // Help
   "/assistant": "help",
+  "/feedback": "help",
 };
 
 /** Groups open on first visit — roz ka kaam asaan: the first three. */
