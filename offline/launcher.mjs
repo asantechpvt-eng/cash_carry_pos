@@ -34,6 +34,10 @@ const APP_PORT = Number(process.env.OFFLINE_APP_PORT || 3100);
 const PG_PORT = Number(process.env.OFFLINE_PG_PORT || 55432);
 const PRINTER_PORT = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
 const DB_NAME = "cash_carry_offline";
+const PG_LIMITS =
+  "-c shared_buffers=64MB -c work_mem=4MB -c maintenance_work_mem=32MB " +
+  "-c effective_cache_size=256MB -c max_connections=30 " +
+  "-c checkpoint_timeout=15min -c wal_compression=on";
 
 function log(msg) { console.log(`[offline-pos] ${msg}`); }
 
@@ -132,21 +136,83 @@ function loadOrCreateEnv() {
   return env;
 }
 
-function psql(binDir, env, args, db = DB_NAME) {
-  const url = `postgres://postgres@127.0.0.1:${PG_PORT}/${db}`;
-  const r = spawnSync(
-    join(binDir, "psql" + EXE),
-    // -d form: Windows psql treats a bare connection string as the
-    // dbname positional and ignores every option after it (run 6:
-    // "extra command-line argument ON_ERROR_STOP=1 ignored", the
-    // CREATE DATABASE never ran).
-    ["-d", url, "-v", "ON_ERROR_STOP=1", "-q", ...args],
-    { encoding: "utf8", timeout: 60_000, windowsHide: true, env: { ...process.env, PGPASSWORD: "", PGCONNECT_TIMEOUT: "5" } },
-  );
-  if (r.status !== 0) {
-    throw new Error(`psql failed: ${(r.stderr || "").slice(-1200)}`);
+// Migrations run through the bundled pg driver, never psql.exe
+// (owner Dec 15: install on D: died with "psql failed", and a
+// half-applied file left partial DDL behind so every retry failed
+// again forever). The driver has no install-path/DLL/locale surface,
+// and each file applies in ONE transaction together with its
+// _offline_applied row: a failure rolls the file back completely,
+// so the next start simply retries it cleanly.
+export function prepareMigrationSql(sql, dbPassword) {
+  if (!/^[A-Za-z0-9_-]+$/.test(dbPassword)) {
+    throw new Error("Local database password has unexpected characters.");
   }
-  return r.stdout;
+  return sql
+    // Drop psql meta-commands (\if / \else / \set / \endif in 002);
+    // the only variable they guarded is substituted just below.
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*\\[a-zA-Z]/.test(line))
+    .join("\n")
+    .replaceAll(":'pos_app_password'", `'${dbPassword}'`);
+}
+
+async function pgClient(db) {
+  const { default: pg } = await import("pg");
+  const client = new pg.Client({
+    host: "127.0.0.1", port: PG_PORT, user: "postgres", database: db,
+    connectionTimeoutMillis: 10_000, query_timeout: 120_000,
+  });
+  await client.connect();
+  return client;
+}
+
+async function applyMigrations(env) {
+  const admin = await pgClient("postgres");
+  try {
+    const found = await admin.query(
+      "SELECT 1 FROM pg_database WHERE datname = $1", [DB_NAME]);
+    if (found.rowCount === 0) await admin.query(`CREATE DATABASE ${DB_NAME}`);
+  } finally {
+    await admin.end().catch(() => {});
+  }
+  const client = await pgClient(DB_NAME);
+  try {
+    await client.query(
+      "CREATE TABLE IF NOT EXISTS _offline_applied (file text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
+    const applied = new Set(
+      (await client.query("SELECT file FROM _offline_applied")).rows.map((r) => r.file));
+    const jobs = [];
+    const migDir = join(ROOT, "infra", "db", "init");
+    for (const file of readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort()) {
+      if (!applied.has(file)) jobs.push({ key: file, path: join(migDir, file) });
+    }
+    const offDir = join(HERE, "sql");
+    for (const file of readdirSync(offDir).filter((f) => f.endsWith(".sql")).sort()) {
+      const key = `offline/${file}`;
+      if (!applied.has(key)) jobs.push({ key, path: join(offDir, file) });
+    }
+    if (jobs.length) log(`Applying ${jobs.length} database files...`);
+    let count = 0;
+    for (const job of jobs) {
+      const sql = prepareMigrationSql(readFileSync(job.path, "utf8"), env.OFFLINE_DB_PASSWORD);
+      try {
+        await client.query("BEGIN");
+        await client.query(sql);
+        await client.query("INSERT INTO _offline_applied(file) VALUES ($1)", [job.key]);
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw new Error(`Database file ${job.key} failed and was rolled back: ${e.message}`);
+      }
+      count++;
+      if (count % 25 === 0 || count === jobs.length) {
+        log(`Database files: ${count}/${jobs.length}`);
+      }
+    }
+    if (count) log(`Applied ${count} database files (schema up to date).`);
+  } finally {
+    await client.end().catch(() => {});
+  }
 }
 
 export async function setupDatabase() {
@@ -178,50 +244,18 @@ export async function setupDatabase() {
     // with a hard timeout and log tail on failure.
     runPg(binDir, "pg_ctl", [
       "-D", PGDATA, "-l", join(DATA, "postgres.log"),
+      // Small fixed footprint: a counter PC is not a database
+      // server, and default shared_buffers/work_mem let postgres
+      // sit on RAM the till needs (owner Dec 15: system slow).
       "-o", IS_WINDOWS
-        ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1`
-        : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1`,
+        ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`
+        : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`,
       "start",
     ], { stdio: "ignore", timeout: 30_000, allowFail: true });
     await waitForDatabase();
     log("Local database is ready.");
   }
-  const dbs = psql(binDir, env, ["-tAc", "SELECT 1 FROM pg_database WHERE datname='" + DB_NAME + "'"], "postgres");
-  if (!dbs.includes("1")) {
-    psql(binDir, env, ["-c", `CREATE DATABASE ${DB_NAME}`], "postgres");
-  }
-  psql(binDir, env, ["-c",
-    "CREATE TABLE IF NOT EXISTS _offline_applied (file text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"]);
-  const applied = new Set(
-    // Windows psql ends lines with \r\n; without trimming, applied
-    // names never match and every restart re-applies all migrations
-    // (run 8: second start died on "relation tenants already exists").
-    psql(binDir, env, ["-tAc", "SELECT file FROM _offline_applied"])
-      .split(/\r?\n/).map((f) => f.trim()).filter(Boolean),
-  );
-  const migDir = join(ROOT, "infra", "db", "init");
-  const files = readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort();
-  let count = 0;
-  const pending = files.filter((f) => !applied.has(f));
-  if (pending.length) log(`Applying ${pending.length} database files...`);
-  for (const file of pending) {
-    psql(binDir, env, ["-v", `pos_app_password=${env.OFFLINE_DB_PASSWORD}`, "-f", join(migDir, file)]);
-    psql(binDir, env, ["-c", `INSERT INTO _offline_applied(file) VALUES ('${file}')`]);
-    count++;
-    if (count % 25 === 0 || count === pending.length) {
-      log(`Database files: ${count}/${pending.length}`);
-    }
-  }
-  if (count) log(`Applied ${count} database files (schema up to date).`);
-  // Offline-only tables (sync outbox). Never applied to the live server.
-  const offDir = join(HERE, "sql");
-  for (const file of readdirSync(offDir).filter((f) => f.endsWith(".sql")).sort()) {
-    const key = `offline/${file}`;
-    if (applied.has(key)) continue;
-    psql(binDir, env, ["-f", join(offDir, file)]);
-    psql(binDir, env, ["-c", `INSERT INTO _offline_applied(file) VALUES ('${key}')`]);
-    log(`Applied offline file ${file}.`);
-  }
+  await applyMigrations(env);
   return { binDir, env };
 }
 
@@ -287,6 +321,7 @@ async function main() {
       // The offline POS must never call the live server.
       NEXT_PUBLIC_OFFLINE_POS: "1",
       ELECTRON_RUN_AS_NODE: "1",
+      NODE_OPTIONS: "--max-old-space-size=512",
     },
   });
   log(`Open the POS in the browser: http://127.0.0.1:${APP_PORT}`);

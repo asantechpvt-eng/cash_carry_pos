@@ -17,7 +17,7 @@ let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
 const VERSION = app.getVersion();
 const { spawn, spawnSync } = require("node:child_process");
-const { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync, statSync, renameSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
 const http = require("node:http");
 
@@ -42,6 +42,8 @@ let currentRole = "main";
 // Counters stay on the "Main server is off" screen until then.
 let ownerReady = false;
 let discoverySocket = null;
+let transitioning = false; // window closing for retry/role change, not quit
+let syncRunning = false;
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -50,6 +52,28 @@ function log(msg) {
     appendFileSync(LOG_FILE, line);
   } catch { /* log is best-effort */ }
   console.log(msg);
+}
+
+const LAUNCHER_PID_FILE = join(DATA_DIR, "launcher.pid");
+function rotateLog() {
+  try {
+    if (statSync(LOG_FILE).size > 2 * 1024 * 1024) {
+      renameSync(LOG_FILE, LOG_FILE + ".old");
+    }
+  } catch { /* no log yet */ }
+}
+// A crashed/force-closed previous run can leave its launcher + POS
+// app + database running in the background eating CPU/RAM, and the
+// next start then fights them for the ports (owner Dec 15: system
+// slow, duplicate processes). Kill exactly the recorded stale tree.
+function killStaleLauncher() {
+  let pid = 0;
+  try { pid = Number(readFileSync(LAUNCHER_PID_FILE, "utf8").trim()); } catch { return; }
+  if (!pid || pid === process.pid) return;
+  try { process.kill(pid, 0); } catch { return; } // not alive
+  log(`Stopping stale POS process tree from a previous run (pid ${pid}).`);
+  spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 15_000 });
+  try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
 }
 
 function waitForApp(timeoutMs = 180_000) {
@@ -99,11 +123,13 @@ function startLauncher() {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
+  try { writeFileSync(LAUNCHER_PID_FILE, String(launcher.pid)); } catch { /* best effort */ }
   launcher.stdout.on("data", (d) => log(String(d).trimEnd()));
   launcher.stderr.on("data", (d) => log(String(d).trimEnd()));
   launcher.on("exit", (code) => {
     log(`Launcher exited with code ${code}`);
     launcher = null;
+    try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
     if (!quitting) {
       // Never dead-end on a dialog + quit (owner install crash):
       // show a professional screen with Retry. Shop data is safe.
@@ -208,7 +234,9 @@ function showStartupError(message) {
 ipcMain.handle("offline:retry", async () => {
   log("Retry pressed on startup-error screen.");
   quitting = false;
+  transitioning = true;
   if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
+  transitioning = false;
   await boot().catch((e) => showStartupError(String(e.message || e)));
   return true;
 });
@@ -247,6 +275,11 @@ function checkForUpdates(manual) {
 }
 
 function syncNow(manual) {
+  if (syncRunning) { log("[sync] already running; skipping duplicate."); return; }
+  // No sync config yet = nothing to sync; do not spawn a worker
+  // process every interval just to discover that (idle CPU/RAM).
+  if (!manual && !existsSync(join(DATA_DIR, "sync-config.json"))) return;
+  syncRunning = true;
   const worker = join(RES, "offline", "sync-worker.mjs");
   const script = `import(${JSON.stringify("file:///" + worker.replace(/\\/g, "/"))}).then(async (m) => {
     const r = await m.runSync({ adminUrl: process.env.OFFLINE_ADMIN_URL, dataDir: process.env.OFFLINE_DATA_HOME });
@@ -261,7 +294,13 @@ function syncNow(manual) {
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => log(`[sync] ${String(d).trim()}`));
+  const killTimer = setTimeout(() => {
+    log("[sync] timed out after 120s; stopping worker.");
+    try { child.kill(); } catch { /* already gone */ }
+  }, 120_000);
   child.on("close", () => {
+    clearTimeout(killTimer);
+    syncRunning = false;
     lastSyncRunAt = Date.now();
     installMenu();
     log(`[sync] ${out.trim()}`);
@@ -373,7 +412,9 @@ ipcMain.handle("offline:choose-role", (_event, role) => {
   saveRoleConfig({ role });
   currentRole = role;
   log(`First run: this computer is the ${role}.`);
+  transitioning = true;
   if (mainWindow) { mainWindow.close(); mainWindow = null; }
+  transitioning = false;
   boot().catch((e) => log(`Boot after role choice: ${e.message}`));
   return true;
 });
@@ -558,12 +599,18 @@ async function bootCounter(cfg) {
     }
   };
   await mainWindow.loadURL(mainServerOffHtml());
-  check();
-  setInterval(check, 3000);
+  const loop = async () => {
+    await check();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      setTimeout(loop, connectedHost ? 15_000 : 3_000);
+    }
+  };
+  loop();
 }
 
 async function boot() {
   mkdirSync(DATA_DIR, { recursive: true });
+  rotateLog();
   let roleCfg = readRoleConfig();
   if (!roleCfg) {
     // Upgrade from a build without role setup: a computer that
@@ -584,7 +631,7 @@ async function boot() {
   // busy port and takes the database down with it.
   const alreadyRunning = await probeMain("127.0.0.1", APP_PORT);
   if (alreadyRunning) log("POS already running on this computer; opening it.");
-  else startLauncher();
+  else { killStaleLauncher(); startLauncher(); }
   try {
     await waitForApp();
   } catch (e) {
@@ -623,19 +670,11 @@ async function boot() {
   checkForUpdates(false);
   syncNow(false);
   scheduleSync();
-  // Net wapas aate hi immediate sync: poll server reachability.
-  let wasOnline = true;
-  setInterval(() => {
-    http.get({ host: "cashcarry.asanaipos.com", port: 443, path: "/login", timeout: 4000 }, () => {})
-      .on("error", () => { wasOnline = false; });
-    // Simple online edge: navigator-style check via DNS-free fetch is
-    // covered by sync itself failing safe; interval sync retries.
-    if (!wasOnline) { wasOnline = true; syncNow(false); }
-  }, 60 * 1000);
   splash.close();
   log("POS counter open.");
 }
 
+app.disableHardwareAcceleration();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -647,6 +686,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(boot);
   app.on("window-all-closed", () => {
+    if (transitioning) return;
     stopAll();
     app.quit();
   });

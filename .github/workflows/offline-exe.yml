@@ -53,7 +53,7 @@ jobs:
       - name: Test counter auto-discovery (no IP typing)
         id: discoverytest
         timeout-minutes: 3
-        run: node --test offline/desktop/discovery.test.cjs
+        run: node --test offline/desktop/discovery.test.cjs offline/launcher.test.mjs
 
       - name: Stage app resources
         id: stage
@@ -89,21 +89,29 @@ jobs:
         shell: pwsh
         env:
           OFFLINE_PG_BIN: ${{ github.workspace }}\offline\dist\win-stage\resources\pgsql\bin
-          OFFLINE_DATA_DIR: ${{ runner.temp }}\offline-smoke\data
-          OFFLINE_ENV_FILE: ${{ runner.temp }}\offline-smoke\.env.local
-          OFFLINE_SEED_DIR: ${{ runner.temp }}\offline-smoke
+          OFFLINE_DATA_DIR: ${{ runner.temp }}\offline smoke\data
+          OFFLINE_ENV_FILE: ${{ runner.temp }}\offline smoke\.env.local
+          OFFLINE_SEED_DIR: ${{ runner.temp }}\offline smoke
         run: |
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\offline-smoke" | Out-Null
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\offline smoke" | Out-Null
           Write-Host "[$(Get-Date -Format o)] first-run setup start"
           cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup.log 2>&1"
           $code = $LASTEXITCODE
           Get-Content "$env:RUNNER_TEMP\smoke-setup.log"
           Write-Host "[$(Get-Date -Format o)] first-run setup exit=$code"
           if ($code -ne 0) { throw "launcher setup failed" }
-          if (-not (Test-Path "$env:RUNNER_TEMP\offline-smoke\demo-login.txt")) {
+          if (-not (Test-Path "$env:RUNNER_TEMP\offline smoke\demo-login.txt")) {
             throw "demo-login.txt was not created"
           }
           Write-Host "First-run setup OK (database + migrations + demo shop)"
+          # Restart proof: setup again with the database already
+          # running and every migration applied must be a clean
+          # no-op, never a psql/already-exists failure loop.
+          cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup2.log 2>&1"
+          $code2 = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke-setup2.log"
+          if ($code2 -ne 0) { throw "second setup (restart) failed" }
+          Write-Host "Restart setup OK (idempotent)"
 
       - name: Smoke test — POS app + printer service start
         id: smokeapp
@@ -111,9 +119,9 @@ jobs:
         shell: pwsh
         env:
           OFFLINE_PG_BIN: ${{ github.workspace }}\offline\dist\win-stage\resources\pgsql\bin
-          OFFLINE_DATA_DIR: ${{ runner.temp }}\offline-smoke\data
-          OFFLINE_ENV_FILE: ${{ runner.temp }}\offline-smoke\.env.local
-          OFFLINE_SEED_DIR: ${{ runner.temp }}\offline-smoke
+          OFFLINE_DATA_DIR: ${{ runner.temp }}\offline smoke\data
+          OFFLINE_ENV_FILE: ${{ runner.temp }}\offline smoke\.env.local
+          OFFLINE_SEED_DIR: ${{ runner.temp }}\offline smoke
           OFFLINE_APP_SERVER: ${{ github.workspace }}\offline\dist\win-stage\resources\app\apps\app\server.js
         run: |
           $proc = Start-Process node -ArgumentList "offline/dist/win-stage/resources/offline/launcher.mjs" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\smoke-app.log" -RedirectStandardError "$env:RUNNER_TEMP\smoke-app.err.log"
@@ -233,7 +241,7 @@ jobs:
           $lines | Set-Content BUILD-STATUS.txt
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
-          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\smoke-app.log", "$env:RUNNER_TEMP\smoke-app.err.log", "$env:RUNNER_TEMP\offline-smoke\data\postgres.log")) {
+          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\smoke-app.log", "$env:RUNNER_TEMP\smoke-app.err.log", "$env:RUNNER_TEMP\offline smoke\data\postgres.log")) {
             if (Test-Path $f) { Get-Content $f -Tail 120 | Set-Content (Split-Path $f -Leaf) }
           }
           git add -A
