@@ -201,17 +201,16 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // Account Heads tab removed, heads confuse karte the; expense
   // type/category sirf Expense tab se banta hai). Owner/supervisor.
   { href: "/retail/accounts/transactions", label: "Account Transactions", icon: IconAccounting },
-  { href: "/retail/customers", label: "Customers", icon: IconCustomers },
-  // The two asal pages together (owner Dec 9, 2026): payment
-  // is recorded here. The A-03/A-04 reports live in the
-  // Reports hub under their report names, never as a second
-  // menu entry with the same name.
+  // Customer / Customer Ledger / Supplier / Supplier Ledger are
+  // four separate, clearly named entries together (Dec 15, client
+  // feedback: "na pata customer kahan, na customer ledger kahan").
+  { href: "/retail/customers", label: "Customer", icon: IconCustomers },
   { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
+  { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
   { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
   // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
   { href: "/retail/h-office", label: "Head Office", icon: IconAccounting },
-  { href: "/retail/suppliers", label: "Supplier Definition", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
   { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },
   { href: "/rider", label: "Rider", icon: IconRider },

@@ -264,8 +264,8 @@ export default function SuppliersApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Supplier Definition"
-        subtitle="Who the shop buys stock from — full profiles, with what the shop still owes each of them."
+        title="Supplier"
+        subtitle="Supplier profiles — who the shop buys stock from. Purchases, payments and balance are in Supplier Ledger."
         back="sidebar"
         tone="light"
         actions={

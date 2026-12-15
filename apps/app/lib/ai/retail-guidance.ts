@@ -1401,9 +1401,9 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "suppliers.list",
-    menu: { label: "Supplier Definition", href: "/retail/suppliers" },
+    menu: { label: "Supplier", href: "/retail/suppliers" },
     what: {
-      en: "Supplier Definition is the supplier list — names, phones and payables, with a filter bar and search.",
+      en: "Supplier is the supplier list — names, phones and payables, with a filter bar and search.",
       roman: "Supplier mein suppliers ki list hai — naam, phone aur payables, filter bar aur search ke sath.",
       ur: "Supplier میں سپلائرز کی فہرست ہے — نام، فون اور واجب الادا، فلٹر بار اور سرچ کے ساتھ۔",
     },
