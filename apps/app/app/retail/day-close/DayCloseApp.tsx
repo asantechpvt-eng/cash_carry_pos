@@ -46,6 +46,8 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 
 interface Bucket {
   bills: number;
+  gross_sales_paisa: number;
+  net_sales_paisa: number;
   gross_paisa: number;
   discount_paisa: number;
   total_paisa: number;
@@ -476,9 +478,10 @@ export default function DayCloseApp() {
                     <tr>
                       <th className={thCls}>Branch</th>
                       <th className={thNumCls}>Bills</th>
-                      <th className={thNumCls}>Gross</th>
+                      <th className={thNumCls}>Gross Sales</th>
+                      <th className={thNumCls}>Returns</th>
+                      <th className={thNumCls}>Net Sales</th>
                       <th className={thNumCls}>Discount</th>
-                      <th className={thNumCls}>Total</th>
                       <th className={thNumCls}>Cash</th>
                       <th className={thNumCls}>Card</th>
                       <th className={thNumCls}>Credit</th>
@@ -491,9 +494,10 @@ export default function DayCloseApp() {
                       <tr key={branchRow.branch_id ?? "branch"} className={trCls}>
                         <td className={tdCls}>{branchRow.branch_name ?? "Unknown branch"}</td>
                         <td className={tdNumCls}>{branchRow.bills}</td>
-                        <td className={tdNumCls}>{formatPaisa(branchRow.gross_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(branchRow.gross_sales_paisa ?? branchRow.total_paisa)}</td>
+                        <td className={tdNumCls}>{formatPaisa(branchRow.returns_paisa ?? 0)}</td>
+                        <td className={tdNumCls}>{formatPaisa(branchRow.net_sales_paisa ?? branchRow.total_paisa)}</td>
                         <td className={tdNumCls}>{formatPaisa(branchRow.discount_paisa)}</td>
-                        <td className={tdNumCls}>{formatPaisa(branchRow.total_paisa)}</td>
                         <td className={tdNumCls}>{formatPaisa(branchRow.cash_paisa)}</td>
                         <td className={tdNumCls}>{formatPaisa(branchRow.card_paisa)}</td>
                         <td className={tdNumCls}>{formatPaisa(branchRow.credit_paisa)}</td>
@@ -519,7 +523,7 @@ export default function DayCloseApp() {
                 title={`Counter ${counter.counter_no}${counter.branch_name ? ` · ${counter.branch_name}` : ""}`}
                 action={
                   <span className="text-sm text-muted">
-                    Net {formatPaisa(counter.total_paisa)} · Cash {formatPaisa(counter.cash_paisa)} · Card {formatPaisa(counter.card_paisa)}
+                    Net Sales {formatPaisa(counter.net_sales_paisa ?? counter.total_paisa)} · Cash {formatPaisa(counter.cash_paisa)} · Card {formatPaisa(counter.card_paisa)}
                   </span>
                 }
               >
@@ -529,9 +533,10 @@ export default function DayCloseApp() {
                       <tr>
                         <th className={thCls}>Cashier</th>
                         <th className={thNumCls}>Bills</th>
-                        <th className={thNumCls}>Gross</th>
+                        <th className={thNumCls}>Gross Sales</th>
+                        <th className={thNumCls}>Returns</th>
+                        <th className={thNumCls}>Net Sales</th>
                         <th className={thNumCls}>Discount</th>
-                        <th className={thNumCls}>Total</th>
                         <th className={thNumCls}>Cash</th>
                         <th className={thNumCls}>Card</th>
                         <th className={thNumCls}>Credit</th>
@@ -548,9 +553,10 @@ export default function DayCloseApp() {
                         <tr key={cashier.user_id} className={trCls}>
                           <td className={tdCls}>{cashier.name ?? "Unknown cashier"}</td>
                           <td className={tdNumCls}>{cashier.bills}</td>
-                          <td className={tdNumCls}>{formatPaisa(cashier.gross_paisa)}</td>
+                          <td className={tdNumCls}>{formatPaisa(cashier.gross_sales_paisa ?? cashier.total_paisa)}</td>
+                          <td className={tdNumCls}>{formatPaisa(cashier.returns_paisa ?? 0)}</td>
+                          <td className={tdNumCls}>{formatPaisa(cashier.net_sales_paisa ?? cashier.total_paisa)}</td>
                           <td className={tdNumCls}>{formatPaisa(cashier.discount_paisa)}</td>
-                          <td className={tdNumCls}>{formatPaisa(cashier.total_paisa)}</td>
                           <td className={tdNumCls}>{formatPaisa(cashier.cash_paisa)}</td>
                           <td className={tdNumCls}>{formatPaisa(cashier.card_paisa)}</td>
                           <td className={tdNumCls}>{formatPaisa(cashier.credit_paisa)}</td>
@@ -591,7 +597,7 @@ export default function DayCloseApp() {
                     <tr>
                       <th className={thCls}>Cashier</th>
                       <th className={thNumCls}>Bills</th>
-                      <th className={thNumCls}>Gross</th>
+                      <th className={thNumCls}>Sales before discount</th>
                       <th className={thNumCls}>Discounts Given</th>
                       <th className={thNumCls}>Discount %</th>
                       <th className={thNumCls}>Voids</th>

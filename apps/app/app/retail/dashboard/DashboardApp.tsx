@@ -71,6 +71,9 @@ interface GroupRow {
   counter_no: number | null;
   bills: number;
   gross_paisa: number;
+  gross_sales_paisa?: number;
+  returns_paisa?: number;
+  net_sales_paisa?: number;
   discount_paisa: number;
   total_paisa: number;
   cash_paisa: number;
@@ -161,6 +164,9 @@ interface DashboardResponse {
   today: {
     sales_count: number;
     gross_paisa: number;
+  gross_sales_paisa?: number;
+  returns_paisa?: number;
+  net_sales_paisa?: number;
     discount_paisa: number;
     total_paisa: number;
     cash_paisa: number;
@@ -601,9 +607,10 @@ function MoneyCells({ row }: { row: GroupRow }) {
   return (
     <>
       <td className={tdNumCls}>{row.bills}</td>
-      <td className={tdNumCls}>{formatPaisa(row.gross_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.gross_sales_paisa ?? row.total_paisa)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.returns_paisa ?? 0)}</td>
+      <td className={tdNumCls}>{formatPaisa(row.net_sales_paisa ?? row.total_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.discount_paisa)}</td>
-      <td className={tdNumCls}>{formatPaisa(row.total_paisa)}</td>
       <td className={`${tdNumCls} text-emerald-600`}>{formatPaisa(row.cash_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.card_paisa)}</td>
       <td className={tdNumCls}>{formatPaisa(row.credit_paisa)}</td>
@@ -612,7 +619,7 @@ function MoneyCells({ row }: { row: GroupRow }) {
   );
 }
 
-const MONEY_HEADS = ["Bills", "Gross", "Discount", "Total", "Cash (Cash+)", "Card", "Credit", "Split"];
+const MONEY_HEADS = ["Bills", "Gross Sales", "Returns", "Net Sales", "Discount", "Cash (Cash+)", "Card", "Credit", "Split"];
 
 export default function DashboardApp() {
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -871,7 +878,7 @@ export default function DashboardApp() {
           </p>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
             <StatCard
-              label="Total Sales"
+              label="Net Sales"
               value={formatPaisa(data.business.today.sales_paisa)}
               sub={`${data.business.today.bills} bill${data.business.today.bills === 1 ? "" : "s"} today`}
               icon={<IconBanknote className="h-[18px] w-[18px]" />}
@@ -1089,7 +1096,7 @@ export default function DashboardApp() {
           </p>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
-              label="Total Sale"
+              label="Net Sales"
               value={formatPaisa(data.xona.total_sale_paisa)}
               sub={`${data.xona.monthly.bills} bills this month · ${monthLabel(data.xona.month)}`}
               icon={<IconBanknote className="h-[18px] w-[18px]" />}
@@ -1124,7 +1131,7 @@ export default function DashboardApp() {
               <WeeklySalesChart daily={data.xona.daily} weeks={data.xona.monthly_weeks} />
             </div>
             <Card
-              title="Monthly Total Sales"
+              title="Monthly Net Sales"
               action={<span className="text-sm text-muted">{monthLabel(data.xona.month)}</span>}
             >
               <p className="text-3xl font-bold tracking-tight text-ink">
@@ -1172,9 +1179,9 @@ export default function DashboardApp() {
           <p className="text-xs font-semibold uppercase tracking-wider text-faint">Today · {data.date}</p>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
-              label="Today's Sales"
-              value={formatPaisa(data.today.total_paisa)}
-              sub={`${data.today.sales_count} bills · Gross ${formatPaisa(data.today.gross_paisa)} · Discounts ${formatPaisa(data.today.discount_paisa)}`}
+              label="Net Sales"
+              value={formatPaisa(data.today.net_sales_paisa ?? data.today.total_paisa)}
+              sub={`${data.today.sales_count} bills · Gross Sales ${formatPaisa(data.today.gross_sales_paisa ?? data.today.total_paisa)} · Returns ${formatPaisa(data.today.returns_paisa ?? 0)}`}
               icon={<IconBanknote className="h-[18px] w-[18px]" />}
             />
             <StatCard

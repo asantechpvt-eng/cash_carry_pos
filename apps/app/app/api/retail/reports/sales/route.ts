@@ -294,6 +294,9 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
               s.status, s.payment_method, s.split_legs,
               s.subtotal_paisa, s.discount_paisa, s.total_paisa,
               s.amount_received_paisa,
+              s.returned_paisa, s.returned_refund_paisa,
+              s.returned_credit_paisa, s.returned_gross_paisa,
+              s.returned_discount_paisa, s.return_offset_paisa,
               ${shiftDateSql("s.created_at")}::text AS sale_date
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
@@ -314,6 +317,12 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
       discount_paisa: num(r.discount_paisa),
       total_paisa: num(r.total_paisa),
       amount_received_paisa: num(r.amount_received_paisa),
+      returned_paisa: num(r.returned_paisa),
+      returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_credit_paisa: num(r.returned_credit_paisa),
+      returned_gross_paisa: num(r.returned_gross_paisa),
+      returned_discount_paisa: num(r.returned_discount_paisa),
+      return_offset_paisa: num(r.return_offset_paisa),
       branch_id: r.branch_id as string,
       branch_name: (r.branch_name as string | null) ?? null,
       sale_date: r.sale_date as string,

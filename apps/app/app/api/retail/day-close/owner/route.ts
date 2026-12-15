@@ -33,6 +33,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
 // — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
@@ -155,27 +156,21 @@ export async function GET(req: Request) {
       return_offset_paisa: num(r.return_offset_paisa),
       split_legs: splitLegsFromStored(r.split_legs),
     }));
-    // Manual (bill-less) returns: all-branch view only, exactly as
-    // the cashier Shift Close attributes them.
-    let manualReturns: DayCloseManualReturnRow[] = [];
-    if (branchId === null) {
-      const mrRes = await client.query(
-        `SELECT r.created_by AS cashier_user_id,
-                u.full_name AS cashier_name, r.total_paisa, r.refund_paisa
-           FROM retail_sale_returns r
-           LEFT JOIN users u ON u.id = r.created_by
-          WHERE r.sale_id IS NULL
-            AND ${shiftDateSql("r.created_at", shift)} >= $1::date
-            AND ${shiftDateSql("r.created_at", shift)} <= $2::date`,
-        [from, to],
-      );
-      manualReturns = mrRes.rows.map((r) => ({
-        cashier_user_id: r.cashier_user_id as string,
-        cashier_name: (r.cashier_name as string | null) ?? null,
-        total_paisa: num(r.total_paisa),
-        refund_paisa: num(r.refund_paisa),
-      }));
-    }
+    // Manual (bill-less) returns attributed to their actor's
+    // counter (Dec 15 audit) — branch view includes its own
+    // refunds; owner/unattributed refunds stay consolidated-only
+    // and are labelled in the drawer attribution breakdown.
+    const drawerData = await fetchDrawerAttribution(client, from, to, branchId);
+    const manualReturns: DayCloseManualReturnRow[] = drawerData.manualReturns.map(
+      (mr) => ({
+        cashier_user_id: mr.cashier_user_id,
+        cashier_name: mr.cashier_name,
+        total_paisa: mr.total_paisa,
+        refund_paisa: mr.refund_paisa,
+        counter_no: mr.counter_no,
+        branch_id: mr.branch_id,
+      }),
+    );
     const summary = summarizeDayClose(rows, manualReturns);
 
     // Expenses in range (active). Cash expenses feed the drawer
@@ -238,19 +233,23 @@ export async function GET(req: Request) {
     // bank deposits in range, latest counted close per counter.
     const floatVals: unknown[] = [from];
     const floatRes = await client.query(
-      `SELECT COALESCE(SUM(float_paisa), 0) AS total
+      `SELECT counter_no, COALESCE(SUM(float_paisa), 0) AS total
          FROM retail_cash_counts
-        WHERE business_date = $1::date${branchCond("branch_id", floatVals)}`,
+        WHERE business_date = $1::date${branchCond("branch_id", floatVals)}
+        GROUP BY counter_no`,
       floatVals,
     );
-    const floatPaisa = num(floatRes.rows[0]?.total);
+    const floatByCounter = new Map<number, number>(
+      floatRes.rows.map((r) => [num(r.counter_no), num(r.total)]),
+    );
+    const floatPaisa = [...floatByCounter.values()].reduce((a, b) => a + b, 0);
     const movVals: unknown[] = [from, to];
     const movRes = await client.query(
-      `SELECT kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
+      `SELECT counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
         WHERE ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
           AND source_cash_count_id IS NULL${branchCond("branch_id", movVals)}
-        GROUP BY kind, payment_method`,
+        GROUP BY counter_no, kind, payment_method`,
       movVals,
     );
     let safeDropsPaisa = 0;
@@ -259,11 +258,15 @@ export async function GET(req: Request) {
     // shows it and the drawer adds it, same value as My Today.
     let receivingPaisa = 0;
     let ownerCashOutPaisa = 0;
+    const movementsByCounter = new Map<number, { receiving: number; ownerOut: number; drops: number; deposits: number }>();
     for (const r of movRes.rows) {
-      if (r.kind === "safe_drop") safeDropsPaisa = num(r.total);
-      if (r.kind === "bank_deposit") bankDepositsPaisa = num(r.total);
-      if (r.kind === "receiving" && r.payment_method === "cash") receivingPaisa = num(r.total);
-      if (r.kind === "owner_cash_out" && r.payment_method === "cash") ownerCashOutPaisa = num(r.total);
+      const cn = num(r.counter_no);
+      const mc = movementsByCounter.get(cn) ?? { receiving: 0, ownerOut: 0, drops: 0, deposits: 0 };
+      if (r.kind === "safe_drop") { safeDropsPaisa += num(r.total); mc.drops += num(r.total); }
+      if (r.kind === "bank_deposit") { bankDepositsPaisa += num(r.total); mc.deposits += num(r.total); }
+      if (r.kind === "receiving" && r.payment_method === "cash") { receivingPaisa += num(r.total); mc.receiving += num(r.total); }
+      if (r.kind === "owner_cash_out" && r.payment_method === "cash") { ownerCashOutPaisa += num(r.total); mc.ownerOut += num(r.total); }
+      movementsByCounter.set(cn, mc);
     }
     // (225, owner Dec 10) Receiving by TYPE — Day Close names
     // kis cheez ki receiving hai, same total as the drawer line.
@@ -331,21 +334,7 @@ export async function GET(req: Request) {
           WHERE t.kind = 'payment'
             AND ${shiftDateSql("t.created_at", shift)} >= $1::date
             AND ${shiftDateSql("t.created_at", shift)} <= $2::date${branchCond("t.branch_id", entryVals)}
-         UNION ALL
-         -- (228) Purchase return exact naam — Day Close.
-         SELECT r.sent_at, 'purchase_return', 'Purchase Return', r.supplier_name, NULL,
-                r.return_no || COALESCE(' — ' || r.reason, ''), NULL, r.total_claim_paisa, NULL AS h_office_name
-           FROM retail_purchase_returns r
-          WHERE r.status = 'sent' AND r.sent_at IS NOT NULL
-            AND ${shiftDateSql("r.sent_at", shift)} >= $1::date
-            AND ${shiftDateSql("r.sent_at", shift)} <= $2::date${branchCond("r.branch_id", entryVals)}
-         UNION ALL
-         SELECT r.cancelled_at, 'purchase_return_cancelled', 'Purchase Return cancelled', r.supplier_name, NULL,
-                r.return_no || COALESCE(' — ' || r.cancel_reason, ''), NULL, -r.total_claim_paisa, NULL AS h_office_name
-           FROM retail_purchase_returns r
-          WHERE r.status = 'cancelled' AND r.cancelled_at IS NOT NULL
-            AND ${shiftDateSql("r.cancelled_at", shift)} >= $1::date
-            AND ${shiftDateSql("r.cancelled_at", shift)} <= $2::date${branchCond("r.branch_id", entryVals)}
+
        ) entries ORDER BY created_at`,
       entryVals,
     );
@@ -401,6 +390,17 @@ export async function GET(req: Request) {
       });
     }
 
+    const prVals: unknown[] = [from, to];
+    const prRes = await client.query(
+      `SELECT COALESCE(SUM(total_claim_paisa), 0) AS total, count(*)::int AS n
+         FROM retail_purchase_returns
+        WHERE status = 'sent' AND sent_at IS NOT NULL
+          AND ${shiftDateSql("sent_at", shift)} >= $1::date
+          AND ${shiftDateSql("sent_at", shift)} <= $2::date${branchCond("branch_id", prVals)}`,
+      prVals,
+    );
+    const purchaseReturnsPaisa = num(prRes.rows[0]?.total);
+    const purchaseReturnsCount = num(prRes.rows[0]?.n);
     const cashSalePaisa = summary.consolidated.cash_paisa;
     const drawer = {
       float_paisa: floatPaisa,
@@ -408,12 +408,8 @@ export async function GET(req: Request) {
       money_received_paisa: customerReceipts.byMethod.cash ?? 0,
       receiving_paisa: receivingPaisa,
       receiving_by_type: receivingByType,
-      purchase_returns_paisa: moneyEntries
-        .filter((e) => e.kind === "purchase_return")
-        .reduce((sum, e) => sum + e.amount_paisa, 0),
-      purchase_returns_count: moneyEntries.filter(
-        (e) => e.kind === "purchase_return",
-      ).length,
+      purchase_returns_paisa: purchaseReturnsPaisa,
+      purchase_returns_count: purchaseReturnsCount,
       money_entries: moneyEntries,
       owner_cash_out_paisa: ownerCashOutPaisa,
       cash_expenses_paisa: cashExpensesDrawer,
@@ -435,6 +431,61 @@ export async function GET(req: Request) {
       counted_paisa: countedTotal,
       variance_paisa: varianceTotal,
       closes,
+      // (Dec 15 audit) Branch tie labelled: Σ counter drawers +
+      // owner/unattributed = cash_you_should_have_paisa exact.
+      // (Range view: float is the first day's, as above.)
+      attribution: (() => {
+        const counterNos = new Set<number>([
+          ...summary.counters.map((c) => c.counter_no),
+          ...drawerData.attribution.counters.keys(),
+          ...movementsByCounter.keys(),
+          ...floatByCounter.keys(),
+        ]);
+        const counters = [...counterNos]
+          .sort((a, b) => a - b)
+          .map((cn) => {
+            const cashSale = summary.counters
+              .filter((c) => c.counter_no === cn)
+              .reduce((sum, c) => sum + c.cash_paisa, 0);
+            const attr = drawerData.attribution.counters.get(cn);
+            const mc = movementsByCounter.get(cn);
+            return {
+              counter_no: cn,
+              float_paisa: floatByCounter.get(cn) ?? 0,
+              cash_sale_paisa: cashSale,
+              money_received_paisa: attr?.customer_receipts_paisa ?? 0,
+              receiving_paisa: mc?.receiving ?? 0,
+              owner_cash_out_paisa: mc?.ownerOut ?? 0,
+              expenses_paisa: attr?.expenses_paisa ?? 0,
+              supplier_payments_paisa: attr?.supplier_payments_paisa ?? 0,
+              safe_drops_paisa: mc?.drops ?? 0,
+              bank_deposits_paisa: mc?.deposits ?? 0,
+              drawer_paisa: cashYouShouldHavePaisa({
+                floatPaisa: floatByCounter.get(cn) ?? 0,
+                cashSalePaisa: cashSale,
+                moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
+                receivingPaisa: mc?.receiving ?? 0,
+                ownerCashOutPaisa: mc?.ownerOut ?? 0,
+                expensesPaisa: attr?.expenses_paisa ?? 0,
+                safeDropsPaisa: mc?.drops ?? 0,
+                supplierPaymentsPaisa: attr?.supplier_payments_paisa ?? 0,
+                bankDepositsPaisa: mc?.deposits ?? 0,
+              }),
+            };
+          });
+        const un = drawerData.attribution.unattributed;
+        return {
+          counters,
+          unattributed: {
+            label: "Owner / unattributed",
+            money_received_paisa: un.customer_receipts_paisa,
+            expenses_paisa: un.expenses_paisa,
+            supplier_payments_paisa: un.supplier_payments_paisa,
+            manual_return_refunds_paisa: un.manual_return_refunds_paisa,
+            drawer_paisa: un.net_paisa,
+          },
+        };
+      })(),
     };
 
     // Cash Extra + other income in range (owner Dec 9 ~20:19:

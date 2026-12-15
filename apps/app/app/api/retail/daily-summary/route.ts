@@ -67,7 +67,10 @@ export async function GET() {
     const salesRes = await client.query(
       `SELECT s.counter_no, s.cashier_user_id, s.status,
               s.payment_method, s.split_legs, s.subtotal_paisa, s.discount_paisa,
-              s.total_paisa, s.branch_id
+              s.total_paisa, s.amount_received_paisa,
+              s.returned_paisa, s.returned_refund_paisa, s.returned_credit_paisa,
+              s.returned_gross_paisa, s.returned_discount_paisa, s.return_offset_paisa,
+              s.branch_id
          FROM retail_sales s
         WHERE ${shiftDateSql("s.created_at", shift)} = $1::date
         ORDER BY s.created_at ASC, s.id ASC`,
@@ -83,6 +86,13 @@ export async function GET() {
       subtotal_paisa: num(r.subtotal_paisa),
       discount_paisa: num(r.discount_paisa),
       total_paisa: num(r.total_paisa),
+      amount_received_paisa: num(r.amount_received_paisa),
+      returned_paisa: num(r.returned_paisa),
+      returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_credit_paisa: num(r.returned_credit_paisa),
+      returned_gross_paisa: num(r.returned_gross_paisa),
+      returned_discount_paisa: num(r.returned_discount_paisa),
+      return_offset_paisa: num(r.return_offset_paisa),
       branch_id: r.branch_id as string,
       branch_name: null,
       sale_date: date,
@@ -125,7 +135,10 @@ export async function GET() {
     return {
       date,
       business_name: businessName,
-      sales_paisa: totals.total_paisa,
+      sales_paisa: totals.net_sales_paisa,
+      gross_sales_paisa: totals.gross_sales_paisa,
+      returns_paisa: totals.returns_paisa,
+      net_sales_paisa: totals.net_sales_paisa,
       profit_paisa: profit,
       cash_paisa: totals.cash_paisa,
       bills: totals.bills,

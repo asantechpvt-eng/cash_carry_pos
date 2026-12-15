@@ -162,17 +162,17 @@ test("grouped sales-report table carries the day rows plus the totals footer", (
     bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
     cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
     jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
-    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, ...over,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, gross_sales_paisa: 0, net_sales_paisa: 0, ...over,
   });
   const table = salesReportExportTable({
     rows: [
-      { key: "2026-11-08", date: "2026-11-08", branch_id: null, branch_name: null, counter_no: null, ...bucket({ bills: 2, gross_paisa: 130000, discount_paisa: 5000, total_paisa: 125000, cash_paisa: 125000 }) },
+      { key: "2026-11-08", date: "2026-11-08", branch_id: null, branch_name: null, counter_no: null, ...bucket({ bills: 2, gross_paisa: 130000, gross_sales_paisa: 125000, net_sales_paisa: 125000, discount_paisa: 5000, total_paisa: 125000, cash_paisa: 125000 }) },
     ],
-    totals: bucket({ bills: 2, gross_paisa: 130000, discount_paisa: 5000, total_paisa: 125000, cash_paisa: 125000 }),
+    totals: bucket({ bills: 2, gross_paisa: 130000, gross_sales_paisa: 125000, net_sales_paisa: 125000, discount_paisa: 5000, total_paisa: 125000, cash_paisa: 125000 }),
   });
-  assert.deepEqual(table.rows, [["2026-11-08", 2, 130000, 5000, 125000, 125000, 0, 0, 0, 0, 0, 0, 0]]);
-  assert.deepEqual(table.totals, ["Total", 2, 130000, 5000, 125000, 125000, 0, 0, 0, 0, 0, 0, 0]);
-  assert.equal(renderCsv(table).split("\r\n")[2], "Total,2,1300.00,50.00,1250.00,1250.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00");
+  assert.deepEqual(table.rows, [["2026-11-08", 2, 125000, 0, 125000, 5000, 125000, 0, 0, 0, 0, 0, 0, 0]]);
+  assert.deepEqual(table.totals, ["Total", 2, 125000, 0, 125000, 5000, 125000, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(renderCsv(table).split("\r\n")[2], "Total,2,1250.00,0.00,1250.00,50.00,1250.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00");
 });
 
 test("return-items table carries every returned line plus totals", () => {
@@ -200,7 +200,7 @@ test("sales-report subtitle carries the split breakdown when present", () => {
     bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
     cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
     jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
-    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, ...over,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, gross_sales_paisa: 0, net_sales_paisa: 0, ...over,
   });
   const table = salesReportExportTable({
     rows: [],
@@ -212,7 +212,7 @@ test("sales-report subtitle carries the split breakdown when present", () => {
   });
   assert.ok(table.subtitle?.includes("Cash Rs 500.00"), "subtitle names the cash portion");
   assert.ok(table.subtitle?.includes("Card Rs 300.00"), "subtitle names the card portion");
-  assert.equal(table.totals?.[12], 80000, "Split column total present");
+  assert.equal(table.totals?.[13], 80000, "Split column total present");
 });
 
 test("manual-profits table totals only the listed records", () => {
@@ -325,7 +325,7 @@ test("PDF wide table goes landscape and keeps full money figures", () => {
     bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
     cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
     jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
-    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, ...over,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, gross_sales_paisa: 0, net_sales_paisa: 0, ...over,
   });
   const table = salesReportExportTable({
     rows: [{
@@ -335,20 +335,20 @@ test("PDF wide table goes landscape and keeps full money figures", () => {
       branch_name: "Branch 1",
       counter_no: 1,
       ...bucket({
-        bills: 31, gross_paisa: 1234567890, discount_paisa: 16000, total_paisa: 1234401890,
+        bills: 31, gross_paisa: 1234567890, gross_sales_paisa: 1234567890, net_sales_paisa: 1234401890, discount_paisa: 16000, total_paisa: 1234401890,
         cash_paisa: 532000, card_paisa: 342000, credit_paisa: 0,
         bank_transfer_paisa: 532000, cash_on_delivery_paisa: 28000, split_paisa: 0,
       }),
     }],
     totals: bucket({
-      bills: 31, gross_paisa: 1234567890, discount_paisa: 16000, total_paisa: 1234401890,
+      bills: 31, gross_paisa: 1234567890, gross_sales_paisa: 1234567890, net_sales_paisa: 1234401890, discount_paisa: 16000, total_paisa: 1234401890,
       cash_paisa: 532000, card_paisa: 342000, bank_transfer_paisa: 532000,
       cash_on_delivery_paisa: 28000,
     }),
   });
   const pdf = renderPdf(table);
   const text = pdf.toString("latin1");
-  assert.ok(text.includes("MediaBox [0 0 841.88"), "13-column report must be landscape A4");
+  assert.ok(text.includes("MediaBox [0 0 841.88"), "14-column report must be landscape A4");
   assert.ok(text.includes("12,345,678.90"), "largest gross figure must be whole, never cut to Rs ...");
   assert.ok(text.includes("5,320"), "cash figure must be whole");
   assert.ok(text.includes("280"), "cash-on-delivery figure must be whole");

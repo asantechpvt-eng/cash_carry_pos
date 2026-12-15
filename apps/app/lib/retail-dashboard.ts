@@ -16,7 +16,6 @@
 // and it is named as an estimate in the API field and on screen.
 
 import {
-  emptyBucket,
   summarizeDayClose,
   type DayCloseBucket,
   type DayCloseSaleRow,
@@ -84,21 +83,10 @@ export function summarizeRetailSales(
       const bucket = summarizeDayClose(groupRows).consolidated;
       const first = groupRows[0];
       return {
-        ...emptyBucket(),
-        bills: bucket.bills,
-        gross_paisa: bucket.gross_paisa,
-        discount_paisa: bucket.discount_paisa,
-        total_paisa: bucket.total_paisa,
-        cash_paisa: bucket.cash_paisa,
-        card_paisa: bucket.card_paisa,
-        credit_paisa: bucket.credit_paisa,
-        split_paisa: bucket.split_paisa,
-        jazzcash_paisa: bucket.jazzcash_paisa,
-        easypaisa_paisa: bucket.easypaisa_paisa,
-        bank_transfer_paisa: bucket.bank_transfer_paisa,
-        cash_on_delivery_paisa: bucket.cash_on_delivery_paisa,
-        voids_count: bucket.voids_count,
-        voids_paisa: bucket.voids_paisa,
+        // Whole bucket — returns + Gross/Net Sales included
+        // (Dec 15 audit: rows dropped returns, so the report
+        // could not show Gross − Returns = Net).
+        ...bucket,
         key,
         date: groupBy === "day" ? key : null,
         branch_id: groupBy === "branch" ? first.branch_id : null,
@@ -169,6 +157,10 @@ export interface XonaDailySaleRow {
   date: string;
   status: string;
   total_paisa: number;
+  /** Line returns against this bill — sales figures are NET
+   *  (Dec 15 audit: dashboard showed pre-return gross as
+   *  "Total Sale" while Day Close showed net). */
+  returned_paisa?: number;
 }
 
 export interface XonaDailyItemRow {
@@ -274,7 +266,7 @@ export function buildXonaDailySeries(args: {
     if (sale.status !== "completed") continue;
     const p = byDate.get(sale.date);
     if (!p) continue;
-    p.sales_paisa += sale.total_paisa;
+    p.sales_paisa += sale.total_paisa - (sale.returned_paisa ?? 0);
     p.bills += 1;
   }
   const costByDate = new Map<string, number>();

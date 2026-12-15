@@ -50,6 +50,8 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 
 export interface EasyBucket {
   bills: number;
+  gross_sales_paisa?: number;
+  net_sales_paisa?: number;
   gross_paisa: number;
   discount_paisa: number;
   total_paisa: number;
@@ -117,6 +119,10 @@ export interface EasyBlock {
   safe_drops_paisa: number;
   bank_deposits_paisa: number;
   cash_you_should_have_paisa: number;
+  attribution?: {
+    counters: { counter_no: number; drawer_paisa: number }[];
+    unattributed: { label: string; drawer_paisa: number };
+  };
   blind_close_enabled: boolean;
   counts: EasyCount[];
 }
@@ -312,15 +318,32 @@ export function EasySummary({
           Negative because cash refunds/returns today are more than cash sales — cash went out of the drawer.
         </p>
       )}
+      {(easy.attribution?.counters.length ?? 0) > 1 &&
+        easy.attribution?.counters.map((ct) => (
+          <Row
+            key={ct.counter_no}
+            label={`Counter ${ct.counter_no} drawer`}
+            value={formatPaisa(ct.drawer_paisa)}
+            compact={compact}
+          />
+        ))}
+      {(easy.attribution?.counters.length ?? 0) > 1 && easy.attribution ? (
+        <Row
+          label={easy.attribution.unattributed.label}
+          value={formatPaisa(easy.attribution.unattributed.drawer_paisa)}
+          sub="Charged to no counter"
+          compact={compact}
+        />
+      ) : null}
     </>
   );
 
   if (compact) {
     const cards: Array<{ label: string; value: string; sub: string; red?: boolean; green?: boolean; cashFlow?: CashFlowDirection }> = [
       {
-        label: "Total sale",
-        value: formatPaisa(bucket.total_paisa),
-        sub: `${bucket.bills} bill${bucket.bills === 1 ? "" : "s"}${bucket.discount_paisa > 0 ? ` · Discount ${formatPaisa(bucket.discount_paisa)}` : ""}`,
+        label: "Net Sales",
+        value: formatPaisa(bucket.net_sales_paisa ?? bucket.total_paisa),
+        sub: `${bucket.bills} bill${bucket.bills === 1 ? "" : "s"} · Gross Sales ${formatPaisa(bucket.gross_sales_paisa ?? bucket.total_paisa)} · Returns ${formatPaisa(bucket.returns_paisa)}`,
       },
       { label: "Cash sale", value: formatPaisa(bucket.cash_paisa), sub: "Cash in the drawer", cashFlow: "in" },
       {
@@ -343,7 +366,7 @@ export function EasySummary({
         {hideCards ? (
           <div>
             <SectionTitle compact>{saleTitle}</SectionTitle>
-            <Row label="Total sale" value={formatPaisa(bucket.total_paisa)} strong compact />
+            <Row label="Net Sales" value={formatPaisa(bucket.net_sales_paisa ?? bucket.total_paisa)} strong compact />
             <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} cashFlow="in" compact />
             <Row label="Card + Bank" value={formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa)} compact />
           </div>
@@ -381,7 +404,7 @@ export function EasySummary({
       <SectionTitle>{saleTitle}</SectionTitle>
       <div className="flex items-baseline justify-between gap-4 py-2">
         <span className="text-sm text-ink2">
-          Total sale
+          Net Sales
           <span className="block text-xs text-muted">
             {bucket.bills} bill{bucket.bills === 1 ? "" : "s"}
             {bucket.discount_paisa > 0
@@ -390,7 +413,7 @@ export function EasySummary({
           </span>
         </span>
         <span className={`text-2xl font-bold tabular-nums ${bucket.total_paisa < 0 ? "text-red-500" : "text-ink"}`}>
-          {formatPaisa(bucket.total_paisa)}
+          {formatPaisa(bucket.net_sales_paisa ?? bucket.total_paisa)}
         </span>
       </div>
       {paidSection}
@@ -780,21 +803,22 @@ export function DayClosePopup({
 
   const load = useCallback(async () => {
     try {
-      // Day-level figures, exactly like the Shift Close page's
-      // "All" view — NOT branch-scoped. A branch-scoped fetch
-      // excludes manual (bill-less) return refunds (they carry
-      // no branch), so the popup's "Cash you should have" would
-      // differ from the page's and from the stored close. One
-      // figure everywhere is the whole point of this screen;
-      // the page remains the branch-accurate path.
-      const query = new URLSearchParams({ date });
+      // (Dec 15 audit) This counter's drawer: pass the counter so
+      // My Today / Shift Close show THIS counter's sales (split
+      // cash leg included), attributed entries, movements and
+      // float — the same figure the stored close snapshots.
+      // Branch-wide entries are never charged to every counter.
+      const query = new URLSearchParams({
+        date,
+        counter: String(counterNo),
+      });
       const res = await apiGet<DayCloseFetch>(`/api/retail/day-close?${query.toString()}`);
       setData(res);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load today's figures.");
     }
-  }, [date]);
+  }, [date, counterNo]);
   useEffect(() => {
     void load();
   }, [load]);

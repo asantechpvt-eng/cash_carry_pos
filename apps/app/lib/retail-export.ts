@@ -1581,9 +1581,10 @@ export function salesReportExportTable(
   const row = (key: string, r: DayCloseBucket): unknown[] => [
     label(key),
     r.bills ?? 0,
-    r.gross_paisa ?? 0,
+    r.gross_sales_paisa ?? 0,
+    r.returns_paisa ?? 0,
+    r.net_sales_paisa ?? 0,
     r.discount_paisa ?? 0,
-    r.total_paisa ?? 0,
     r.cash_paisa ?? 0,
     r.card_paisa ?? 0,
     r.credit_paisa ?? 0,
@@ -1601,13 +1602,14 @@ export function salesReportExportTable(
   const keyHeader = opts?.keyHeader ?? "Day";
   return {
     title: opts?.title ?? "Sales Report by Day",
-    subtitle: `Grouped by ${keyHeader.toLowerCase()} — bills, gross, discount, total and payment split. Reconciles with day close.${breakdownText}`,
+    subtitle: `Grouped by ${keyHeader.toLowerCase()} — Gross Sales, Returns, Net Sales and payment split. Reconciles with day close.${breakdownText}`,
     columns: [
       { key: "key", header: keyHeader },
       { key: "bills", header: "Bills", format: "int" },
-      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "gross_sales_paisa", header: "Gross Sales (Rs)", format: "money" },
+      { key: "returns_paisa", header: "Returns (Rs)", format: "money" },
+      { key: "net_sales_paisa", header: "Net Sales (Rs)", format: "money" },
       { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
-      { key: "total_paisa", header: "Total (Rs)", format: "money" },
       { key: "cash_paisa", header: "Cash (Rs)", format: "money" },
       { key: "card_paisa", header: "Card (Rs)", format: "money" },
       { key: "credit_paisa", header: "Credit (Rs)", format: "money" },
@@ -1651,9 +1653,10 @@ export function itemSalesReportExportTable(
       { key: "sku", header: "Code" },
       { key: "bills", header: "Bills", format: "int" },
       { key: "qty", header: "Qty", format: "qty" },
-      { key: "gross_paisa", header: "Gross (Rs)", format: "money" },
+      { key: "gross_sales_paisa", header: "Gross Sales (Rs)", format: "money" },
+      { key: "returns_paisa", header: "Returns (Rs)", format: "money" },
+      { key: "net_sales_paisa", header: "Net Sales (Rs)", format: "money" },
       { key: "discount_paisa", header: "Discount (Rs)", format: "money" },
-      { key: "total_paisa", header: "Total (Rs)", format: "money" },
     ],
     rows: rows.map((r) => [
       r.product_name,
