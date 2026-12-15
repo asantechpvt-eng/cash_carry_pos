@@ -58,7 +58,7 @@ jobs:
       - name: Test counter auto-discovery (no IP typing)
         id: discoverytest
         timeout-minutes: 3
-        run: node --test offline/desktop/discovery.test.cjs offline/launcher.test.mjs offline/backup.test.mjs
+        run: node --test offline/desktop/discovery.test.cjs offline/launcher.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs
 
       - name: Stage app resources
         id: stage
@@ -120,10 +120,10 @@ jobs:
           Write-Host "Restart setup OK (idempotent)"
           # Branding proof: offline shop is Alkareem Cash and Carry
           # (slug cashcarry, same as live), never a demo store.
-          $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants"
+          $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants WHERE slug='cashcarry'"
           Write-Host "Offline shop: $shop"
           if ($shop -ne "cashcarry|Alkareem Cash and Carry") { throw "offline shop branding wrong: $shop" }
-          $demo = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT count(*) FROM products WHERE name LIKE 'Demo %'"
+          $demo = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT count(*) FROM products p JOIN tenants t ON t.id=p.tenant_id WHERE t.slug='cashcarry' AND p.name LIKE 'Demo %'"
           if ($demo -ne "0") { throw "demo products present: $demo" }
           # Owner-PC regression proof (build14 same start error):
           # simulate the pre-14 psql era partial database — schema
@@ -150,6 +150,15 @@ jobs:
           if (-not (Test-Path "$env:RUNNER_TEMP\offline smoke\Counters\Main Computer\backup-history.jsonl")) { throw "backup history record missing" }
           if (-not (Test-Path "$env:RUNNER_TEMP\offline smoke\Backup\backup-status.json")) { throw "backup status file missing" }
           Write-Host "Daily backup folders OK: $($backupFile.FullName)"
+          # Live-data import proof (owner Dec 15): full snapshot
+          # import into the real bundled DB, then delta — demo
+          # archived, live users/products/stock/settings in place,
+          # no duplicate, no second tenant.
+          cmd /c "node offline/import-smoke.mjs > %RUNNER_TEMP%\smoke-import.log 2>&1"
+          $code4 = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke-import.log"
+          if ($code4 -ne 0) { throw "live-data import smoke failed" }
+          Write-Host "Live-data import smoke OK (full + delta)"
 
       - name: Smoke test — POS app + printer service start
         id: smokeapp

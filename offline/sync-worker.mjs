@@ -1,8 +1,11 @@
 // Offline POS sync worker — runs inside the desktop app/launcher.
-// When internet is available: pushes queued offline bills/expenses/
-// day closes to the live server (idempotent: sale client_ref dedupe,
-// re-sync never duplicates) and pulls live products/prices/customers
-// down (server is master for products; offline bills only append).
+// When internet is available: first sync imports ALL live master
+// data (products, stock, prices, customers, suppliers, users,
+// settings — paginated full snapshot, resumable), later syncs pull
+// delta only. Offline bills push up idempotently (sale client_ref
+// dedupe, re-sync never duplicates) before each delta pull, so
+// live stock coming down already reflects those bills and stock
+// is never double-counted or resurrected.
 //
 // Config lives ONLY on this PC: %APPDATA%\CashCarryOfflinePOS\
 // sync-config.json  { "serverUrl": "https://cashcarry.asanaipos.com",
@@ -14,6 +17,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 import { pushOutbox } from "./sync.mjs";
+import { importLiveData } from "./live-import.mjs";
 
 export function loadSyncConfig(dataDir) {
   const file = join(dataDir, "sync-config.json");
@@ -35,12 +39,15 @@ export async function syncStatus(adminUrl) {
       "SELECT count(*)::int AS n FROM offline_outbox WHERE synced_at IS NULL",
     );
     const state = await client.query(
-      "SELECT last_push_at, last_pull_at FROM offline_sync_state WHERE id = 1",
-    );
+      `SELECT last_push_at, last_pull_at,
+              to_jsonb(offline_sync_state) ->> 'full_import_completed_at' AS full_import_completed_at
+         FROM offline_sync_state WHERE id = 1`,
+    ).catch(() => ({ rows: [] }));
     return {
       pending: pending.rows[0].n,
       lastPushAt: state.rows[0]?.last_push_at ?? null,
       lastPullAt: state.rows[0]?.last_pull_at ?? null,
+      fullImportCompletedAt: state.rows[0]?.full_import_completed_at ?? null,
     };
   } finally {
     await client.end();
@@ -103,12 +110,25 @@ export async function queueLocalSales(client) {
 export async function runSync({ adminUrl, dataDir, log = console.log }) {
   const cfg = loadSyncConfig(dataDir);
   if (!cfg) return { ok: false, reason: "sync-not-configured" };
+  const base = cfg.serverUrl.replace(/\/$/, "");
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
   try {
-    await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
+    const fetchPage = async (table, { since, until, cursor, limit }) => {
+      const q = new URLSearchParams({ table, limit: String(limit) });
+      if (since) q.set("since", since);
+      if (until) q.set("until", until);
+      if (cursor) q.set("cursor", cursor);
+      const res = await fetch(`${base}/api/offline-sync/pull?${q}`, {
+        headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+        signal: AbortSignal.timeout(60_000),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: body.error || `http-${res.status}` };
+      return body;
+    };
     const send = async (row) => {
-      const res = await fetch(`${cfg.serverUrl.replace(/\/$/, "")}/api/offline-sync/push`, {
+      const res = await fetch(`${base}/api/offline-sync/push`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -121,74 +141,56 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
           action: row.action,
           payload: row.payload,
         }),
+        signal: AbortSignal.timeout(60_000),
       });
       const body = await res.json().catch(() => ({}));
       return res.ok && body.ok !== false
         ? { ok: true, duplicate: body.duplicate === true }
         : { ok: false, error: body.error || `http-${res.status}` };
     };
-    const pushed = await pushOutbox(client, send);
 
-    // Pull: server master products/prices/customers (UUIDs preserved
-    // so offline bills reference the same products on the server).
-    const state = await client.query(
-      "SELECT last_pull_at FROM offline_sync_state WHERE id = 1",
-    );
-    const since = state.rows[0]?.last_pull_at;
-    const localTenant = await client.query(
-      "SELECT id FROM tenants WHERE slug = 'cashcarry' LIMIT 1",
-    );
-    const localTenantId = localTenant.rows[0]?.id;
-    let pulled = 0;
-    let cursor = null;
-    let pullOk = Boolean(localTenantId);
-    // Live catalogue is ~47k products: page through ALL of it
-    // (delta pages after the first pull), never just the first 5000.
-    for (let page = 0; pullOk && page < 100; page++) {
-      const qs = new URLSearchParams();
-      if (since) qs.set("since", new Date(since).toISOString());
-      if (cursor) qs.set("cursor", cursor);
-      const pullRes = await fetch(
-        `${cfg.serverUrl.replace(/\/$/, "")}/api/offline-sync/pull?${qs}`,
-        { headers: { Authorization: `Bearer ${cfg.deviceToken}` } },
-      );
-      if (!pullRes.ok) { pullOk = false; break; }
-      const data = await pullRes.json();
-      for (const p of data.products ?? []) {
-        await client.query(
-          `INSERT INTO products (id, tenant_id, sku, name, barcode, retail_price_paisa, wholesale_price_paisa, cost_paisa, is_active)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-           ON CONFLICT (id) DO UPDATE SET sku=EXCLUDED.sku, name=EXCLUDED.name,
-             barcode=EXCLUDED.barcode, retail_price_paisa=EXCLUDED.retail_price_paisa,
-             wholesale_price_paisa=EXCLUDED.wholesale_price_paisa,
-             cost_paisa=EXCLUDED.cost_paisa, is_active=EXCLUDED.is_active`,
-          [p.id, localTenantId, p.sku, p.name, p.barcode, p.retailPricePaisa, p.wholesalePricePaisa, p.costPaisa, p.isActive],
-        ).catch((e) => log(`[sync] product pull ${p.sku}: ${e.message}`));
-        pulled++;
-      }
-      for (const c of data.customers ?? []) {
-        await client.query(
-          `INSERT INTO customers (id, tenant_id, name, phone)
-           VALUES ($1,$2,$3,$4)
-           ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, phone=EXCLUDED.phone`,
-          [c.id, localTenantId, c.name, c.phone],
-        ).catch((e) => log(`[sync] customer pull: ${e.message}`));
-      }
-      cursor = data.nextCursor;
-      if (!cursor) break;
+    const before = await syncStatus(adminUrl).catch(() => ({}));
+    let imported = null;
+    // First sync: full live import BEFORE queueing bills, so bill
+    // payloads carry live branch/product/customer UUIDs, never
+    // demo-seed IDs. Then push, then a delta pull reconciles
+    // stock with whatever those bills did on live.
+    if (!before.fullImportCompletedAt) {
+      imported = await importLiveData({ client, fetchPage, log });
     }
-    if (pullOk) {
-      await client.query(
-        "UPDATE offline_sync_state SET last_pull_at = now(), server_url = $1 WHERE id = 1",
-        [cfg.serverUrl],
-      );
+    await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
+    const pushed = await pushOutbox(client, send);
+    let pullSkipped = null;
+    if (pushed.remaining > 0) {
+      // Bills still queued: pulling live stock now would resurrect
+      // stock those bills already sold offline. Retry next sync.
+      pullSkipped = "bills-pending";
+    } else {
+      const delta = await importLiveData({ client, fetchPage, log });
+      imported = imported
+        ? { ...delta, mode: "full+delta", imported: imported.imported + delta.imported, counts: delta.counts }
+        : delta;
     }
+    await client.query(
+      "UPDATE offline_sync_state SET server_url = $1 WHERE id = 1",
+      [cfg.serverUrl],
+    ).catch(() => {});
     const status = await syncStatus(adminUrl).catch(() => ({}));
+    const result = {
+      ok: !pullSkipped,
+      reason: pullSkipped,
+      pushed,
+      pulled: imported?.imported ?? 0,
+      importMode: imported?.mode ?? null,
+      importCounts: imported?.counts ?? null,
+      pending: status.pending,
+      fullImportCompletedAt: status.fullImportCompletedAt ?? null,
+    };
     writeFileSync(
       join(dataDir, "sync-status.json"),
-      JSON.stringify({ ...status, lastRunAt: new Date().toISOString(), pushed, pulled }, null, 2),
+      JSON.stringify({ ...status, lastRunAt: new Date().toISOString(), ...result }, null, 2),
     );
-    return { ok: true, pushed, pulled, pending: status.pending };
+    return result;
   } finally {
     await client.end();
   }

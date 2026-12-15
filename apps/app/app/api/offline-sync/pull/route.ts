@@ -1,57 +1,171 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import { deviceAuthorized } from "../push/route";
+import { offlineSyncTable } from "@/lib/offline-sync-tables";
 
-// Offline POS pull: live products/prices/customers down to the
-// counter PC. Server is master for products (owner rule); UUIDs are
-// preserved so offline bills reference the same products here.
+// Offline POS pull — live master data down to the main (owner)
+// computer. Owner Dec 15, 2026: live data sara offline (products,
+// stock, prices, customers, suppliers, users, settings), first
+// full then delta, duplicate/mix kabhi na ho.
+//
+// v2 (table param): paginated snapshot/delta export of one
+// allowlisted table (lib/offline-sync-tables.ts). The first
+// response fixes snapshotAt; the client passes it back as `until`
+// for every page/table, so a full import is one consistent point
+// in time and anything changed during the import arrives in the
+// next delta (delta > snapshotAt). Cursor is (delta column, pk)
+// so rows sharing a timestamp are never skipped or repeated.
+// UUIDs are preserved, so offline bills reference the same
+// products/customers on the server and re-import upserts in place
+// instead of duplicating. Read-only: this route never writes.
+//
+// Auth: device token (SHA-256 hash on server, token only in the
+// main computer's AppData sync-config.json), tenant pinned by
+// OFFLINE_SYNC_TENANT_ID. Responses carry user credential hashes
+// for offline login, so they are never cached.
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+function encodeCursor(values: unknown[]): string {
+  return Buffer.from(JSON.stringify(values.map((v) => (v == null ? null : String(v))))).toString(
+    "base64url",
+  );
+}
+
+function decodeCursor(raw: string | null, width: number): (string | null)[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown;
+    if (!Array.isArray(parsed) || parsed.length !== width) return null;
+    return parsed.map((v) => (v == null ? null : String(v)));
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: Request) {
   if (!deviceAuthorized(req)) {
-    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }
   const tenantId = process.env.OFFLINE_SYNC_TENANT_ID || "";
   if (!tenantId) {
     return NextResponse.json(
       { ok: false, error: "sync-not-configured-on-server" },
-      { status: 503 },
+      { status: 503, headers: NO_STORE },
     );
   }
-  const params = new URL(req.url).searchParams;
-  const since = params.get("since");
-  const cursor = params.get("cursor");
-  const [cursorAt, cursorId] = cursor ? cursor.split("|") : [null, null];
-  const data = await withTenant(tenantId, async (client) => {
-    const products = await client.query(
-      `SELECT id, tenant_id, sku, name, barcode, retail_price_paisa,
-              wholesale_price_paisa, cost_paisa, is_active, updated_at
-         FROM products
-        WHERE tenant_id = $1 AND ($2::timestamptz IS NULL OR updated_at > $2)
-          AND ($3::timestamptz IS NULL OR (updated_at, id) > ($3, $4::uuid))
-        ORDER BY updated_at, id LIMIT 5000`,
-      [tenantId, since, cursorAt, cursorId],
+  const url = new URL(req.url);
+  const tableName = url.searchParams.get("table");
+
+  // Legacy pull (builds before live-data import): products +
+  // customers only. Kept so an older installed app keeps syncing.
+  if (!tableName) {
+    const since = url.searchParams.get("since");
+    const legacyCursor = url.searchParams.get("cursor");
+    const [cursorAt, cursorId] = legacyCursor ? legacyCursor.split("|") : [null, null];
+    const data = await withTenant(tenantId, async (client) => {
+      const products = await client.query(
+        `SELECT id, tenant_id, sku, name, barcode, retail_price_paisa,
+                wholesale_price_paisa, cost_paisa, is_active, updated_at
+           FROM products
+          WHERE tenant_id = $1 AND ($2::timestamptz IS NULL OR updated_at > $2)
+            AND ($3::timestamptz IS NULL OR (updated_at, id) > ($3, $4::uuid))
+          ORDER BY updated_at, id LIMIT 5000`,
+        [tenantId, since, cursorAt, cursorId],
+      );
+      const customers = await client.query(
+        `SELECT id, name, phone FROM customers WHERE tenant_id = $1 LIMIT 5000`,
+        [tenantId],
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      return { products: products.rows, customers: customers.rows };
+    });
+    return NextResponse.json(
+      {
+        ok: true,
+        products: data.products.map((p: Record<string, unknown>) => ({
+          id: p.id,
+          tenantId: p.tenant_id,
+          sku: p.sku,
+          name: p.name,
+          barcode: p.barcode,
+          retailPricePaisa: Number(p.retail_price_paisa),
+          wholesalePricePaisa: Number(p.wholesale_price_paisa),
+          costPaisa: Number(p.cost_paisa),
+          isActive: p.is_active,
+        })),
+        customers: data.customers,
+        nextCursor:
+          data.products.length === 5000
+            ? `${new Date(data.products[4999].updated_at as string).toISOString()}|${data.products[4999].id}`
+            : null,
+      },
+      { headers: NO_STORE },
     );
-    const customers = await client.query(
-      `SELECT id, name, phone FROM customers WHERE tenant_id = $1 LIMIT 5000`,
-      [tenantId],
-    ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
-    return { products: products.rows, customers: customers.rows };
+  }
+
+  const spec = offlineSyncTable(tableName);
+  if (!spec) {
+    return NextResponse.json(
+      { ok: false, error: `table-not-allowed:${tableName}` },
+      { status: 422, headers: NO_STORE },
+    );
+  }
+  const since = url.searchParams.get("since");
+  const until = url.searchParams.get("until");
+  const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit")) || 500));
+  const cursor = decodeCursor(url.searchParams.get("cursor"), spec.pk.length + 1);
+  if (url.searchParams.get("cursor") && !cursor) {
+    return NextResponse.json({ ok: false, error: "bad-cursor" }, { status: 400, headers: NO_STORE });
+  }
+
+  const result = await withTenant(tenantId, async (client) => {
+    const snapshotAt =
+      until ??
+      (await client.query("SELECT now() AS now")).rows[0].now.toISOString();
+    // Identifiers come only from the allowlist spec, never input.
+    const tenantWhere =
+      spec.table === "tenants" ? "id = $1" : "tenant_id = $1";
+    const params: unknown[] = [tenantId, since, snapshotAt];
+    let cursorWhere = "";
+    if (cursor) {
+      const cols = [spec.delta, ...spec.pk].map((c) => `${c}::text`).join(", ");
+      const marks = cursor.map((_, i) => `$${params.length + i + 1}`).join(", ");
+      cursorWhere = `AND (${cols}) > (${marks})`;
+      params.push(...cursor);
+    }
+    params.push(limit + 1);
+    const order = [spec.delta, ...spec.pk].join(", ");
+    const rows = (
+      await client.query(
+        `SELECT *, ${spec.delta}::text AS __cursor_delta FROM ${spec.table}
+          WHERE ${tenantWhere}
+            AND ($2::timestamptz IS NULL OR ${spec.delta} > $2)
+            AND ${spec.delta} <= $3
+            ${cursorWhere}
+          ORDER BY ${order}
+          LIMIT $${params.length}`,
+        params,
+      )
+    ).rows as Record<string, unknown>[];
+    return { snapshotAt, rows };
   });
-  return NextResponse.json({
-    ok: true,
-    products: data.products.map((p: Record<string, unknown>) => ({
-      id: p.id,
-      tenantId: p.tenant_id,
-      sku: p.sku,
-      name: p.name,
-      barcode: p.barcode,
-      retailPricePaisa: Number(p.retail_price_paisa),
-      wholesalePricePaisa: Number(p.wholesale_price_paisa),
-      costPaisa: Number(p.cost_paisa),
-      isActive: p.is_active,
-    })),
-    customers: data.customers,
-    nextCursor: data.products.length === 5000
-      ? `${new Date(data.products[4999].updated_at).toISOString()}|${data.products[4999].id}`
-      : null,
-  });
+
+  const hasMore = result.rows.length > limit;
+  const page = hasMore ? result.rows.slice(0, limit) : result.rows;
+  const last = page[page.length - 1];
+  return NextResponse.json(
+    {
+      ok: true,
+      table: spec.table,
+      sourceTenantId: tenantId,
+      snapshotAt: result.snapshotAt,
+      rows: page,
+      hasMore,
+      nextCursor:
+        hasMore && last
+          ? encodeCursor([last.__cursor_delta, ...spec.pk.map((c) => last[c])])
+          : null,
+    },
+    { headers: NO_STORE },
+  );
 }

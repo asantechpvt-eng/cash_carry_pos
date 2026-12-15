@@ -1,0 +1,360 @@
+// Live-data import for the offline main computer (owner
+// Dec 15, 2026: "live data sara offline add products stock
+// prices customers suppliers users settings, first full then
+// delta, duplicate/mix na").
+//
+// First sync = full snapshot import of every allowlisted master
+// table (46k+ products paginated, resumable per-table cursor).
+// Every later sync = delta only (rows changed since the last
+// snapshot). Live UUIDs are preserved and rows upsert by primary
+// key, so re-running an import updates in place — it can never
+// duplicate a product/customer/user or mix a second shop in:
+// every row is mapped onto the one local tenant.
+//
+// The demo seed that ships for first-run testing is archived
+// (renamed + deactivated, never deleted) as live rows arrive, so
+// Demo Tea / owner@offline.local never sit beside real data.
+
+export const IMPORT_TABLES = [
+  { table: "tenants", pk: ["id"] },
+  { table: "branches", pk: ["id"] },
+  { table: "roles", pk: ["id"] },
+  { table: "retail_line_items", pk: ["id"] },
+  { table: "retail_subcategories", pk: ["id"] },
+  { table: "retail_product_groups", pk: ["id"] },
+  { table: "departments", pk: ["id"], nullFields: ["manager_user_id"] },
+  { table: "stock_locations", pk: ["id"] },
+  { table: "suppliers", pk: ["id"] },
+  { table: "retail_customer_types", pk: ["id"] },
+  { table: "users", pk: ["id"], nullFields: ["section_id"] },
+  { table: "user_credentials", pk: ["user_id"] },
+  { table: "retail_salespersons", pk: ["id"] },
+  { table: "customers", pk: ["id"], nullFields: ["merged_into_id"] },
+  { table: "products", pk: ["id"] },
+  { table: "product_units", pk: ["id"] },
+  { table: "product_barcodes", pk: ["id"] },
+  { table: "retail_branch_prices", pk: ["id"] },
+  { table: "retail_customer_prices", pk: ["id"] },
+  // Stock is a snapshot on every sync (under a thousand batches):
+  // live qty wins after offline bills have pushed, and batches
+  // gone from live are reconciled away locally.
+  { table: "stock_batches", pk: ["id"], fullSnapshot: true },
+  { table: "retail_banks", pk: ["id"] },
+  { table: "credit_transactions", pk: ["id"], nullFields: ["sale_id", "journal_entry_id"] },
+  { table: "retail_grns", pk: ["id"], nullFields: ["po_id", "journal_entry_id"] },
+  { table: "retail_grn_items", pk: ["id"] },
+  { table: "retail_purchase_returns", pk: ["id"], nullFields: ["journal_entry_id"] },
+  { table: "retail_purchase_return_lines", pk: ["id"] },
+  { table: "supplier_transactions", pk: ["id"], nullFields: ["journal_entry_id"] },
+  { table: "retail_schemes", pk: ["id"] },
+  { table: "expense_categories", pk: ["id"], nullFields: ["account_id"] },
+  { table: "payment_methods", pk: ["id"] },
+  { table: "tax_profiles", pk: ["id"] },
+  { table: "retail_label_templates", pk: ["id"] },
+  { table: "retail_receipt_designs", pk: ["tenant_id", "kind"] },
+  { table: "loyalty_settings", pk: ["tenant_id"] },
+  { table: "printer_settings", pk: ["id"] },
+  { table: "tenant_settings", pk: ["tenant_id"] },
+  { table: "retail_role_permissions", pk: ["tenant_id", "role", "module"] },
+  { table: "retail_user_permissions", pk: ["tenant_id", "user_id", "permission"] },
+  // Repair passes: references that could not be set on the first
+  // pass because their target table had not arrived yet.
+  { table: "departments", pk: ["id"], key: "departments#repair" },
+  { table: "customers", pk: ["id"], key: "customers#repair" },
+];
+
+// Secondary unique keys that a leftover demo/default local row
+// could collide with. The local row is archived (renamed +
+// deactivated), the live row always wins.
+const UNIQUE_FIELDS = {
+  branches: ["name"],
+  roles: ["name"],
+  stock_locations: ["name"],
+  departments: ["name"],
+  expense_categories: ["name"],
+  payment_methods: ["name"],
+  retail_banks: ["name"],
+  retail_customer_types: ["name"],
+  tax_profiles: ["name"],
+  retail_line_items: ["name"],
+  users: ["email", "staff_code"],
+  products: ["sku", "barcode"],
+  customers: ["phone_normalized", "card_no"],
+};
+
+function archivedValue(field, value) {
+  const v = String(value);
+  if (field === "email") return v.replace("@", "+offline-demo@");
+  if (field === "sku" || field === "barcode" || field === "staff_code") return `${v}-OFFLINE-DEMO`;
+  if (field === "phone_normalized" || field === "card_no") return null;
+  return `${v} (offline demo)`;
+}
+
+async function localColumns(client, table) {
+  const r = await client.query(
+    `SELECT column_name, data_type FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = $1`,
+    [table],
+  );
+  return new Map(r.rows.map((row) => [row.column_name, row.data_type]));
+}
+
+async function archiveDemoSeed(client, tenantId) {
+  // Exact demo-seed identities only — real local data is untouched.
+  await client.query(
+    `UPDATE branches SET name = 'Offline Demo Branch', is_active = false
+      WHERE tenant_id = $1 AND name = 'Branch 1' AND code = 'MAIN'
+        AND id NOT IN (SELECT branch_id FROM users WHERE tenant_id = $1 AND email NOT LIKE '%@offline.local')`,
+    [tenantId],
+  ).catch(() => {});
+  await client.query(
+    `UPDATE roles SET name = 'offline-demo-' || name
+      WHERE tenant_id = $1 AND name IN ('owner', 'counter')
+        AND id IN (SELECT role_id FROM users WHERE tenant_id = $1 AND email LIKE '%@offline.local')`,
+    [tenantId],
+  ).catch(() => {});
+  await client.query(
+    `UPDATE stock_locations SET name = 'Offline Demo Store', is_active = false
+      WHERE tenant_id = $1 AND name = 'Main Store'`,
+    [tenantId],
+  ).catch(() => {});
+  await client.query(
+    `UPDATE products
+        SET sku = sku || '-OFFLINE-DEMO', barcode = barcode || '-OFFLINE-DEMO',
+            is_active = false
+      WHERE tenant_id = $1 AND sku IN ('1001', '1002')
+        AND name IN ('Demo Tea 250g', 'Demo Sugar 1kg')`,
+    [tenantId],
+  ).catch(() => {});
+  await client.query(
+    `UPDATE retail_schemes SET is_active = false
+      WHERE tenant_id = $1 AND name LIKE 'Default discount — Demo %'`,
+    [tenantId],
+  ).catch(() => {});
+}
+
+async function archiveConflicts(client, spec, tenantId, rows, columns) {
+  const fields = (UNIQUE_FIELDS[spec.table] ?? []).filter((f) => columns.has(f));
+  if (!fields.length) return;
+  const hasActive = columns.has("is_active");
+  for (const row of rows) {
+    for (const field of fields) {
+      const value = row[field];
+      if (value == null || value === "") continue;
+      const pkWhere = spec.pk.map((c, i) => `${c}::text <> $${i + 3}`).join(" AND ");
+      const match =
+        spec.table === "retail_banks" && field === "name"
+          ? "lower(btrim(name)) = lower(btrim($2))"
+          : `${field}::text = $2`;
+      await client.query(
+        `UPDATE ${spec.table}
+            SET ${field} = $1 ${hasActive ? ", is_active = false" : ""}
+          WHERE tenant_id = $${spec.pk.length + 3} AND ${match} AND ${pkWhere}`,
+        [
+          archivedValue(field, value),
+          String(value),
+          ...spec.pk.map((c) => String(row[c])),
+          tenantId,
+        ],
+      );
+    }
+  }
+}
+
+function rowValues(spec, row, columns, localTenantId) {
+  const out = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (key === "__cursor_delta" || !columns.has(key)) continue;
+    out[key] = value;
+  }
+  if (columns.has("tenant_id")) out.tenant_id = localTenantId;
+  if (spec.table === "tenants") out.id = localTenantId;
+  for (const field of spec.nullFields ?? []) {
+    if (columns.has(field)) out[field] = null;
+  }
+  if (spec.table === "stock_batches" && columns.has("offline_imported")) {
+    out.offline_imported = true;
+  }
+  if (spec.table === "user_credentials") {
+    // A live lockout must not lock the owner out offline.
+    if (columns.has("failed_login_count")) out.failed_login_count = 0;
+    if (columns.has("locked_until")) out.locked_until = null;
+  }
+  for (const [key, value] of Object.entries(out)) {
+    const type = columns.get(key);
+    if (value != null && typeof value === "object" && (type === "jsonb" || type === "json")) {
+      out[key] = JSON.stringify(value);
+    }
+  }
+  return out;
+}
+
+async function upsertBatch(client, spec, tenantId, rows) {
+  if (!rows.length) return 0;
+  const columns = await localColumns(client, spec.table);
+  if (!columns.size) throw new Error(`local table missing: ${spec.table}`);
+  const prepared = rows.map((row) => rowValues(spec, row, columns, tenantId));
+  const cols = Object.keys(prepared[0]).filter((c) => columns.has(c));
+  await archiveConflicts(client, spec, tenantId, prepared, columns);
+  const values = [];
+  const tuples = prepared.map((row) => {
+    const marks = cols.map((c) => {
+      values.push(row[c] ?? null);
+      return `$${values.length}`;
+    });
+    return `(${marks.join(", ")})`;
+  });
+  const updates = cols
+    .filter((c) => !spec.pk.includes(c))
+    .map((c) => `${c} = EXCLUDED.${c}`)
+    .join(", ");
+  await client.query(
+    `INSERT INTO ${spec.table} (${cols.join(", ")}) VALUES ${tuples.join(", ")}
+     ON CONFLICT (${spec.pk.join(", ")})
+     ${updates ? `DO UPDATE SET ${updates}` : "DO NOTHING"}`,
+    values,
+  );
+  return prepared.length;
+}
+
+// fetchPage(table, { since, until, cursor, limit }) must resolve
+// to the pull API response { rows, hasMore, nextCursor,
+// snapshotAt, sourceTenantId }.
+export async function importLiveData({ client, fetchPage, log = () => {}, pageSize = 1000 }) {
+  await client.query(
+    `ALTER TABLE offline_sync_state
+       ADD COLUMN IF NOT EXISTS source_tenant_id uuid,
+       ADD COLUMN IF NOT EXISTS full_import_completed_at timestamptz,
+       ADD COLUMN IF NOT EXISTS import_progress jsonb`,
+  );
+  await client.query(
+    `ALTER TABLE stock_batches
+       ADD COLUMN IF NOT EXISTS offline_imported boolean NOT NULL DEFAULT false`,
+  ).catch(() => {});
+  const tenant = await client.query(
+    `SELECT id FROM tenants WHERE slug IN ('cashcarry', 'offline-demo')
+      ORDER BY slug LIMIT 1`,
+  );
+  if (!tenant.rowCount) throw new Error("local shop not set up yet");
+  const localTenantId = tenant.rows[0].id;
+  const state = (
+    await client.query(
+      `SELECT last_pull_at, source_tenant_id, full_import_completed_at, import_progress
+         FROM offline_sync_state WHERE id = 1`,
+    )
+  ).rows[0] ?? {};
+  const mode = state.full_import_completed_at && state.last_pull_at ? "delta" : "full";
+  const since = mode === "delta" ? new Date(state.last_pull_at).toISOString() : null;
+  let progress =
+    state.import_progress && state.import_progress.mode === mode
+      ? state.import_progress
+      : { mode, snapshotAt: null, tables: {} };
+  let snapshotAt = progress.snapshotAt ?? null;
+  let sourceTenantId = state.source_tenant_id ?? null;
+  const counts = {};
+
+  if (mode === "full" && !Object.keys(progress.tables).length) {
+    await archiveDemoSeed(client, localTenantId);
+  }
+
+  for (const spec of IMPORT_TABLES) {
+    const key = spec.key ?? spec.table;
+    const saved = progress.tables[key] ?? { cursor: null, done: false, count: 0 };
+    if (saved.done) {
+      counts[key] = saved.count;
+      continue;
+    }
+    let cursor = saved.cursor ?? null;
+    let count = saved.count ?? 0;
+    let snapshotIds = saved.ids ?? [];
+    for (;;) {
+      const page = await fetchPage(spec.table, {
+        since: spec.fullSnapshot ? null : since,
+        until: snapshotAt,
+        cursor,
+        limit: pageSize,
+      });
+      if (!page || page.ok === false) {
+        throw new Error(`live import ${spec.table}: ${page?.error || "no response"}`);
+      }
+      if (snapshotAt && page.snapshotAt !== snapshotAt) {
+        throw new Error(`live import ${spec.table}: snapshot changed mid-import`);
+      }
+      snapshotAt = page.snapshotAt;
+      if (sourceTenantId && page.sourceTenantId !== sourceTenantId) {
+        throw new Error("live import: server shop changed — import stopped, nothing mixed");
+      }
+      sourceTenantId = page.sourceTenantId;
+      cursor = page.nextCursor ?? null;
+      const done = !page.hasMore;
+      if (spec.fullSnapshot) {
+        snapshotIds = [...snapshotIds, ...(page.rows ?? []).map((r) => String(r.id))];
+      }
+      await client.query("BEGIN");
+      try {
+        count += await upsertBatch(client, spec, localTenantId, page.rows ?? []);
+        if (spec.fullSnapshot && done) {
+          await client.query(
+            `DELETE FROM stock_batches
+              WHERE tenant_id = $1 AND offline_imported = true
+                AND NOT (id::text = ANY($2::text[]))`,
+            [localTenantId, snapshotIds],
+          ).catch(() => {});
+        }
+        progress = {
+          mode,
+          snapshotAt,
+          tables: {
+            ...progress.tables,
+            [key]: { cursor, done, count, ...(spec.fullSnapshot ? { ids: snapshotIds } : {}) },
+          },
+        };
+        await client.query(
+          `UPDATE offline_sync_state
+              SET import_progress = $1, source_tenant_id = $2
+            WHERE id = 1`,
+          [JSON.stringify(progress), sourceTenantId],
+        );
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw e;
+      }
+      log(`[sync] ${mode} import ${spec.table}: ${count}`);
+      if (done) break;
+    }
+    counts[key] = count;
+  }
+
+  await client.query("BEGIN");
+  try {
+    if (mode === "full") {
+      // Demo logins/products stay for history but can no longer
+      // sign in or sell beside the real shop data.
+      await client.query(
+        `UPDATE users SET is_active = false
+          WHERE tenant_id = $1 AND email LIKE '%@offline.local'`,
+        [localTenantId],
+      ).catch(() => {});
+      await client.query(
+        `UPDATE products SET is_active = false
+          WHERE tenant_id = $1 AND sku LIKE '%-OFFLINE-DEMO'`,
+        [localTenantId],
+      ).catch(() => {});
+    }
+    await client.query(
+      `UPDATE offline_sync_state
+          SET last_pull_at = $1, import_progress = NULL,
+              source_tenant_id = $2,
+              full_import_completed_at = COALESCE(full_import_completed_at, $1)
+        WHERE id = 1`,
+      [snapshotAt, sourceTenantId],
+    );
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  }
+  const imported = Object.values(counts).reduce((a, b) => a + b, 0);
+  return { mode, imported, counts, snapshotAt, sourceTenantId };
+}
