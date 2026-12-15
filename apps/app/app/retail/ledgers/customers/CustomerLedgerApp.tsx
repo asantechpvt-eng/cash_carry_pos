@@ -367,7 +367,7 @@ export default function CustomerLedgerApp() {
 
       <div className="flex flex-col gap-3 pb-28 lg:flex-row">
         {/* Customer list — click a name, ledger opens (Dec 15). */}
-        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[380px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[340px]">
           <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
             <p className="text-base font-extrabold text-ink">Customers</p>
             <p className="text-xs font-semibold text-muted">Click a name — ledger opens</p>

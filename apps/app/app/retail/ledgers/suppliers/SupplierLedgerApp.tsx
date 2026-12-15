@@ -864,7 +864,7 @@ export default function SupplierLedgerApp({
           beside a long list (and vice versa). */}
       <div className="flex flex-col gap-3 pb-28 lg:flex-row">
         {/* Supplier list */}
-        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[380px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[340px]">
           <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
             <p className="text-base font-extrabold text-ink">Suppliers</p>
             <p className="text-xs font-semibold text-muted">
@@ -1117,8 +1117,8 @@ export default function SupplierLedgerApp({
                               <span className="text-faint">—</span>
                             )}
                           </td>
-                          <td className={`${tdCls} max-w-[92px] truncate py-2`} title={e.ref ?? undefined}>{e.ref ?? "—"}</td>
-                          <td className={`${tdCls} max-w-[170px] truncate py-2`} title={e.note ?? undefined}>{e.note ?? "—"}</td>
+                          <td className={`${tdCls} max-w-[76px] truncate py-2`} title={e.ref ?? undefined}>{e.ref ?? "—"}</td>
+                          <td className={`${tdCls} max-w-[130px] truncate py-2`} title={e.note ?? undefined}>{e.note ?? "—"}</td>
                           <td className={`${tdNumCls} py-2.5`}>
                             <SignedLedgerAmount paisa={cols.payment_paisa} />
                             {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "out" : null} /> : null}
