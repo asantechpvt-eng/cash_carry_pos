@@ -2782,9 +2782,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <span className="block break-words text-sm font-semibold leading-snug text-ink">
                       {displayName ?? "…"}
                     </span>
-                    <span className="block break-words text-xs text-faint">
-                      {me?.user?.email ?? ""}
-                    </span>
+                    {/* Username only — email nahi dikhana (owner Dec 16). */}
                     {/* Retail premium (Dec 1): the bottom status
                         card — role chip + signed-in line (FINTO's
                         bottom card). Real role, real state. */}
@@ -3053,13 +3051,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         {displayName ?? "…"}
                       </span>
-                      <span
-                        className={`block text-faint ${
-                          retailCompact ? "text-[11px]" : "text-xs"
-                        }`}
-                      >
-                        {me?.user?.email ?? ""}
-                      </span>
+                      {/* Username only — email nahi (owner Dec 16). */}
                     </span>
                   </Link>
                   {/* Logout (owner order, Dec 6 2026) — next to the
