@@ -234,3 +234,5 @@ jobs:
           git add -A
           git commit -qm "offline exe build ${{ github.run_number }}: $status"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" offline-exe-build-status
+
+# Retrigger Dec 15 18:48 PKT owner order: build again with latest live code (ledger redesign 63018b8 merged into main).
