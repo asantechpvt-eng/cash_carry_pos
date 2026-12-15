@@ -88,3 +88,52 @@ migration 239. Auto sync settings (ON/OFF, 1/5/10/15/30/60 min,
 last sync, next countdown, pending count, Sync Now) live in the
 desktop app menu + `%APPDATA%\CashCarryOfflinePOS\sync-settings.json`;
 net wapas aane par immediate sync try hota hai.
+
+## Live-data import: first full, then delta (owner Dec 15, 2026)
+
+"Live data sara offline add — products, stock, prices, customers,
+suppliers, users, settings. First full, then delta. Duplicate/mix
+na ho."
+
+- Server: `GET /api/offline-sync/pull?table=<allowlisted>&since=&until=&cursor=&limit=`
+  (lib/offline-sync-tables.ts). Read-only, device-token auth,
+  tenant pinned by `OFFLINE_SYNC_TENANT_ID`, no-store responses.
+  First response fixes `snapshotAt`; every page/table passes it
+  back as `until`, so the full import is one consistent point in
+  time (46k+ products paginated at 1000/page, cursor =
+  updated_at + primary key, nothing skipped or repeated).
+- Client: `offline/live-import.mjs`. First sync imports every
+  allowlisted table (branches, roles, users + credential hashes
+  so the same logins/PINs work offline, departments, locations,
+  suppliers, customer types, customers, products, units,
+  barcodes, branch/customer prices, stock batches, banks,
+  customer/supplier ledger rows, GRNs + purchase returns so
+  payables tie, schemes, expense categories, payment methods,
+  tax profiles, label/receipt designs, loyalty, printer and
+  tenant settings, role/user permissions). Live UUIDs are
+  preserved and every row maps onto the one local tenant and
+  upserts by primary key — re-import updates in place, never
+  duplicates, never mixes a second shop. A server shop change
+  mid-sync stops the import. Progress is saved per table, so an
+  interrupted full import resumes the same snapshot.
+- Demo seed (Demo Tea/Sugar, owner@offline.local, demo branch/
+  roles/store) is archived — renamed + deactivated, never
+  deleted — as live rows arrive; demo logins cannot sign in
+  beside real data.
+- Later syncs are delta only (`updated_at`/`created_at` after
+  the last snapshot), except stock batches, which re-snapshot
+  every sync (under a thousand rows) and reconcile away batches
+  gone from live; locally created GRN batches are kept. Offline
+  bills push BEFORE the delta pull; if bills are still pending
+  the pull waits, so live stock can never resurrect stock an
+  offline bill already sold.
+- Security: the export carries password/PIN hashes, so it only
+  ever travels over HTTPS to the token-authorised main computer;
+  the token lives only in `%APPDATA%\CashCarryOfflinePOS\sync-config.json`,
+  only its SHA-256 hash lives on the server, and no live data is
+  baked into the installer or the repo. Lockout counters are
+  cleared on arrival so a live lockout cannot lock offline.
+- Known remainder: hard-deleted master rows (product/customer
+  deleted outright on live, not deactivated) do not yet travel
+  as tombstones; deactivation does. Expense/receiving/Head
+  Office/day-close push receivers are still the next slice.

@@ -43,5 +43,9 @@ stay saved on this PC's disk for the next start.
 
 ## Sync
 
-Design and rules: `offline/SYNC.md`. Phase 1 proves the local
-queue; connecting to the live server is the next phase.
+Design and rules: `offline/SYNC.md`. Put `sync-config.json`
+(`{ "serverUrl": "https://cashcarry.asanaipos.com", "deviceToken": "..." }`)
+in the app data folder, then POS menu > Sync / Import Live Data:
+the first sync imports all live products, stock, prices,
+customers, suppliers, users and settings (resumable), later
+syncs are delta only and offline bills push up first.

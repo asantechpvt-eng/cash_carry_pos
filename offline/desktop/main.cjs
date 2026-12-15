@@ -354,9 +354,9 @@ function syncNow(manual) {
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => log(`[sync] ${String(d).trim()}`));
   const killTimer = setTimeout(() => {
-    log("[sync] timed out after 120s; stopping worker.");
+    log("[sync] timed out after 15 minutes; stopping worker (import resumes next sync).");
     try { child.kill(); } catch { /* already gone */ }
-  }, 120_000);
+  }, 15 * 60_000);
   child.on("close", () => {
     clearTimeout(killTimer);
     syncRunning = false;
@@ -368,8 +368,10 @@ function syncNow(manual) {
       try {
         const r = JSON.parse(out.trim().split("\n").pop());
         msg = r.ok
-          ? `Sync complete. Pending: ${r.pending ?? 0}.`
-          : "Sync is not set up yet — place sync-config.json in the app data folder first (owner token).";
+          ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
+          : r.reason === "bills-pending"
+            ? `Bills are still pending (${r.pending ?? 0}); live data will import after they sync. Nothing is lost.`
+            : "Sync is not set up yet — place sync-config.json in the app data folder first (owner token).";
       } catch { msg = "Sync could not run — please check the internet connection. Bills are safe and sync will retry."; }
       dialog.showMessageBox({ message: msg });
     }
@@ -450,7 +452,7 @@ function installMenu() {
     { label: "POS", submenu: [
       { label: `Version ${VERSION}`, enabled: false },
       { label: "Check for Updates", click: () => checkForUpdates(true) },
-      { label: "Sync Now", click: () => syncNow(true) },
+      { label: "Sync / Import Live Data", click: () => syncNow(true) },
       { type: "separator" },
       { label: lastBackupLabel(), enabled: false },
       { label: "Backup Now", click: () => backupNow() },
