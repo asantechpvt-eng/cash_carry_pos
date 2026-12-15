@@ -131,7 +131,7 @@ test("text slip clean: card + credit + note REFERENCE only when present", () => 
     { bill: false },
   );
   assert.doesNotMatch(card, /MOP|USER NAME/);
-  assert.match(card, /REFERENCE: Gate 2/);
+  assert.match(card, /REFERENCE:\s+Gate 2/);
   assert.match(card, /NET AMOUNT\s+Rs 810/);
   const credit = retailReceiptText(
     retailReceiptToReceiptData(shapeRetailReceipt(sale({ payment_method: "credit", given_paisa: 0, change_paisa: 0 }))),
@@ -263,4 +263,22 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
   }
   const net = lines.find((l) => l.includes("NET AMOUNT")) ?? "";
   assert.equal(net.length, 46, net);
+});
+
+test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () => {
+  const text = retailReceiptText(
+    retailReceiptToReceiptData(shapeRetailReceipt(sale({}))),
+    { bill: false },
+  );
+  // NO RETURN bold off (smaller/lighter), bold restored after.
+  assert.match(text, /\x1bE\x00\s*NO RETURN OR EXCHANGE WITHOUT BILL\s*\x1bE\x01/);
+  const lines = text.replace(/[\x1b\x1d][\s\S]/g, "").split("\n");
+  const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
+  const cust = lines.find((l) => l.includes("CUST NAME")) ?? "";
+  // Left values start col 14, right values col 42 (31 + 11).
+  assert.equal(inv.indexOf("DATE:"), 31, inv);
+  assert.match(inv, /^INVOICE #: {4}\S/);
+  assert.match(inv.slice(31), /^DATE: {6}\S/);
+  assert.match(cust, /^CUST NAME: {4}\S/);
+  assert.match(cust.slice(31), /^COUNTER: {3}\S/);
 });

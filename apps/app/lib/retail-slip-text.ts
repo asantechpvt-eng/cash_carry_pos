@@ -118,7 +118,10 @@ export function retailReceiptText(
       "\x1bM\x01",
   );
   out.push("=".repeat(width));
-  out.push(center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
+  // Owner Dec 15 10:01: NO RETURN font chota — bold off for
+  // this line only (Font B regular reads smaller/lighter than
+  // the bold body), centred, then bold back on.
+  out.push("\x1bE\x00" + center("NO RETURN OR EXCHANGE WITHOUT BILL", width) + "\x1bE\x01");
   if (receipt.header) {
     for (const line of receipt.header.split("\n")) {
       for (const w of wrap(line, width)) out.push(center(w, width));
@@ -163,8 +166,12 @@ export function retailReceiptText(
     rLabel: string,
     rValue: string,
   ): string[] => {
-    const left = `${lLabel}: ${lValue}`;
-    const right = rLabel ? `${rLabel}: ${rValue}` : "";
+    // Owner Dec 15 10:01 info box premium alignment: labels
+    // padded to one column per half so every value starts in
+    // the same column (INVOICE #/CUST NAME/SALES PERSON values
+    // align; DATE/COUNTER/REFERENCE values align).
+    const left = `${`${lLabel}:`.padEnd(14)}${lValue}`;
+    const right = rLabel ? `${`${rLabel}:`.padEnd(11)}${rValue}` : "";
     if (left.length <= half && right.length <= width - half) {
       return [left.padEnd(half) + right];
     }

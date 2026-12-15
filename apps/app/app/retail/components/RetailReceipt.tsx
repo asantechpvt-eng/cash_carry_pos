@@ -122,7 +122,7 @@ export function RetailReceipt({
         <p className="mt-2 bg-neutral-900 py-1.5 text-center text-[15px] font-extrabold tracking-[0.2em] text-white">
           {receipt.isReturn ? "SALES RETURN" : "SALES INVOICE"}
         </p>
-        <p className="mt-1 text-center text-xs font-bold">
+        <p className="mt-0.5 text-center text-[10px] font-semibold tracking-wide">
           NO RETURN OR EXCHANGE WITHOUT BILL
         </p>
         {receipt.isVoid && (
@@ -164,7 +164,7 @@ export function RetailReceipt({
         )}
         {/* Owner Dec 15 02:29 alignment: one label/value grid,
             colon in one vertical line (same as print slips). */}
-        <div className="mt-3 border-[1.5px] border-neutral-900 px-2 py-1.5 text-xs">
+        <div className="mt-1.5 border-[1.5px] border-neutral-900 px-2.5 py-2 text-[10.5px] leading-[1.5]">
           {(
             [
               [
@@ -189,12 +189,12 @@ export function RetailReceipt({
                 : []),
             ] as [string, string][][]
           ).map((pair, i) => (
-            <div key={i} className="grid grid-cols-2">
+            <div key={i} className="grid grid-cols-[58%_42%]">
               {pair.map(([label, value], j) => (
-                <span key={j} className={j === 1 ? "pl-2" : "pr-2"}>
+                <span key={j} className={j === 1 ? "py-[3px] pl-1.5" : "py-[3px] pr-1.5"}>
                   {label && (
                     <>
-                      <span className="text-neutral-700">{label}:</span>{" "}
+                      <span className={`inline-block text-[10px] font-semibold text-neutral-700 ${j === 1 ? "min-w-[50px]" : "min-w-[86px]"}`}>{label}:</span>
                       <span className="font-bold">{value}</span>
                     </>
                   )}

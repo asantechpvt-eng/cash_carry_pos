@@ -152,7 +152,7 @@ export function retailReceiptBodyHtml(
     }),
   );
   parts.push(
-    `<div ${centered("margin-top:6px;font-size:12px;font-weight:700;")}>NO RETURN OR EXCHANGE WITHOUT BILL</div>` +
+    `<div ${centered("margin-top:3px;font-size:10px;font-weight:600;letter-spacing:0.04em;")}>NO RETURN OR EXCHANGE WITHOUT BILL</div>` +
       (receipt.header
         ? `<div ${centered("margin-top:4px;font-size:12px;white-space:pre-line;")}>${esc(receipt.header)}</div>`
         : ""),
@@ -200,13 +200,17 @@ export function retailReceiptBodyHtml(
   // direct text slip prints.
   // Two-column info box across the full width (premium):
   // invoice/date, customer/counter, salesperson/reference.
-  const infoCell = (label: string, value: string) =>
+  // Owner Dec 15 10:01: premium info box — equal row spacing,
+  // label column fixed per half so values align in one column
+  // (left labels 86px, right labels 50px), 58/42 split so
+  // "Walking Customer" and the date each stay on one line.
+  const infoCell = (label: string, value: string, labelWidth: number) =>
     label
-      ? `<span style="color:#333;">${label}:</span> <strong>${value}</strong>`
+      ? `<span style="display:grid;grid-template-columns:${labelWidth}px 1fr;column-gap:5px;"><span style="color:#333;white-space:nowrap;font-size:10px;font-weight:600;">${label}:</span><strong>${value}</strong></span>`
       : "";
   const infoPair = (l: [string, string], r: [string, string]) =>
-    `<tr><td style="text-align:left;vertical-align:top;width:50%;padding:2px 4px 2px 0;">${infoCell(l[0], l[1])}</td>` +
-    `<td style="text-align:left;vertical-align:top;width:50%;padding:2px 0 2px 4px;">${infoCell(r[0], r[1])}</td></tr>`;
+    `<tr><td style="text-align:left;vertical-align:top;width:58%;padding:3px 6px 3px 0;">${infoCell(l[0], l[1], 86)}</td>` +
+    `<td style="text-align:left;vertical-align:top;width:42%;padding:3px 0 3px 6px;">${infoCell(r[0], r[1], 50)}</td></tr>`;
   const infoRows: string[] = [
     infoPair(
       ["INVOICE #", esc(receipt.order_label ?? "—")],
@@ -232,7 +236,7 @@ export function retailReceiptBodyHtml(
     );
   }
   parts.push(
-    `<div style="border:1.5px solid #111;margin-top:10px;padding:6px 8px;font-size:12px;">` +
+    `<div style="border:1.5px solid #111;margin-top:6px;padding:8px 10px;font-size:10.5px;line-height:1.5;">` +
       `<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${infoRows.join("")}</table></div>`,
   );
 
