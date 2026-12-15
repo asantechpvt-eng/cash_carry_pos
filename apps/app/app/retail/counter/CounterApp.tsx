@@ -2298,6 +2298,24 @@ export default function CounterApp() {
     },
     [],
   );
+  // Session popup Back/Close (owner Dec 15, offline Sale page):
+  // leaving the gate must always be possible without opening a
+  // session — Back/Close/Esc go to the Dashboard. Punching stays
+  // blocked until a session is open (gate returns on Sale).
+  const leaveSessionGate = useCallback(() => {
+    window.location.href = "/retail/dashboard";
+  }, []);
+  useEffect(() => {
+    if (!sessionBlocking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        leaveSessionGate();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [sessionBlocking, leaveSessionGate]);
   // Mirror for the global key handler: while either popup is
   // open, no counter shortcut fires behind it (End must not pay
   // the bill underneath).
@@ -10293,6 +10311,25 @@ export default function CounterApp() {
             aria-label="Session"
           >
             <div className="w-full max-w-xl rounded-2xl border border-line bg-panel p-5 shadow-2xl">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={leaveSessionGate}
+                  className="rounded-xl border border-line bg-raised px-4 py-2 text-sm font-bold text-ink transition hover:bg-panel"
+                  aria-label="Back to Dashboard"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={leaveSessionGate}
+                  className="rounded-xl border border-line bg-raised px-4 py-2 text-sm font-bold text-ink transition hover:bg-panel"
+                  aria-label="Close session popup"
+                  title="Close (Esc)"
+                >
+                  ✕ Close
+                </button>
+              </div>
               <SessionCard
                 date={sessionBusinessDate()}
                 counterNo={counterNo}
@@ -10311,7 +10348,8 @@ export default function CounterApp() {
                 }}
               />
               <p className="mt-3 text-center text-sm font-semibold text-muted">
-                Punching starts after the session is open.
+                Punching starts after the session is open. Back / Esc
+                returns to the Dashboard without opening a session.
               </p>
             </div>
           </div>
