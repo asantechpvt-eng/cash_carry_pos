@@ -130,3 +130,20 @@ export function closeDisposition(
     next_float_paisa: countedPaisa - depositPaisa,
   };
 }
+
+/** (Audit fix Dec 15) Counter sale session gate: a counter bill
+ *  may only be made while that counter's session is OPEN. Plain
+ *  English refusal for not_open / closed; null = sale may go
+ *  ahead. The sale store enforces this server-side for the
+ *  current shift's bills (back-dated entry and idempotent
+ *  replays of an already-landed bill are not new punching). */
+export function counterSessionSaleRefusal(
+  state: CashSessionState,
+  counterNo: number,
+): string | null {
+  if (state === "open") return null;
+  if (state === "closed") {
+    return `Counter ${counterNo} session is closed for today. Re-open the session first, then make the bill.`;
+  }
+  return `Counter ${counterNo} session is not open. Open the session with the opening float first, then make the bill.`;
+}

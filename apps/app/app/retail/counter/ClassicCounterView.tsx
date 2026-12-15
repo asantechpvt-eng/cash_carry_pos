@@ -155,7 +155,6 @@ import {
 } from "@/lib/retail-sales-page";
 import {
   computeCheckoutLinePaisa,
-  formatDiscountPercent,
   totalDiscountPercent,
   type CheckoutLinePaisa,
 } from "@/lib/retail-checkout";
@@ -169,6 +168,7 @@ import ProductListPopup, {
 } from "./ProductListPopup";
 import UnitDiscountInput from "./UnitDiscountInput";
 import LineDiscountAmountInput from "./LineDiscountAmountInput";
+import LineDiscountPercentInput from "./LineDiscountPercentInput";
 import {
   openCounterPopupLabels,
   recentBillsF9Blocked,
@@ -4067,22 +4067,18 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     {!hiddenCols.has("discount") && (
                       <label className="flex justify-end">
                         <span className="sr-only">Discount percent</span>
-                        <input
+                        <LineDiscountPercentInput
                           className="tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-right text-sm font-semibold text-ink outline-none disabled:opacity-40"
-                          type="text"
-                          inputMode="decimal"
-                          value={formatDiscountPercent(
-                            totalDiscountPercent({
-                              lineDiscPaisa: lineDiscPaisa,
-                              unitPricePaisa:
-                                line.priceOverridePaisa ?? line.unitPricePaisa,
-                              qty: line.qty,
-                            }),
-                          )}
-                          onChange={(e) =>
-                            onSetLineDiscountPercent(line.key, e.target.value)
+                          totalPercent={totalDiscountPercent({
+                            lineDiscPaisa: lineDiscPaisa,
+                            unitPricePaisa:
+                              line.priceOverridePaisa ?? line.unitPricePaisa,
+                            qty: line.qty,
+                          })}
+                          onInput={(input) =>
+                            onSetLineDiscountPercent(line.key, input)
                           }
-                          aria-label={`Discount percent for ${line.name}`}
+                          ariaLabel={`Discount percent for ${line.name}`}
                           placeholder="0"
                           title={
                             product?.not_for_discount === true

@@ -171,7 +171,7 @@ import {
   checkoutProfitItems,
   computeCheckoutLinePaisa,
   discountPercentFromUnitDiscountPaisa,
-  formatDiscountPercent,
+  manualDiscountPercentFromTotal,
   totalDiscountPercent,
   isValidCheckoutSaleDate,
   parseReceiptAdjustmentPaisa,
@@ -221,6 +221,7 @@ import ProductListPopup, {
   type MissedSaleRecordInput,
 } from "./ProductListPopup";
 import UnitDiscountInput from "./UnitDiscountInput";
+import LineDiscountPercentInput from "./LineDiscountPercentInput";
 import type { SalespersonOption } from "./SalespersonPicker";
 import type { BankOption } from "./BankPicker";
 import { RecentBillsScreen } from "./RecentBillsScreen";
@@ -689,6 +690,17 @@ export default function CounterApp() {
   }, [notice]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // (Audit fix Dec 15, duplicate bill guard) `busy` is state — it
+  // flips only on re-render, so a double End in the same tick ran
+  // completeCheckoutSale twice and each run minted a FRESH
+  // clientRef: two bills, stock deducted twice. The in-flight ref
+  // flips synchronously, and the pending clientRef is minted ONCE
+  // per bill and reused by every retry (PIN approval, negative-
+  // stock confirm, resubmit after a failure) until the bill
+  // completes or queues offline (afterSale clears it) — an
+  // identical resubmit then returns the SAME bill server-side.
+  const saleInFlightRef = useRef(false);
+  const pendingClientRef = useRef<string | null>(null);
 
   const [products, setProducts] = useState<ProductRow[]>([]);
   // (speed-46810, owner Dec 8) The counter no longer loads the
@@ -1188,6 +1200,30 @@ export default function CounterApp() {
       return [...byId.values()];
     });
   }, []);
+  // (Audit fix Dec 15) Search slices carry only their own
+  // products' branch-price overrides (the whole branch set on
+  // every keystroke was part of the 18-24s search) — merge them
+  // into the map the full load built, like mergeSchemes.
+  const mergeBranchPriceOverrides = useCallback(
+    (
+      incoming:
+        | {
+            branch_id: string;
+            product_id: string;
+            unit_id: string | null;
+            retail_price_paisa: number | null;
+            wholesale_price_paisa: number | null;
+          }[]
+        | undefined,
+    ) => {
+      if (!incoming || incoming.length === 0) return;
+      const sliceMap = buildBranchPriceMap(incoming);
+      setBranchPrices((prev) =>
+        prev ? new Map([...prev, ...sliceMap]) : sliceMap,
+      );
+    },
+    [],
+  );
   const [loyaltySettings, setLoyaltySettings] = useState<{
     enabled: boolean;
     pointsPer100Rs: number;
@@ -1662,6 +1698,7 @@ export default function CounterApp() {
         signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
+      mergeBranchPriceOverrides(data.branchPriceOverrides);
       return {
         list: (data.products ?? []) as ProductRow[],
         schemes: data.schemes,
@@ -1695,7 +1732,7 @@ export default function CounterApp() {
       clearTimeout(t);
       controller.abort();
     };
-  }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes]);
+  }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides]);
 
   const loadRecent = useCallback(async () => {
     const query = branchId
@@ -3478,6 +3515,7 @@ export default function CounterApp() {
         const product = list[0];
         accumulateProducts(list);
         mergeSchemes(data.schemes);
+        mergeBranchPriceOverrides(data.branchPriceOverrides);
         if (scaleParsed) {
           addLine(product, null, scaleParsed.weightKg, true);
           setNotice(
@@ -3507,7 +3545,7 @@ export default function CounterApp() {
         return false;
       }
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, addLine],
+    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides, addLine],
   );
 
   // (speed-46810) Shared server search for the popups (Product
@@ -3525,6 +3563,7 @@ export default function CounterApp() {
         params.set(param, q);
         const res = await fetch(`/api/retail/counter?${params.toString()}`);
         const data = await res.json().catch(() => ({}));
+        mergeBranchPriceOverrides(data.branchPriceOverrides);
         return {
           list: (data.products ?? []) as ProductRow[],
           schemes: data.schemes,
@@ -3545,7 +3584,7 @@ export default function CounterApp() {
         return [];
       }
     },
-    [branchId, counterNo, accumulateProducts, mergeSchemes],
+    [branchId, counterNo, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
   );
 
   // The Classic entry's submit: the cached lookup only (sync
@@ -3607,6 +3646,7 @@ export default function CounterApp() {
         const product = list[0];
         accumulateProducts(list);
         mergeSchemes(data.schemes);
+        mergeBranchPriceOverrides(data.branchPriceOverrides);
         if (scaleParsed) {
           return { product, unit: null, qty: scaleParsed.weightKg };
         }
@@ -3622,7 +3662,7 @@ export default function CounterApp() {
         return null;
       }
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes],
+    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
   );
 
   const onSearchEnter = () => {
@@ -4737,10 +4777,11 @@ export default function CounterApp() {
       ? Math.round((line.priceOverridePaisa ?? line.unitPricePaisa) * Math.abs(line.qty))
       : 0;
     const schemePaisa = lineSchemeDiscountsPaisa[lineIndex] ?? 0;
-    const totalPaisa = grossPaisa > 0 ? (Math.min(n, 100) / 100) * grossPaisa : 0;
-    const pct = grossPaisa > 0
-      ? Math.min((Math.max(totalPaisa - schemePaisa, 0) / grossPaisa) * 100, 100)
-      : Math.min(n, 100);
+    const pct = manualDiscountPercentFromTotal({
+      typedTotalPercent: n,
+      grossPaisa,
+      schemePaisa,
+    });
     setLines((prev) =>
       prev.map((l) => (l.key === key ? { ...l, discountPercent: pct } : l)),
     );
@@ -5920,6 +5961,9 @@ export default function CounterApp() {
     receipt?: RetailReceiptData,
     sale?: { kind: "paid" | "partial" | "credit"; givenPaisa: number },
   ) => {
+    // The bill landed (or queued offline with this key) — the
+    // next bill mints a fresh idempotency key.
+    pendingClientRef.current = null;
     // Direct print (Nov 2026): with Print ticked, the receipt
     // goes out SILENTLY first; only a failed or unavailable
     // silent send arms the browser dialog. Unticked = no print
@@ -6394,6 +6438,9 @@ export default function CounterApp() {
     setNotice(
       `Saved offline — will sync when the connection returns. Total ${formatPaisa(netPayable)}. The receipt is marked as offline-queued.`,
     );
+    // The queued bill owns this idempotency key — next bill mints
+    // a fresh one (audit Dec 15 duplicate guard).
+    pendingClientRef.current = null;
     searchRef.current?.focus();
     return true;
   };
@@ -6675,16 +6722,24 @@ export default function CounterApp() {
         return "needs-negative-stock-confirm";
       }
     }
+    // Synchronous duplicate guard (audit Dec 15): a second End /
+    // Pay while the first submit is in flight is ignored — never
+    // a second POST with a second key.
+    if (saleInFlightRef.current) return "failed";
+    saleInFlightRef.current = true;
     setBusy(true);
     setModalError(null);
     // The client_ref is minted BEFORE the first attempt and rides
-    // every retry of this bill (Wave 3 j1 idempotency, 066).
+    // every retry of this bill (Wave 3 j1 idempotency, 066) —
+    // including a resubmit after a failure, so the server can
+    // return the same bill instead of creating a second one.
     const saleMethod = inSplitMode
       ? "split"
       : effStatus === "unpaid"
         ? "credit"
         : counterTenderToSaleMethod(effMethod);
-    const clientRef = newRetailClientRef();
+    const clientRef = pendingClientRef.current ?? newRetailClientRef();
+    pendingClientRef.current = clientRef;
     const body = billBody(
       {
         method: saleMethod,
@@ -6875,6 +6930,7 @@ export default function CounterApp() {
       await queueOfflineSale(body, clientRef, saleMethod);
       return "queued-offline";
     } finally {
+      saleInFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -8991,14 +9047,12 @@ export default function CounterApp() {
                         )}
                         <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
                           Disc %
-                          <input
+                          <LineDiscountPercentInput
                             className="h-8 w-16 rounded-lg border border-line bg-panel px-2 text-center text-xs font-semibold text-ink outline-none disabled:opacity-40"
-                            type="text"
-                            inputMode="decimal"
                             placeholder=""
-                            value={formatDiscountPercent(totalDiscountPercent({ lineDiscPaisa: Math.abs(lineMoney[lineIndex]?.discountPaisa ?? 0) + (lineSchemeDiscountsPaisa[lineIndex] ?? 0), unitPricePaisa: line.priceOverridePaisa ?? line.unitPricePaisa, qty: line.qty }))}
-                            onChange={(e) => setLineDiscountPercent(line.key, e.target.value)}
-                            aria-label={`Discount percent for ${line.name}`}
+                            totalPercent={totalDiscountPercent({ lineDiscPaisa: Math.abs(lineMoney[lineIndex]?.discountPaisa ?? 0) + (lineSchemeDiscountsPaisa[lineIndex] ?? 0), unitPricePaisa: line.priceOverridePaisa ?? line.unitPricePaisa, qty: line.qty })}
+                            onInput={(input) => setLineDiscountPercent(line.key, input)}
+                            ariaLabel={`Discount percent for ${line.name}`}
                             title={
                               productById.get(line.productId)?.not_for_discount === true
                                 ? "No discount on this product"

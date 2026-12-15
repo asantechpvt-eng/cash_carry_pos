@@ -69,7 +69,7 @@ test("difference: counted more than expected is EXTRA by the gap", () => {
   });
 });
 
-import { cashSessionState, closeDisposition } from "./retail-day-close-easy.ts";
+import { cashSessionState, closeDisposition, counterSessionSaleRefusal } from "./retail-day-close-easy.ts";
 
 test("(213) cash you should have subtracts supplier cash payments + bank deposits", () => {
   assert.equal(
@@ -103,4 +103,16 @@ test("(213) close disposition splits counted into deposit + tomorrow float", () 
   });
   assert.ok("error" in closeDisposition(700000, 700001));
   assert.ok("error" in closeDisposition(700000, -1));
+});
+
+test("(audit Dec 15) counter sale refused unless session open, plain English", () => {
+  assert.equal(counterSessionSaleRefusal("open", 1), null);
+  assert.match(
+    counterSessionSaleRefusal("not_open", 2) ?? "",
+    /Counter 2 session is not open\. Open the session with the opening float first/,
+  );
+  assert.match(
+    counterSessionSaleRefusal("closed", 1) ?? "",
+    /Counter 1 session is closed for today\. Re-open the session first/,
+  );
 });
