@@ -20,6 +20,7 @@ on:
       - "offline/**"
       - "apps/app/app/login/**"
       - "apps/app/app/retail/counter/**"
+      - "apps/app/app/components/AppShell.tsx"
       - "apps/app/lib/tenant-branding*"
       - "apps/app/lib/auth.ts"
       - "apps/app/app/api/auth/**"

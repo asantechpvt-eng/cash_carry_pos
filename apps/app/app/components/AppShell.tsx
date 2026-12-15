@@ -1081,6 +1081,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }).offlineApp;
     if (bridge?.syncStatus) {
       try { setSyncInfo(await bridge.syncStatus()); } catch { /* live web */ }
+    } else if ((window as unknown as { offlineApp?: unknown }).offlineApp) {
+      // Offline desktop without sync bridge (older build): still show
+      // the Sync button beside Update so it is never hidden.
+      setSyncInfo({ autoSync: true, intervalMinutes: 5, running: false, configured: false, lastSyncAt: null, pending: null });
     }
   }, []);
   useEffect(() => {
@@ -2547,9 +2551,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             </button>
             {syncInfo && (
-              <div className="shell-navlabel rounded-lg border border-line px-3 py-2.5 text-xs">
+              <div className="shell-navlabel rounded-lg border-2 border-emerald-500/60 bg-emerald-50 px-3 py-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-ink">Sync</span>
+                  <span className="text-base font-extrabold text-ink">Sync</span>
                   <span className={syncInfo.running ? "font-semibold text-emerald-600" : "text-faint"}>
                     {syncInfo.running ? "Syncing…" : syncInfo.autoSync ? `Auto ${syncInfo.intervalMinutes} min` : "Auto OFF"}
                   </span>
@@ -2591,7 +2595,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="mt-2 flex items-center gap-2">
                   <button
                     type="button"
-                    className="rounded-md bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-500"
+                    className="flex-1 rounded-md bg-emerald-600 px-3 py-2 text-sm font-extrabold text-white hover:bg-emerald-500"
                     onClick={async () => {
                       const bridge = (window as unknown as { offlineApp?: { syncNow?: () => Promise<boolean> } }).offlineApp;
                       await bridge?.syncNow?.().catch(() => {});
