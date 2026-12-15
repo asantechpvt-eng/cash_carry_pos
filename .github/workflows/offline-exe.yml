@@ -36,10 +36,12 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        id: npmci
         timeout-minutes: 15
         run: npm ci --no-audit --no-fund
 
       - name: Build POS app (Next standalone)
+        id: nextbuild
         timeout-minutes: 25
         working-directory: apps/app
         env:
@@ -49,6 +51,7 @@ jobs:
         run: ../../node_modules/.bin/next build
 
       - name: Stage app resources
+        id: stage
         timeout-minutes: 5
         run: node offline/stage-windows.mjs
 
@@ -58,6 +61,7 @@ jobs:
           key: postgresql-16.4-1-windows-x64-binaries
 
       - name: Bundle PostgreSQL 16 (Windows binaries)
+        id: bundlepg
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -75,6 +79,7 @@ jobs:
           & "$dest/bin/postgres.exe" --version
 
       - name: Smoke test — first-run setup with bundled database
+        id: smokesetup
         timeout-minutes: 10
         shell: pwsh
         env:
@@ -85,15 +90,18 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\offline-smoke" | Out-Null
           Write-Host "[$(Get-Date -Format o)] first-run setup start"
-          node offline/dist/win-stage/resources/offline/launcher.mjs setup
-          Write-Host "[$(Get-Date -Format o)] first-run setup exit=$LASTEXITCODE"
-          if ($LASTEXITCODE -ne 0) { throw "launcher setup failed" }
+          cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke-setup.log"
+          Write-Host "[$(Get-Date -Format o)] first-run setup exit=$code"
+          if ($code -ne 0) { throw "launcher setup failed" }
           if (-not (Test-Path "$env:RUNNER_TEMP\offline-smoke\demo-login.txt")) {
             throw "demo-login.txt was not created"
           }
           Write-Host "First-run setup OK (database + migrations + demo shop)"
 
       - name: Smoke test — POS app + printer service start
+        id: smokeapp
         timeout-minutes: 8
         shell: pwsh
         env:
@@ -130,6 +138,7 @@ jobs:
           key: electron-33.2.1-builder-25.1.8-win
 
       - name: Build .exe installer (Electron + NSIS)
+        id: electron
         timeout-minutes: 20
         working-directory: offline/desktop
         run: |
@@ -158,6 +167,7 @@ jobs:
           retention-days: 90
 
       - name: Publish release with the .exe
+        id: release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,7 +199,15 @@ jobs:
             "size_mb=${{ steps.facts.outputs.exe_size_mb }}",
             "sha256=${{ steps.facts.outputs.exe_sha256 }}",
             "release=offline-pos-v1.0.0-build${{ github.run_number }}",
-            "finished=$(Get-Date -Format o)"
+            "finished=$(Get-Date -Format o)",
+            "step_npmci=${{ steps.npmci.outcome }}",
+            "step_nextbuild=${{ steps.nextbuild.outcome }}",
+            "step_stage=${{ steps.stage.outcome }}",
+            "step_bundlepg=${{ steps.bundlepg.outcome }}",
+            "step_smokesetup=${{ steps.smokesetup.outcome }}",
+            "step_smokeapp=${{ steps.smokeapp.outcome }}",
+            "step_electron=${{ steps.electron.outcome }}",
+            "step_release=${{ steps.release.outcome }}"
           )
           $dir = "$env:RUNNER_TEMP\status-branch"
           New-Item -ItemType Directory -Force $dir | Out-Null
@@ -198,6 +216,9 @@ jobs:
           $lines | Set-Content BUILD-STATUS.txt
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
-          git add BUILD-STATUS.txt
+          foreach ($f in @("$env:RUNNER_TEMP\smoke-setup.log", "$env:RUNNER_TEMP\offline-smoke\data\postgres.log")) {
+            if (Test-Path $f) { Get-Content $f -Tail 120 | Set-Content (Split-Path $f -Leaf) }
+          }
+          git add -A
           git commit -qm "offline exe build ${{ github.run_number }}: $status"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" offline-exe-build-status
