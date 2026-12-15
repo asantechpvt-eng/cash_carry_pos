@@ -15,6 +15,7 @@ const {
   broadcastTargets, localIpv4Addresses,
 } = require("./discovery.cjs");
 const { randomUUID } = require("node:crypto");
+const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const { pathToFileURL } = require("node:url");
 let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
@@ -309,6 +310,60 @@ ipcMain.handle("offline:saved-login-clear", (event) => {
 });
 
 ipcMain.handle("offline:app-version", () => VERSION);
+
+// License (owner Dec 16): 15-day trial / 1-month signed keys,
+// offline verify (public key only in the app). Expiry shows the
+// renewal screen in the renderer; shop data is never deleted and
+// the data/backup folder stays reachable from that screen.
+const LICENSE_FILE = () => join(DATA_DIR, "license.json");
+function licenseMachineCode() {
+  return machineCodeFrom([os.hostname(), os.platform(), os.arch(), os.userInfo().username]);
+}
+function readLicenseState() {
+  try { return JSON.parse(readFileSync(LICENSE_FILE(), "utf8")); } catch { return {}; }
+}
+function writeLicenseState(state) {
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(LICENSE_FILE(), JSON.stringify(state, null, 2), { mode: 0o600 });
+  } catch { /* best effort */ }
+}
+function licenseStatusNow() {
+  const now = Date.now();
+  const state = readLicenseState();
+  const status = evaluateLicense(state, { now, machineCode: licenseMachineCode() });
+  // First licensed run starts the 15-day trial; lastSeenAt powers
+  // the clock-back guard. Never move lastSeenAt backwards.
+  const next = { ...state };
+  if (!next.key && typeof next.trialStartedAt !== "number") next.trialStartedAt = now;
+  if (typeof next.lastSeenAt !== "number" || now > next.lastSeenAt) next.lastSeenAt = now;
+  if (JSON.stringify(next) !== JSON.stringify(state)) writeLicenseState(next);
+  return { ...status, machineCode: licenseMachineCode() };
+}
+ipcMain.handle("offline:license-status", () => licenseStatusNow());
+ipcMain.handle("offline:license-activate", (event, key) => {
+  if (!localAppSenderOk(event)) return { ok: false, error: "Enter the license key in the offline POS app." };
+  if (typeof key !== "string" || key.length > 4000) {
+    return { ok: false, error: "This license key is not valid. Please check the key and try again." };
+  }
+  const result = verifyLicenseKey(key, { machineCode: licenseMachineCode() });
+  if (!result.ok) return { ok: false, error: result.error };
+  const state = readLicenseState();
+  writeLicenseState({
+    ...state,
+    key: key.trim(),
+    activatedAt: Date.now(),
+    lastSeenAt: Math.max(Date.now(), state.lastSeenAt || 0),
+  });
+  log(`License activated: ${result.payload.plan} for ${result.payload.shop}, expires ${new Date(result.payload.exp * 1000).toISOString()}`);
+  return { ok: true, status: licenseStatusNow() };
+});
+ipcMain.handle("offline:license-open-data-folder", (event) => {
+  if (!localAppSenderOk(event)) return false;
+  try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* best effort */ }
+  shell.openPath(DATA_DIR);
+  return true;
+});
 ipcMain.handle("offline:check-updates", () => {
   checkForUpdates(true);
   return true;
@@ -340,7 +395,11 @@ ipcMain.handle("offline:sync-status", () => {
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
   };
 });
-ipcMain.handle("offline:sync-now", (_event, quiet) => {
+ipcMain.handle("offline:sync-now", (event, quiet) => {
+  // Popup actions only from the local/LAN app (the UI itself is
+  // gated by the Sync popup permission — owner default, tick to
+  // grant; registration stays live-owner-credential only).
+  if (!localAppSenderOk(event)) return false;
   if (currentRole !== "main") return false;
   syncNow(quiet !== true);
   return true;
@@ -376,7 +435,8 @@ ipcMain.handle("offline:sync-register", async (event, username, password) => {
     return { ok: false, error: "Could not connect. Please check the internet and try again." };
   }
 });
-ipcMain.handle("offline:sync-settings", (_event, next) => {
+ipcMain.handle("offline:sync-settings", (event, next) => {
+  if (!localAppSenderOk(event)) return syncSettings();
   const cur = syncSettings();
   saveSyncSettings({
     autoSync: typeof next?.autoSync === "boolean" ? next.autoSync : cur.autoSync,

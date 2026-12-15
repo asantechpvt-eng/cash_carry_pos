@@ -11,6 +11,7 @@ import {
   PERMISSION_TABS,
   applyTabTicks,
   tabMainOn,
+  canOpenSyncPopup,
 } from "./retail-permissions-core.ts";
 
 test("existing users keep today's access: no rows = legacy role set", () => {
@@ -33,10 +34,12 @@ test("existing users keep today's access: no rows = legacy role set", () => {
   for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage"]) {
     assert.ok(!cashier.includes(k), `cashier legacy lacks ${k}`);
   }
-  // Supervisor today: everything except owner-only settings.
+  // Supervisor today: everything except owner-only settings and
+  // the owner-default Sync popup (owner Dec 16).
   const sup = effectivePermissions("supervisor", []);
   assert.ok(!sup.includes("settings_manage"));
-  assert.equal(sup.length, RETAIL_PERMISSION_KEYS.length - 1);
+  assert.ok(!sup.includes("sync_popup"));
+  assert.equal(sup.length, RETAIL_PERMISSION_KEYS.length - 2);
 });
 
 test("owner always full, even with stored unticks", () => {
@@ -260,4 +263,31 @@ test("reports_view alone grants report ticks; specific ticks narrow (Dec 15 audi
   assert.ok(!narrowed.includes("report:sales-by-day"));
   const none = effectivePermissions("counter", rows(["sell"]));
   assert.ok(!none.some((k) => k.startsWith("report:")));
+});
+
+test("sync popup: owner only by default, tick grants any role (Dec 16)", () => {
+  // Default (no rows): only the owner holds it.
+  for (const role of ["supervisor", "counter", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+    assert.ok(!effectivePermissions(role, []).includes("sync_popup"), `${role} default no sync_popup`);
+    assert.ok(!presetPermissionsForRole(role).includes("sync_popup"), `${role} preset no sync_popup`);
+  }
+  assert.ok(effectivePermissions("owner", []).includes("sync_popup"));
+  // Owner ticks it for a counter user: it takes effect.
+  const ticked = effectivePermissions("counter", [
+    { permission: "sync_popup", allowed: true },
+  ]);
+  assert.ok(ticked.includes("sync_popup"));
+  // Explicit untick keeps it off.
+  assert.ok(!effectivePermissions("supervisor", [
+    { permission: "sync_popup", allowed: false },
+  ]).includes("sync_popup"));
+  // UI gate: owner always, ticked yes, unticked / not-loaded no.
+  assert.equal(canOpenSyncPopup("owner", null), true);
+  assert.equal(canOpenSyncPopup("counter", new Set(["sell"])), false);
+  assert.equal(canOpenSyncPopup("counter", new Set(["sell", "sync_popup"])), true);
+  assert.equal(canOpenSyncPopup("counter", null), false);
+  assert.equal(canOpenSyncPopup(null, ["sync_popup"]), true);
+  // Matrix: Sync tab carries exactly the tick.
+  const syncTab = PERMISSION_TABS.find((t) => t.key === "sync")!;
+  assert.deepEqual([...syncTab.inner], ["sync_popup"]);
 });

@@ -18,22 +18,28 @@ import { requirePermission } from "@/lib/retail-permissions";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-async function gate() {
+// Owner Dec 16: Sync connection is owner-only by default. The
+// status read follows the "Sync connection popup" tick (owner
+// always passes; a ticked role may see it). Disconnecting the
+// main computer stays owner-only, tick or no tick.
+async function gate(ownerOnly: boolean) {
   const session = await requireSession();
   if (!session) return { denied: unauthorized() };
   const featureDenied = await requireFeature(session, "retail_catalog");
   if (featureDenied) return { denied: featureDenied };
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return { denied: moduleDenied };
-  const permDenied = await requirePermission(session, "settings_manage");
+  const permDenied = await requirePermission(session, "sync_popup");
   if (permDenied) return { denied: permDenied };
-  const roleDenied = await requireRole(session, ["owner"]);
-  if (roleDenied) return { denied: roleDenied };
+  if (ownerOnly) {
+    const roleDenied = await requireRole(session, ["owner"]);
+    if (roleDenied) return { denied: roleDenied };
+  }
   return { session };
 }
 
 export async function GET() {
-  const { session, denied } = await gate();
+  const { session, denied } = await gate(false);
   if (denied) return denied;
   const row = await withTenant(session!.tenantId, async (client) => {
     const res = await client.query(
@@ -55,7 +61,7 @@ export async function GET() {
 }
 
 export async function DELETE() {
-  const { session, denied } = await gate();
+  const { session, denied } = await gate(true);
   if (denied) return denied;
   await withTenant(session!.tenantId, async (client) => {
     await client.query("DELETE FROM offline_sync_devices WHERE tenant_id = $1", [

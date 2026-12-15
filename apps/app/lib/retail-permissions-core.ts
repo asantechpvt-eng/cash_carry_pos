@@ -91,6 +91,13 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   { key: "payroll_manage", group: "admin", label: "Payroll & HR", meaning: "Salaries, attendance, advances and payroll runs.", roles: ["owner", "supervisor", "accountant"], legacyRoles: ["owner", "supervisor", "accountant"] },
   { key: "branches_manage", group: "admin", label: "Manage branches", meaning: "Add / edit branches and departments. Changing a staff member's branch stays owner-only.", roles: SENIOR, legacyRoles: SENIOR },
   { key: "promotions_manage", group: "admin", label: "Promotions", meaning: "Create and edit discount schemes, coupons and product default discounts. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
+  // Sync connection popup (owner Dec 16, 2026): default OWNER only.
+  // Counter / baaki roles see just the header Sync + Connected
+  // badge, no popup and no Sync settings click. The owner may tick
+  // this for any role in Users; only then does that user open the
+  // popup. Registration itself stays live-owner-credential only on
+  // the server, tick or no tick.
+  { key: "sync_popup", group: "admin", label: "Sync connection popup", meaning: "Open the header Sync popup (connect / reconnect the main computer, Sync Now, auto-sync settings). Owner only by default — tick to give another role access.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"], legacyRoles: ["owner"] },
 ] as const;
 
 
@@ -161,6 +168,11 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "departments", label: "Departments", href: "/retail/departments", inner: ["branches_manage"] },
   { key: "settings", label: "Settings", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"] },
   { key: "users", label: "Users", href: "/retail/users", inner: ["users_manage"] },
+  // Sync (owner Dec 16): its own matrix column so the tick is easy
+  // to find; href is the Settings page that carries the Offline
+  // Sync card. The tick opens the header popup — it does not by
+  // itself open System Configuration (settings_manage does that).
+  { key: "sync", label: "Sync", href: "/retail/settings", inner: ["sync_popup"] },
 ] as const;
 
 /** Inner ticks of a tab that this user currently holds. */
@@ -335,6 +347,23 @@ export function hasEffectivePermission(
   key: string,
 ): boolean {
   return effectivePermissions(role, rows).includes(key);
+}
+
+/** May this user open the header Sync connection popup? (Owner
+ *  Dec 16, 2026: default owner only; counter / baaki sirf header
+ *  Sync + chota Connected badge, no popup/settings click. The
+ *  owner ticks "Sync connection popup" in Users to give a role
+ *  access.) Fail-closed: permissions not loaded yet (null) = no,
+ *  except the owner, who always may. */
+export function canOpenSyncPopup(
+  role: string | null | undefined,
+  permissions: ReadonlySet<string> | readonly string[] | null | undefined,
+): boolean {
+  if (role === "owner") return true;
+  if (!permissions) return false;
+  return Array.isArray(permissions)
+    ? permissions.includes("sync_popup")
+    : (permissions as ReadonlySet<string>).has("sync_popup");
 }
 
 /** Parse a ticks payload: an array of permission keys (the ticked

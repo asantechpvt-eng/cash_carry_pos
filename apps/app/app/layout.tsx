@@ -14,6 +14,7 @@ import "@fontsource/manrope/800.css";
 import "./globals.css";
 import { headers } from "next/headers";
 import AppShell from "./components/AppShell";
+import LicenseGate from "./components/LicenseGate";
 import { PopupArrowKeys } from "./components/ui";
 import { SIDEBAR_INIT_SCRIPT } from "@/lib/sidebar";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
@@ -74,6 +75,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <PopupArrowKeys />
         <AppShell>{children}</AppShell>
+        {/* Offline desktop license (owner Dec 16): trial/month key
+            expiry renewal screen. No bridge on live web = renders
+            nothing, live POS never locked. */}
+        <LicenseGate />
       </body>
     </html>
   );

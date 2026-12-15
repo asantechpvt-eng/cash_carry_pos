@@ -21,7 +21,7 @@ import {
   saveMeAsBootIdentity,
 } from "@/lib/boot-identity";
 import { cacheCurrentDocument } from "@/lib/page-cache";
-import { REPORT_PERMISSION_KEYS } from "@/lib/retail-permissions-core";
+import { REPORT_PERMISSION_KEYS, canOpenSyncPopup } from "@/lib/retail-permissions-core";
 import {
   classifyUnreachable,
   fetchWithRetries,
@@ -1192,6 +1192,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [deniedModules, setDeniedModules] = useState<ReadonlySet<string>>(new Set());
   // Per-user permission ticks (Dec 9): null until loaded.
   const [myPermissions, setMyPermissions] = useState<ReadonlySet<string> | null>(null);
+  // Sync popup gate (owner Dec 16): default owner only. Counter /
+  // baaki roles see just the header Sync + Connected badge — the
+  // badge is not clickable and the popup never renders for them.
+  // The owner ticks "Sync connection popup" in Users to grant it.
+  const syncPopupAllowed = canOpenSyncPopup(me?.role, myPermissions);
+  useEffect(() => {
+    if (syncOpen && !syncPopupAllowed) setSyncOpen(false);
+  }, [syncOpen, syncPopupAllowed]);
   // Retail back arrow override (owner order, 9 Dec 2026): every
   // retail-family header back arrow is icon-only and toggles the
   // sidebar IN PLACE (no Dashboard/parent navigation). On a
@@ -2946,19 +2954,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                   {/* Header Sync (owner Dec 16): AK red/gold Sync
                       button in the top header opens the premium
-                      Sync popup. No sidebar Sync panel. */}
-                  {syncInfo && (
+                      Sync popup. No sidebar Sync panel. Default
+                      owner only — counter / baaki roles get the
+                      same Sync + Connected badge as a plain,
+                      non-clickable pill (no popup, no settings
+                      click) until the owner ticks "Sync
+                      connection popup" for them in Users. */}
+                  {syncInfo && (syncPopupAllowed ? (
                     <button
                       type="button"
                       title={syncInfo.lastSyncAt ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Open Sync"}
                       aria-label="Sync"
-                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2.5 text-xs font-extrabold text-white shadow-sm ring-1 ring-[#d4a017]/70 transition hover:brightness-110"
+                      className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70 transition hover:brightness-110"
                       onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(true); void refreshSync(); }}
                     >
                       <IconRefresh className={`h-3.5 w-3.5 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
                       <span>Sync</span>
                       {syncInfo.configured ? (
-                        <span className="flex items-center gap-1 rounded-full bg-[#d4a017]/25 px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#ffe9a8] ring-1 ring-[#d4a017]/70">
+                        <span className="flex items-center gap-0.5 rounded-full bg-[#d4a017]/25 px-1 py-px text-[9px] font-bold leading-none text-[#ffe9a8] ring-1 ring-[#d4a017]/70">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" />
                           Connected
                         </span>
@@ -2966,7 +2979,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" aria-hidden="true" />
                       )}
                     </button>
-                  )}
+                  ) : (
+                    <span
+                      title={syncInfo.configured ? "Sync — Connected" : "Sync"}
+                      aria-label="Sync"
+                      className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70"
+                    >
+                      <IconRefresh className={`h-3.5 w-3.5 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
+                      <span>Sync</span>
+                      {syncInfo.configured ? (
+                        <span className="flex items-center gap-0.5 rounded-full bg-[#d4a017]/25 px-1 py-px text-[9px] font-bold leading-none text-[#ffe9a8] ring-1 ring-[#d4a017]/70">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" />
+                          Connected
+                        </span>
+                      ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" aria-hidden="true" />
+                      )}
+                    </span>
+                  ))}
                   <ThemeToggle />
                   <NotificationCenter businessType={me?.businessType} />
                   {/* Connectivity pill (layout batch Nov 18 2026, KKR
@@ -3205,7 +3235,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {/* Order alerts (Phase 3): toast stack + sound engine live in
           components/alerts.tsx; screens raise them via notify(). */}
 
-      {syncOpen && syncInfo && (
+      {syncOpen && syncInfo && syncPopupAllowed && (
         <div
           className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4"
           role="dialog"

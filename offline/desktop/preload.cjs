@@ -24,4 +24,7 @@ contextBridge.exposeInMainWorld("offlineApp", {
   syncNow: (quiet) => ipcRenderer.invoke("offline:sync-now", quiet === true),
   syncRegister: (username, password) => ipcRenderer.invoke("offline:sync-register", username, password),
   syncSettings: (next) => ipcRenderer.invoke("offline:sync-settings", next),
+  licenseStatus: () => ipcRenderer.invoke("offline:license-status"),
+  licenseActivate: (key) => ipcRenderer.invoke("offline:license-activate", key),
+  licenseOpenDataFolder: () => ipcRenderer.invoke("offline:license-open-data-folder"),
 });
