@@ -2974,7 +2974,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           default gold dot = not connected. No word. */}
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-emerald-400" : "bg-[#f5c542]"}`}
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-[#34d399]" : "bg-[#f5c542]"}`}
                       />
                     </button>
                   ) : (
@@ -2989,7 +2989,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           default gold dot = not connected. No word. */}
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-emerald-400" : "bg-[#f5c542]"}`}
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-[#34d399]" : "bg-[#f5c542]"}`}
                       />
                     </span>
                   ))}
