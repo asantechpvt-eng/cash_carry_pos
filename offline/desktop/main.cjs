@@ -294,6 +294,12 @@ ipcMain.handle("offline:saved-login-clear", (event) => {
   return true;
 });
 
+ipcMain.handle("offline:app-version", () => VERSION);
+ipcMain.handle("offline:check-updates", () => {
+  checkForUpdates(true);
+  return true;
+});
+
 ipcMain.handle("offline:open-log", () => {
   try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* best effort */ }
   if (existsSync(LOG_FILE)) shell.showItemInFolder(LOG_FILE);

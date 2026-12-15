@@ -1062,6 +1062,36 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const isWide =
     isWideShellRoute(pathname) || isRetailFullWidthRoute(pathname);
   const [me, setMe] = useState<Me | null>(null);
+  // Update button + version in the sidebar for EVERY account
+  // (owner Dec 15, 2026). Offline desktop app: version + update
+  // check come from the Electron bridge. Live web: version is
+  // shown and Update reloads to the newest deployed build.
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        offlineApp?: { version: () => Promise<string> };
+      }
+    ).offlineApp;
+    if (bridge) {
+      bridge.version().then(setAppVersion).catch(() => {});
+    }
+  }, []);
+  const onUpdateClick = async () => {
+    const bridge = (
+      window as unknown as {
+        offlineApp?: { checkForUpdates: () => Promise<boolean> };
+      }
+    ).offlineApp;
+    if (bridge) {
+      setUpdateBusy(true);
+      try { await bridge.checkForUpdates(); } catch { /* dialog shows result */ }
+      setUpdateBusy(false);
+    } else {
+      window.location.reload();
+    }
+  };
   // Compact retail header (owner order, Nov 30): retail-family
   // tenants get a shorter top bar, smaller header type and less
   // empty space under it. Restaurant/Desi/platform surfaces
@@ -2075,7 +2105,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return null;
   })();
 
-  const initials = (me?.user?.full_name ?? "?")
+  const displayName =
+    me?.user?.full_name === "Demo Owner"
+      ? "Owner"
+      : me?.user?.full_name === "Demo Cashier"
+        ? "Counter 1"
+        : me?.user?.full_name;
+  const initials = (displayName ?? "?")
     .split(" ")
     .map((w) => w[0])
     .slice(0, 2)
@@ -2476,6 +2512,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="shell-navlabel ml-auto text-xs text-faint">↗</span>
               </a>
             )}
+            <button
+              type="button"
+              onClick={onUpdateClick}
+              disabled={updateBusy}
+              title="Check for updates"
+              aria-label="Update"
+              className="shell-navlink flex w-full items-center gap-3 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:opacity-60"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+              <span className="shell-navlabel">{updateBusy ? "Checking…" : "Update"}</span>
+              <span className="shell-navlabel ml-auto text-xs font-semibold opacity-90">
+                {appVersion ? `v${appVersion}` : ""}
+              </span>
+            </button>
             <Link
               href="/account"
               title="Account & PIN"
@@ -2495,7 +2545,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                   <span className="shell-identitytext min-w-0 leading-tight">
                     <span className="block break-words text-sm font-semibold leading-snug text-ink">
-                      {me?.user?.full_name ?? "…"}
+                      {displayName ?? "…"}
                     </span>
                     <span className="block break-words text-xs text-faint">
                       {me?.user?.email ?? ""}
@@ -2723,7 +2773,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           retailCompact ? "text-[13px]" : "text-sm"
                         }`}
                       >
-                        {me?.user?.full_name ?? "…"}
+                        {displayName ?? "…"}
                       </span>
                       <span
                         className={`block text-faint ${

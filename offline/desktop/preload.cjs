@@ -16,3 +16,7 @@ contextBridge.exposeInMainWorld("offlineSavedLogin", {
     ipcRenderer.invoke("offline:saved-login-save", username, password),
   clear: () => ipcRenderer.invoke("offline:saved-login-clear"),
 });
+contextBridge.exposeInMainWorld("offlineApp", {
+  version: () => ipcRenderer.invoke("offline:app-version"),
+  checkForUpdates: () => ipcRenderer.invoke("offline:check-updates"),
+});
