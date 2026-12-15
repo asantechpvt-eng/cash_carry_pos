@@ -96,7 +96,18 @@ function ensurePgBinDir(binDir) {
         "Please reinstall the POS; your shop data is safe.");
     }
   }
-  if (!IS_WINDOWS || !pgBinNeedsRuntimeCopy(binDir)) return binDir;
+  if (!IS_WINDOWS) return binDir;
+  if (!pgBinNeedsRuntimeCopy(binDir)) {
+    // Even a clean path can fail on a fresh laptop (missing VC++
+    // runtime DLL, antivirus). Prove initdb actually runs; if not,
+    // fall through to the app-data runtime copy and try there.
+    const probe = spawnSync(join(binDir, "initdb.exe"), ["--version"],
+      { encoding: "utf8", timeout: 15_000, windowsHide: true });
+    if (probe.status === 0) return binDir;
+    log(`initdb --version failed in ${binDir} (exit ${probe.status}, ` +
+      `${(probe.stderr || probe.stdout || "").trim() || "no output"}); ` +
+      "trying the app-data runtime copy.");
+  }
   const runtimeRoot = join(HOME_DIR, "runtime", "pgsql");
   const runtimeBin = join(runtimeRoot, "bin");
   const marker = join(runtimeRoot, ".copied-from.txt");
@@ -113,6 +124,10 @@ function ensurePgBinDir(binDir) {
   rmSync(runtimeRoot, { recursive: true, force: true });
   renameSync(tmpRoot, runtimeRoot);
   log(`Database programs ready in ${runtimeRoot}`);
+  const probe = spawnSync(join(runtimeBin, "initdb.exe"), ["--version"],
+    { encoding: "utf8", timeout: 15_000, windowsHide: true });
+  log(`initdb --version in runtime copy: exit ${probe.status} ` +
+    `${(probe.stdout || probe.stderr || "").trim() || "(no output)"}`);
   return runtimeBin;
 }
 
@@ -134,11 +149,23 @@ function runPg(binDir, name, args, opts = {}) {
     windowsHide: true,
     ...spawnOpts,
   });
-  if (r.error && !allowFail) {
-    throw new Error(`${name} failed to run (${r.error.code || r.error.message})`);
-  }
-  if (r.status !== 0 && !allowFail) {
-    throw new Error(`${name} failed (exit ${r.status}): ${`${r.stdout || ""}\n${r.stderr || ""}`.slice(-2000)}`);
+  if ((r.error || r.status !== 0) && !allowFail) {
+    // Owner log showed "initdb failed:" with an EMPTY reason, so
+    // capture everything: command, exit, signal, spawn error and
+    // both streams in full into the launcher log before throwing.
+    // An empty-output failure is itself a clue (DLL load failure
+    // 0xC0000135 / antivirus block prints nothing at all).
+    const out = `${r.stdout || ""}`.trim();
+    const err = `${r.stderr || ""}`.trim();
+    log(`${name} FAILED cmd=${cmd} args=${full.join(" ")} exit=${r.status} ` +
+      `signal=${r.signal || "-"} spawnError=${r.error ? (r.error.code || r.error.message) : "-"}`);
+    log(`${name} stdout: ${out || "(empty)"}`);
+    log(`${name} stderr: ${err || "(empty)"}`);
+    const reason = err || out ||
+      `no output (exit ${r.status}${r.signal ? `, signal ${r.signal}` : ""}` +
+      `${r.error ? `, ${r.error.code || r.error.message}` : ""}) — ` +
+      "a missing Windows runtime DLL or antivirus block prints nothing";
+    throw new Error(`${name} failed: ${reason.slice(-2000)}`);
   }
   return r;
 }

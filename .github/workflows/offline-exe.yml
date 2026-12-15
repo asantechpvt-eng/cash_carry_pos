@@ -88,7 +88,20 @@ jobs:
           # Keep only what the offline POS runs; drop the rest of bin.
           $keep = @("postgres.exe","initdb.exe","pg_ctl.exe","psql.exe","pg_dump.exe","pg_isready.exe")
           Get-ChildItem "$dest/bin" -Filter *.exe | Where-Object { $keep -notcontains $_.Name } | Remove-Item
+          # Fresh laptops may lack the VC++ runtime the EDB binaries
+          # need; initdb then dies with NO output at all (owner log
+          # "initdb failed:" empty reason). Bundle the runtime DLLs
+          # app-local beside the database programs, always.
+          foreach ($dll in @("vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll")) {
+            if (-not (Test-Path "$dest/bin/$dll")) {
+              $sys = "$env:SystemRoot\System32\$dll"
+              if (Test-Path $sys) { Copy-Item $sys "$dest/bin/$dll" }
+            }
+            Write-Host "runtime dll $dll present: $(Test-Path "$dest/bin/$dll")"
+          }
+          if (-not (Test-Path "$dest/bin/vcruntime140.dll")) { throw "vcruntime140.dll missing from bundle" }
           & "$dest/bin/postgres.exe" --version
+          & "$dest/bin/initdb.exe" --version
 
       - name: Smoke test — first-run setup with bundled database
         id: smokesetup
