@@ -349,6 +349,7 @@ jobs:
             "finished=$(Get-Date -Format o)",
             "step_npmci=${{ steps.npmci.outcome }}",
             "step_nextbuild=${{ steps.nextbuild.outcome }}",
+            "step_discoverytest=${{ steps.discoverytest.outcome }}",
             "step_stage=${{ steps.stage.outcome }}",
             "step_bundlepg=${{ steps.bundlepg.outcome }}",
             "step_smokesetup=${{ steps.smokesetup.outcome }}",

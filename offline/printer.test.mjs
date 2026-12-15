@@ -15,7 +15,7 @@ test("print job: ESC @ head, text, feeds + GS V 0 cut tail", () => {
   assert.ok(!noCut.includes(Buffer.from([0x1d, 0x56, 0x00])));
 });
 
-test("embedded printer protocol against mock CUPS", async () => {
+test("embedded printer protocol against mock CUPS", { skip: process.platform === "win32" ? "mock CUPS shell scripts are POSIX-only; Windows print path is smoke-tested in the exe workflow" : false }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "offline-printer-"));
   const lpstat = join(dir, "lpstat");
   const lp = join(dir, "lp");
