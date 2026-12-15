@@ -1280,7 +1280,7 @@ export default function UsersApp() {
             </li>
             {businessType === "bakery" && (
               <li>
-                <strong className="text-ink">Karigar</strong> — karkhana and production.
+                <strong className="text-ink">Karigar</strong> — production work.
               </li>
             )}
           </ul>

@@ -234,7 +234,7 @@ export async function fetchProductMovement(
       -- Karkhana: raw material consumed by a production order.
       SELECT 'production_use'::text,
              o.order_no, c.created_at, -c.qty, b.batch_no,
-             COALESCE(loc.name, 'Karkhana'),
+             COALESCE(loc.name, 'Production'),
              'Used in production ' || o.order_no,
              o.id, 'production'::text
         FROM bakery_production_consumption c
@@ -252,7 +252,7 @@ export async function fetchProductMovement(
       -- never has production rows.
       SELECT 'production'::text,
              o.order_no, o.completed_at, o.actual_yield_qty, NULL,
-             'Karkhana',
+             'Production',
              'Finished goods from production ' || o.order_no,
              o.id, 'production'::text
         FROM bakery_production_orders o

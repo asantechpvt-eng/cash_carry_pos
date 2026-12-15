@@ -247,7 +247,7 @@ export default function RolesApp({ embedded = false }: { embedded?: boolean } = 
           </li>
           {businessType === "bakery" && (
             <li>
-              <strong className="text-ink">Karigar</strong> — karkhana, raw materials, and
+              <strong className="text-ink">Karigar</strong> — production, raw materials, and
               production only.
             </li>
           )}

@@ -85,7 +85,7 @@ export const MOVEMENT_KIND_LABELS: Record<MovementKind, string> = {
   transfer_in: "Transfer in",
   purchase_return: "Returned to supplier",
   production_use: "Used in production",
-  production: "Produced in karkhana",
+  production: "Production output",
 };
 
 /** Base units at or below which a product counts as low stock. */

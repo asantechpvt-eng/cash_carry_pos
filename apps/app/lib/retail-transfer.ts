@@ -82,7 +82,7 @@ export function parseLocationBody(
   const name = rawName.trim();
   if (name.length > 120) return { error: "Location name is too long" };
   if (!isLocationKind(body.kind)) {
-    return { error: "Location type must be Store or Godown" };
+    return { error: "Location type must be Store or Warehouse" };
   }
   let branch_id: string | null = null;
   const rawBranch = body.branchId ?? body.branch_id;

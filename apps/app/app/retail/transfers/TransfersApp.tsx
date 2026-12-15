@@ -111,7 +111,7 @@ const STATUS_PILL: Record<
 
 const KIND_LABELS: Record<string, string> = {
   store: "Store",
-  godown: "Godown",
+  godown: "Warehouse",
 };
 
 /** Location select value: "" is the Main Store (NULL). */
@@ -432,7 +432,7 @@ export default function TransfersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Stock Transfers"
-        subtitle="Move stock between the Main Store and your stores or godowns. A transfer is dispatched from the source, then received at the destination. Counter sales sell from the pooled stock across all locations."
+        subtitle="Move stock between the Main Store and your stores or warehouses. A transfer is dispatched from the source, then received at the destination. Counter sales sell from the pooled stock across all locations."
         back="sidebar"
         tone="light"
         actions={
@@ -484,7 +484,7 @@ export default function TransfersApp() {
               className={inputCls}
               value={locName}
               onChange={(e) => setLocName(e.target.value)}
-              placeholder="e.g. City Godown"
+              placeholder="e.g. City Warehouse"
             />
           </Field>
           <Field label="Type">
@@ -493,7 +493,7 @@ export default function TransfersApp() {
               value={locKind}
               onChange={(e) => setLocKind(e.target.value)}
             >
-              <option value="godown">Godown</option>
+              <option value="godown">Warehouse</option>
               <option value="store">Store</option>
             </select>
           </Field>

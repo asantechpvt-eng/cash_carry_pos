@@ -193,7 +193,7 @@ function DepartmentStockIssuedToday({ date }: { date: string }) {
   return (
     <Card title="Department stock issued today">
       <p className="mb-3 text-sm text-muted">
-        Raw material the karkhana issued to each section today. Read-only — it changes no
+        Raw material production issued to each section today. Read-only — it changes no
         cash figure.
       </p>
       <div className={tableWrapCls}>
