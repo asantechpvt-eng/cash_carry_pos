@@ -151,21 +151,21 @@ function checkForUpdates(manual) {
   }
   autoUpdater.autoDownload = true;
   autoUpdater.once("update-available", (info) => {
-    dialog.showMessageBox({ message: `Update ${info.version} mil gaya hai — download ho raha hai. Data mehfooz rahega.` });
+    dialog.showMessageBox({ message: `Update ${info.version} found — downloading. Your shop data stays safe.` });
   });
   autoUpdater.once("update-not-available", () => {
-    if (manual) dialog.showMessageBox({ message: `Version ${VERSION} — app up to date hai.` });
+    if (manual) dialog.showMessageBox({ message: `Version ${VERSION} — the app is up to date.` });
   });
   autoUpdater.once("update-downloaded", async (info) => {
     const r = await dialog.showMessageBox({
       type: "question", buttons: ["Update now", "Later"], defaultId: 0,
-      message: `Update ${info.version} ready hai. Abhi install karein? Shop data delete nahi hoga, app seedha login par khulega.`,
+      message: `Update ${info.version} is ready. Install now? Shop data will not be deleted and the app opens straight to login.`,
     });
     if (r.response === 0) { stopAll(); autoUpdater.quitAndInstall(false, true); }
   });
   autoUpdater.once("error", (e) => {
     log(`Update check: ${e.message}`);
-    if (manual) dialog.showMessageBox({ message: "Update check nahi ho saka — internet check karein." });
+    if (manual) dialog.showMessageBox({ message: "Could not check for updates — please check the internet connection." });
   });
   autoUpdater.checkForUpdates().catch((e) => log(`Update: ${e.message}`));
 }
@@ -190,13 +190,13 @@ function syncNow(manual) {
     installMenu();
     log(`[sync] ${out.trim()}`);
     if (manual) {
-      let msg = "Sync ho gaya.";
+      let msg = "Sync complete.";
       try {
         const r = JSON.parse(out.trim().split("\n").pop());
         msg = r.ok
           ? `Sync complete. Pending: ${r.pending ?? 0}.`
-          : "Sync set nahi hai — pehle sync-config.json AppData mein rakhein (owner token).";
-      } catch { msg = "Sync nahi ho saka — internet check karein. Bills mehfooz hain, dobara try hoga."; }
+          : "Sync is not set up yet — place sync-config.json in the app data folder first (owner token).";
+      } catch { msg = "Sync could not run — please check the internet connection. Bills are safe and sync will retry."; }
       dialog.showMessageBox({ message: msg });
     }
   });
@@ -248,7 +248,62 @@ function installMenu() {
   ]));
 }
 
+
+// Owner architecture Dec 15: ONE main (owner) PC runs the server and
+// database; every counter connects to it over the shop LAN. If the
+// main PC is off, counters show a professional "Main server is off"
+// screen and cannot sell. Role is set in
+// %APPDATA%\CashCarryOfflinePOS\offline-role.json:
+//   {"role":"main"}  or  {"role":"counter","mainHost":"192.168.1.10"}
+function offlineRole() {
+  try {
+    const cfg = JSON.parse(readFileSync(join(DATA_DIR, "offline-role.json"), "utf8"));
+    if (cfg.role === "counter" && cfg.mainHost) return cfg;
+  } catch { /* default main */ }
+  return { role: "main" };
+}
+
+function mainServerOffHtml() {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(
+    `<body style="font-family:Segoe UI,Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px">
+      <h1 style="margin:0 0 10px;font-size:34px">Main server is off</h1>
+      <p style="opacity:.85;margin:0 0 8px;font-size:16px">Please switch on the main (owner) computer and log in to the owner account.</p>
+      <p style="opacity:.6;margin:0;font-size:13px">This counter will connect automatically. Waiting…</p>
+    </body>`);
+}
+
+async function bootCounter(cfg) {
+  mainWindow = new BrowserWindow({
+    width: 1400, height: 900, autoHideMenuBar: true,
+    title: `Cash & Carry Offline POS v${VERSION}`,
+    webPreferences: { nodeIntegration: false, contextIsolation: true },
+  });
+  mainWindow.maximize();
+  installMenu();
+  const mainUrl = `http://${cfg.mainHost}:${APP_PORT}/`;
+  let connected = false;
+  const check = () => {
+    const req = http.get({ host: cfg.mainHost, port: APP_PORT, path: "/login", timeout: 3000 }, (res) => {
+      res.resume();
+      if (res.statusCode && res.statusCode < 500) {
+        if (!connected) { connected = true; mainWindow.loadURL(mainUrl); }
+      } else if (connected) { connected = false; mainWindow.loadURL(mainServerOffHtml()); }
+    });
+    req.on("error", () => {
+      if (connected || !mainWindow.webContents.getURL().startsWith("data:")) {
+        connected = false; mainWindow.loadURL(mainServerOffHtml());
+      }
+    });
+    req.on("timeout", () => req.destroy());
+  };
+  await mainWindow.loadURL(mainServerOffHtml());
+  check();
+  setInterval(check, 3000);
+}
+
 async function boot() {
+  const roleCfg = offlineRole();
+  if (roleCfg.role === "counter") { mkdirSync(DATA_DIR, { recursive: true }); return bootCounter(roleCfg); }
   mkdirSync(DATA_DIR, { recursive: true });
   const splash = splashWindow();
   startLauncher();

@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import {
   existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, chmodSync,
 } from "node:fs";
+import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startPrinter } from "./printer.mjs";
@@ -62,11 +63,50 @@ function pgCommand(bin, args) {
 
 function runPg(binDir, name, args, opts = {}) {
   const { cmd, args: full } = pgCommand(join(binDir, name + EXE), args);
-  const r = spawnSync(cmd, full, { encoding: "utf8", ...opts });
-  if (r.status !== 0 && !opts.allowFail) {
+  const { allowFail, ...spawnOpts } = opts;
+  const r = spawnSync(cmd, full, {
+    encoding: "utf8",
+    timeout: 120_000,
+    windowsHide: true,
+    ...spawnOpts,
+  });
+  if (r.error && !allowFail) {
+    throw new Error(`${name} failed to run (${r.error.code || r.error.message})`);
+  }
+  if (r.status !== 0 && !allowFail) {
     throw new Error(`${name} failed: ${(r.stderr || r.stdout || "").slice(-800)}`);
   }
   return r;
+}
+
+function waitForDatabase(timeoutMs = 60_000) {
+  const started = Date.now();
+  return new Promise((resolveWait, reject) => {
+    const attempt = () => {
+      const sock = connect({ host: "127.0.0.1", port: PG_PORT });
+      sock.setTimeout(2000);
+      sock.once("connect", () => { sock.destroy(); resolveWait(); });
+      const retry = () => {
+        sock.destroy();
+        const waited = Date.now() - started;
+        if (waited > timeoutMs) {
+          let tail = "";
+          try {
+            tail = readFileSync(join(DATA, "postgres.log"), "utf8").slice(-1500);
+          } catch { /* no log yet */ }
+          reject(new Error(`Local database did not start within ${timeoutMs / 1000}s. postgres.log tail: ${tail}`));
+          return;
+        }
+        if (waited > 0 && Math.round(waited / 1000) % 10 === 0) {
+          log(`Waiting for local database... ${Math.round(waited / 1000)}s`);
+        }
+        setTimeout(attempt, 500);
+      };
+      sock.once("error", retry);
+      sock.once("timeout", retry);
+    };
+    attempt();
+  });
 }
 
 function loadOrCreateEnv() {
@@ -97,7 +137,7 @@ function psql(binDir, env, args, db = DB_NAME) {
   const r = spawnSync(
     join(binDir, "psql" + EXE),
     [url, "-v", "ON_ERROR_STOP=1", "-q", ...args],
-    { encoding: "utf8", env: { ...process.env, PGPASSWORD: "" } },
+    { encoding: "utf8", timeout: 60_000, windowsHide: true, env: { ...process.env, PGPASSWORD: "", PGCONNECT_TIMEOUT: "5" } },
   );
   if (r.status !== 0) {
     throw new Error(`psql failed: ${(r.stderr || "").slice(-1200)}`);
@@ -122,16 +162,25 @@ export async function setupDatabase() {
     log("First run: creating the local database folder...");
     runPg(binDir, "initdb", ["-D", PGDATA, "-U", "postgres", "--auth=trust", "-E", "UTF8"]);
   }
-  const status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true });
+  const status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
   if (status.status !== 0) {
     log("Starting local database...");
+    // Windows hang fix (Actions runs 1-4, cancelled at the 60-min job
+    // timeout inside this step): spawnSync with piped stdout/stderr
+    // waits for EOF on those pipes, and the long-lived postgres
+    // server inherits the pipe handles on Windows, so EOF never
+    // comes even though the database started. Start detached with
+    // stdio ignored and no -w, then poll the TCP port ourselves
+    // with a hard timeout and log tail on failure.
     runPg(binDir, "pg_ctl", [
-      "-D", PGDATA, "-l", join(DATA, "postgres.log"), "-w",
+      "-D", PGDATA, "-l", join(DATA, "postgres.log"),
       "-o", IS_WINDOWS
         ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1`
         : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1`,
       "start",
-    ]);
+    ], { stdio: "ignore", timeout: 30_000, allowFail: true });
+    await waitForDatabase();
+    log("Local database is ready.");
   }
   const dbs = psql(binDir, env, ["-tAc", "SELECT 1 FROM pg_database WHERE datname='" + DB_NAME + "'"], "postgres");
   if (!dbs.includes("1")) {
@@ -145,11 +194,15 @@ export async function setupDatabase() {
   const migDir = join(ROOT, "infra", "db", "init");
   const files = readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort();
   let count = 0;
-  for (const file of files) {
-    if (applied.has(file)) continue;
+  const pending = files.filter((f) => !applied.has(f));
+  if (pending.length) log(`Applying ${pending.length} database files...`);
+  for (const file of pending) {
     psql(binDir, env, ["-v", `pos_app_password=${env.OFFLINE_DB_PASSWORD}`, "-f", join(migDir, file)]);
     psql(binDir, env, ["-c", `INSERT INTO _offline_applied(file) VALUES ('${file}')`]);
     count++;
+    if (count % 25 === 0 || count === pending.length) {
+      log(`Database files: ${count}/${pending.length}`);
+    }
   }
   if (count) log(`Applied ${count} database files (schema up to date).`);
   // Offline-only tables (sync outbox). Never applied to the live server.
@@ -197,10 +250,10 @@ async function main() {
     appCwd = dirname(standaloneServer);
     log("Starting POS app (packaged version)...");
   } else if (built) {
-    appArgs = [nextBin, "start", "-p", String(APP_PORT), "-H", "127.0.0.1"];
+    appArgs = [nextBin, "start", "-p", String(APP_PORT), "-H", "0.0.0.0"];
     log("Starting POS app (built version)...");
   } else {
-    appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", "127.0.0.1"];
+    appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", "0.0.0.0"];
     log("Starting POS app (dev version, first start is slower)...");
   }
   const app = spawn(process.env.OFFLINE_NODE || process.execPath, appArgs, {
@@ -214,7 +267,7 @@ async function main() {
       COOKIE_SECURE: "false",
       OFFLINE_POS: "1",
       PORT: String(APP_PORT),
-      HOSTNAME: "127.0.0.1",
+      HOSTNAME: "0.0.0.0", // main (owner) PC serves counters on shop LAN
       // The offline POS must never call the live server.
       NEXT_PUBLIC_OFFLINE_POS: "1",
       ELECTRON_RUN_AS_NODE: "1",
