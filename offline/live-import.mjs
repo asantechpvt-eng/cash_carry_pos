@@ -13,9 +13,11 @@
 //
 // The demo seed that ships for first-run testing is archived
 // (renamed + deactivated, never deleted) as live rows arrive, so
-// Demo Tea / owner@offline.local never sit beside real data.
+// Demo Tea never sits beside real data; the local Waqas /
+// Counter logins are preserved active beside the live users.
 
 import { repairBranchMapping } from "./branch-repair.mjs";
+import { healLocalLogins } from "./local-login-repair.mjs";
 
 export const IMPORT_TABLES = [
   { table: "tenants", pk: ["id"] },
@@ -109,12 +111,9 @@ async function archiveDemoSeed(client, tenantId) {
         AND id NOT IN (SELECT branch_id FROM users WHERE tenant_id = $1 AND email NOT LIKE '%@offline.local')`,
     [tenantId],
   ).catch(() => {});
-  await client.query(
-    `UPDATE roles SET name = 'offline-demo-' || name
-      WHERE tenant_id = $1 AND name IN ('owner', 'counter')
-        AND id IN (SELECT role_id FROM users WHERE tenant_id = $1 AND email LIKE '%@offline.local')`,
-    [tenantId],
-  ).catch(() => {});
+  // Roles of the local logins are NOT archived (owner Dec 16):
+  // Waqas + Counter 1/2 local accounts must keep working after
+  // import, logout included.
   await client.query(
     `UPDATE stock_locations SET name = 'Offline Demo Store', is_active = false
       WHERE tenant_id = $1 AND name = 'Main Store'`,
@@ -331,19 +330,17 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
   await client.query("BEGIN");
   try {
     if (mode === "full") {
-      // Demo logins/products stay for history but can no longer
-      // sign in or sell beside the real shop data.
-      await client.query(
-        `UPDATE users SET is_active = false
-          WHERE tenant_id = $1 AND email LIKE '%@offline.local'`,
-        [localTenantId],
-      ).catch(() => {});
+      // Demo products are archived, but the local logins (Waqas
+      // owner + Counter 1/2, login.txt) are PRESERVED active —
+      // deactivating them broke logout->login (owner Dec 16).
       await client.query(
         `UPDATE products SET is_active = false
           WHERE tenant_id = $1 AND sku LIKE '%-OFFLINE-DEMO'`,
         [localTenantId],
       ).catch(() => {});
     }
+    // Local logins preserved/healed on every import (owner Dec 16).
+    await healLocalLogins(client, localTenantId);
     // Branch mapping (owner Dec 16): rows still pointing at the
     // archived seed branch (or no branch) map onto live Branch 1,
     // so no screen can land on "Branch not found" after import.

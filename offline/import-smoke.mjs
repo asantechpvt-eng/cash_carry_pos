@@ -95,9 +95,9 @@ try {
   await check("live product arrived, demo archived",
     `SELECT (SELECT count(*) FROM products WHERE id = $1 AND name = 'Live Tea 250g' AND is_active) = 1
         AND (SELECT count(*) FROM products WHERE name = 'Demo Tea 250g' AND is_active) = 0 AS ok`, [ID.product]);
-  await check("live user + credentials, demo login disabled, lockout cleared",
+  await check("live user + credentials, local Waqas login preserved, lockout cleared",
     `SELECT (SELECT count(*) FROM users WHERE id = $1 AND is_active) = 1
-        AND (SELECT count(*) FROM users WHERE email LIKE '%@offline.local' AND is_active) = 0
+        AND (SELECT count(*) FROM users WHERE email = 'owner@offline.local' AND is_active) = 1
         AND (SELECT failed_login_count = 0 AND locked_until IS NULL FROM user_credentials WHERE user_id = $1) AS ok`, [ID.user]);
   await check("stock + customer/supplier ledger + settings arrived",
     `SELECT (SELECT qty_on_hand = 40 FROM stock_batches WHERE id = $1)

@@ -17,6 +17,7 @@ import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import pg from "pg";
 import { repairBranchMapping } from "./branch-repair.mjs";
+import { healLocalLogins } from "./local-login-repair.mjs";
 
 function genPassword() {
   return randomBytes(9).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) + "7!";
@@ -124,6 +125,15 @@ export async function seedShop(adminUrl, offlineDir) {
         );
         extraLoginLine = `Counter 2: counter2@offline.local / ${password} / PIN ${pin}`;
       }
+      // Local login self-heal (owner Dec 16): an install broken
+      // by the old import deactivation reactivates Waqas +
+      // Counter 1/2 on update/start, credentials from login.txt.
+      try {
+        const loginText = existsSync(join(offlineDir, "login.txt"))
+          ? readFileSync(join(offlineDir, "login.txt"), "utf8")
+          : null;
+        await healLocalLogins(client, tenantId, loginText);
+      } catch { /* login heal is best-effort, never blocks start */ }
       // Branch mapping repair (owner Dec 16): existing installs
       // heal on update — users/locations/local rows pointing at
       // an inactive seed branch map onto Branch 1, no sync needed.

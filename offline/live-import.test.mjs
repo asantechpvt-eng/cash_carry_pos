@@ -120,7 +120,9 @@ test("first sync full-imports paginated, maps tenant, archives demo; second is d
   assert.ok(db.inserts.some((i) => i.params.includes(LOCAL_TENANT)));
   // Demo seed archive ran before live rows arrived.
   assert.ok(db.updates.some((u) => u.sql.includes("Offline Demo Branch")));
-  assert.ok(db.updates.some((u) => u.sql.includes("email LIKE '%@offline.local'")));
+  // Local Waqas login preserved (owner Dec 16): no deactivation of
+  // @offline.local accounts anywhere in the import.
+  assert.ok(!db.updates.some((u) => u.sql.includes("SET is_active = false") && u.sql.includes("@offline.local")));
   // All allowlisted tables were visited exactly in order (+repairs).
   assert.deepEqual(
     [...new Set(calls.map((c) => c.table))],
