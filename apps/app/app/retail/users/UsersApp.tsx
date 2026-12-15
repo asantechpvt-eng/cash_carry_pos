@@ -1095,11 +1095,11 @@ export default function UsersApp() {
               onClick={() => setTabPopup(null)}
             >
               <div
-                className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-panel p-5 shadow-xl"
+                className="flex max-h-[94vh] w-[96vw] max-w-6xl flex-col rounded-2xl bg-panel p-4 shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="mb-1 flex items-start justify-between gap-3">
-                  <h3 className="text-base font-bold">
+                <div className="mb-0.5 flex items-start justify-between gap-3">
+                  <h3 className="text-sm font-bold">
                     {tab.label} — {u.full_name}
                   </h3>
                   <button
@@ -1111,7 +1111,7 @@ export default function UsersApp() {
                     ✕
                   </button>
                 </div>
-                <p className="mb-3 text-xs text-muted">
+                <p className="mb-2 text-[11px] leading-tight text-muted">
                   Ticked = access, unticked = no access.{" "}
                   {tabPopup.draftInner.length === 0
                     ? `${tab.label} will not show in ${u.full_name}'s sidebar.`
@@ -1119,9 +1119,9 @@ export default function UsersApp() {
                 </p>
                 {tabPopup.step === "ticks" ? (
                   <>
-                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
                       <input
-                        className={`${inputCls} max-w-[220px]`}
+                        className={`${inputCls} h-8 max-w-[220px] py-1 text-xs`}
                         value={tabPopup.search}
                         onChange={(e) =>
                           setTabPopup({ ...tabPopup, search: e.target.value })
@@ -1149,7 +1149,7 @@ export default function UsersApp() {
                         {tabPopup.draftInner.length} of {tab.inner.length} ticked
                       </span>
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="grid min-h-0 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 md:grid-cols-3 xl:grid-cols-4">
                       {defs.map((d) => {
                         const ceilingLocked = !roleCanHoldPermission(u.role_name, d.key);
                         const actorLocked = !isOwner && !myPermissions.includes(d.key);
@@ -1159,13 +1159,13 @@ export default function UsersApp() {
                         return (
                           <label
                             key={d.key}
-                            className={`flex items-start gap-2.5 rounded-lg border border-line px-3 py-2 ${
+                            className={`flex items-center gap-1.5 rounded-md border border-line px-2 py-1.5 ${
                               locked ? "opacity-50" : "hover:bg-white/5"
                             }`}
                           >
                             <input
                               type="checkbox"
-                              className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600"
+                              className="h-4 w-4 shrink-0 accent-emerald-600"
                               checked={ticked}
                               disabled={locked}
                               onChange={(e) =>
@@ -1177,7 +1177,7 @@ export default function UsersApp() {
                                 })
                               }
                             />
-                            <span className="min-w-0 text-sm font-medium">{d.label}</span>
+                            <span className="min-w-0 text-xs font-medium leading-tight">{d.label}</span>
                           </label>
                         );
                       })}
@@ -1185,7 +1185,7 @@ export default function UsersApp() {
                         <p className="text-sm text-muted">No inner option matches your search.</p>
                       )}
                     </div>
-                    <div className="mt-4 flex justify-end gap-2">
+                    <div className="mt-2.5 flex justify-end gap-2">
                       <button
                         type="button"
                         className={btnGhostCls}
@@ -1204,7 +1204,7 @@ export default function UsersApp() {
                   </>
                 ) : (
                   <>
-                    <div className="space-y-2 rounded-xl border border-line p-3 text-sm">
+                    <div className="max-h-[62vh] space-y-1.5 overflow-y-auto rounded-xl border border-line p-3 text-xs leading-snug">
                       <p className="font-semibold">Save summary</p>
                       <p>
                         {tab.label} for {u.full_name}:{" "}
@@ -1230,7 +1230,7 @@ export default function UsersApp() {
                         direct link both.
                       </p>
                     </div>
-                    <div className="mt-4 flex justify-end gap-2">
+                    <div className="mt-2.5 flex justify-end gap-2">
                       <button
                         type="button"
                         className={btnGhostCls}
