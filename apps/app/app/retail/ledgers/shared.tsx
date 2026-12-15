@@ -33,7 +33,7 @@ export function LedgerRangeFilter({
   return (
     <div>
       <div
-        className="flex flex-wrap gap-2"
+        className="flex flex-wrap items-center gap-1.5"
         role="group"
         aria-label="Date range"
       >
@@ -43,7 +43,7 @@ export function LedgerRangeFilter({
             type="button"
             onClick={() => onChange(r)}
             aria-pressed={r === range}
-            className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
+            className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[13px] font-semibold transition ${
               r === range
                 ? "border-emerald-500/60 bg-emerald-500/[0.12] text-emerald-200"
                 : "border-line text-muted hover:bg-raised hover:text-ink"
@@ -323,16 +323,20 @@ export interface LedgerCardFigure {
 
 export function LedgerCards({ figures }: { figures: LedgerCardFigure[] }) {
   return (
-    <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-      {figures.map((f) => (
+    <div className="mb-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      {figures.map((f, i) => (
         <div
           key={f.label}
-          className="rounded-2xl border border-line bg-panel p-4 shadow"
+          className={`rounded-xl border px-3.5 py-2.5 shadow-sm ${
+            i === figures.length - 1
+              ? "border-emerald-500/40 bg-emerald-500/[0.07]"
+              : "border-line bg-panel"
+          }`}
         >
-          <p className="text-xs font-semibold uppercase tracking-wide text-faint">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
             {f.label}
           </p>
-          <p className="tnum mt-1 text-xl font-extrabold text-ink">
+          <p className="tnum mt-0.5 text-lg font-extrabold leading-tight text-ink">
             {formatPaisa(f.paisa)}
           </p>
         </div>

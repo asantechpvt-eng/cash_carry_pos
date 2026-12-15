@@ -796,24 +796,28 @@ export default function SupplierLedgerApp({
             : undefined
         }
       >
-        <LedgerRangeFilter
-          range={range}
-          onChange={setRange}
-          customFrom={customFrom}
-          customTo={customTo}
-          onCustomChange={(from, to) => {
-            setCustomFrom(from);
-            setCustomTo(to);
-          }}
-        />
-        <input
-          className={inputCls}
-          type="text"
-          placeholder="Search suppliers by name or phone"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search suppliers by name or phone"
-        />
+        {/* Owner Dec 15 design set: one aligned row — period pills
+            left, search right, no empty grid columns. */}
+        <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-2">
+          <LedgerRangeFilter
+            range={range}
+            onChange={setRange}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomChange={(from, to) => {
+              setCustomFrom(from);
+              setCustomTo(to);
+            }}
+          />
+          <input
+            className={`${inputCls} ml-auto min-w-[210px] max-w-[340px] flex-1 [margin-top:0] [padding-top:0.45rem] [padding-bottom:0.45rem] [font-size:0.875rem]`}
+            type="text"
+            placeholder="Search suppliers by name or phone"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search suppliers by name or phone"
+          />
+        </div>
       </PremiumFilterBar>
 
       <LedgerCards
@@ -833,9 +837,9 @@ export default function SupplierLedgerApp({
           pb-28 alone clears the avatar). self-start on both panels:
           the detail card no longer stretches into a huge empty panel
           beside a long list (and vice versa). */}
-      <div className="flex flex-col gap-4 pb-28 lg:flex-row">
+      <div className="flex flex-col gap-3 pb-28 lg:flex-row">
         {/* Supplier list */}
-        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg lg:w-[420px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[460px]">
           {/* (Dec 7, owner order) Focus one specific supplier — the
               report below is generated for them alone. */}
           <div>
@@ -863,7 +867,7 @@ export default function SupplierLedgerApp({
               arrive through GRNs.
             </p>
           ) : (
-            <ul className="mt-3 space-y-2">
+            <ul className="mt-2.5 space-y-1.5">
               {visible.map((r) => (
                 <li key={r.id} className="flex items-stretch gap-2">
                   <button
@@ -875,7 +879,7 @@ export default function SupplierLedgerApp({
                         ? undefined
                         : "Unlinked purchases (free-text GRN) — no supplier record to pay against."
                     }
-                    className={`min-w-0 flex-1 rounded-xl border px-3 py-2.5 text-left transition ${
+                    className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-left transition ${
                       r.id === selectedId
                         ? "border-emerald-500/50 bg-emerald-500/[0.07]"
                         : "border-line hover:bg-raised"
@@ -918,14 +922,45 @@ export default function SupplierLedgerApp({
         </section>
 
         {/* Detail */}
-        <section className="min-w-0 flex-1 self-start rounded-2xl border border-line bg-panel p-4 shadow-lg">
+        <section className="min-w-0 flex-1 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg">
           {!selected ? (
-            <div className="rounded-xl border border-dashed border-line2 bg-inset/30 px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-ink">Select a supplier</p>
-              <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-                Their full ledger opens here — purchases, returns, openings, payments
-                and adjustments with a running balance.
-              </p>
+            <div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1 pb-2">
+                <p className="text-sm font-bold text-ink">Top outstanding</p>
+                <p className="text-xs text-muted">
+                  Select a supplier — full ledger opens here
+                </p>
+              </div>
+              {rows.filter((r) => r.remaining_balance_paisa > 0).length === 0 ? (
+                <p className="rounded-xl border border-dashed border-line2 bg-inset/30 px-4 py-5 text-center text-sm text-muted">
+                  No supplier balance outstanding.
+                </p>
+              ) : (
+                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+                  {[...rows]
+                    .filter((r) => r.remaining_balance_paisa > 0)
+                    .sort((a, b) => b.remaining_balance_paisa - a.remaining_balance_paisa)
+                    .slice(0, 6)
+                    .map((r) => (
+                      <li key={r.id}>
+                        <button
+                          type="button"
+                          disabled={!r.is_linked}
+                          onClick={() => r.is_linked && setSelectedId(r.id)}
+                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-raised disabled:opacity-70"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-ink">{r.name}</span>
+                            <span className="block text-xs text-muted">{r.phone || "No phone"}</span>
+                          </span>
+                          <span className="tnum shrink-0 text-sm font-extrabold text-red-500">
+                            {formatPaisa(r.remaining_balance_paisa)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
             </div>
           ) : detailLoading || !detail ? (
             <p className="text-sm text-muted">Loading Supplier/Vendor…</p>

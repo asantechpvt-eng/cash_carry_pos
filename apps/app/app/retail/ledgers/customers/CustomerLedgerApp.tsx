@@ -241,24 +241,26 @@ export default function CustomerLedgerApp() {
             : undefined
         }
       >
-        <LedgerRangeFilter
-          range={range}
-          onChange={setRange}
-          customFrom={customFrom}
-          customTo={customTo}
-          onCustomChange={(from, to) => {
-            setCustomFrom(from);
-            setCustomTo(to);
-          }}
-        />
-        <input
-          className={inputCls}
-          type="text"
-          placeholder="Search customers by name or phone"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search customers by name or phone"
-        />
+        <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-2">
+          <LedgerRangeFilter
+            range={range}
+            onChange={setRange}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomChange={(from, to) => {
+              setCustomFrom(from);
+              setCustomTo(to);
+            }}
+          />
+          <input
+            className={`${inputCls} ml-auto min-w-[210px] max-w-[340px] flex-1 [margin-top:0] [padding-top:0.45rem] [padding-bottom:0.45rem] [font-size:0.875rem]`}
+            type="text"
+            placeholder="Search customers by name or phone"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search customers by name or phone"
+          />
+        </div>
       </PremiumFilterBar>
 
       <LedgerCards
