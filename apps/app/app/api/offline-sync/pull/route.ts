@@ -44,7 +44,7 @@ function decodeCursor(raw: string | null, width: number): (string | null)[] | nu
 }
 
 export async function GET(req: Request) {
-  if (!deviceAuthorized(req)) {
+  if (!(await deviceAuthorized(req))) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }
   const tenantId = process.env.OFFLINE_SYNC_TENANT_ID || "";

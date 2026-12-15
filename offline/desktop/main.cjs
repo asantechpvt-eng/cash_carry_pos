@@ -316,6 +316,25 @@ ipcMain.handle("offline:sync-status", () => {
   };
 });
 ipcMain.handle("offline:sync-now", () => { syncNow(true); return true; });
+// Sync setup (owner Dec 15): paste the token generated on the live
+// site (Settings > Offline Sync) once; it is written to
+// sync-config.json in the app data folder and sync starts at once.
+ipcMain.handle("offline:sync-setup", (_event, token) => {
+  if (typeof token !== "string") return false;
+  const clean = token.trim();
+  if (clean.length < 20 || clean.length > 200) return false;
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(
+      join(DATA_DIR, "sync-config.json"),
+      JSON.stringify({ serverUrl: "https://cashcarry.asanaipos.com", token: clean }, null, 2),
+      { mode: 0o600 },
+    );
+    scheduleSync();
+    syncNow(false);
+    return true;
+  } catch { return false; }
+});
 ipcMain.handle("offline:sync-settings", (_event, next) => {
   const cur = syncSettings();
   saveSyncSettings({

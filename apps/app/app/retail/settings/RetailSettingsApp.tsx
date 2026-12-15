@@ -3339,6 +3339,88 @@ function OfflineBackupCard() {
   );
 }
 
+/** Offline Sync device token (owner Dec 15, 2026) — live site only.
+ *  Owner generates the token here, then pastes it once into the
+ *  offline app on the main computer (Sync panel > Sync setup).
+ *  The token is shown once; only its hash is stored. */
+interface OfflineSyncTokenStatus {
+  configured: boolean;
+  deviceName?: string | null;
+  lastSeenAt?: string | null;
+  createdAt?: string | null;
+}
+
+function OfflineSyncCard() {
+  const [status, setStatus] = useState<OfflineSyncTokenStatus | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setStatus(await apiGet<OfflineSyncTokenStatus>("/api/retail/settings/offline-sync-token"));
+    } catch {
+      setStatus(null);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  if (!status) return null;
+  const generate = async () => {
+    setBusy(true);
+    try {
+      const res = await apiPost<{ token: string }>("/api/retail/settings/offline-sync-token", {});
+      setToken(res.token);
+      setCopied(false);
+      await load();
+    } catch {
+      setToken(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsCard id="offline-sync" title="Offline Sync" summary="Connect the main computer for live data sync">
+      <div className="space-y-3 text-sm">
+        <p>
+          The offline app on the main computer syncs live data with this
+          shop. Generate a sync token here, then paste it once into the
+          offline app: <strong>Sync panel &gt; Sync setup</strong>. After
+          that, sync runs automatically in the background.
+        </p>
+        <div>
+          <span className="font-semibold">Status: </span>
+          {status.configured
+            ? status.lastSeenAt
+              ? `Connected — last sync check ${new Date(status.lastSeenAt).toLocaleString()}`
+              : "Token created — waiting for the main computer to connect"
+            : "Not set up yet"}
+        </div>
+        {token ? (
+          <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+            <div className="font-semibold">Copy this token now — it is shown only once.</div>
+            <div className="break-all font-mono text-xs">{token}</div>
+            <button
+              type="button"
+              className="rounded-md bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-500"
+              onClick={async () => {
+                try { await navigator.clipboard.writeText(token); setCopied(true); } catch { /* manual copy */ }
+              }}
+            >{copied ? "Copied" : "Copy token"}</button>
+          </div>
+        ) : null}
+        <button
+          type="button"
+          disabled={busy}
+          className="rounded-md bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
+          onClick={() => void generate()}
+        >{busy ? "Working…" : status.configured ? "Generate new token" : "Generate sync token"}</button>
+        {status.configured ? (
+          <p className="opacity-70">A new token replaces the old one — paste the new token into the offline app again.</p>
+        ) : null}
+      </div>
+    </SettingsCard>
+  );
+}
+
 export default function RetailSettingsApp() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3736,6 +3818,10 @@ export default function RetailSettingsApp() {
 
       <div id="settings-offline-backup" className="scroll-mt-24">
       <OfflineBackupCard />
+      </div>
+
+      <div id="settings-offline-sync" className="scroll-mt-24">
+      <OfflineSyncCard />
       </div>
 
       <div id="settings-data-reset" className="scroll-mt-24">

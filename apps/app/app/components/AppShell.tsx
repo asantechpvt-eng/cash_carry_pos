@@ -1069,6 +1069,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   // Visible Sync panel (owner Dec 15) — offline desktop only.
+  const [syncToken, setSyncToken] = useState("");
+  const [syncSetupMsg, setSyncSetupMsg] = useState<string | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
     autoSync: boolean; intervalMinutes: number; running: boolean;
     configured: boolean; lastSyncAt: string | null; pending: number | null;
@@ -2552,6 +2554,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     {syncInfo.running ? "Syncing…" : syncInfo.autoSync ? `Auto ${syncInfo.intervalMinutes} min` : "Auto OFF"}
                   </span>
                 </div>
+                {!syncInfo.configured && (
+                  <div className="mt-2 space-y-1.5">
+                    <p className="text-faint">
+                      Sync setup: on the live site open Settings &gt; Offline
+                      Sync, generate a token, and paste it here once.
+                    </p>
+                    <input
+                      type="password"
+                      value={syncToken}
+                      onChange={(e) => setSyncToken(e.target.value)}
+                      placeholder="Paste sync token"
+                      aria-label="Sync token"
+                      className="w-full rounded-md border border-line bg-transparent px-2 py-1.5"
+                    />
+                    <button
+                      type="button"
+                      className="rounded-md bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-500"
+                      onClick={async () => {
+                        const bridge = (window as unknown as { offlineApp?: { syncSetup?: (t: string) => Promise<boolean> } }).offlineApp;
+                        const ok = await bridge?.syncSetup?.(syncToken).catch(() => false);
+                        setSyncSetupMsg(ok ? "Sync set up — first sync started." : "Token could not be saved. Please paste it again.");
+                        if (ok) setSyncToken("");
+                        setTimeout(() => void refreshSync(), 1500);
+                      }}
+                    >Save sync setup</button>
+                    {syncSetupMsg ? <p className="text-faint">{syncSetupMsg}</p> : null}
+                  </div>
+                )}
                 <p className="mt-1 text-faint">
                   {syncInfo.lastSyncAt
                     ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}`

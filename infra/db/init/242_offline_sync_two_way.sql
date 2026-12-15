@@ -1,4 +1,4 @@
--- 239: Offline POS two-way sync server tables (owner Dec 15, 2026).
+-- 242: Offline POS (renumbered from 239, which single-login took) two-way sync server tables (owner Dec 15, 2026).
 -- Local update -> live, live update -> local, stock kahin se bhi
 -- update ho dono taraf jaye. Master records last-write-wins with a
 -- visible conflict log; stock moves as delta movements applied once
@@ -71,6 +71,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['offline_sync_devices','sync_change_log','sync_conflicts','sync_tombstones','sync_stock_movements'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON %I', t || '_tenant_isolation', t);
     EXECUTE format(
       'CREATE POLICY %I ON %I USING (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::uuid)',
       t || '_tenant_isolation', t);
@@ -80,3 +81,7 @@ END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE
     ON offline_sync_devices, sync_change_log, sync_conflicts,
        sync_tombstones, sync_stock_movements TO pos_app;
+
+INSERT INTO _meta.schema_version (version, description)
+VALUES (242, 'Offline POS two-way sync server tables: devices, change log, conflicts, tombstones, stock movements (owner Dec 15)')
+ON CONFLICT (version) DO NOTHING;

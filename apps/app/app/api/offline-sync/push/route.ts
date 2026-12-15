@@ -15,19 +15,38 @@ import { createRetailSale } from "@/lib/retail-sale-store";
 // counter sale path and dedupe on clientRef: re-syncing the same
 // bill returns duplicate:true and changes nothing.
 
-export function deviceAuthorized(req: Request): boolean {
-  const expected = process.env.OFFLINE_SYNC_TOKEN_SHA256 || "";
+export async function deviceAuthorized(req: Request): Promise<boolean> {
   const header = req.headers.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!expected || !token) return false;
+  if (!token) return false;
   const actual = createHash("sha256").update(token).digest("hex");
-  const a = Buffer.from(actual);
-  const b = Buffer.from(expected.toLowerCase());
-  return a.length === b.length && timingSafeEqual(a, b);
+  const expected = process.env.OFFLINE_SYNC_TOKEN_SHA256 || "";
+  if (expected) {
+    const a = Buffer.from(actual);
+    const b = Buffer.from(expected.toLowerCase());
+    if (a.length === b.length && timingSafeEqual(a, b)) return true;
+  }
+  // Owner-generated device token (Settings > Offline Sync): only the
+  // SHA-256 hash is stored, in offline_sync_devices for the pinned
+  // tenant. Generating a new token replaces the old one.
+  const tenantId = process.env.OFFLINE_SYNC_TENANT_ID || "";
+  if (!tenantId) return false;
+  try {
+    return await withTenant(tenantId, async (client) => {
+      const res = await client.query(
+        `UPDATE offline_sync_devices SET last_seen_at = now()
+          WHERE tenant_id = $1 AND token_sha256 = $2 RETURNING id`,
+        [tenantId, actual],
+      );
+      return (res.rowCount ?? 0) > 0;
+    });
+  } catch {
+    return false;
+  }
 }
 
 export async function POST(req: Request) {
-  if (!deviceAuthorized(req)) {
+  if (!(await deviceAuthorized(req))) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   const tenantId = process.env.OFFLINE_SYNC_TENANT_ID || "";

@@ -84,7 +84,7 @@ master records last-write-wins per record with the loser kept in
 applied once by UUID (local +5 and live -2 merge to +3, re-sync
 never double counts); money rows append-only deduped by client
 UUID; deletes as tombstones both ways. Server tables:
-migration 239. Auto sync settings (ON/OFF, 1/5/10/15/30/60 min,
+migration 242. Auto sync settings (ON/OFF, 1/5/10/15/30/60 min,
 last sync, next countdown, pending count, Sync Now) live in the
 desktop app menu + `%APPDATA%\CashCarryOfflinePOS\sync-settings.json`;
 net wapas aane par immediate sync try hota hai.
