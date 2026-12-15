@@ -367,7 +367,7 @@ export default function CustomerLedgerApp() {
 
       <div className="flex flex-col gap-3 pb-28 lg:flex-row">
         {/* Customer list — click a name, ledger opens (Dec 15). */}
-        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[420px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[380px]">
           <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
             <p className="text-base font-extrabold text-ink">Customers</p>
             <p className="text-xs font-semibold text-muted">Click a name — ledger opens</p>
@@ -534,7 +534,7 @@ export default function CustomerLedgerApp() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Paid ({rangeLabel})</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Payment ({rangeLabel})</p>
                   <p className="mt-1 text-lg">
                     <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
                   </p>
@@ -591,7 +591,7 @@ export default function CustomerLedgerApp() {
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                               {e.sale_id ? billRefForSale(e.sale_id) : "—"}
                             </td>
-                            <td className={`${tdCls} py-2.5`}>
+                            <td className={`${tdCls} max-w-[230px] truncate py-2.5`} title={e.note ?? undefined}>
                               {e.note ?? "—"}
                               {e.split_legs && e.split_legs.length > 0 ? (
                                 <span className="block text-xs font-semibold text-sky-600">

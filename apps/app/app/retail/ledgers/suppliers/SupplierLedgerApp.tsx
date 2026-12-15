@@ -773,7 +773,7 @@ export default function SupplierLedgerApp({
               onClick={() => void printPaymentSlip(lastPaymentSlip)}
               className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:brightness-110"
             >
-              Print Receipt
+              Print
             </button>
           )}
           {lastPaymentSlip && (
@@ -864,7 +864,7 @@ export default function SupplierLedgerApp({
           beside a long list (and vice versa). */}
       <div className="flex flex-col gap-3 pb-28 lg:flex-row">
         {/* Supplier list */}
-        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[460px]">
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[380px]">
           <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
             <p className="text-base font-extrabold text-ink">Suppliers</p>
             <p className="text-xs font-semibold text-muted">
@@ -1043,18 +1043,18 @@ export default function SupplierLedgerApp({
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">
-                    Purchased ({LEDGER_RANGE_LABELS[range]})
+                    Supplies ({LEDGER_RANGE_LABELS[range]})
                   </p>
                   <p className="mt-1 text-lg">
-                    <SignedLedgerAmount paisa={detail.summary.purchasePendingPaisa} bold />
+                    <SignedLedgerAmount paisa={shownTotals.supplies_paisa} bold />
                   </p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">
-                    Paid ({LEDGER_RANGE_LABELS[range]})
+                    Payment ({LEDGER_RANGE_LABELS[range]})
                   </p>
                   <p className="mt-1 text-lg">
-                    <SignedLedgerAmount paisa={-detail.summary.manualPaidPaisa} bold />
+                    <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
                   </p>
                 </div>
                 <div>
@@ -1075,7 +1075,7 @@ export default function SupplierLedgerApp({
               ) : (
                 <>
                 <div className={`${tableWrapCls} mt-3 max-h-[520px] overflow-y-auto`}>
-                  <table className="w-full text-sm">
+                  <table className="w-full text-[13px]">
                     <thead className={`${reportTheadCls} sticky top-0 z-10`}>
                       <tr>
                         <th className={reportThCls}>Date</th>
@@ -1106,7 +1106,7 @@ export default function SupplierLedgerApp({
                                 : e.label;
                         return (
                         <tr key={e.id} className={trCls}>
-                          <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
+                          <td className={`${tdCls} whitespace-nowrap py-2`} title={fmtDateTime(e.created_at)}>{new Date(e.created_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</td>
                           <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>{typeLabel}</td>
                           <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                             {e.kind === "payment" ? (
@@ -1117,8 +1117,8 @@ export default function SupplierLedgerApp({
                               <span className="text-faint">—</span>
                             )}
                           </td>
-                          <td className={`${tdCls} whitespace-nowrap py-2.5`}>{e.ref ?? "—"}</td>
-                          <td className={`${tdCls} py-2.5`}>{e.note ?? "—"}</td>
+                          <td className={`${tdCls} max-w-[92px] truncate py-2`} title={e.ref ?? undefined}>{e.ref ?? "—"}</td>
+                          <td className={`${tdCls} max-w-[170px] truncate py-2`} title={e.note ?? undefined}>{e.note ?? "—"}</td>
                           <td className={`${tdNumCls} py-2.5`}>
                             <SignedLedgerAmount paisa={cols.payment_paisa} />
                             {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "out" : null} /> : null}
@@ -1160,7 +1160,7 @@ export default function SupplierLedgerApp({
                                 })}
                                 aria-label="Print payment receipt"
                               >
-                                Print Receipt
+                                Print
                               </button>
                               <button
                                 type="button"
