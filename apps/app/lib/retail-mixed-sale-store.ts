@@ -36,6 +36,7 @@ import {
 import {
   createRetailSale,
   fetchRetailSale,
+  lockRetailSaleClientRef,
   type CreateSaleOutcome,
 } from "./retail-sale-store.ts";
 import {
@@ -81,12 +82,13 @@ export async function createMixedSale(
   cashierUserId: string,
   input: RetailSaleInput,
   returns: MixedReturnGroup,
-  opts?: { cashierRole?: string | null },
+  opts?: { cashierRole?: string | null; requireOpenSession?: boolean },
 ): Promise<CreateMixedSaleOutcome> {
   // 1. Idempotency first (066): the same client_ref returns the
   // original sale — the returns riding it were recorded with
   // it, so nothing may run again.
   if (input.clientRef) {
+    await lockRetailSaleClientRef(client, tenantId, input.clientRef);
     const existing = await client.query(
       "SELECT id FROM retail_sales WHERE client_ref = $1 LIMIT 1",
       [input.clientRef],
@@ -113,6 +115,7 @@ export async function createMixedSale(
   // before any write, exactly as a plain sale.
   const saleOutcome = await createRetailSale(client, tenantId, cashierUserId, input, {
     cashierRole: opts?.cashierRole ?? null,
+    requireOpenSession: opts?.requireOpenSession,
     mixedReturn: {
       returnTotalPaisa: plan.totalPaisa,
       creditReversedPaisa: plan.creditReversedPaisa,
@@ -224,12 +227,13 @@ export async function createBillReturnSale(
   cashierUserId: string,
   input: RetailSaleInput,
   billReturns: BillReturnGroup,
-  opts?: { cashierRole?: string | null },
+  opts?: { cashierRole?: string | null; requireOpenSession?: boolean },
 ): Promise<CreateBillReturnSaleOutcome> {
   // 1. Idempotency first (066): the same client_ref returns the
   // original sale — the returns riding it were recorded with
   // it, so nothing may run again.
   if (input.clientRef) {
+    await lockRetailSaleClientRef(client, tenantId, input.clientRef);
     const existing = await client.query(
       "SELECT id FROM retail_sales WHERE client_ref = $1 LIMIT 1",
       [input.clientRef],
@@ -261,6 +265,7 @@ export async function createBillReturnSale(
   // before any write, exactly as a plain sale.
   const saleOutcome = await createRetailSale(client, tenantId, cashierUserId, input, {
     cashierRole: opts?.cashierRole ?? null,
+    requireOpenSession: opts?.requireOpenSession,
     mixedReturn: {
       returnTotalPaisa: plan.totalPaisa,
       creditReversedPaisa: plan.creditReversedPaisa,

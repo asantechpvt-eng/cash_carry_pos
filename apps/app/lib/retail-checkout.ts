@@ -171,6 +171,28 @@ export function formatDiscountPercent(pct: number): string {
   return String(Math.round(pct * 100) / 100);
 }
 
+/** (Audit fix Dec 15) Typed DISC % is the TOTAL discount percent
+ *  (manual + scheme/Default Discount, Dec 14 rule); the manual
+ *  slice stored on the line is what remains after the scheme
+ *  slice, never below 0. Typing 20 digit-by-digit on a Rs 1,000
+ *  line with a 5% (Rs 50) Default Discount: the half-typed "2"
+ *  is below the scheme slice, so manual is 0 and the total stays
+ *  Rs 50 — the input must keep the raw typed text (see
+ *  LineDiscountPercentInput) or the display snaps back to "5"
+ *  and the next digit appends, landing on 50% / Rs 500. The
+ *  finished "20" gives manual 15%, total exactly 20% / Rs 200. */
+export function manualDiscountPercentFromTotal(args: {
+  typedTotalPercent: number;
+  grossPaisa: number;
+  schemePaisa: number;
+}): number {
+  const typed = Math.min(Math.max(args.typedTotalPercent, 0), 100);
+  if (!(args.grossPaisa > 0)) return typed;
+  const totalPaisa = (typed / 100) * args.grossPaisa;
+  const manualPaisa = Math.max(totalPaisa - Math.max(args.schemePaisa, 0), 0);
+  return Math.min((manualPaisa / args.grossPaisa) * 100, 100);
+}
+
 export function discountPercentFromUnitDiscountPaisa(args: {
   unitDiscountPaisa: number;
   unitPricePaisa: number;

@@ -56,9 +56,15 @@ test("product list popup: code fires at once, Searching while loading", () => {
 });
 
 test("server substring search sorts exact code/SKU/alt/unit first", () => {
-  assert.ok(store.includes("ORDER BY CASE WHEN barcode = ${exact} OR sku = ${exact}"));
-  assert.ok(store.includes("FROM product_units WHERE barcode = ${exact}"));
-  assert.ok(store.includes("FROM product_barcodes WHERE barcode = ${exact}"));
+  // (Audit fix Dec 15) Exact-first is now two bounded reads —
+  // exact equality first, substring for the remaining slots —
+  // not an ORDER BY CASE sort over every substring match (the
+  // 18-24s counter search). Same ordering promise, indexed shape.
+  assert.ok(!store.includes("ORDER BY CASE WHEN barcode"));
+  assert.ok(store.includes("barcode = $1 OR sku = $1"));
+  assert.ok(store.includes("FROM product_units WHERE barcode = $1"));
+  assert.ok(store.includes("FROM product_barcodes WHERE barcode = $1"));
+  assert.ok(store.includes("AND id <> ALL($2)"));
 });
 
 test("enter still adds exact code remotely even if dropdown never rendered", () => {

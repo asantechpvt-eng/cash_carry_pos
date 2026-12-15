@@ -315,7 +315,7 @@ export async function POST(req: Request) {
             session.userId,
             parsed,
             billReturns,
-            { cashierRole },
+            { cashierRole, requireOpenSession: true },
           )
         : mixedReturns
           ? await createMixedSale(
@@ -324,14 +324,14 @@ export async function POST(req: Request) {
               session.userId,
               parsed,
               mixedReturns,
-              { cashierRole },
+              { cashierRole, requireOpenSession: true },
             )
           : await createRetailSale(
               client,
               session.tenantId,
               session.userId,
               parsed,
-              { cashierRole },
+              { cashierRole, requireOpenSession: true },
             );
       if ("error" in result) return result;
       // An idempotent replay (066) is not a new sale: no second audit.

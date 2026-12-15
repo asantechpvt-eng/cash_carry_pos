@@ -237,11 +237,27 @@ export async function GET(req: Request) {
     // server-side and remains the source of truth).
     let branchPriceOverrides: BranchPriceOverride[] = [];
     if (phase4.retail_branch_pricing_enabled && previewBranchId) {
-      const rows = await client.query(
-        `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
-           FROM retail_branch_prices WHERE branch_id = $1`,
-        [previewBranchId],
-      );
+      // (Audit fix Dec 15, counter search speed) A search slice
+      // carries only ITS products' overrides — the unscoped read
+      // shipped every branch price row on every keystroke search
+      // (the client merges slice overrides into its map; the
+      // full/browse load still carries the whole set).
+      const sliceIds =
+        qParam || barcodeParam ? products.map((p) => p.id as string) : null;
+      const rows = sliceIds
+        ? sliceIds.length === 0
+          ? { rows: [] as Record<string, unknown>[] }
+          : await client.query(
+              `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
+                 FROM retail_branch_prices
+                WHERE branch_id = $1 AND product_id = ANY($2)`,
+              [previewBranchId, sliceIds],
+            )
+        : await client.query(
+            `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
+               FROM retail_branch_prices WHERE branch_id = $1`,
+            [previewBranchId],
+          );
       branchPriceOverrides = rows.rows.map((r) => ({
         branch_id: r.branch_id as string,
         product_id: r.product_id as string,
