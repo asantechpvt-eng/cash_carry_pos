@@ -156,7 +156,10 @@ export default function BranchSwitcher({
     selection === "all"
       ? "All branches"
       : (branches.find((b) => b.id === selection)?.name ?? branches[0].name);
-  const canSwitch = isBranchSwitchAllowed(role, permissions) && branches.length > 1;
+  // FINAL (owner Dec 16): header branch is DISPLAY only, one
+  // place, prominent. Branch change sirf Settings se (owner by
+  // default / Change branch tick) — till/header se nahi.
+  const canSwitch = false;
 
   return (
     <div ref={boxRef} className="relative shrink-0">

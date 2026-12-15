@@ -25,6 +25,12 @@ import { handleEnterToNextField } from "@/lib/enter-next-field";
 import HoursEditor from "../../components/HoursEditor";
 import ColorSchemeCard from "./ColorSchemeCard";
 import { SettingsCard, SettingsOpenContext } from "./SettingsCard";
+import { canChangeBranch } from "@/lib/retail-permissions-core";
+import {
+  readStoredRetailBranch,
+  resolveRetailBranchSelection,
+  writeRetailBranchSelection,
+} from "@/lib/retail-branch-selection";
 import {
   emptyOpeningHours,
   isOpenNow,
@@ -3400,6 +3406,93 @@ function OfflineSyncCard() {
   );
 }
 
+
+/** Branch change (owner FINAL Dec 16, 2026): branch change sirf
+ *  Settings se, owner by default (Change branch tick grants a
+ *  role). Header/till branch is display only, one place. */
+function BranchChangeCard() {
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [allowed, setAllowed] = useState(false);
+  const [loadedCard, setLoadedCard] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [meRes, brRes, permRes] = await Promise.all([
+          fetch("/api/me", { credentials: "same-origin" }),
+          fetch("/api/branches", { credentials: "same-origin" }),
+          fetch("/api/retail/roles/my-permissions", { credentials: "same-origin" }).catch(() => null),
+        ]);
+        if (!meRes.ok || !brRes.ok || cancelled) return;
+        const me = (await meRes.json()) as { role?: string | null; user?: { branch_id?: string | null } | null };
+        const br = (await brRes.json()) as { branches?: { id: string; name: string; is_active?: boolean }[] };
+        const perm = permRes?.ok ? await permRes.json().catch(() => null) : null;
+        const list = (br.branches ?? [])
+          .filter((b) => b.is_active !== false)
+          .map((b) => ({ id: b.id, name: b.name }));
+        if (cancelled) return;
+        setBranches(list);
+        setAllowed(canChangeBranch(me.role, Array.isArray(perm?.permissions) ? perm.permissions : null));
+        setSelection(resolveRetailBranchSelection({
+          branches: list,
+          userBranchId: me.user?.branch_id ?? null,
+          role: me.role ?? null,
+          stored: readStoredRetailBranch(),
+          permissions: Array.isArray(perm?.permissions) ? perm.permissions : null,
+        }));
+      } catch { /* card stays quiet */ }
+      if (!cancelled) setLoadedCard(true);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  if (!loadedCard || branches.length === 0) return null;
+  const pick = (next: string) => {
+    setSelection(next);
+    writeRetailBranchSelection(next);
+  };
+  return (
+    <SettingsCard id="branch-change" title="Branch" summary="Current branch — change here only">
+      <div className="space-y-3">
+        <p className="text-sm text-muted">
+          Current branch shows in the header. Branch change is here in
+          Settings only — owner by default. Counter cannot change branch.
+        </p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Change branch">
+          {branches.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              disabled={!allowed}
+              onClick={() => pick(b.id)}
+              aria-pressed={selection === b.id}
+              className={selection === b.id
+                ? "rounded-full bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-4 py-2 text-sm font-extrabold text-white shadow ring-1 ring-[#d4a017]/80 disabled:opacity-70"
+                : "rounded-full border border-line bg-panel px-4 py-2 text-sm font-bold text-ink transition hover:bg-raised disabled:opacity-50"}
+            >
+              {b.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={!allowed}
+            onClick={() => pick("all")}
+            aria-pressed={selection === "all"}
+            className={selection === "all"
+              ? "rounded-full bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-4 py-2 text-sm font-extrabold text-white shadow ring-1 ring-[#d4a017]/80 disabled:opacity-70"
+              : "rounded-full border border-line bg-panel px-4 py-2 text-sm font-bold text-ink transition hover:bg-raised disabled:opacity-50"}
+          >
+            All branches
+          </button>
+        </div>
+        {!allowed && (
+          <p className="text-xs text-muted">Only the owner can change branch. Ask the owner to tick &ldquo;Change branch&rdquo; in Users.</p>
+        )}
+      </div>
+    </SettingsCard>
+  );
+}
+
 export default function RetailSettingsApp() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3563,6 +3656,10 @@ export default function RetailSettingsApp() {
         </p>
       )}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
+
+      <div id="settings-branch-change" className="scroll-mt-24">
+      <BranchChangeCard />
+      </div>
 
       <div id="settings-business-profile" className="scroll-mt-24">
       <BusinessProfileCard />

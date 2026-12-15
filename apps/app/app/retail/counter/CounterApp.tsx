@@ -8195,37 +8195,8 @@ export default function CounterApp() {
             </button>
           </>
         )}
-        <label className="flex items-center gap-2 text-xs text-muted">
-          <select
-            className={inputCls}
-            // Branch-display fix (owner report Nov 22): the select
-            // showed "... - ." instead of "Main Branch". Root cause
-            // was NOT the value — the option text is correct. The
-            // select is 32px tall but `.retail-shell .field-inset`
-            // still sets 12px top/bottom padding (inline style sets
-            // height/minHeight/fontSize, never padding), leaving a
-            // 6px content box that clips 12px text to a middle
-            // slice — "Main Branch" reads as dots and dashes, while
-            // Counter No. "1" survives only because a "1" is a
-            // vertical bar. Inline padding 0 8px beats the sheet
-            // rule and restores the full glyph height. The same
-            // padding goes on the Counter No. input below (same
-            // defect class) and on the Classic header's own Branch
-            // select in ClassicCounterView.
-            style={{ marginTop: 0, width: 150, height: 32, minHeight: 32, fontSize: 12, padding: "0 8px" }}
-            aria-label="Branch"
-            value={branchId}
-            disabled={!canSwitchBranch}
-            title={canSwitchBranch ? "Branch" : "Your branch — only the owner can switch branches"}
-            onChange={(e) => { if (canSwitchBranch) setBranchId(e.target.value); }}
-          >
-            {(canSwitchBranch ? branches : branches.filter((b) => b.id === branchId)).map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {/* Branch ek jagah (owner Dec 16): header pill only,
+            display only. Branch change sirf Settings se. */}
         <label className="flex items-center gap-2 text-xs text-muted">
           <input
             className={inputCls}

@@ -3025,23 +3025,6 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             "Main Branch" read as "... - ." — the Nov 22
             branch-display fix is the inline padding 0 6px here
             (and 0 8px on the toolbar's own select, same defect). */}
-        <label className="flex shrink-0 items-center gap-2 text-xs text-muted">
-          <select
-            className="rounded-lg border border-line bg-inset text-ink"
-            style={{ width: 104, height: 24, minHeight: 24, fontSize: 12, padding: "0 8px" }}
-            value={branchId}
-            onChange={(e) => { if (canSwitchBranch) onBranchIdChange(e.target.value); }}
-            disabled={!canSwitchBranch}
-            title={canSwitchBranch ? "Branch" : "Your branch — only the owner can switch branches"}
-            aria-label="Branch"
-          >
-            {(canSwitchBranch ? branches : branches.filter((b) => b.id === branchId)).map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </label>
         <a
           href="/retail/counter/display"
           target="_blank"
