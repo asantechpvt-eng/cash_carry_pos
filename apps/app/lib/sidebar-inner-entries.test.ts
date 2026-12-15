@@ -311,6 +311,6 @@ test("Customer once in menu (asal ledger); A-03/A-04 are report names only (owne
     new URL("./retail-reports-hub.ts", import.meta.url),
     "utf8",
   );
-  assert.ok(hub.includes('title: "Customer Report (A-03)"'));
-  assert.ok(hub.includes('title: "Supplier Report (A-04)"'));
+  assert.ok(hub.includes('title: "Customer Ledger (A-03)"'));
+  assert.ok(hub.includes('title: "Supplier Ledger (A-04)"'));
 });

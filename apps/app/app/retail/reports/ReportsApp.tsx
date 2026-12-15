@@ -88,7 +88,7 @@ import {
   monthRangeDefaults,
 } from "../components/ReportSections";
 import { ZReportButton } from "../day-close/CashTruthSections";
-import { LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
+import { LedgerBalanceAmount, LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
 import type { LedgerRange } from "@/lib/retail-ledgers";
 import { buildCsv } from "@/lib/retail-csv";
 import type { StockRow } from "@/lib/retail-stock-store";
@@ -2041,7 +2041,7 @@ function LedgersSection() {
 
   const rowsPaging = usePagedRows(visible);
   return (
-    <Card title="Customer Report (A-03)">
+    <Card title="Customer Ledger (A-03)">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <ExportButtons base="/api/retail/exports/ledgers" query={query.trim() ? `q=${encodeURIComponent(query.trim())}` : ""} />
         <span className="text-xs text-muted">
@@ -2092,7 +2092,7 @@ function LedgersSection() {
                     <td className={tdCls}><span className="font-medium text-ink">{c.name}</span>{c.over_limit ? <span className="ml-2 text-xs font-semibold text-red-600">Over limit</span> : null}</td>
                     <td className={tdCls}>{c.phone}</td>
                     <td className={tdNumCls}>{formatPaisa(c.credit_limit_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(c.outstanding_paisa)}</td>
+                    <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={c.outstanding_paisa} /></td>
                     <td className={tdNumCls}>{c.usage_percent}%</td>
                     <td className={tdNumCls}>{formatPaisa(c.aging.days0to30)}</td>
                     <td className={tdNumCls}>{formatPaisa(c.aging.days31to60)}</td>
@@ -2103,7 +2103,7 @@ function LedgersSection() {
                   <td className={tdCls}>Total</td>
                   <td className={tdCls} />
                   <td className={tdNumCls} />
-                  <td className={tdNumCls}>{formatPaisa(totalOutstanding)}</td>
+                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={totalOutstanding} /></td>
                   <td className={tdNumCls} />
                   <td className={tdNumCls} />
                   <td className={tdNumCls} />
@@ -6921,7 +6921,7 @@ function SupplierLedgersSection() {
 
   const rowsPaging = usePagedRows(visible);
   return (
-    <Card title="Supplier Report (A-04)">
+    <Card title="Supplier Ledger (A-04)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
         full record for openings, adjustments and pay runs.
@@ -6986,9 +6986,9 @@ function SupplierLedgersSection() {
                   <td className={tdNumCls}>{formatPaisa(r.purchase_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.manual_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.manual_paid_paisa)}</td>
-                  <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(r.remaining_balance_paisa)}</td>
+                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} /></td>
                   <td className={tdCls}>
-                    <a href="/retail/ledgers/suppliers" className="font-semibold text-emerald-400 hover:underline">
+                    <a href={`/retail/ledgers/suppliers?supplier=${encodeURIComponent(r.id)}`} className="font-extrabold text-emerald-600 hover:underline">
                       Open ledger →
                     </a>
                   </td>
@@ -7003,7 +7003,7 @@ function SupplierLedgersSection() {
                   <td className={tdNumCls}>{formatPaisa(totals.purchase_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.manual_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.manual_paid_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(totals.remaining_balance_paisa)}</td>
+                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={totals.remaining_balance_paisa} /></td>
                   <td className={tdCls} />
                 </tr>
               </tfoot>

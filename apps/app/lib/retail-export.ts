@@ -20,6 +20,12 @@ import { jsPDF } from "jspdf";
 import ExcelJS from "exceljs";
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
 import { formatPaisa } from "./money.ts";
+import {
+  customerLedgerColumns,
+  ledgerBalanceDisplayPaisa,
+  ledgerColumnTotals,
+  supplierLedgerColumns,
+} from "./retail-ledgers.ts";
 import { cashFlowLabel, cashFlowOfAmount } from "./cash-flow-label.ts";
 import { saleMethodDisplay } from "./retail-sales-page.ts";
 import type { SplitLeg } from "./retail-sale.ts";
@@ -591,7 +597,7 @@ export async function renderXlsx(table: ExportTable): Promise<Buffer> {
 
   const numFmt = (col: ExportColumn): string | undefined =>
     col.format === "money"
-      ? '"Rs" #,##0.00;[Red]-"Rs" #,##0.00'
+      ? '[Green]"Rs" #,##0.00;[Red]-"Rs" #,##0.00'
       : col.format === "int"
         ? "#,##0"
         : col.format === "qty"
@@ -689,7 +695,8 @@ export function renderPrintHtml(table: ExportTable): string {
   const cell = (value: unknown, col: ExportColumn, bold = false) => {
     const numeric = isNumericFormat(col);
     const negative = col.format === "money" && typeof value === "number" && value < 0;
-    return `<td class="${numeric ? "num" : ""}${bold ? " bold" : ""}${negative ? " neg" : ""}">${escapeHtml(pdfCellText(value, col))}</td>`;
+    const positive = col.format === "money" && typeof value === "number" && value > 0;
+    return `<td class="${numeric ? "num" : ""}${bold ? " bold" : ""}${negative ? " neg" : positive ? " pos" : ""}">${escapeHtml(pdfCellText(value, col))}</td>`;
   };
   const head = table.columns
     .map((col) => `<th class="${isNumericFormat(col) ? "num" : ""}">${escapeHtml(col.header)}</th>`)
@@ -747,7 +754,8 @@ export function renderPrintHtml(table: ExportTable): string {
   tbody tr.boldrow td { border-top: 2px solid #065f46; }
   td.num { text-align: right; white-space: nowrap; overflow: hidden; } th.num { text-align: right; }
   td.bold { font-weight: 700; }
-  td.neg { color: #b91c1c; }
+  td.neg { color: #b91c1c; font-weight: 600; }
+  td.pos { color: #15803d; font-weight: 600; }
   td.empty { text-align: center; color: #6b7280; font-style: italic; padding: 18px 8px; }
   tr.totals td { background: #e6f2ea; font-weight: 700; padding: 8px; border: 1px solid #b9d2c2; border-top: 2.5px solid #065f46; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tr { break-inside: avoid; }
@@ -1110,7 +1118,7 @@ export function customerLedgerListExportTable(
   rangeLabel: string,
 ): ExportTable {
   return {
-    title: "Customer Report (A-03)",
+    title: "Customer Ledger (A-03)",
     subtitle: `Every customer's credit position — ${rangeLabel}. Remaining Balance is the all-time outstanding.`,
     columns: [
       { key: "name", header: "Customer" },
@@ -1147,7 +1155,7 @@ export function supplierLedgerListExportTable(
   rangeLabel: string,
 ): ExportTable {
   return {
-    title: "Supplier Report (A-04)",
+    title: "Supplier Ledger (A-04)",
     subtitle: `Every supplier's payable position — ${rangeLabel}. Remaining Balance is the all-time amount still owed.`,
     columns: [
       { key: "name", header: "Supplier" },
@@ -1169,8 +1177,16 @@ export function supplierLedgerListExportTable(
 
 export interface LedgerPartyEntryExportRow {
   created_at: string;
+  /** Entry kind (payment/purchase/credit_sale/opening/...) — decides
+   *  the Debit/Credit column. Optional for legacy callers: the
+   *  amount sign then decides. */
+  kind?: string;
   label: string;
+  /** Pay Mode word (Cash/Card/Bank Transfer/Credit) — A-04 column. */
+  pay_mode?: string;
   ref: string;
+  /** Description / note — A-04 column. */
+  description?: string;
   amount_paisa: number;
   balance_after_paisa: number;
 }
@@ -1195,7 +1211,17 @@ export interface LedgerPartySummary {
   remainingBalancePaisa: number;
 }
 
+/**
+ * One party's ledger as Candela A-03/A-04 read it (Dec 15, client
+ * feedback): Date | Type | Pay Mode | Ref # | Description |
+ * Payment | Supplies (supplier) or Sales (customer) | Balance,
+ * totals at the bottom. Debit red minus, Credit green plus,
+ * Balance red minus while outstanding, green plus in advance —
+ * the same signed columns the ledger screens show
+ * (lib/retail-ledgers), so print/PDF/Excel/CSV tie exact.
+ */
 function partyLedgerExportTable(
+  partyKind: "supplier" | "customer",
   title: string,
   partyName: string,
   partyPhone: string,
@@ -1203,30 +1229,68 @@ function partyLedgerExportTable(
   entries: readonly LedgerPartyEntryExportRow[],
   rangeLabel: string,
 ): ExportTable {
-  const periodChange = entries.reduce((s, e) => s + e.amount_paisa, 0);
+  const columnsOf = (e: LedgerPartyEntryExportRow) => {
+    const kind =
+      e.kind ??
+      (e.amount_paisa < 0 ? "payment" : partyKind === "supplier" ? "purchase" : "credit_sale");
+    return partyKind === "supplier"
+      ? supplierLedgerColumns(kind, e.amount_paisa, e.balance_after_paisa)
+      : customerLedgerColumns(kind, e.amount_paisa, e.balance_after_paisa);
+  };
+  const entryColumns = entries.map(columnsOf);
+  const totals = ledgerColumnTotals(entryColumns);
   // The totals row's Balance cell carries the FINAL running balance
   // (entries arrive newest-first, so the first row is the latest) —
   // never a blank that the CSV renders as 0.00. With no entries in
   // the range the all-time balance stands.
   const finalBalance =
     entries.length > 0
-      ? entries[0].balance_after_paisa
-      : summary.remainingBalancePaisa;
+      ? entryColumns[0].balance_paisa
+      : ledgerBalanceDisplayPaisa(summary.remainingBalancePaisa);
+  const secondHeader = partyKind === "supplier" ? "Supplies (Rs)" : "Sales (Rs)";
+  const balanceWord =
+    summary.remainingBalancePaisa > 0
+      ? partyKind === "supplier"
+        ? "still owed to the supplier"
+        : "still receivable from the customer"
+      : summary.remainingBalancePaisa < 0
+        ? "in advance"
+        : "settled";
   return {
     title,
-    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. Billed ${formatPaisa(summary.totalBilledPaisa)} · Paid ${formatPaisa(summary.manualPaidPaisa)} · Balance ${formatPaisa(summary.remainingBalancePaisa)} (all-time).`,
+    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. Debit (red −) / Credit (green +). Balance ${formatPaisa(ledgerBalanceDisplayPaisa(summary.remainingBalancePaisa))} ${balanceWord} (all-time).`,
     columns: [
       { key: "created_at", header: "Date" },
-      { key: "label", header: "Entry" },
-      { key: "ref", header: "Detail" },
-      { key: "amount_paisa", header: "Amount (Rs)", format: "money" },
-      { key: "balance_after_paisa", header: "Balance (Rs)", format: "money" },
+      { key: "label", header: "Type" },
+      { key: "pay_mode", header: "Pay Mode" },
+      { key: "ref", header: "Ref #" },
+      { key: "description", header: "Description" },
+      { key: "payment_paisa", header: "Payment (Rs)", format: "money" },
+      { key: "second_paisa", header: secondHeader, format: "money" },
+      { key: "balance_paisa", header: "Balance (Rs)", format: "money" },
     ],
-    rows: entries.map((e) => [
-      ledgerEntryDate(e.created_at), e.label, e.ref || "—",
-      e.amount_paisa, e.balance_after_paisa,
+    rows: entries.map((e, i) => [
+      ledgerEntryDate(e.created_at),
+      e.label,
+      e.pay_mode || "—",
+      e.ref || "—",
+      e.description || "—",
+      entryColumns[i].payment_paisa,
+      partyKind === "supplier"
+        ? entryColumns[i].supplies_paisa
+        : entryColumns[i].sales_paisa,
+      entryColumns[i].balance_paisa,
     ]),
-    totals: ["", "Period total", "", periodChange, finalBalance],
+    totals: [
+      "",
+      "Total",
+      "",
+      "",
+      "",
+      totals.payment_paisa,
+      partyKind === "supplier" ? totals.supplies_paisa : totals.sales_paisa,
+      finalBalance,
+    ],
   };
 }
 
@@ -1237,7 +1301,8 @@ export function customerLedgerExportTable(
   rangeLabel: string,
 ): ExportTable {
   return partyLedgerExportTable(
-    `Customer — ${party.name}`,
+    "customer",
+    `Customer Ledger (A-03) — ${party.name}`,
     party.name,
     party.phone,
     summary,
@@ -1253,7 +1318,8 @@ export function supplierLedgerExportTable(
   rangeLabel: string,
 ): ExportTable {
   return partyLedgerExportTable(
-    `Supplier — ${party.name}`,
+    "supplier",
+    `Supplier Ledger (A-04) — ${party.name}`,
     party.name,
     party.phone,
     summary,

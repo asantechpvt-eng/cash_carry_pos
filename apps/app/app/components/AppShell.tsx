@@ -206,8 +206,8 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // is recorded here. The A-03/A-04 reports live in the
   // Reports hub under their report names, never as a second
   // menu entry with the same name.
-  { href: "/retail/credit", label: "Customer", icon: IconAccounting },
-  { href: "/retail/ledgers/suppliers", label: "Supplier", icon: IconAccounting },
+  { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
+  { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
   // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
   { href: "/retail/h-office", label: "Head Office", icon: IconAccounting },

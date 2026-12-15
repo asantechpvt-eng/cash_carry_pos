@@ -30,18 +30,23 @@ import {
   btnGhostCls,
   DialogCloseButton,
   inputCls,
+  reportThCls,
+  reportThNumCls,
+  reportTheadCls,
+  reportTotalsRowCls,
   tableWrapCls,
   tdCls,
   tdNumCls,
-  thCls,
-  thNumCls,
-  theadCls,
   trCls,
   useEscapeClose,
 } from "../../../components/ui";
 import {
   LEDGER_RANGE_LABELS,
   buildSupplierLedgerCsv,
+  inRangeBounds,
+  ledgerColumnTotals,
+  resolveLedgerBounds,
+  supplierLedgerColumns,
   ledgerRangeLabel,
   ledgerReportFilename,
   type LedgerRange,
@@ -49,10 +54,12 @@ import {
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
 import {
+  LedgerBalanceAmount,
   LedgerCards,
   LedgerRangeFilter,
-  PartyPicker,
+  LedgerReadingKey,
   ReportFormatMenu,
+  SignedLedgerAmount,
   StatusPill,
   defaultCustomRange,
   downloadCsv,
@@ -339,17 +346,33 @@ export default function SupplierLedgerApp({
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = rows;
-    if (focusId) list = list.filter((r) => r.id === focusId);
+    const list = rows;
     if (!q) return list;
     return list.filter(
       (r) =>
         r.name.toLowerCase().includes(q) ||
         r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
     );
-  }, [rows, query, focusId]);
+  }, [rows, query]);
 
   const selected = rows.find((r) => r.id === selectedId) ?? null;
+
+  // Detail entries in the selected range — the same slice the
+  // Download Report file carries, so screen and report tie exact.
+  const shownEntries = useMemo(() => {
+    if (!detail) return [];
+    const bounds = resolveLedgerBounds(range, customFrom, customTo);
+    return detail.entries.filter((e) => inRangeBounds(e.created_at, bounds));
+  }, [detail, range, customFrom, customTo]);
+  const shownTotals = useMemo(
+    () =>
+      ledgerColumnTotals(
+        shownEntries.map((e) =>
+          supplierLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa),
+        ),
+      ),
+    [shownEntries],
+  );
 
   // Cards follow the focus: one supplier's figures when focused,
   // otherwise the whole ledger's totals for the range.
@@ -433,6 +456,7 @@ export default function SupplierLedgerApp({
       );
       setRange("all-time");
       await loadList("all-time");
+      setFocusId(created.id);
       setSelectedId(created.id);
     } catch (e) {
       setAddError(e instanceof Error ? e.message : "The supplier could not be added.");
@@ -703,15 +727,12 @@ export default function SupplierLedgerApp({
 
   return (
     <div className="retail-neat retail-fit">
-      {/* (Dec 10, owner design complaint) This IS the asal Supplier/
-          Vendor page (Pay Supplier lives here) — titled "Supplier"
-          like the menu, one tidy subtitle line, header buttons one
-          line right. "Supplier Report (A-04)" stays the
-          Reports-hub report name only, so the page never reads as a
-          duplicate report. */}
+      {/* Supplier Ledger (Dec 15, client feedback): the name
+          "Ledger" is prominent in the sidebar, page and report —
+          one name, Supplier (never Vendor), A-04 columns below. */}
       <PageHeader
-        title="Supplier"
-        subtitle="Supplier payable, purchases and payments. Remaining Balance is the all-time amount still owed."
+        title="Supplier Ledger"
+        subtitle="Click a supplier name — the full ledger opens: Payment, Supplies and Balance. Balance minus (red) is still owed to the supplier."
         back="sidebar"
         tone="light"
         actions={
@@ -782,6 +803,7 @@ export default function SupplierLedgerApp({
           setQuery("");
           setRange("all-time");
           setFocusId(null);
+          setSelectedId(null);
         }}
         resultText={`${visible.length} of ${rows.length} suppliers`}
         activeChips={
@@ -790,7 +812,10 @@ export default function SupplierLedgerApp({
                 {
                   key: `focus-${focusId}`,
                   label: `Supplier: ${rows.find((r) => r.id === focusId)?.name ?? "selected"}`,
-                  onRemove: () => setFocusId(null),
+                  onRemove: () => {
+                    setFocusId(null);
+                    setSelectedId(null);
+                  },
                 },
               ]
             : undefined
@@ -826,7 +851,7 @@ export default function SupplierLedgerApp({
           { label: "Purchase Pending", paisa: displayTotals?.purchase_pending_paisa ?? 0 },
           { label: "Manual Pending", paisa: displayTotals?.manual_pending_paisa ?? 0 },
           { label: "Manual Paid", paisa: displayTotals?.manual_paid_paisa ?? 0 },
-          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0 },
+          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0, tone: "balance" },
         ]}
       />
 
@@ -840,23 +865,13 @@ export default function SupplierLedgerApp({
       <div className="flex flex-col gap-3 pb-28 lg:flex-row">
         {/* Supplier list */}
         <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[460px]">
-          {/* (Dec 7, owner order) Focus one specific supplier — the
-              report below is generated for them alone. */}
-          <div>
-            <PartyPicker
-              label="Specific supplier"
-              placeholder="Pick a supplier for their own report"
-              options={rows
-                .filter((r) => r.is_linked)
-                .map((r) => ({ id: r.id, name: r.name, phone: r.phone }))}
-              value={focusId}
-              onPick={(id) => {
-                setFocusId(id);
-                if (id) setSelectedId(id);
-              }}
-            />
+          <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+            <p className="text-base font-extrabold text-ink">Suppliers</p>
+            <p className="text-xs font-semibold text-muted">
+              Click a name — ledger opens
+            </p>
           </div>
-          <p className="mt-2 text-xs text-muted">
+          <p className="mt-1 px-1 text-xs text-muted">
             Showing {visible.length} of {rows.length} suppliers · {rangeLabel}
           </p>
           {loading ? (
@@ -872,7 +887,7 @@ export default function SupplierLedgerApp({
                 <li key={r.id} className="flex items-stretch gap-2">
                   <button
                     type="button"
-                    onClick={() => (r.is_linked ? setSelectedId(r.id) : undefined)}
+                    onClick={() => { if (r.is_linked) { setFocusId(r.id); setSelectedId(r.id); } }}
                     disabled={!r.is_linked}
                     title={
                       r.is_linked
@@ -893,7 +908,8 @@ export default function SupplierLedgerApp({
                           {r.name}
                         </span>
                         <span className="mt-0.5 block break-words text-xs text-muted">
-                          {r.phone || "No phone"} · Balance {formatPaisa(r.remaining_balance_paisa)}
+                          {r.phone || "No phone"} · Balance{" "}
+                          <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
                         </span>
                       </span>
                       <StatusPill status={r.status} />
@@ -911,7 +927,7 @@ export default function SupplierLedgerApp({
                         : "Unlinked purchases have no supplier report."
                     }
                     onClick={() => downloadSupplierReport(r.id, "csv")}
-                    className="shrink-0 self-center rounded-lg border border-line px-2.5 py-2 text-xs font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+                    className="shrink-0 self-center rounded-lg border-2 border-ink/25 px-3 py-2 text-xs font-extrabold text-ink shadow-sm transition hover:bg-raised disabled:opacity-50"
                   >
                     Report
                   </button>
@@ -946,15 +962,15 @@ export default function SupplierLedgerApp({
                         <button
                           type="button"
                           disabled={!r.is_linked}
-                          onClick={() => r.is_linked && setSelectedId(r.id)}
+                          onClick={() => { if (r.is_linked) { setFocusId(r.id); setSelectedId(r.id); } }}
                           className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-raised disabled:opacity-70"
                         >
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-semibold text-ink">{r.name}</span>
                             <span className="block text-xs text-muted">{r.phone || "No phone"}</span>
                           </span>
-                          <span className="tnum shrink-0 text-sm font-extrabold text-red-500">
-                            {formatPaisa(r.remaining_balance_paisa)}
+                          <span className="shrink-0 text-sm">
+                            <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
                           </span>
                         </button>
                       </li>
@@ -978,7 +994,7 @@ export default function SupplierLedgerApp({
                 <div className="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-3">
                   <button
                     type="button"
-                    className={`${btnCls} whitespace-nowrap`}
+                    className="min-h-11 whitespace-nowrap rounded-xl bg-emerald-600 px-5 py-3 text-base font-extrabold text-white shadow-md ring-1 ring-inset ring-white/20 transition hover:bg-emerald-500 disabled:opacity-50"
                     disabled={detail.summary.remainingBalancePaisa <= 0}
                     onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}
                   >
@@ -1021,24 +1037,24 @@ export default function SupplierLedgerApp({
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">
                     Payable
                   </p>
-                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
-                    {formatPaisa(detail.summary.remainingBalancePaisa)}
+                  <p className="mt-1 text-xl">
+                    <LedgerBalanceAmount balancePaisa={detail.summary.remainingBalancePaisa} />
                   </p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">
                     Purchased ({LEDGER_RANGE_LABELS[range]})
                   </p>
-                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
-                    {formatPaisa(detail.summary.purchasePendingPaisa)}
+                  <p className="mt-1 text-lg">
+                    <SignedLedgerAmount paisa={detail.summary.purchasePendingPaisa} bold />
                   </p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">
                     Paid ({LEDGER_RANGE_LABELS[range]})
                   </p>
-                  <p className="tnum mt-1 text-lg font-extrabold text-ink">
-                    {formatPaisa(detail.summary.manualPaidPaisa)}
+                  <p className="mt-1 text-lg">
+                    <SignedLedgerAmount paisa={-detail.summary.manualPaidPaisa} bold />
                   </p>
                 </div>
                 <div>
@@ -1046,62 +1062,78 @@ export default function SupplierLedgerApp({
                     Entries
                   </p>
                   <p className="tnum mt-1 text-lg font-extrabold text-ink">
-                    {detail.entries.length}
+                    {shownEntries.length}
                   </p>
                 </div>
               </div>
 
-              {detail.entries.length === 0 ? (
+              {shownEntries.length === 0 ? (
                 <p className="mt-4 text-sm text-muted">
-                  No ledger entries yet — no received GRNs, returns, openings or payments
-                  for this supplier.
+                  No ledger entries in {rangeLabel} — purchases, returns, openings and
+                  payments for this supplier will show here.
                 </p>
               ) : (
-                <div className={tableWrapCls}>
+                <>
+                <div className={`${tableWrapCls} mt-3 max-h-[520px] overflow-y-auto`}>
                   <table className="w-full text-sm">
-                    <thead className={theadCls}>
+                    <thead className={`${reportTheadCls} sticky top-0 z-10`}>
                       <tr>
-                        <th className={thCls}>Date</th>
-                        <th className={thCls}>Entry</th>
-                        <th className={thCls}>Ref</th>
-                        <th className={thNumCls}>Amount</th>
-                        <th className={thNumCls}>Balance</th>
-                        <th className={thCls}>Print</th>
+                        <th className={reportThCls}>Date</th>
+                        <th className={reportThCls}>Type</th>
+                        <th className={reportThCls}>Pay Mode</th>
+                        <th className={reportThCls}>Ref #</th>
+                        <th className={reportThCls}>Description</th>
+                        <th className={reportThNumCls}>Payment</th>
+                        <th className={reportThNumCls}>Supplies</th>
+                        <th className={reportThNumCls}>Balance</th>
+                        <th className={reportThCls}>Print</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {detail.entries.map((e) => (
+                      {shownEntries.map((e) => {
+                        const cols = supplierLedgerColumns(
+                          e.kind,
+                          e.amount_paisa,
+                          e.balance_after_paisa,
+                        );
+                        const typeLabel =
+                          e.kind === "purchase"
+                            ? "Purchase"
+                            : e.kind === "payment"
+                              ? "Payment"
+                              : e.kind === "return"
+                                ? "Purchase Return"
+                                : e.label;
+                        return (
                         <tr key={e.id} className={trCls}>
-                          <td className={tdCls}>{fmtDateTime(e.created_at)}</td>
-                          <td className={tdCls}>
-                            <span className="block font-semibold text-ink">{e.label}</span>
-                            {e.kind === "payment" && (
-                              <span className="mt-0.5 block">
-                                <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
-                              </span>
-                            )}
-                            {e.note && (
-                              <span className="block text-xs text-muted">{e.note}</span>
+                          <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
+                          <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>{typeLabel}</td>
+                          <td className={`${tdCls} whitespace-nowrap py-2.5`}>
+                            {e.kind === "payment" ? (
+                              <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
+                            ) : e.kind === "purchase" ? (
+                              <span className="font-semibold text-amber-600">Credit</span>
+                            ) : (
+                              <span className="text-faint">—</span>
                             )}
                           </td>
-                          <td className={tdCls}>{e.ref ?? "—"}</td>
-                          <td className={tdNumCls}>
-                            <span
-                              className={
-                                e.amount_paisa < 0 ? "text-emerald-400" : "text-ink"
-                              }
-                            >
-                              {e.amount_paisa < 0 ? "−" : "+"}
-                              {formatPaisa(Math.abs(e.amount_paisa))}
-                            </span>
+                          <td className={`${tdCls} whitespace-nowrap py-2.5`}>{e.ref ?? "—"}</td>
+                          <td className={`${tdCls} py-2.5`}>{e.note ?? "—"}</td>
+                          <td className={`${tdNumCls} py-2.5`}>
+                            <SignedLedgerAmount paisa={cols.payment_paisa} />
                             {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "out" : null} /> : null}
                           </td>
-                          <td className={tdNumCls}>{formatPaisa(e.balance_after_paisa)}</td>
-                          <td className={tdCls}>
+                          <td className={`${tdNumCls} py-2.5`}>
+                            <SignedLedgerAmount paisa={cols.supplies_paisa} />
+                          </td>
+                          <td className={`${tdNumCls} py-2.5`}>
+                            <LedgerBalanceAmount balancePaisa={e.balance_after_paisa} />
+                          </td>
+                          <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                             {e.kind === "purchase" && e.grn_id ? (
                               <button
                                 type="button"
-                                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+                                className="rounded-lg border-2 border-ink/25 px-2.5 py-1 text-xs font-extrabold text-ink transition hover:bg-raised disabled:opacity-50"
                                 disabled={printingGrnId === e.grn_id}
                                 onClick={() => void printBill(e.grn_id as string)}
                                 aria-label="Print this bill"
@@ -1112,7 +1144,7 @@ export default function SupplierLedgerApp({
                               <span className="flex gap-1.5">
                               <button
                                 type="button"
-                                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised"
+                                className="rounded-lg border-2 border-ink/25 px-2.5 py-1 text-xs font-extrabold text-ink transition hover:bg-raised"
                                 onClick={() => void printPaymentSlip({
                                   kind: "supplier_payment",
                                   slipNo: e.tx_id ? `SPR-${e.tx_id.slice(0, 8).toUpperCase()}` : null,
@@ -1132,7 +1164,7 @@ export default function SupplierLedgerApp({
                               </button>
                               <button
                                 type="button"
-                                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-red-500 transition hover:bg-raised disabled:opacity-50"
+                                className="rounded-lg border-2 border-red-500/40 px-2.5 py-1 text-xs font-extrabold text-red-500 transition hover:bg-raised disabled:opacity-50"
                                 disabled={busy}
                                 onClick={() => {
                                   if (
@@ -1168,14 +1200,33 @@ export default function SupplierLedgerApp({
                             )}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
+                    <tfoot>
+                      <tr className={reportTotalsRowCls}>
+                        <td className={`${tdCls} py-2.5`} colSpan={5}>Total ({rangeLabel})</td>
+                        <td className={`${tdNumCls} py-2.5`}>
+                          <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
+                        </td>
+                        <td className={`${tdNumCls} py-2.5`}>
+                          <SignedLedgerAmount paisa={shownTotals.supplies_paisa} bold />
+                        </td>
+                        <td className={`${tdNumCls} py-2.5`}>
+                          <LedgerBalanceAmount
+                            balancePaisa={shownEntries[0]?.balance_after_paisa ?? detail.summary.remainingBalancePaisa}
+                          />
+                        </td>
+                        <td className={`${tdCls} py-2.5`} />
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
+                <LedgerReadingKey kind="supplier" />
+                </>
               )}
-              <p className="mt-3 text-xs text-muted">
-                Purchases come from received GRNs; returns count only once sent. Payments
-                and openings are recorded here and stored in the supplier ledger (141).
+              <p className="mt-2 text-xs text-muted">
+                Purchases come from received GRNs; returns count only once sent.
               </p>
             </>
           )}

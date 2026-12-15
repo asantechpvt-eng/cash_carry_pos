@@ -17,7 +17,8 @@ import {
   fetchActorBranchLock,
   lockedBranchId,
 } from "@/lib/branch-stock";
-import { splitLegsFromStored } from "@/lib/retail-split";
+import { saleMethodDisplayLabel, splitLegsFromStored } from "@/lib/retail-split";
+import { billRefForSale } from "@/lib/retail-receipt";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchBillProfitExportRows } from "@/lib/retail-bill-profit-store";
 import { fetchBillAuditExportRows } from "@/lib/retail-bill-audit-store";
@@ -1193,8 +1194,16 @@ const branchRole = await sessionRole(session);
             .filter((e) => inRangeBounds(e.created_at, ledgerBounds))
             .map((e) => ({
               created_at: e.created_at,
+              kind: e.kind,
               label: CUSTOMER_LEDGER_KIND_LABELS[e.kind] ?? e.kind,
-              ref: e.note ?? "",
+              pay_mode:
+                e.kind === "payment"
+                  ? `${saleMethodDisplayLabel(e.payment_method ?? "cash")}${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                  : e.kind === "credit_sale"
+                    ? "Credit"
+                    : "—",
+              ref: e.sale_id ? billRefForSale(e.sale_id) : "",
+              description: e.note ?? "",
               amount_paisa: e.amount_paisa,
               balance_after_paisa: e.balance_after_paisa,
             })),
@@ -1237,8 +1246,16 @@ const branchRole = await sessionRole(session);
             .filter((e) => inRangeBounds(e.created_at, ledgerBounds))
             .map((e) => ({
               created_at: e.created_at,
+              kind: e.kind,
               label: e.label,
-              ref: e.ref ?? e.note ?? "",
+              pay_mode:
+                e.kind === "payment"
+                  ? `${saleMethodDisplayLabel(e.payment_method ?? "cash")}${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                  : e.kind === "purchase"
+                    ? "Credit"
+                    : "—",
+              ref: e.ref ?? "",
+              description: e.note ?? "",
               amount_paisa: e.amount_paisa,
               balance_after_paisa: e.balance_after_paisa,
             })),

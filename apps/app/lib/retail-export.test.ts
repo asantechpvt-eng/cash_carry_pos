@@ -54,11 +54,16 @@ test("one party's ledger export: totals Balance is the final running balance, no
     ],
     "All Time",
   );
-  assert.equal(table.title, "Customer — Bilal Kiryana Store");
+  assert.equal(table.title, "Customer Ledger (A-03) — Bilal Kiryana Store");
   assert.match(table.subtitle ?? "", /Bilal Kiryana Store/);
-  assert.deepEqual(table.totals, ["", "Period total", "", 1254000, 1254000]);
+  // A-03 columns (Dec 15): Payment | Sales | Balance, debit minus.
+  assert.deepEqual(
+    table.columns.map((c) => c.header),
+    ["Date", "Type", "Pay Mode", "Ref #", "Description", "Payment (Rs)", "Sales (Rs)", "Balance (Rs)"],
+  );
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 0, -1254000, -1254000]);
   const csv = renderCsv(table);
-  assert.match(csv, /Period total,,12540\.00,12540\.00/);
+  assert.match(csv, /Total,,,,,0\.00,-12540\.00,-12540\.00/);
   // No entries in range: the all-time balance still stands.
   const empty = customerLedgerExportTable(
     { name: "Bilal Kiryana Store", phone: "" },
@@ -66,7 +71,7 @@ test("one party's ledger export: totals Balance is the final running balance, no
     [],
     "Custom: 1 Dec – 7 Dec 2026",
   );
-  assert.deepEqual(empty.totals, ["", "Period total", "", 0, 1254000]);
+  assert.deepEqual(empty.totals, ["", "Total", "", "", "", 0, 0, -1254000]);
 });
 
 test("sales CSV: a split row's Payment cell carries the tender breakdown (Dec 3)", () => {
