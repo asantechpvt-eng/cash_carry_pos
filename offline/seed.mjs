@@ -1,6 +1,7 @@
 // Offline POS shop seed — first start creates the real shop:
 // Alkareem Cash and Carry (same name/slug/branding as live
-// cashcarry), Branch 1, Owner + Counter 1 accounts, POS-80
+// cashcarry), Branch 1, Waqas (owner) + Counter 1 + Counter 2
+// accounts (har system alag login), POS-80
 // printer. No demo shop, no demo items. Login details are
 // written to login.txt in the app data folder on this PC only
 // (never committed). Older builds seeded an "Offline Demo
@@ -57,8 +58,8 @@ export async function seedShop(adminUrl, offlineDir) {
       // demo naam/data hatao, asal naam). Demo items are deleted
       // only when no sale ever used them; real data is untouched.
       await client.query(
-        `UPDATE users SET full_name = 'Owner'
-          WHERE tenant_id = $1 AND full_name = 'Demo Owner'`,
+        `UPDATE users SET full_name = 'Waqas'
+          WHERE tenant_id = $1 AND full_name IN ('Demo Owner', 'Owner')`,
         [tenantId],
       );
       await client.query(
@@ -86,18 +87,64 @@ export async function seedShop(adminUrl, offlineDir) {
             )`,
         [tenantId],
       );
+      // Har system alag login: Counter 2 account bhi ho taake
+      // doosra counter apne account se login kare (single-login
+      // rule ke saath ek account do jagah nahi khulta).
+      let extraLoginLine = "";
+      const counter2 = await client.query(
+        "SELECT id FROM users WHERE tenant_id = $1 AND email = 'counter2@offline.local'",
+        [tenantId],
+      );
+      if (counter2.rowCount === 0) {
+        let role = await client.query(
+          "SELECT id FROM roles WHERE tenant_id = $1 AND name = 'counter' LIMIT 1",
+          [tenantId],
+        );
+        if (role.rowCount === 0) {
+          role = await client.query(
+            "INSERT INTO roles (tenant_id, name, permissions) VALUES ($1, 'counter', '{}') RETURNING id",
+            [tenantId],
+          );
+        }
+        const branch = await client.query(
+          "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at LIMIT 1",
+          [tenantId],
+        );
+        const password = genPassword();
+        const pin = String(randomInt(1000, 10000));
+        const user = await client.query(
+          `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email)
+           VALUES ($1, $2, $3, 'Counter 2', 'counter2@offline.local') RETURNING id`,
+          [tenantId, branch.rows[0]?.id ?? null, role.rows[0].id],
+        );
+        await client.query(
+          "INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash) VALUES ($1, $2, $3, $4)",
+          [user.rows[0].id, tenantId, await bcrypt.hash(password, 10), await bcrypt.hash(pin, 10)],
+        );
+        extraLoginLine = `Counter 2: counter2@offline.local / ${password} / PIN ${pin}`;
+      }
       // login.txt is the real name; migrate the old demo file.
       try {
-        const oldFile = join(offlineDir, "login.txt");
+        const oldFile = join(offlineDir, "demo-login.txt");
         const loginFile = join(offlineDir, "login.txt");
         if (existsSync(oldFile) && !existsSync(loginFile)) {
           renameSync(oldFile, loginFile);
         }
         if (existsSync(loginFile)) {
-          const text = readFileSync(loginFile, "utf8")
+          let text = readFileSync(loginFile, "utf8")
             .replace(/^.*offline login.*$/m, "Alkareem Cash and Carry offline login (this PC only — do not share)")
-            .replace(/^Cashier:/m, "Counter:");
+            .replace(/^Cashier:/m, "Counter 1:")
+            .replace(/^Owner:/m, "Waqas (Owner):");
+          if (extraLoginLine && !text.includes("counter2@offline.local")) {
+            text = text.replace(/\n*$/, "\n") + extraLoginLine + "\n";
+          }
           writeFileSync(loginFile, text, { mode: 0o600 });
+          chmodSync(loginFile, 0o600);
+        } else if (extraLoginLine) {
+          writeFileSync(loginFile, [
+            "Alkareem Cash and Carry offline login (this PC only — do not share)",
+            extraLoginLine, "",
+          ].join("\n"), { mode: 0o600 });
           chmodSync(loginFile, 0o600);
         }
       } catch { /* login file migration is best-effort */ }
@@ -106,8 +153,10 @@ export async function seedShop(adminUrl, offlineDir) {
 
     const ownerPassword = genPassword();
     const counterPassword = genPassword();
+    const counter2Password = genPassword();
     const ownerPin = String(randomInt(1000, 10000));
     const counterPin = String(randomInt(1000, 10000));
+    const counter2Pin = String(randomInt(1000, 10000));
     await client.query("BEGIN");
     const tenant = await client.query(
       `INSERT INTO tenants (name, slug, status, business_type)
@@ -132,14 +181,20 @@ export async function seedShop(adminUrl, offlineDir) {
     );
     void location;
 
+    const roleIds = {};
     for (const [roleName, fullName, email, password, pin] of [
-      ["owner", "Owner", "owner@offline.local", ownerPassword, ownerPin],
+      ["owner", "Waqas", "owner@offline.local", ownerPassword, ownerPin],
       ["counter", "Counter 1", "counter@offline.local", counterPassword, counterPin],
+      ["counter", "Counter 2", "counter2@offline.local", counter2Password, counter2Pin],
     ]) {
-      const role = await client.query(
-        "INSERT INTO roles (tenant_id, name, permissions) VALUES ($1, $2, $3) RETURNING id",
-        [tenantId, roleName, JSON.stringify(roleName === "owner" ? { all: true } : {})],
-      );
+      if (!roleIds[roleName]) {
+        const role = await client.query(
+          "INSERT INTO roles (tenant_id, name, permissions) VALUES ($1, $2, $3) RETURNING id",
+          [tenantId, roleName, JSON.stringify(roleName === "owner" ? { all: true } : {})],
+        );
+        roleIds[roleName] = role.rows[0].id;
+      }
+      const role = { rows: [{ id: roleIds[roleName] }] };
       const user = await client.query(
         `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
@@ -163,8 +218,9 @@ export async function seedShop(adminUrl, offlineDir) {
       loginFile,
       [
         "Alkareem Cash and Carry offline login (this PC only — do not share)",
-        `Owner:   owner@offline.local / ${ownerPassword} / PIN ${ownerPin}`,
-        `Counter: counter@offline.local / ${counterPassword} / PIN ${counterPin}`,
+        `Waqas (Owner): owner@offline.local / ${ownerPassword} / PIN ${ownerPin}`,
+        `Counter 1: counter@offline.local / ${counterPassword} / PIN ${counterPin}`,
+        `Counter 2: counter2@offline.local / ${counter2Password} / PIN ${counter2Pin}`,
         "",
       ].join("\n"),
       { mode: 0o600 },

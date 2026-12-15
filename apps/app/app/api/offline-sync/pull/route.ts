@@ -16,15 +16,19 @@ export async function GET(req: Request) {
       { status: 503 },
     );
   }
-  const since = new URL(req.url).searchParams.get("since");
+  const params = new URL(req.url).searchParams;
+  const since = params.get("since");
+  const cursor = params.get("cursor");
+  const [cursorAt, cursorId] = cursor ? cursor.split("|") : [null, null];
   const data = await withTenant(tenantId, async (client) => {
     const products = await client.query(
       `SELECT id, tenant_id, sku, name, barcode, retail_price_paisa,
               wholesale_price_paisa, cost_paisa, is_active, updated_at
          FROM products
         WHERE tenant_id = $1 AND ($2::timestamptz IS NULL OR updated_at > $2)
-        ORDER BY updated_at LIMIT 5000`,
-      [tenantId, since],
+          AND ($3::timestamptz IS NULL OR (updated_at, id) > ($3, $4::uuid))
+        ORDER BY updated_at, id LIMIT 5000`,
+      [tenantId, since, cursorAt, cursorId],
     );
     const customers = await client.query(
       `SELECT id, name, phone FROM customers WHERE tenant_id = $1 LIMIT 5000`,
@@ -46,5 +50,8 @@ export async function GET(req: Request) {
       isActive: p.is_active,
     })),
     customers: data.customers,
+    nextCursor: data.products.length === 5000
+      ? `${new Date(data.products[4999].updated_at).toISOString()}|${data.products[4999].id}`
+      : null,
   });
 }

@@ -135,13 +135,24 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
       "SELECT last_pull_at FROM offline_sync_state WHERE id = 1",
     );
     const since = state.rows[0]?.last_pull_at;
-    const pullRes = await fetch(
-      `${cfg.serverUrl.replace(/\/$/, "")}/api/offline-sync/pull` +
-        (since ? `?since=${encodeURIComponent(new Date(since).toISOString())}` : ""),
-      { headers: { Authorization: `Bearer ${cfg.deviceToken}` } },
+    const localTenant = await client.query(
+      "SELECT id FROM tenants WHERE slug = 'cashcarry' LIMIT 1",
     );
+    const localTenantId = localTenant.rows[0]?.id;
     let pulled = 0;
-    if (pullRes.ok) {
+    let cursor = null;
+    let pullOk = Boolean(localTenantId);
+    // Live catalogue is ~47k products: page through ALL of it
+    // (delta pages after the first pull), never just the first 5000.
+    for (let page = 0; pullOk && page < 100; page++) {
+      const qs = new URLSearchParams();
+      if (since) qs.set("since", new Date(since).toISOString());
+      if (cursor) qs.set("cursor", cursor);
+      const pullRes = await fetch(
+        `${cfg.serverUrl.replace(/\/$/, "")}/api/offline-sync/pull?${qs}`,
+        { headers: { Authorization: `Bearer ${cfg.deviceToken}` } },
+      );
+      if (!pullRes.ok) { pullOk = false; break; }
       const data = await pullRes.json();
       for (const p of data.products ?? []) {
         await client.query(
@@ -151,10 +162,22 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
              barcode=EXCLUDED.barcode, retail_price_paisa=EXCLUDED.retail_price_paisa,
              wholesale_price_paisa=EXCLUDED.wholesale_price_paisa,
              cost_paisa=EXCLUDED.cost_paisa, is_active=EXCLUDED.is_active`,
-          [p.id, p.tenantId, p.sku, p.name, p.barcode, p.retailPricePaisa, p.wholesalePricePaisa, p.costPaisa, p.isActive],
+          [p.id, localTenantId, p.sku, p.name, p.barcode, p.retailPricePaisa, p.wholesalePricePaisa, p.costPaisa, p.isActive],
         ).catch((e) => log(`[sync] product pull ${p.sku}: ${e.message}`));
         pulled++;
       }
+      for (const c of data.customers ?? []) {
+        await client.query(
+          `INSERT INTO customers (id, tenant_id, name, phone)
+           VALUES ($1,$2,$3,$4)
+           ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, phone=EXCLUDED.phone`,
+          [c.id, localTenantId, c.name, c.phone],
+        ).catch((e) => log(`[sync] customer pull: ${e.message}`));
+      }
+      cursor = data.nextCursor;
+      if (!cursor) break;
+    }
+    if (pullOk) {
       await client.query(
         "UPDATE offline_sync_state SET last_pull_at = now(), server_url = $1 WHERE id = 1",
         [cfg.serverUrl],
