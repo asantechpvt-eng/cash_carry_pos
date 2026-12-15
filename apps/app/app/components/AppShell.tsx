@@ -1068,6 +1068,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // shown and Update reloads to the newest deployed build.
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+  // Visible Sync panel (owner Dec 15) — offline desktop only.
+  const [syncInfo, setSyncInfo] = useState<{
+    autoSync: boolean; intervalMinutes: number; running: boolean;
+    configured: boolean; lastSyncAt: string | null; pending: number | null;
+  } | null>(null);
+  const refreshSync = useCallback(async () => {
+    const bridge = (window as unknown as {
+      offlineApp?: { syncStatus?: () => Promise<typeof syncInfo> };
+    }).offlineApp;
+    if (bridge?.syncStatus) {
+      try { setSyncInfo(await bridge.syncStatus()); } catch { /* live web */ }
+    }
+  }, []);
+  useEffect(() => {
+    void refreshSync();
+    const t = setInterval(() => void refreshSync(), 15000);
+    return () => clearInterval(t);
+  }, [refreshSync]);
   useEffect(() => {
     const bridge = (
       window as unknown as {
@@ -2526,6 +2544,56 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 {appVersion ? `v${appVersion}` : ""}
               </span>
             </button>
+            {syncInfo && (
+              <div className="shell-navlabel rounded-lg border border-line px-3 py-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-ink">Sync</span>
+                  <span className={syncInfo.running ? "font-semibold text-emerald-600" : "text-faint"}>
+                    {syncInfo.running ? "Syncing…" : syncInfo.autoSync ? `Auto ${syncInfo.intervalMinutes} min` : "Auto OFF"}
+                  </span>
+                </div>
+                <p className="mt-1 text-faint">
+                  {syncInfo.lastSyncAt
+                    ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}`
+                    : "Last sync: not yet"}
+                  {syncInfo.pending !== null ? ` · Pending: ${syncInfo.pending}` : ""}
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="rounded-md bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-500"
+                    onClick={async () => {
+                      const bridge = (window as unknown as { offlineApp?: { syncNow?: () => Promise<boolean> } }).offlineApp;
+                      await bridge?.syncNow?.().catch(() => {});
+                      setTimeout(() => void refreshSync(), 1500);
+                    }}
+                  >Sync Now</button>
+                  <button
+                    type="button"
+                    className="rounded-md border border-line px-2.5 py-1.5 font-semibold text-muted hover:text-ink"
+                    onClick={async () => {
+                      const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
+                      await bridge?.syncSettings?.({ autoSync: !syncInfo.autoSync }).catch(() => {});
+                      void refreshSync();
+                    }}
+                  >{syncInfo.autoSync ? "Auto OFF" : "Auto ON"}</button>
+                  <select
+                    aria-label="Auto sync interval"
+                    className="rounded-md border border-line bg-transparent px-1.5 py-1.5 font-semibold text-muted"
+                    value={syncInfo.intervalMinutes}
+                    onChange={async (e) => {
+                      const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
+                      await bridge?.syncSettings?.({ intervalMinutes: Number(e.target.value) }).catch(() => {});
+                      void refreshSync();
+                    }}
+                  >
+                    {[1, 5, 10, 15, 30, 60].map((m) => (
+                      <option key={m} value={m}>{m} min</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
             <Link
               href="/account"
               title="Account & PIN"

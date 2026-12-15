@@ -300,6 +300,31 @@ ipcMain.handle("offline:check-updates", () => {
   return true;
 });
 
+// Visible Sync in the app sidebar (owner Dec 15: sync option
+// nazar nahi aa raha) — same engine as POS menu, delta only,
+// background, punching never waits.
+ipcMain.handle("offline:sync-status", () => {
+  let status = {};
+  try { status = JSON.parse(readFileSync(join(DATA_DIR, "sync-status.json"), "utf8")); } catch { /* never synced */ }
+  return {
+    ...syncSettings(),
+    running: syncRunning,
+    configured: existsSync(join(DATA_DIR, "sync-config.json")),
+    lastSyncAt: status.lastRunAt || status.lastPullAt || null,
+    pending: status.pending ?? null,
+    pulled: status.pulled ?? null,
+  };
+});
+ipcMain.handle("offline:sync-now", () => { syncNow(true); return true; });
+ipcMain.handle("offline:sync-settings", (_event, next) => {
+  const cur = syncSettings();
+  saveSyncSettings({
+    autoSync: typeof next?.autoSync === "boolean" ? next.autoSync : cur.autoSync,
+    intervalMinutes: [1,5,10,15,30,60].includes(next?.intervalMinutes) ? next.intervalMinutes : cur.intervalMinutes,
+  });
+  return syncSettings();
+});
+
 ipcMain.handle("offline:open-log", () => {
   try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* best effort */ }
   if (existsSync(LOG_FILE)) shell.showItemInFolder(LOG_FILE);
