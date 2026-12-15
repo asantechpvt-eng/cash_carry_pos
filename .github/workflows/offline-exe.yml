@@ -60,7 +60,7 @@ jobs:
       - name: Test counter auto-discovery (no IP typing)
         id: discoverytest
         timeout-minutes: 3
-        run: node --test offline/desktop/discovery.test.cjs offline/launcher.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
+        run: node --test offline/desktop/discovery.test.cjs offline/desktop/update.test.cjs offline/launcher.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
 
       - name: Stage app resources
         id: stage

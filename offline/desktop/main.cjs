@@ -396,11 +396,27 @@ ipcMain.handle("offline:open-log", () => {
 // sidebar Update button so it is clear an update is downloading.
 let updateState = { status: "idle", percent: null, version: null };
 let updateListenersReady = false;
+// Owner Dec 16: Update click ke baad client ko kuch na karna pare —
+// no dialog, no installer wizard. A manual Update click arms the
+// install; when the download finishes the app installs silently
+// (oneClick NSIS, per-user, no admin prompt) and reopens itself.
+// A background check never restarts the app on its own.
+let updateInstallArmed = false;
+function installUpdateSilently() {
+  updateState = { status: "installing", percent: 100, version: updateState.version };
+  log(`Installing update ${updateState.version} silently; app will reopen.`);
+  stopAll();
+  autoUpdater.quitAndInstall(true, true);
+}
 ipcMain.handle("offline:update-status", () => updateState);
 function checkForUpdates(manual) {
+  if (manual) updateInstallArmed = true;
+  if (manual && updateState.status === "ready" && autoUpdater && app.isPackaged) {
+    installUpdateSilently();
+    return;
+  }
   if (!autoUpdater || !app.isPackaged) {
     updateState = { status: "idle", percent: null, version: VERSION };
-    if (manual) dialog.showMessageBox({ message: `Version ${VERSION}. Update check runs in the installed app.` });
     return;
   }
   autoUpdater.autoDownload = true;
@@ -420,7 +436,6 @@ function checkForUpdates(manual) {
     });
     autoUpdater.on("update-available", (info) => {
       updateState = { status: "downloading", percent: 0, version: info.version };
-      dialog.showMessageBox({ message: `Update ${info.version} found — downloading. Your shop data stays safe.` });
     });
     autoUpdater.on("download-progress", (progress) => {
       updateState = {
@@ -432,16 +447,13 @@ function checkForUpdates(manual) {
     autoUpdater.on("update-not-available", () => {
       updateState = { status: "up-to-date", percent: null, version: VERSION };
     });
-    autoUpdater.on("update-downloaded", async (info) => {
+    autoUpdater.on("update-downloaded", (info) => {
       updateState = { status: "ready", percent: 100, version: info.version };
-      const r = await dialog.showMessageBox({
-        type: "question", buttons: ["Update now", "Later"], defaultId: 0,
-        message: `Update ${info.version} is ready. Install now? Shop data will not be deleted and the app opens straight to login.`,
-      });
-      if (r.response === 0) { stopAll(); autoUpdater.quitAndInstall(false, true); }
+      if (updateInstallArmed) installUpdateSilently();
     });
     autoUpdater.on("error", (e) => {
       updateState = { status: "error", percent: null, version: null };
+      updateInstallArmed = false;
       log(`Update check: ${e.message}`);
     });
   }
@@ -449,15 +461,16 @@ function checkForUpdates(manual) {
   autoUpdater.checkForUpdates()
     .then((result) => {
       if (!result?.updateInfo || result.updateInfo.version === VERSION) {
-        if (manual && updateState.status === "checking") {
-          dialog.showMessageBox({ message: `Version ${VERSION} — the app is up to date.` });
+        if (updateState.status === "checking") {
+          updateState = { status: "up-to-date", percent: null, version: VERSION };
         }
+        updateInstallArmed = false;
       }
     })
     .catch((e) => {
       updateState = { status: "error", percent: null, version: null };
+      updateInstallArmed = false;
       log(`Update: ${e.message}`);
-      if (manual) dialog.showMessageBox({ message: "Could not check for updates — please check the internet connection." });
     });
 }
 
