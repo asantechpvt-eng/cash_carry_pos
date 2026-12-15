@@ -363,6 +363,15 @@ function checkForUpdates(manual) {
     return;
   }
   autoUpdater.autoDownload = true;
+  // Public update feed (owner Dec 15): the private GitHub release
+  // needs a login, so updates come from the shop site feed. Set it
+  // explicitly so a stale app-update.yml can never point elsewhere.
+  try {
+    autoUpdater.setFeedURL({
+      provider: "generic",
+      url: "https://cashcarry.asanaipos.com/offline-updates/",
+    });
+  } catch { /* packaged app-update.yml already carries this feed */ }
   if (!updateListenersReady) {
     updateListenersReady = true;
     autoUpdater.on("checking-for-update", () => {

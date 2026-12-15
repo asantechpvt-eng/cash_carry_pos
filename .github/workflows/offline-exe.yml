@@ -226,6 +226,33 @@ jobs:
           "exe_sha256=$hash" >> $env:GITHUB_OUTPUT
           Write-Host "dist contents:"; Get-ChildItem "offline/desktop/dist" | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
 
+      # electron-updater generic feed file. electron-builder only
+      # writes latest.yml when publishing, and this workflow does
+      # not publish through it, so generate the exact feed file
+      # here (owner Dec 15: Update click could not check — the
+      # feed at cashcarry.asanaipos.com/offline-updates/ was 404).
+      - name: Generate latest.yml update feed file
+        id: feedfile
+        shell: pwsh
+        run: |
+          $exe = Get-Item "${{ steps.facts.outputs.exe_path }}"
+          $version = (Get-Content "offline/desktop/package.json" -Raw | ConvertFrom-Json).version
+          $sha512 = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($exe.FullName)))
+          $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+          $yml = @(
+            "version: $version",
+            "files:",
+            "  - url: $($exe.Name)",
+            "    sha512: $sha512",
+            "    size: $($exe.Length)",
+            "path: $($exe.Name)",
+            "sha512: $sha512",
+            "releaseDate: '$date'"
+          )
+          $yml | Set-Content "offline/desktop/dist/latest.yml" -Encoding ascii
+          Get-Content "offline/desktop/dist/latest.yml"
+          "version=$version" >> $env:GITHUB_OUTPUT
+
       - uses: actions/upload-artifact@v4
         id: upload
         continue-on-error: true
@@ -256,6 +283,53 @@ jobs:
           gh release create $tag $assets --title "Cash & Carry Offline POS $tag" --notes $notes
           Write-Host "Release: $tag"
 
+      # Publish the update feed payload on its own branch so the
+      # ship step can fetch it with plain git (no GitHub login) and
+      # copy latest.yml + .exe to the public feed at
+      # cashcarry.asanaipos.com/offline-updates/ (Caddy file_server
+      # on the proxy /data volume). The .exe is split into <100 MB
+      # chunks for git; manifest.json carries the exact sha256.
+      - name: Publish update feed branch
+        id: feedbranch
+        shell: pwsh
+        run: |
+          $exe = Get-Item "${{ steps.facts.outputs.exe_path }}"
+          $dir = "$env:RUNNER_TEMP\feed-branch"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "offline/desktop/dist/latest.yml" "$dir\latest.yml"
+          $chunkSize = 45MB
+          $stream = [IO.File]::OpenRead($exe.FullName)
+          $chunks = @()
+          $buffer = New-Object byte[] $chunkSize
+          $index = 0
+          while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $name = "chunk-{0:d3}" -f $index
+            $out = [IO.File]::Create("$dir\$name")
+            $out.Write($buffer, 0, $read)
+            $out.Close()
+            $chunks += $name
+            $index++
+          }
+          $stream.Close()
+          $manifest = [ordered]@{
+            version = "${{ steps.feedfile.outputs.version }}"
+            exe = $exe.Name
+            size = $exe.Length
+            sha256 = "${{ steps.facts.outputs.exe_sha256 }}"
+            run = ${{ github.run_number }}
+            commit = "${{ github.sha }}"
+            chunks = $chunks
+          }
+          $manifest | ConvertTo-Json | Set-Content "$dir\manifest.json" -Encoding ascii
+          Set-Location $dir
+          git init -q -b offline-update-feed
+          git config user.email "actions@github.com"
+          git config user.name "GitHub Actions"
+          git add -A
+          git commit -qm "offline update feed v${{ steps.feedfile.outputs.version }} build ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" offline-update-feed
+          Write-Host "Feed branch published: v${{ steps.feedfile.outputs.version }} in $($chunks.Count) chunks"
+
       # The build team has no GitHub API login on the dev VM, so the
       # workflow itself records the result on a status branch that
       # can be read back with plain git fetch.
@@ -281,7 +355,9 @@ jobs:
             "step_smokeapp=${{ steps.smokeapp.outcome }}",
             "step_electron=${{ steps.electron.outcome }}",
             "step_upload=${{ steps.upload.outcome }}",
-            "step_release=${{ steps.release.outcome }}"
+            "step_release=${{ steps.release.outcome }}",
+            "step_feedbranch=${{ steps.feedbranch.outcome }}",
+            "version=${{ steps.feedfile.outputs.version }}"
           )
           $dir = "$env:RUNNER_TEMP\status-branch"
           New-Item -ItemType Directory -Force $dir | Out-Null

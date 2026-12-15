@@ -42,3 +42,24 @@
 # DNS needs nothing: the Cloudflare wildcard `*` A → 173.249.1.222
 # (DNS-only) already covers cashcarry.asanaipos.com and cashcarry-realtime.asanaipos.com.
 # On-demand TLS issues one cert per subdomain on first visit.
+
+# Offline POS in-app update feed (owner Dec 15, 2026): inside the
+# @cashcarry handle, BEFORE the reverse_proxy fallback, serve the
+# electron-updater generic feed from the proxy /data volume:
+#
+#	handle /offline-updates/* {
+#		root * /data
+#		header /offline-updates/latest.yml Cache-Control "no-cache"
+#		file_server
+#	}
+#	handle {
+#		reverse_proxy cashcarry-app:3000
+#	}
+#
+# Feed files live on the VPS at
+# /var/lib/docker/volumes/asantech-pos_caddy_data/_data/offline-updates/
+# (latest.yml + CashCarry-Offline-POS-Setup-<version>.exe), copied
+# there by the ship step from the offline-update-feed branch the
+# Actions build publishes (exe in <100 MB chunks + manifest.json).
+# Without this handle the feed 404s and the app says it could not
+# check for updates.
