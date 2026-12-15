@@ -27,6 +27,9 @@ services:
       REALTIME_PUBLISH_KEY: ${REALTIME_PUBLISH_KEY:-}
       # Phase 5 load tuning: per-process pg pool ceiling (packages/db).
       PG_POOL_MAX: ${PG_POOL_MAX:-25}
+      OFFLINE_SYNC_TENANT_ID: ${STAGING_OFFLINE_SYNC_TENANT_ID:-f204e6bd-9998-4e0c-91ca-aaa350fc554f}
+      OFFLINE_SYNC_USER_ID: ${STAGING_OFFLINE_SYNC_USER_ID:-}
+      OFFLINE_SYNC_TOKEN_SHA256: ${STAGING_OFFLINE_SYNC_TOKEN_SHA256:-}
       # Menu item photos (schema v12) — staging has its OWN media volume.
       MEDIA_DIR: /repo/uploads
       # AI Phase 1 — staging shares the ONE ollama container from the
