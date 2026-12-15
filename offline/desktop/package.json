@@ -16,6 +16,8 @@
     ],
     "files": [
       "main.cjs",
+      "preload.cjs",
+      "discovery.cjs",
       "package.json"
     ],
     "nsis": {

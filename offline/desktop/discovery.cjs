@@ -1,0 +1,73 @@
+// LAN discovery for the offline POS (owner Dec 15, 2026: "IP khud
+// detect"). The main (owner) computer answers a UDP broadcast on the
+// shop network; counters find it by themselves — nobody types an IP
+// address anywhere. Pure helpers here so they can be unit-tested
+// without Electron; main.cjs owns the sockets.
+
+const DISCOVERY_PORT = 3101;
+const DISCOVER_MESSAGE = "CASHCARRY_MAIN_DISCOVER_V1";
+const APP_ID = "cash-carry-offline-pos";
+
+function encodeMainReply({ host, port, ownerReady }) {
+  return Buffer.from(JSON.stringify({
+    app: APP_ID, role: "main", host, port, ownerReady: !!ownerReady,
+  }));
+}
+
+function decodeMainReply(buf, fallbackHost) {
+  try {
+    const msg = JSON.parse(String(buf));
+    if (msg.app !== APP_ID || msg.role !== "main") return null;
+    const host = typeof msg.host === "string" && msg.host ? msg.host : fallbackHost;
+    if (!host) return null;
+    const port = Number(msg.port) > 0 ? Number(msg.port) : 3100;
+    return { host, port, ownerReady: !!msg.ownerReady };
+  } catch {
+    return null;
+  }
+}
+
+// Broadcast address for an IPv4 interface, e.g. 192.168.1.10/24 ->
+// 192.168.1.255. Counters broadcast to every local subnet plus the
+// global broadcast so discovery works on any shop router setup.
+function broadcastAddress(address, netmask) {
+  const a = String(address).split(".").map(Number);
+  const m = String(netmask).split(".").map(Number);
+  if (a.length !== 4 || m.length !== 4 || [...a, ...m].some((n) => !(n >= 0 && n <= 255))) {
+    return null;
+  }
+  return a.map((part, i) => (part | (~m[i] & 255))).join(".");
+}
+
+function broadcastTargets(interfaces) {
+  const targets = new Set(["255.255.255.255"]);
+  for (const list of Object.values(interfaces || {})) {
+    for (const iface of list || []) {
+      if (iface.family !== "IPv4" || iface.internal) continue;
+      const b = broadcastAddress(iface.address, iface.netmask);
+      if (b) targets.add(b);
+    }
+  }
+  return [...targets];
+}
+
+function localIpv4Addresses(interfaces) {
+  const out = [];
+  for (const list of Object.values(interfaces || {})) {
+    for (const iface of list || []) {
+      if (iface.family === "IPv4" && !iface.internal) out.push(iface.address);
+    }
+  }
+  return out;
+}
+
+module.exports = {
+  DISCOVERY_PORT,
+  DISCOVER_MESSAGE,
+  APP_ID,
+  encodeMainReply,
+  decodeMainReply,
+  broadcastAddress,
+  broadcastTargets,
+  localIpv4Addresses,
+};

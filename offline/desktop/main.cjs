@@ -6,7 +6,13 @@
 // inside this app, no separate printer app) and the POS itself.
 // No internet is needed to sell.
 
-const { app, BrowserWindow, dialog, shell, Menu } = require("electron");
+const { app, BrowserWindow, dialog, shell, Menu, ipcMain } = require("electron");
+const dgram = require("node:dgram");
+const os = require("node:os");
+const {
+  DISCOVERY_PORT, DISCOVER_MESSAGE, encodeMainReply, decodeMainReply,
+  broadcastTargets, localIpv4Addresses,
+} = require("./discovery.cjs");
 let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
 const VERSION = app.getVersion();
@@ -30,6 +36,11 @@ const LOG_FILE = join(DATA_DIR, "offline-pos.log");
 let launcher = null;
 let mainWindow = null;
 let quitting = false;
+let currentRole = "main";
+// True once the owner account is logged in on this (main) computer.
+// Counters stay on the "Main server is off" screen until then.
+let ownerReady = false;
+let discoverySocket = null;
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -243,58 +254,243 @@ function installMenu() {
           click: () => saveSyncSettings({ ...s, intervalMinutes: m }),
         })) },
       { type: "separator" },
+      { label: "Computer Role", submenu: [
+        { label: "Main computer (owner)", type: "radio",
+          checked: currentRole === "main",
+          click: () => changeRole("main") },
+        { label: "Counter (finds main automatically)", type: "radio",
+          checked: currentRole === "counter",
+          click: () => changeRole("counter") },
+      ]},
+      { type: "separator" },
       { label: "Exit", click: () => app.quit() },
     ]},
   ]));
 }
 
 
-// Owner architecture Dec 15: ONE main (owner) PC runs the server and
-// database; every counter connects to it over the shop LAN. If the
-// main PC is off, counters show a professional "Main server is off"
-// screen and cannot sell. Role is set in
-// %APPDATA%\CashCarryOfflinePOS\offline-role.json:
-//   {"role":"main"}  or  {"role":"counter","mainHost":"192.168.1.10"}
-function offlineRole() {
+// Owner architecture Dec 15: ONE main (owner) computer runs the
+// server and database; every counter connects to it over the shop
+// network and holds no shop data of its own. First run asks once —
+// Main computer or Counter — and the choice is saved in
+// %APPDATA%\CashCarryOfflinePOS\offline-role.json (changeable later
+// from POS > Computer Role). Counters find the main computer by
+// themselves (UDP broadcast discovery); nobody types an IP address.
+// If the main computer is off or the owner account is not logged in
+// there, counters show the professional "Main server is off" screen
+// and reconnect automatically the moment it is ready.
+const ROLE_FILE = () => join(DATA_DIR, "offline-role.json");
+
+function readRoleConfig() {
   try {
-    const cfg = JSON.parse(readFileSync(join(DATA_DIR, "offline-role.json"), "utf8"));
-    if (cfg.role === "counter" && cfg.mainHost) return cfg;
-  } catch { /* default main */ }
-  return { role: "main" };
+    const cfg = JSON.parse(readFileSync(ROLE_FILE(), "utf8"));
+    if (cfg.role === "main" || cfg.role === "counter") return cfg;
+  } catch { /* first run */ }
+  return null;
+}
+
+function saveRoleConfig(cfg) {
+  mkdirSync(DATA_DIR, { recursive: true });
+  writeFileSync(ROLE_FILE(), JSON.stringify(cfg, null, 2));
+}
+
+function changeRole(role) {
+  if (role === currentRole) return;
+  saveRoleConfig(role === "counter" ? { role } : { role: "main" });
+  log(`Computer role changed to ${role}; restarting.`);
+  stopAll();
+  app.relaunch();
+  app.exit(0);
+}
+
+ipcMain.handle("offline:choose-role", (_event, role) => {
+  if (role !== "main" && role !== "counter") return false;
+  saveRoleConfig({ role });
+  currentRole = role;
+  log(`First run: this computer is the ${role}.`);
+  if (mainWindow) { mainWindow.close(); mainWindow = null; }
+  boot().catch((e) => log(`Boot after role choice: ${e.message}`));
+  return true;
+});
+
+function setupHtml() {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  *{box-sizing:border-box} body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;
+  margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+  h1{margin:0 0 6px;font-size:30px} .sub{opacity:.75;margin:0 0 28px;font-size:15px}
+  .cards{display:flex;gap:18px;flex-wrap:wrap;justify-content:center}
+  button.card{width:300px;text-align:left;background:#fff;color:#12351f;border:0;border-radius:18px;
+  padding:24px;cursor:pointer;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+  button.card:hover{outline:3px solid #f5b301}
+  .card h2{margin:0 0 8px;font-size:21px} .card p{margin:0;font-size:14px;line-height:1.55;color:#3c5a47}
+  .tag{display:inline-block;background:#e7f6ec;color:#14713a;font-weight:700;font-size:12px;
+  border-radius:999px;padding:3px 10px;margin-bottom:12px}
+  .note{opacity:.6;font-size:13px;margin-top:26px}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>Cash &amp; Carry Offline POS</h1>
+  <p class="sub">How will this computer be used?</p>
+  <div class="cards">
+    <button class="card" onclick="window.offlineSetup.chooseRole('main')">
+      <span class="tag">OWNER COMPUTER</span>
+      <h2>Main computer</h2>
+      <p>This computer holds all shop data and serves every counter.
+      Choose this on the owner computer only.</p>
+    </button>
+    <button class="card" onclick="window.offlineSetup.chooseRole('counter')">
+      <span class="tag">COUNTER</span>
+      <h2>Counter</h2>
+      <p>This computer connects to the main computer automatically.
+      No address to type and no separate data on this computer.</p>
+    </button>
+  </div>
+  <p class="note">You can change this later from POS &gt; Computer Role.</p>
+</body></html>`);
+}
+
+async function bootSetup() {
+  mainWindow = new BrowserWindow({
+    width: 860, height: 620, resizable: false, autoHideMenuBar: true,
+    title: `Cash & Carry Offline POS v${VERSION}`,
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+    },
+  });
+  installMenu();
+  await mainWindow.loadURL(setupHtml());
+}
+
+// Main computer: answer counter discovery broadcasts on the shop
+// network. The reply carries this computer's LAN address and whether
+// the owner account is logged in yet.
+function startDiscoveryResponder() {
+  if (discoverySocket) return;
+  const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
+  discoverySocket = sock;
+  sock.on("error", (e) => log(`Discovery responder: ${e.message}`));
+  sock.on("message", (msg, rinfo) => {
+    if (String(msg).trim() !== DISCOVER_MESSAGE) return;
+    const host = localIpv4Addresses(os.networkInterfaces())[0] || "";
+    const reply = encodeMainReply({ host, port: APP_PORT, ownerReady });
+    sock.send(reply, rinfo.port, rinfo.address, () => {});
+  });
+  sock.bind(DISCOVERY_PORT, () => {
+    try { sock.setBroadcast(true); } catch { /* best effort */ }
+    log(`Main computer is discoverable on the shop network (UDP ${DISCOVERY_PORT}).`);
+  });
+}
+
+// Counter: broadcast once and wait briefly for the main computer to
+// answer. Resolves null when no main computer is on the network.
+function discoverMain(timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      try { sock.close(); } catch { /* already closed */ }
+      resolve(value);
+    };
+    sock.on("error", () => finish(null));
+    sock.on("message", (msg, rinfo) => {
+      const found = decodeMainReply(msg, rinfo.address);
+      if (found) finish(found);
+    });
+    sock.bind(0, () => {
+      try { sock.setBroadcast(true); } catch { /* best effort */ }
+      for (const target of broadcastTargets(os.networkInterfaces())) {
+        sock.send(Buffer.from(DISCOVER_MESSAGE), DISCOVERY_PORT, target, () => {});
+      }
+    });
+    setTimeout(() => finish(null), timeoutMs);
+  });
 }
 
 function mainServerOffHtml() {
-  return "data:text/html;charset=utf-8," + encodeURIComponent(
-    `<body style="font-family:Segoe UI,Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px">
-      <h1 style="margin:0 0 10px;font-size:34px">Main server is off</h1>
-      <p style="opacity:.85;margin:0 0 8px;font-size:16px">Please switch on the main (owner) computer and log in to the owner account.</p>
-      <p style="opacity:.6;margin:0;font-size:13px">This counter will connect automatically. Waiting…</p>
-    </body>`);
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;
+  text-align:center;padding:24px}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  h1{margin:0 0 10px;font-size:34px} p{opacity:.85;margin:0 0 8px;font-size:16px}
+  .wait{opacity:.6;font-size:13px}
+  button{margin-top:26px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);
+  border-radius:999px;padding:8px 18px;font-size:13px;cursor:pointer}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>Main server is off</h1>
+  <p>Please switch on the main (owner) computer and log in to the owner account.</p>
+  <p class="wait">This counter will connect automatically. Waiting…</p>
+  <button onclick="window.offlineSetup.chooseRole('main')">This is the main computer</button>
+</body></html>`);
+}
+
+function probeMain(host, port) {
+  return new Promise((resolve) => {
+    const req = http.get({ host, port, path: "/login", timeout: 3000 }, (res) => {
+      res.resume();
+      resolve(!!(res.statusCode && res.statusCode < 500));
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+  });
 }
 
 async function bootCounter(cfg) {
   mainWindow = new BrowserWindow({
     width: 1400, height: 900, autoHideMenuBar: true,
     title: `Cash & Carry Offline POS v${VERSION}`,
-    webPreferences: { nodeIntegration: false, contextIsolation: true },
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+    },
   });
   mainWindow.maximize();
   installMenu();
-  const mainUrl = `http://${cfg.mainHost}:${APP_PORT}/`;
-  let connected = false;
-  const check = () => {
-    const req = http.get({ host: cfg.mainHost, port: APP_PORT, path: "/login", timeout: 3000 }, (res) => {
-      res.resume();
-      if (res.statusCode && res.statusCode < 500) {
-        if (!connected) { connected = true; mainWindow.loadURL(mainUrl); }
-      } else if (connected) { connected = false; mainWindow.loadURL(mainServerOffHtml()); }
-    });
-    req.on("error", () => {
-      if (connected || !mainWindow.webContents.getURL().startsWith("data:")) {
-        connected = false; mainWindow.loadURL(mainServerOffHtml());
+  let connectedHost = null;
+  let checking = false;
+  const showOff = async () => {
+    if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
+      connectedHost = null;
+      await mainWindow.loadURL(mainServerOffHtml());
+    }
+  };
+  const check = async () => {
+    if (checking || !mainWindow || mainWindow.isDestroyed()) return;
+    checking = true;
+    try {
+      // Auto-detect every time: the main computer may get a new IP
+      // from the router, and the counter must follow it by itself.
+      const found = await discoverMain();
+      const host = found ? found.host : cfg.mainHost;
+      const port = found ? found.port : APP_PORT;
+      const ready = !!host && (!found || found.ownerReady) && (await probeMain(host, port));
+      if (ready) {
+        if (connectedHost !== host) {
+          connectedHost = host;
+          if (cfg.mainHost !== host) {
+            cfg.mainHost = host;
+            saveRoleConfig({ role: "counter", mainHost: host });
+          }
+          log(`Counter connected to main computer at ${host}:${port}.`);
+          await mainWindow.loadURL(`http://${host}:${port}/`);
+        }
+      } else {
+        await showOff();
       }
-    });
-    req.on("timeout", () => req.destroy());
+    } catch (e) {
+      log(`Counter main check: ${e.message}`);
+      await showOff();
+    } finally {
+      checking = false;
+    }
   };
   await mainWindow.loadURL(mainServerOffHtml());
   check();
@@ -302,9 +498,21 @@ async function bootCounter(cfg) {
 }
 
 async function boot() {
-  const roleCfg = offlineRole();
-  if (roleCfg.role === "counter") { mkdirSync(DATA_DIR, { recursive: true }); return bootCounter(roleCfg); }
   mkdirSync(DATA_DIR, { recursive: true });
+  let roleCfg = readRoleConfig();
+  if (!roleCfg) {
+    // Upgrade from a build without role setup: a computer that
+    // already holds shop data is the main computer, no question.
+    if (existsSync(join(DATA_DIR, "data", "pgdata", "PG_VERSION"))) {
+      roleCfg = { role: "main" };
+      saveRoleConfig(roleCfg);
+    } else {
+      return bootSetup();
+    }
+  }
+  currentRole = roleCfg.role;
+  if (roleCfg.role === "counter") return bootCounter(roleCfg);
+  startDiscoveryResponder();
   const splash = splashWindow();
   startLauncher();
   try {
@@ -328,6 +536,17 @@ async function boot() {
     return { action: "deny" };
   });
   installMenu();
+  // Counters may connect only while the owner account is logged in
+  // on this computer: leaving the login page means logged in,
+  // returning to it (logout) closes the gate again.
+  const trackOwnerLogin = (_event, url) => {
+    try {
+      const path = new URL(url).pathname;
+      ownerReady = !path.startsWith("/login");
+    } catch { /* data: pages */ }
+  };
+  mainWindow.webContents.on("did-navigate", trackOwnerLogin);
+  mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
   await mainWindow.loadURL(`http://127.0.0.1:${APP_PORT}/`);
   checkForUpdates(false);
   syncNow(false);

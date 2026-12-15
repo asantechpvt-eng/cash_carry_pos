@@ -50,6 +50,11 @@ jobs:
           CI: "true"
         run: ../../node_modules/.bin/next build
 
+      - name: Test counter auto-discovery (no IP typing)
+        id: discoverytest
+        timeout-minutes: 3
+        run: node --test offline/desktop/discovery.test.cjs
+
       - name: Stage app resources
         id: stage
         timeout-minutes: 5
@@ -185,7 +190,7 @@ jobs:
           $notes = @"
           Cash & Carry Offline POS for Windows — one app: counter, local database and POS-80 printer inside. No internet needed to sell.
 
-          Install: download the .exe, run it, open the desktop icon "Cash & Carry Offline POS". First run creates the demo shop; login details are in %APPDATA%\CashCarryOfflinePOS\demo-login.txt.
+          Install: download the .exe, run it, open the desktop icon "Cash & Carry Offline POS". First run asks Main computer or Counter: choose Main on the owner computer and Counter on every other computer - counters find the main computer automatically, no IP address to type. Main first run creates the demo shop; login details are in %APPDATA%\CashCarryOfflinePOS\demo-login.txt.
           Shop data stays in %APPDATA%\CashCarryOfflinePOS — update/uninstall never deletes it.
           Size: ${{ steps.facts.outputs.exe_size_mb }} MB. SHA256: ${{ steps.facts.outputs.exe_sha256 }}
           "@
