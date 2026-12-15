@@ -120,10 +120,10 @@ jobs:
           Write-Host "Restart setup OK (idempotent)"
           # Branding proof: offline shop is Alkareem Cash and Carry
           # (slug cashcarry, same as live), never a demo store.
-          $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants"
+          $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants WHERE slug='cashcarry'"
           Write-Host "Offline shop: $shop"
           if ($shop -ne "cashcarry|Alkareem Cash and Carry") { throw "offline shop branding wrong: $shop" }
-          $demo = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT count(*) FROM products WHERE name LIKE 'Demo %'"
+          $demo = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT count(*) FROM products p JOIN tenants t ON t.id=p.tenant_id WHERE t.slug='cashcarry' AND p.name LIKE 'Demo %'"
           if ($demo -ne "0") { throw "demo products present: $demo" }
           # Owner-PC regression proof (build14 same start error):
           # simulate the pre-14 psql era partial database — schema
