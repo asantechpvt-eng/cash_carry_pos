@@ -54,8 +54,13 @@ export default function BranchSwitcher({
         if (!res.ok) return;
         const data = (await res.json()) as { branches?: BranchListRow[] };
         if (cancelled) return;
+        // Active branches only: the archived seed branch after a
+        // live import must never be selectable (owner Dec 16 —
+        // stale branch = "Branch not found", empty screens).
         setBranches(
-          (data.branches ?? []).map((b) => ({ id: b.id, name: b.name })),
+          (data.branches ?? [])
+            .filter((b) => (b as { is_active?: boolean }).is_active !== false)
+            .map((b) => ({ id: b.id, name: b.name })),
         );
       } catch {
         // Branches stay hidden when the list cannot load — the
@@ -79,13 +84,17 @@ export default function BranchSwitcher({
       stored: urlBranch ?? readStoredRetailBranch(),
     });
     setSelection(resolved);
+    // Stale stored selection (archived seed branch id after live
+    // import) is corrected on the device at once, so every screen
+    // reading the stored value re-fetches Branch 1 instead of
+    // "Branch not found" (owner Dec 16).
+    if (resolved && readStoredRetailBranch() !== resolved) {
+      writeRetailBranchSelection(resolved);
+    }
     // Branch lock: staff selection is forced to their own branch —
     // overwrite any stored cross-branch value on this device and
     // clean the URL, so every screen follows their branch only.
     if (!isBranchSwitchAllowed(role) && resolved) {
-      if (readStoredRetailBranch() !== resolved) {
-        writeRetailBranchSelection(resolved);
-      }
       if (urlBranch !== null && urlBranch !== resolved) {
         const params = new URLSearchParams(searchParams.toString());
         params.delete("branch");

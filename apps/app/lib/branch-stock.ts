@@ -106,12 +106,22 @@ export function branchLockRefused(
 /** The effective branch filter under the lock: owner absent/"all"
  *  = every branch (null); non-owner always their bound branch. */
 export function lockedBranchId(
-  lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId">,
+  lock: Pick<ActorBranchLock, "isOwner" | "boundBranchId"> &
+    Partial<Pick<ActorBranchLock, "mainBranchId" | "branches">>,
   requestedRaw: string | null | undefined,
 ): string | null {
   if (!lock.isOwner) return lock.boundBranchId;
   const requested = (requestedRaw ?? "").trim();
-  return requested === "" || requested === "all" ? null : requested;
+  if (requested === "" || requested === "all") return null;
+  // Stale branch id (owner Dec 16: after live-data import the
+  // device still held the archived seed branch id — every screen
+  // said "Branch not found" and showed empty). An unknown or
+  // inactive requested branch falls back to Branch 1, never an
+  // empty screen. A real other branch still resolves as asked.
+  if (lock.branches && !lock.branches.some((b) => b.id === requested && b.is_active)) {
+    return lock.mainBranchId ?? null;
+  }
+  return requested;
 }
 
 /** A batch row as the FEFO queries return it. */
@@ -268,7 +278,9 @@ export async function resolveBranchStockScope(
     };
   }
   const main = await client.query<{ id: string }>(
-    "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1",
+    `SELECT id FROM branches WHERE tenant_id = $1 AND is_active = true
+      ORDER BY (name = 'Branch 1') DESC, (code = 'MAIN') DESC, created_at, name
+      LIMIT 1`,
     [tenantId],
   );
   const locations = await client.query<{ id: string; branch_id: string | null }>(
@@ -289,7 +301,9 @@ export async function fetchMainBranchId(
   tenantId: string,
 ): Promise<string | null> {
   const res = await client.query<{ id: string }>(
-    "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1",
+    `SELECT id FROM branches WHERE tenant_id = $1 AND is_active = true
+      ORDER BY (name = 'Branch 1') DESC, (code = 'MAIN') DESC, created_at, name
+      LIMIT 1`,
     [tenantId],
   );
   return res.rows[0]?.id ?? null;
@@ -319,12 +333,24 @@ export async function fetchActorBranchLock(
     "SELECT id, name, is_active FROM branches WHERE tenant_id = $1 ORDER BY created_at, name",
     [tenantId],
   );
-  const mainBranchId = branches.rows[0]?.id ?? null;
+  const activeBranches = branches.rows.filter((b) => b.is_active);
+  const mainBranchId =
+    activeBranches.find((b) => b.name === "Branch 1")?.id ??
+    activeBranches[0]?.id ??
+    null;
   const userBranchId = user.rows[0]?.branch_id ?? null;
   const isOwner = isHeadOfficeRole(role);
+  // User-branch fallback (owner Dec 16): a user row pointing at an
+  // inactive/missing branch (archived seed branch after import)
+  // binds to Branch 1 — never an empty screen.
+  const boundBranchId = isOwner
+    ? null
+    : userBranchId && activeBranches.some((b) => b.id === userBranchId)
+      ? userBranchId
+      : mainBranchId;
   return {
     isOwner,
-    boundBranchId: isOwner ? null : (userBranchId ?? mainBranchId),
+    boundBranchId,
     mainBranchId,
     userBranchId,
     branches: branches.rows,
@@ -369,7 +395,9 @@ export async function branchOfLocation(
 ): Promise<string | null> {
   if (locationId === null) {
     const main = await client.query<{ id: string }>(
-      "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1",
+      `SELECT id FROM branches WHERE tenant_id = $1 AND is_active = true
+      ORDER BY (name = 'Branch 1') DESC, (code = 'MAIN') DESC, created_at, name
+      LIMIT 1`,
       [tenantId],
     );
     return main.rows[0]?.id ?? null;
@@ -382,7 +410,9 @@ export async function branchOfLocation(
   if (res.rows[0].branch_id) return res.rows[0].branch_id;
   // A legacy NULL-branch location is the Main Branch's store.
   const main = await client.query<{ id: string }>(
-    "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1",
+    `SELECT id FROM branches WHERE tenant_id = $1 AND is_active = true
+      ORDER BY (name = 'Branch 1') DESC, (code = 'MAIN') DESC, created_at, name
+      LIMIT 1`,
     [tenantId],
   );
   return main.rows[0]?.id ?? null;

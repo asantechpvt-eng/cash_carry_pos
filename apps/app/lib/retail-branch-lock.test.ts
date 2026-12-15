@@ -150,3 +150,43 @@ test("header selection: staff always own branch, stored all/other ignored", () =
     B2,
   );
 });
+
+test("stale branch after live import falls back to Branch 1 (Dec 16)", () => {
+  const branches = [
+    { id: B2, name: "Branch 2" },
+    { id: B1, name: "Branch 1" },
+  ];
+  const stale = "99999999-9999-4999-8999-999999999999";
+  // Owner with stale stored seed-branch id -> Branch 1, not empty.
+  assert.equal(
+    resolveRetailBranchSelection({ branches, userBranchId: null, role: "owner", stored: stale }),
+    B1,
+  );
+  // Staff whose user row points at the archived seed branch -> Branch 1.
+  assert.equal(
+    resolveRetailBranchSelection({ branches, userBranchId: stale, role: "counter", stored: stale }),
+    B1,
+  );
+  // Real Branch 2 selection still honoured for the owner.
+  assert.equal(
+    resolveRetailBranchSelection({ branches, userBranchId: null, role: "owner", stored: B2 }),
+    B2,
+  );
+});
+
+test("lockedBranchId: stale/inactive requested branch -> Branch 1 (Dec 16)", () => {
+  const lock = {
+    isOwner: true,
+    boundBranchId: null,
+    mainBranchId: B1,
+    branches: [
+      { id: B1, name: "Branch 1", is_active: true },
+      { id: B2, name: "Branch 2", is_active: true },
+      { id: "99999999-9999-4999-8999-999999999999", name: "Offline Demo Branch", is_active: false },
+    ],
+  };
+  assert.equal(lockedBranchId(lock, "99999999-9999-4999-8999-999999999999"), B1);
+  assert.equal(lockedBranchId(lock, "88888888-8888-4888-8888-888888888888"), B1);
+  assert.equal(lockedBranchId(lock, B2), B2);
+  assert.equal(lockedBranchId(lock, "all"), null);
+});

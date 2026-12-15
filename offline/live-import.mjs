@@ -15,6 +15,8 @@
 // (renamed + deactivated, never deleted) as live rows arrive, so
 // Demo Tea / owner@offline.local never sit beside real data.
 
+import { repairBranchMapping } from "./branch-repair.mjs";
+
 export const IMPORT_TABLES = [
   { table: "tenants", pk: ["id"] },
   { table: "branches", pk: ["id"] },
@@ -342,6 +344,10 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
         [localTenantId],
       ).catch(() => {});
     }
+    // Branch mapping (owner Dec 16): rows still pointing at the
+    // archived seed branch (or no branch) map onto live Branch 1,
+    // so no screen can land on "Branch not found" after import.
+    await repairBranchMapping(client, localTenantId);
     await client.query(
       `UPDATE offline_sync_state
           SET last_pull_at = $1, import_progress = NULL,

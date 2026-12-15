@@ -124,20 +124,27 @@ export async function GET(req: Request) {
         "SELECT id FROM branches WHERE id = $1 AND is_active = true",
         [branchIdParam],
       );
-      if (branch.rowCount === 0) return { error: "Branch not found", status: 400 };
-      const businessTypeRow = await client.query<{ business_type: string | null }>(
-        "SELECT business_type FROM tenants WHERE id = $1",
-        [session.tenantId],
-      );
-      const refused = crossBranchSaleRefused({
-        businessType: businessTypeRow.rows[0]?.business_type ?? null,
-        requestedBranchId: branchIdParam,
-        cashierBranchId: userBranchId,
-        role,
-        mainBranchId,
-      });
-      if (refused) return { error: refused, status: 403 };
-      previewBranchId = branchIdParam;
+      // Stale branch id (owner Dec 16: device held the archived
+      // seed branch after live import) falls back to the actor /
+      // Branch 1 — the till must never open on "Branch not found"
+      // with an empty screen. A real other branch still 403s.
+      if (branch.rowCount === 0) {
+        previewBranchId = actorBranchId ?? mainBranchId;
+      } else {
+        const businessTypeRow = await client.query<{ business_type: string | null }>(
+          "SELECT business_type FROM tenants WHERE id = $1",
+          [session.tenantId],
+        );
+        const refused = crossBranchSaleRefused({
+          businessType: businessTypeRow.rows[0]?.business_type ?? null,
+          requestedBranchId: branchIdParam,
+          cashierBranchId: userBranchId,
+          role,
+          mainBranchId,
+        });
+        if (refused) return { error: refused, status: 403 };
+        previewBranchId = branchIdParam;
+      }
     }
     if (!previewBranchId) {
       const first = await client.query(

@@ -83,15 +83,20 @@ export function resolveRetailBranchSelection(args: {
   const { branches, userBranchId, role } = args;
   if (branches.length === 0) return null;
   const stored = (args.stored ?? "").trim();
+  // Default = Branch 1 by name (owner Dec 16), else first branch.
+  const defaultBranch =
+    branches.find((b) => b.name === "Branch 1") ?? branches[0];
   if (!isBranchSwitchAllowed(role)) {
     // Staff see only their own branch — even a stored "all".
-    // No branch on the row = Branch 1 (first branch), bound there.
+    // No branch on the row (or a stale/inactive one) = Branch 1.
     if (userBranchId && branches.some((b) => b.id === userBranchId)) {
       return userBranchId;
     }
-    return branches[0].id;
+    return defaultBranch.id;
   }
   if (stored === "all") return "all";
   if (stored !== "" && branches.some((b) => b.id === stored)) return stored;
-  return branches[0].id;
+  // Stale stored id (archived seed branch after live import):
+  // Branch 1 — never "Branch not found" / empty screen.
+  return defaultBranch.id;
 }

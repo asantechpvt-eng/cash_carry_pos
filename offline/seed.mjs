@@ -16,6 +16,7 @@ import { writeFileSync, chmodSync, existsSync, renameSync, readFileSync } from "
 import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import pg from "pg";
+import { repairBranchMapping } from "./branch-repair.mjs";
 
 function genPassword() {
   return randomBytes(9).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) + "7!";
@@ -123,6 +124,10 @@ export async function seedShop(adminUrl, offlineDir) {
         );
         extraLoginLine = `Counter 2: counter2@offline.local / ${password} / PIN ${pin}`;
       }
+      // Branch mapping repair (owner Dec 16): existing installs
+      // heal on update — users/locations/local rows pointing at
+      // an inactive seed branch map onto Branch 1, no sync needed.
+      await repairBranchMapping(client, tenantId).catch(() => {});
       // login.txt is the real name; migrate the old demo file.
       try {
         const oldFile = join(offlineDir, "demo-login.txt");

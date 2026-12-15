@@ -1558,6 +1558,15 @@ export default function CounterApp() {
     const res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      // Branch guard (owner Dec 16): a stale branch id must never
+      // leave a khali till — clear the stored selection and retry
+      // once on the default Branch 1.
+      if (branchIdArg && /branch/i.test(String(data.error ?? ""))) {
+        try { window.localStorage.removeItem("asantech.retail.branch.v1"); } catch { /* ignore */ }
+        setBranchId("");
+        void load(undefined, counterNoArg);
+        return;
+      }
       setFatal(data.error ?? "The retail counter could not be loaded.");
       setLoading(false);
       return;
@@ -7884,9 +7893,24 @@ export default function CounterApp() {
     return <p className="p-6 text-sm text-muted">Loading the retail counter…</p>;
   }
   if (fatal) {
+    // Fallback UI (owner Dec 16): khali screen kabhi na aye —
+    // back / dashboard / retry hamesha kaam kare.
     return (
-      <div className="rounded-2xl border border-red-500/30 bg-red-500/[0.06] p-6 text-sm text-red-200">
-        {fatal}
+      <div className="mx-auto mt-10 max-w-md rounded-3xl border border-[#d4a017]/50 bg-[#fffaf0] p-6 text-center shadow-xl">
+        <p className="text-base font-black text-[#641414]">Counter could not load</p>
+        <p className="mt-2 text-sm font-medium text-[#5c4633]">{fatal}</p>
+        <p className="mt-1 text-sm font-medium text-[#5c4633]">Your shop data is safe.</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/retail/dashboard")}>
+            Go to Dashboard
+          </button>
+          <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
+            Back
+          </button>
+          <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { try { window.localStorage.removeItem("asantech.retail.branch.v1"); } catch { /* ignore */ } window.location.reload(); }}>
+            Retry on Branch 1
+          </button>
+        </div>
       </div>
     );
   }

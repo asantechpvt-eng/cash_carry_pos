@@ -687,7 +687,15 @@ export default function DashboardApp() {
       setData(res);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load the dashboard");
+      const message = e instanceof Error ? e.message : "Failed to load the dashboard";
+      // Branch guard (owner Dec 16): stale branch id after live
+      // import — fall back to all branches / Branch 1 instead of
+      // a khali dashboard. Back/dashboard hamesha kaam kare.
+      if (branch !== "all" && /branch/i.test(message)) {
+        setBranch("all");
+        return;
+      }
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -825,6 +833,20 @@ export default function DashboardApp() {
       />
 
       <ErrorBox error={error} onDismiss={() => setError(null)} />
+      {error && !data && !loading && (
+        <div className="mx-auto mt-8 max-w-md rounded-3xl border border-[#d4a017]/50 bg-[#fffaf0] p-6 text-center shadow-xl">
+          <p className="text-base font-black text-[#641414]">Dashboard could not load</p>
+          <p className="mt-2 text-sm font-medium text-[#5c4633]">Your shop data is safe.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => { setBranch("all"); setReloadKey((k) => k + 1); }}>
+              Open Branch 1 / All
+            </button>
+            <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
+              Back
+            </button>
+          </div>
+        </div>
+      )}
       {data && data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing only your own sales at your branch — other branches and cashiers are hidden from this view. Stock value and credit outstanding below are your branch&apos;s.
