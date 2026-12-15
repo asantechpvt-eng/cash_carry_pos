@@ -36,6 +36,11 @@ export interface DrawerMoneyEntry {
   /** Positive magnitude in paisa; direction comes from `kind`. */
   amount_paisa: number;
   created_by: string | null;
+  /** Actor's role when known. Owner office entries (supplier
+   *  payment / customer receipt / expense made from the owner
+   *  account) are branch money, never a counter's drawer — even
+   *  when the owner also opened that counter's session. */
+  created_by_role?: string | null;
   /** Recorded counter when the entry carries one (movements). */
   counter_no?: number | null;
   /** Shift/business date YYYY-MM-DD the entry belongs to. */
@@ -125,6 +130,7 @@ export function attributeDrawerEntry(
     return entry.counter_no;
   }
   if (!entry.created_by) return null;
+  if ((entry.created_by_role ?? "").toLowerCase() === "owner") return null;
   const ownSessions = sessions.filter(
     (s) =>
       s.opened_by === entry.created_by &&

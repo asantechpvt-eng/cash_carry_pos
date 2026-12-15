@@ -211,3 +211,25 @@ test("cash list carries no purchase return; dashboard/sales fetch returns", () =
   );
   assert.ok(countsStore.includes("fetchDrawerAttribution"));
 });
+
+test("owner office entries never charge a counter the owner opened", () => {
+  const ownerSessions = [
+    { counter_no: 78, opened_by: "owner", business_date: DATE, branch_id: "b1", opened_at: "2026-12-15T04:00:00Z" },
+  ];
+  const a = summarizeDrawerAttribution(
+    [
+      { kind: "supplier_payment", amount_paisa: 777700, created_by: "owner", created_by_role: "owner", business_date: DATE, created_at: "2026-12-15T10:00:00Z" },
+      { kind: "customer_receipt", amount_paisa: 666600, created_by: "owner", created_by_role: "owner", business_date: DATE, created_at: "2026-12-15T10:05:00Z" },
+    ],
+    ownerSessions,
+    [{ cashier_user_id: "owner", counter_no: 78, business_date: DATE, branch_id: "b1" }],
+  );
+  assert.equal(a.counters.get(78), undefined);
+  assert.equal(a.unattributed.supplier_payments_paisa, 777700);
+  assert.equal(a.unattributed.customer_receipts_paisa, 666600);
+  // Counter 78 drawer: float Rs500 + cash sale Rs3,000 = Rs3,500 exact.
+  assert.equal(
+    cashYouShouldHavePaisa({ floatPaisa: 50000, cashSalePaisa: 300000, moneyReceivedPaisa: 0, expensesPaisa: 0, supplierPaymentsPaisa: 0, safeDropsPaisa: 0 }),
+    350000,
+  );
+});

@@ -85,7 +85,10 @@ export async function GET(req: Request) {
   // `picker` = light id/name/sku rows for the pickers that share
   // this endpoint. With none of them the full catalog loads
   // exactly as before.
-  const qParam = (params.get("q") ?? "").trim();
+  // `search` is the same bounded exact-first slice as `q`
+  // (Dec 15 retest: ?search= was unrecognised and fell through to
+  // the full 46k catalog — 21-25s for an exact code).
+  const qParam = (params.get("q") ?? params.get("search") ?? "").trim();
   const barcodeParam = (params.get("barcode") ?? "").trim();
   const pickerMode = params.get("picker") === "1";
   const limitRaw = params.get("limit");

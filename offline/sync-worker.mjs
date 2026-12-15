@@ -13,23 +13,14 @@
 // No password or token is baked into the app files. Without the
 // config file the POS simply stays offline and selling continues.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 import { pushOutbox } from "./sync.mjs";
 import { importLiveData } from "./live-import.mjs";
 
-export function loadSyncConfig(dataDir) {
-  const file = join(dataDir, "sync-config.json");
-  if (!existsSync(file)) return null;
-  try {
-    const cfg = JSON.parse(readFileSync(file, "utf8"));
-    if (!cfg.serverUrl || !cfg.deviceToken) return null;
-    return cfg;
-  } catch {
-    return null;
-  }
-}
+export { loadSyncConfig } from "./sync-config.mjs";
+import { loadSyncConfig } from "./sync-config.mjs";
 
 export async function syncStatus(adminUrl) {
   const client = new pg.Client({ connectionString: adminUrl });

@@ -812,13 +812,18 @@ export function DayClosePopup({
         date,
         counter: String(counterNo),
       });
+      // Scope must match the session drawer exactly (Dec 15
+      // retest: branch was not passed, so My Today charged
+      // branch-level entries to this counter while the drawer
+      // did not — three different "Cash you should have").
+      if (branchId && branchId !== "all") query.set("branch", branchId);
       const res = await apiGet<DayCloseFetch>(`/api/retail/day-close?${query.toString()}`);
       setData(res);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load today's figures.");
     }
-  }, [date, counterNo]);
+  }, [date, counterNo, branchId]);
   useEffect(() => {
     void load();
   }, [load]);

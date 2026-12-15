@@ -454,8 +454,11 @@ export async function GET(req: Request) {
          SELECT e.created_at, 'expense' AS kind,
                 a.name AS title, e.paid_to AS party, e.paid_by, e.note,
                 e.paid_from AS method, -e.amount_paisa AS amount_paisa,
-                h.name AS h_office_name, e.created_by, NULL::int AS counter_no
+                h.name AS h_office_name, e.created_by, NULL::int AS counter_no,
+                lower(ro.name) AS created_by_role
            FROM expenses e JOIN accounts a ON a.id = e.account_id
+           LEFT JOIN users uu ON uu.id = e.created_by
+           LEFT JOIN roles ro ON ro.id = uu.role_id
            LEFT JOIN h_office_accounts h ON h.id = e.h_office_account_id
           WHERE e.expense_date = $1::date AND e.status = 'active'
             AND e.source_cash_count_id IS NULL${branchCondE("e.branch_id")}
@@ -468,7 +471,8 @@ export async function GET(req: Request) {
                 m.party_name, NULL AS paid_by, m.note, m.payment_method,
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa
                      ELSE m.amount_paisa END,
-                NULL AS h_office_name, m.created_by, m.counter_no
+                NULL AS h_office_name, m.created_by, m.counter_no,
+                NULL AS created_by_role
            FROM retail_cash_movements m
            LEFT JOIN accounts a ON a.id = m.account_head_id
           WHERE ${businessShiftDateSql("m.business_date", "m.created_at", shift)} = $1::date
@@ -476,14 +480,20 @@ export async function GET(req: Request) {
             AND m.source_cash_count_id IS NULL${branchCondE("m.branch_id")}
          UNION ALL
          SELECT t.created_at, 'customer_receipt', c.name, t.capital_person, NULL, t.note,
-                COALESCE(t.payment_method, 'cash'), -t.amount_paisa, NULL AS h_office_name, t.created_by, NULL::int AS counter_no
+                COALESCE(t.payment_method, 'cash'), -t.amount_paisa, NULL AS h_office_name, t.created_by, NULL::int AS counter_no,
+                lower(ro.name) AS created_by_role
            FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
+           LEFT JOIN users uu ON uu.id = t.created_by
+           LEFT JOIN roles ro ON ro.id = uu.role_id
           WHERE t.kind = 'payment'
             AND ${shiftDateSql("t.created_at", shift)} = $1::date${branchCondE("t.branch_id")}
          UNION ALL
          SELECT t.created_at, 'supplier_payment', sup.name, t.capital_person, NULL, t.note,
-                COALESCE(t.payment_method, 'cash'), t.amount_paisa, NULL AS h_office_name, t.created_by, NULL::int AS counter_no
+                COALESCE(t.payment_method, 'cash'), t.amount_paisa, NULL AS h_office_name, t.created_by, NULL::int AS counter_no,
+                lower(ro.name) AS created_by_role
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
+           LEFT JOIN users uu ON uu.id = t.created_by
+           LEFT JOIN roles ro ON ro.id = uu.role_id
           WHERE t.kind = 'payment'
             AND ${shiftDateSql("t.created_at", shift)} = $1::date${branchCondE("t.branch_id")}
 
@@ -509,6 +519,7 @@ export async function GET(req: Request) {
               kind: kind as "expense" | "supplier_payment" | "customer_receipt",
               amount_paisa: Math.abs(num(r.amount_paisa)),
               created_by: (r.created_by as string | null) ?? null,
+              created_by_role: (r.created_by_role as string | null) ?? null,
               business_date: date,
               created_at: r.created_at
                 ? new Date(r.created_at as string).toISOString()

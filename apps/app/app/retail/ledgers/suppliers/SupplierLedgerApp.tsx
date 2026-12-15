@@ -1119,7 +1119,7 @@ export default function SupplierLedgerApp({
                           </td>
                           <td className={`${tdCls} max-w-[76px] truncate py-2`} title={e.ref ?? undefined}>{e.ref ?? "—"}</td>
                           <td className={`${tdCls} max-w-[130px] truncate py-2`} title={e.note ?? undefined}>{e.note ?? "—"}</td>
-                          <td className={`${tdNumCls} py-2.5`}>
+                          <td className={`${tdNumCls} whitespace-nowrap py-2.5`}>
                             <SignedLedgerAmount paisa={cols.payment_paisa} />
                             {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "out" : null} /> : null}
                           </td>

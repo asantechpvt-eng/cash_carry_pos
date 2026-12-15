@@ -40,6 +40,7 @@ export interface DrawerAttributionData {
     counter_no: number | null;
     branch_id: string | null;
     business_date: string;
+    created_by_role?: string | null;
   }[];
 }
 
@@ -103,12 +104,15 @@ export async function fetchDrawerAttribution(
 
   const expVals: unknown[] = [from, to];
   const expRes = await client.query(
-    `SELECT amount_paisa, created_by, created_at,
-            expense_date::text AS business_date
-       FROM expenses
-      WHERE expense_date >= $1::date AND expense_date <= $2::date
-        AND status = 'active' AND source_cash_count_id IS NULL
-        AND paid_from = 'cash'${branchCond("branch_id", expVals)}`,
+    `SELECT e.amount_paisa, e.created_by, e.created_at,
+            e.expense_date::text AS business_date,
+            lower(r.name) AS created_by_role
+       FROM expenses e
+       LEFT JOIN users u ON u.id = e.created_by
+       LEFT JOIN roles r ON r.id = u.role_id
+      WHERE e.expense_date >= $1::date AND e.expense_date <= $2::date
+        AND e.status = 'active' AND e.source_cash_count_id IS NULL
+        AND e.paid_from = 'cash'${branchCond("e.branch_id", expVals)}`,
     expVals,
   );
   for (const r of expRes.rows) {
@@ -116,6 +120,7 @@ export async function fetchDrawerAttribution(
       kind: "expense",
       amount_paisa: num(r.amount_paisa),
       created_by: (r.created_by as string | null) ?? null,
+      created_by_role: (r.created_by_role as string | null) ?? null,
       business_date: String(r.business_date).slice(0, 10),
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
     });
@@ -127,13 +132,16 @@ export async function fetchDrawerAttribution(
   ) => {
     const vals: unknown[] = [from, to];
     const res = await client.query(
-      `SELECT amount_paisa, created_by, created_at,
-              ${shiftDateSql("created_at", shift)}::text AS business_date
-         FROM ${table}
-        WHERE kind = 'payment'
-          AND COALESCE(payment_method, 'cash') = 'cash'
-          AND ${shiftDateSql("created_at", shift)} >= $1::date
-          AND ${shiftDateSql("created_at", shift)} <= $2::date${branchCond("branch_id", vals)}`,
+      `SELECT t.amount_paisa, t.created_by, t.created_at,
+              ${shiftDateSql("t.created_at", shift)}::text AS business_date,
+              lower(r.name) AS created_by_role
+         FROM ${table} t
+         LEFT JOIN users u ON u.id = t.created_by
+         LEFT JOIN roles r ON r.id = u.role_id
+        WHERE t.kind = 'payment'
+          AND COALESCE(t.payment_method, 'cash') = 'cash'
+          AND ${shiftDateSql("t.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("t.created_at", shift)} <= $2::date${branchCond("t.branch_id", vals)}`,
       vals,
     );
     for (const r of res.rows) {
@@ -141,6 +149,7 @@ export async function fetchDrawerAttribution(
         kind,
         amount_paisa: Math.abs(num(r.amount_paisa)),
         created_by: (r.created_by as string | null) ?? null,
+        created_by_role: (r.created_by_role as string | null) ?? null,
         business_date: String(r.business_date).slice(0, 10),
         created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
       });
@@ -152,10 +161,12 @@ export async function fetchDrawerAttribution(
   // Manual (bill-less) returns: cash refund out of the drawer.
   const mrRes = await client.query(
     `SELECT r.created_by, u.full_name AS cashier_name,
+            lower(ro.name) AS created_by_role,
             r.total_paisa, r.refund_paisa, r.created_at,
             ${shiftDateSql("r.created_at", shift)}::text AS business_date
        FROM retail_sale_returns r
        LEFT JOIN users u ON u.id = r.created_by
+       LEFT JOIN roles ro ON ro.id = u.role_id
       WHERE r.sale_id IS NULL
         AND ${shiftDateSql("r.created_at", shift)} >= $1::date
         AND ${shiftDateSql("r.created_at", shift)} <= $2::date`,
@@ -168,6 +179,7 @@ export async function fetchDrawerAttribution(
       kind: "manual_return_refund",
       amount_paisa: num(r.refund_paisa),
       created_by: (r.created_by as string | null) ?? null,
+      created_by_role: (r.created_by_role as string | null) ?? null,
       business_date: businessDate,
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
     };
@@ -204,6 +216,7 @@ export async function fetchDrawerAttribution(
       counter_no: inBranch ? counterNo : null,
       branch_id: branchId,
       business_date: businessDate,
+      created_by_role: entry.created_by_role ?? null,
     });
   }
 
@@ -227,6 +240,7 @@ export async function fetchDrawerAttribution(
         kind: "manual_return_refund",
         amount_paisa: mr.refund_paisa,
         created_by: mr.cashier_user_id,
+        created_by_role: mr.created_by_role ?? null,
         business_date: mr.business_date,
       },
       scopedSessions,

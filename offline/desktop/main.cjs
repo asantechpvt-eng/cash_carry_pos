@@ -327,7 +327,7 @@ ipcMain.handle("offline:sync-setup", (_event, token) => {
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(
       join(DATA_DIR, "sync-config.json"),
-      JSON.stringify({ serverUrl: "https://cashcarry.asanaipos.com", token: clean }, null, 2),
+      JSON.stringify({ serverUrl: "https://cashcarry.asanaipos.com", deviceToken: clean }, null, 2),
       { mode: 0o600 },
     );
     scheduleSync();
@@ -811,9 +811,14 @@ async function bootCounter(cfg) {
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
       const found = await discoverMain(cfg);
-      const host = found ? found.host : cfg.mainHost;
+      // No saved-address fallback (Dec 15 retest): a counter may
+      // connect only when the main computer answers discovery NOW
+      // and says the owner account is logged in. The saved host
+      // alone proves neither — the main app may be closed with
+      // the POS server still running, or the owner logged out.
+      const host = found ? found.host : null;
       const port = found ? found.port : APP_PORT;
-      const ready = !!host && (!found || found.ownerReady) && (await probeMain(host, port));
+      const ready = !!host && found.ownerReady === true && (await probeMain(host, port));
       if (ready) {
         if (connectedHost !== host) {
           connectedHost = host;
@@ -899,15 +904,49 @@ async function boot() {
     return { action: "deny" };
   });
   installMenu();
-  // Counters may connect only while the owner account is logged in
-  // on this computer: leaving the login page means logged in,
-  // returning to it (logout) closes the gate again.
+  // Counters may connect only while the OWNER account is logged
+  // in on this computer (Dec 15 retest: any non-login page used
+  // to open the gate, so Counter 1 logged in on the main PC let
+  // counters in). Ask the POS itself who is signed in, with this
+  // window's session cookie; only role "owner" opens the gate.
+  const refreshOwnerReady = async () => {
+    try {
+      const cookies = await mainWindow.webContents.session.cookies.get({
+        url: `http://127.0.0.1:${APP_PORT}/`,
+      });
+      const header = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+      const role = await new Promise((resolve) => {
+        const req = http.get(
+          {
+            host: "127.0.0.1", port: APP_PORT, path: "/api/me",
+            timeout: 3000, headers: header ? { cookie: header } : {},
+          },
+          (res) => {
+            let raw = "";
+            res.on("data", (d) => { raw += d; });
+            res.on("end", () => {
+              try { resolve(JSON.parse(raw)?.role ?? null); }
+              catch { resolve(null); }
+            });
+          },
+        );
+        req.on("error", () => resolve(null));
+        req.on("timeout", () => { req.destroy(); resolve(null); });
+      });
+      ownerReady = role === "owner";
+    } catch {
+      ownerReady = false;
+    }
+  };
   const trackOwnerLogin = (_event, url) => {
     try {
       const path = new URL(url).pathname;
-      ownerReady = !path.startsWith("/login");
+      if (path.startsWith("/login")) ownerReady = false;
+      else void refreshOwnerReady();
     } catch { /* data: pages */ }
   };
+  // Logout / session expiry may not navigate: re-check regularly.
+  setInterval(() => { void refreshOwnerReady(); }, 15_000);
   mainWindow.webContents.on("did-navigate", trackOwnerLogin);
   mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
   await mainWindow.loadURL(`http://127.0.0.1:${APP_PORT}/`);

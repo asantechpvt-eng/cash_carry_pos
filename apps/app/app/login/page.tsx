@@ -52,6 +52,17 @@ export default function LoginPage() {
   // below (the local work is preserved and resumes after sign-in);
   // offline, or with a live session, the way back in is offered.
   const [local, setLocal] = useState<LocalSessionSnapshot | null>(null);
+  // Offline desktop POS: the server is THIS computer (localhost)
+  // or the main computer on the shop network — navigator.onLine
+  // only reports internet, so it must never block sign-in there.
+  const isLocalHost = () => {
+    const h = window.location.hostname.toLowerCase();
+    return (
+      h === "localhost" || h === "::1" || h.endsWith(".local") ||
+      /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    );
+  };
   const [offline, setOffline] = useState(false);
   const [sessionAlive, setSessionAlive] = useState<boolean | null>(null);
   useEffect(() => {
@@ -62,7 +73,7 @@ export default function LoginPage() {
     window.addEventListener("online", syncOnline);
     window.addEventListener("offline", syncOnline);
     let cancelled = false;
-    if (snap.identity && navigator.onLine) {
+    if (snap.identity && (navigator.onLine || isLocalHost())) {
       void (async () => {
         try {
           const r = await fetch("/api/me", {
@@ -170,7 +181,11 @@ export default function LoginPage() {
     // A fresh sign-in is a server round-trip: say so plainly and
     // immediately when the device is offline, instead of letting
     // the fetch fail into a bare "could not reach the server".
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (
+      typeof navigator !== "undefined" &&
+      !navigator.onLine &&
+      !isLocalHost()
+    ) {
       setError(
         "You're offline — sign-in needs an internet connection. Connect, then try again.",
       );

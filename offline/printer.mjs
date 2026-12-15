@@ -10,7 +10,9 @@
 // Job bytes: ESC @ init + text + line feeds + GS V 0 cut, sent raw
 // with `lp -d <printer> -o raw`. An unknown printer name falls back
 // to the CUPS default printer. CORS * + Allow-Private-Network so the
-// POS page can always reach it. Binds 127.0.0.1 only.
+// POS page can always reach it. Binds the LAN so a counter PC
+// prints on the main computer's printer (Dec 15 retest); only
+// loopback / private-network clients are answered.
 //
 // Started and stopped by offline/launcher.mjs together with the
 // database and the POS app. Plain Node, no extra install.
@@ -187,10 +189,32 @@ function printRawWindows(printer, job) {
   });
 }
 
+export function isPrivateClient(address) {
+  const a = String(address || "").replace(/^::ffff:/, "");
+  return (
+    a === "::1" || a.startsWith("127.") || a.startsWith("10.") ||
+    a.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[01])\./.test(a)
+  );
+}
+
 export function startPrinter({ port = 8080, env = process.env } = {}) {
   const server = createServer(async (req, res) => {
+    if (!isPrivateClient(req.socket?.remoteAddress)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ ok: false, error: "local-network-only" }));
+    }
+    const origin = req.headers.origin || "";
+    let allowOrigin = "*";
+    try {
+      const oh = new URL(origin).hostname.toLowerCase();
+      const localOrigin =
+        oh === "localhost" || oh.endsWith(".local") || isPrivateClient(oh);
+      // A public web page must not drive the shop printer: only
+      // the POS page itself (localhost / shop LAN) gets CORS.
+      if (origin && !localOrigin) allowOrigin = "null";
+    } catch { /* no Origin header: non-browser client */ }
     const cors = {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": allowOrigin,
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Access-Control-Allow-Private-Network": "true",
@@ -237,14 +261,14 @@ export function startPrinter({ port = 8080, env = process.env } = {}) {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve(server));
+    server.listen(port, "0.0.0.0", () => resolve(server));
   });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
   const server = await startPrinter({ port });
-  console.log(`Offline POS printer listening on http://127.0.0.1:${port}`);
+  console.log(`Offline POS printer listening on http://0.0.0.0:${port} (shop network only)`);
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

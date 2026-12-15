@@ -25,6 +25,27 @@
 
 export const ASANPRINT_BASE_URL = "http://localhost:8080";
 
+/** Where the printer service lives for THIS page (Dec 15 retest):
+ *  on the live website it is AsanPrint on this PC (localhost); in
+ *  the offline POS a counter loads the page from the main
+ *  computer, and the printer service runs on THAT computer — so a
+ *  private-LAN / .local page host targets the same host on :8080,
+ *  never the counter's own localhost (which has no printer). */
+export function asanPrintBaseUrl(hostname: string): string {
+  const h = hostname.toLowerCase();
+  const lan =
+    h.endsWith(".local") ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  return lan ? `http://${h}:8080` : ASANPRINT_BASE_URL;
+}
+
+function printerBaseUrl(): string {
+  if (typeof window === "undefined") return ASANPRINT_BASE_URL;
+  return asanPrintBaseUrl(window.location.hostname);
+}
+
 const DETECTION_CACHE_TTL_MS = 30_000;
 const STATUS_TIMEOUT_MS = 2_000;
 const PRINT_TIMEOUT_MS = 15_000;
@@ -41,7 +62,7 @@ async function fetchJson(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${ASANPRINT_BASE_URL}${path}`, {
+    const res = await fetch(`${printerBaseUrl()}${path}`, {
       ...init,
       signal: controller.signal,
     });

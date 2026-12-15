@@ -217,11 +217,11 @@ export function retailReceiptBodyHtml(
   // "Walking Customer" and the date each stay on one line.
   const infoCell = (label: string, value: string, labelWidth: number) =>
     label
-      ? `<span style="display:grid;grid-template-columns:${labelWidth}px 1fr;column-gap:5px;"><span style="color:#333;white-space:nowrap;font-size:10px;font-weight:600;">${label}:</span><strong>${value}</strong></span>`
+      ? `<span style="display:grid;grid-template-columns:${labelWidth}px 1fr;column-gap:4px;"><span style="color:#333;white-space:nowrap;font-size:9.5px;font-weight:600;">${label}:</span><strong style="white-space:nowrap;font-size:10px;">${value}</strong></span>`
       : "";
   const infoPair = (l: [string, string], r: [string, string]) =>
-    `<tr><td style="text-align:left;vertical-align:top;width:58%;padding:3px 6px 3px 0;">${infoCell(l[0], l[1], 86)}</td>` +
-    `<td style="text-align:left;vertical-align:top;width:42%;padding:3px 0 3px 6px;">${infoCell(r[0], r[1], 50)}</td></tr>`;
+    `<tr><td style="text-align:left;vertical-align:top;width:56%;padding:3px 6px 3px 0;">${infoCell(l[0], l[1], 76)}</td>` +
+    `<td style="text-align:left;vertical-align:top;width:44%;padding:3px 0 3px 6px;">${infoCell(r[0], r[1], 48)}</td></tr>`;
   const infoRows: string[] = [
     infoPair(
       ["INVOICE #", esc(receipt.order_label ?? "—")],

@@ -282,6 +282,15 @@ export async function POST(req: Request) {
     allowEmptyItems: !!billReturns,
   });
   if ("error" in parsed) return badRequest(parsed.error);
+  // Duplicate-bill guard (Dec 15 retest): every counter bill must
+  // carry its clientRef idempotency key. Without it the same POST
+  // twice made two bills; with it the replay returns the SAME
+  // bill. The till and offline sync always send one.
+  if (!parsed.clientRef) {
+    return badRequest(
+      "This bill has no duplicate-check key. Refresh the counter and try again.",
+    );
+  }
   // Per-user ticks (Dec 9): sell always; discount / typed price /
   // credit / return lines each need their own tick.
   const permDenied = await requirePermissions(

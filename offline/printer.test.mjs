@@ -59,3 +59,13 @@ cat > ${dir}/job.bin
     server.close();
   }
 });
+
+test("printer answers shop-network clients only", async () => {
+  const { isPrivateClient } = await import("./printer.mjs");
+  assert.equal(isPrivateClient("127.0.0.1"), true);
+  assert.equal(isPrivateClient("192.168.1.20"), true);
+  assert.equal(isPrivateClient("::ffff:10.0.0.5"), true);
+  assert.equal(isPrivateClient("172.16.0.9"), true);
+  assert.equal(isPrivateClient("8.8.8.8"), false);
+  assert.equal(isPrivateClient("172.32.0.9"), false);
+});

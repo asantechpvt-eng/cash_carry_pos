@@ -78,12 +78,12 @@ test("cash slip: reference layout — header, info box, table, counts, NET AMOUN
   // Info box.
   assert.match(html, /INVOICE #/);
   assert.match(html, /11111111/);
-  assert.match(html, /DATE:<\/span><strong>14\/11\/26/);
+  assert.match(html, /DATE:<\/span><strong[^>]*>14\/11\/26/);
   assert.match(html, /CUST NAME/);
   assert.match(html, /Walking Customer/);
   assert.doesNotMatch(html, /REFERENCE/);
   assert.doesNotMatch(html, /MOP/);
-  assert.match(html, /COUNTER:<\/span><strong>7/);
+  assert.match(html, /COUNTER:<\/span><strong[^>]*>7/);
   // Table.
   assert.match(html, /ITEM NAME/);
   assert.match(html, /RATE/);
