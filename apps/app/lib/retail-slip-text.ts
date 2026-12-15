@@ -81,12 +81,13 @@ export function retailReceiptText(
   // (Owner Dec 15, 2026 03:55 photo: right space, text left,
   // not premium) Font A at 44 chars left a blank strip on the
   // right; Font A at 48 cut both edges. Premium layout uses
-  // Font B (9-dot chars): 62 chars x 9 = 558 dots on the
-  // 576-dot printable area, centred with a 9-dot GS L left
-  // margin (9 + 558 + 9 = 576) — full width, nothing cut,
-  // more columns for a two-column info box and one-line items.
-  // 58mm: 40 chars x 9 = 360 on 384 printable, 12-dot margins.
-  const width = receipt.paper_width_mm === 58 ? 40 : 62;
+  // Font B (9-dot chars). Owner Dec 15 14:28: side space kam,
+  // full printable width, no cut — 63 chars x 9 = 567 dots on
+  // the 576-dot printable area, GS L left margin 4 dots
+  // (4 + 567 + 5 = 576): near edge-to-edge, still a safe
+  // 4-5 dot guard each side so nothing cuts.
+  // 58mm: 41 chars x 9 = 369 on 384 printable, 7-dot margin.
+  const width = receipt.paper_width_mm === 58 ? 41 : 63;
   const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
@@ -103,7 +104,7 @@ export function retailReceiptText(
   }
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
   // Title band in Font A (12-dot, larger) between full-width
-  // rules; 46 Font A chars = 552 dots, centred in the grid.
+  // rules; 47 Font A chars = 564 dots, centred in the grid.
   out.push("=".repeat(width));
   out.push(
     "\x1bM\x00" +
@@ -113,7 +114,7 @@ export function retailReceiptText(
           : receipt.is_return
             ? "SALES RETURN"
             : "SALES INVOICE",
-        receipt.paper_width_mm === 58 ? 30 : 46,
+        receipt.paper_width_mm === 58 ? 31 : 47,
       ) +
       "\x1bM\x01",
   );
@@ -200,12 +201,12 @@ export function retailReceiptText(
   // right edge as NET / CASH PAID / BALANCE below. 44 chars:
   // RATE ends 20, QTY 27, DISC. 34, TOTAL 44. 58mm (30):
   // RATE ends 13, QTY 18, DISC. 23, TOTAL 30.
-  // 62 chars: ITEM 26 | RATE 10 | QTY 7 | DISC. 8 | TOTAL 11.
-  // 40 chars: ITEM 16 | RATE 7 | QTY 5 | DISC. 5 | TOTAL 7.
-  const nameCol = width === 62 ? 26 : 16;
-  const totalCol = width === 62 ? 11 : 7;
-  const discCol = width === 62 ? 8 : 5;
-  const qtyCol = width === 62 ? 7 : 5;
+  // 63 chars: ITEM 27 | RATE 10 | QTY 7 | DISC. 8 | TOTAL 11.
+  // 41 chars: ITEM 17 | RATE 7 | QTY 5 | DISC. 5 | TOTAL 7.
+  const nameCol = width === 63 ? 27 : 17;
+  const totalCol = width === 63 ? 11 : 7;
+  const discCol = width === 63 ? 8 : 5;
+  const qtyCol = width === 63 ? 7 : 5;
   const rateCol = width - nameCol - totalCol - discCol - qtyCol;
   out.push(
     "ITEM NAME".padEnd(nameCol) +
@@ -312,7 +313,7 @@ export function retailReceiptText(
       row(
         receipt.is_return ? "REFUND" : "NET AMOUNT",
         `Rs ${money(receipt.grand_total_paisa)}`,
-        receipt.paper_width_mm === 58 ? 30 : 46,
+        receipt.paper_width_mm === 58 ? 31 : 47,
       ) +
       "\x1d!\x00\x1bM\x01",
   );
@@ -395,12 +396,12 @@ export function retailReceiptText(
   if (opts.bill) out.push(center("This bill is not a paid receipt.", width));
   out.push(center("Powered by asanaipos.com", width));
   // Premium full-width prefix: GS L sets the left margin in
-  // dots (9 on 80mm, 12 on 58mm) so the 62/40-char Font B
-  // grid sits centred on the printable area — right space
-  // gone, both edges safe. ESC M 1 = Font B, ESC E 1 = bold
+  // dots (4 on 80mm, 7 on 58mm) so the 63/41-char Font B
+  // grid spans the printable area — side space minimal,
+  // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
   // (owner Dec 15 01:29 bold/clear; Font B bold stays clear
   // at 9x17 and the title/NET lines switch to Font A).
-  const marginDots = receipt.paper_width_mm === 58 ? 12 : 9;
+  const marginDots = receipt.paper_width_mm === 58 ? 7 : 4;
   const boldPrefix =
     `\x1dL${String.fromCharCode(marginDots)}\x00` + "\x1bM\x01\x1bE\x01";
   // Feed before cut (owner Dec 15 13:43: slip neeche space ku —

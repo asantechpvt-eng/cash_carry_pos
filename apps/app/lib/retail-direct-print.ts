@@ -167,7 +167,7 @@ export async function sendPrinterTestPrint(input: {
     `Direct printing is working.${"\n".repeat(3)}`;
   try {
     if (await isAsanPrintRunning()) {
-      const sent = await printViaAsanPrint(printer, "\x1dL\x09\x00\x1bM\x01\x1bE\x01" + text);
+      const sent = await printViaAsanPrint(printer, "\x1dL\x04\x00\x1bM\x01\x1bE\x01" + text);
       return sent.ok ? "sent" : "failed";
     }
   } catch {

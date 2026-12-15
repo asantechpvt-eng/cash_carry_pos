@@ -84,7 +84,7 @@ export function RetailReceipt({
   return (
     <>
       <style>{SCREEN_HIDE_CSS}</style>
-      <div className="receipt-print retail-receipt-print mx-auto max-w-[352px] rounded-sm bg-white p-3 font-sans text-[13px] font-bold leading-5 text-neutral-900">
+      <div className="receipt-print retail-receipt-print mx-auto max-w-[372px] rounded-sm bg-white px-1 py-3 font-sans text-[13px] font-bold leading-5 text-neutral-900">
         <div className="text-center">
           {/* Owner Dec 15: Alkareem logo at the top instead of
               the shop name (cropped B/W, big and clean);

@@ -52,12 +52,12 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /YOU HAVE SAVED Rs\. 90/);
   assert.doesNotMatch(text, /restaurant|kitchen|takeaway|dine/i);
   // ESC/POS bold/Font A prefix (owner Dec 15 01:29).
-  assert.ok(text.startsWith("\x1dL\x09\x00\x1bM\x01\x1bE\x01"));
+  assert.ok(text.startsWith("\x1dL\x04\x00\x1bM\x01\x1bE\x01"));
   const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
   for (const line of printable.split("\n")) {
-    // Premium Font B grid: 62 chars x 9 dots + 9-dot margins
+    // Premium Font B grid: 63 chars x 9 dots + 4/5-dot margins
     // = 576 printable, full width, amounts fully inside.
-    assert.ok(line.length <= 62, `line too wide (${line.length}): ${line}`);
+    assert.ok(line.length <= 63, `line too wide (${line.length}): ${line}`);
   }
 });
 
@@ -115,7 +115,7 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   // Amounts complete at the right edge, never cut (Dec 15:
   // CASH PAID 220 printed "20" at 48 chars).
   const cashLine = text.split("\n").find((l) => l.includes("CASH PAID")) ?? "";
-  assert.ok(cashLine.endsWith("1,350") && cashLine.length === 62, cashLine);
+  assert.ok(cashLine.endsWith("1,350") && cashLine.length === 63, cashLine);
 });
 
 test("test print is a separate payload with feed, bill has no test header", async () => {
@@ -181,10 +181,10 @@ test("text slip: branch address + phones under header, long item name wraps full
   assert.ok(lines.some((l) => l.startsWith("..")), "short dot name prints as-is");
   // Bold/Font A prefix + double-height NET (owner Dec 15
   // 01:29: font bold karo clear nahi aata).
-  assert.ok(text.startsWith("\x1dL\x09\x00\x1bM\x01\x1bE\x01"), "premium Font B prefix");
+  assert.ok(text.startsWith("\x1dL\x04\x00\x1bM\x01\x1bE\x01"), "premium Font B prefix");
   assert.match(text, /\x1bM\x00\x1d!\x01NET AMOUNT.*\x1d!\x00\x1bM\x01/);
   const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
-  for (const line of printable.split("\n")) assert.ok(line.length <= 62, line);
+  for (const line of printable.split("\n")) assert.ok(line.length <= 63, line);
 });
 
 test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details below", async () => {
@@ -233,36 +233,36 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
     { bill: false },
   );
   const lines = text
-    .replace(/\x1dL\x09\x00\x1bM\x01\x1bE\x01/, "")
+    .replace(/\x1dL\x04\x00\x1bM\x01\x1bE\x01/, "")
     .replace(/\x1bM[\x00\x01]/g, "")
     .replace(/\x1d![\x00\x01]/g, "")
     .split("\n");
-  // Rules span the full 62-char grid (right space gone).
-  assert.ok(lines.some((l) => l === "-".repeat(62)));
-  assert.ok(lines.some((l) => l === "=".repeat(62)));
+  // Rules span the full 63-char grid (right space gone).
+  assert.ok(lines.some((l) => l === "-".repeat(63)));
+  assert.ok(lines.some((l) => l === "=".repeat(63)));
   // Two-column info: invoice + date share one line.
   const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
   assert.match(inv, /INVOICE #:.*DATE:/);
   const cust = lines.find((l) => l.includes("CUST NAME")) ?? "";
   assert.match(cust, /CUST NAME:.*COUNTER:/);
-  // Item header/figures share column ends at col 62; the item
+  // Item header/figures share column ends at col 63; the item
   // name and figures share one line.
   const head = lines.find((l) => l.includes("ITEM NAME")) ?? "";
-  assert.equal(head.length, 62, head);
+  assert.equal(head.length, 63, head);
   assert.ok(head.endsWith("TOTAL"), head);
-  assert.equal(head.indexOf("RATE") + 4, 36, head);
-  assert.equal(head.indexOf("QTY") + 3, 43, head);
-  assert.equal(head.indexOf("DISC.") + 5, 51, head);
+  assert.equal(head.indexOf("RATE") + 4, 37, head);
+  assert.equal(head.indexOf("QTY") + 3, 44, head);
+  assert.equal(head.indexOf("DISC.") + 5, 52, head);
   const figures = lines.find((l) => /300\s+3\.00\s+90\s+810$/.test(l)) ?? "";
-  assert.equal(figures.length, 62, figures);
-  // CASH / BALANCE amounts on the same right edge (col 62);
-  // NET is Font A 46 chars (552 dots, same visual edge).
+  assert.equal(figures.length, 63, figures);
+  // CASH / BALANCE amounts on the same right edge (col 63);
+  // NET is Font A 47 chars (564 dots, same visual edge).
   for (const label of ["CASH PAID", "BALANCE"]) {
     const line = lines.find((l) => l.includes(label)) ?? "";
-    assert.equal(line.length, 62, line);
+    assert.equal(line.length, 63, line);
   }
   const net = lines.find((l) => l.includes("NET AMOUNT")) ?? "";
-  assert.equal(net.length, 46, net);
+  assert.equal(net.length, 47, net);
 });
 
 test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () => {

@@ -45,7 +45,7 @@ function docWrap(widthPx: number, body: string): string {
     // Safe side margins + balanced bottom feed (owner Dec 15
     // photos: edges cut, previous footer stuck, then too much
     // bottom space — 12px clears the cutter, minimal tail).
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 10px 12px;page-break-after:always;">${body}</div></body></html>`
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 12px;page-break-after:always;">${body}</div></body></html>`
   );
 }
 
@@ -112,11 +112,11 @@ export function retailReceiptHtml(
   opts: { bill: boolean; printBalance?: boolean },
 ): string {
   return docWrap(
-    // Premium full width (owner Dec 15 03:55: right space,
-    // text left): 352px content + 10px side padding spans the
-    // 80mm printable area edge to edge without cutting (the
-    // old 320px left the right strip blank).
-    receipt.paper_width_mm === 58 ? 248 : 352,
+    // Premium full width (owner Dec 15 03:55 right space;
+    // Dec 15 14:28 side space kam): 364px content + 4px side
+    // padding spans the 80mm printable area edge to edge
+    // without cutting (same 372px total, wider content).
+    receipt.paper_width_mm === 58 ? 260 : 364,
     retailReceiptBodyHtml(receipt, opts),
   );
 }
@@ -247,7 +247,7 @@ export function retailReceiptBodyHtml(
     );
   }
   parts.push(
-    `<div style="border:1.5px solid #111;margin-top:6px;padding:8px 10px;font-size:10.5px;line-height:1.5;">` +
+    `<div style="border:1.5px solid #111;margin-top:6px;padding:8px 6px;font-size:10.5px;line-height:1.5;">` +
       `<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${infoRows.join("")}</table></div>`,
   );
 
