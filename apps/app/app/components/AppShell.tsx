@@ -1068,6 +1068,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // shown and Update reloads to the newest deployed build.
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+  // Update progress percent/status (owner Dec 15): sidebar Update
+  // button shows Checking / Updating 45% / Update ready.
+  const [updateInfo, setUpdateInfo] = useState<{
+    status: string; percent: number | null; version: string | null;
+  } | null>(null);
+  useEffect(() => {
+    const bridge = (window as unknown as {
+      offlineApp?: { updateStatus?: () => Promise<{ status: string; percent: number | null; version: string | null }> };
+    }).offlineApp;
+    if (!bridge?.updateStatus) return;
+    const poll = async () => {
+      try { setUpdateInfo(await bridge.updateStatus!()); } catch { /* live web */ }
+    };
+    void poll();
+    const t = setInterval(() => void poll(), 1000);
+    return () => clearInterval(t);
+  }, []);
   // Visible Sync panel (owner Dec 15) — offline desktop only.
   const [syncToken, setSyncToken] = useState("");
   const [syncSetupMsg, setSyncSetupMsg] = useState<string | null>(null);
@@ -2545,11 +2562,35 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               className="shell-navlink flex w-full items-center gap-3 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:opacity-60"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
-              <span className="shell-navlabel">{updateBusy ? "Checking…" : "Update"}</span>
+              <span className="shell-navlabel">
+                {updateInfo?.status === "downloading"
+                  ? `Updating ${updateInfo.percent ?? 0}%`
+                  : updateInfo?.status === "ready"
+                    ? "Update ready"
+                    : updateInfo?.status === "checking" || updateBusy
+                      ? "Checking…"
+                      : updateInfo?.status === "up-to-date"
+                        ? "Up to date"
+                        : "Update"}
+              </span>
               <span className="shell-navlabel ml-auto text-xs font-semibold opacity-90">
                 {appVersion ? `v${appVersion}` : ""}
               </span>
             </button>
+            {updateInfo?.status === "downloading" && (
+              <div className="shell-navlabel px-1" aria-label={`Update downloading ${updateInfo.percent ?? 0} percent`}>
+                <div className="h-2 overflow-hidden rounded-full bg-emerald-100">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all"
+                    style={{ width: `${updateInfo.percent ?? 0}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                  Update downloading… {updateInfo.percent ?? 0}%
+                  {updateInfo.version ? ` (v${updateInfo.version})` : ""}
+                </p>
+              </div>
+            )}
             {syncInfo && (
               <div className="shell-navlabel rounded-lg border-2 border-emerald-500/60 bg-emerald-50 px-3 py-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">

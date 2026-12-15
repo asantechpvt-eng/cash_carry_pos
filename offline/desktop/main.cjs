@@ -351,30 +351,64 @@ ipcMain.handle("offline:open-log", () => {
   return true;
 });
 
+// Update progress (owner Dec 15): percent/status visible in the
+// sidebar Update button so it is clear an update is downloading.
+let updateState = { status: "idle", percent: null, version: null };
+let updateListenersReady = false;
+ipcMain.handle("offline:update-status", () => updateState);
 function checkForUpdates(manual) {
   if (!autoUpdater || !app.isPackaged) {
+    updateState = { status: "idle", percent: null, version: VERSION };
     if (manual) dialog.showMessageBox({ message: `Version ${VERSION}. Update check runs in the installed app.` });
     return;
   }
   autoUpdater.autoDownload = true;
-  autoUpdater.once("update-available", (info) => {
-    dialog.showMessageBox({ message: `Update ${info.version} found — downloading. Your shop data stays safe.` });
-  });
-  autoUpdater.once("update-not-available", () => {
-    if (manual) dialog.showMessageBox({ message: `Version ${VERSION} — the app is up to date.` });
-  });
-  autoUpdater.once("update-downloaded", async (info) => {
-    const r = await dialog.showMessageBox({
-      type: "question", buttons: ["Update now", "Later"], defaultId: 0,
-      message: `Update ${info.version} is ready. Install now? Shop data will not be deleted and the app opens straight to login.`,
+  if (!updateListenersReady) {
+    updateListenersReady = true;
+    autoUpdater.on("checking-for-update", () => {
+      updateState = { status: "checking", percent: null, version: null };
     });
-    if (r.response === 0) { stopAll(); autoUpdater.quitAndInstall(false, true); }
-  });
-  autoUpdater.once("error", (e) => {
-    log(`Update check: ${e.message}`);
-    if (manual) dialog.showMessageBox({ message: "Could not check for updates — please check the internet connection." });
-  });
-  autoUpdater.checkForUpdates().catch((e) => log(`Update: ${e.message}`));
+    autoUpdater.on("update-available", (info) => {
+      updateState = { status: "downloading", percent: 0, version: info.version };
+      dialog.showMessageBox({ message: `Update ${info.version} found — downloading. Your shop data stays safe.` });
+    });
+    autoUpdater.on("download-progress", (progress) => {
+      updateState = {
+        status: "downloading",
+        percent: Math.max(0, Math.min(100, Math.round(progress.percent || 0))),
+        version: updateState.version,
+      };
+    });
+    autoUpdater.on("update-not-available", () => {
+      updateState = { status: "up-to-date", percent: null, version: VERSION };
+    });
+    autoUpdater.on("update-downloaded", async (info) => {
+      updateState = { status: "ready", percent: 100, version: info.version };
+      const r = await dialog.showMessageBox({
+        type: "question", buttons: ["Update now", "Later"], defaultId: 0,
+        message: `Update ${info.version} is ready. Install now? Shop data will not be deleted and the app opens straight to login.`,
+      });
+      if (r.response === 0) { stopAll(); autoUpdater.quitAndInstall(false, true); }
+    });
+    autoUpdater.on("error", (e) => {
+      updateState = { status: "error", percent: null, version: null };
+      log(`Update check: ${e.message}`);
+    });
+  }
+  updateState = { status: "checking", percent: null, version: null };
+  autoUpdater.checkForUpdates()
+    .then((result) => {
+      if (!result?.updateInfo || result.updateInfo.version === VERSION) {
+        if (manual && updateState.status === "checking") {
+          dialog.showMessageBox({ message: `Version ${VERSION} — the app is up to date.` });
+        }
+      }
+    })
+    .catch((e) => {
+      updateState = { status: "error", percent: null, version: null };
+      log(`Update: ${e.message}`);
+      if (manual) dialog.showMessageBox({ message: "Could not check for updates — please check the internet connection." });
+    });
 }
 
 function syncNow(manual) {
