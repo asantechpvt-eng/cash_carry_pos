@@ -83,7 +83,7 @@ export async function seedShop(adminUrl, offlineDir) {
           WHERE p.tenant_id = $1
             AND p.name IN ('Demo Tea 250g', 'Demo Sugar 1kg')
             AND NOT EXISTS (
-              SELECT 1 FROM retail_sale_lines l WHERE l.product_id = p.id
+              SELECT 1 FROM retail_sale_items l WHERE l.product_id = p.id
             )`,
         [tenantId],
       );
