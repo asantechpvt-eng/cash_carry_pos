@@ -136,7 +136,11 @@ function psql(binDir, env, args, db = DB_NAME) {
   const url = `postgres://postgres@127.0.0.1:${PG_PORT}/${db}`;
   const r = spawnSync(
     join(binDir, "psql" + EXE),
-    [url, "-v", "ON_ERROR_STOP=1", "-q", ...args],
+    // -d form: Windows psql treats a bare connection string as the
+    // dbname positional and ignores every option after it (run 6:
+    // "extra command-line argument ON_ERROR_STOP=1 ignored", the
+    // CREATE DATABASE never ran).
+    ["-d", url, "-v", "ON_ERROR_STOP=1", "-q", ...args],
     { encoding: "utf8", timeout: 60_000, windowsHide: true, env: { ...process.env, PGPASSWORD: "", PGCONNECT_TIMEOUT: "5" } },
   );
   if (r.status !== 0) {
