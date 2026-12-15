@@ -31,6 +31,8 @@
 // ceiling-locked ticks greyed with the reason, and the server
 // refuses to store them for a role that cannot hold them.
 
+import { allReports } from "@/lib/retail-reports-hub";
+
 export const PERMISSION_GROUPS = [
   { key: "counter", label: "Counter" },
   { key: "stock", label: "Stock & Products" },
@@ -55,7 +57,7 @@ export interface PermissionDef {
 const COUNTER_ROLES = ["owner", "supervisor", "cashier", "salesman"] as const;
 const SENIOR = ["owner", "supervisor"] as const;
 
-export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
+const BASE_PERMISSIONS: readonly PermissionDef[] = [
   // Counter
   { key: "sell", group: "counter", label: "Make sales", meaning: "Open the counter and complete bills.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "discount", group: "counter", label: "Give discount", meaning: "Type a line or bill discount, coupon or loyalty points at the counter.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
@@ -82,7 +84,7 @@ export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
   { key: "supplier_payment", group: "money", label: "Pay supplier", meaning: "Record a payment to a supplier.", roles: ["owner", "supervisor", "cashier", "accountant", "purchaser"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customer_receipt", group: "money", label: "Receive customer payment", meaning: "Record money received from a credit customer.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "banks_manage", group: "money", label: "Bank accounts", meaning: "Add / edit the shop bank accounts used for card and transfer payments.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
-  { key: "accounts_view", group: "money", label: "Accounts (journal)", meaning: "Open Accounts: account transactions and account heads screens. Payments are recorded in Customer / Supplier/Vendor. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
+  { key: "accounts_view", group: "money", label: "Accounts (journal)", meaning: "Open Accounts: account transactions and account heads screens. Payments are recorded in Customer Ledger / Supplier Ledger. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
   // Admin
   { key: "users_manage", group: "admin", label: "Manage users", meaning: "Add / edit users, salespersons and their permissions. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
   { key: "settings_manage", group: "admin", label: "Change settings", meaning: "Change shop settings. Owner only, unless the owner ticks this for a manager.", roles: SENIOR, legacyRoles: ["owner"] },
@@ -91,7 +93,106 @@ export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
   { key: "promotions_manage", group: "admin", label: "Promotions", meaning: "Create and edit discount schemes, coupons and product default discounts. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
 ] as const;
 
+
+/** One tick per hub report (owner Dec 15: reports andar kn kn c
+ *  reports access deni — fully breakdown). Legacy: supervisor +
+ *  accountant (they had See reports) keep every report; cashier
+ *  gets none until ticked, so Counter defaults are unchanged. */
+export const REPORT_PERMISSION_KEYS: readonly string[] = allReports().map(
+  (r) => `report:${r.id}`,
+);
+const REPORT_PERMISSIONS: readonly PermissionDef[] = allReports().map((r) => ({
+  key: `report:${r.id}`,
+  group: "reports" as const,
+  label: r.title,
+  meaning: r.title,
+  roles: ["owner", "supervisor", "cashier", "accountant"],
+  legacyRoles: ["owner", "supervisor", "accountant"],
+}));
+export const RETAIL_PERMISSIONS: readonly PermissionDef[] = [
+  ...BASE_PERMISSIONS,
+  ...REPORT_PERMISSIONS,
+];
+
 export type RetailPermissionKey = (typeof RETAIL_PERMISSIONS)[number]["key"];
+
+// Permission breakdown by main tab (owner Dec 15, 2026): the
+// access matrix columns are the sidebar tab names. Clicking a
+// tab opens its inner options; each inner option is one of the
+// permission ticks above, so the server gates stay exactly the
+// same. Main tick ON (any inner ticked) = the tab shows in that
+// user's sidebar with only the ticked inner work open; main tick
+// OFF (no inner ticked) = the tab does not show at all. A tick
+// can belong to more than one tab (e.g. See reports opens
+// Reports, Sales and Dashboard) — the popup says so plainly.
+export interface PermissionTab {
+  key: string;
+  label: string;
+  href: string;
+  inner: readonly string[];
+}
+
+export const PERMISSION_TABS: readonly PermissionTab[] = [
+  { key: "counter", label: "Sale And Return", href: "/retail/counter", inner: ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale"] },
+  { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"] },
+  { key: "shift-close", label: "Shift Close", href: "/retail/day-close", inner: ["day_close"] },
+  { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view"] },
+  { key: "reports", label: "Reports", href: "/retail/reports", inner: [...REPORT_PERMISSION_KEYS, "profit_view", "export_data"] },
+  { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
+  { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses", "export_data"] },
+  { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"] },
+  { key: "top-selling", label: "Top Selling", href: "/retail/top-selling", inner: ["reports_view"] },
+  { key: "other-income", label: "Other Income", href: "/retail/manual-profits", inner: ["profit_view", "accounts_view"] },
+  { key: "account-transactions", label: "Account Transactions", href: "/retail/accounts/transactions", inner: ["accounts_view", "export_data"] },
+  { key: "customer", label: "Customer Ledger", href: "/retail/credit", inner: ["customers_manage", "customer_receipt", "credit_sale"] },
+  { key: "supplier-vendor", label: "Supplier Ledger", href: "/retail/ledgers/suppliers", inner: ["supplier_payment", "purchase"] },
+  { key: "head-office", label: "Head Office", href: "/retail/h-office", inner: ["expenses", "reports_view"] },
+  { key: "supplier", label: "Supplier", href: "/retail/suppliers", inner: ["purchase", "supplier_payment"] },
+  { key: "products", label: "Product Definition", href: "/retail/products", inner: ["products_manage", "delete_product", "labels", "stock_view"] },
+  { key: "categories", label: "Categories", href: "/retail/categories", inner: ["products_manage"] },
+  { key: "prices", label: "Product Price", href: "/retail/prices", inner: ["price_change", "products_manage"] },
+  { key: "branch-prices", label: "Branch Prices", href: "/retail/branch-prices", inner: ["price_change"] },
+  { key: "stock", label: "Stock", href: "/retail/stock", inner: ["stock_view", "stock_adjust", "labels", "export_data"] },
+  { key: "grn", label: "Goods Received Note", href: "/retail/purchases", inner: ["purchase", "stock_view", "labels"] },
+  { key: "purchase-return", label: "Purchase Return", href: "/retail/purchase-returns", inner: ["purchase", "stock_view"] },
+  { key: "transfers", label: "Transfers", href: "/retail/transfers", inner: ["stock_view", "stock_adjust"] },
+  { key: "payroll", label: "Payroll & HR", href: "/payroll", inner: ["payroll_manage"] },
+  { key: "branches", label: "Branches", href: "/retail/branches", inner: ["branches_manage"] },
+  { key: "departments", label: "Departments", href: "/retail/departments", inner: ["branches_manage"] },
+  { key: "settings", label: "Settings", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"] },
+  { key: "users", label: "Users", href: "/retail/users", inner: ["users_manage"] },
+] as const;
+
+/** Inner ticks of a tab that this user currently holds. */
+export function tabTickedInner(tab: PermissionTab, ticks: readonly string[]): string[] {
+  return tab.inner.filter((k) => ticks.includes(k));
+}
+
+/** Main tick state: ON when any inner option is ticked. */
+export function tabMainOn(tab: PermissionTab, ticks: readonly string[]): boolean {
+  return tabTickedInner(tab, ticks).length > 0;
+}
+
+/** Other tabs that share an inner tick (shown in the popup). */
+export function tabsSharingTick(key: string, exceptTabKey: string): string[] {
+  return PERMISSION_TABS.filter((t) => t.key !== exceptTabKey && t.inner.includes(key)).map(
+    (t) => t.label,
+  );
+}
+
+/**
+ * Apply a tab popup save: replace only this tab's inner ticks in
+ * the user's full tick set; every other tick stays untouched.
+ */
+export function applyTabTicks(
+  currentTicks: readonly string[],
+  tab: PermissionTab,
+  nextInner: readonly string[],
+): string[] {
+  const kept = currentTicks.filter((k) => !tab.inner.includes(k));
+  const added = tab.inner.filter((k) => nextInner.includes(k));
+  return [...kept, ...added];
+}
 
 export const RETAIL_PERMISSION_KEYS = RETAIL_PERMISSIONS.map((p) => p.key);
 
@@ -112,11 +213,19 @@ export function permissionLabel(key: string): string {
   return permissionDef(key)?.label ?? key;
 }
 
+/** Counter replaced Cashier (owner Dec 15); ceilings/legacy lists
+ *  still key the counter seat as "cashier" internally. */
+function seatRole(role: string | null | undefined): string | null {
+  if (!role) return null;
+  return role === "counter" ? "cashier" : role;
+}
+
 /** May this role hold this tick at all? */
 export function roleCanHoldPermission(
   role: string | null | undefined,
   key: string,
 ): boolean {
+  role = seatRole(role);
   if (!role) return false;
   if (role === "owner") return true;
   return permissionDef(key)?.roles.includes(role) ?? false;
@@ -126,6 +235,7 @@ export function roleCanHoldPermission(
 export function legacyPermissionsForRole(
   role: string | null | undefined,
 ): string[] {
+  role = seatRole(role);
   if (role === "owner") return [...RETAIL_PERMISSION_KEYS];
   if (!role) return [];
   return RETAIL_PERMISSIONS.filter((p) => p.legacyRoles.includes(role)).map(
@@ -140,7 +250,7 @@ export function legacyPermissionsForRole(
 export function presetPermissionsForRole(
   role: string | null | undefined,
 ): string[] {
-  switch (role) {
+  switch (seatRole(role)) {
     case "owner":
       return [...RETAIL_PERMISSION_KEYS];
     case "supervisor":
@@ -162,7 +272,7 @@ export function presetPermissionsForRole(
       return [
         "stock_view", "reports_view", "profit_view", "export_data",
         "day_close", "expenses", "supplier_payment", "customer_receipt",
-        "banks_manage", "payroll_manage",
+        "banks_manage", "payroll_manage", ...REPORT_PERMISSION_KEYS,
       ];
     case "purchaser":
       return ["stock_view", "purchase", "products_manage", "labels"];
@@ -189,15 +299,34 @@ export function effectivePermissions(
   role: string | null | undefined,
   rows: readonly UserPermissionRow[],
 ): string[] {
+  role = seatRole(role);
   if (role === "owner") return [...RETAIL_PERMISSION_KEYS];
   if (!role) return [];
   const stored = new Map(rows.map((r) => [r.permission, r.allowed]));
   const legacy = new Set(legacyPermissionsForRole(role));
-  return RETAIL_PERMISSIONS.filter((p) => {
+  const effective = RETAIL_PERMISSIONS.filter((p) => {
     if (!p.roles.includes(role)) return false;
     const row = stored.get(p.key);
     return row !== undefined ? row : legacy.has(p.key);
   }).map((p) => p.key);
+  // (Dec 15 audit) "See reports" ticked on its own must open the
+  // reports in the same session — ticks are read fresh from the
+  // DB on every request, but each report gate checks its own
+  // report:* tick, so reports_view alone still 403'd. When no
+  // individual report is ticked, reports_view grants them all;
+  // once the owner ticks specific reports (the Dec 15 breakdown),
+  // that narrower set wins exactly as ticked.
+  if (
+    effective.includes("reports_view") &&
+    !effective.some((k) => k.startsWith("report:"))
+  ) {
+    for (const key of REPORT_PERMISSION_KEYS) {
+      if (roleCanHoldPermission(role, key) && !effective.includes(key)) {
+        effective.push(key);
+      }
+    }
+  }
+  return effective;
 }
 
 export function hasEffectivePermission(

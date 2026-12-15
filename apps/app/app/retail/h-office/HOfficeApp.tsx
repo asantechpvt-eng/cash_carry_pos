@@ -114,6 +114,7 @@ export default function HOfficeApp() {
   const [accountModal, setAccountModal] = useState<Account | "new" | null>(null);
   const [moneyModal, setMoneyModal] = useState<"receive" | "pay" | null>(null);
   const [search, setSearch] = useState("");
+  const [isOwner, setIsOwner] = useState(false);
 
   const branch = readStoredRetailBranch();
   const branchQs = branch ? `&branch=${encodeURIComponent(branch)}` : "";
@@ -126,7 +127,9 @@ export default function HOfficeApp() {
         accounts: Account[];
         banks: Bank[];
         detail: { entries: Entry[] } | null;
+        is_owner?: boolean;
       }>(`/api/retail/h-office${qs}`);
+      setIsOwner(d.is_owner === true);
       setAccounts(d.accounts ?? []);
       setBanks(d.banks ?? []);
       setEntries(d.detail?.entries ?? []);
@@ -195,9 +198,11 @@ export default function HOfficeApp() {
             <Link href="/retail/reports?report=h-office" className={btnGhostCls}>
               Reports →
             </Link>
-            <button type="button" className={btnCls} onClick={() => setAccountModal("new")}>
-              + Add Head Office Account
-            </button>
+            {isOwner && (
+              <button type="button" className={btnCls} onClick={() => setAccountModal("new")}>
+                + Add Head Office Account
+              </button>
+            )}
           </>
         }
       />
@@ -240,7 +245,7 @@ export default function HOfficeApp() {
           <div className="mt-3 space-y-2">
             {visible.length === 0 && (
               <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
-                No Head Office account yet. Press + Add Head Office Account to make the first ledger.
+                No Head Office account yet. The owner can add the first account here.
               </p>
             )}
             {visible.map((a) => (

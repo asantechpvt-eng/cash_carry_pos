@@ -24,6 +24,11 @@ import {
 } from "@/lib/retail-roles-core";
 
 export const RETAIL_USER_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Plain username, no @ needed (owner Dec 15): letters/numbers/dot/dash/underscore. */
+export const RETAIL_USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+export function isValidLoginUsername(v: string): boolean {
+  return RETAIL_USER_EMAIL_RE.test(v) || RETAIL_USERNAME_RE.test(v);
+}
 
 export interface RetailUserCreate {
   name: string;
@@ -44,12 +49,14 @@ export interface RetailUserCreate {
 export interface RetailUserUpdate {
   name: string;
   phone: string | null;
+  /** New login username/email; null = unchanged. */
+  email: string | null;
 }
 
 /** Parse POST /api/retail/users. Returns the cleaned fields or a
  *  plain error string (the route turns it into a 400). Password/PIN
  *  strength is checked by the route with the shared rules (password
- *  >= 8, PIN 4-6 digits via lib/pin) so the messages match the rest
+ *  >= 4, PIN 4-6 digits via lib/pin) so the messages match the rest
  *  of the product; this parser only shapes the fields. */
 export function parseRetailUserCreate(
   body: Record<string, unknown> | null | undefined,
@@ -66,8 +73,8 @@ export function parseRetailUserCreate(
     return { name, email: "", phone, role: null, password: "", pin: null, branchId, recordOnly: true };
   }
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  if (!RETAIL_USER_EMAIL_RE.test(email)) {
-    return { error: "Login email is invalid" };
+  if (!isValidLoginUsername(email)) {
+    return { error: "Username is invalid — use letters, numbers, dot, dash or underscore, or a full email" };
   }
   if (!isRetailMatrixRole(body.role)) {
     return {
@@ -89,7 +96,11 @@ export function parseRetailUserUpdate(
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name || name.length > 160) return { error: "User name is required" };
   const phone = typeof body.phone === "string" ? body.phone.trim() || null : null;
-  return { name, phone };
+  const email = typeof body.email === "string" && body.email.trim() !== "" ? body.email.trim().toLowerCase() : null;
+  if (email !== null && !isValidLoginUsername(email)) {
+    return { error: "Username is invalid — use letters, numbers, dot, dash or underscore, or a full email" };
+  }
+  return { name, phone, email };
 }
 
 // ---------------------------------------------------------------------------

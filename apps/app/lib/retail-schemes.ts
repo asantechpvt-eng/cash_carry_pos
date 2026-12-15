@@ -47,7 +47,11 @@
 //   on the net after schemes → customer % / coupon / loyalty.
 // Wholesale bills run the same engine on the typed wholesale
 // price: percent/Happy Hours come off the typed price and free
-// units are valued at it. Returns: a free unit refunds Rs 0; a
+// units are valued at it — EXCEPT a product's Default Discount
+// never applies on a wholesale bill (owner Dec 15: "wholesale
+// select default discount na lage price khud kam" — the typed
+// wholesale price is already the reduced price, so the standing
+// retail discount must not come off it a second time). Returns: a free unit refunds Rs 0; a
 // paid unit refunds what was paid for it (the scheme is not
 // clawed back).
 //
@@ -345,12 +349,15 @@ export function evaluateSchemes(
   lines: readonly SchemeBillLine[],
   schemes: readonly RetailScheme[],
   now: Date,
-  opts?: { branchId?: string | null },
+  opts?: { branchId?: string | null; rateType?: "retail" | "wholesale" },
 ): SchemeEvaluation {
   const active = schemes.filter(
     (s) =>
       isSchemeActiveAt(s, now) &&
-      (!s.config.branchId || s.config.branchId === (opts?.branchId ?? null)),
+      (!s.config.branchId || s.config.branchId === (opts?.branchId ?? null)) &&
+      // (owner Dec 15) Wholesale: the typed price is already
+      // reduced — a product's Default Discount never applies.
+      !(opts?.rateType === "wholesale" && s.config.defaultDiscount === true),
   );
   const lineDiscounts = lines.map(() => 0);
   const freeLines: SchemeFreeLine[] = [];

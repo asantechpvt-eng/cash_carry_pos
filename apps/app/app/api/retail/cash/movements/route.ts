@@ -259,7 +259,9 @@ export async function POST(req: Request) {
       400,
       outcome.kind === "bank_deposit"
         ? `The bank deposit is more than the cash in the drawer (${cap}). Count the cash first if the drawer holds more.`
-        : `The safe drop is more than the cash in the drawer (${cap}).`,
+        : outcome.kind === "owner_cash_out"
+          ? `The Head Office payment is more than the cash in this counter's drawer (${cap}).`
+          : `The safe drop is more than the cash in the drawer (${cap}).`,
     );
   }
   return NextResponse.json({

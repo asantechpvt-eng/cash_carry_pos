@@ -38,7 +38,7 @@ interface RolesResponse {
   permissions: RolePermissionRow[];
 }
 
-export default function RolesApp() {
+export default function RolesApp({ embedded = false }: { embedded?: boolean } = {}) {
   const [rolesEnabled, setRolesEnabled] = useState<boolean | null>(null);
   const [permissions, setPermissions] = useState<RolePermissionRow[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -142,14 +142,9 @@ export default function RolesApp() {
     (r) => r !== "owner",
   );
 
-  return (
-    <div className="retail-neat retail-fit space-y-4">
-      <PageHeader
-        title="Security Users"
-        subtitle="Who can open what. One tick per role and screen — unticked means that role cannot open that screen at all. The owner always has full access. The matrix only applies while Roles is switched on in System Configuration."
-        back="sidebar"
-      />
-      <div className="retail-scroll space-y-4">
+  const body = (
+    <>
+
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {notice && (
         <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300 flex items-start justify-between gap-2">
@@ -170,7 +165,7 @@ export default function RolesApp() {
         </p>
       )}
 
-      <Card title="Access matrix">
+      <Card title="Role screen access" collapsible summary="Whole-role screen ticks — applies while Roles is on in System Configuration">
         {!loaded ? (
           <p className="text-sm text-muted">Loading roles…</p>
         ) : (
@@ -236,7 +231,7 @@ export default function RolesApp() {
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
           <li>
             <strong className="text-ink">Manager / Supervisor</strong> — everything
-            except Security Users and System Configuration.
+            except Users and System Configuration.
           </li>
           <li>
             <strong className="text-ink">Cashier</strong> — the counter and day-close
@@ -252,7 +247,7 @@ export default function RolesApp() {
           </li>
           {businessType === "bakery" && (
             <li>
-              <strong className="text-ink">Karigar</strong> — karkhana, raw materials, and
+              <strong className="text-ink">Karigar</strong> — production, raw materials, and
               production only.
             </li>
           )}
@@ -266,7 +261,17 @@ export default function RolesApp() {
           </li>
         </ul>
       </Card>
-      </div>
+    </>
+  );
+  if (embedded) return body;
+  return (
+    <div className="retail-neat retail-fit space-y-4">
+      <PageHeader
+        title="Users"
+        subtitle="Who can open what. One tick per role and screen — unticked means that role cannot open that screen at all. The owner always has full access. The matrix only applies while Roles is switched on in System Configuration."
+        back="sidebar"
+      />
+      <div className="retail-scroll space-y-4">{body}</div>
     </div>
   );
 }

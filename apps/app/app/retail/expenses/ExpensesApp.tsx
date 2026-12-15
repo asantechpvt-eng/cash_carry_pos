@@ -729,6 +729,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
       )}
       {addOpen && (
         <AddExpenseModal
+          canCreateCategory={data?.can_create_head === true}
           heads={data?.expense_heads ?? []}
           banks={data?.banks ?? []}
           branches={data?.branches ?? []}

@@ -43,7 +43,7 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const permDenied = await requirePermission(session, "reports_view");
+  const permDenied = await requirePermission(session, "report:purchase-returns");
   if (permDenied) return permDenied;
   const denied = await requireRole(session, [...ROLES]);
   if (denied) return denied;

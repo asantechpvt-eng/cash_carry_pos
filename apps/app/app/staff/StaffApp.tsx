@@ -364,9 +364,9 @@ function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreate
                 </select>
               </Field>
             )}
-            <Field label="Login password"><input type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" /></Field>
+            <Field label="Login password"><input type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 4 characters" /></Field>
             <Field label="PIN (set now)"><input inputMode="numeric" className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="4–6 digits" /></Field>
-            <button className={btnCls} disabled={busy || !name || !email || password.length < 8 || (isSectionStaff && !sectionId)} onClick={() => void create()}>
+            <button className={btnCls} disabled={busy || !name || !email || password.length < 4 || (isSectionStaff && !sectionId)} onClick={() => void create()}>
               Add member
             </button>
           </div>

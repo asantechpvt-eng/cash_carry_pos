@@ -19,6 +19,11 @@
 // Relative imports, deliberately: unit-tested with plain
 // `node --test`, which cannot resolve the "@..." alias.
 
+import {
+  ALKAREEM_SLIP_LOGO_PNG_DATA_URI,
+  isAlkareemShopName,
+} from "./retail-slip-logo.ts";
+
 export function escPremium(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -33,9 +38,9 @@ export function escPremium(value: string): string {
  *  letter-spaced, so the document type reads at a glance. */
 export function premiumSlipTitleHtml(title: string): string {
   return (
-    `<div style="text-align:center;border-top:2px solid #111;` +
-    `border-bottom:2px solid #111;margin:10px 0 0;padding:5px 0;` +
-    `font-size:14px;font-weight:800;letter-spacing:1.5px;">` +
+    `<div style="text-align:center;background:#111;color:#fff;` +
+    `margin:10px 0 0;padding:6px 0;` +
+    `font-size:15px;font-weight:800;letter-spacing:2.5px;">` +
     `${escPremium(title)}</div>`
   );
 }
@@ -52,9 +57,14 @@ export function premiumSlipHeaderHtml(input: {
   title: string;
 }): string {
   const nameSize = input.shopNameSmall ? 13 : 17;
+  // Owner Dec 15: Alkareem logo at the top instead of the shop
+  // name (cropped, big, B/W); branch/address/phones below it.
+  const headerTop = isAlkareemShopName(input.shopName)
+    ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:160px;max-width:100%;height:auto;"/>`
+    : `<div style="font-size:${nameSize}px;font-weight:800;">${escPremium(input.shopName)}</div>`;
   return (
     `<div style="text-align:center;">` +
-    `<div style="font-size:${nameSize}px;font-weight:800;">${escPremium(input.shopName)}</div>` +
+    headerTop +
     (input.branchName
       ? `<div style="font-size:12px;">${escPremium(input.branchName)}</div>`
       : "") +
@@ -62,7 +72,7 @@ export function premiumSlipHeaderHtml(input: {
       ? `<div style="font-size:12px;">${escPremium(input.branchAddress)}</div>`
       : "") +
     (input.branchPhone
-      ? `<div style="font-size:12px;">MOB: ${escPremium(input.branchPhone)}</div>`
+      ? `<div style="font-size:12px;">Phone: ${escPremium(input.branchPhone)}</div>`
       : "") +
     `</div>` +
     premiumSlipTitleHtml(input.title)

@@ -576,3 +576,90 @@ export function buildSupplierLedgerCsv(
     ]),
   );
 }
+
+// ---------------------------------------------------------------------------
+// A-03 / A-04 ledger columns (Dec 15, client feedback via owner):
+// one clear Debit/Credit reading on screen, print and export.
+//   * Debit entries read RED with a minus sign.
+//   * Credit entries read GREEN with a plus sign.
+//   * Balance reads RED minus while money is still outstanding
+//     (supplier: owed to the supplier, Candela A-04 style
+//     "-34,400.00"; customer: receivable from the customer) and
+//     GREEN plus when the party is in advance / overpaid.
+// Internal amounts stay exactly as stored (supplier: purchases
+// positive, payments negative; customer: sales positive, payments
+// negative). Only the DISPLAY sign is decided here, in one place,
+// so screen, print, CSV, PDF and Excel can never disagree:
+//   supplier: Payment = amount (negative), Supplies = amount
+//             (purchases/openings positive, returns negative),
+//             Payment + Supplies = -Balance(display)
+//   customer: Sales = -amount (debit), Payment = -amount
+//             (payments stored negative, so positive),
+//             Payment + Sales = -Balance(display)
+// ---------------------------------------------------------------------------
+
+export interface LedgerEntryColumns {
+  /** Signed display paisa for the Payment column (0 = blank). */
+  payment_paisa: number;
+  /** Signed display paisa for the Supplies column (supplier). */
+  supplies_paisa: number;
+  /** Signed display paisa for the Sales column (customer). */
+  sales_paisa: number;
+  /** Signed display paisa for the Balance column. */
+  balance_paisa: number;
+}
+
+/** Outstanding balance as the client reads it: minus (red) while
+ *  money is outstanding, plus (green) in advance. Never -0. */
+export function ledgerBalanceDisplayPaisa(balanceAfterPaisa: number): number {
+  return balanceAfterPaisa === 0 ? 0 : -balanceAfterPaisa;
+}
+
+export function supplierLedgerColumns(
+  kind: string,
+  amountPaisa: number,
+  balanceAfterPaisa: number,
+): LedgerEntryColumns {
+  const isPayment = kind === "payment";
+  return {
+    payment_paisa: isPayment ? amountPaisa : 0,
+    supplies_paisa: isPayment ? 0 : amountPaisa,
+    sales_paisa: 0,
+    balance_paisa: ledgerBalanceDisplayPaisa(balanceAfterPaisa),
+  };
+}
+
+export function customerLedgerColumns(
+  kind: string,
+  amountPaisa: number,
+  balanceAfterPaisa: number,
+): LedgerEntryColumns {
+  const isPayment = kind === "payment";
+  return {
+    payment_paisa: isPayment ? -amountPaisa : 0,
+    supplies_paisa: 0,
+    sales_paisa: isPayment ? 0 : -amountPaisa,
+    balance_paisa: ledgerBalanceDisplayPaisa(balanceAfterPaisa),
+  };
+}
+
+export interface LedgerColumnTotals {
+  payment_paisa: number;
+  supplies_paisa: number;
+  sales_paisa: number;
+}
+
+/** Column totals for the entries on screen / in the report. The
+ *  Balance total cell is the final running balance, never a sum. */
+export function ledgerColumnTotals(
+  columns: readonly LedgerEntryColumns[],
+): LedgerColumnTotals {
+  return columns.reduce<LedgerColumnTotals>(
+    (acc, c) => ({
+      payment_paisa: acc.payment_paisa + c.payment_paisa,
+      supplies_paisa: acc.supplies_paisa + c.supplies_paisa,
+      sales_paisa: acc.sales_paisa + c.sales_paisa,
+    }),
+    { payment_paisa: 0, supplies_paisa: 0, sales_paisa: 0 },
+  );
+}

@@ -89,8 +89,8 @@ export default function StockMatrixApp() {
         title="Stock by location"
         subtitle={
           businessType === "bakery" || businessType === "department_store"
-            ? "How much of each product sits where — Main Store, Karkhana, branches and godowns — in one view."
-            : "How much of each product sits where — Main Store, branches and godowns — in one view."
+            ? "How much of each product sits where — Main Store, Production, branches and warehouses — in one view."
+            : "How much of each product sits where — Main Store, branches and warehouses — in one view."
         }
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         tone="light"

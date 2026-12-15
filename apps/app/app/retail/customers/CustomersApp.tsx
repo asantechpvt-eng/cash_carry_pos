@@ -299,8 +299,8 @@ export default function CustomersApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Customers"
-        subtitle="Everyone the shop sells to on credit or keeps a record of — full profiles, not just a name and a phone."
+        title="Customer"
+        subtitle="Customer profiles — everyone the shop sells to. Money and balance are in Customer Ledger."
         back="sidebar"
         tone="light"
         actions={

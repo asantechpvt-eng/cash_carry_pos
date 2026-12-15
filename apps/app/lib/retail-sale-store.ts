@@ -30,6 +30,7 @@ import { computeCouponDiscountPaisa } from "@/lib/retail-coupons";
 import { fetchCouponByCode, redeemCoupon } from "@/lib/retail-coupons-store";
 import { fetchRetailCounterSettings } from "@/lib/retail-counter-settings-store";
 import { computeCheckoutLinePaisa } from "@/lib/retail-checkout";
+import { MAX_CASH_OVER_PAISA } from "@/lib/retail-cash-short";
 import {
   computeCustomerDiscountPaisa,
   effectiveCustomerDiscountPercent,
@@ -94,7 +95,9 @@ import {
 import { computeRetailTax } from "@/lib/retail-tax";
 import {
   clampBillDiscountPaisa,
+  PRICE_BELOW_COST_ERROR,
   resolveProductSalesTax,
+  typedPriceBelowCost,
 } from "@/lib/retail-candela-c2-flags";
 import { receiptPercentBasePaisa, resolveBillDiscountPaisa } from "@/lib/retail-bill";
 import {
@@ -103,7 +106,12 @@ import {
 } from "@/lib/retail-tax-settings";
 import { enqueueRetailFbrInvoice } from "@/lib/retail-fbr-store";
 import { verifySupervisorPin } from "@/lib/pin";
-import { shiftDateSql } from "@/lib/retail-shift-time";
+import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  cashSessionState,
+  counterSessionSaleRefusal,
+} from "@/lib/retail-day-close-easy";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -163,39 +171,7 @@ export async function fetchCounterCatalog(
   scope?: BranchStockScope | null,
   opts?: { q?: string; barcode?: string; limit?: number },
 ) {
-  const values: unknown[] = [];
-  let where = `WHERE is_active = true AND is_sellable = true`;
-  let limitSql = ``;
-  let orderSql = `ORDER BY name`;
-  if (opts?.barcode) {
-    values.push(opts.barcode);
-    const p = `$${values.length}`;
-    // (228, owner Dec 10 barcode test) Nested carton/pack barcode
-    // bhi fresh scan par resolve ho — product_units missing tha,
-    // is liye carton pehli scan mein fail hota tha.
-    where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
-    limitSql = ` LIMIT 1`;
-  } else if (opts?.q) {
-    values.push(`%${opts.q}%`);
-    const p = `$${values.length}`;
-    where += ` AND (name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${p}))`;
-    // (Dec 14, owner: code search late) An exact code/SKU match
-    // sorts FIRST, so a typed code is never buried under (or cut
-    // off by) substring matches in the top-50 slice.
-    values.push(opts.q);
-    const exact = `$${values.length}`;
-    orderSql = `ORDER BY CASE WHEN barcode = ${exact} OR sku = ${exact}
-        OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${exact})
-        OR id IN (SELECT product_id FROM product_units WHERE barcode = ${exact})
-      THEN 0 ELSE 1 END, name`;
-    const n = Math.min(Math.max(opts.limit ?? 50, 1), 500);
-    limitSql = ` LIMIT ${n}`;
-  } else if (opts?.limit) {
-    const n = Math.min(Math.max(opts.limit, 1), 500);
-    limitSql = ` LIMIT ${n}`;
-  }
-  const products = await client.query(
-    `SELECT id, sku, barcode, name, brand, category, cost_paisa,
+  const COLS = `id, sku, barcode, name, brand, category, cost_paisa,
             retail_price_paisa, wholesale_price_paisa, base_unit,
             photo_url, is_active, department_id, is_sellable,
             -- (170, Candela C2) Flags + per-product tax ride the
@@ -204,10 +180,69 @@ export async function fetchCounterCatalog(
             -- the preview.
             not_for_discount, allow_price_change, allow_below_cost_sale,
             floating_price, user_price, no_barcode_print,
-            sales_tax_mode, sales_tax_percent, sales_tax_value_paisa
-       FROM products ${where} ${orderSql}${limitSql}`,
-    values,
-  );
+            sales_tax_mode, sales_tax_percent, sales_tax_value_paisa`;
+  const BASE_WHERE = `WHERE is_active = true AND is_sellable = true`;
+  // pg rows are untyped here, exactly as the single-query shape
+  // before — callers read id/category/department_id off them.
+  let productRows: any[];
+  if (opts?.q && !opts?.barcode) {
+    // (Audit fix Dec 15, counter search 18-24s vs products?q
+    // 778ms) Exact-first WITHOUT the old ORDER BY CASE: that
+    // sort key carried two IN-subqueries, so the planner could
+    // not walk the name index and stop at the LIMIT — it had to
+    // materialise and sort EVERY substring match (a typed code's
+    // digits match thousands of barcodes) before returning 50.
+    // Two bounded reads instead, exact matches first exactly as
+    // Dec 14 ordered them: (1) exact code/SKU equality (unique
+    // indexes), (2) the substring search for the remaining
+    // slots, both ORDER BY name with their own LIMIT — the same
+    // shape products?q runs in well under a second.
+    const n = Math.min(Math.max(opts.limit ?? 50, 1), 500);
+    const exact = await client.query(
+      `SELECT ${COLS} FROM products ${BASE_WHERE}
+        AND (barcode = $1 OR sku = $1
+             OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
+             OR id IN (SELECT product_id FROM product_units WHERE barcode = $1))
+       ORDER BY name LIMIT ${n}`,
+      [opts.q],
+    );
+    productRows = exact.rows;
+    if (productRows.length < n) {
+      const exactIds = productRows.map((r) => r.id as string);
+      const rest = await client.query(
+        `SELECT ${COLS} FROM products ${BASE_WHERE}
+          AND (name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1
+               OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1)
+               OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1))
+          ${exactIds.length > 0 ? "AND id <> ALL($2)" : ""}
+         ORDER BY name LIMIT ${n - productRows.length}`,
+        exactIds.length > 0 ? [`%${opts.q}%`, exactIds] : [`%${opts.q}%`],
+      );
+      productRows = [...productRows, ...rest.rows];
+    }
+  } else {
+    const values: unknown[] = [];
+    let where = BASE_WHERE;
+    let limitSql = ``;
+    if (opts?.barcode) {
+      values.push(opts.barcode);
+      const p = `$${values.length}`;
+      // (228, owner Dec 10 barcode test) Nested carton/pack barcode
+      // bhi fresh scan par resolve ho — product_units missing tha,
+      // is liye carton pehli scan mein fail hota tha.
+      where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
+      limitSql = ` LIMIT 1`;
+    } else if (opts?.limit) {
+      const n = Math.min(Math.max(opts.limit, 1), 500);
+      limitSql = ` LIMIT ${n}`;
+    }
+    const products = await client.query(
+      `SELECT ${COLS} FROM products ${where} ORDER BY name${limitSql}`,
+      values,
+    );
+    productRows = products.rows;
+  }
+  const products = { rows: productRows };
   const ids = products.rows.map((r) => r.id as string);
   // A slice with no matches needs no secondary reads at all.
   if (ids.length === 0) return [];
@@ -348,7 +383,37 @@ export type CreateSaleOutcome =
        *  sale never carries a recorded return. */
       ret?: undefined;
     }
-  | { error: string; status: number; code?: string };
+  | {
+      error: string;
+      status: number;
+      code?: string;
+      shortPaisa?: number;
+      overPaisa?: number;
+      totalPaisa?: number;
+      receivedPaisa?: number;
+    };
+
+/** (Audit fix Dec 15, duplicate bill guard) Serialize concurrent
+ *  submits of the SAME idempotency key: the second transaction
+ *  waits on this advisory lock until the first commits, then its
+ *  client_ref lookup finds the landed bill and returns it as a
+ *  duplicate — same bill, no second bill, no second stock
+ *  deduction. Without the lock both passed the lookup, both
+ *  deducted stock, and the loser died on the partial UNIQUE
+ *  index (066) with a generic 400 instead of the same bill.
+ *  Transaction-scoped: released on commit/rollback, re-entrant
+ *  within one transaction (mixed bills lock, then the sale
+ *  create locks again harmlessly). */
+export async function lockRetailSaleClientRef(
+  client: PoolClient,
+  tenantId: string,
+  clientRef: string | null | undefined,
+): Promise<void> {
+  if (!clientRef) return;
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `retail_sale:${tenantId}:${clientRef}`,
+  ]);
+}
 
 /**
  * Create a completed retail sale. Returns a plain outcome object —
@@ -378,6 +443,10 @@ export async function createRetailSale(
   opts?: {
     cashierRole?: string | null;
     mixedReturn?: { returnTotalPaisa: number; creditReversedPaisa: number };
+    /** (Audit fix Dec 15) Counter-surface sales only: refuse a
+     *  current-shift bill while the counter session is not open.
+     *  Internal system callers (advance-order delivery) omit it. */
+    requireOpenSession?: boolean;
   },
 ): Promise<CreateSaleOutcome> {
   // Idempotency (066, Wave 3 j1): a client_ref this tenant already
@@ -386,6 +455,7 @@ export async function createRetailSale(
   // can never double-apply any of them. RLS confines the lookup to
   // this tenant; the partial UNIQUE index backs it structurally.
   if (input.clientRef) {
+    await lockRetailSaleClientRef(client, tenantId, input.clientRef);
     const existing = await client.query(
       "SELECT id FROM retail_sales WHERE client_ref = $1 LIMIT 1",
       [input.clientRef],
@@ -535,6 +605,51 @@ export async function createRetailSale(
     mainBranchId: await fetchMainBranchId(client, tenantId),
   });
   if (refused) return { error: refused, status: 403 };
+
+  // (Audit fix Dec 15) Session gate: no punching without an open
+  // session — enforced HERE, in the sale transaction, not only
+  // by the counter screen prompt. Runs after the idempotent
+  // replay above (re-asking for a landed bill is not new
+  // punching, so an offline sync after close still returns the
+  // same bill) and only for the CURRENT shift's bills: a
+  // back-dated bill (saleDate before the current shift date,
+  // supervisor entry) keeps its existing rules. The session row
+  // is the cash-count row for (shift date, counter, branch) —
+  // the same match fetchCashSession reads (exact branch first,
+  // a legacy NULL-branch row still counts).
+  if (opts?.requireOpenSession) {
+    const shiftDate = currentShiftDate(
+      new Date(),
+      await fetchShiftSettings(client),
+    );
+    if (input.saleDate >= shiftDate) {
+      const sessionRow = await client.query<{
+        counted_cash_paisa: string | number | null;
+      }>(
+        `SELECT counted_cash_paisa FROM retail_cash_counts
+          WHERE business_date = $1::date AND counter_no = $2
+            AND (branch_id IS NOT DISTINCT FROM $3 OR branch_id IS NULL)
+          ORDER BY (branch_id IS NOT DISTINCT FROM $3) DESC, created_at DESC
+          LIMIT 1`,
+        [shiftDate, input.counterNo, branchId],
+      );
+      const row = sessionRow.rows[0];
+      const refusal = counterSessionSaleRefusal(
+        cashSessionState(
+          row
+            ? {
+                counted_cash_paisa:
+                  row.counted_cash_paisa === null
+                    ? null
+                    : num(row.counted_cash_paisa),
+              }
+            : null,
+        ),
+        input.counterNo,
+      );
+      if (refusal) return { error: refusal, status: 409 };
+    }
+  }
   const stockScope = await resolveBranchStockScope(client, tenantId, branchId);
 
   // Customer (039): the record drives two things — the default rate
@@ -843,6 +958,24 @@ export async function createRetailSale(
     // compares the per-base-unit price against the product cost.
     const unitPrice =
       item.unitPricePaisa !== null ? item.unitPricePaisa : tiered.unitPricePaisa;
+    // (owner Dec 15: "price cost se kam na likh saken") A typed
+    // price — wholesale or retail price edit — can never be
+    // below the item cost for the sold unit, on ANY product
+    // (the allow-below-cost flag governs catalog prices, never
+    // a typed rate). Cost-equal is allowed.
+    if (
+      item.unitPricePaisa !== null &&
+      typedPriceBelowCost({
+        pricePaisa: item.unitPricePaisa,
+        factorToBase: factor,
+        costPaisa: num(p.cost_paisa),
+      })
+    ) {
+      return {
+        error: `"${p.name as string}": ${PRICE_BELOW_COST_ERROR}`,
+        status: 400,
+      };
+    }
     if (!allowBelowCostSale && unitPrice > 0) {
       const factorScaled = Math.round(factor * 10000);
       const costPaisa = num(p.cost_paisa);
@@ -964,7 +1097,7 @@ export async function createRetailSale(
         // (Dec 9) Branch-scoped schemes run only on their branch —
         // the resolved sale branch, never the client's word alone
         // (branch lock above already refused a foreign branch).
-        { branchId },
+        { branchId, rateType: effectiveRateType },
       );
       const subtotalNow = lines.reduce((a, l) => a + l.lineTotalPaisa, 0);
       // (Audit fix, Dec 6, 2026) The scheme saving is capped by
@@ -1354,6 +1487,29 @@ export async function createRetailSale(
     const legsTotal = input.splitLegs.reduce((s, l) => s + l.amountPaisa, 0);
     // (189) The legs settle the NET payable on a mixed bill.
     if (legsTotal !== netPayablePaisa) {
+      // (Owner Dec 15, 2026) Split kam ya Rs 4,999 se zyada over:
+      // counter wahi Payment short / too much popup sound ke
+      // saath dikhata hai.
+      if (legsTotal < netPayablePaisa) {
+        return {
+          error: "Payment short",
+          status: 400,
+          code: "payment_short",
+          shortPaisa: netPayablePaisa - legsTotal,
+          totalPaisa: netPayablePaisa,
+          receivedPaisa: legsTotal,
+        };
+      }
+      if (legsTotal - netPayablePaisa > MAX_CASH_OVER_PAISA) {
+        return {
+          error: "Payment too much",
+          status: 400,
+          code: "payment_too_much",
+          overPaisa: legsTotal - netPayablePaisa,
+          totalPaisa: netPayablePaisa,
+          receivedPaisa: legsTotal,
+        };
+      }
       return {
         error: "The split payment legs must add up to the bill total",
         status: 400,
@@ -1382,10 +1538,30 @@ export async function createRetailSale(
     // the legs-sum check above — a Credit leg is khata, not
     // money in hand, so given legitimately sits below the net.
     return {
-      error: `Amount given is less than the bill total of Rs ${(
-        netPayablePaisa / 100
-      ).toLocaleString("en-PK")}`,
+      error: "Payment short",
       status: 400,
+      code: "payment_short",
+      shortPaisa: netPayablePaisa - totals.given_paisa,
+      totalPaisa: netPayablePaisa,
+      receivedPaisa: totals.given_paisa,
+    };
+  }
+  // (Owner Dec 15, 2026) Cash zyada diff max Rs 4,999 allow
+  // (change wapas), zyada block — bill 2,005 cash 7,004 allow,
+  // 7,005 block. PARTIAL/credit explicit flow unchanged.
+  if (
+    !isPartial &&
+    !input.splitLegs &&
+    effectiveMethod === "cash" &&
+    totals.given_paisa - netPayablePaisa > MAX_CASH_OVER_PAISA
+  ) {
+    return {
+      error: "Payment too much",
+      status: 400,
+      code: "payment_too_much",
+      overPaisa: totals.given_paisa - netPayablePaisa,
+      totalPaisa: netPayablePaisa,
+      receivedPaisa: totals.given_paisa,
     };
   }
 

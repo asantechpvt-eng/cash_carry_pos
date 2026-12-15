@@ -984,21 +984,21 @@ export default function StockApp({
       {tab === "grns" && (
       <>
       {grns.filter((g) => g.status === "received" || g.status === "draft").length === 0 && (
-        <EmptyNote>No GRNs awaiting action — received notes appear here for posting, and drafts under hold.</EmptyNote>
+        <EmptyNote>No GRNs awaiting action — drafts under hold appear here; receiving one adds its stock at once.</EmptyNote>
       )}
       {/* (180, Candela final) Goods Receipts Posting — received
           GRNs are posted here: posting is what adds the stock and
           moves the supplier payable. The count is the unposted
           queue, not a status filter on this page. */}
       {grns.filter((g) => g.status === "received").length > 0 && (
-        <Card title={`Goods Receipts Posting [${grns.filter((g) => g.status === "received").length}]`}>
+        <Card title={`Received — Stock Not Added Yet [${grns.filter((g) => g.status === "received").length}]`}>
           <p className="text-sm text-muted">
             {grns.filter((g) => g.status === "received").length} received GRN
             {grns.filter((g) => g.status === "received").length === 1 ? " is" : "s are"} recorded but not
-            posted yet — the stock is not on hand and the supplier payable has not moved.
+            finished yet — the stock is not on hand and the supplier payable has not moved. Press Receive to add the stock.
           </p>
           <div className="mt-4">
-            <Link href="/retail/stock/posting" className={btnCls}>Open Goods Receipts Posting</Link>
+            <Link href="/retail/stock/posting" className={btnCls}>Receive These GRNs</Link>
           </div>
         </Card>
       )}
@@ -1034,7 +1034,7 @@ export default function StockApp({
                     <td className={tdCls}>
                       <span className="flex flex-wrap gap-2">
                         <button type="button" className={btnGhostCls} disabled={receivingId === g.id} onClick={() => void receiveDraft(g.id)}>
-                          {receivingId === g.id ? "Retrieving…" : "Retrieve"}
+                          {receivingId === g.id ? "Receiving…" : "Receive (Add Stock)"}
                         </button>
                         <Link href={`/retail/stock/grn-detail?id=${g.id}`} className={btnGhostCls}>View</Link>
                       </span>
@@ -1050,7 +1050,7 @@ export default function StockApp({
       {/* (180) Received-but-unposted GRNs — recorded, stock not
           added yet. Post them from Goods Receipts Posting. */}
       {grns.filter((g) => g.status === "received").length > 0 && (
-        <Card title="Received — Awaiting Posting">
+        <Card title="Received — Stock Not Added Yet">
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
               <thead className={theadCls}>
@@ -1069,13 +1069,13 @@ export default function StockApp({
                   <tr key={g.id} className={`border-t border-line ${trCls}`}>
                     <td className={`${tdCls} font-medium text-ink`}>{g.grn_no}</td>
                     <td className={tdCls}>{g.supplier_name}</td>
-                    <td className={tdCls}><Pill tone="amber">Received — awaiting posting</Pill></td>
+                    <td className={tdCls}><Pill tone="amber">Received — stock not added yet</Pill></td>
                     <td className={tdNumCls}>{g.item_count}</td>
                     <td className={tdNumCls}>{formatPaisa(g.total_cost_paisa)}</td>
                     <td className={tdCls}>{new Date(g.created_at).toLocaleDateString("en-PK")}</td>
                     <td className={tdCls}>
                       <span className="flex flex-wrap gap-2">
-                        <Link href="/retail/stock/posting" className={btnGhostCls}>Post</Link>
+                        <Link href="/retail/stock/posting" className={btnGhostCls}>Receive</Link>
                         <Link href={`/retail/stock/grn-detail?id=${g.id}`} className={btnGhostCls}>View</Link>
                       </span>
                     </td>

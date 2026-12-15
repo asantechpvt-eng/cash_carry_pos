@@ -42,10 +42,13 @@ import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 // with the opening float (amount or denomination count) — session
 // ON — punches through the day, and Shift Close closes the session
 // (count vs expected, short/extra hit, bank deposit, tomorrow's
-// float). Punching is never hard-blocked by the server (offline
-// tills, late bills); the counter shows the session state and
-// prompts to open first, which is the practical owner sense:
-// float opening, phr session on, phr punching.
+// float). (Audit fix Dec 15) Punching IS hard-blocked by the
+// server while the session is not open: a current-shift counter
+// sale POST answers 409 in plain English until the session is
+// opened (lib/retail-sale-store.ts session gate; back-dated
+// entry and idempotent replays of a landed bill are exempt).
+// The counter also shows the session state and prompts to open
+// first: float opening, phr session on, phr punching.
 //
 // GET  ?counter=<n>&branch=<id>  — session state + live drawer
 //      figures + suggested float (last close carry / shop default)

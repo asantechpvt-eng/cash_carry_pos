@@ -23,6 +23,10 @@ import {
 } from "./asanprint-client";
 import { qzAvailable, qzPrintHtml } from "./qz-client";
 import { retailReceiptText } from "./retail-slip-text";
+import {
+  ALKAREEM_SLIP_LOGO_RASTER_BASE64,
+  isAlkareemShopName,
+} from "./retail-slip-logo";
 import { retailReceiptHtml } from "./retail-slip-html";
 import type { ReceiptData } from "./client";
 
@@ -93,11 +97,17 @@ export async function sendRetailBillDirect(input: {
   if (!printer) return null;
   try {
     if (await isAsanPrintRunning()) {
+      const logo = isAlkareemShopName(input.receipt.tenant_name);
       const text = retailReceiptText(input.receipt, {
         bill: input.bill,
         printBalance: input.printBalance,
+        logo,
       });
-      const sent = await printViaAsanPrint(printer, text);
+      const sent = await printViaAsanPrint(
+        printer,
+        text,
+        logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
+      );
       if (sent.ok) return printer;
     }
   } catch {
@@ -150,12 +160,12 @@ export async function sendPrinterTestPrint(input: {
     `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
     `TEST PRINT - ${input.roleLabel}\n` +
     `Printer: ${printer}\n` +
-    // Feed blank lines so the test slip clears the cutter and
-    // never merges with the next bill (owner photo Dec 14).
-    `Direct printing is working.\n\n\n\n\n\n\n\n\n\n\n`;
+    // No blank tail, like the bill slip (owner Dec 15 16:00
+    // bottom space khatam); agent feed clears the cutter.
+    `Direct printing is working.\n`;
   try {
     if (await isAsanPrintRunning()) {
-      const sent = await printViaAsanPrint(printer, text);
+      const sent = await printViaAsanPrint(printer, "\x1dL\x04\x00\x1bM\x01\x1bE\x01" + text);
       return sent.ok ? "sent" : "failed";
     }
   } catch {

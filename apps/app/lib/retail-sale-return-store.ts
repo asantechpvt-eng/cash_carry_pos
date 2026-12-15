@@ -814,17 +814,37 @@ async function resolveManualReturnLines(
       unit,
       args.rateType,
     );
-    // (owner Dec 6) Net of the item's Default Discount — schemes
-    // never see a Not For Discount line at sale time, so neither
-    // does the return default.
+    // (owner Dec 15: "return jis rate sale usi rate return") The
+    // default return rate is the LAST SALE rate for this
+    // product+unit — net paid per piece on the most recent
+    // non-void sale line — even if today's price moved. The
+    // counter starts at the identical figure (last_sale_rates),
+    // so the default never trips the price-edit gates below.
+    const lastSale = await client.query(
+      `SELECT ROUND((i.line_total_paisa - i.scheme_discount_paisa)
+                    / NULLIF(i.qty, 0))::bigint AS rate_paisa
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+        WHERE i.product_id = $1 AND i.unit_id IS NOT DISTINCT FROM $2
+          AND i.qty > 0 AND s.status <> 'void'
+        ORDER BY s.created_at DESC, i.created_at DESC
+        LIMIT 1`,
+      [line.productId, unit ? unit.id : null],
+    );
+    const lastSaleRate =
+      (lastSale.rowCount ?? 0) > 0 ? num(lastSale.rows[0].rate_paisa) : null;
+    // Never sold: today's price net of the Default Discount
+    // (Dec 6) — but never on a wholesale return, where the
+    // typed price was already reduced (Dec 15).
     const defaultRate =
-      p.not_for_discount === true
+      lastSaleRate ??
+      (p.not_for_discount === true || args.rateType === "wholesale"
         ? catalogRate
         : netUnitPriceAfterDefaultDiscount(
             catalogRate,
             defaultDiscountByProduct.get(line.productId),
             factorToBase,
-          );
+          ));
     const ratePaisa = Math.trunc(line.ratePaisa);
     const floatingPrice = p.floating_price === true;
     // A rate different from the catalog default is a price

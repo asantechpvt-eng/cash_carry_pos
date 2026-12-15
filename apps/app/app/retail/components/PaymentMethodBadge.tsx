@@ -7,6 +7,11 @@
 // "bank_transfer") and never a bare amount with no method.
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 
+// Contrast contract (owner Dec 15, 2026): the pale *-200 text is
+// the DARK-mode tone; globals.css darkens every one of these
+// classes in light mode (violet-200 -> #5b21b6, rose-200 ->
+// #be123c, ...). Never add a method tone here without its light
+// override there, or the pill goes invisible on light panels.
 const METHOD_BADGE_CLS: Record<string, string> = {
   card: "border-sky-500/50 bg-sky-500/15 text-sky-200",
   bank_transfer: "border-violet-500/50 bg-violet-500/15 text-violet-200",

@@ -851,7 +851,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                           <p className="text-sm">Reactivate {user.name}? Sign-in will work again with their existing password and PIN.</p>
                         )}
                         {action === "reset_password" && (
-                          <Field label={`New password for ${user.name} (min 8 characters)`}>
+                          <Field label={`New password for ${user.name} (min 4 characters)`}>
                             <input
                               className={inputCls}
                               type="text"
@@ -880,7 +880,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                             className={action === "deactivate" ? btnDangerCls : btnCls}
                             disabled={
                               staffBusy ||
-                              (action === "reset_password" && resetValue.length < 8) ||
+                              (action === "reset_password" && resetValue.length < 4) ||
                               (action === "reset_pin" && !/^\d{4,6}$/.test(resetValue))
                             }
                             onClick={() => void runStaffAction(user)}
@@ -918,7 +918,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                   ))}
                 </select>
               </Field>
-              <Field label="Password (min 8 characters)">
+              <Field label="Password (min 4 characters)">
                 <input className={inputCls} type="text" autoComplete="off" value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} placeholder="Set their starting password" />
               </Field>
               <Field label="PIN (optional, 4–6 digits)">
@@ -932,7 +932,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                   staffBusy ||
                   !staffForm.name.trim() ||
                   !staffForm.email.trim() ||
-                  staffForm.password.length < 8 ||
+                  staffForm.password.length < 4 ||
                   (staffForm.pin !== "" && !/^\d{4,6}$/.test(staffForm.pin))
                 }
                 onClick={() => void addStaff()}

@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const permDenied = await requirePermission(session, "reports_view");
+  const permDenied = await requirePermission(session, "report:sales-insights");
   if (permDenied) return permDenied;
   const raw = new URL(req.url).searchParams.get("days");
   const days = raw === null ? 30 : Number(raw);

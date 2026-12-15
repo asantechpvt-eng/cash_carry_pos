@@ -21,6 +21,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -350,13 +351,15 @@ export interface CounterDrawerExpected {
  * should have" for that counter, computed here from the same
  * queries so the note's live difference can never disagree with
  * the stored variance: the counter's sales aggregated by
- * summarizeDayClose (net of cash refunds), money received as the
- * day's total (it carries no counter in the data), expenses
- * branch-scoped when a branch is in scope, safe drops for this
- * counter, and the recorded opening float (a float-only count
- * row), else 0. Money received / expenses are day totals, so —
- * exactly like the close route — the breakdown is exact for the
- * single-counter shops this screen serves.
+ * summarizeDayClose (net of cash refunds, split cash leg
+ * included), and ONLY this counter's attributed cash expenses /
+ * supplier payments / customer receipts / manual-return refunds
+ * (lib/retail-drawer-attribution.ts — Dec 15 audit: branch-wide
+ * entries were subtracted from EVERY counter, so My Today read
+ * negative against a positive branch Day Close and Head Office
+ * payments were refused). Owner/unattributed entries charge no
+ * counter; the owner Day Close shows them labelled so branch =
+ * Σ counters + unattributed ties exact.
  */
 export async function fetchCounterDrawerExpected(
   client: PoolClient,
@@ -407,64 +410,29 @@ export async function fetchCounterDrawerExpected(
     return_offset_paisa: num(r.return_offset_paisa),
     split_legs: splitLegsFromStored(r.split_legs),
   }));
-  let manualReturns: DayCloseManualReturnRow[] = [];
-  if (!branchId) {
-    const mrRes = await client.query(
-      `SELECT r.created_by AS cashier_user_id,
-              u.full_name AS cashier_name,
-              r.total_paisa, r.refund_paisa
-         FROM retail_sale_returns r
-         LEFT JOIN users u ON u.id = r.created_by
-        WHERE r.sale_id IS NULL
-          AND ${shiftDateSql("r.created_at", shift)} = $1::date`,
-      [businessDate],
-    );
-    manualReturns = mrRes.rows.map((r) => ({
-      cashier_user_id: r.cashier_user_id as string,
-      cashier_name: (r.cashier_name as string | null) ?? null,
-      total_paisa: num(r.total_paisa),
-      refund_paisa: num(r.refund_paisa),
+  const drawerData = await fetchDrawerAttribution(
+    client,
+    businessDate,
+    businessDate,
+    branchId ?? null,
+  );
+  const attributed = drawerData.attribution.counters.get(counterNo);
+  const manualReturns: DayCloseManualReturnRow[] = drawerData.manualReturns
+    .filter((mr) => mr.counter_no === counterNo)
+    .map((mr) => ({
+      cashier_user_id: mr.cashier_user_id,
+      cashier_name: mr.cashier_name,
+      total_paisa: mr.total_paisa,
+      refund_paisa: mr.refund_paisa,
+      counter_no: mr.counter_no,
+      branch_id: mr.branch_id,
     }));
-  }
   const cashSalePaisa = summarizeDayClose(rows, manualReturns).consolidated.cash_paisa;
 
-  // (213) Only CASH receipts enter the drawer — a bank receipt
-  // counted here made the drawer read short by that amount.
-  // Legacy NULL-method rows read as cash (pre-213 assumption);
-  // branch scope applies to stamped rows, legacy NULL-branch rows
-  // count only in the consolidated view (never in two branches).
-  const receivedRes = await client.query(
-    `SELECT COALESCE(-SUM(amount_paisa), 0) AS received
-       FROM credit_transactions
-      WHERE kind = 'payment'
-        AND (payment_method IS NULL OR payment_method = 'cash')
-        AND ${shiftDateSql("created_at", shift)} = $1::date
-        ${branchId ? "AND branch_id = $2" : ""}`,
-    branchId ? [businessDate, branchId] : [businessDate],
-  );
-  const moneyReceivedPaisa = num(receivedRes.rows[0]?.received);
-
-  // (207) Cash Shortage hits are excluded: the shortage expense is
-  // the variance itself, so counting it here would lower expected
-  // cash by the short amount and chase its own tail on re-save.
-  const expConditions: string[] = [
-    "expense_date = $1::date",
-    "status = 'active'",
-    "source_cash_count_id IS NULL",
-    // (213) A bank-paid expense never left the drawer.
-    "paid_from = 'cash'",
-  ];
-  const expValues: unknown[] = [businessDate];
-  if (branchId) {
-    expValues.push(branchId);
-    expConditions.push(`branch_id = $${expValues.length}`);
-  }
-  const expRes = await client.query(
-    `SELECT COALESCE(SUM(amount_paisa), 0) AS total
-       FROM expenses WHERE ${expConditions.join(" AND ")}`,
-    expValues,
-  );
-  const expensesPaisa = num(expRes.rows[0]?.total);
+  // (213 + Dec 15 audit) Only CASH receipts enter the drawer,
+  // and only THIS counter's attributed ones.
+  const moneyReceivedPaisa = attributed?.customer_receipts_paisa ?? 0;
+  const expensesPaisa = attributed?.expenses_paisa ?? 0;
 
   // (223, owner Dec 10) Till receiving: cash that arrived at this
   // counter without a bill/khata raises the drawer exactly like a
@@ -490,19 +458,7 @@ export async function fetchCounterDrawerExpected(
 
   const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null);
 
-  // (213) Supplier payments made in CASH today left the drawer;
-  // bank payments never touched it (owner Dec 9). Branch scope
-  // like expenses; legacy NULL-branch rows consolidated-only.
-  const supRes = await client.query(
-    `SELECT COALESCE(-SUM(amount_paisa), 0) AS paid
-       FROM supplier_transactions
-      WHERE kind = 'payment'
-        AND (payment_method IS NULL OR payment_method = 'cash')
-        AND ${shiftDateSql("created_at", shift)} = $1::date
-        ${branchId ? "AND branch_id = $2" : ""}`,
-    branchId ? [businessDate, branchId] : [businessDate],
-  );
-  const supplierPaymentsPaisa = num(supRes.rows[0]?.paid);
+  const supplierPaymentsPaisa = attributed?.supplier_payments_paisa ?? 0;
 
   // (213) Drawer cash already deposited to the bank today is no
   // longer in the drawer. The deposit recorded AS PART of this

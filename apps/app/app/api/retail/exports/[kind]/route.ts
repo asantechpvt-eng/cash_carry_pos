@@ -17,7 +17,8 @@ import {
   fetchActorBranchLock,
   lockedBranchId,
 } from "@/lib/branch-stock";
-import { splitLegsFromStored } from "@/lib/retail-split";
+import { saleMethodDisplayLabel, splitLegsFromStored } from "@/lib/retail-split";
+import { billRefForSale } from "@/lib/retail-receipt";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchBillProfitExportRows } from "@/lib/retail-bill-profit-store";
 import { fetchBillAuditExportRows } from "@/lib/retail-bill-audit-store";
@@ -1193,8 +1194,16 @@ const branchRole = await sessionRole(session);
             .filter((e) => inRangeBounds(e.created_at, ledgerBounds))
             .map((e) => ({
               created_at: e.created_at,
+              kind: e.kind,
               label: CUSTOMER_LEDGER_KIND_LABELS[e.kind] ?? e.kind,
-              ref: e.note ?? "",
+              pay_mode:
+                e.kind === "payment"
+                  ? `${saleMethodDisplayLabel(e.payment_method ?? "cash")}${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                  : e.kind === "credit_sale"
+                    ? "Credit"
+                    : "—",
+              ref: e.sale_id ? billRefForSale(e.sale_id) : "",
+              description: e.note ?? "",
               amount_paisa: e.amount_paisa,
               balance_after_paisa: e.balance_after_paisa,
             })),
@@ -1237,8 +1246,16 @@ const branchRole = await sessionRole(session);
             .filter((e) => inRangeBounds(e.created_at, ledgerBounds))
             .map((e) => ({
               created_at: e.created_at,
+              kind: e.kind,
               label: e.label,
-              ref: e.ref ?? e.note ?? "",
+              pay_mode:
+                e.kind === "payment"
+                  ? `${saleMethodDisplayLabel(e.payment_method ?? "cash")}${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                  : e.kind === "purchase"
+                    ? "Credit"
+                    : "—",
+              ref: e.ref ?? "",
+              description: e.note ?? "",
               amount_paisa: e.amount_paisa,
               balance_after_paisa: e.balance_after_paisa,
             })),
@@ -1422,6 +1439,10 @@ const branchRole = await sessionRole(session);
                 u.full_name AS cashier_name,
                 s.status, s.payment_method, s.split_legs,
                 s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+                s.amount_received_paisa,
+                s.returned_paisa, s.returned_refund_paisa,
+                s.returned_credit_paisa, s.returned_gross_paisa,
+                s.returned_discount_paisa, s.return_offset_paisa,
                 ${shiftDateSql("s.created_at")}::text AS sale_date,
                 (SELECT array_agg(DISTINCT i.department_id) FROM retail_sale_items i WHERE i.sale_id = s.id) AS department_ids
            FROM retail_sales s
@@ -1456,6 +1477,13 @@ const branchRole = await sessionRole(session);
         subtotal_paisa: num(r.subtotal_paisa),
         discount_paisa: num(r.discount_paisa),
         total_paisa: num(r.total_paisa),
+        amount_received_paisa: num(r.amount_received_paisa),
+        returned_paisa: num(r.returned_paisa),
+        returned_refund_paisa: num(r.returned_refund_paisa),
+        returned_credit_paisa: num(r.returned_credit_paisa),
+        returned_gross_paisa: num(r.returned_gross_paisa),
+        returned_discount_paisa: num(r.returned_discount_paisa),
+        return_offset_paisa: num(r.return_offset_paisa),
         branch_id: r.branch_id as string,
         branch_name: (r.branch_name as string | null) ?? null,
         sale_date: r.sale_date as string,
@@ -1950,6 +1978,13 @@ const branchRole = await sessionRole(session);
         subtotal_paisa: num(r.subtotal_paisa),
         discount_paisa: num(r.discount_paisa),
         total_paisa: num(r.total_paisa),
+        amount_received_paisa: num(r.amount_received_paisa),
+        returned_paisa: num(r.returned_paisa),
+        returned_refund_paisa: num(r.returned_refund_paisa),
+        returned_credit_paisa: num(r.returned_credit_paisa),
+        returned_gross_paisa: num(r.returned_gross_paisa),
+        returned_discount_paisa: num(r.returned_discount_paisa),
+        return_offset_paisa: num(r.return_offset_paisa),
         branch_id: r.branch_id as string,
         branch_name: (r.branch_name as string | null) ?? null,
         sale_date: date,

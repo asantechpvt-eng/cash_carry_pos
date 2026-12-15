@@ -315,7 +315,7 @@ export async function POST(req: Request) {
             session.userId,
             parsed,
             billReturns,
-            { cashierRole },
+            { cashierRole, requireOpenSession: true },
           )
         : mixedReturns
           ? await createMixedSale(
@@ -324,14 +324,14 @@ export async function POST(req: Request) {
               session.userId,
               parsed,
               mixedReturns,
-              { cashierRole },
+              { cashierRole, requireOpenSession: true },
             )
           : await createRetailSale(
               client,
               session.tenantId,
               session.userId,
               parsed,
-              { cashierRole },
+              { cashierRole, requireOpenSession: true },
             );
       if ("error" in result) return result;
       // An idempotent replay (066) is not a new sale: no second audit.
@@ -419,7 +419,7 @@ export async function POST(req: Request) {
       // counter can offer the confirm popup instead of a dead end.
       return outcome.code
         ? NextResponse.json(
-            { error: outcome.error, code: outcome.code },
+            { error: outcome.error, code: outcome.code, shortPaisa: outcome.shortPaisa, overPaisa: outcome.overPaisa, totalPaisa: outcome.totalPaisa, receivedPaisa: outcome.receivedPaisa },
             { status: outcome.status },
           )
         : error(outcome.status, outcome.error);

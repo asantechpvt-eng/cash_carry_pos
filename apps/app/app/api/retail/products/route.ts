@@ -58,6 +58,12 @@ const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchase
 //                        match, case-insensitive (cap 1000)
 //   product_type=<type>  exact product_type (Assembly picker)
 //   active=1             active products only
+//   include_inactive=1   search also returns deleted/inactive
+//                        products (default: a q/codes SEARCH
+//                        excludes inactive — audit Dec 15, a
+//                        deleted product still appeared in
+//                        search; the plain catalog list still
+//                        shows inactive rows for reactivation)
 //   bins=1 (light only)  bin_codes per product, branch-scoped
 //                        exactly like GET /api/retail/stock with no
 //                        branch param (staff: own branch; owner: all)
@@ -143,7 +149,10 @@ export async function GET(req: Request) {
   if (productType !== null && (productType.length === 0 || productType.length > 40)) {
     return badRequest("product_type must be 1-40 characters");
   }
-  const activeOnly = sp.get("active") === "1";
+  const includeInactive = sp.get("include_inactive") === "1";
+  const activeOnly =
+    sp.get("active") === "1" ||
+    (!includeInactive && (query !== "" || codesParam !== null));
   const withBins = sp.get("bins") === "1";
   const skipTotals = sp.get("totals") === "0";
 

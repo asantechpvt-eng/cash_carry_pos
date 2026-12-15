@@ -88,7 +88,7 @@ import {
   monthRangeDefaults,
 } from "../components/ReportSections";
 import { ZReportButton } from "../day-close/CashTruthSections";
-import { LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
+import { LedgerBalanceAmount, LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
 import type { LedgerRange } from "@/lib/retail-ledgers";
 import { buildCsv } from "@/lib/retail-csv";
 import type { StockRow } from "@/lib/retail-stock-store";
@@ -172,6 +172,9 @@ function fmtQty(qty: number, unit: string): string {
 interface SalesDayRow {
   key: string;
   bills: number;
+  gross_sales_paisa?: number;
+  returns_paisa?: number;
+  net_sales_paisa?: number;
   gross_paisa: number;
   discount_paisa: number;
   total_paisa: number;
@@ -402,9 +405,9 @@ function SalesReportSection() {
                   <th className={reportThCls}>Code</th>
                   <th className={reportThNumCls}>Bills</th>
                   <th className={reportThNumCls}>Qty</th>
-                  <th className={reportThNumCls}>Gross</th>
+                  <th className={reportThNumCls}>Gross Sales</th>
                   <th className={reportThNumCls}>Discount</th>
-                  <th className={reportThNumCls}>Total</th>
+                  <th className={reportThNumCls}>Net Sales</th>
                 </tr>
               </thead>
               <tbody>
@@ -446,9 +449,10 @@ function SalesReportSection() {
                 <tr>
                   <th className={reportThCls}>Day</th>
                   <th className={reportThNumCls}>Bills</th>
-                  <th className={reportThNumCls}>Gross</th>
+                  <th className={reportThNumCls}>Gross Sales</th>
+                  <th className={reportThNumCls}>Returns</th>
+                  <th className={reportThNumCls}>Net Sales</th>
                   <th className={reportThNumCls}>Discount</th>
-                  <th className={reportThNumCls}>Total</th>
                   <th className={reportThNumCls}>Cash</th>
                   <th className={reportThNumCls}>Card</th>
                   <th className={reportThNumCls}>Credit</th>
@@ -464,9 +468,10 @@ function SalesReportSection() {
                   <tr key={r.key} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{r.key}</td>
                     <td className={tdNumCls}>{r.bills}</td>
-                    <td className={tdNumCls}><ReportMoney paisa={r.gross_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.gross_sales_paisa ?? r.total_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.returns_paisa ?? 0} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.net_sales_paisa ?? r.total_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.discount_paisa} mode="out" /></td>
-                    <td className={tdNumCls}><ReportMoney paisa={r.total_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.cash_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.card_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.credit_paisa} mode="in" /></td>
@@ -480,9 +485,10 @@ function SalesReportSection() {
                 <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
                   <td className={tdNumCls}>{report.totals.bills}</td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_sales_paisa ?? report.totals.total_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.returns_paisa ?? 0} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.net_sales_paisa ?? report.totals.total_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.discount_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.total_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.card_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.credit_paisa} mode="in" /></td>
@@ -2035,7 +2041,7 @@ function LedgersSection() {
 
   const rowsPaging = usePagedRows(visible);
   return (
-    <Card title="Customer Report (A-03)">
+    <Card title="Customer Ledger (A-03)">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <ExportButtons base="/api/retail/exports/ledgers" query={query.trim() ? `q=${encodeURIComponent(query.trim())}` : ""} />
         <span className="text-xs text-muted">
@@ -2086,7 +2092,7 @@ function LedgersSection() {
                     <td className={tdCls}><span className="font-medium text-ink">{c.name}</span>{c.over_limit ? <span className="ml-2 text-xs font-semibold text-red-600">Over limit</span> : null}</td>
                     <td className={tdCls}>{c.phone}</td>
                     <td className={tdNumCls}>{formatPaisa(c.credit_limit_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(c.outstanding_paisa)}</td>
+                    <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={c.outstanding_paisa} /></td>
                     <td className={tdNumCls}>{c.usage_percent}%</td>
                     <td className={tdNumCls}>{formatPaisa(c.aging.days0to30)}</td>
                     <td className={tdNumCls}>{formatPaisa(c.aging.days31to60)}</td>
@@ -2097,7 +2103,7 @@ function LedgersSection() {
                   <td className={tdCls}>Total</td>
                   <td className={tdCls} />
                   <td className={tdNumCls} />
-                  <td className={tdNumCls}>{formatPaisa(totalOutstanding)}</td>
+                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={totalOutstanding} /></td>
                   <td className={tdNumCls} />
                   <td className={tdNumCls} />
                   <td className={tdNumCls} />
@@ -2867,6 +2873,7 @@ interface InventoryWorthLine {
   product_id: string;
   sku: string;
   name: string;
+  is_active?: boolean;
   category: string;
   unit: string;
   qty_on_hand: number;
@@ -3155,7 +3162,12 @@ function InventoryWorthSection() {
                     {report.lines.map((l) => (
                       <tr key={l.product_id} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{l.sku}</td>
-                        <td className={`${tdCls} font-medium text-ink`}>{l.name}</td>
+                        <td className={`${tdCls} font-medium text-ink`}>
+                          {l.name}
+                          {l.is_active === false && (
+                            <span className="ml-2 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-600">Inactive</span>
+                          )}
+                        </td>
                         <td className={tdCls}>{l.category}</td>
                         <td className={tdCls}>{l.unit}</td>
                         <td className={tdNumCls}>{Math.round(l.qty_on_hand * 1000) / 1000}</td>
@@ -6909,7 +6921,7 @@ function SupplierLedgersSection() {
 
   const rowsPaging = usePagedRows(visible);
   return (
-    <Card title="Supplier Report (A-04)">
+    <Card title="Supplier Ledger (A-04)">
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
         full record for openings, adjustments and pay runs.
@@ -6974,9 +6986,9 @@ function SupplierLedgersSection() {
                   <td className={tdNumCls}>{formatPaisa(r.purchase_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.manual_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.manual_paid_paisa)}</td>
-                  <td className={`${tdNumCls} font-semibold text-ink`}>{formatPaisa(r.remaining_balance_paisa)}</td>
+                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} /></td>
                   <td className={tdCls}>
-                    <a href="/retail/ledgers/suppliers" className="font-semibold text-emerald-400 hover:underline">
+                    <a href={`/retail/ledgers/suppliers?supplier=${encodeURIComponent(r.id)}`} className="font-extrabold text-emerald-600 hover:underline">
                       Open ledger →
                     </a>
                   </td>
@@ -6991,7 +7003,7 @@ function SupplierLedgersSection() {
                   <td className={tdNumCls}>{formatPaisa(totals.purchase_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.manual_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.manual_paid_paisa)}</td>
-                  <td className={tdNumCls}>{formatPaisa(totals.remaining_balance_paisa)}</td>
+                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={totals.remaining_balance_paisa} /></td>
                   <td className={tdCls} />
                 </tr>
               </tfoot>
@@ -8569,6 +8581,7 @@ export default function ReportsApp() {
   const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
   const [role, setRole] = useState<string | null>(null);
+  const [myPerms, setMyPerms] = useState<string[] | null>(null);
   // Collapsible groups (owner Dec 1 + Dec 7): the working group (C —
   // Sales Reports) starts open, every other group starts closed and
   // opens with one click — the page stays clean and fits without
@@ -8589,6 +8602,10 @@ export default function ReportsApp() {
   const departments = useRetailDepartments();
 
   useEffect(() => {
+    void fetch("/api/retail/roles/my-permissions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setMyPerms((d?.permissions as string[] | undefined) ?? null))
+      .catch(() => {});
     void fetch("/api/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setRole((d?.role as string | undefined) ?? null))
@@ -8596,8 +8613,12 @@ export default function ReportsApp() {
   }, []);
 
   const active = findReport(searchParams.get("report"));
-  const activeVisible = active ? reportVisibleToRole(active, role) : false;
-  const groups = useMemo(() => searchReportGroups(query, role), [query, role]);
+  const activeVisible = active ? reportVisibleToRole(active, role) && (myPerms === null || role === "owner" || myPerms.includes(`report:${active.id}`)) : false;
+  const groups = useMemo(() => {
+    const g = searchReportGroups(query, role);
+    if (myPerms === null || role === "owner") return g;
+    return g.map((grp) => ({ ...grp, reports: grp.reports.filter((r) => myPerms.includes(`report:${r.id}`)) })).filter((grp) => grp.reports.length > 0);
+  }, [query, role, myPerms]);
   const searching = query.trim().length > 0;
   // The monthly chart API is owner/supervisor like every report API;
   // an unknown role (still loading) keeps it visible.

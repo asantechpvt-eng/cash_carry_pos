@@ -21,11 +21,19 @@ import {
   isRetailMatrixRole,
   retailMatrixRolesForBusinessType,
 } from "@/lib/retail-roles-core";
+import RolesApp from "../roles/RolesApp";
 import {
   PERMISSION_GROUPS,
+  PERMISSION_TABS,
   RETAIL_PERMISSIONS,
+  applyTabTicks,
+  permissionDef,
   presetPermissionsForRole,
   roleCanHoldPermission,
+  tabMainOn,
+  tabTickedInner,
+  tabsSharingTick,
+  type PermissionTab,
 } from "@/lib/retail-permissions-core";
 import {
   Card,
@@ -57,6 +65,8 @@ interface RetailUserRow {
   role_name: string | null;
   branch_name: string | null;
   has_pin: boolean;
+  logged_in?: boolean;
+  session_source?: string | null;
   permissions: string[];
   permissions_custom: boolean;
 }
@@ -193,7 +203,7 @@ export default function UsersApp() {
   const [myUserId, setMyUserId] = useState<string>("");
   const [creatableRoles, setCreatableRoles] = useState<{ role: string; label: string }[]>([]);
   const [myPermissions, setMyPermissions] = useState<string[]>([]);
-  const [addTicks, setAddTicks] = useState<string[]>(presetPermissionsForRole("cashier"));
+  const [addTicks, setAddTicks] = useState<string[]>(presetPermissionsForRole("counter"));
   const [editTicks, setEditTicks] = useState<string[]>([]);
   // No-bakery sweep (Dec 7 2026): the per-row role list is the
   // business-type set — a retail tenant never sees Karigar here.
@@ -204,6 +214,18 @@ export default function UsersApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [matrixBusyUserId, setMatrixBusyUserId] = useState<string | null>(null);
+  // Permission breakdown (owner Dec 15, 2026): select a user row,
+  // then click a tab name (column header or cell) to open that
+  // tab's inner options popup for the selected user.
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [tabPopup, setTabPopup] = useState<{
+    userId: string;
+    tab: PermissionTab;
+    draftInner: string[];
+    search: string;
+    step: "ticks" | "summary";
+  } | null>(null);
 
   // Add-user form
   const [name, setName] = useState("");
@@ -219,6 +241,7 @@ export default function UsersApp() {
   const [action, setAction] = useState<RowAction>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState("");
   const [editBranch, setEditBranch] = useState("");
   const [newPin, setNewPin] = useState("");
@@ -253,8 +276,8 @@ export default function UsersApp() {
 
   useEffect(() => {
     if (!role && creatableRoles.length > 0) {
-      const cashier = creatableRoles.find((r) => r.role === "cashier");
-      setRole(cashier ? "cashier" : creatableRoles[0].role);
+      const counter = creatableRoles.find((r) => r.role === "counter");
+      setRole(counter ? "counter" : creatableRoles[0].role);
     }
   }, [creatableRoles, role]);
 
@@ -280,6 +303,7 @@ export default function UsersApp() {
     setAction(next);
     setEditName(u.full_name);
     setEditPhone(u.phone ?? "");
+    setEditEmail(u.email ?? "");
     setEditRole(u.role_name ?? "");
     setEditTicks(u.permissions ?? []);
     setEditBranch(u.branch_id ?? branches[0]?.id ?? "");
@@ -325,14 +349,14 @@ export default function UsersApp() {
       setPhone("");
       setPassword("");
       setPin("");
-    }, "User added — they can log in with their email and password.");
+    }, "User added — they can log in with their username and password.");
   }
 
   async function onEditSave(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: editName, phone: editPhone }),
+        body: JSON.stringify({ name: editName, phone: editPhone, email: editEmail }),
       });
     }, "User updated.");
   }
@@ -353,6 +377,73 @@ export default function UsersApp() {
         body: JSON.stringify({ permissions: editTicks }),
       });
     }, "Permissions saved — they apply from the user's next action.");
+  }
+
+  // Permission breakdown matrix (owner Dec 15, 2026): columns are
+  // the main tab names. Select a user, click a tab name, tick the
+  // inner options in the popup, review the summary, then save.
+  // Main tick ON = tab in that user's sidebar with only ticked
+  // inner work; main tick OFF = tab not in the sidebar at all.
+  function openTabPopup(u: RetailUserRow, tab: PermissionTab) {
+    if (u.role_name === "owner") return;
+    setSelectedUserId(u.user_id);
+    setError(null);
+    setTabPopup({
+      userId: u.user_id,
+      tab,
+      draftInner: tabTickedInner(tab, u.permissions ?? []),
+      search: "",
+      step: "ticks",
+    });
+  }
+
+  async function saveTabPopup() {
+    if (!tabPopup) return;
+    const u = users.find((r) => r.user_id === tabPopup.userId);
+    if (!u) return;
+    const prev = u.permissions ?? [];
+    const next = applyTabTicks(prev, tabPopup.tab, tabPopup.draftInner);
+    setMatrixBusyUserId(u.user_id);
+    setError(null);
+    try {
+      await api(`/api/retail/users/${u.user_id}/permissions`, {
+        method: "PUT",
+        body: JSON.stringify({ permissions: next }),
+      });
+      setUsers((rows) =>
+        rows.map((r) =>
+          r.user_id === u.user_id
+            ? { ...r, permissions: next, permissions_custom: true }
+            : r,
+        ),
+      );
+      setNotice(
+        `${tabPopup.tab.label} access saved for ${u.full_name} — applies from their next action.`,
+      );
+      setTabPopup(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Permission save failed");
+    } finally {
+      setMatrixBusyUserId(null);
+    }
+  }
+
+  // Main tick in a cell: turning OFF clears the tab's inner ticks
+  // (summary first, in the popup); turning ON opens the popup so
+  // the owner picks the inner options.
+  function onMainTick(u: RetailUserRow, tab: PermissionTab, on: boolean) {
+    if (on) {
+      openTabPopup(u, tab);
+      return;
+    }
+    setSelectedUserId(u.user_id);
+    setTabPopup({
+      userId: u.user_id,
+      tab,
+      draftInner: [],
+      search: "",
+      step: "summary",
+    });
   }
 
   async function onBranchSave(u: RetailUserRow) {
@@ -382,6 +473,15 @@ export default function UsersApp() {
     }, "Password reset — give the new password to the user.");
   }
 
+  async function onForceLogout(u: RetailUserRow) {
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}/force-logout`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    }, `${u.full_name} logged out — they can log in again now.`);
+  }
+
   async function onToggleActive(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}/active`, {
@@ -396,7 +496,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="Add users for this shop, give each one a role, and tick exactly what they may do. Login is by email + password; the PIN is for the till."
+        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, everyone."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -418,13 +518,13 @@ export default function UsersApp() {
                 required
               />
             </Field>
-            <Field label="Login email" hint="The user logs in with this email.">
+            <Field label="Username" hint="Plain username works — no @ needed. Email also works.">
               <input
                 className={inputCls}
-                type="email"
+                type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. ali@shop.com"
+                placeholder="e.g. counter1"
                 required
               />
             </Field>
@@ -469,7 +569,7 @@ export default function UsersApp() {
                 </select>
               </Field>
             )}
-            <Field label="Password" hint="At least 8 characters.">
+            <Field label="Password" hint="At least 4 characters.">
               <input
                 className={inputCls}
                 type="password"
@@ -524,7 +624,7 @@ export default function UsersApp() {
                 <thead className={theadCls}>
                   <tr>
                     <th className={thCls}>Name</th>
-                    <th className={thCls}>Login email</th>
+                    <th className={thCls}>Username</th>
                     <th className={thCls}>Role</th>
                     <th className={thCls}>Branch</th>
                     <th className={thCls}>PIN</th>
@@ -572,6 +672,11 @@ export default function UsersApp() {
                             ) : (
                               <Pill tone="red">Inactive</Pill>
                             )}
+                            {u.logged_in && (
+                              <span className="block text-xs text-muted">
+                                Logged in{u.session_source === "offline" ? " (offline POS)" : ""}
+                              </span>
+                            )}
                           </td>
                           <td className={`${tdCls} text-right`}>
                             {manage ? (
@@ -592,16 +697,6 @@ export default function UsersApp() {
                                     onClick={() => openAction(u, "role")}
                                   >
                                     Role
-                                  </button>
-                                )}
-                                {!isMe && u.role_name !== "owner" && businessType !== "bakery" && (
-                                  <button
-                                    type="button"
-                                    className={btnGhostCls}
-                                    disabled={busy}
-                                    onClick={() => openAction(u, "permissions")}
-                                  >
-                                    Permissions
                                   </button>
                                 )}
                                 {isOwner && !isMe && u.role_name !== "owner" && branches.length > 1 && (
@@ -630,6 +725,16 @@ export default function UsersApp() {
                                 >
                                   Reset password
                                 </button>
+                                {isOwner && !isMe && u.logged_in && (
+                                  <button
+                                    type="button"
+                                    className={btnDangerCls}
+                                    disabled={busy}
+                                    onClick={() => void onForceLogout(u)}
+                                  >
+                                    Force logout
+                                  </button>
+                                )}
                                 {!isMe && (
                                   <button
                                     type="button"
@@ -655,6 +760,13 @@ export default function UsersApp() {
                                     className={inputCls}
                                     value={editName}
                                     onChange={(e) => setEditName(e.target.value)}
+                                  />
+                                </Field>
+                                <Field label="Username" hint="Plain username works — no @ needed.">
+                                  <input
+                                    className={inputCls}
+                                    value={editEmail}
+                                    onChange={(e) => setEditEmail(e.target.value)}
                                   />
                                 </Field>
                                 <Field label="Phone">
@@ -795,7 +907,7 @@ export default function UsersApp() {
                           <tr key={`${u.user_id}-password`} className={trCls}>
                             <td className={tdCls} colSpan={8}>
                               <div className="flex flex-wrap items-end gap-3">
-                                <Field label="New password" hint="At least 8 characters.">
+                                <Field label="New password" hint="At least 4 characters.">
                                   <input
                                     className={inputCls}
                                     type="password"
@@ -826,6 +938,324 @@ export default function UsersApp() {
           )}
         </Card>
 
+        {businessType !== "bakery" && (
+          <Card
+            title="Access matrix"
+            summary="Select a user, click a tab name, tick its inner options"
+          >
+            <p className="mb-3 text-sm text-muted">
+              Columns are the main tabs. Select a user row, then click a
+              tab name — its inner options open in a popup. Ticked inner
+              option = that work opens; unticked = blocked, on screen and
+              by direct link. Main tick ON = the tab shows in that
+              user&apos;s sidebar; main tick OFF = the tab does not show
+              at all. The owner always has full access.
+            </p>
+            {!loaded ? (
+              <p className="text-sm text-muted">Loading users…</p>
+            ) : (
+              <div className={`${tableWrapCls} overflow-x-auto`}>
+                <table className="text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={`${thCls} sticky left-0 z-10 bg-panel`}>
+                        User
+                      </th>
+                      {PERMISSION_TABS.map((tab) => (
+                        <th
+                          key={tab.key}
+                          className={`${thCls} w-[92px] min-w-[92px] text-center align-bottom text-xs leading-tight`}
+                        >
+                          <button
+                            type="button"
+                            className="font-semibold text-emerald-700 underline decoration-dotted underline-offset-2 hover:text-emerald-600"
+                            title={`Open ${tab.label} inner options for the selected user`}
+                            onClick={() => {
+                              const sel =
+                                users.find(
+                                  (r) =>
+                                    r.user_id === selectedUserId &&
+                                    r.role_name !== "owner",
+                                ) ??
+                                users.find((r) => r.role_name !== "owner");
+                              if (sel) openTabPopup(sel, tab);
+                            }}
+                          >
+                            {tab.label}
+                          </button>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {users.map((u) => {
+                      const manage = canManage(u) && u.user_id !== myUserId;
+                      const selected = selectedUserId === u.user_id;
+                      return (
+                        <tr
+                          key={u.user_id}
+                          className={`${trCls} cursor-pointer ${selected ? "bg-emerald-500/10" : ""}`}
+                          onClick={() => setSelectedUserId(u.user_id)}
+                        >
+                          <td className={`${tdCls} sticky left-0 z-10 min-w-[180px] bg-panel font-medium`}>
+                            {u.full_name}
+                            {selected && (
+                              <span className="ml-2 text-xs font-semibold text-emerald-700">
+                                Selected
+                              </span>
+                            )}
+                            <span className="block text-xs font-normal text-muted">
+                              {roleLabel(u.role_name)}
+                              {u.logged_in ? " · Logged in" : ""}
+                              {!u.is_active ? " · Inactive" : ""}
+                            </span>
+                          </td>
+                          {PERMISSION_TABS.map((tab) => {
+                            if (u.role_name === "owner") {
+                              return (
+                                <td key={tab.key} className={`${tdCls} text-center text-muted`}>
+                                  ✓
+                                </td>
+                              );
+                            }
+                            const tickedInner = tabTickedInner(tab, u.permissions ?? []);
+                            const mainOn = tabMainOn(tab, u.permissions ?? []);
+                            return (
+                              <td key={tab.key} className={`${tdCls} text-center`}>
+                                <div className="flex flex-col items-center gap-0.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={mainOn}
+                                    disabled={!manage || matrixBusyUserId === u.user_id}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => onMainTick(u, tab, e.target.checked)}
+                                    aria-label={`${tab.label} main tick for ${u.full_name}`}
+                                    title={
+                                      mainOn
+                                        ? `${tab.label} shows in ${u.full_name}'s sidebar. Untick to remove the tab.`
+                                        : `${tab.label} does not show for ${u.full_name}. Tick to choose inner options.`
+                                    }
+                                    className="h-5 w-5 accent-emerald-600 disabled:opacity-40"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!manage}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openTabPopup(u, tab);
+                                    }}
+                                    className="text-[11px] font-medium text-muted underline decoration-dotted underline-offset-2 hover:text-emerald-700 disabled:opacity-40"
+                                    title={`Open ${tab.label} inner options for ${u.full_name}`}
+                                  >
+                                    {tickedInner.length}/{tab.inner.length}
+                                  </button>
+                                </div>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        )}
+
+        {tabPopup && (() => {
+          const u = users.find((r) => r.user_id === tabPopup.userId);
+          if (!u) return null;
+          const tab = tabPopup.tab;
+          const q = tabPopup.search.trim().toLowerCase();
+          const defs = tab.inner
+            .map((k) => permissionDef(k))
+            .filter((d): d is NonNullable<typeof d> => !!d)
+            .filter(
+              (d) =>
+                !q ||
+                d.label.toLowerCase().includes(q) ||
+                d.meaning.toLowerCase().includes(q),
+            );
+          const available = tab.inner.filter(
+            (k) =>
+              roleCanHoldPermission(u.role_name, k) &&
+              (isOwner || myPermissions.includes(k)),
+          );
+          const before = tabTickedInner(tab, u.permissions ?? []);
+          const given = tabPopup.draftInner.filter((k) => !before.includes(k));
+          const removed = before.filter((k) => !tabPopup.draftInner.includes(k));
+          const labelOf = (k: string) => permissionDef(k)?.label ?? k;
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${tab.label} permissions for ${u.full_name}`}
+              onClick={() => setTabPopup(null)}
+            >
+              <div
+                className="flex max-h-[94vh] w-[96vw] max-w-6xl flex-col rounded-2xl bg-panel p-3 shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="mb-0.5 flex items-start justify-between gap-3">
+                  <h3 className="text-sm font-bold">
+                    {tab.label} — {u.full_name}
+                  </h3>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    onClick={() => setTabPopup(null)}
+                    aria-label="Close"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <p className="mb-2 text-[11px] leading-tight text-muted">
+                  Ticked = access, unticked = no access.{" "}
+                  {tabPopup.draftInner.length === 0
+                    ? `${tab.label} will not show in ${u.full_name}'s sidebar.`
+                    : `${tab.label} will show in ${u.full_name}'s sidebar with only the ticked work open.`}
+                </p>
+                {tabPopup.step === "ticks" ? (
+                  <>
+                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                      <input
+                        className={`${inputCls} h-8 max-w-[220px] py-1 text-xs`}
+                        value={tabPopup.search}
+                        onChange={(e) =>
+                          setTabPopup({ ...tabPopup, search: e.target.value })
+                        }
+                        placeholder="Search…"
+                        aria-label="Search inner options"
+                      />
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        onClick={() =>
+                          setTabPopup({ ...tabPopup, draftInner: [...available] })
+                        }
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        onClick={() => setTabPopup({ ...tabPopup, draftInner: [] })}
+                      >
+                        Clear All
+                      </button>
+                      <span className="text-xs text-muted">
+                        {tabPopup.draftInner.length} of {tab.inner.length} ticked
+                      </span>
+                    </div>
+                    <div className="grid min-h-0 grid-cols-2 gap-1 overflow-y-auto pr-0.5 md:grid-cols-3 xl:grid-cols-4">
+                      {defs.map((d) => {
+                        const ceilingLocked = !roleCanHoldPermission(u.role_name, d.key);
+                        const actorLocked = !isOwner && !myPermissions.includes(d.key);
+                        const locked = ceilingLocked || actorLocked;
+                        const ticked = tabPopup.draftInner.includes(d.key) && !ceilingLocked;
+                        const shared = tabsSharingTick(d.key, tab.key);
+                        return (
+                          <label
+                            key={d.key}
+                            className={`flex items-center gap-1.5 rounded-md border border-line px-2 py-1 ${
+                              locked ? "opacity-50" : "hover:bg-white/5"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 shrink-0 accent-emerald-600"
+                              checked={ticked}
+                              disabled={locked}
+                              onChange={(e) =>
+                                setTabPopup({
+                                  ...tabPopup,
+                                  draftInner: e.target.checked
+                                    ? [...tabPopup.draftInner, d.key]
+                                    : tabPopup.draftInner.filter((k) => k !== d.key),
+                                })
+                              }
+                            />
+                            <span className="min-w-0 text-xs font-medium leading-tight">{d.label}</span>
+                          </label>
+                        );
+                      })}
+                      {defs.length === 0 && (
+                        <p className="text-sm text-muted">No inner option matches your search.</p>
+                      )}
+                    </div>
+                    <div className="mt-2.5 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        onClick={() => setTabPopup(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className={btnCls}
+                        onClick={() => setTabPopup({ ...tabPopup, step: "summary" })}
+                      >
+                        Review &amp; Save
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="max-h-[62vh] space-y-1.5 overflow-y-auto rounded-xl border border-line p-3 text-xs leading-snug">
+                      <p className="font-semibold">Save summary</p>
+                      <p>
+                        {tab.label} for {u.full_name}:{" "}
+                        {tabPopup.draftInner.length === 0
+                          ? "main tick OFF — tab will not show in the sidebar."
+                          : `main tick ON — ${tabPopup.draftInner.length} inner option(s) ticked: ${tabPopup.draftInner.map(labelOf).join(", ")}.`}
+                      </p>
+                      {given.length > 0 && (
+                        <p className="text-emerald-700">
+                          Given: {given.map(labelOf).join(", ")}
+                        </p>
+                      )}
+                      {removed.length > 0 && (
+                        <p className="text-red-600">
+                          Removed: {removed.map(labelOf).join(", ")}
+                        </p>
+                      )}
+                      {given.length === 0 && removed.length === 0 && (
+                        <p className="text-muted">No change from current access.</p>
+                      )}
+                      <p className="text-xs text-muted">
+                        Applies from {u.full_name}&apos;s next action — screen and
+                        direct link both.
+                      </p>
+                    </div>
+                    <div className="mt-2.5 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        onClick={() => setTabPopup({ ...tabPopup, step: "ticks" })}
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="button"
+                        className={btnCls}
+                        disabled={matrixBusyUserId === u.user_id}
+                        onClick={() => void saveTabPopup()}
+                      >
+                        Confirm Save
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {isOwner && <RolesApp embedded />}
+
         <Card title="Roles in short">
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
             <li>
@@ -833,10 +1263,10 @@ export default function UsersApp() {
             </li>
             <li>
               <strong className="text-ink">Manager / Supervisor</strong> — runs the shop;
-              can add cashier and purchase officer users.
+              can add counter and purchase officer users.
             </li>
             <li>
-              <strong className="text-ink">Cashier / Salesman</strong> — the counter.
+              <strong className="text-ink">Counter / Salesman</strong> — the counter.
             </li>
             <li>
               <strong className="text-ink">Stock Keeper</strong> — stock and transfers.
@@ -850,12 +1280,12 @@ export default function UsersApp() {
             </li>
             {businessType === "bakery" && (
               <li>
-                <strong className="text-ink">Karigar</strong> — karkhana and production.
+                <strong className="text-ink">Karigar</strong> — production work.
               </li>
             )}
           </ul>
           <p className="mt-3 text-sm text-muted">
-            Per-user permission ticks above decide each person's work. Which screens each role can open is set in Security Users.
+            The access matrix above decides each person's work — one tick per user and permission, all on this one tab.
           </p>
         </Card>
       </div>

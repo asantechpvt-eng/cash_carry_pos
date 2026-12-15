@@ -6,7 +6,9 @@
 // every stock_batches merge commit or none do. Receiving is
 // record-only since 180 — it flips draft -> received and touches
 // NO stock and NO ledger; stock lands and the payable moves only
-// at post (postGrn).
+// at post (postGrn). The standalone Receive action runs
+// receiveAndPostGrn (audit Dec 15): receive + post in ONE flow,
+// location defaulting to the branch main store.
 import type { PoolClient } from "pg";
 import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
@@ -373,13 +375,16 @@ export interface GrnDraftPatchResult {
 }
 
 /**
- * Update a DRAFT GRN's header (and per-line comments). A received
- * GRN is immutable — its recorded receipt must match what posts,
- * so editing it after receive would change what lands in stock;
- * a draft may be corrected freely. Changing any landed-cost
- * expense re-allocates the landed shares across the stored lines
- * (same rule as createGrn) and the grand total is recomputed, so the
- * draft's numbers always reconcile. One transaction.
+ * Update a DRAFT GRN's header and lines (qty / cost / percents /
+ * comments). A received GRN is immutable — its recorded receipt
+ * must match what posts, so editing it after receive would change
+ * what lands in stock; a draft may be corrected freely. Every
+ * line edit is validated BEFORE any write, then line discount /
+ * purchase tax / landed shares and the header goods, discount,
+ * purchase-tax and grand totals are recomputed with the exact
+ * createGrn rules, so the draft's numbers always reconcile to the
+ * paisa (audit Dec 15: a qty PATCH was silently ignored and the
+ * totals never moved). One transaction.
  */
 export async function updateGrnDraft(
   client: PoolClient,
@@ -430,60 +435,116 @@ export async function updateGrnDraft(
       patch.advance_tax_paisa !== undefined ? (patch.advance_tax_paisa ?? 0) : cur.advanceTaxPaisa,
     adj: patch.adj_amount_paisa !== undefined ? (patch.adj_amount_paisa ?? 0) : cur.adj,
   };
-  // Advance tax: the Rs value is the authority when the patch sets it;
-  // when only the % changes, recompute it from the net goods value.
+  // Load every stored line (with the product facts the purchase-tax
+  // math needs) and validate the line edits BEFORE any write, so a
+  // bad line id can never leave a half-edited draft behind.
+  const storedLines = await client.query(
+    `SELECT i.id, i.product_id, i.qty, i.cost_paisa, i.discount_percent,
+            i.purchase_tax_percent, i.comment,
+            p.retail_price_paisa, p.purchase_tax_percent AS product_purchase_tax_percent,
+            p.purchase_tax_basis
+       FROM retail_grn_items i
+       LEFT JOIN products p ON p.id = i.product_id
+      WHERE i.grn_id = $1 ORDER BY i.created_at, i.id`,
+    [grnId],
+  );
+  const patchByLineId = new Map((patch.items ?? []).map((item) => [item.id, item]));
+  for (const item of patch.items ?? []) {
+    if (!storedLines.rows.some((l) => l.id === item.id)) {
+      return { error: "One of the edited lines no longer exists on this GRN" };
+    }
+  }
+  const landedTotal = next.loading + next.freight + next.other;
+  const editedLines = storedLines.rows.map((l) => {
+    const edit = patchByLineId.get(l.id as string);
+    const qty = edit?.qty !== undefined ? edit.qty : Number(l.qty);
+    const costPaisa = edit?.cost_paisa !== undefined ? edit.cost_paisa : Number(l.cost_paisa);
+    const discountPercent =
+      edit?.discount_percent !== undefined
+        ? edit.discount_percent
+        : l.discount_percent === null
+          ? null
+          : Number(l.discount_percent);
+    // Clearing the line purchase-tax % reverts to the product's
+    // default % — the same resolution createGrn applies.
+    const purchaseTaxPercent =
+      edit?.purchase_tax_percent !== undefined
+        ? (edit.purchase_tax_percent ??
+          (l.product_purchase_tax_percent === null
+            ? null
+            : Number(l.product_purchase_tax_percent)))
+        : l.purchase_tax_percent === null
+          ? null
+          : Number(l.purchase_tax_percent);
+    const gross = grnLineTotalPaisa({ qty, cost_paisa: costPaisa });
+    return {
+      id: l.id as string,
+      qty,
+      cost_paisa: costPaisa,
+      discount_percent: discountPercent,
+      discount_paisa: grnLineDiscountPaisa(gross, discountPercent),
+      purchase_tax_percent: purchaseTaxPercent,
+      purchase_tax_paisa: grnLinePurchaseTaxPaisa({
+        qty,
+        cost_paisa: costPaisa,
+        retail_price_paisa: Number(l.retail_price_paisa ?? 0),
+        purchase_tax_percent: purchaseTaxPercent,
+        purchase_tax_basis:
+          (l.purchase_tax_basis as "retail" | "purchase" | null) ?? null,
+      }),
+      comment:
+        edit?.comment !== undefined ? edit.comment : (l.comment as string | null),
+      gross_paisa: gross,
+    };
+  });
+  const goodsTotal = editedLines.reduce((sum, l) => sum + l.gross_paisa, 0);
+  const discountTotal = editedLines.reduce((sum, l) => sum + l.discount_paisa, 0);
+  const purchaseTaxTotal = editedLines.reduce(
+    (sum, l) => sum + l.purchase_tax_paisa,
+    0,
+  );
+  const landedShares = allocateLandedCost(
+    editedLines.map((l) => ({ gross_paisa: l.gross_paisa, qty: l.qty })),
+    landedTotal,
+  );
+  // Advance tax: the Rs value is the authority when the patch sets
+  // it; otherwise a stored/given % is recomputed from the (possibly
+  // edited) net goods value, so a qty edit moves it exactly.
   let advanceTaxPaisa = next.advanceTaxPaisa;
   if (
     patch.advance_tax_paisa === undefined &&
-    patch.advance_tax_percent !== undefined &&
-    next.advanceTaxPercent !== null
+    next.advanceTaxPercent !== null &&
+    (patch.advance_tax_percent !== undefined ||
+      goodsTotal !== cur.goodsTotal ||
+      discountTotal !== cur.discountTotal)
   ) {
     advanceTaxPaisa = Math.round(
-      ((cur.goodsTotal - cur.discountTotal) * next.advanceTaxPercent) / 100,
+      ((goodsTotal - discountTotal) * next.advanceTaxPercent) / 100,
     );
   }
-  const landedTotal = next.loading + next.freight + next.other;
   const grandTotal = grnGrandTotalPaisa({
-    goods_paisa: cur.goodsTotal,
-    discount_paisa: cur.discountTotal,
+    goods_paisa: goodsTotal,
+    discount_paisa: discountTotal,
     landed_paisa: landedTotal,
-    purchase_tax_paisa: cur.purchaseTaxTotal,
+    purchase_tax_paisa: purchaseTaxTotal,
     advance_tax_paisa: advanceTaxPaisa,
     adj_paisa: next.adj,
   });
-  // Re-allocate the landed shares across the stored lines when any
-  // expense changed, so each line's landed_cost_paisa stays exact.
-  const expensesChanged =
-    patch.loading_expense_paisa !== undefined ||
-    patch.freight_expense_paisa !== undefined ||
-    patch.other_expense_paisa !== undefined;
-  if (expensesChanged) {
-    const lines = await client.query(
-      `SELECT id, qty, cost_paisa FROM retail_grn_items WHERE grn_id = $1 ORDER BY created_at, id`,
-      [grnId],
+  for (let i = 0; i < editedLines.length; i++) {
+    const l = editedLines[i];
+    await client.query(
+      `UPDATE retail_grn_items
+          SET qty = $1, cost_paisa = $2, discount_percent = $3,
+              discount_paisa = $4, purchase_tax_percent = $5,
+              purchase_tax_paisa = $6, landed_cost_paisa = $7,
+              comment = $8, updated_at = now()
+        WHERE id = $9 AND grn_id = $10`,
+      [
+        l.qty, l.cost_paisa, l.discount_percent, l.discount_paisa,
+        l.purchase_tax_percent, l.purchase_tax_paisa, landedShares[i],
+        l.comment, l.id, grnId,
+      ],
     );
-    const shares = allocateLandedCost(
-      lines.rows.map((l) => ({
-        gross_paisa: grnLineTotalPaisa({ qty: Number(l.qty), cost_paisa: Number(l.cost_paisa) }),
-        qty: Number(l.qty),
-      })),
-      landedTotal,
-    );
-    for (let i = 0; i < lines.rows.length; i++) {
-      await client.query(`UPDATE retail_grn_items SET landed_cost_paisa = $1 WHERE id = $2`, [
-        shares[i],
-        lines.rows[i].id,
-      ]);
-    }
-  }
-  if (patch.items) {
-    for (const item of patch.items) {
-      const updated = await client.query(
-        `UPDATE retail_grn_items SET comment = $1 WHERE id = $2 AND grn_id = $3`,
-        [item.comment, item.id, grnId],
-      );
-      if (updated.rowCount === 0) return { error: "One of the edited lines no longer exists on this GRN" };
-    }
   }
   await client.query(
     `UPDATE retail_grns
@@ -491,18 +552,21 @@ export async function updateGrnDraft(
             due_date = $5, payment_mode = $6, comments = $7,
             loading_expense_paisa = $8, freight_expense_paisa = $9, other_expense_paisa = $10,
             advance_tax_percent = $11, advance_tax_paisa = $12, adj_amount_paisa = $13,
-            grand_total_paisa = $14, updated_at = now()
-      WHERE id = $15`,
+            total_cost_paisa = $14, discount_total_paisa = $15,
+            purchase_tax_total_paisa = $16, grand_total_paisa = $17,
+            updated_at = now()
+      WHERE id = $18`,
     [
       next.invoice_no, next.invoice_amount_paisa, next.bill_no, next.bill_date,
       next.due_date, next.payment_mode, next.comments,
       next.loading, next.freight, next.other,
       next.advanceTaxPercent, advanceTaxPaisa, next.adj,
-      grandTotal, grnId,
+      goodsTotal, discountTotal, purchaseTaxTotal, grandTotal, grnId,
     ],
   );
   await audit(client, session, "retail.grn.update", "retail_grn", grnId, {
     grn_no: row.grn_no as string,
+    total_cost_paisa: goodsTotal,
     grand_total_paisa: grandTotal,
   });
   return { grn: await fetchGrnDetail(client, grnId) };
@@ -992,6 +1056,123 @@ export async function postGrn(
     journal_entry_id: journal.journalEntryId,
   });
   return { grn: await fetchGrnDetail(client, grnId) };
+}
+
+/** A receive+post failure AFTER the receive flip — thrown so the
+ *  caller's withTenant transaction rolls the whole flow back and
+ *  the GRN stays a draft (never received-but-unposted by accident). */
+export class GrnFlowError extends Error {
+  missing?: boolean;
+  constructor(message: string, missing?: boolean) {
+    super(message);
+    this.name = "GrnFlowError";
+    this.missing = missing;
+  }
+}
+
+/**
+ * The default receiving location for a GRN: its own branch's main
+ * store (kind=store, "Main Store…" name preferred), editable by
+ * passing an explicit locationId to receiveAndPostGrn. A GRN with
+ * no branch takes the actor's bound branch, else the main branch.
+ * Null for non-branch-scoped tenants (stock lands in the main
+ * store pool) and when the branch has no active location at all.
+ */
+export async function resolveDefaultGrnLocationId(
+  client: PoolClient,
+  session: SessionClaims,
+  grnBranchId: string | null,
+): Promise<{ locationId: string | null; branchScoped: boolean }> {
+  const bt = await client.query<{ business_type: string | null }>(
+    "SELECT business_type FROM tenants WHERE id = $1",
+    [session.tenantId],
+  );
+  if (!isBranchScopedBusinessType(bt.rows[0]?.business_type ?? null)) {
+    return { locationId: null, branchScoped: false };
+  }
+  const mainBranchId = await fetchMainBranchId(client, session.tenantId);
+  let branchId = grnBranchId;
+  if (!branchId) {
+    const actor = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
+      [session.userId],
+    );
+    branchId =
+      effectiveActorBranchId(
+        actor.rows[0]?.role_name ?? null,
+        actor.rows[0]?.branch_id ?? null,
+        mainBranchId,
+      ) ?? mainBranchId;
+  }
+  if (!branchId) return { locationId: null, branchScoped: true };
+  const loc = await client.query<{ id: string }>(
+    `SELECT id FROM stock_locations
+      WHERE branch_id = $1 AND is_active = true
+      ORDER BY (kind = 'store') DESC, (name ILIKE 'Main Store%') DESC,
+               created_at, name
+      LIMIT 1`,
+    [branchId],
+  );
+  return { locationId: loc.rows[0]?.id ?? null, branchScoped: true };
+}
+
+/**
+ * Receive a GRN in ONE flow (audit Dec 15): a draft is received
+ * AND posted in the same transaction — stock lands and the
+ * supplier payable moves at Receive, with no separate confusing
+ * Post step. The receiving location defaults to the GRN branch's
+ * main store and may be overridden with opts.locationId. A legacy
+ * received-but-unposted GRN is posted by the same call, so old
+ * notes finish through the same button. A draft stays a draft
+ * until this is called, and any post failure throws GrnFlowError
+ * so the transaction rolls back to draft. postGrn remains the
+ * internal/legacy posting path (PO receive, direct purchase).
+ */
+export async function receiveAndPostGrn(
+  client: PoolClient,
+  session: SessionClaims,
+  grnId: string,
+  opts?: { locationId?: string | null },
+): Promise<{ grn: Awaited<ReturnType<typeof fetchGrnDetail>> } | { error: string; missing?: boolean }> {
+  const head = await client.query(
+    `SELECT status, branch_id, grn_no FROM retail_grns WHERE id = $1 FOR UPDATE`,
+    [grnId],
+  );
+  if (head.rowCount === 0) return { error: "GRN not found", missing: true };
+  const status = head.rows[0].status as string;
+  if (status === "posted") {
+    return { error: `GRN ${head.rows[0].grn_no} has already been posted` };
+  }
+  if (status !== "draft" && status !== "received") {
+    return { error: `GRN ${head.rows[0].grn_no} is ${status} and cannot be received` };
+  }
+  let locationId = opts?.locationId ?? null;
+  if (!locationId) {
+    const resolved = await resolveDefaultGrnLocationId(
+      client,
+      session,
+      (head.rows[0].branch_id as string | null) ?? null,
+    );
+    locationId = resolved.locationId;
+    if (resolved.branchScoped && !locationId) {
+      return {
+        error:
+          "No main store location found for this branch — choose a receiving location before receiving",
+      };
+    }
+  }
+  if (status === "draft") {
+    const received = await receiveGrn(client, session, grnId);
+    if ("error" in received) return received;
+  }
+  const posted = await postGrn(client, session, grnId, { locationId });
+  if ("error" in posted) throw new GrnFlowError(posted.error, posted.missing);
+  return posted;
 }
 
 // ---------------------------------------------------------------------------

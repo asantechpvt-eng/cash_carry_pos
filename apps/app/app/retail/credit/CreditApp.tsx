@@ -57,8 +57,19 @@ import {
 } from "@/lib/retail-ledger-slip";
 import type { ReceiptData } from "@/lib/client";
 import Modal from "../../components/Modal";
-import { ReportFormatMenu, downloadExportFile } from "../ledgers/shared";
-import type { LedgerReportFormat } from "@/lib/retail-ledgers";
+import {
+  LedgerBalanceAmount,
+  LedgerReadingKey,
+  ReportFormatMenu,
+  SignedLedgerAmount,
+  downloadExportFile,
+} from "../ledgers/shared";
+import {
+  customerLedgerColumns,
+  ledgerColumnTotals,
+  type LedgerReportFormat,
+} from "@/lib/retail-ledgers";
+import { billRefForSale } from "@/lib/retail-receipt";
 import {
   Card,
   EmptyNote,
@@ -69,6 +80,10 @@ import {
   btnGhostCls,
   DialogCloseButton,
   inputCls,
+  reportThCls,
+  reportThNumCls,
+  reportTheadCls,
+  reportTotalsRowCls,
   tableWrapCls,
   tdCls,
   tdNumCls,
@@ -797,7 +812,7 @@ export default function CreditApp({
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Customer"
+        title="Customer Ledger"
         subtitle="Customer credit — outstanding balances, limits, aging and payments."
         back="sidebar"
         tone="light"
@@ -820,11 +835,14 @@ export default function CreditApp({
             >
               + Add Customer
             </button>
+            <a href="/retail/credit/reminders" className={btnGhostCls}>
+              Credit Reminders
+            </a>
             <a href="/retail/ledgers/customers" className={btnGhostCls}>
-              Customer Report (A-03)
+              Customer Ledger (A-03)
             </a>
             <a href="/retail/ledgers/suppliers" className={btnGhostCls}>
-              Supplier/Vendor
+              Supplier Ledger
             </a>
             <a href="/api/retail/exports/credit" className={btnGhostCls}>
               Export CSV
@@ -922,8 +940,8 @@ export default function CreditApp({
                           {c.phone} · {TYPE_LABELS[c.customer_type] ?? c.customer_type}
                         </span>
                       </span>
-                      <span className="tnum text-sm font-bold text-ink">
-                        {formatPaisa(c.outstanding_paisa)}
+                      <span className="text-sm">
+                        <LedgerBalanceAmount balancePaisa={c.outstanding_paisa} />
                       </span>
                     </span>
                     <span className="mt-1.5 flex items-center gap-1.5">
@@ -949,7 +967,7 @@ export default function CreditApp({
         {/* Ledger card */}
         <section className="min-w-0 flex-1 self-start">
           {!selected ? (
-            <Card title="Customer">
+            <Card title="Customer Ledger">
               <EmptyNote>Select a customer to see their credit.</EmptyNote>
             </Card>
           ) : (
@@ -968,7 +986,7 @@ export default function CreditApp({
                       two). A 3-column grid wraps them balanced
                       (3 + 3) at laptop widths and 2-up below. */}
                   <div className="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-3">
-                    <button type="button" className={btnCls} onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}>
+                    <button type="button" className="min-h-11 whitespace-nowrap rounded-xl bg-emerald-600 px-5 py-3 text-base font-extrabold text-white shadow-md ring-1 ring-inset ring-white/20 transition hover:bg-emerald-500" onClick={() => { setPayDate(todayPkt()); setPayOpen(true); }}>
                       Receive Payment
                     </button>
                     <button type="button" className={btnGhostCls} onClick={() => setStatementOpen(true)}>
@@ -1026,8 +1044,8 @@ export default function CreditApp({
                 <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-faint">
                   Receivable Balance
                 </p>
-                <p className="tnum text-4xl font-extrabold tracking-tight text-ink">
-                  {formatPaisa(selected.outstanding_paisa)}
+                <p className="text-4xl tracking-tight">
+                  <LedgerBalanceAmount balancePaisa={selected.outstanding_paisa} />
                 </p>
 
                 <div className="mt-4">
@@ -1077,42 +1095,55 @@ export default function CreditApp({
                 </div>
               </section>
 
-              <Card title="Transactions">
+              <Card title="Customer Ledger">
                 {detailLoading ? (
-                  <p className="text-sm text-muted">Loading Customer…</p>
+                  <p className="text-sm text-muted">Loading Customer Ledger…</p>
                 ) : entries.length === 0 ? (
                   <EmptyNote>No credit transactions yet for this customer.</EmptyNote>
                 ) : (
-                  <div className={tableWrapCls}>
+                  <>
+                  <div className={`${tableWrapCls} max-h-[520px] overflow-y-auto`}>
                     <table className="w-full text-sm">
-                      <thead className={theadCls}>
+                      <thead className={`${reportTheadCls} sticky top-0 z-10`}>
                         <tr>
-                          <th className={thCls}>Date</th>
-                          <th className={thCls}>Type</th>
-                          <th className={thCls}>Note</th>
-                          <th className={thNumCls}>Amount</th>
-                          <th className={thNumCls}>Balance</th>
-                          <th className={thCls}>Print</th>
+                          <th className={reportThCls}>Date</th>
+                          <th className={reportThCls}>Type</th>
+                          <th className={reportThCls}>Pay Mode</th>
+                          <th className={reportThCls}>Ref #</th>
+                          <th className={reportThCls}>Description</th>
+                          <th className={reportThNumCls}>Payment</th>
+                          <th className={reportThNumCls}>Sales</th>
+                          <th className={reportThNumCls}>Balance</th>
+                          <th className={reportThCls}>Print</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {entries.map((e) => (
+                        {entries.map((e) => {
+                          const cols = customerLedgerColumns(
+                            e.kind,
+                            e.amount_paisa,
+                            e.balance_after_paisa,
+                          );
+                          return (
                           <tr key={e.id} className={trCls}>
-                            <td className={tdCls}>{fmtDateTime(e.created_at)}</td>
-                            <td className={tdCls}>{KIND_LABELS[e.kind] ?? e.kind}</td>
-                            <td className={tdCls}>
-                              {e.kind === "payment" && (
-                                <span className="mb-0.5 block">
-                                  <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
-                                </span>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>{KIND_LABELS[e.kind] ?? e.kind}</td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>
+                              {e.kind === "payment" ? (
+                                <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
+                              ) : e.kind === "credit_sale" ? (
+                                <span className="font-semibold text-amber-600">Credit</span>
+                              ) : (
+                                <span className="text-faint">—</span>
                               )}
+                            </td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>
+                              {e.sale_id ? billRefForSale(e.sale_id) : "—"}
+                            </td>
+                            <td className={`${tdCls} py-2.5`}>
                               {e.note ?? "—"}
-                              {/* (Dec 3, split clarity) A split bill's
-                                  tender breakdown right under its
-                                  ledger row — the entry amount is
-                                  only the credit portion. */}
                               {e.split_legs && e.split_legs.length > 0 && (
-                                <span className="mt-0.5 block text-xs font-semibold text-sky-300">
+                                <span className="mt-0.5 block text-xs font-semibold text-sky-600">
                                   Split:{" "}
                                   {splitBreakdownText(e.split_legs, formatPaisa)}
                                   {e.sale_total_paisa != null
@@ -1121,19 +1152,21 @@ export default function CreditApp({
                                 </span>
                               )}
                             </td>
-                            <td className={tdNumCls}>
-                              <span className={e.amount_paisa < 0 ? "text-emerald-300" : "text-ink"}>
-                                {e.amount_paisa < 0 ? "−" : "+"}
-                                {formatPaisa(Math.abs(e.amount_paisa))}
-                              </span>
+                            <td className={`${tdNumCls} py-2.5`}>
+                              <SignedLedgerAmount paisa={cols.payment_paisa} />
                               {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "in" : null} /> : null}
                             </td>
-                            <td className={tdNumCls}>{formatPaisa(e.balance_after_paisa)}</td>
-                            <td className={tdCls}>
+                            <td className={`${tdNumCls} py-2.5`}>
+                              <SignedLedgerAmount paisa={cols.sales_paisa} />
+                            </td>
+                            <td className={`${tdNumCls} py-2.5`}>
+                              <LedgerBalanceAmount balancePaisa={e.balance_after_paisa} />
+                            </td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                               {e.kind === "credit_sale" && e.sale_id ? (
                                 <button
                                   type="button"
-                                  className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+                                  className="rounded-lg border-2 border-ink/25 px-2.5 py-1 text-xs font-extrabold text-ink transition hover:bg-raised disabled:opacity-50"
                                   disabled={printingSaleId === e.sale_id}
                                   onClick={() => void printBill(e.sale_id as string)}
                                   aria-label="Print this bill"
@@ -1143,7 +1176,7 @@ export default function CreditApp({
                               ) : e.kind === "payment" ? (
                                 <button
                                   type="button"
-                                  className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-raised"
+                                  className="rounded-lg border-2 border-ink/25 px-2.5 py-1 text-xs font-extrabold text-ink transition hover:bg-raised"
                                   onClick={() => void printReceiptSlip({
                                     kind: "customer_receipt",
                                     shopName: receiptSettings?.shopName ?? tenantName,
@@ -1164,10 +1197,34 @@ export default function CreditApp({
                               )}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
+                      <tfoot>
+                        <tr className={reportTotalsRowCls}>
+                          <td className={`${tdCls} py-2.5`} colSpan={5}>Total</td>
+                          <td className={`${tdNumCls} py-2.5`}>
+                            <SignedLedgerAmount
+                              paisa={ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).payment_paisa}
+                              bold
+                            />
+                          </td>
+                          <td className={`${tdNumCls} py-2.5`}>
+                            <SignedLedgerAmount
+                              paisa={ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).sales_paisa}
+                              bold
+                            />
+                          </td>
+                          <td className={`${tdNumCls} py-2.5`}>
+                            <LedgerBalanceAmount balancePaisa={entries[0]?.balance_after_paisa ?? selected.outstanding_paisa} />
+                          </td>
+                          <td className={`${tdCls} py-2.5`} />
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
+                  <LedgerReadingKey kind="customer" />
+                  </>
                 )}
               </Card>
 
@@ -1604,7 +1661,7 @@ export default function CreditApp({
         <Modal>
           <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Credit statement">
             <div className="no-print mx-auto mb-4 flex max-w-3xl items-center justify-between">
-              <p className="text-sm font-semibold text-white">Credit Statement — {selected.name}</p>
+              <p className="text-sm font-semibold text-white">Customer Ledger (A-03) — {selected.name}</p>
               <div className="flex gap-2">
                 <button type="button" className={btnCls} onClick={() => window.print()}>
                   Print
@@ -1614,9 +1671,9 @@ export default function CreditApp({
                 </button>
               </div>
             </div>
-            <div className="receipt-print paper-a4 mx-auto max-w-3xl rounded-sm bg-white p-8 text-[13px] leading-6 text-neutral-900 shadow-2xl">
+            <div className="receipt-print paper-a4 mx-auto max-w-4xl rounded-sm bg-white p-8 text-[13px] leading-6 text-neutral-900 shadow-2xl">
               <h2 className="text-xl font-bold">{tenantName}</h2>
-              <p className="text-neutral-600">Credit Statement</p>
+              <p className="text-neutral-600">Customer Ledger (A-03)</p>
               <hr className="my-4 border-neutral-300" />
               <p>
                 <strong>Customer:</strong> {selected.name} ({selected.phone})
@@ -1627,33 +1684,78 @@ export default function CreditApp({
               </p>
               <table className="mt-4 w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-neutral-400">
-                    <th className="py-1 pr-2">Date</th>
-                    <th className="py-1 pr-2">Type</th>
-                    <th className="py-1 pr-2">Note</th>
-                    <th className="py-1 text-right">Amount</th>
-                    <th className="py-1 text-right">Balance</th>
+                  <tr className="bg-emerald-800 text-white">
+                    <th className="px-2 py-1.5">Date</th>
+                    <th className="px-2 py-1.5">Type</th>
+                    <th className="px-2 py-1.5">Pay Mode</th>
+                    <th className="px-2 py-1.5">Ref #</th>
+                    <th className="px-2 py-1.5">Description</th>
+                    <th className="px-2 py-1.5 text-right">Payment</th>
+                    <th className="px-2 py-1.5 text-right">Sales</th>
+                    <th className="px-2 py-1.5 text-right">Balance</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {[...entries].reverse().map((e) => (
+                  {[...entries].reverse().map((e) => {
+                    const cols = customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa);
+                    const signed = (paisa: number) =>
+                      paisa === 0 ? (
+                        <span className="text-neutral-400">—</span>
+                      ) : (
+                        <span className={paisa < 0 ? "font-semibold text-red-600" : "font-semibold text-emerald-700"}>
+                          {paisa < 0 ? "−" : "+"}
+                          {formatPaisa(Math.abs(paisa))}
+                        </span>
+                      );
+                    return (
                     <tr key={e.id} className="border-b border-neutral-200">
-                      <td className="py-1 pr-2">{fmtDate(e.created_at)}</td>
-                      <td className="py-1 pr-2">{KIND_LABELS[e.kind] ?? e.kind}</td>
-                      <td className="py-1 pr-2">{e.kind === "payment" ? `${paymentMethodWord(e.payment_method)}${e.bank_name ? ` · ${e.bank_name}` : ""}${e.note ? ` — ${e.note}` : ""}` : (e.note ?? "—")}</td>
-                      <td className="py-1 text-right">
-                        {e.amount_paisa < 0 ? "−" : "+"}
-                        {formatPaisa(Math.abs(e.amount_paisa))}
-                        {e.kind === "payment" && isCashMethod(e.payment_method) ? " Cash+" : ""}
+                      <td className="px-2 py-1">{fmtDate(e.created_at)}</td>
+                      <td className="px-2 py-1">{KIND_LABELS[e.kind] ?? e.kind}</td>
+                      <td className="px-2 py-1">
+                        {e.kind === "payment"
+                          ? `${paymentMethodWord(e.payment_method)}${e.bank_name ? ` · ${e.bank_name}` : ""}`
+                          : e.kind === "credit_sale"
+                            ? "Credit"
+                            : "—"}
                       </td>
-                      <td className="py-1 text-right">{formatPaisa(e.balance_after_paisa)}</td>
+                      <td className="px-2 py-1">{e.sale_id ? billRefForSale(e.sale_id) : "—"}</td>
+                      <td className="px-2 py-1">{e.note ?? "—"}</td>
+                      <td className="px-2 py-1 text-right">{signed(cols.payment_paisa)}</td>
+                      <td className="px-2 py-1 text-right">{signed(cols.sales_paisa)}</td>
+                      <td className="px-2 py-1 text-right">{signed(cols.balance_paisa)}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-emerald-700 bg-emerald-50 font-bold">
+                    <td className="px-2 py-1.5" colSpan={5}>Total</td>
+                    <td className="px-2 py-1.5 text-right">
+                      {formatPaisa(ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).payment_paisa)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right">
+                      {formatPaisa(ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).sales_paisa)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right">
+                      {formatPaisa(-selected.outstanding_paisa)}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
+              <p className="mt-2 text-xs text-neutral-600">
+                Debit (red −) = Sales on credit · Credit (green +) = Payment received ·
+                Balance minus (red) = still receivable · Balance plus (green) = advance.
+              </p>
               <hr className="my-4 border-neutral-300" />
               <p className="text-base">
-                <strong>Outstanding balance: {formatPaisa(selected.outstanding_paisa)}</strong>
+                <strong>
+                  Balance: {formatPaisa(-selected.outstanding_paisa)}
+                  {selected.outstanding_paisa > 0
+                    ? " (still receivable)"
+                    : selected.outstanding_paisa < 0
+                      ? " (advance)"
+                      : " (settled)"}
+                </strong>
                 <br />
                 Credit limit: {formatPaisa(selected.credit_limit_paisa)} · Aging — 0–30 days:{" "}
                 {formatPaisa(selected.aging.days0to30)} · 31–60 days: {formatPaisa(selected.aging.days31to60)}{" "}

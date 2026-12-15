@@ -6,6 +6,11 @@ import {
   resolveUserRole,
   setSessionCookie,
 } from "@/lib/auth";
+import {
+  SINGLE_LOGIN_MESSAGE,
+  claimActiveSessionForTenant,
+  newSessionId,
+} from "@/lib/active-session";
 
 // POST /api/auth/login — email + password.
 // The credential row is fetched through the SECURITY DEFINER auth_lookup()
@@ -21,7 +26,7 @@ export async function POST(req: Request) {
   const password = typeof body?.password === "string" ? body.password : "";
   if (!email || !password) {
     return NextResponse.json(
-      { error: "Email and password are required" },
+      { error: "Username and password are required" },
       { status: 400 },
     );
   }
@@ -30,14 +35,14 @@ export async function POST(req: Request) {
   // Same message for unknown email and wrong password (no user enumeration).
   if (!user || !user.password_hash) {
     return NextResponse.json(
-      { error: "Invalid email or password" },
+      { error: "Invalid username or password" },
       { status: 401 },
     );
   }
   const ok = await bcrypt.compare(password, user.password_hash);
   if (!ok) {
     return NextResponse.json(
-      { error: "Invalid email or password" },
+      { error: "Invalid username or password" },
       { status: 401 },
     );
   }
@@ -64,11 +69,32 @@ export async function POST(req: Request) {
   // once here, inside the user's own tenant under RLS, so gated routes
   // never need a per-request lookup for tokens issued from now on.
   const role = await resolveUserRole(user.tenant_id, user.user_id);
+
+  // One account, one active login (owner Dec 15, 2026): claim the
+  // account for this device. Another fresh session (web or the
+  // offline sync device) holding it refuses this login in plain
+  // English; a stale holder (unseen 30 minutes) is taken over.
+  const sessionId = newSessionId();
+  const claimed = await claimActiveSessionForTenant({
+    tenantId: user.tenant_id,
+    userId: user.user_id,
+    sessionId,
+    source: "web",
+    deviceLabel: (req.headers.get("user-agent") || "").slice(0, 160) || null,
+  });
+  if (!claimed) {
+    return NextResponse.json(
+      { error: SINGLE_LOGIN_MESSAGE, code: "ALREADY_LOGGED_IN" },
+      { status: 409 },
+    );
+  }
+
   const token = await createSessionToken({
     userId: user.user_id,
     tenantId: user.tenant_id,
     pinVerified: false,
     role,
+    sessionId,
   });
   await setSessionCookie(token);
   return NextResponse.json({

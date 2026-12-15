@@ -155,7 +155,6 @@ import {
 } from "@/lib/retail-sales-page";
 import {
   computeCheckoutLinePaisa,
-  formatDiscountPercent,
   totalDiscountPercent,
   type CheckoutLinePaisa,
 } from "@/lib/retail-checkout";
@@ -169,6 +168,7 @@ import ProductListPopup, {
 } from "./ProductListPopup";
 import UnitDiscountInput from "./UnitDiscountInput";
 import LineDiscountAmountInput from "./LineDiscountAmountInput";
+import LineDiscountPercentInput from "./LineDiscountPercentInput";
 import {
   openCounterPopupLabels,
   recentBillsF9Blocked,
@@ -3573,11 +3573,14 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               entryMatch.units.find((u) => u.barcode === search.trim()) ??
               null;
             const grossPrice = priceFor(entryMatch, unit, 1).unitPricePaisa;
-            const saving = defaultDiscountUnitSavingPaisa(
-              grossPrice,
-              defaultDiscountValueFromPayload(entryMatch.default_discount),
-              unit?.factor_to_base ?? 1,
-            );
+            const saving =
+              rateMode === "wholesale"
+                ? 0
+                : defaultDiscountUnitSavingPaisa(
+                    grossPrice,
+                    defaultDiscountValueFromPayload(entryMatch.default_discount),
+                    unit?.factor_to_base ?? 1,
+                  );
             const displayName =
               unit && unit.unit_name && unit.unit_name !== entryMatch.name
                 ? unit.unit_name
@@ -3633,10 +3636,13 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               // customer pays for one piece — net of the item's
               // Default Discount, with the saving shown small.
               const grossPrice = priceFor(p, null, 1).unitPricePaisa;
-              const saving = defaultDiscountUnitSavingPaisa(
-                grossPrice,
-                defaultDiscountValueFromPayload(p.default_discount),
-              );
+              const saving =
+                rateMode === "wholesale"
+                  ? 0
+                  : defaultDiscountUnitSavingPaisa(
+                      grossPrice,
+                      defaultDiscountValueFromPayload(p.default_discount),
+                    );
               return (
               <li key={p.id ?? p.sku ?? p.name} role="option" aria-selected={i === highlight}>
                 <button
@@ -3871,7 +3877,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       <span className="block truncate text-sm font-semibold leading-[18px] text-ink">
                         {line.name}
                         {line.parentName && (
-                          <span className="ml-1.5 rounded-[5px] bg-emerald-500/15 px-1.5 py-px text-[10px] font-bold text-emerald-700">
+                          <span className="ml-1.5 rounded-[5px] bg-emerald-500/15 px-1.5 py-px text-[10px] font-bold text-emerald-300">
                             Child of {line.parentName}
                           </span>
                         )}
@@ -4067,22 +4073,18 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     {!hiddenCols.has("discount") && (
                       <label className="flex justify-end">
                         <span className="sr-only">Discount percent</span>
-                        <input
+                        <LineDiscountPercentInput
                           className="tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-right text-sm font-semibold text-ink outline-none disabled:opacity-40"
-                          type="text"
-                          inputMode="decimal"
-                          value={formatDiscountPercent(
-                            totalDiscountPercent({
-                              lineDiscPaisa: lineDiscPaisa,
-                              unitPricePaisa:
-                                line.priceOverridePaisa ?? line.unitPricePaisa,
-                              qty: line.qty,
-                            }),
-                          )}
-                          onChange={(e) =>
-                            onSetLineDiscountPercent(line.key, e.target.value)
+                          totalPercent={totalDiscountPercent({
+                            lineDiscPaisa: lineDiscPaisa,
+                            unitPricePaisa:
+                              line.priceOverridePaisa ?? line.unitPricePaisa,
+                            qty: line.qty,
+                          })}
+                          onInput={(input) =>
+                            onSetLineDiscountPercent(line.key, input)
                           }
-                          aria-label={`Discount percent for ${line.name}`}
+                          ariaLabel={`Discount percent for ${line.name}`}
                           placeholder="0"
                           title={
                             product?.not_for_discount === true
@@ -5347,22 +5349,22 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           role="toolbar"
           aria-label="Counter shortcuts"
         >
-          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={() => moveSelection(-1)} title="Move the bill selection up">
+          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={() => moveSelection(-1)} title="Move the bill selection up (Arrow Up)">
             Up
           </button>
-          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={() => moveSelection(1)} title="Move the bill selection down">
+          <button type="button" className={barBtn} disabled={lines.length === 0} onClick={() => moveSelection(1)} title="Move the bill selection down (Arrow Down)">
             Down
           </button>
           <button type="button" className={barBtn} onClick={openPrinterPanel} aria-pressed={openPanel === "printer"} title="Show the configured printers and their status">
             Ready Printer
           </button>
-          <button type="button" className={barBtn} disabled={!canPrintLast} onClick={onPrintLast} title="Print the current bill, or reprint the last receipt (Alt+P / F10)">
+          <button type="button" className={barBtn} disabled={!canPrintLast} onClick={onPrintLast} title="Print the current bill, or reprint the last receipt (F10 / Alt+P)">
             Print Last{" "}
-            {/* Alt+P hint hides below 1700px (Dec 5 responsive
-                fix — same rule as Alt+L below): the strip must
-                stay one line at laptop widths. Title keeps it. */}
+            {/* F10 hint hides below 1700px: the strip must
+                stay one line at laptop widths. Title keeps
+                both keys (F10 / Alt+P). */}
             <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
-              Alt+P
+              F10
             </kbd>
           </button>
           {/* A4 Sales Invoice (owner Dec 12, 2026 — Nimbus-style
@@ -5375,11 +5377,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           </button>
           <button type="button" className={barBtn} onClick={() => setProductListOpen(true)} aria-pressed={productListOpen} title="Open the product list — search, check stock, add items (F3 / Alt+L)">
             Product List{" "}
-            {/* The Alt+L hint hides below 1700px (Dec 1 drive):
-                the strip must stay one line at 1280 or the rail
-                overflows at 720 height. The title keeps the key. */}
+            {/* Owner Dec 15: label is F3 (Alt+L also works,
+                title keeps both). Hint hides below 1700px so
+                the strip stays one line at laptop widths. */}
             <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
-              Alt+L
+              F3
             </kbd>
           </button>
           <button type="button" className={barBtn} onClick={() => togglePanel("trx")} aria-pressed={openPanel === "trx"} title="Search past receipts by counter number">
@@ -5410,8 +5412,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               Alt+T
             </kbd>
           </button>
-          <button type="button" className={barBtn} disabled={!canReturn} onClick={openReturnPanel} aria-pressed={openPanel === "return"} title="Return / void a bill — opens here on the counter, the open bill stays">
-            Return
+          <button type="button" className={barBtn} disabled={!canReturn} onClick={openReturnPanel} aria-pressed={openPanel === "return"} title="Return / void a bill — opens here on the counter, the open bill stays (Alt+R)">
+            Return{" "}
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
+              Alt+R
+            </kbd>
           </button>
           <button
             type="button"
@@ -5423,7 +5428,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             }}
             title="Focus the Product (SKU) entry (F2)"
           >
-            Search
+            Search{" "}
+            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
+              F2
+            </kbd>
           </button>
           {onOpenTillExpense && (
             <button type="button" className={barBtn} onClick={onOpenTillExpense} title="Add an expense at this counter — a Cash expense reduces today's expected cash">
@@ -5540,9 +5548,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     // (owner Dec 6) Check Price answers what the
                     // customer pays — net of the item's Default
                     // Discount, saving shown small (units too).
-                    const dd = defaultDiscountValueFromPayload(
-                      p.default_discount,
-                    );
+                    const dd =
+                      rateMode === "wholesale"
+                        ? undefined
+                        : defaultDiscountValueFromPayload(p.default_discount);
                     const grossPrice = priceFor(p, null, 1).unitPricePaisa;
                     const saving = defaultDiscountUnitSavingPaisa(
                       grossPrice,
@@ -6230,6 +6239,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           products={products}
           priceFor={priceFor}
           canViewCost={canViewCost}
+          wholesale={rateMode === "wholesale"}
           fetchRemoteProducts={onSearchProducts}
           onPick={(p) => addFromList(p)}
           onClose={() => {

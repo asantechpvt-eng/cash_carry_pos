@@ -166,7 +166,8 @@ async function locationExists(
 
 const TRANSFER_COLS = `t.id, t.transfer_no, t.from_location_id, t.to_location_id,
   fl.name AS from_location_name, tl.name AS to_location_name,
-  fl.branch_id AS from_branch_id, tl.branch_id AS to_branch_id,
+  COALESCE(fl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) AS from_branch_id,
+  COALESCE(tl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) AS to_branch_id,
   t.status, t.created_by, t.dispatched_by, t.dispatched_at,
   t.received_by, t.received_at, t.created_at, t.updated_at`;
 
@@ -350,8 +351,8 @@ export async function fetchTransferList(
             (SELECT COALESCE(SUM(i.qty), 0) FROM stock_transfer_items i WHERE i.transfer_id = t.id) AS total_qty
        FROM ${TRANSFER_FROM}
       WHERE ($1::uuid IS NULL
-         OR COALESCE(fl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $1
-         OR COALESCE(tl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $1)
+         OR COALESCE(fl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) = $1
+         OR COALESCE(tl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) = $1)
         AND ($2::text IS NULL
          OR t.transfer_no ILIKE $2 ESCAPE '\\'
          OR COALESCE(fl.name, 'Main Store') ILIKE $2 ESCAPE '\\'
@@ -919,8 +920,8 @@ export interface TransferReportCategory {
 }
 
 const TRANSFER_REPORT_WHERE = `($1::uuid IS NULL
-     OR COALESCE(fl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $1
-     OR COALESCE(tl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $1)
+     OR COALESCE(fl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) = $1
+     OR COALESCE(tl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) = $1)
     AND ($2::date IS NULL OR (t.created_at AT TIME ZONE 'Asia/Karachi')::date >= $2::date)
     AND ($3::date IS NULL OR (t.created_at AT TIME ZONE 'Asia/Karachi')::date <= $3::date)
     AND ($4::text IS NULL OR t.status = $4)
@@ -973,11 +974,11 @@ export async function fetchTransferReport(
             t.created_at, (t.created_at AT TIME ZONE 'Asia/Karachi')::date::text AS created_date,
             t.dispatched_at, t.received_at, t.status,
             t.from_location_id, COALESCE(fl.name, 'Main Store') AS from_location_name,
-            COALESCE(fl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) AS from_branch_id,
-            COALESCE(fb.name, (SELECT name FROM branches ORDER BY created_at, name LIMIT 1)) AS from_branch_name,
+            COALESCE(fl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) AS from_branch_id,
+            COALESCE(fb.name, (SELECT name FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) AS from_branch_name,
             t.to_location_id, COALESCE(tl.name, 'Main Store') AS to_location_name,
-            COALESCE(tl.branch_id, (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) AS to_branch_id,
-            COALESCE(tb.name, (SELECT name FROM branches ORDER BY created_at, name LIMIT 1)) AS to_branch_name,
+            COALESCE(tl.branch_id, (SELECT id FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) AS to_branch_id,
+            COALESCE(tb.name, (SELECT name FROM branches WHERE tenant_id = t.tenant_id ORDER BY is_active DESC, created_at, name LIMIT 1)) AS to_branch_name,
             i.product_id, p.name AS product_name, p.sku, p.category,
             i.qty,
             ab.unit_cost_paisa AS unit_cost_paisa,

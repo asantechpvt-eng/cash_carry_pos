@@ -111,7 +111,7 @@ const STATUS_PILL: Record<
 
 const KIND_LABELS: Record<string, string> = {
   store: "Store",
-  godown: "Godown",
+  godown: "Warehouse",
 };
 
 /** Location select value: "" is the Main Store (NULL). */
@@ -188,24 +188,76 @@ export default function TransfersApp() {
     if (!wizardBusy) setWizardOpen(false);
   });
 
+  // The transfers list loads on its own (audit Dec 15): it used to
+  // wait on the full stock catalog (46k products) in the same
+  // Promise.all, so the page sat on "No transfers yet" + Loading
+  // while TRF rows existed. Stock is only needed inside the New
+  // Transfer wizard and is searched server-side there. Each leg
+  // settles independently — a locations/branches failure never
+  // blanks the transfers list.
   const load = useCallback(async () => {
     const transferParams = new URLSearchParams();
     if (branchFilter !== "all") transferParams.set("branch", branchFilter);
     if (debouncedQuery.trim() !== "") transferParams.set("q", debouncedQuery.trim());
     const transferQs = transferParams.toString();
-    const [locRes, trRes, stockRes, branchRes] = await Promise.all([
+    const [locRes, trRes, branchRes] = await Promise.allSettled([
       apiGet<LocationsResponse>("/api/retail/locations"),
       apiGet<{ transfers: TransferRow[] }>(
         transferQs ? `/api/retail/transfers?${transferQs}` : "/api/retail/transfers",
       ),
-      apiGet<{ stock: StockRow[] }>("/api/retail/stock"),
       apiGet<{ branches: BranchRow[] }>("/api/branches"),
     ]);
-    setLocationsData(locRes);
-    setTransfers(trRes.transfers);
-    setStock(stockRes.stock);
-    setBranches(branchRes.branches.filter((b) => b.is_active));
+    if (locRes.status === "fulfilled") setLocationsData(locRes.value);
+    if (branchRes.status === "fulfilled") {
+      setBranches(branchRes.value.branches.filter((b) => b.is_active));
+    }
+    if (trRes.status === "fulfilled") {
+      setTransfers(trRes.value.transfers);
+      setError(null);
+    } else {
+      throw trRes.reason;
+    }
   }, [branchFilter, debouncedQuery]);
+
+  // Wizard product search: one server page (100) at a time, only
+  // while the wizard is open. Already-picked products stay in the
+  // list so their batches never vanish under a new search.
+  const [stockSearch, setStockSearch] = useState("");
+  const [debouncedStockSearch, setDebouncedStockSearch] = useState("");
+  const [stockLoading, setStockLoading] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedStockSearch(stockSearch.trim()), 300);
+    return () => clearTimeout(t);
+  }, [stockSearch]);
+  useEffect(() => {
+    if (!wizardOpen) return;
+    let live = true;
+    setStockLoading(true);
+    const params = new URLSearchParams({ limit: "100", offset: "0", filter: "in_stock" });
+    if (debouncedStockSearch) params.set("q", debouncedStockSearch);
+    apiGet<{ stock: StockRow[] }>(`/api/retail/stock?${params.toString()}`)
+      .then((res) => {
+        if (!live) return;
+        setStock((prev) => {
+          const picked = new Set(lines.map((l) => l.productId).filter(Boolean));
+          const keep = prev.filter((row) => picked.has(row.product_id));
+          const seen = new Set(keep.map((row) => row.product_id));
+          return [...keep, ...(res.stock ?? []).filter((row) => !seen.has(row.product_id))];
+        });
+      })
+      .catch((e) => {
+        if (live) setWizardError((e as Error).message);
+      })
+      .finally(() => {
+        if (live) setStockLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+    // lines read for the keep-picked set only; re-searching on every
+    // line edit would fight the picker.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wizardOpen, debouncedStockSearch]);
 
   useEffect(() => {
     let live = true;
@@ -380,7 +432,7 @@ export default function TransfersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Stock Transfers"
-        subtitle="Move stock between the Main Store and your stores or godowns. A transfer is dispatched from the source, then received at the destination. Counter sales sell from the pooled stock across all locations."
+        subtitle="Move stock between the Main Store and your stores or warehouses. A transfer is dispatched from the source, then received at the destination. Counter sales sell from the pooled stock across all locations."
         back="sidebar"
         tone="light"
         actions={
@@ -432,7 +484,7 @@ export default function TransfersApp() {
               className={inputCls}
               value={locName}
               onChange={(e) => setLocName(e.target.value)}
-              placeholder="e.g. City Godown"
+              placeholder="e.g. City Warehouse"
             />
           </Field>
           <Field label="Type">
@@ -441,7 +493,7 @@ export default function TransfersApp() {
               value={locKind}
               onChange={(e) => setLocKind(e.target.value)}
             >
-              <option value="godown">Godown</option>
+              <option value="godown">Warehouse</option>
               <option value="store">Store</option>
             </select>
           </Field>
@@ -514,7 +566,9 @@ export default function TransfersApp() {
           <EmptyNote>
             {debouncedQuery.trim() !== ""
               ? "No transfers match this search."
-              : "No transfers yet. Create one to move stock between locations."}
+              : branchFilter !== "all"
+                ? "No transfers for this branch yet. Choose All branches to see every transfer."
+                : "No transfers yet. Create one to move stock between locations."}
           </EmptyNote>
         ) : (
           <div className={tableWrapCls}>
@@ -653,6 +707,18 @@ export default function TransfersApp() {
                 </Field>
               </div>
 
+              <div className="mt-4">
+                <Field label="Search product">
+                  <input
+                    className={inputCls}
+                    value={stockSearch}
+                    onChange={(e) => setStockSearch(e.target.value)}
+                    placeholder="Type product name, SKU or barcode…"
+                    aria-label="Search product"
+                  />
+                </Field>
+                {stockLoading && <p className="mt-1 text-xs text-muted">Searching stock…</p>}
+              </div>
               <div className="mt-4 space-y-3">
                 {lines.map((line, idx) => {
                   const batches = line.productId ? sourceBatches(line.productId) : [];

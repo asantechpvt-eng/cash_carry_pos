@@ -107,6 +107,14 @@ export interface DayCloseSaleRow {
 export interface DayCloseManualReturnRow {
   cashier_user_id: string;
   cashier_name: string | null;
+  /** (Dec 15 audit group 2) Counter/branch the refund is
+   *  attributed to (actor's session/sale counter). When set, the
+   *  return also lands on that counter + branch bucket so the
+   *  counter drawer and branch total tie; absent = consolidated
+   *  + cashier only (owner/unattributed), as before. */
+  counter_no?: number | null;
+  branch_id?: string | null;
+  branch_name?: string | null;
   /** The return's total (what came back). */
   total_paisa: number;
   /** The cash handed back at the counter (the khata-reversed part
@@ -138,6 +146,18 @@ export interface DayCloseBucket {
    *  report still shows the returns plainly, like the voids line. */
   returns_count: number;
   returns_paisa: number;
+  /** (Dec 15 audit group 2) The labelled sales identity every
+   *  surface shows: Gross Sales − Returns = Net Sales, exact.
+   *  Gross Sales = completed bills' payable BEFORE returns
+   *  (Σ total_paisa); Net Sales = after returns (bill returns
+   *  and manual bill-less returns). gross_paisa above is the
+   *  pre-discount subtotal net of returned lines — a different
+   *  figure, never labelled just "sales". Dashboard/Sales report
+   *  used to show the pre-return figure as plain "Total Sale"
+   *  while Day Close showed net — Rs 17,220 vs Rs 16,020 with
+   *  Rs 1,200 returns unexplained. */
+  gross_sales_paisa: number;
+  net_sales_paisa: number;
 }
 
 export interface DayCloseCashier extends DayCloseBucket {
@@ -203,6 +223,8 @@ export function emptyBucket(): DayCloseBucket {
     voids_paisa: 0,
     returns_count: 0,
     returns_paisa: 0,
+    gross_sales_paisa: 0,
+    net_sales_paisa: 0,
   };
 }
 
@@ -254,6 +276,8 @@ function addSale(bucket: DayCloseBucket, row: DayCloseSaleRow): void {
   bucket.discount_paisa +=
     row.discount_paisa - (row.returned_discount_paisa ?? 0);
   bucket.total_paisa += row.total_paisa - returned;
+  bucket.gross_sales_paisa += row.total_paisa;
+  bucket.net_sales_paisa += row.total_paisa - returned;
   if (returned > 0) {
     bucket.returns_count += 1;
     bucket.returns_paisa += returned;
@@ -365,6 +389,8 @@ function addBucket(into: DayCloseBucket, from: DayCloseBucket): void {
   into.voids_paisa += from.voids_paisa;
   into.returns_count += from.returns_count;
   into.returns_paisa += from.returns_paisa;
+  into.gross_sales_paisa += from.gross_sales_paisa;
+  into.net_sales_paisa += from.net_sales_paisa;
 }
 
 function byNameThenId(
@@ -493,9 +519,38 @@ export function summarizeDayClose(
     } else if (cashier.name === null && mr.cashier_name !== null) {
       cashier.name = mr.cashier_name;
     }
-    for (const bucket of [cashier, consolidatedBucket]) {
+    const buckets: DayCloseBucket[] = [cashier, consolidatedBucket];
+    // Attributed manual return: also its counter + branch, so
+    // Σ counters + unattributed = branch = consolidated ties.
+    if (mr.counter_no !== null && mr.counter_no !== undefined) {
+      const branchId = mr.branch_id ?? null;
+      const counterKey = `${branchId ?? ""}::${mr.counter_no}`;
+      let counter = counterMap.get(counterKey);
+      if (!counter) {
+        counter = { bucket: emptyBucket(), cashiers: new Map() };
+        counterMap.set(counterKey, counter);
+      }
+      let branch = branchMap.get(branchId ?? "");
+      if (!branch) {
+        branch = {
+          branch_id: branchId,
+          branch_name: mr.branch_name ?? null,
+          bucket: emptyBucket(),
+          counters: new Map(),
+        };
+        branchMap.set(branchId ?? "", branch);
+      }
+      if (!branch.counters.has(mr.counter_no)) {
+        branch.counters.set(mr.counter_no, counter);
+      }
+      buckets.push(counter.bucket, branch.bucket);
+    }
+    for (const bucket of buckets) {
       bucket.returns_count += 1;
       bucket.returns_paisa += mr.total_paisa;
+      // Manual return: Gross Sales unchanged, Net Sales drops —
+      // Gross − Returns = Net stays exact.
+      bucket.net_sales_paisa -= mr.total_paisa;
       bucket.cash_paisa -= mr.refund_paisa;
     }
   }

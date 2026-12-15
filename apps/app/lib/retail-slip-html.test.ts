@@ -67,21 +67,23 @@ test("cash slip: reference layout — header, info box, table, counts, NET AMOUN
   const html = retailReceiptHtml(retailReceiptToReceiptData(receipt), {
     bill: false,
   });
+  // Side space kam (owner Dec 15 14:28): 364px content + 4px padding.
+  assert.match(html, /width:364px;margin:0 auto;padding:8px 4px 0;/);
   // Header: shop, branch, address, phone, no-return line.
   assert.match(html, /Cashcarry Demo/);
   assert.match(html, /Main Branch/);
   assert.match(html, /62\/F Puli Chonawala Road Hasilpur/);
-  assert.match(html, /MOB: 0321-8852041/);
+  assert.match(html, /Phone: 0321-8852041/);
   assert.match(html, /NO RETURN OR EXCHANGE WITHOUT BILL/);
   // Info box.
   assert.match(html, /INVOICE #/);
   assert.match(html, /11111111/);
-  assert.match(html, /DATE 14\/11\/26/);
+  assert.match(html, /DATE:<\/span><strong>14\/11\/26/);
   assert.match(html, /CUST NAME/);
   assert.match(html, /Walking Customer/);
   assert.doesNotMatch(html, /REFERENCE/);
   assert.doesNotMatch(html, /MOP/);
-  assert.match(html, /COUNTER 7/);
+  assert.match(html, /COUNTER:<\/span><strong>7/);
   // Table.
   assert.match(html, /ITEM NAME/);
   assert.match(html, /RATE/);
@@ -97,7 +99,7 @@ test("cash slip: reference layout — header, info box, table, counts, NET AMOUN
   assert.match(html, /UNITS: 6\.00/);
   // Totals + payment.
   assert.doesNotMatch(html, /USER NAME/);
-  assert.match(html, /NET AMOUNT: 1,795/);
+  assert.match(html, /NET AMOUNT<\/td><td[^>]*>1,795/);
   assert.match(html, /CASH PAID/);
   assert.match(html, /2,295/);
   assert.match(html, /BALANCE/);
@@ -237,7 +239,7 @@ test("discount + GST slip: breakdown rows reconcile to NET AMOUNT", () => {
   assert.match(html, /Discount/);
   assert.match(html, /−50/);
   assert.match(html, /GST 18%/);
-  assert.match(html, /NET AMOUNT: 1,745/);
+  assert.match(html, /NET AMOUNT<\/td><td[^>]*>1,745/);
   assert.match(html, /BALANCE/);
 });
 
@@ -264,7 +266,7 @@ test("return slip: RETURN marker, REFUND total, refund split", () => {
   assert.match(html, /\*\*\* RETURN \*\*\*/);
   assert.match(html, /RET-1/);
   assert.match(html, /Reason: Damaged pack/);
-  assert.match(html, /REFUND: 145/);
+  assert.match(html, /REFUND<\/td><td[^>]*>145/);
   assert.match(html, /Cash refund/);
   assert.match(html, /ITEMS: 1/);
   assert.doesNotMatch(html, /CASH PAID/);
@@ -302,7 +304,7 @@ test("in-progress bill: BILL banner, no payment block, reference layout", () => 
   assert.match(html, /Sugar 1kg/);
   assert.match(html, /ITEMS: 1/);
   assert.match(html, /UNITS: 2\.00/);
-  assert.match(html, /NET AMOUNT: 290/);
+  assert.match(html, /NET AMOUNT<\/td><td[^>]*>290/);
   assert.doesNotMatch(html, /CASH PAID/);
   assert.doesNotMatch(html, /BALANCE/);
   assert.match(html, /Please pay at the counter/);
@@ -366,7 +368,9 @@ test("no address/phone set: header prints shop name only, nothing invented", () 
 });
 
 test("retailSlipDate: dd/mm/yy HH:mm, invalid input passes through", () => {
-  assert.match(retailSlipDate("2026-11-14T10:05:00.000Z"), /^\d{2}\/11\/26 \d{2}:05$/);
+  // Asia/Karachi PKT always (Dec 15 audit): 05:20 UTC = 10:20 PKT.
+  assert.equal(retailSlipDate("2026-12-15T05:20:00.000Z"), "15/12/26 10:20");
+  assert.equal(retailSlipDate("2026-11-14T10:05:00.000Z"), "14/11/26 15:05");
   assert.equal(retailSlipDate("not-a-date"), "not-a-date");
 });
 
@@ -395,10 +399,9 @@ test("slip shop name: the setting prints small at the top, Powered by closes the
   const html = retailReceiptHtml(retailReceiptToReceiptData(shaped), {
     bill: false,
   });
-  assert.match(
-    html,
-    /font-size:13px;font-weight:800;">Alkareem Cash and Carry</,
-  );
+  // Owner Dec 15: logo instead of the shop name at the top.
+  assert.match(html, /<img src="data:image\/png;base64,/);
+  assert.doesNotMatch(html, />Alkareem Cash and Carry</);
   // The Business Name does not also print — one name at the top.
   assert.doesNotMatch(html, /Cashcarry Demo/);
   // The Powered by footer is the very last line, after the
@@ -451,7 +454,7 @@ test("powered-by footer also closes the in-progress bill", () => {
     createdAt: "2026-12-03T10:00:00.000Z",
   });
   const html = retailReceiptHtml(data, { bill: true });
-  assert.match(html, /font-size:13px;font-weight:800;">Alkareem Cash and Carry</);
+  assert.match(html, /<img src="data:image\/png;base64,/);
   assert.match(html, /Powered by/);
 });
 
@@ -562,7 +565,7 @@ test("default-discount slip (194): DISC. column, ITEM GROSS/ITEM LEVEL, YOU HAVE
   assert.match(html, /ITEM GROSS AMOUNT/);
   assert.match(html, /ITEM LEVEL DISCOUNT/);
   assert.match(html, /−10/);
-  assert.match(html, /NET AMOUNT: 440/);
+  assert.match(html, /NET AMOUNT<\/td><td[^>]*>440/);
   assert.match(html, /YOU HAVE SAVED Rs\. 10/);
   // The owner's words: no "Default discount" on the slip, and
   // the old sub-row wording is gone.
@@ -609,7 +612,7 @@ test("manual + scheme + bill discount (194): DISC combines, Discount row carries
   assert.match(html, /−10/);
   // YOU HAVE SAVED = item-level + bill-level.
   assert.match(html, /YOU HAVE SAVED Rs\. 25/);
-  assert.match(html, /NET AMOUNT: 425/);
+  assert.match(html, /NET AMOUNT<\/td><td[^>]*>425/);
   assert.doesNotMatch(html, /Default discount/);
 });
 
@@ -645,7 +648,7 @@ test("plain bill (194): no breakdown, no saved line", () => {
   assert.doesNotMatch(html, /ITEM GROSS AMOUNT/);
   assert.doesNotMatch(html, /YOU HAVE SAVED/);
   assert.match(html, /DISC\./);
-  assert.match(html, /NET AMOUNT: 1,795/);
+  assert.match(html, /NET AMOUNT<\/td><td[^>]*>1,795/);
 });
 
 test("return slip (194): DISC. column prints 0, no YOU HAVE SAVED", () => {

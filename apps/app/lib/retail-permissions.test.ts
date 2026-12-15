@@ -8,6 +8,9 @@ import {
   RETAIL_PERMISSION_KEYS,
   salePermissionNeeds,
   validatePermissionGrant,
+  PERMISSION_TABS,
+  applyTabTicks,
+  tabMainOn,
 } from "./retail-permissions-core.ts";
 
 test("existing users keep today's access: no rows = legacy role set", () => {
@@ -202,4 +205,59 @@ test("sale payload needs: discount / price / credit / returns detected", () => {
     salePermissionNeeds({ ...base, hasReturnLines: true }),
     ["sell", "returns"],
   );
+});
+
+test("permission breakdown: every tick is in a tab, main tick = any inner", () => {
+  const covered = new Set(PERMISSION_TABS.flatMap((t) => t.inner));
+  for (const key of RETAIL_PERMISSION_KEYS) assert.ok(covered.has(key), key);
+  for (const tab of PERMISSION_TABS) {
+    assert.ok(tab.inner.length > 0, tab.label);
+    for (const k of tab.inner) assert.ok(RETAIL_PERMISSION_KEYS.includes(k), k);
+  }
+  const stock = PERMISSION_TABS.find((t) => t.label === "Stock")!;
+  assert.equal(tabMainOn(stock, ["sell"]), false);
+  assert.equal(tabMainOn(stock, ["sell", "stock_view"]), true);
+  // Popup save replaces only that tab's inner ticks.
+  assert.deepEqual(
+    applyTabTicks(["sell", "stock_view", "labels", "expenses"], stock, ["stock_adjust"]).sort(),
+    ["expenses", "sell", "stock_adjust"],
+  );
+  // Main OFF clears the tab inner ticks, other work stays.
+  assert.deepEqual(
+    applyTabTicks(["sell", "stock_view", "expenses"], stock, []).sort(),
+    ["expenses", "sell"],
+  );
+});
+
+import { REPORT_PERMISSION_KEYS } from "./retail-permissions-core.ts";
+import { allReports } from "./retail-reports-hub.ts";
+test("full breakdown: one tick per hub report, counter none by default", () => {
+  assert.equal(REPORT_PERMISSION_KEYS.length, allReports().length);
+  const reportsTab = PERMISSION_TABS.find((t) => t.key === "reports")!;
+  for (const k of REPORT_PERMISSION_KEYS) assert.ok(reportsTab.inner.includes(k), k);
+  const counter = effectivePermissions("cashier", [
+    { permission: "sell", allowed: true },
+    { permission: "reports_view", allowed: false },
+  ]);
+  assert.equal(counter.filter((k) => k.startsWith("report:")).length, 0);
+  const sup = effectivePermissions("supervisor", []);
+  assert.equal(sup.filter((k) => k.startsWith("report:")).length, allReports().length);
+});
+
+test("reports_view alone grants report ticks; specific ticks narrow (Dec 15 audit)", () => {
+  const rows = (ticked: string[]) =>
+    RETAIL_PERMISSION_KEYS.map((permission) => ({
+      permission,
+      allowed: ticked.includes(permission),
+    }));
+  const alone = effectivePermissions("counter", rows(["sell", "reports_view"]));
+  assert.ok(alone.includes("report:sales-by-day"));
+  const narrowed = effectivePermissions(
+    "counter",
+    rows(["sell", "reports_view", "report:expenses"]),
+  );
+  assert.ok(narrowed.includes("report:expenses"));
+  assert.ok(!narrowed.includes("report:sales-by-day"));
+  const none = effectivePermissions("counter", rows(["sell"]));
+  assert.ok(!none.some((k) => k.startsWith("report:")));
 });

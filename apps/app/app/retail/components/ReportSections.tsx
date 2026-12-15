@@ -622,17 +622,15 @@ export function PurchasesSection() {
                     <td className={tdNumCls}>{formatPaisa(g.total_cost_paisa)}</td>
                     <td className={tdCls}>{g.received_at?.slice(0, 10) ?? "—"}</td>
                     <td className={tdCls}>
-                      {g.status === "draft" ? (
+                      {g.status === "draft" || g.status === "received" ? (
                         <button
                           type="button"
                           className={btnGhostCls}
                           disabled={receiving === g.id}
                           onClick={() => void receiveDraft(g.id)}
                         >
-                          {receiving === g.id ? "Receiving…" : "Receive"}
+                          {receiving === g.id ? "Receiving…" : "Receive (Add Stock)"}
                         </button>
-                      ) : g.status === "received" ? (
-                        <Link href="/retail/stock/posting" className={btnGhostCls}>Post</Link>
                       ) : (
                         <span className="text-xs text-muted">Posted</span>
                       )}

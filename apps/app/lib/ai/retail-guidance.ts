@@ -796,19 +796,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
         "Open Goods Received Note from the sidebar and start a new GRN.",
         "Pick the supplier, then add items with quantity and cost. Expiry is optional.",
         "Save as draft to check it later, or receive it — received stock adds to the shop stock at once.",
-        "The supplier's payable grows by the GRN total; pay it from Supplier/Vendor.",
+        "The supplier's payable grows by the GRN total; pay it from Supplier.",
       ],
       roman: [
         "Sidebar se Goods Received Note kholein aur naya GRN shuru karein.",
         "Supplier chunein, phir items quantity aur cost ke sath add karein. Expiry optional hai.",
         "Draft save karein taake baad mein check ho, ya receive karein — received stock foran shop stock mein add ho jata hai.",
-        "Supplier ka payable GRN total se barhta hai; Supplier/Vendor se pay karein.",
+        "Supplier ka payable GRN total se barhta hai; Supplier se pay karein.",
       ],
       ur: [
         "سائیڈبار سے Goods Received Note کھولیں اور نیا GRN شروع کریں۔",
         "سپلائر چنیں، پھر آئٹمز مقدار اور قیمتِ خرید کے ساتھ شامل کریں۔ ایکسپائری اختیاری ہے۔",
         "ڈرافٹ محفوظ کریں تاکہ بعد میں چیک ہو، یا وصول کریں — موصول اسٹاک فوراً دکان کے اسٹاک میں شامل ہو جاتا ہے۔",
-        "سپلائر کا واجب الادا GRN کل سے بڑھتا ہے؛ Supplier/Vendor سے ادا کریں۔",
+        "سپلائر کا واجب الادا GRN کل سے بڑھتا ہے؛ Supplier سے ادا کریں۔",
       ],
     },
     keywords: [
@@ -918,13 +918,13 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open Purchase Return from the sidebar, beside Goods Received Note.",
         "Pick the GRN (purchase) to return from, then the item and quantity — never more than received.",
-        "Give the reason and save — the stock drops and Supplier/Vendor updates.",
+        "Give the reason and save — the stock drops and Supplier updates.",
         "A batch row also has its own Return button for a quick return.",
       ],
       roman: [
         "Sidebar se Purchase Return kholein, Goods Received Note ke saath hai.",
         "Woh GRN (purchase) chunein jis se return karna hai, phir item aur quantity — received se zyada kabhi nahi.",
-        "Wajah likhein aur save karein — stock kam ho jayega aur Supplier/Vendor update ho jayega.",
+        "Wajah likhein aur save karein — stock kam ho jayega aur Supplier update ho jayega.",
         "Batch row par apna Return button bhi hai, foran return ke liye.",
       ],
       ur: [
@@ -1298,7 +1298,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.khata",
-    menu: { label: "Customer", href: "/retail/credit" },
+    menu: { label: "Customer Ledger", href: "/retail/credit" },
     what: {
       en: "Credit is a customer's credit balance — sales on credit add to it, payments bring it down.",
       roman: "Khata (udhaar) customer ka credit balance hai — credit par sale se barhta hai, payment se kam hota hai.",
@@ -1331,27 +1331,27 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.ledger",
-    menu: { label: "Customer Report (A-03)", href: "/retail/ledgers/customers" },
+    menu: { label: "Customer Ledger (A-03)", href: "/retail/ledgers/customers" },
     what: {
-      en: "The Customer Report (A-03) is one customer's full money trail — every sale, payment and balance, with a running balance.",
-      roman: "Customer Report (A-03) aik customer ka mukammal money trail hai — har sale, payment aur balance, running balance ke sath.",
-      ur: "Customer Report (A-03) ایک کسٹمر کا مکمل مالی ریکارڈ ہے — ہر سیل، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
+      en: "The Customer Ledger (A-03) is one customer's full money trail — every sale, payment and balance, with a running balance.",
+      roman: "Customer Ledger (A-03) aik customer ka mukammal money trail hai — har sale, payment aur balance, running balance ke sath.",
+      ur: "Customer Ledger (A-03) ایک کسٹمر کا مکمل مالی ریکارڈ ہے — ہر سیل، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
     },
     steps: {
       en: [
-        "Open the Customer Report (A-03) from Reports (or the Customer screen).",
+        "Open the Customer Ledger (A-03) from Reports (or the Customer screen).",
         "Pick the customer and a From/To range — or use Custom range.",
         "Every entry has a Report shortcut to its own bill report.",
         "Download gives the same rows as the screen (CSV, PDF or Excel).",
       ],
       roman: [
-        "Reports (ya Customer screen) se Customer Report (A-03) kholein.",
+        "Reports (ya Customer screen) se Customer Ledger (A-03) kholein.",
         "Customer aur From/To range chunein — ya Custom range use karein.",
         "Har entry par Report shortcut hai, us ke apne bill report ke liye.",
         "Download se wohi rows milti hain jo screen par hain (CSV, PDF ya Excel).",
       ],
       ur: [
-        "Reports (یا Customer اسکرین) سے Customer Report (A-03) کھولیں۔",
+        "Reports (یا Customer اسکرین) سے Customer Ledger (A-03) کھولیں۔",
         "کسٹمر اور From/To حد چنیں — یا Custom range استعمال کریں۔",
         "ہر اندراج پر Report شارٹ کٹ ہے، اس کے اپنے بل رپورٹ کے لیے۔",
         "ڈاؤن لوڈ سے وہی قطاریں ملتی ہیں جو اسکرین پر ہیں (CSV، PDF یا Excel)۔",
@@ -1364,7 +1364,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "customers.reminders",
-    menu: { label: "Credit Reminders", href: "/retail/credit/reminders" },
+    menu: { label: "Customer Ledger", href: "/retail/credit" },
     what: {
       en: "Credit Reminders lists every customer who owes money, with the due date — and lets you send them a WhatsApp reminder. A customer's due date is the oldest unpaid bill's date plus the credit due days (default 30 days).",
       roman: "Udhaar Reminders mein har wo customer hai jis ke paise baqi hain, due date ke sath — aur aap use WhatsApp par reminder bhej sakte hain. Customer ki due date us ke sab se purane unpaid bill ki date plus khata due days hoti hai (default 30 din).",
@@ -1372,21 +1372,21 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Credit Reminders from the sidebar (under Credit).",
+        "Open the Customer tab and press the Credit Reminders button at the top.",
         "The list shows every owing customer with the outstanding amount, due date and status — Overdue, Due today, or Due in a few days — overdue first.",
         "Press Send Reminder on a customer — a WhatsApp message opens with the shop name, amount and due date already written. Nothing is sent by itself; you press send in WhatsApp.",
         "Once reminded, the date is saved as \"Reminded on\" so nobody is chased twice.",
         "To change the due window (owner/supervisor only): change the due days on the same page — the default is 30 days.",
       ],
       roman: [
-        "Sidebar se Udhaar Reminders kholein (Credit ke neeche).",
+        "Customer tab kholein aur upar Credit Reminders button dabayein.",
         "List mein har owing customer nazar aata hai — outstanding amount, due date aur status (Overdue, Due today, ya Due in a few days) — overdue pehle.",
         "Customer par Send Reminder dabayein — WhatsApp message khul jayega jis mein shop ka naam, amount aur due date pehle se likhi hogi. Khud kuch send nahi hota; aap WhatsApp mein send dabate hain.",
         "Reminder bhejne ke baad date \"Reminded on\" ke tor par save ho jati hai taake kisi ko do dafa na kaha jaye.",
         "Due window badalne ke liye (sirf owner/supervisor): usi page par due days badlein — default 30 din hai.",
       ],
       ur: [
-        "سائیڈبار سے Udhaar Reminders کھولیں (Credit کے نیچے)۔",
+        "Customer tab کھولیں اور اوپر Credit Reminders بٹن دبائیں۔",
         "فہرست میں ہر واجب الادا کسٹمر نظر آتا ہے — واجب الادا رقم، مقررہ تاریخ اور حیثیت (Overdue، Due today، یا Due in a few days) — واجب الادا پہلے۔",
         "کسٹمر پر Send Reminder دبائیں — WhatsApp پیغام کھل جائے گا جس میں دکان کا نام، رقم اور مقررہ تاریخ پہلے سے لکھی ہوگی۔ خود کچھ نہیں بھیجا جاتا؛ آپ WhatsApp میں بھیجیں دبائیں۔",
         "یاد دہانی بھیجنے کے بعد تاریخ \"Reminded on\" کے طور پر محفوظ ہو جاتی ہے تاکہ کسی کو دو دفعہ نہ کہا جائے۔",
@@ -1409,7 +1409,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     },
     steps: {
       en: [
-        "Open Supplier from the sidebar.",
+        "Open Supplier Ledger from the sidebar.",
         "Use the filter bar or the search box to find a supplier.",
         "Open a supplier to see their detail, GRNs and payable — or press Add to create one.",
       ],
@@ -1431,27 +1431,27 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "suppliers.ledger",
-    menu: { label: "Supplier/Vendor", href: "/retail/ledgers/suppliers" },
+    menu: { label: "Supplier Ledger", href: "/retail/ledgers/suppliers" },
     what: {
-      en: "The Supplier/Vendor page is one supplier's full money trail — every GRN, payment and balance, with a running balance.",
-      roman: "Supplier/Vendor page aik supplier ka mukammal money trail hai — har GRN, payment aur balance, running balance ke sath.",
-      ur: "Supplier/Vendor صفحہ ایک سپلائر کا مکمل مالی ریکارڈ ہے — ہر GRN، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
+      en: "The Supplier Ledger page is one supplier's full money trail — every GRN, payment and balance, with a running balance.",
+      roman: "Supplier page aik supplier ka mukammal money trail hai — har GRN, payment aur balance, running balance ke sath.",
+      ur: "Supplier صفحہ ایک سپلائر کا مکمل مالی ریکارڈ ہے — ہر GRN، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
     },
     steps: {
       en: [
-        "Open Supplier/Vendor from the sidebar (or the Supplier Report (A-04) in Reports).",
+        "Open Supplier Ledger from the sidebar (or the Supplier Ledger (A-04) in Reports).",
         "Pick the supplier and a From/To range — or use Custom range.",
         "Pay Supplier pays the supplier against the payable — set the Payment Date (past dates allowed, future refused).",
         "Download gives the same rows as the screen (CSV, PDF or Excel).",
       ],
       roman: [
-        "Sidebar (ya Reports mein Supplier Report (A-04)) se Supplier/Vendor kholein.",
+        "Sidebar (ya Reports mein Supplier Ledger (A-04)) se Supplier kholein.",
         "Supplier aur From/To range chunein — ya Custom range use karein.",
         "Pay Supplier se supplier ko payable ke against pay karein — Payment Date set karein (past dates allowed, future refused).",
         "Download se wohi rows milti hain jo screen par hain (CSV, PDF ya Excel).",
       ],
       ur: [
-        "سائیڈبار (یا Reports میں Supplier Report (A-04)) سے Supplier/Vendor کھولیں۔",
+        "سائیڈبار (یا Reports میں Supplier Ledger (A-04)) سے Supplier کھولیں۔",
         "سپلائر اور From/To حد چنیں — یا Custom range استعمال کریں۔",
         "Pay Supplier سے سپلائر کو واجب الادا کے خلاف ادا کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
         "ڈاؤن لوڈ سے وہی قطاریں ملتی ہیں جو اسکرین پر ہیں (CSV، PDF یا Excel)۔",
@@ -1579,17 +1579,17 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     steps: {
       en: [
         "Open Reports, then the A — Account Reports group.",
-        "Pick the report: Shop Income Statement (A-01), Customer Report (A-03), Supplier Report (A-04), Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), or Consolidated.",
+        "Pick the report: Shop Income Statement (A-01), Customer Ledger (A-03), Supplier Ledger (A-04), Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), or Consolidated.",
         "Set From/To and the filters, then GENERATE REPORT.",
       ],
       roman: [
         "Reports kholein, phir A — Account Reports group.",
-        "Report chunein: Shop Income Statement (A-01), Customer Report (A-03), Supplier Report (A-04), Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), ya Consolidated.",
+        "Report chunein: Shop Income Statement (A-01), Customer Ledger (A-03), Supplier Ledger (A-04), Day Wise Bank Summary (A-27), Account Ledger, Receivable and Payable (A-05), Shop Accounting Transaction / Expense (A-06), Ageing Receivable (A-25), Date Wise Customer Receipt/Payment (A-09), Date Wise Supplier Payments (A-10), Daily Cash Position (A-23), Bank Deposit Summary (A-21), ya Consolidated.",
         "From/To aur filters set karein, phir GENERATE REPORT dabayein.",
       ],
       ur: [
         "Reports کھولیں، پھر A — Account Reports گروپ۔",
-        "رپورٹ چنیں: Shop Income Statement (A-01)، Customer Report (A-03)، Supplier Report (A-04)، Day Wise Bank Summary (A-27)، Account Ledger، Receivable and Payable (A-05)، Shop Accounting Transaction / Expense (A-06)، Ageing Receivable (A-25)، Date Wise Customer Receipt/Payment (A-09)، Date Wise Supplier Payments (A-10)، Daily Cash Position (A-23)، Bank Deposit Summary (A-21)، یا Consolidated۔",
+        "رپورٹ چنیں: Shop Income Statement (A-01)، Customer Ledger (A-03)، Supplier Ledger (A-04)، Day Wise Bank Summary (A-27)، Account Ledger، Receivable and Payable (A-05)، Shop Accounting Transaction / Expense (A-06)، Ageing Receivable (A-25)، Date Wise Customer Receipt/Payment (A-09)، Date Wise Supplier Payments (A-10)، Daily Cash Position (A-23)، Bank Deposit Summary (A-21)، یا Consolidated۔",
         "From/To اور فلٹرز سیٹ کریں، پھر GENERATE REPORT دبائیں۔",
       ],
     },
@@ -1822,13 +1822,13 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open Payroll & HR, then Employees.",
         "Press Add staff member and fill Full name, Login email, Phone, Role, Branch and Inventory section (required).",
-        "Set the Login password (at least 8 characters) and the PIN (4–6 digits).",
+        "Set the Login password (at least 4 characters) and the PIN (4–6 digits).",
         "Save — the staff member can log in with the email and password. Salary and pay settings are not on this form; they live in Payroll & HR (owner only).",
       ],
       roman: [
         "Payroll & HR kholein, phir Employees.",
         "Add staff member dabayein aur Full name, Login email, Phone, Role, Branch aur Inventory section (required) bharein.",
-        "Login password (kam se kam 8 characters) aur PIN (4–6 digits) set karein.",
+        "Login password (kam se kam 4 characters) aur PIN (4–6 digits) set karein.",
         "Save karein — staff member email aur password se log in kar sakta hai. Salary aur pay settings is form par nahi hain; wo Payroll & HR mein hain (sirf owner).",
       ],
       ur: [
@@ -2051,7 +2051,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "settings.roles",
     menu: { label: "System Configuration", href: "/retail/settings" },
     what: {
-      en: "Roles & Access (System Configuration) decides which role can open which screen. Security Users is the same area's users list.",
+      en: "Users is the one tab for users and security: add users there and tick each person's access in the access matrix (Counter 1, Counter 2, everyone).",
       roman: "Roles & Access (System Configuration) se tay hota hai kon sa role kon si screen khol sakta hai. Security Users usi area ki users list hai.",
       ur: "Roles & Access (System Configuration) سے طے ہوتا ہے کون سا کردار کون سی اسکرین کھول سکتا ہے۔ Security Users اسی حصے کی صارفین کی فہرست ہے۔",
     },
@@ -2059,7 +2059,7 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open System Configuration from the sidebar (owner only).",
         "Open the Roles & Access card to allow or block a module per role.",
-        "Open Security Users from the sidebar to manage the roles list itself.",
+        "Open Users from the sidebar — the access matrix there ticks what each user may do.",
         "The owner can never be restricted.",
       ],
       roman: [

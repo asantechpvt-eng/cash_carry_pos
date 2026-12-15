@@ -57,9 +57,9 @@ export async function POST(
     );
   }
   const value = typeof body?.value === "string" ? body.value : "";
-  if (action === "reset_password" && value.length < 8) {
+  if (action === "reset_password" && value.length < 4) {
     return NextResponse.json(
-      { error: "New password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { error: "New password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }

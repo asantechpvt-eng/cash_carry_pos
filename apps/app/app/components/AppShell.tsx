@@ -21,6 +21,7 @@ import {
   saveMeAsBootIdentity,
 } from "@/lib/boot-identity";
 import { cacheCurrentDocument } from "@/lib/page-cache";
+import { REPORT_PERMISSION_KEYS } from "@/lib/retail-permissions-core";
 import {
   classifyUnreachable,
   fetchWithRetries,
@@ -185,12 +186,11 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // No Customer entry here (owner Dec 9, 2026 ~19:22:
   // "ye customer ledger ka 2 dfa ku hai name menu m?") — the one
   // Customer entry is the asal page /retail/credit
-  // below, beside Supplier/Vendor. The A-03 report page
+  // below, beside Supplier. The A-03 report page
   // (/retail/ledgers/customers) has no menu entry; it lives in
   // Reports as "Customer Report (A-03)".
-  // Udhaar Reminders (owner Dec 8, 2026): khata customers who owe,
-  // with due dates + one-click WhatsApp reminders.
-  { href: "/retail/credit/reminders", label: "Credit Reminders", icon: IconAccounting },
+  // Credit Reminders (owner Dec 15, 2026): no sidebar entry — a
+  // small button inside the Customer tab opens it.
   // Retail Expenses (Xona full-parity, Nov 2026): the manual
   // expenses page — owner/supervisor only, like its API.
   { href: "/retail/expenses", label: "Expenses", icon: IconBanknote },
@@ -201,17 +201,16 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // Account Heads tab removed, heads confuse karte the; expense
   // type/category sirf Expense tab se banta hai). Owner/supervisor.
   { href: "/retail/accounts/transactions", label: "Account Transactions", icon: IconAccounting },
-  { href: "/retail/customers", label: "Customers", icon: IconCustomers },
-  // The two asal pages together (owner Dec 9, 2026): payment
-  // is recorded here. The A-03/A-04 reports live in the
-  // Reports hub under their report names, never as a second
-  // menu entry with the same name.
-  { href: "/retail/credit", label: "Customer", icon: IconAccounting },
-  { href: "/retail/ledgers/suppliers", label: "Supplier/Vendor", icon: IconAccounting },
+  // Customer / Customer Ledger / Supplier / Supplier Ledger are
+  // four separate, clearly named entries together (Dec 15, client
+  // feedback: "na pata customer kahan, na customer ledger kahan").
+  { href: "/retail/customers", label: "Customer", icon: IconCustomers },
+  { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
+  { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
+  { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
   // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
   { href: "/retail/h-office", label: "Head Office", icon: IconAccounting },
-  { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
   { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },
   { href: "/rider", label: "Rider", icon: IconRider },
@@ -304,8 +303,6 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/purchase-returns", label: "Purchase Return", icon: IconInventory },
   { href: "/retail/transfers", label: "Transfers", icon: IconInventory },
   { href: "/retail/settings", label: "System Configuration", icon: IconSettings },
-  // Phase 4 (168): Roles & Access — owner only, like Retail Settings.
-  { href: "/retail/roles", label: "Security Users", icon: IconSettings },
   // Owner user management (Dec 3 2026): the owner adds users with
   // roles himself — owner + manager, matching its API's gates.
   { href: "/retail/users", label: "Users", icon: IconCustomers },
@@ -757,31 +754,32 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   // Owner Day Close is owner/supervisor only: a cashier's day_close
   // tick (session + own Shift Close) must not open it.
   "/retail/owner-day-close": ["reports_view"],
-  "/retail/reports": ["reports_view"],
+  "/retail/reports": ["reports_view", ...REPORT_PERMISSION_KEYS],
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],
-  "/retail/credit/reminders": ["customer_receipt"],
-  "/retail/expenses": ["expenses"],
-  "/retail/sales": ["reports_view"],
+  "/retail/credit/reminders": ["customers_manage", "customer_receipt", "credit_sale"],
+  "/retail/expenses": ["expenses", "export_data"],
+  "/retail/sales": ["reports_view", "export_data", "void_bill"],
   "/retail/top-selling": ["reports_view"],
-  "/retail/manual-profits": ["profit_view"],
+  "/retail/manual-profits": ["profit_view", "accounts_view"],
+  "/retail/accounts/transactions": ["accounts_view", "export_data"],
   "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
   "/retail/customers": ["customers_manage", "customer_receipt"],
   "/retail/ledgers/suppliers": ["supplier_payment", "purchase"],
   "/retail/h-office": ["expenses", "reports_view"],
   "/retail/suppliers": ["supplier_payment", "purchase"],
   "/payroll": ["payroll_manage"],
-  "/retail/products": ["products_manage", "stock_view"],
+  "/retail/products": ["products_manage", "delete_product", "labels", "stock_view"],
   "/retail/departments": ["branches_manage"],
   "/retail/branches": ["branches_manage"],
   "/retail/categories": ["products_manage"],
   "/retail/prices": ["price_change", "products_manage"],
   "/retail/branch-prices": ["price_change"],
-  "/retail/stock": ["stock_view"],
-  "/retail/purchases": ["purchase", "stock_view"],
+  "/retail/stock": ["stock_view", "stock_adjust", "labels", "export_data"],
+  "/retail/purchases": ["purchase", "stock_view", "labels"],
   "/retail/purchase-returns": ["purchase", "stock_view"],
   "/retail/transfers": ["stock_view", "stock_adjust"],
-  "/retail/settings": ["settings_manage"],
+  "/retail/settings": ["settings_manage", "banks_manage", "branches_manage"],
   "/retail/users": ["users_manage"],
   "/retail/roles": ["users_manage"],
 };

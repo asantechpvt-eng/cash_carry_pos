@@ -55,7 +55,7 @@ test("amount in words + all details on slip", () => {
     paidByName: "Owner",
     allocations: [{ ref: "GRN-1", date: "2026-12-01", total_paisa: 10000, paid_before_paisa: 0, allocated_paisa: 4000, remaining_after_paisa: 6000 }],
   });
-  for (const s of ["Branch 1","0300","Cash","Forty Rupees Only","GRN-1","Total maal","This payment","Remaining","Paid by","Owner","Received By"]) {
+  for (const s of ["Branch 1","0300","Cash","Forty Rupees Only","GRN-1","Bill total","This payment","Remaining","Paid by","Owner","Received By"]) {
     assert.ok(html.includes(s), `slip has ${s}`);
   }
 });

@@ -34,14 +34,14 @@ export const RETAIL_MODULES = [
   { key: "dashboard", label: "Dashboard", href: "/retail/dashboard" },
   { key: "counter", label: "Sale And Return", href: "/retail/counter" },
   { key: "day_close", label: "Shift Close", href: "/retail/day-close" },
-  { key: "credit", label: "Customer", href: "/retail/credit" },
+  { key: "credit", label: "Customer Ledger", href: "/retail/credit" },
   { key: "expenses", label: "Expenses", href: "/retail/expenses" },
   { key: "sales", label: "Sales", href: "/retail/sales" },
   { key: "top_selling", label: "Top Selling", href: "/retail/top-selling" },
   { key: "manual_profits", label: "Other Income", href: "/retail/manual-profits" },
   { key: "accounts", label: "Accounts", href: "/retail/accounts/transactions" },
-  { key: "ledgers", label: "Customer Report (A-03)", href: "/retail/ledgers/customers" },
-  { key: "customers", label: "Customers", href: "/retail/customers" },
+  { key: "ledgers", label: "Customer Ledger (A-03)", href: "/retail/ledgers/customers" },
+  { key: "customers", label: "Customer", href: "/retail/customers" },
   { key: "suppliers", label: "Supplier", href: "/retail/suppliers" },
   { key: "products", label: "Product Definition", href: "/retail/products" },
   { key: "departments", label: "Departments", href: "/retail/departments" },
@@ -69,7 +69,7 @@ export const RETAIL_MODULES = [
   { key: "purchases", label: "Purchases", href: "/retail/purchases" },
   { key: "transfers", label: "Transfers", href: "/retail/transfers" },
   { key: "settings", label: "System Configuration", href: "/retail/settings" },
-  { key: "roles", label: "Security Users", href: "/retail/roles" },
+  { key: "roles", label: "Users", href: "/retail/users" },
   // Owner user management (Dec 3 2026): the owner adds users with
   // roles himself. Its own module so the matrix can restrict it
   // like every other screen (default allowed; the API's role gates
@@ -107,7 +107,7 @@ export function retailModuleHref(key: string): string | null {
 export const RETAIL_MATRIX_ROLES = [
   "owner",
   "supervisor",
-  "cashier",
+  "counter",
   "salesman",
   "stock_keeper",
   "karigar",
@@ -120,7 +120,7 @@ export type RetailMatrixRole = (typeof RETAIL_MATRIX_ROLES)[number];
 export const RETAIL_MATRIX_ROLE_LABELS: Record<RetailMatrixRole, string> = {
   owner: "Owner",
   supervisor: "Manager / Supervisor",
-  cashier: "Cashier",
+  counter: "Counter",
   salesman: "Salesman",
   stock_keeper: "Stock Keeper",
   karigar: "Karigar",
@@ -138,6 +138,15 @@ export function isRetailMatrixRole(value: unknown): value is RetailMatrixRole {
     typeof value === "string" &&
     (RETAIL_MATRIX_ROLES as readonly string[]).includes(value)
   );
+}
+
+/** Owner Dec 15: counters hi cashier hain — the Cashier role is gone,
+ *  replaced by Counter. Legacy stored "cashier" rows read as counter. */
+export function normalizeRetailRole(
+  role: string | null | undefined,
+): string | null {
+  if (!role) return null;
+  return role === "cashier" ? "counter" : role;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,7 +272,7 @@ export function buildDeniedSet(
 ): Set<string> {
   const denied = new Set<string>();
   for (const row of rows) {
-    if (row.allowed === false) denied.add(`${row.role}:${row.module}`);
+    if (row.allowed === false) denied.add(`${normalizeRetailRole(row.role)}:${row.module}`);
   }
   return denied;
 }
@@ -282,7 +291,7 @@ export function roleModuleAllowed(args: {
   denied: ReadonlySet<string>;
 }): boolean {
   if (!args.rolesEnabled) return true;
-  const role = args.role ?? null;
+  const role = normalizeRetailRole(args.role);
   if (!role) return true;
   if (role === "owner") return true;
   return !args.denied.has(`${role}:${args.module}`);
@@ -309,8 +318,8 @@ export function parseRolePermissionsBody(
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       return { error: `${label}: each row must be an object` };
     }
-    const role = raw.role;
-    if (typeof role !== "string" || !isRetailMatrixRole(role)) {
+    const role = normalizeRetailRole(typeof raw.role === "string" ? raw.role : null);
+    if (!role || !isRetailMatrixRole(role)) {
       return { error: `${label}: role must be a retail role` };
     }
     if (role === "owner") {

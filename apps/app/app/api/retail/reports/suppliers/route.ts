@@ -17,7 +17,7 @@ import {
 export async function GET() {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "supplier-ledgers");
   if (denied) return denied;
   const report = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),

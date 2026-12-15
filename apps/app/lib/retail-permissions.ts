@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { withTenant } from "@asantech/db";
 import { sessionRole, type SessionClaims } from "@/lib/api";
-import { isRetailMatrixRole } from "@/lib/retail-roles-core";
+import { isRetailMatrixRole, normalizeRetailRole } from "@/lib/retail-roles-core";
 import {
   effectivePermissions,
   permissionLabel,
@@ -41,7 +41,7 @@ export async function fetchUserPermissionRows(
 export async function fetchMyPermissions(
   session: SessionClaims,
 ): Promise<string[]> {
-  const role = await sessionRole(session);
+  const role = normalizeRetailRole(await sessionRole(session));
   if (!role || role === "owner" || !isRetailMatrixRole(role)) {
     return [...RETAIL_PERMISSION_KEYS];
   }
@@ -55,7 +55,7 @@ export async function requirePermission(
   session: SessionClaims,
   key: string,
 ): Promise<NextResponse | null> {
-  const role = await sessionRole(session);
+  const role = normalizeRetailRole(await sessionRole(session));
   if (!role || role === "owner" || !isRetailMatrixRole(role)) return null;
   const mine = await fetchMyPermissions(session);
   if (mine.includes(key)) return null;
@@ -82,7 +82,7 @@ export async function requirePermissions(
   session: SessionClaims,
   keys: readonly string[],
 ): Promise<NextResponse | null> {
-  const role = await sessionRole(session);
+  const role = normalizeRetailRole(await sessionRole(session));
   if (!role || role === "owner" || !isRetailMatrixRole(role)) return null;
   const mine = new Set(await fetchMyPermissions(session));
   for (const key of keys) {
@@ -106,7 +106,7 @@ export async function requireAnyPermission(
   session: SessionClaims,
   keys: readonly string[],
 ): Promise<NextResponse | null> {
-  const role = await sessionRole(session);
+  const role = normalizeRetailRole(await sessionRole(session));
   if (!role || role === "owner" || !isRetailMatrixRole(role)) return null;
   const mine = new Set(await fetchMyPermissions(session));
   if (keys.some((k) => mine.has(k))) return null;

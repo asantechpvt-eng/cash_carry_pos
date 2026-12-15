@@ -27,6 +27,8 @@ test("the canonical list carries the purchaser (071) alongside the established r
     // Phase 4 (168): retail-family roles — salesman + stock keeper.
     "salesman",
     "stock_keeper",
+    // Owner Dec 15: counter replaces cashier for retail tenants.
+    "counter",
   ]);
   assert.equal(isStaffRole("purchaser"), true);
   assert.equal(isStaffRole("salesman"), true);
@@ -62,8 +64,8 @@ test("retail-family tenants are never offered the restaurant-floor roles (owner 
     const roles = staffRolesForBusinessType(bt);
     assert.equal(roles.includes("kitchen"), false, bt);
     assert.equal(roles.includes("waiter"), false, bt);
-    assert.equal(roles.length, STAFF_ROLES.length - 2, bt);
-    for (const kept of ["owner", "supervisor", "cashier", "rider", "purchaser", "section_staff", "accountant", "karigar", "salesman", "stock_keeper"]) {
+    assert.equal(roles.length, STAFF_ROLES.length - 3, bt); // kitchen, waiter, cashier
+    for (const kept of ["owner", "supervisor", "counter", "rider", "purchaser", "section_staff", "accountant", "karigar", "salesman", "stock_keeper"]) {
       assert.equal(roles.includes(kept as never), true, `${bt} ${kept}`);
     }
   }
@@ -71,7 +73,7 @@ test("retail-family tenants are never offered the restaurant-floor roles (owner 
 
 test("restaurant, desi and unknown business types keep the full role list", () => {
   for (const bt of ["restaurant", "desi_restaurant", null, undefined, "bogus", 42]) {
-    assert.deepEqual([...staffRolesForBusinessType(bt)], [...STAFF_ROLES], String(bt));
+    assert.deepEqual([...staffRolesForBusinessType(bt)], STAFF_ROLES.filter((r) => r !== "counter"), String(bt));
   }
 });
 

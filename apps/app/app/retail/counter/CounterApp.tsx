@@ -89,7 +89,9 @@ import {
   belowCostViolations,
   discountableGrossPaisa,
   floatingPriceMissing,
+  PRICE_BELOW_COST_ERROR,
   resolveProductSalesTax,
+  typedPriceBelowCost,
 } from "@/lib/retail-candela-c2-flags";
 import {
   RetailLocalStorageAdapter,
@@ -171,7 +173,7 @@ import {
   checkoutProfitItems,
   computeCheckoutLinePaisa,
   discountPercentFromUnitDiscountPaisa,
-  formatDiscountPercent,
+  manualDiscountPercentFromTotal,
   totalDiscountPercent,
   isValidCheckoutSaleDate,
   parseReceiptAdjustmentPaisa,
@@ -186,6 +188,15 @@ import {
   validateRailSplit,
 } from "@/lib/retail-split";
 import { grossProfitEstimatePaisa } from "@/lib/retail-dashboard";
+import {
+  isCashOverPaid,
+  isCashShortPaid,
+  paymentOverPaisa,
+  paymentShortPaisa,
+  splitOverPaisa,
+  splitShortPaisa,
+} from "@/lib/retail-cash-short";
+import { playPaymentShortSound } from "@/app/components/alerts";
 import {
   buildStickerLabels,
   retailStickersHtml,
@@ -212,6 +223,7 @@ import ProductListPopup, {
   type MissedSaleRecordInput,
 } from "./ProductListPopup";
 import UnitDiscountInput from "./UnitDiscountInput";
+import LineDiscountPercentInput from "./LineDiscountPercentInput";
 import type { SalespersonOption } from "./SalespersonPicker";
 import type { BankOption } from "./BankPicker";
 import { RecentBillsScreen } from "./RecentBillsScreen";
@@ -333,6 +345,10 @@ export interface ProductRow {
     | { type: "flat_off"; amount_paisa: number }
     | { type: "percent_off"; percent: number }
     | null;
+  /** (owner Dec 15) Last sale rate per unit (key = unit id, ""
+   *  = base unit) — net paid per piece on the most recent sale.
+   *  The no-bill return starts at this rate. */
+  last_sale_rates?: Record<string, number>;
 }
 /** (155) Department row for the counter's filter chips. */
 interface DepartmentRow {
@@ -680,6 +696,17 @@ export default function CounterApp() {
   }, [notice]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // (Audit fix Dec 15, duplicate bill guard) `busy` is state — it
+  // flips only on re-render, so a double End in the same tick ran
+  // completeCheckoutSale twice and each run minted a FRESH
+  // clientRef: two bills, stock deducted twice. The in-flight ref
+  // flips synchronously, and the pending clientRef is minted ONCE
+  // per bill and reused by every retry (PIN approval, negative-
+  // stock confirm, resubmit after a failure) until the bill
+  // completes or queues offline (afterSale clears it) — an
+  // identical resubmit then returns the SAME bill server-side.
+  const saleInFlightRef = useRef(false);
+  const pendingClientRef = useRef<string | null>(null);
 
   const [products, setProducts] = useState<ProductRow[]>([]);
   // (speed-46810, owner Dec 8) The counter no longer loads the
@@ -1179,6 +1206,30 @@ export default function CounterApp() {
       return [...byId.values()];
     });
   }, []);
+  // (Audit fix Dec 15) Search slices carry only their own
+  // products' branch-price overrides (the whole branch set on
+  // every keystroke was part of the 18-24s search) — merge them
+  // into the map the full load built, like mergeSchemes.
+  const mergeBranchPriceOverrides = useCallback(
+    (
+      incoming:
+        | {
+            branch_id: string;
+            product_id: string;
+            unit_id: string | null;
+            retail_price_paisa: number | null;
+            wholesale_price_paisa: number | null;
+          }[]
+        | undefined,
+    ) => {
+      if (!incoming || incoming.length === 0) return;
+      const sliceMap = buildBranchPriceMap(incoming);
+      setBranchPrices((prev) =>
+        prev ? new Map([...prev, ...sliceMap]) : sliceMap,
+      );
+    },
+    [],
+  );
   const [loyaltySettings, setLoyaltySettings] = useState<{
     enabled: boolean;
     pointsPer100Rs: number;
@@ -1238,6 +1289,36 @@ export default function CounterApp() {
     };
   } | null>(null);
   const negativeStockConfirmedRef = useRef(false);
+  // (Owner Dec 15, 2026) Cash-short block popup: cash kam par bill
+  // End nahi hoga — "Payment short" popup WITH SOUND, short amount
+  // saaf, KOI button nahi; Esc / click outside band, cashier cash
+  // theek kare. No rounding tolerance.
+  const [cashShortPopup, setCashShortPopup] = useState<{
+    kind: "short" | "over";
+    amountPaisa: number;
+    totalPaisa: number;
+    receivedPaisa: number;
+  } | null>(null);
+  const showCashShortPopup = (totalPaisa: number, receivedPaisa: number) => {
+    setCashShortPopup({
+      kind: "short",
+      amountPaisa: paymentShortPaisa(totalPaisa, receivedPaisa),
+      totalPaisa,
+      receivedPaisa,
+    });
+    playPaymentShortSound();
+  };
+  // Cash zyada diff Rs 4,999 se zyada — same popup, same sound,
+  // no button (owner Dec 15, 2026).
+  const showCashOverPopup = (totalPaisa: number, receivedPaisa: number) => {
+    setCashShortPopup({
+      kind: "over",
+      amountPaisa: paymentOverPaisa(totalPaisa, receivedPaisa),
+      totalPaisa,
+      receivedPaisa,
+    });
+    playPaymentShortSound();
+  };
   // (Owner Dec 9 2026 ~08:38, Nimbus-style) Punch-time Yes/No:
   // an add that takes the bill past the branch on-hand parks
   // here until the cashier answers. Yes replays the exact add;
@@ -1623,6 +1704,7 @@ export default function CounterApp() {
         signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
+      mergeBranchPriceOverrides(data.branchPriceOverrides);
       return {
         list: (data.products ?? []) as ProductRow[],
         schemes: data.schemes,
@@ -1656,7 +1738,7 @@ export default function CounterApp() {
       clearTimeout(t);
       controller.abort();
     };
-  }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes]);
+  }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides]);
 
   const loadRecent = useCallback(async () => {
     const query = branchId
@@ -2705,6 +2787,7 @@ export default function CounterApp() {
   useEscapeClose(negativeStockConfirm !== null, () =>
     setNegativeStockConfirm(null),
   );
+  useEscapeClose(cashShortPopup !== null, () => setCashShortPopup(null));
   const submitCardsDeleteRow = () => {
     const ls = linesRef.current;
     const n = Math.trunc(Number(cardsDeleteRowText));
@@ -3207,6 +3290,21 @@ export default function CounterApp() {
         product.allow_price_change === false && product.floating_price !== true
           ? null
           : priceOverridePaisa;
+      // (owner Dec 15) Typed price cost se kam nahi — wholesale
+      // and retail alike, cost-equal allowed. A cashier's
+      // catalog carries no cost, so there the server block is
+      // the word (same English error, no cost figure shown).
+      if (
+        overridePaisa !== null &&
+        typedPriceBelowCost({
+          pricePaisa: overridePaisa,
+          factorToBase: unit ? Number(unit.factor_to_base) : 1,
+          costPaisa: product.cost_paisa ?? 0,
+        })
+      ) {
+        setErrorMsg(`"${product.name}": ${PRICE_BELOW_COST_ERROR}`);
+        return;
+      }
       billTouchedRef.current = true;
       selectTouchedLineRef.current = true;
       setLines((prev) => {
@@ -3438,6 +3536,7 @@ export default function CounterApp() {
         const product = list[0];
         accumulateProducts(list);
         mergeSchemes(data.schemes);
+        mergeBranchPriceOverrides(data.branchPriceOverrides);
         if (scaleParsed) {
           addLine(product, null, scaleParsed.weightKg, true);
           setNotice(
@@ -3467,7 +3566,7 @@ export default function CounterApp() {
         return false;
       }
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, addLine],
+    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides, addLine],
   );
 
   // (speed-46810) Shared server search for the popups (Product
@@ -3485,6 +3584,7 @@ export default function CounterApp() {
         params.set(param, q);
         const res = await fetch(`/api/retail/counter?${params.toString()}`);
         const data = await res.json().catch(() => ({}));
+        mergeBranchPriceOverrides(data.branchPriceOverrides);
         return {
           list: (data.products ?? []) as ProductRow[],
           schemes: data.schemes,
@@ -3505,7 +3605,7 @@ export default function CounterApp() {
         return [];
       }
     },
-    [branchId, counterNo, accumulateProducts, mergeSchemes],
+    [branchId, counterNo, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
   );
 
   // The Classic entry's submit: the cached lookup only (sync
@@ -3567,6 +3667,7 @@ export default function CounterApp() {
         const product = list[0];
         accumulateProducts(list);
         mergeSchemes(data.schemes);
+        mergeBranchPriceOverrides(data.branchPriceOverrides);
         if (scaleParsed) {
           return { product, unit: null, qty: scaleParsed.weightKg };
         }
@@ -3582,7 +3683,7 @@ export default function CounterApp() {
         return null;
       }
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes],
+    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
   );
 
   const onSearchEnter = () => {
@@ -3661,7 +3762,12 @@ export default function CounterApp() {
     // (owner Dec 6) The card shows what the customer actually
     // pays — a Default-Discount item's hero price is net of its
     // standing discount, with the saving shown on the card.
-    const dd = defaultDiscountValueFromPayload(product.default_discount);
+    // (owner Dec 15) Wholesale typed price is already reduced —
+    // the card hero never nets the Default Discount off it.
+    const dd =
+      effectiveRate === "wholesale"
+        ? undefined
+        : defaultDiscountValueFromPayload(product.default_discount);
     const hero = cheapestPriceCandidate([
       {
         label: retailUnitLabel(product.base_unit),
@@ -3897,6 +4003,9 @@ export default function CounterApp() {
   // Discount product carries none — schemes never see it.
   const negLineSavingsPaisa = lines.map((l) =>
     l.qty < 0 &&
+    // (owner Dec 15) A wholesale bill never carried the Default
+    // Discount, so its return line refunds the full typed rate.
+    effectiveRate !== "wholesale" &&
     productById.get(l.productId)?.not_for_discount !== true
       ? billReturnLineSavingPaisa({
           unitPricePaisa: l.priceOverridePaisa ?? l.unitPricePaisa,
@@ -4027,9 +4136,9 @@ export default function CounterApp() {
             new Date(schemeClock),
             // (Dec 9) Branch-scoped schemes preview only on their
             // branch — the server re-checks on the sale branch.
-            { branchId: branchId || null },
+            { branchId: branchId || null, rateType: effectiveRate },
           ),
-    [lines, schemes, productById, lineMoney, schemeClock, branchId],
+    [lines, schemes, productById, lineMoney, schemeClock, branchId, effectiveRate],
   );
   const schemeDiscountPaisa = Math.min(
     schemeEval?.totalDiscountPaisa ?? 0,
@@ -4466,8 +4575,25 @@ export default function CounterApp() {
       : effectiveCheckoutStatus !== "unpaid" &&
         BANKED_TENDERS.includes(checkoutMethod) &&
         !effectivePaymentBankId);
+  // Cash short / zyada par Complete click bhi popup laye (disabled
+  // button khamosh rehta) — completion intercept block karta hai.
+  const cashBlockAttempt =
+    !splitOpen &&
+    (isCashShortPaid({
+      method: checkoutMethod,
+      paymentStatus: effectiveCheckoutStatus,
+      totalPaisa: netPayable,
+      receivedPaisa,
+    }) ||
+      isCashOverPaid({
+        method: checkoutMethod,
+        paymentStatus: effectiveCheckoutStatus,
+        totalPaisa: netPayable,
+        receivedPaisa,
+      }));
   const canCompleteCheckout =
-    (splitOpen ? railSplit.ok : checkoutValidation.ok) &&
+    ((splitOpen ? railSplit.ok : checkoutValidation.ok) ||
+      cashBlockAttempt) &&
     isValidCheckoutSaleDate(saleDate, todayInKarachi()) &&
     !bankRequiredMissing;
   // Show Profit (145): the payable total minus the lines at their
@@ -4680,10 +4806,11 @@ export default function CounterApp() {
       ? Math.round((line.priceOverridePaisa ?? line.unitPricePaisa) * Math.abs(line.qty))
       : 0;
     const schemePaisa = lineSchemeDiscountsPaisa[lineIndex] ?? 0;
-    const totalPaisa = grossPaisa > 0 ? (Math.min(n, 100) / 100) * grossPaisa : 0;
-    const pct = grossPaisa > 0
-      ? Math.min((Math.max(totalPaisa - schemePaisa, 0) / grossPaisa) * 100, 100)
-      : Math.min(n, 100);
+    const pct = manualDiscountPercentFromTotal({
+      typedTotalPercent: n,
+      grossPaisa,
+      schemePaisa,
+    });
     setLines((prev) =>
       prev.map((l) => (l.key === key ? { ...l, discountPercent: pct } : l)),
     );
@@ -4790,6 +4917,21 @@ export default function CounterApp() {
     }
     const paisa = rupeesToPaisa(trimmed);
     if (paisa === null || paisa < 0) return;
+    // (owner Dec 15) Price edit below cost blocked, equal allowed.
+    if (
+      product &&
+      typedPriceBelowCost({
+        pricePaisa: paisa,
+        factorToBase: (() => {
+          const u = product.units.find((x) => x.id === line?.unitId);
+          return u ? Number(u.factor_to_base) : 1;
+        })(),
+        costPaisa: product.cost_paisa ?? 0,
+      })
+    ) {
+      setNotice(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
+      return;
+    }
     setLines((prev) =>
       prev.map((l) =>
         l.key === key
@@ -5863,6 +6005,9 @@ export default function CounterApp() {
     receipt?: RetailReceiptData,
     sale?: { kind: "paid" | "partial" | "credit"; givenPaisa: number },
   ) => {
+    // The bill landed (or queued offline with this key) — the
+    // next bill mints a fresh idempotency key.
+    pendingClientRef.current = null;
     // Direct print (Nov 2026): with Print ticked, the receipt
     // goes out SILENTLY first; only a failed or unavailable
     // silent send arms the browser dialog. Unticked = no print
@@ -6337,6 +6482,9 @@ export default function CounterApp() {
     setNotice(
       `Saved offline — will sync when the connection returns. Total ${formatPaisa(netPayable)}. The receipt is marked as offline-queued.`,
     );
+    // The queued bill owns this idempotency key — next bill mints
+    // a fresh one (audit Dec 15 duplicate guard).
+    pendingClientRef.current = null;
     searchRef.current?.focus();
     return true;
   };
@@ -6448,6 +6596,43 @@ export default function CounterApp() {
         "Credit is not allowed on this bill — tick Allowed first, or press Pay again to take payment another way.",
       );
       return "failed";
+    }
+    // (Owner Dec 15, 2026) Cash-short / cash-zyada block: PAID
+    // cash kam ho, ya extra diff Rs 4,999 se zyada ho, bill End
+    // nahi hoga — English popup WITH SOUND, KOI button nahi.
+    // Credit/PARTIAL explicit flow unchanged. Split legs kam ya
+    // Rs 4,999 se zyada over hon to wahi popup.
+    if (lines.length > 0 && netPayable > 0) {
+      if (inSplitMode) {
+        if (splitShortPaisa(netPayable, splitLegsTotalPaisa) > 0) {
+          showCashShortPopup(netPayable, splitLegsTotalPaisa);
+          return "failed";
+        }
+        if (splitOverPaisa(netPayable, splitLegsTotalPaisa) > 0) {
+          showCashOverPopup(netPayable, splitLegsTotalPaisa);
+          return "failed";
+        }
+      } else if (
+        isCashShortPaid({
+          method: effMethod,
+          paymentStatus: effStatus,
+          totalPaisa: netPayable,
+          receivedPaisa: effReceivedPaisa,
+        })
+      ) {
+        showCashShortPopup(netPayable, effReceivedPaisa ?? 0);
+        return "failed";
+      } else if (
+        isCashOverPaid({
+          method: effMethod,
+          paymentStatus: effStatus,
+          totalPaisa: netPayable,
+          receivedPaisa: effReceivedPaisa,
+        })
+      ) {
+        showCashOverPopup(netPayable, effReceivedPaisa ?? 0);
+        return "failed";
+      }
     }
     if (inSplitMode) {
       if (!railSplit.ok) {
@@ -6581,16 +6766,24 @@ export default function CounterApp() {
         return "needs-negative-stock-confirm";
       }
     }
+    // Synchronous duplicate guard (audit Dec 15): a second End /
+    // Pay while the first submit is in flight is ignored — never
+    // a second POST with a second key.
+    if (saleInFlightRef.current) return "failed";
+    saleInFlightRef.current = true;
     setBusy(true);
     setModalError(null);
     // The client_ref is minted BEFORE the first attempt and rides
-    // every retry of this bill (Wave 3 j1 idempotency, 066).
+    // every retry of this bill (Wave 3 j1 idempotency, 066) —
+    // including a resubmit after a failure, so the server can
+    // return the same bill instead of creating a second one.
     const saleMethod = inSplitMode
       ? "split"
       : effStatus === "unpaid"
         ? "credit"
         : counterTenderToSaleMethod(effMethod);
-    const clientRef = newRetailClientRef();
+    const clientRef = pendingClientRef.current ?? newRetailClientRef();
+    pendingClientRef.current = clientRef;
     const body = billBody(
       {
         method: saleMethod,
@@ -6662,6 +6855,22 @@ export default function CounterApp() {
             pending: { approvalPin, overrides, fromRail: opts?.fromRail },
           });
           return "needs-negative-stock-confirm";
+        }
+        // Server cash-short / zyada block (race: total badal gaya)
+        // — wahi popup sound ke saath.
+        if (data.code === "payment_short" || data.code === "payment_too_much") {
+          const received =
+            typeof data.receivedPaisa === "number"
+              ? data.receivedPaisa
+              : (effReceivedPaisa ?? splitLegsTotalPaisa);
+          const total =
+            typeof data.totalPaisa === "number" ? data.totalPaisa : netPayable;
+          if (data.code === "payment_short") {
+            showCashShortPopup(total, received);
+          } else {
+            showCashOverPopup(total, received);
+          }
+          return "failed";
         }
         reportError(data.error ?? "The bill could not be completed.");
         if (res.status === 409) {
@@ -6765,6 +6974,7 @@ export default function CounterApp() {
       await queueOfflineSale(body, clientRef, saleMethod);
       return "queued-offline";
     } finally {
+      saleInFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -6954,9 +7164,16 @@ export default function CounterApp() {
         })();
         return;
       }
-      const typed = receivedRupees;
-      openCheckout();
-      setReceivedRupees(typed);
+      // (Owner Dec 15, 2026) Classic cash kam: bill End nahi,
+      // Payment short popup sound ke saath. PARTIAL explicit
+      // (customer + status partial) purana modal flow rakhta hai.
+      if (effectiveCheckoutStatus === "partial" && selectedCustomer) {
+        const typed = receivedRupees;
+        openCheckout();
+        setReceivedRupees(typed);
+        return;
+      }
+      showCashShortPopup(netPayable, tendered);
       return;
     }
     openCheckout();
@@ -7819,18 +8036,21 @@ export default function CounterApp() {
         )}
         {/* Product List (Dec 1, Candela completion T3): the
             on-demand stock-help popup — the same shared popup
-            Classic opens with Alt+L / its function strip. Cards
-            has no Alt+L (the key map is Classic's), so the
-            button is its open path. */}
+            Classic opens with F3 / Alt+L / its function strip;
+            Cards key parity opens it with the same keys, and
+            this button is the visible open path (label F3). */}
         {!isClassic && (
           <button
             type="button"
             className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
             onClick={() => setCardsProductListOpen(true)}
             aria-pressed={cardsProductListOpen}
-            title="Open the product list — search, check stock, add items"
+            title="Open the product list — search, check stock, add items (F3 / Alt+L)"
           >
-            Product List
+            Product List{" "}
+            <kbd className="rounded border border-line bg-inset px-1 text-[10px] font-bold">
+              F3
+            </kbd>
           </button>
         )}
         {/* Shift Close / My Today (Dec 3 ~18:42, owner order):
@@ -7841,10 +8061,10 @@ export default function CounterApp() {
           type="button"
           className={`shrink-0 rounded-xl border px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold shadow-sm transition active:scale-[0.97] ${
             sessionState === "open"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600"
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
               : sessionState === "closed"
                 ? "border-line bg-panel text-muted"
-                : "border-amber-500/50 bg-amber-500/10 text-amber-600"
+                : "border-amber-500/50 bg-amber-500/10 text-amber-300"
           }`}
           onClick={() => {
             // Session ON: pill is information only, no popup.
@@ -7872,7 +8092,7 @@ export default function CounterApp() {
             <>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("expense")}
               aria-pressed={tillMoneyPopup === "expense"}
               title="Add an expense at this counter — a Cash expense reduces today's expected cash"
@@ -7881,7 +8101,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-600 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("receiving")}
               aria-pressed={tillMoneyPopup === "receiving"}
               title="Cash received at this counter without a bill or credit — increases today's expected cash"
@@ -7890,7 +8110,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("owner_out")}
               aria-pressed={tillMoneyPopup === "owner_out"}
               title="Cash paid to the Head Office account from this counter — reduces today's expected cash"
@@ -8871,14 +9091,12 @@ export default function CounterApp() {
                         )}
                         <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
                           Disc %
-                          <input
+                          <LineDiscountPercentInput
                             className="h-8 w-16 rounded-lg border border-line bg-panel px-2 text-center text-xs font-semibold text-ink outline-none disabled:opacity-40"
-                            type="text"
-                            inputMode="decimal"
                             placeholder=""
-                            value={formatDiscountPercent(totalDiscountPercent({ lineDiscPaisa: Math.abs(lineMoney[lineIndex]?.discountPaisa ?? 0) + (lineSchemeDiscountsPaisa[lineIndex] ?? 0), unitPricePaisa: line.priceOverridePaisa ?? line.unitPricePaisa, qty: line.qty }))}
-                            onChange={(e) => setLineDiscountPercent(line.key, e.target.value)}
-                            aria-label={`Discount percent for ${line.name}`}
+                            totalPercent={totalDiscountPercent({ lineDiscPaisa: Math.abs(lineMoney[lineIndex]?.discountPaisa ?? 0) + (lineSchemeDiscountsPaisa[lineIndex] ?? 0), unitPricePaisa: line.priceOverridePaisa ?? line.unitPricePaisa, qty: line.qty })}
+                            onInput={(input) => setLineDiscountPercent(line.key, input)}
+                            ariaLabel={`Discount percent for ${line.name}`}
                             title={
                               productById.get(line.productId)?.not_for_discount === true
                                 ? "No discount on this product"
@@ -10145,6 +10363,7 @@ export default function CounterApp() {
           products={products}
           priceFor={priceFor}
           canViewCost={canViewMargin}
+          wholesale={rateMode === "wholesale"}
           fetchRemoteProducts={searchCounterProducts}
           onPick={(product) => {
             // (Dec 8 ~19:45) Wholesale: close into the pending
@@ -10717,6 +10936,56 @@ export default function CounterApp() {
         </div>
       )}
 
+      {/* Cash-short / cash-zyada block popup (owner Dec 15, 2026):
+          English, sound on open, KOI button nahi — Esc ya click
+          outside band hota hai, cashier cash theek kare. */}
+      {cashShortPopup && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 am-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={
+            cashShortPopup.kind === "short" ? "Payment short" : "Payment too much"
+          }
+          onClick={() => setCashShortPopup(null)}
+        >
+          <div
+            className="w-[min(380px,94vw)] rounded-[5px] border-2 border-red-600 bg-panel p-5 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-xl font-black text-red-600">
+              {cashShortPopup.kind === "short"
+                ? "Payment short"
+                : "Payment too much"}
+            </h2>
+            <p className="mt-2 text-base font-bold text-ink">
+              {cashShortPopup.kind === "short"
+                ? `Cash is short by ${formatPaisa(cashShortPopup.amountPaisa)}`
+                : `Cash is ${formatPaisa(cashShortPopup.amountPaisa)} too much`}
+            </p>
+            <div className="mt-3 space-y-1 text-sm text-muted">
+              <p>
+                Bill total:{" "}
+                <span className="font-bold text-ink">
+                  {formatPaisa(cashShortPopup.totalPaisa)}
+                </span>
+              </p>
+              <p>
+                Cash received:{" "}
+                <span className="font-bold text-ink">
+                  {formatPaisa(cashShortPopup.receivedPaisa)}
+                </span>
+              </p>
+            </div>
+            <p className="mt-4 text-xs text-muted">
+              {cashShortPopup.kind === "short"
+                ? "Take the full cash first. Press Esc or click outside to close."
+                : "Extra cash can be at most Rs 4,999. Press Esc or click outside to close."}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Checkout modal (145, Xona) — see CheckoutModal.tsx. */}
       <CheckoutModal
         open={checkoutOpen}
@@ -10873,11 +11142,12 @@ export default function CounterApp() {
           products={products}
           fetchRemoteProducts={searchCounterProducts}
           defaultRateFor={(product, unit) =>
-            // (owner Dec 6) The starting refund rate is what the
-            // customer actually paid for one piece — a
-            // Default-Discount item starts at its net price
-            // (Rs 450 with Rs 10 off → Rs 440), never the full
-            // price. The rate stays editable as before.
+            // (owner Dec 15: "return jis rate sale usi rate
+            // return") The starting refund rate is the LAST SALE
+            // rate for this product+unit — what the customer
+            // actually paid last time, even if today's price
+            // moved. Never sold: today's net price (Dec 6 rule).
+            product.last_sale_rates?.[unit?.id ?? ""] ??
             netUnitPriceAfterDefaultDiscount(
               resolveUnitPricePaisa(product, unit, "retail"),
               defaultDiscountValueFromPayload(product.default_discount),

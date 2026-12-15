@@ -11,6 +11,7 @@ import {
   computePartialRemainderPaisa,
   discountPercentFromUnitDiscountPaisa,
   formatDiscountPercent,
+  manualDiscountPercentFromTotal,
   totalDiscountPercent,
   estimateCheckoutProfitPaisa,
   checkoutProfitItems,
@@ -450,4 +451,44 @@ test("total discount percent converts Rs to % (owner Dec 14)", () => {
   assert.equal(formatDiscountPercent(3.57), "3.57");
   assert.equal(formatDiscountPercent(0), "");
   assert.equal(totalDiscountPercent({ lineDiscPaisa: 0, unitPricePaisa: 140000, qty: 1 }), 0);
+});
+
+test("DISC% typed digit-by-digit lands on the typed total (audit Dec 15)", () => {
+  // Rs 1,000 line, 5% Default Discount (Rs 50 scheme slice).
+  // Half-typed "2" is below the scheme slice: manual stays 0 and
+  // the total stays Rs 50 — the raw-text input (Classic + Cards)
+  // keeps "2" on screen instead of snapping back to "5", so the
+  // next digit makes "20", never "50".
+  const grossPaisa = 100000;
+  const schemePaisa = 5000;
+  assert.equal(
+    manualDiscountPercentFromTotal({ typedTotalPercent: 2, grossPaisa, schemePaisa }),
+    0,
+  );
+  const manual = manualDiscountPercentFromTotal({
+    typedTotalPercent: 20,
+    grossPaisa,
+    schemePaisa,
+  });
+  assert.equal(manual, 15);
+  // Footer tie: manual Rs 150 + scheme Rs 50 = DISC Rs 200 = 20%.
+  const line = computeCheckoutLinePaisa({
+    unitPricePaisa: grossPaisa,
+    qty: 1,
+    discountPercent: manual,
+  });
+  assert.equal(line.discountPaisa + schemePaisa, 20000);
+  assert.equal(
+    totalDiscountPercent({
+      lineDiscPaisa: line.discountPaisa + schemePaisa,
+      unitPricePaisa: grossPaisa,
+      qty: 1,
+    }),
+    20,
+  );
+  // No scheme: typed percent is the manual percent exactly.
+  assert.equal(
+    manualDiscountPercentFromTotal({ typedTotalPercent: 20, grossPaisa, schemePaisa: 0 }),
+    20,
+  );
 });

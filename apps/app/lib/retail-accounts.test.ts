@@ -132,12 +132,12 @@ test("accounts range bounds: today default chips exact", () => {
 test("entry display: ledger source + method word, never bare Manual Voucher", () => {
   assert.deepEqual(
     entryDisplay("manual", "Supplier payment — al kareem cash carry (Bank Transfer — MEEZAN)", [{ account_code: "2010" }, { account_code: "1040" }]),
-    { sourceLabel: "Supplier/Vendor", methodLabel: "Bank Transfer — MEEZAN" },
+    { sourceLabel: "Supplier", methodLabel: "Bank Transfer — MEEZAN" },
   );
   // Older entry, memo has no suffix: method from the money head.
   assert.deepEqual(
     entryDisplay("manual", "Supplier payment — al kareem cash carry", [{ account_code: "2010" }, { account_code: "1010" }]),
-    { sourceLabel: "Supplier/Vendor", methodLabel: "Card" },
+    { sourceLabel: "Supplier", methodLabel: "Card" },
   );
   assert.deepEqual(
     entryDisplay("manual", "Customer payment received — Bilal (Cash)", [{ account_code: "1000" }, { account_code: "1100" }]),

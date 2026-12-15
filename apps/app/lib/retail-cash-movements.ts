@@ -41,7 +41,8 @@ export interface CashMovementInput {
    *  till Head Office paid out, or a Receiving of Head Office type.
    *  The entry lands in that account's ledger. */
   h_office_account_id: string | null;
-  /** (229) A new Head Office account named in the popup itself. */
+  /** Always null since Dec 15, 2026 — Head Office accounts are
+   *  created only on the Head Office page (owner), never at till. */
   new_h_office_name: string | null;
 }
 
@@ -189,19 +190,13 @@ export function parseCashMovementBody(
     }
     hOfficeAccountId = rawHOffice;
   }
-  let newHOfficeName: string | null = null;
+  const newHOfficeName: string | null = null;
   const rawNewHOffice = body.newHOfficeName ?? body.new_h_office_name;
   if (rawNewHOffice !== undefined && rawNewHOffice !== null && rawNewHOffice !== "") {
-    if (typeof rawNewHOffice !== "string" || rawNewHOffice.trim().length > 120) {
-      return { error: "newHOfficeName must be text up to 120 characters" };
-    }
-    if (kind !== "receiving" && kind !== "owner_cash_out") {
-      return { error: "Only a receiving or Head Office entry names a Head Office account" };
-    }
-    if (hOfficeAccountId) {
-      return { error: "Select a Head Office account or make a new one, not both" };
-    }
-    newHOfficeName = rawNewHOffice.trim();
+    return {
+      error:
+        "Head Office accounts are created on the Head Office page only — select an existing account.",
+    };
   }
   if ((hOfficeAccountId || newHOfficeName) && (accountHeadId || newHeadName)) {
     return { error: "A Head Office receiving has no other type — pick one" };
@@ -221,7 +216,7 @@ export function parseCashMovementBody(
   // required on the server too, not only in the popup — a direct
   // API call must not save owner_cash_out with no person name
   // (the ACC Account Report would show person "—").
-  if (kind === "owner_cash_out" && !partyName && !hOfficeAccountId && !newHOfficeName) {
+  if (kind === "owner_cash_out" && !partyName && !hOfficeAccountId) {
     return {
       error: "Head Office — select the Head Office account the money was paid to.",
     };

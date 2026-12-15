@@ -164,6 +164,25 @@ export interface PricedLineInput {
  * A zero price (free/scheme line) is not a below-cost sale — it is
  * a giveaway the scheme engine already approved.
  */
+/** (owner Dec 15: "price cost se kam na likh saken") A TYPED
+ *  price (wholesale or retail price edit) can never be below the
+ *  item cost for the sold unit. Cost-equal is allowed; one paisa
+ *  below is blocked. Integer comparison, factor exact to 4dp.
+ *  Zero/unknown cost never blocks (nothing to compare). */
+export function typedPriceBelowCost(args: {
+  pricePaisa: number;
+  factorToBase: number;
+  costPaisa: number;
+}): boolean {
+  if (args.pricePaisa <= 0 || args.costPaisa <= 0) return false;
+  const factorScaled = Math.round(args.factorToBase * 10000);
+  if (factorScaled <= 0) return false;
+  return args.pricePaisa * 10000 < args.costPaisa * factorScaled;
+}
+
+export const PRICE_BELOW_COST_ERROR =
+  "Price cannot be less than the item cost.";
+
 export function belowCostViolations(
   lines: readonly PricedLineInput[],
 ): string[] {

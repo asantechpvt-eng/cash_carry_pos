@@ -57,33 +57,72 @@ function row(label: string, value: string, width: number): string {
   return `${label}\n${" ".repeat(Math.max(0, width - value.length))}${value}`;
 }
 
+/** Info-box row (owner Dec 15 02:29: "alignment thk ni lg
+ *  rahi"): every label padded to the SAME column, colon in
+ *  one vertical line, values starting in one column —
+ *  INVOICE # / DATE / CUST NAME / COUNTER / REFERENCE /
+ *  SALES PERSON all read down a single grid. A long value
+ *  wraps under the value column, never under the label. */
+function infoRow(label: string, value: string, width: number): string[] {
+  const labelCol = 13; // "SALES PERSON" is the longest label
+  const prefix = `${label.padEnd(labelCol)}: `;
+  const valueWidth = Math.max(8, width - prefix.length);
+  const wrapped = wrap(value, valueWidth);
+  if (wrapped.length === 0) return [prefix.trimEnd()];
+  return wrapped.map((line, i) =>
+    i === 0 ? prefix + line : " ".repeat(prefix.length) + line,
+  );
+}
+
 export function retailReceiptText(
   receipt: ReceiptData,
-  opts: { bill: boolean; printBalance?: boolean },
+  opts: { bill: boolean; printBalance?: boolean; logo?: boolean },
 ): string {
-  const width = receipt.paper_width_mm === 58 ? 32 : 48; // 80mm full width (owner Dec 14: right space khatam)
+  // (Owner Dec 15, 2026 03:55 photo: right space, text left,
+  // not premium) Font A at 44 chars left a blank strip on the
+  // right; Font A at 48 cut both edges. Premium layout uses
+  // Font B (9-dot chars). Owner Dec 15 14:28: side space kam,
+  // full printable width, no cut — 63 chars x 9 = 567 dots on
+  // the 576-dot printable area, GS L left margin 4 dots
+  // (4 + 567 + 5 = 576): near edge-to-edge, still a safe
+  // 4-5 dot guard each side so nothing cuts.
+  // 58mm: 41 chars x 9 = 369 on 384 printable, 7-dot margin.
+  const width = receipt.paper_width_mm === 58 ? 41 : 63;
   const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
 
-  // Header: shop, branch, address, phone, title.
-  for (const line of wrap(receipt.tenant_name, width)) out.push(center(line, width));
+  // Header: shop, branch, address, phone, title. With the
+  // logo raster printed above the text (owner Dec 15), the
+  // shop name line is skipped — the logo carries the name.
+  if (!opts.logo) {
+    for (const line of wrap(receipt.tenant_name, width)) out.push(center(line, width));
+  }
   if (receipt.branch_name) out.push(center(receipt.branch_name, width));
   if (receipt.branch_address) {
     for (const line of wrap(receipt.branch_address, width)) out.push(center(line, width));
   }
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
+  // Title band in Font A (12-dot, larger) between full-width
+  // rules; 47 Font A chars = 564 dots, centred in the grid.
+  out.push("=".repeat(width));
   out.push(
-    center(
-      opts.bill
-        ? "BILL - NOT A PAID RECEIPT"
-        : receipt.is_return
-          ? "SALES RETURN"
-          : "SALES INVOICE",
-      width,
-    ),
+    "\x1bM\x00" +
+      center(
+        opts.bill
+          ? "BILL - NOT A PAID RECEIPT"
+          : receipt.is_return
+            ? "SALES RETURN"
+            : "SALES INVOICE",
+        receipt.paper_width_mm === 58 ? 31 : 47,
+      ) +
+      "\x1bM\x01",
   );
-  out.push(center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
+  out.push("=".repeat(width));
+  // Owner Dec 15 10:01: NO RETURN font chota — bold off for
+  // this line only (Font B regular reads smaller/lighter than
+  // the bold body), centred, then bold back on.
+  out.push("\x1bE\x00" + center("NO RETURN OR EXCHANGE WITHOUT BILL", width) + "\x1bE\x01");
   if (receipt.header) {
     for (const line of receipt.header.split("\n")) {
       for (const w of wrap(line, width)) out.push(center(w, width));
@@ -117,40 +156,87 @@ export function retailReceiptText(
   const custName = receipt.customer?.name?.trim()
     ? receipt.customer.name
     : "Walking Customer";
-  out.push(rule);
-  out.push(row(`INVOICE # ${receipt.order_label ?? "-"}`, `DATE ${retailSlipDate(receipt.created_at)}`, width));
-  out.push(
-    row(
-      `CUST NAME  ${custName}`,
-      receipt.order_number > 0 ? `COUNTER ${receipt.order_number}` : "",
-      width,
-    ),
-  );
+  // Two-column info box (premium): invoice/date, customer/
+  // counter, salesperson/reference side by side across the
+  // full width. A value too long for its half falls back to
+  // the full-width infoRow so nothing truncates.
+  const half = Math.floor(width / 2);
+  const infoPair = (
+    lLabel: string,
+    lValue: string,
+    rLabel: string,
+    rValue: string,
+  ): string[] => {
+    // Owner Dec 15 10:01 info box premium alignment: labels
+    // padded to one column per half so every value starts in
+    // the same column (INVOICE #/CUST NAME/SALES PERSON values
+    // align; DATE/COUNTER/REFERENCE values align).
+    const left = `${`${lLabel}:`.padEnd(14)}${lValue}`;
+    const right = rLabel ? `${`${rLabel}:`.padEnd(11)}${rValue}` : "";
+    if (left.length <= half && right.length <= width - half) {
+      return [left.padEnd(half) + right];
+    }
+    return [
+      ...infoRow(lLabel, lValue, width),
+      ...(rLabel ? infoRow(rLabel, rValue, width) : []),
+    ];
+  };
+  out.push(...infoPair("INVOICE #", receipt.order_label ?? "-", "DATE", retailSlipDate(receipt.created_at)));
+  out.push(...infoPair("CUST NAME", custName, receipt.order_number > 0 ? "COUNTER" : "", receipt.order_number > 0 ? String(receipt.order_number) : ""));
   // (Owner Dec 14, 2026) No MOP line (CASH PAID below says it);
   // REFERENCE only when a note exists.
-  if (receipt.note) out.push(`REFERENCE  ${receipt.note}`);
-  if (receipt.salesperson_name) out.push(row("SALES PERSON", receipt.salesperson_name, width));
+  if (receipt.salesperson_name || receipt.note) {
+    out.push(...infoPair(
+      receipt.salesperson_name ? "SALES PERSON" : "REFERENCE",
+      receipt.salesperson_name ?? receipt.note ?? "",
+      receipt.salesperson_name && receipt.note ? "REFERENCE" : "",
+      receipt.salesperson_name && receipt.note ? receipt.note : "",
+    ));
+  }
   out.push(rule);
 
-  // Item table: name on its own wrapped lines, figures right.
-  out.push(row("ITEM NAME", "RATE   QTY  DISC.   TOTAL", width));
+  // Item table (owner Dec 15 02:29 alignment): ONE fixed grid
+  // for header and figures — RATE / QTY / DISC. / TOTAL each
+  // end in the same column on every line, TOTAL on the same
+  // right edge as NET / CASH PAID / BALANCE below. 44 chars:
+  // RATE ends 20, QTY 27, DISC. 34, TOTAL 44. 58mm (30):
+  // RATE ends 13, QTY 18, DISC. 23, TOTAL 30.
+  // 63 chars: ITEM 27 | RATE 10 | QTY 7 | DISC. 8 | TOTAL 11.
+  // 41 chars: ITEM 17 | RATE 7 | QTY 5 | DISC. 5 | TOTAL 7.
+  const nameCol = width === 63 ? 27 : 17;
+  const totalCol = width === 63 ? 11 : 7;
+  const discCol = width === 63 ? 8 : 5;
+  const qtyCol = width === 63 ? 7 : 5;
+  const rateCol = width - nameCol - totalCol - discCol - qtyCol;
+  out.push(
+    "ITEM NAME".padEnd(nameCol) +
+      "RATE".padStart(rateCol) +
+      "QTY".padStart(qtyCol) +
+      "DISC.".padStart(discCol) +
+      "TOTAL".padStart(totalCol),
+  );
   out.push(rule);
   for (const line of receipt.lines) {
     const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
-    for (const w of wrap(name, width)) out.push(w);
+    const nameLines = wrap(name, nameCol);
     const figures =
-      `${money(line.unit_price_paisa).padStart(9)}` +
-      `${retailSlipQty(line.qty).padStart(7)}` +
-      `${money(line.line_discount_paisa).padStart(7)}` +
-      `${money(line.line_total_paisa).padStart(10)}`;
-    out.push(figures.padStart(width));
+      `${money(line.unit_price_paisa).padStart(rateCol)}` +
+      `${retailSlipQty(line.qty).padStart(qtyCol)}` +
+      `${money(line.line_discount_paisa).padStart(discCol)}` +
+      `${money(line.line_total_paisa).padStart(totalCol)}`;
+    // Name and figures share the first line (premium one-line
+    // item); a long name wraps under the name column only.
+    out.push((nameLines[0] ?? "").padEnd(nameCol) + figures);
+    for (const extra of nameLines.slice(1)) out.push(extra);
   }
   out.push(rule);
   const units = receipt.lines.reduce(
     (sum, l) => sum + (receipt.is_return ? Math.abs(l.qty) : l.qty),
     0,
   );
-  out.push(`ITEMS: ${receipt.lines.length}   UNITS: ${retailSlipQty(units)}`);
+  out.push(
+    row(`ITEMS: ${receipt.lines.length}`, `UNITS: ${retailSlipQty(units)}`, width),
+  );
 
   // Breakdown (same figures/labels as the HTML slip).
   const itemLevelDiscount = receipt.lines.reduce(
@@ -218,12 +304,18 @@ export function retailReceiptText(
 
   out.push("=".repeat(width));
   // (Owner Dec 14, 2026) Sales person above only.
+  // Owner Dec 15 01:29: font bold/clear, missing aati hai.
+  // GS ! double-height for the NET AMOUNT line only (height
+  // magnification does not change char width, so the 44-char
+  // line still fits with margins); reset right after.
   out.push(
-    row(
-      receipt.is_return ? "REFUND" : "NET AMOUNT",
-      `Rs ${money(receipt.grand_total_paisa)}`,
-      width,
-    ),
+    "\x1bM\x00\x1d!\x01" +
+      row(
+        receipt.is_return ? "REFUND" : "NET AMOUNT",
+        `Rs ${money(receipt.grand_total_paisa)}`,
+        receipt.paper_width_mm === 58 ? 31 : 47,
+      ) +
+      "\x1d!\x00\x1bM\x01",
   );
 
   // Payment block.
@@ -285,9 +377,9 @@ export function retailReceiptText(
 
   const savedPaisa = Math.max(totalDiscount, receipt.saved_paisa ?? 0);
   if (!receipt.is_return && savedPaisa > 0) {
-    out.push(rule);
-    out.push(center(`YOU HAVE SAVED Rs. ${money(savedPaisa)}`, width));
-    out.push(rule);
+    out.push("+" + "-".repeat(width - 2) + "+");
+    out.push("|" + center(`YOU HAVE SAVED Rs. ${money(savedPaisa)}`, width - 2).padEnd(width - 2) + "|");
+    out.push("+" + "-".repeat(width - 2) + "+");
   }
 
   if (receipt.additional_note) {
@@ -303,7 +395,17 @@ export function retailReceiptText(
   );
   if (opts.bill) out.push(center("This bill is not a paid receipt.", width));
   out.push(center("Powered by asanaipos.com", width));
-  // Feed before cut: blank lines so the last lines clear the
-  // cutter (owner photo Dec 14: YOU HAVE SAVED cut off).
-  return out.join("\n") + "\n\n\n\n\n\n\n\n\n\n\n";
+  // Premium full-width prefix: GS L sets the left margin in
+  // dots (4 on 80mm, 7 on 58mm) so the 63/41-char Font B
+  // grid spans the printable area — side space minimal,
+  // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
+  // (owner Dec 15 01:29 bold/clear; Font B bold stays clear
+  // at 9x17 and the title/NET lines switch to Font A).
+  const marginDots = receipt.paper_width_mm === 58 ? 7 : 4;
+  const boldPrefix =
+    `\x1dL${String.fromCharCode(marginDots)}\x00` + "\x1bM\x01\x1bE\x01";
+  // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
+  // space khatam). One newline ends the footer line; the agent's
+  // own ESC d 3 feed alone clears the cutter/tear bar.
+  return boldPrefix + out.join("\n") + "\n";
 }

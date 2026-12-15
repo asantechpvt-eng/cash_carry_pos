@@ -5,9 +5,9 @@
 // Nothing is saved during steps 1–4. On the Confirm step, one click
 // creates the draft GRN and records it as received
 // (POST /api/retail/grns, then POST /api/retail/grns/[id]/receive).
-// (180) Receiving records the delivery only — the stock is NOT
-// added here. It is added when the received GRN is posted from
-// Goods Receipts Posting (POST /api/retail/grns/[id]/post).
+// Receive is ONE flow (audit Dec 15): confirming receives AND
+// posts — stock lands in the branch main store and the supplier
+// payable moves in the same action. No separate Post step.
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -576,7 +576,7 @@ export default function ReceiveApp() {
   if (done) {
     return (
       <div className="retail-neat retail-fit space-y-4">
-        <PageHeader title="GRN Received" subtitle="The Goods Receipt Note is recorded as received. The stock will be added when it is posted from Goods Receipts Posting." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} />
+        <PageHeader title="GRN Received" subtitle="The Goods Receipt Note is received — the stock is now on hand and the supplier payable has moved." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} />
         {/* (Train C + screens-audit) Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
         <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
         <Card title="Receiving Complete">
@@ -587,12 +587,11 @@ export default function ReceiveApp() {
             <p><span className="text-muted">Total Amount:</span> <strong className="text-ink">{formatPaisa(done.grand_total_paisa)}</strong></p>
             {invoiceNo.trim() && <p><span className="text-muted">Invoice No.:</span> <strong className="text-ink">{invoiceNo.trim()}</strong></p>}
             <p><span className="text-muted">Supplier:</span> <strong className="text-ink">{supplierName}</strong></p>
-            <p className="text-muted">The stock is not on hand yet and the supplier payable has not moved. Post this GRN from Goods Receipts Posting to add the stock.</p>
+            <p className="text-muted">Stock added to the branch main store. The supplier payable now includes this GRN.</p>
             {benefitNote && <p className="text-muted">{benefitNote}</p>}
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <Link href={`/retail/stock/label-templates?grn=${done.id}`} className={btnCls}>Print Labels</Link>
-            <Link href="/retail/stock/posting" className={btnGhostCls}>Open Goods Receipts Posting</Link>
             <Link href="/retail/purchases" className={btnGhostCls}>Back to Goods Received Notes</Link>
             <button type="button" className={btnGhostCls} onClick={resetWizard}>
               Receive Another Delivery
@@ -611,7 +610,7 @@ export default function ReceiveApp() {
     >
       <PageHeader
         title="Goods Receipt Note"
-        subtitle="Record a supplier delivery in five steps. A Goods Receipt Note is created and received only at the final confirmation, then posted from Goods Receipts Posting to add the stock."
+        subtitle="Record a supplier delivery in five steps. At the final confirmation the GRN is received and the stock is added in the same action."
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
           /* Close (✕) — the wizard's one clear exit (owner Dec 2:
@@ -871,8 +870,8 @@ export default function ReceiveApp() {
           <p className="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-sm text-amber-200">
             Nothing is saved yet. The draft GRN is created only when you press
             “Confirm &amp; Receive Stock” (or “Hold” to hold it) on the Confirm step, and it is recorded
-            as received in the same action. The stock is NOT added yet — it is added when the GRN is posted
-            from Goods Receipts Posting.
+            as received in the same action — stock is added to the branch main store and the supplier
+            payable moves at once.
           </p>
           <div className="mt-4 space-y-1 text-sm">
             <p><span className="text-muted">Supplier:</span> <strong className="text-ink">{supplierName || "—"}</strong></p>

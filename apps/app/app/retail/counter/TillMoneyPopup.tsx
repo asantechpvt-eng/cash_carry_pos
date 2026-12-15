@@ -140,6 +140,7 @@ function TillExpensePopup({
 
   return (
     <AddExpenseModal
+      canCreateCategory={options.can_create_head === true}
       heads={options.expense_heads ?? []}
       banks={options.banks ?? []}
       branches={[{ id: branchId, name: branchName }]}
@@ -244,14 +245,9 @@ function ReceivingPopup({
   // out selects one; Receiving type list carries them too.
   const [hAccounts, setHAccounts] = useState<{ id: string; name: string }[]>([]);
   const [hAccountId, setHAccountId] = useState("");
-  const [newHAccount, setNewHAccount] = useState("");
-  // (230, owner Dec 10 ~21:33) "h-office ku ni raha udr jo ledger
-  // bnyn gy wo account idr types mn any chahye" — live par abhi koi
-  // Head Office account bana hi nahi tha, is liye type list se Head Office
-  // ghayab tha. Ab Head Office hamesha list mein hai: har account apni
-  // type, aur account na ho to "Head Office — new account" select kar
-  // ke naam yahin likh do, ledger khud ban jata hai.
-  const [hNewMode, setHNewMode] = useState(false);
+  // (Owner Dec 15, 2026) Head Office account till se create nahi
+  // hoga — yahan sirf existing account select + pay. Create sirf
+  // Head Office ledger page par, owner.
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [receiptDesign] = useReceiptDesign("customer_receipt");
@@ -302,12 +298,10 @@ function ReceivingPopup({
   }, [isOut, source, customers]);
 
   const amountPaisa = rupeesToPaisa(amount);
-  const hOfficeSelected = hAccountId !== "" || newHAccount.trim() !== "";
+  const hOfficeSelected = hAccountId !== "";
   const hOfficeName =
-    newHAccount.trim() || hAccounts.find((a) => a.id === hAccountId)?.name || "";
-  const typeName = hNewMode && !newHAccount.trim()
-    ? "Head Office — new account"
-    : hOfficeSelected
+    hAccounts.find((a) => a.id === hAccountId)?.name || "";
+  const typeName = hOfficeSelected
     ? `Head Office — ${hOfficeName}`
     : newHead.trim() ||
       heads.find((h) => h.id === headId)?.label ||
@@ -322,9 +316,7 @@ function ReceivingPopup({
       : source === "customer"
         ? customer !== null &&
           (method !== "bank_transfer" || bankId !== "")
-        : (hNewMode
-            ? newHAccount.trim() !== ""
-            : hOfficeSelected || headId !== "" || newHead.trim() !== "") &&
+        : (hOfficeSelected || headId !== "" || newHead.trim() !== "") &&
           (method !== "bank_transfer" || bankId !== ""));
 
   const pickMethod = (m: ReceivingMethod) => {
@@ -394,11 +386,7 @@ function ReceivingPopup({
           amountPaisa,
           note: note.trim() || undefined,
           partyName: hOfficeSelected ? undefined : party.trim() || undefined,
-          ...(hOfficeSelected
-            ? newHAccount.trim()
-              ? { newHOfficeName: newHAccount.trim() }
-              : { hOfficeAccountId: hAccountId }
-            : {}),
+          ...(hOfficeSelected ? { hOfficeAccountId: hAccountId } : {}),
           ...(isOut
             ? {}
             : {
@@ -606,20 +594,13 @@ function ReceivingPopup({
                   <CompactField label="Receiving type *">
                     <select
                       className={compactInputCls}
-                      value={newHead.trim() ? "" : hNewMode ? "h:new" : hAccountId ? `h:${hAccountId}` : headId}
+                      value={newHead.trim() ? "" : hAccountId ? `h:${hAccountId}` : headId}
                       onChange={(e) => {
                         const v = e.target.value;
                         setNewHead("");
-                        if (v === "h:new") {
-                          setHAccountId("");
-                          setHNewMode(true);
-                        } else if (v.startsWith("h:")) {
-                          setNewHAccount("");
-                          setHNewMode(false);
+                        if (v.startsWith("h:")) {
                           setHAccountId(v.slice(2));
                         } else {
-                          setNewHAccount("");
-                          setHNewMode(false);
                           setHAccountId("");
                           setHeadId(v);
                         }
@@ -634,7 +615,6 @@ function ReceivingPopup({
                             Head Office — {a.name}
                           </option>
                         ))}
-                        <option value="h:new">Head Office — new account</option>
                       </optgroup>
                       {heads.map((h) => (
                         <option key={h.id} value={h.id}>
@@ -644,19 +624,6 @@ function ReceivingPopup({
                     </select>
                   </CompactField>
                 </div>
-              )}
-              {hNewMode && (
-                <CompactField label="Head Office account name *">
-                  <input
-                    className={compactInputCls}
-                    value={newHAccount}
-                    onChange={(e) => setNewHAccount(e.target.value)}
-                    placeholder="Account name, e.g. Head Office"
-                    maxLength={120}
-                    aria-label="New Head Office account name"
-                    autoFocus
-                  />
-                </CompactField>
               )}
               {hOfficeSelected && (
                 <p className="text-xs text-muted">
@@ -691,39 +658,29 @@ function ReceivingPopup({
           )}
           {isOut && (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <CompactField label="Head Office account *">
-                  <select
-                    className={compactInputCls}
-                    value={newHAccount.trim() ? "" : hAccountId}
-                    onChange={(e) => {
-                      setHAccountId(e.target.value);
-                      setNewHAccount("");
-                    }}
-                    aria-label="Head Office account"
-                    autoFocus
-                  >
-                    <option value="">
-                      {hAccounts.length === 0 ? "No account yet — make one" : "Select account"}
+              <CompactField label="Head Office account *">
+                <select
+                  className={compactInputCls}
+                  value={hAccountId}
+                  onChange={(e) => setHAccountId(e.target.value)}
+                  aria-label="Head Office account"
+                  autoFocus
+                >
+                  <option value="">
+                    {hAccounts.length === 0 ? "No Head Office account yet" : "Select account"}
+                  </option>
+                  {hAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
                     </option>
-                    {hAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </CompactField>
-                <CompactField label="Or make a new account">
-                  <input
-                    className={compactInputCls}
-                    value={newHAccount}
-                    onChange={(e) => setNewHAccount(e.target.value)}
-                    placeholder="Account name"
-                    maxLength={120}
-                    aria-label="New Head Office account"
-                  />
-                </CompactField>
-              </div>
+                  ))}
+                </select>
+              </CompactField>
+              {hAccounts.length === 0 && (
+                <p className="text-xs font-medium text-amber-700">
+                  No Head Office account yet. The owner can create one on the Head Office page.
+                </p>
+              )}
               <p className="text-xs text-muted">
                 Cash paid out from the drawer to this Head Office account. Head Office shows it as Received and the balance goes up. It does not change profit.
               </p>
@@ -732,7 +689,7 @@ function ReceivingPopup({
           {isOut || source === "general" ? (
             <>
               <div className="flex gap-3">
-                {!isOut && !hOfficeSelected && !hNewMode && (
+                {!isOut && !hOfficeSelected && (
                 <CompactField
                   className="min-w-0 flex-1"
                   label="Received from"

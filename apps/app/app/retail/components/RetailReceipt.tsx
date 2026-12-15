@@ -26,6 +26,7 @@ import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
+import { isAlkareemShopName } from "@/lib/retail-slip-logo";
 
 const SCREEN_HIDE_CSS = `
 @media screen {
@@ -83,35 +84,46 @@ export function RetailReceipt({
   return (
     <>
       <style>{SCREEN_HIDE_CSS}</style>
-      <div className="receipt-print retail-receipt-print mx-auto max-w-[372px] rounded-sm bg-white p-3 font-mono text-[13px] leading-5 text-neutral-900">
+      <div className="receipt-print retail-receipt-print mx-auto max-w-[372px] rounded-sm bg-white px-1 py-3 font-sans text-[13px] font-bold leading-5 text-neutral-900">
         <div className="text-center">
-          {receipt.logoUrl && (
+          {/* Owner Dec 15: Alkareem logo at the top instead of
+              the shop name (cropped B/W, big and clean);
+              branch/address/phones below. Other shops keep
+              their logo/name as before. */}
+          {isAlkareemShopName(receipt.shopName) ? (
             <img
-              src={receipt.logoUrl}
-              alt=""
-              className="mx-auto mb-2 max-h-[72px] max-w-[180px] object-contain"
+              src="/branding/alkareem-logo-slip.png"
+              alt="AL-KAREEM CASH & CARRY"
+              className="mx-auto mb-1 w-[160px] max-w-full"
             />
+          ) : (
+            <>
+              {receipt.logoUrl && (
+                <img
+                  src={receipt.logoUrl}
+                  alt=""
+                  className="mx-auto mb-2 max-h-[72px] max-w-[180px] object-contain"
+                />
+              )}
+              <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} font-bold`}>{receipt.shopName}</p>
+            </>
           )}
-          {/* (193) The slip's own shop-name setting prints small
-              (owner: "chota kr k"); the Business Name keeps
-              today's size. */}
-          <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} font-bold`}>{receipt.shopName}</p>
           {receipt.branchName && <p className="text-xs">{receipt.branchName}</p>}
           {receipt.branchAddress && (
             <p className="text-xs">{receipt.branchAddress}</p>
           )}
           {receipt.branchPhone && (
-            <p className="text-xs">MOB: {receipt.branchPhone}</p>
+            <p className="text-xs">Phone: {receipt.branchPhone}</p>
           )}
-          <p className="mt-1 text-xs font-bold">
-            NO RETURN OR EXCHANGE WITHOUT BILL
-          </p>
         </div>
         {/* Premium slip language (Dec 12, 2026): the document
             title band under the shop header, same as the A4
             invoice and every other slip. */}
-        <p className="mt-2 border-y-2 border-neutral-900 py-1 text-center text-sm font-extrabold tracking-[0.15em]">
+        <p className="mt-2 bg-neutral-900 py-1.5 text-center text-[15px] font-extrabold tracking-[0.2em] text-white">
           {receipt.isReturn ? "SALES RETURN" : "SALES INVOICE"}
+        </p>
+        <p className="mt-0.5 text-center text-[10px] font-semibold tracking-wide">
+          NO RETURN OR EXCHANGE WITHOUT BILL
         </p>
         {receipt.isVoid && (
           <p className="mt-2 text-center text-sm font-bold tracking-widest">
@@ -150,58 +162,87 @@ export function RetailReceipt({
             WILL SYNC WHEN CONNECTION RETURNS
           </p>
         )}
-        <div className="mt-3 border border-neutral-900 px-2 py-1.5 text-xs">
-          <Row
-            label={
-              <>
-                INVOICE #{" "}
-                <span className="font-bold">{receipt.billRef}</span>
-              </>
-            }
-            value={`DATE ${retailSlipDate(receipt.createdAt)}`}
-          />
-          <Row
-            label={`CUST NAME  ${receipt.customerName ?? "Walking Customer"}`}
-            value={`COUNTER ${receipt.counterNo}`}
-          />
-          {receipt.note ? <p>REFERENCE  {receipt.note}</p> : null}
-          {receipt.salespersonName && (
-              <Row label="SALES PERSON" value={receipt.salespersonName} />
-            )}
+        {/* Owner Dec 15 02:29 alignment: one label/value grid,
+            colon in one vertical line (same as print slips). */}
+        <div className="mt-1.5 border-[1.5px] border-neutral-900 px-2.5 py-2 text-[10.5px] leading-[1.5]">
+          {(
+            [
+              [
+                ["INVOICE #", receipt.billRef],
+                ["DATE", retailSlipDate(receipt.createdAt)],
+              ],
+              [
+                ["CUST NAME", receipt.customerName ?? "Walking Customer"],
+                ["COUNTER", String(receipt.counterNo)],
+              ],
+              ...(receipt.salespersonName || receipt.note
+                ? [
+                    [
+                      receipt.salespersonName
+                        ? ["SALES PERSON", receipt.salespersonName]
+                        : ["REFERENCE", receipt.note ?? ""],
+                      receipt.salespersonName && receipt.note
+                        ? ["REFERENCE", receipt.note]
+                        : ["", ""],
+                    ],
+                  ]
+                : []),
+            ] as [string, string][][]
+          ).map((pair, i) => (
+            <div key={i} className="grid grid-cols-[58%_42%]">
+              {pair.map(([label, value], j) => (
+                <span key={j} className={j === 1 ? "py-[3px] pl-1.5" : "py-[3px] pr-1.5"}>
+                  {label && (
+                    <>
+                      <span className={`inline-block text-[10px] font-semibold text-neutral-700 ${j === 1 ? "min-w-[50px]" : "min-w-[86px]"}`}>{label}:</span>
+                      <span className="font-bold">{value}</span>
+                    </>
+                  )}
+                </span>
+              ))}
+            </div>
+          ))}
         </div>
-        <table className="mt-3 w-full border-collapse text-[13px]">
+        <table className="mt-3 w-full table-fixed border-collapse text-[13px]">
+          <colgroup>
+            <col className="w-[38%]" />
+            <col className="w-[16%]" />
+            <col className="w-[12%]" />
+            <col className="w-[12%]" />
+            <col className="w-[22%]" />
+          </colgroup>
           <thead>
-            <tr className="border-y border-neutral-900 text-xs">
-              <th className="py-0.5 text-left font-bold">ITEM NAME</th>
-              <th className="py-0.5 pl-2.5 text-right font-bold">RATE</th>
-              <th className="py-0.5 pl-2.5 text-right font-bold">QTY</th>
+            <tr className="bg-neutral-900 text-xs text-white">
+              <th className="px-0.5 py-1 text-left font-bold">ITEM NAME</th>
+              <th className="px-0.5 py-1 text-right font-bold">RATE</th>
+              <th className="px-0.5 py-1 text-right font-bold">QTY</th>
               {/* (194, owner Dec 3) The ACC/Candela DISC. column —
                   the line's discount prints in the line; TOTAL
                   is already net of it. */}
-              <th className="py-0.5 pl-2.5 text-right font-bold">DISC.</th>
-              <th className="py-0.5 pl-2.5 text-right font-bold">TOTAL</th>
+              <th className="px-0.5 py-1 text-right font-bold">DISC.</th>
+              <th className="px-0.5 py-1 text-right font-bold">TOTAL</th>
             </tr>
           </thead>
           <tbody>
             {receipt.lines.map((line, i) => (
               <tr key={i}>
-                <td className="py-0.5 pr-1 align-top">
+                <td className="break-words py-0.5 pr-1 align-top">
                   {line.name}
                   {slipUnitSuffix(line.name, line.unitName)}
                   {/* (188, Candela D3/I3) The line's own SP Code —
                       the same [CODE] the QZ direct print shows. */}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {formatPaisa(line.unitPricePaisa, "")}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {retailSlipQty(line.qty)}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {formatPaisa(line.discountPaisa, "")}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {formatPaisa(line.lineTotalPaisa, "")}
                 </td>
               </tr>
@@ -210,31 +251,31 @@ export function RetailReceipt({
                 amounts, the return slip's convention. */}
             {receipt.returnLines.map((line, i) => (
               <tr key={`ret-${i}`}>
-                <td className="py-0.5 pr-1 align-top">
+                <td className="break-words py-0.5 pr-1 align-top">
                   {line.name}
                   {slipUnitSuffix(line.name, line.unitName)}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                   {" (Return)"}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {formatPaisa(line.unitPricePaisa, "")}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {retailSlipQty(line.qty)}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {formatPaisa(line.discountPaisa, "")}
                 </td>
-                <td className="py-0.5 pl-2.5 text-right align-top">
+                <td className="py-0.5 text-right align-top">
                   {formatPaisa(line.lineTotalPaisa, "")}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="mt-1.5">
-          ITEMS: {allLines.length}&nbsp;&nbsp;&nbsp;UNITS:{" "}
-          {retailSlipQty(units)}
+        <p className="mt-1.5 flex justify-between">
+          <span>ITEMS: {allLines.length}</span>
+          <span>UNITS: {retailSlipQty(units)}</span>
         </p>
         {hasBreakdown && (
           <>
@@ -321,11 +362,9 @@ export function RetailReceipt({
           </>
         )}
         <div className="my-2 border-t border-double" />
-        <div className="flex justify-end">
-          <span className="text-base font-bold">
-            {receipt.isReturn ? "REFUND" : "NET AMOUNT"}:{" "}
-            {formatPaisa(receipt.totalPaisa, "")}
-          </span>
+        <div className="flex items-baseline justify-between text-[17px] font-extrabold">
+          <span>{receipt.isReturn ? "REFUND" : "NET AMOUNT"}</span>
+          <span>{formatPaisa(receipt.totalPaisa, "")}</span>
         </div>
         {receipt.isReturn ? (
           <>

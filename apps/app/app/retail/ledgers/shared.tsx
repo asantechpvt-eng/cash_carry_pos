@@ -10,11 +10,87 @@ import { formatPaisa } from "@/lib/money";
 import {
   LEDGER_RANGES,
   LEDGER_RANGE_LABELS,
+  ledgerBalanceDisplayPaisa,
   ledgerRangeLabel,
   type LedgerRange,
   type LedgerReportFormat,
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
+
+/**
+ * One signed ledger figure (Dec 15, client feedback): Debit reads
+ * red with a minus sign, Credit green with a plus sign, a blank
+ * column stays a faint dash. The sign is the display sign from
+ * lib/retail-ledgers (supplierLedgerColumns/customerLedgerColumns).
+ */
+export function SignedLedgerAmount({
+  paisa,
+  bold = false,
+}: {
+  paisa: number;
+  bold?: boolean;
+}) {
+  if (paisa === 0) return <span className="text-faint">—</span>;
+  return (
+    <span
+      className={`tnum whitespace-nowrap ${bold ? "font-extrabold" : "font-semibold"} ${
+        paisa < 0 ? "text-red-500" : "text-emerald-600"
+      }`}
+    >
+      {paisa < 0 ? "−" : "+"}
+      {formatPaisa(Math.abs(paisa))}
+    </span>
+  );
+}
+
+/**
+ * Running / remaining balance (Dec 15): red minus while money is
+ * outstanding (Candela A-04 "-34,400.00"), green plus in advance,
+ * plain zero when settled.
+ */
+export function LedgerBalanceAmount({
+  balancePaisa,
+  bold = true,
+}: {
+  /** Internal outstanding (positive = still outstanding). */
+  balancePaisa: number;
+  bold?: boolean;
+}) {
+  const display = ledgerBalanceDisplayPaisa(balancePaisa);
+  if (display === 0) {
+    return (
+      <span className={`tnum whitespace-nowrap text-muted ${bold ? "font-extrabold" : "font-semibold"}`}>
+        {formatPaisa(0)}
+      </span>
+    );
+  }
+  return <SignedLedgerAmount paisa={display} bold={bold} />;
+}
+
+/** The one-line reading key under every ledger table (English). */
+export function LedgerReadingKey({ kind }: { kind: "supplier" | "customer" }) {
+  return (
+    <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-muted">
+      <span>
+        <span className="font-extrabold text-red-500">− Debit</span>
+        {kind === "supplier" ? " = Payment made" : " = Sales on credit"}
+      </span>
+      <span>
+        <span className="font-extrabold text-emerald-600">+ Credit</span>
+        {kind === "supplier" ? " = Supplies received" : " = Payment received"}
+      </span>
+      <span>
+        <span className="font-extrabold text-red-500">Balance −</span>
+        {kind === "supplier"
+          ? " = amount still owed to the supplier"
+          : " = amount still receivable from the customer"}
+      </span>
+      <span>
+        <span className="font-extrabold text-emerald-600">Balance +</span> = advance
+      </span>
+    </p>
+  );
+}
 
 export function LedgerRangeFilter({
   range,
@@ -33,7 +109,7 @@ export function LedgerRangeFilter({
   return (
     <div>
       <div
-        className="flex flex-wrap gap-2"
+        className="flex flex-wrap items-center gap-1.5"
         role="group"
         aria-label="Date range"
       >
@@ -43,7 +119,7 @@ export function LedgerRangeFilter({
             type="button"
             onClick={() => onChange(r)}
             aria-pressed={r === range}
-            className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
+            className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[13px] font-semibold transition ${
               r === range
                 ? "border-emerald-500/60 bg-emerald-500/[0.12] text-emerald-200"
                 : "border-line text-muted hover:bg-raised hover:text-ink"
@@ -236,10 +312,14 @@ export function ReportFormatMenu({
   label,
   onPick,
   disabled,
+  prominent = false,
 }: {
   label: string;
   onPick: (format: LedgerReportFormat) => void;
   disabled?: boolean;
+  /** Solid main-button look (Dec 15: the main button must stand
+   *  out clearly from the secondary buttons beside it). */
+  prominent?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -271,7 +351,11 @@ export function ReportFormatMenu({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="rounded-xl border border-line bg-panel px-3 py-2 text-sm font-semibold text-ink transition hover:bg-raised disabled:opacity-50"
+        className={
+          prominent
+            ? "min-h-10 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-md ring-1 ring-inset ring-white/20 transition hover:bg-emerald-500 disabled:opacity-50"
+            : "min-h-10 whitespace-nowrap rounded-xl border-2 border-ink/25 bg-panel px-3.5 py-2 text-sm font-bold text-ink shadow-sm transition hover:bg-raised disabled:opacity-50"
+        }
       >
         {label} ▾
       </button>
@@ -319,24 +403,44 @@ export function downloadExportFile(
 export interface LedgerCardFigure {
   label: string;
   paisa: number;
+  /** "balance" figures read red minus outstanding / green plus
+   *  advance (Dec 15), with a matching tinted card. */
+  tone?: "plain" | "balance";
 }
 
 export function LedgerCards({ figures }: { figures: LedgerCardFigure[] }) {
   return (
-    <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-      {figures.map((f) => (
-        <div
-          key={f.label}
-          className="rounded-2xl border border-line bg-panel p-4 shadow"
-        >
-          <p className="text-xs font-semibold uppercase tracking-wide text-faint">
-            {f.label}
-          </p>
-          <p className="tnum mt-1 text-xl font-extrabold text-ink">
-            {formatPaisa(f.paisa)}
-          </p>
-        </div>
-      ))}
+    <div className="mb-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      {figures.map((f) => {
+        const isBalance = f.tone === "balance";
+        const outstanding = isBalance && f.paisa > 0;
+        const advance = isBalance && f.paisa < 0;
+        return (
+          <div
+            key={f.label}
+            className={`rounded-xl border px-3.5 py-2.5 shadow-sm ${
+              outstanding
+                ? "border-red-500/40 bg-red-500/[0.06]"
+                : advance
+                  ? "border-emerald-500/40 bg-emerald-500/[0.07]"
+                  : "border-line bg-panel"
+            }`}
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+              {f.label}
+            </p>
+            <p className="mt-0.5 text-lg leading-tight">
+              {isBalance ? (
+                <LedgerBalanceAmount balancePaisa={f.paisa} />
+              ) : (
+                <span className="tnum font-extrabold text-ink">
+                  {formatPaisa(f.paisa)}
+                </span>
+              )}
+            </p>
+          </div>
+        );
+      })}
     </div>
   );
 }

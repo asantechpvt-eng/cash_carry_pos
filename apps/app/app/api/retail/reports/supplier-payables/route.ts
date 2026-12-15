@@ -33,7 +33,7 @@ import {
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "supplier-payables");
   if (denied) return denied;
 
   const url = new URL(req.url);

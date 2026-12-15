@@ -4,6 +4,7 @@ import {
   badRequest,
   isUuid,
   notFound,
+  readJson,
   requireFeature,
   requireRole,
   requireSession,
@@ -11,17 +12,19 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
-import { receiveGrn } from "@/lib/retail-stock-store";
+import { GrnFlowError, receiveAndPostGrn } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 
-// POST /api/retail/grns/[id]/receive — record a draft GRN as
-// received (180, Candela final Goods Receipts Posting). In ONE
-// transaction (withTenant): the GRN flips draft -> received
-// (received_by / received_at set) and NOTHING ELSE changes — no
-// stock lands, no payable moves. Stock lands and the payable moves
-// only when the received GRN is POSTED (POST .../grns/[id]/post).
-// Receiving an already-received or already-posted GRN is a 400 and
-// changes nothing.
+// POST /api/retail/grns/[id]/receive — receive a GRN in ONE flow
+// (audit Dec 15): in ONE transaction (withTenant) the draft flips
+// draft -> received -> posted, stock lands in the receiving
+// location and the supplier payable moves — there is no separate
+// Post step to forget. Body may carry { locationId } to choose the
+// receiving location; omitted, it defaults to the GRN branch's
+// main store. A legacy received-but-unposted GRN is posted by the
+// same call. A posted GRN is a 400 and changes nothing; any post
+// failure rolls the whole flow back, so the GRN stays a draft.
 const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -39,18 +42,28 @@ export async function POST(req: Request, { params }: Ctx) {
   if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid GRN id");
-  // (180) No body is read: receiving records the delivery only, so
-  // there is no receiving location to choose here — the location is
-  // chosen at posting (POST .../grns/[id]/post).
+  const body = await readJson(req).catch(() => null);
+  const rawLocation = body?.locationId ?? body?.location_id;
+  const locationId =
+    typeof rawLocation === "string" && rawLocation.trim() !== ""
+      ? rawLocation.trim()
+      : null;
+  if (locationId && !isUuid(locationId)) {
+    return badRequest("locationId must be a valid id");
+  }
   try {
     const outcome = await withTenant(session.tenantId, (client) =>
-      receiveGrn(client, session, id),
+      receiveAndPostGrn(client, session, id, { locationId }),
     );
     if ("error" in outcome) {
       return outcome.missing ? notFound(outcome.error) : badRequest(outcome.error);
     }
     return NextResponse.json({ grn: outcome.grn });
   } catch (err) {
+    if (err instanceof GrnFlowError) {
+      return err.missing ? notFound(err.message) : badRequest(err.message);
+    }
+    if (err instanceof MoneyJournalError) return badRequest(err.message);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;

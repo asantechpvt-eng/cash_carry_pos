@@ -13,12 +13,12 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 
 const REPORT_ROLES = ["owner", "supervisor"] as const;
 
-export async function requireReportAccess(session: SessionClaims) {
+export async function requireReportAccess(session: SessionClaims, reportId?: string) {
   const featureDenied = await requireFeature(session, "retail_counter");
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const permDenied = await requirePermission(session, "reports_view");
+  const permDenied = await requirePermission(session, reportId ? `report:${reportId}` : "reports_view");
   if (permDenied) return permDenied;
   return null;
 }

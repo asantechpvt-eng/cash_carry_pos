@@ -29,7 +29,7 @@ import { requirePermission } from "@/lib/retail-permissions";
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "product-profit");
   if (denied) return denied;
   const profitDenied = await requirePermission(session, "profit_view");
   if (profitDenied) return profitDenied;

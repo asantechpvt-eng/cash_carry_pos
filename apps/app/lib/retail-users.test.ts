@@ -113,7 +113,7 @@ test("create: missing name or bad email is refused", () => {
   );
   assert.ok(
     "error" in
-      parseRetailUserCreate({ name: "X", email: "not-an-email", role: "cashier", password: "secret123" }),
+      parseRetailUserCreate({ name: "X", email: "bad name!", role: "cashier", password: "secret123" }),
   );
   assert.ok("error" in parseRetailUserCreate(null));
   assert.ok("error" in parseRetailUserCreate(undefined));
@@ -123,6 +123,7 @@ test("update: name + phone parse; empty phone is null", () => {
   assert.deepEqual(parseRetailUserUpdate({ name: " New Name ", phone: "" }), {
     name: "New Name",
     phone: null,
+    email: null,
   });
   assert.ok("error" in parseRetailUserUpdate({ phone: "0300" }));
   assert.ok("error" in parseRetailUserUpdate(null));
@@ -157,4 +158,14 @@ test("retail staff matrix (Dec 5, 2026): manager manages everyone except the own
   for (const actor of ["cashier", "accountant", null, undefined]) {
     assert.equal(canRetailActorManageMember(actor, "cashier"), false, String(actor));
   }
+});
+
+test("create: plain username without @ is accepted, lowercased (owner Dec 15)", () => {
+  const parsed = parseRetailUserCreate({ name: "Counter 1", email: " Counter1 ", role: "cashier", password: "abcd" });
+  assert.ok(!("error" in parsed));
+  if (!("error" in parsed)) assert.equal(parsed.email, "counter1");
+  const upd = parseRetailUserUpdate({ name: "Counter 1", email: "Counter2" });
+  assert.ok(!("error" in upd));
+  if (!("error" in upd)) assert.equal(upd.email, "counter2");
+  assert.ok("error" in parseRetailUserUpdate({ name: "X", email: "bad name!" }));
 });

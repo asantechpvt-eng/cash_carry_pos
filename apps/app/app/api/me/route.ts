@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
-import { readSession } from "@/lib/auth";
+import {
+  createSessionToken,
+  readSession,
+  setSessionCookie,
+} from "@/lib/auth";
+import {
+  SINGLE_LOGIN_MESSAGE,
+  activeSessionStillHeld,
+  claimActiveSessionForTenant,
+  newSessionId,
+} from "@/lib/active-session";
 import { getTenantFeatures } from "@/lib/features";
 import { coerceBusinessType } from "@/lib/business-type";
 import { getSubscriptionState } from "@/lib/subscriptions";
@@ -11,6 +21,41 @@ export async function GET() {
   const session = await readSession();
   if (!session) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+  // One account, one active login (owner Dec 15, 2026). A claimed
+  // token whose registry row is gone (logout elsewhere / owner
+  // force logout / stale takeover) is signed out here so the shell
+  // returns to the login screen instead of half-working.
+  if (session.sessionId) {
+    const held = await activeSessionStillHeld({
+      tenantId: session.tenantId,
+      userId: session.userId,
+      sessionId: session.sessionId,
+    }).catch(() => true);
+    if (!held) {
+      return NextResponse.json(
+        { error: SINGLE_LOGIN_MESSAGE, code: "ALREADY_LOGGED_IN" },
+        { status: 401 },
+      );
+    }
+  } else {
+    // Pre-feature token: grandfathered until logout/expiry so
+    // nobody working now is locked out mid-shift. Claim the
+    // account for this device if it is free (re-issuing the cookie
+    // with the session id); if another device already claimed it,
+    // this token simply stays grandfathered to its expiry.
+    const sessionId = newSessionId();
+    const claimed = await claimActiveSessionForTenant({
+      tenantId: session.tenantId,
+      userId: session.userId,
+      sessionId,
+      source: "web",
+    }).catch(() => false);
+    if (claimed) {
+      await setSessionCookie(
+        await createSessionToken({ ...session, sessionId }),
+      );
+    }
   }
   const data = await withTenant(session.tenantId, async (client) => {
     const tenant = await client.query(

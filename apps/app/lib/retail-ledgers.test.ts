@@ -10,6 +10,10 @@ import {
   ageSupplierPayable,
   buildCustomerLedgerCsv,
   buildSupplierLedgerCsv,
+  customerLedgerColumns,
+  ledgerBalanceDisplayPaisa,
+  ledgerColumnTotals,
+  supplierLedgerColumns,
   customLedgerBounds,
   inRangeBounds,
   isLedgerRange,
@@ -329,4 +333,49 @@ test("ageSupplierPayable: openings age by their own date, nothing owed → zeros
   );
   assert.equal(aged.totalPaisa, 0);
   assert.ok(aged.buckets.every((b) => b.amountPaisa === 0));
+});
+
+test("A-04 columns: Payment debit minus, Supplies credit plus, Balance minus owed (Dec 15)", () => {
+  // Candela A-04 reading: purchase 34,400 on credit, balance -34,400.
+  const purchase = supplierLedgerColumns("purchase", 3440000, 3440000);
+  assert.deepEqual(purchase, {
+    payment_paisa: 0,
+    supplies_paisa: 3440000,
+    sales_paisa: 0,
+    balance_paisa: -3440000,
+  });
+  const payment = supplierLedgerColumns("payment", -1000000, 2440000);
+  assert.equal(payment.payment_paisa, -1000000);
+  assert.equal(payment.supplies_paisa, 0);
+  assert.equal(payment.balance_paisa, -2440000);
+  // Purchase return nets inside Supplies, never inside Payment.
+  const ret = supplierLedgerColumns("return", -440000, 2000000);
+  assert.equal(ret.supplies_paisa, -440000);
+  assert.equal(ret.payment_paisa, 0);
+  const totals = ledgerColumnTotals([purchase, payment, ret]);
+  assert.equal(totals.payment_paisa, -1000000);
+  assert.equal(totals.supplies_paisa, 3000000);
+  // Payment + Supplies reconciles with the outstanding balance.
+  assert.equal(totals.payment_paisa + totals.supplies_paisa, 2000000);
+  // Overpaid supplier: balance flips to green plus (advance).
+  assert.equal(ledgerBalanceDisplayPaisa(-50000), 50000);
+  assert.equal(ledgerBalanceDisplayPaisa(0), 0);
+});
+
+test("A-03 columns: Sales debit minus, Payment credit plus, Balance minus receivable (Dec 15)", () => {
+  const sale = customerLedgerColumns("credit_sale", 1254000, 1254000);
+  assert.deepEqual(sale, {
+    payment_paisa: 0,
+    supplies_paisa: 0,
+    sales_paisa: -1254000,
+    balance_paisa: -1254000,
+  });
+  const payment = customerLedgerColumns("payment", -254000, 1000000);
+  assert.equal(payment.payment_paisa, 254000);
+  assert.equal(payment.sales_paisa, 0);
+  assert.equal(payment.balance_paisa, -1000000);
+  const totals = ledgerColumnTotals([sale, payment]);
+  assert.equal(totals.sales_paisa, -1254000);
+  assert.equal(totals.payment_paisa, 254000);
+  assert.equal(totals.payment_paisa + totals.sales_paisa, -1000000);
 });

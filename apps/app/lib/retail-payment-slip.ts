@@ -180,7 +180,7 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   <div style="font-weight:800;letter-spacing:.4px;">${isSupplier ? "Against purchase" : "Against bill"}</div>
   ${allocations.map((a) => `
     ${d.purchaseRef ? row(`<strong>${esc(a.ref)}</strong>`, esc(a.date)) : ""}
-    ${d.totalGoods ? row("&nbsp;&nbsp;Total maal / bill", formatPaisa(a.total_paisa)) : ""}
+    ${d.totalGoods ? row("&nbsp;&nbsp;Bill total", formatPaisa(a.total_paisa)) : ""}
     ${d.paidBefore ? row("&nbsp;&nbsp;Paid before", formatPaisa(a.paid_before_paisa)) : ""}
     ${d.thisPayment ? row("&nbsp;&nbsp;This payment", formatPaisa(a.allocated_paisa), true) : ""}
     ${d.remainingBalance ? row("&nbsp;&nbsp;Remaining", formatPaisa(a.remaining_after_paisa)) : ""}

@@ -142,9 +142,9 @@ export async function POST(req: Request) {
         : "You cannot add staff with this role",
     );
   }
-  if (password.length < 8) {
+  if (password.length < 4) {
     return NextResponse.json(
-      { error: "Password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { error: "Password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }

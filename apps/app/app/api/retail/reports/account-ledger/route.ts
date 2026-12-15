@@ -25,7 +25,7 @@ import {
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "account-ledger");
   if (denied) return denied;
   const params = new URL(req.url).searchParams;
   const parsed = parseReportRange(params);

@@ -23,7 +23,10 @@ import {
   retailPgErrorResponse,
 } from "@/lib/retail-product-store";
 import { syncProductDefaultDiscount } from "@/lib/retail-schemes-store";
-import { deleteProductPermanently } from "@/lib/retail-product-delete-store";
+import {
+  deleteProductPermanently,
+  fetchProductDeletePreview,
+} from "@/lib/retail-product-delete-store";
 
 // /api/retail/products/[id] — read, replace, deactivate one product.
 // The feature + business-type gate is identical to the list route:
@@ -253,6 +256,28 @@ export async function DELETE(req: Request, { params }: Ctx) {
   if (permDenied) return permDenied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid product id");
+
+  // (Dec 15 audit) Delete guard: a product with stock on hand or
+  // sale/GRN history cannot be deleted or deactivated through
+  // Delete — that stranded real stock unsellable and dropped its
+  // value from inventory worth. A no-history, zero-stock product
+  // still deletes exactly as before.
+  const preview = await withTenant(session.tenantId, (client) =>
+    fetchProductDeletePreview(client, id),
+  );
+  if (!preview) return notFound("Product not found");
+  if (preview.stock_qty > 0 || preview.sale_lines > 0 || preview.grn_lines > 0) {
+    const reasons: string[] = [];
+    if (preview.stock_qty > 0) {
+      reasons.push(`${preview.stock_qty} ${preview.base_unit} in stock`);
+    }
+    if (preview.sale_lines > 0) reasons.push("sale history");
+    if (preview.grn_lines > 0) reasons.push("purchase (GRN) history");
+    return error(
+      409,
+      `"${preview.name}" cannot be deleted — it has ${reasons.join(" and ")}. Sell or return the stock first; a product with history stays for the records.`,
+    );
+  }
 
   const permanent = new URL(req.url).searchParams.get("permanent") === "1";
   if (permanent) {

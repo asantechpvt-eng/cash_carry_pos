@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   belowCostViolations,
+  PRICE_BELOW_COST_ERROR,
+  typedPriceBelowCost,
   clampBillDiscountPaisa,
   discountableGrossPaisa,
   effectiveLineDiscountPercent,
@@ -125,4 +127,20 @@ test("floating price: only lines with no entered price block the sale", () => {
     ["Loose rice"],
   );
   assert.deepEqual(floatingPriceMissing([]), []);
+});
+
+test("typed price below cost blocked, cost-equal allowed (owner Dec 15)", () => {
+  // Cost Rs 100 base unit.
+  assert.equal(typedPriceBelowCost({ pricePaisa: 10000, factorToBase: 1, costPaisa: 10000 }), false);
+  assert.equal(typedPriceBelowCost({ pricePaisa: 9999, factorToBase: 1, costPaisa: 10000 }), true);
+  assert.equal(typedPriceBelowCost({ pricePaisa: 10001, factorToBase: 1, costPaisa: 10000 }), false);
+  // Nested child 500G of 1KG: cost for the child is Rs 50.
+  assert.equal(typedPriceBelowCost({ pricePaisa: 5000, factorToBase: 0.5, costPaisa: 10000 }), false);
+  assert.equal(typedPriceBelowCost({ pricePaisa: 4999, factorToBase: 0.5, costPaisa: 10000 }), true);
+  // Carton of 12: cost Rs 1,200.
+  assert.equal(typedPriceBelowCost({ pricePaisa: 120000, factorToBase: 12, costPaisa: 10000 }), false);
+  assert.equal(typedPriceBelowCost({ pricePaisa: 119999, factorToBase: 12, costPaisa: 10000 }), true);
+  // No cost known / zero price never blocks here.
+  assert.equal(typedPriceBelowCost({ pricePaisa: 1, factorToBase: 1, costPaisa: 0 }), false);
+  assert.equal(PRICE_BELOW_COST_ERROR, "Price cannot be less than the item cost.");
 });

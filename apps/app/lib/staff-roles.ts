@@ -42,6 +42,9 @@ export const STAFF_ROLES = [
   // map sends these two nowhere in a restaurant).
   "salesman",
   "stock_keeper",
+  // Owner Dec 15: Cash & Carry counters are the cashiers — retail
+  // tenants get "counter" instead of "cashier" (filtered below).
+  "counter",
 ] as const;
 
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -59,6 +62,7 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   karigar: "Karigar",
   salesman: "Salesman",
   stock_keeper: "Stock Keeper",
+  counter: "Counter",
 };
 
 export function isStaffRole(value: unknown): value is StaffRole {
@@ -85,9 +89,12 @@ export const RESTAURANT_ONLY_STAFF_ROLES = ["kitchen", "waiter"] as const;
 export function staffRolesForBusinessType(
   businessType: unknown,
 ): readonly StaffRole[] {
-  if (!isRetailFamilyBusinessType(businessType)) return STAFF_ROLES;
+  if (!isRetailFamilyBusinessType(businessType))
+    return STAFF_ROLES.filter((r) => r !== "counter");
   return STAFF_ROLES.filter(
-    (r) => !(RESTAURANT_ONLY_STAFF_ROLES as readonly string[]).includes(r),
+    (r) =>
+      r !== "cashier" &&
+      !(RESTAURANT_ONLY_STAFF_ROLES as readonly string[]).includes(r),
   );
 }
 

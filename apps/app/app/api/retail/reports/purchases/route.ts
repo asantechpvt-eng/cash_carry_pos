@@ -48,7 +48,7 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const permDenied = await requirePermission(session, "reports_view");
+  const permDenied = await requirePermission(session, "report:purchases");
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;

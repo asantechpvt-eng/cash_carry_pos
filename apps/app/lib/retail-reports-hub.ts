@@ -63,14 +63,14 @@ export const REPORT_GROUPS: ReportGroup[] = [
       },
       {
         id: "customer-ledgers",
-        title: "Customer Report (A-03)",
+        title: "Customer Ledger (A-03)",
         description: "Credit customers with their limit, outstanding balance and ledger.",
         keywords: "ledger credit customers balance a-03",
         roles: ALL_STAFF,
       },
       {
         id: "supplier-ledgers",
-        title: "Supplier Report (A-04)",
+        title: "Supplier Ledger (A-04)",
         description: "What the shop owes each supplier — purchases, payments and balance.",
         keywords: "ledger supplier owed balance a-04",
         roles: MANAGERS,

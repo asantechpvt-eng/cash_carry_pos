@@ -58,9 +58,16 @@ export async function PATCH(
       if (!canRetailActorManageMember(session.role, target.rows[0].role_name)) {
         return "denied" as const;
       }
+      if (parsed.email !== null) {
+        const dupe = await client.query(
+          "SELECT id FROM users WHERE id <> $2 AND email IS NOT NULL AND (lower(email) = lower($1) OR lower(split_part(email, '@', 1)) = lower(split_part($1, '@', 1))) LIMIT 1",
+          [parsed.email, userId],
+        );
+        if (dupe.rowCount && dupe.rowCount > 0) return "conflict" as const;
+      }
       await client.query(
-        "UPDATE users SET full_name = $2, phone = $3, updated_at = now() WHERE id = $1",
-        [userId, parsed.name, parsed.phone],
+        "UPDATE users SET full_name = $2, phone = $3, email = coalesce($4, email), updated_at = now() WHERE id = $1",
+        [userId, parsed.name, parsed.phone, parsed.email],
       );
       await audit(client, session, "staff.update", "users", userId, {
         name: parsed.name,
@@ -71,6 +78,7 @@ export async function PATCH(
     });
     if (done === "missing") return notFound("User not found");
     if (done === "denied") return forbidden("You cannot edit this user");
+    if (done === "conflict") return NextResponse.json({ error: "That username is already taken" }, { status: 409 });
     return NextResponse.json({ ok: true });
   } catch (err) {
     const mapped = pgErrorResponse(err);

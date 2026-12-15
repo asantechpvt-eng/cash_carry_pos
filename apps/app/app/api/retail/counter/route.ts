@@ -237,11 +237,27 @@ export async function GET(req: Request) {
     // server-side and remains the source of truth).
     let branchPriceOverrides: BranchPriceOverride[] = [];
     if (phase4.retail_branch_pricing_enabled && previewBranchId) {
-      const rows = await client.query(
-        `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
-           FROM retail_branch_prices WHERE branch_id = $1`,
-        [previewBranchId],
-      );
+      // (Audit fix Dec 15, counter search speed) A search slice
+      // carries only ITS products' overrides — the unscoped read
+      // shipped every branch price row on every keystroke search
+      // (the client merges slice overrides into its map; the
+      // full/browse load still carries the whole set).
+      const sliceIds =
+        qParam || barcodeParam ? products.map((p) => p.id as string) : null;
+      const rows = sliceIds
+        ? sliceIds.length === 0
+          ? { rows: [] as Record<string, unknown>[] }
+          : await client.query(
+              `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
+                 FROM retail_branch_prices
+                WHERE branch_id = $1 AND product_id = ANY($2)`,
+              [previewBranchId, sliceIds],
+            )
+        : await client.query(
+            `SELECT branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa
+               FROM retail_branch_prices WHERE branch_id = $1`,
+            [previewBranchId],
+          );
       branchPriceOverrides = rows.rows.map((r) => ({
         branch_id: r.branch_id as string,
         product_id: r.product_id as string,
@@ -291,6 +307,32 @@ export async function GET(req: Request) {
           });
     const defaultDiscountByProduct =
       resolveDefaultDiscountByProduct(activeSchemes);
+    // (owner Dec 15: "return jis rate sale usi rate return") Each
+    // product carries its LAST sale rate per unit — the net paid
+    // per piece on the most recent non-void sale line (line net
+    // minus its scheme/Default-Discount saving, over qty). The
+    // no-bill return starts at that rate, never today's price.
+    const lastRateByKey = new Map<string, number>();
+    if (products.length > 0) {
+      const lastRates = await client.query(
+        `SELECT DISTINCT ON (i.product_id, i.unit_id)
+                i.product_id, i.unit_id,
+                ROUND((i.line_total_paisa - i.scheme_discount_paisa)
+                      / NULLIF(i.qty, 0))::bigint AS rate_paisa
+           FROM retail_sale_items i
+           JOIN retail_sales s ON s.id = i.sale_id
+          WHERE i.product_id = ANY($1) AND i.qty > 0
+            AND s.status <> 'void'
+          ORDER BY i.product_id, i.unit_id, s.created_at DESC, i.created_at DESC`,
+        [products.map((p) => p.id as string)],
+      );
+      for (const r of lastRates.rows) {
+        lastRateByKey.set(
+          `${r.product_id as string}|${(r.unit_id as string | null) ?? ""}`,
+          Number(r.rate_paisa),
+        );
+      }
+    }
     const productsWithMarkdown = products.map((p) => {
       // Schemes never see a Not For Discount line at sale time,
       // so its price displays never promise the saving either.
@@ -300,6 +342,11 @@ export async function GET(req: Request) {
           : defaultDiscountByProduct.get(p.id as string);
       return {
         ...p,
+        last_sale_rates: Object.fromEntries(
+          [...lastRateByKey.entries()]
+            .filter(([k]) => k.startsWith(`${p.id as string}|`))
+            .map(([k, v]) => [k.slice((p.id as string).length + 1), v]),
+        ),
         markdown_percent: markdownByProduct.get(p.id as string) ?? 0,
         default_discount:
           dd === undefined

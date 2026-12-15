@@ -91,11 +91,16 @@ export async function GET() {
               u.staff_code, u.is_active, u.branch_id,
               r.name AS role_name, b.name AS branch_name,
               (c.pin_hash IS NOT NULL) AS has_pin,
+              (s.user_id IS NOT NULL
+                 AND s.last_seen_at > now() - interval '30 minutes')
+                AS logged_in,
+              s.source AS session_source,
               u.created_at
          FROM users u
          LEFT JOIN roles r ON r.id = u.role_id
          LEFT JOIN branches b ON b.id = u.branch_id
          LEFT JOIN user_credentials c ON c.user_id = u.id
+         LEFT JOIN user_active_sessions s ON s.user_id = u.id
         -- Record-only staff (owner Dec 8, 2026: email NULL + role NULL)
         -- are payroll records, not login accounts — they never appear
         -- on the Users screen; they live under Payroll & HR.
@@ -266,9 +271,9 @@ export async function POST(req: Request) {
   ) {
     return forbidden("The Karigar role is only available for bakery tenants");
   }
-  if (parsed.password.length < 8) {
+  if (parsed.password.length < 4) {
     return NextResponse.json(
-      { error: "Password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { error: "Password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }
@@ -313,7 +318,7 @@ export async function POST(req: Request) {
   try {
     const result = await withTenant(session.tenantId, async (client) => {
       const dupe = await client.query(
-        "SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1",
+        "SELECT id FROM users WHERE email IS NOT NULL AND (lower(email) = lower($1) OR lower(split_part(email, '@', 1)) = lower(split_part($1, '@', 1))) LIMIT 1",
         [parsed.email],
       );
       if (dupe.rowCount && dupe.rowCount > 0) return { conflict: true as const };

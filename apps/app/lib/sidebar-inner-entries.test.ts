@@ -295,9 +295,9 @@ test("Customer once in menu (asal ledger); A-03/A-04 are report names only (owne
     "exactly one Customer sidebar entry",
   );
   assert.equal(
-    (nav.match(/label: "Supplier\/Vendor"/g) ?? []).length,
+    (nav.match(/label: "Supplier"/g) ?? []).length,
     1,
-    "exactly one Supplier/Vendor sidebar entry",
+    "exactly one Supplier sidebar entry",
   );
   assert.ok(
     nav.includes('{ href: "/retail/credit", label: "Customer"'),
@@ -311,6 +311,6 @@ test("Customer once in menu (asal ledger); A-03/A-04 are report names only (owne
     new URL("./retail-reports-hub.ts", import.meta.url),
     "utf8",
   );
-  assert.ok(hub.includes('title: "Customer Report (A-03)"'));
-  assert.ok(hub.includes('title: "Supplier Report (A-04)"'));
+  assert.ok(hub.includes('title: "Customer Ledger (A-03)"'));
+  assert.ok(hub.includes('title: "Supplier Ledger (A-04)"'));
 });

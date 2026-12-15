@@ -28,6 +28,13 @@ export interface SessionClaims {
   pinVerified: boolean;
   /** Per-tenant role name (lowercase), or null for pre-role tokens. */
   role: string | null;
+  /**
+   * One-account-one-login session id (migration 239): the id this
+   * token claimed in user_active_sessions at login. Null/absent on
+   * tokens issued before the feature — grandfathered until
+   * logout/expiry, claimed for them by /api/me when free.
+   */
+  sessionId?: string | null;
 }
 
 export async function createSessionToken(
@@ -37,6 +44,7 @@ export async function createSessionToken(
     tid: claims.tenantId,
     pin: claims.pinVerified,
     role: claims.role,
+    sid: claims.sessionId ?? null,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.userId)
@@ -56,7 +64,8 @@ export async function readSession(): Promise<SessionClaims | null> {
       userId: payload.sub,
       tenantId: payload.tid,
       pinVerified: payload.pin === true,
-      role: typeof payload.role === "string" ? payload.role : null,
+      role: typeof payload.role === "string" ? (payload.role === "counter" ? "cashier" : payload.role) : null,
+      sessionId: typeof payload.sid === "string" ? payload.sid : null,
     };
   } catch {
     return null;
@@ -80,7 +89,8 @@ export async function resolveUserRole(
         WHERE u.id = $1`,
       [userId],
     );
-    return rows[0]?.role_name ?? null;
+    const r = rows[0]?.role_name ?? null;
+    return r === "counter" ? "cashier" : r;
   });
 }
 

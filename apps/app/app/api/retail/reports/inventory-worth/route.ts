@@ -20,7 +20,7 @@ const SORTS: InventoryWorthSort[] = ["cost", "retail", "margin", "qty", "name"];
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session);
+  const denied = await requireReportAccess(session, "inventory-worth");
   if (denied) return denied;
   const params = new URL(req.url).searchParams;
   const pageRaw = params.get("page");

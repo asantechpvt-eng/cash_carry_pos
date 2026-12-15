@@ -1,0 +1,247 @@
+// DB fetch for counter drawer attribution (Dec 15, 2026 audit
+// group 2). One fetch feeds every drawer surface — counter drawer
+// (fetchCounterDrawerExpected), My Today / Shift Close
+// (day-close route) and owner Day Close — so they can never
+// attribute the same entry to different counters.
+//
+// Entries are the CASH drawer movers that record only an actor:
+// cash expenses, cash supplier payments, cash customer receipts
+// and manual (bill-less) return refunds. Sales / receiving /
+// Head Office / drops / deposits / float record their counter
+// directly and are read by the callers as before.
+import type { PoolClient } from "pg";
+import {
+  attributeDrawerEntry,
+  summarizeDrawerAttribution,
+  type DrawerActorSaleCounter,
+  type DrawerAttribution,
+  type DrawerMoneyEntry,
+  type DrawerSession,
+} from "@/lib/retail-drawer-attribution";
+import { shiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+
+function num(value: unknown): number {
+  return typeof value === "string" ? Number(value) : (value as number);
+}
+
+export interface DrawerAttributionData {
+  attribution: DrawerAttribution;
+  entries: DrawerMoneyEntry[];
+  sessions: DrawerSession[];
+  actorSaleCounters: DrawerActorSaleCounter[];
+  /** Manual return rows in scope, with their attributed counter
+   *  (null = owner/unattributed) — for summarizeDayClose. */
+  manualReturns: {
+    cashier_user_id: string;
+    cashier_name: string | null;
+    total_paisa: number;
+    refund_paisa: number;
+    counter_no: number | null;
+    branch_id: string | null;
+    business_date: string;
+  }[];
+}
+
+/**
+ * Fetch + attribute the drawer entries for [from, to] (shift
+ * dates). branchId null = whole tenant; otherwise entries stamped
+ * with another branch are out, legacy NULL-branch ledger rows are
+ * out (never counted in two branches — the pre-existing rule),
+ * and manual returns (no branch column) belong to the branch
+ * their actor was working, else owner/unattributed in every
+ * branch view would double-count, so an actor working another
+ * branch drops the return from this branch's view entirely.
+ */
+export async function fetchDrawerAttribution(
+  client: PoolClient,
+  from: string,
+  to: string,
+  branchId: string | null,
+): Promise<DrawerAttributionData> {
+  const shift = await fetchShiftSettings(client);
+  const branchCond = (col: string, vals: unknown[]) => {
+    if (branchId === null) return "";
+    vals.push(branchId);
+    return ` AND ${col} = $${vals.length}`;
+  };
+
+  const sessionRes = await client.query(
+    `SELECT counter_no, opened_by, branch_id,
+            business_date::text AS business_date, opened_at
+       FROM retail_cash_counts
+      WHERE business_date >= $1::date AND business_date <= $2::date
+        AND opened_by IS NOT NULL`,
+    [from, to],
+  );
+  const sessions: DrawerSession[] = sessionRes.rows.map((r) => ({
+    counter_no: num(r.counter_no),
+    opened_by: r.opened_by as string,
+    branch_id: (r.branch_id as string | null) ?? null,
+    business_date: String(r.business_date).slice(0, 10),
+    opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
+  }));
+
+  const saleCounterRes = await client.query(
+    `SELECT DISTINCT cashier_user_id, counter_no, branch_id,
+            ${shiftDateSql("created_at", shift)}::text AS business_date
+       FROM retail_sales
+      WHERE ${shiftDateSql("created_at", shift)} >= $1::date
+        AND ${shiftDateSql("created_at", shift)} <= $2::date`,
+    [from, to],
+  );
+  const actorSaleCounters: DrawerActorSaleCounter[] = saleCounterRes.rows.map(
+    (r) => ({
+      cashier_user_id: r.cashier_user_id as string,
+      counter_no: num(r.counter_no),
+      branch_id: (r.branch_id as string | null) ?? null,
+      business_date: String(r.business_date).slice(0, 10),
+    }),
+  );
+
+  const entries: DrawerMoneyEntry[] = [];
+
+  const expVals: unknown[] = [from, to];
+  const expRes = await client.query(
+    `SELECT amount_paisa, created_by, created_at,
+            expense_date::text AS business_date
+       FROM expenses
+      WHERE expense_date >= $1::date AND expense_date <= $2::date
+        AND status = 'active' AND source_cash_count_id IS NULL
+        AND paid_from = 'cash'${branchCond("branch_id", expVals)}`,
+    expVals,
+  );
+  for (const r of expRes.rows) {
+    entries.push({
+      kind: "expense",
+      amount_paisa: num(r.amount_paisa),
+      created_by: (r.created_by as string | null) ?? null,
+      business_date: String(r.business_date).slice(0, 10),
+      created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
+    });
+  }
+
+  const ledgerEntries = async (
+    table: "supplier_transactions" | "credit_transactions",
+    kind: "supplier_payment" | "customer_receipt",
+  ) => {
+    const vals: unknown[] = [from, to];
+    const res = await client.query(
+      `SELECT amount_paisa, created_by, created_at,
+              ${shiftDateSql("created_at", shift)}::text AS business_date
+         FROM ${table}
+        WHERE kind = 'payment'
+          AND COALESCE(payment_method, 'cash') = 'cash'
+          AND ${shiftDateSql("created_at", shift)} >= $1::date
+          AND ${shiftDateSql("created_at", shift)} <= $2::date${branchCond("branch_id", vals)}`,
+      vals,
+    );
+    for (const r of res.rows) {
+      entries.push({
+        kind,
+        amount_paisa: Math.abs(num(r.amount_paisa)),
+        created_by: (r.created_by as string | null) ?? null,
+        business_date: String(r.business_date).slice(0, 10),
+        created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
+      });
+    }
+  };
+  await ledgerEntries("supplier_transactions", "supplier_payment");
+  await ledgerEntries("credit_transactions", "customer_receipt");
+
+  // Manual (bill-less) returns: cash refund out of the drawer.
+  const mrRes = await client.query(
+    `SELECT r.created_by, u.full_name AS cashier_name,
+            r.total_paisa, r.refund_paisa, r.created_at,
+            ${shiftDateSql("r.created_at", shift)}::text AS business_date
+       FROM retail_sale_returns r
+       LEFT JOIN users u ON u.id = r.created_by
+      WHERE r.sale_id IS NULL
+        AND ${shiftDateSql("r.created_at", shift)} >= $1::date
+        AND ${shiftDateSql("r.created_at", shift)} <= $2::date`,
+    [from, to],
+  );
+  const manualReturns: DrawerAttributionData["manualReturns"] = [];
+  for (const r of mrRes.rows) {
+    const businessDate = String(r.business_date).slice(0, 10);
+    const entry: DrawerMoneyEntry = {
+      kind: "manual_return_refund",
+      amount_paisa: num(r.refund_paisa),
+      created_by: (r.created_by as string | null) ?? null,
+      business_date: businessDate,
+      created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
+    };
+    const counterNo = attributeDrawerEntry(entry, sessions, actorSaleCounters);
+    // Which branch was the actor working? Session first, then sales.
+    const actorBranches = new Set<string>();
+    for (const s of sessions) {
+      if (s.opened_by === entry.created_by && s.business_date === businessDate && s.branch_id) {
+        actorBranches.add(s.branch_id);
+      }
+    }
+    if (actorBranches.size === 0) {
+      for (const s of actorSaleCounters) {
+        if (s.cashier_user_id === entry.created_by && s.business_date === businessDate && s.branch_id) {
+          actorBranches.add(s.branch_id);
+        }
+      }
+    }
+    if (
+      branchId !== null &&
+      actorBranches.size > 0 &&
+      !actorBranches.has(branchId)
+    ) {
+      continue; // another branch's refund — not this branch's drawer
+    }
+    const inBranch =
+      branchId === null || actorBranches.size === 0 || actorBranches.has(branchId);
+    entries.push(entry);
+    manualReturns.push({
+      cashier_user_id: r.created_by as string,
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      total_paisa: num(r.total_paisa),
+      refund_paisa: num(r.refund_paisa),
+      counter_no: inBranch ? counterNo : null,
+      branch_id: branchId,
+      business_date: businessDate,
+    });
+  }
+
+  // Attribution signals are branch-scoped: a session/sale at
+  // another branch must not charge this branch's same-numbered
+  // counter. (Manual-return branch detection above used the
+  // unscoped signals to drop other branches' refunds.)
+  const scopedSessions =
+    branchId === null
+      ? sessions
+      : sessions.filter((s) => s.branch_id === branchId || s.branch_id === null);
+  const scopedSaleCounters =
+    branchId === null
+      ? actorSaleCounters
+      : actorSaleCounters.filter(
+          (s) => s.branch_id === branchId || s.branch_id === null,
+        );
+  for (const mr of manualReturns) {
+    mr.counter_no = attributeDrawerEntry(
+      {
+        kind: "manual_return_refund",
+        amount_paisa: mr.refund_paisa,
+        created_by: mr.cashier_user_id,
+        business_date: mr.business_date,
+      },
+      scopedSessions,
+      scopedSaleCounters,
+    );
+  }
+  return {
+    attribution: summarizeDrawerAttribution(
+      entries,
+      scopedSessions,
+      scopedSaleCounters,
+    ),
+    entries,
+    sessions,
+    actorSaleCounters,
+    manualReturns,
+  };
+}

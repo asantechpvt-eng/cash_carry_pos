@@ -17,33 +17,42 @@ import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa } from "@/lib/money";
 import {
-  Card,
   EmptyNote,
   ErrorBox,
   PageHeader,
+  btnCls,
   btnGhostCls,
   inputCls,
+  reportThCls,
+  reportThNumCls,
+  reportTheadCls,
+  reportTotalsRowCls,
   tableWrapCls,
   tdCls,
   tdNumCls,
-  thCls,
-  thNumCls,
-  theadCls,
   trCls,
 } from "../../../components/ui";
+import { PaymentMethodBadge } from "../../components/PaymentMethodBadge";
+import { billRefForSale } from "@/lib/retail-receipt";
 import {
   buildCustomerLedgerCsv,
+  customerLedgerColumns,
+  inRangeBounds,
+  ledgerColumnTotals,
   ledgerRangeLabel,
+  resolveLedgerBounds,
   ledgerReportFilename,
   type LedgerRange,
   type LedgerReportFormat,
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
 import {
+  LedgerBalanceAmount,
   LedgerCards,
   LedgerRangeFilter,
-  PartyPicker,
+  LedgerReadingKey,
   ReportFormatMenu,
+  SignedLedgerAmount,
   StatusPill,
   defaultCustomRange,
   downloadCsv,
@@ -74,6 +83,37 @@ interface Totals {
   remaining_balance_paisa: number;
 }
 
+interface CustomerEntry {
+  id: string;
+  kind: string;
+  amount_paisa: number;
+  sale_id: string | null;
+  note: string | null;
+  created_at: string;
+  balance_after_paisa: number;
+  payment_method?: string | null;
+  bank_name?: string | null;
+  split_legs?: { method: string; amountPaisa: number }[] | null;
+  sale_total_paisa?: number | null;
+}
+
+const KIND_LABELS: Record<string, string> = {
+  credit_sale: "Credit Sale",
+  payment: "Payment",
+  opening: "Opening Balance",
+  adjustment: "Adjustment",
+};
+
+function fmtDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-PK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 const TYPE_LABELS: Record<string, string> = {
   retail: "Retail",
   wholesale: "Wholesale",
@@ -93,6 +133,8 @@ export default function CustomerLedgerApp() {
   // (Dec 7, owner order) Focus one specific customer — the table,
   // the cards and the report all narrow to them.
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [entries, setEntries] = useState<CustomerEntry[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -129,17 +171,55 @@ export default function CustomerLedgerApp() {
   // Header refresh button: re-fetch the ledger for the current range.
   useRetailRefresh(() => load(range, customFrom, customTo));
 
+  // Click a customer name — their full ledger opens on the right
+  // (Dec 15, client feedback: no select-then-type flow).
+  useEffect(() => {
+    if (!focusId) {
+      setEntries([]);
+      return;
+    }
+    let live = true;
+    setDetailLoading(true);
+    apiGet<{ entries: CustomerEntry[] }>(`/api/retail/credit/${focusId}`)
+      .then((d) => {
+        if (live) setEntries(d.entries ?? []);
+      })
+      .catch((e) => {
+        if (live) setError(e instanceof Error ? e.message : "Customer could not be loaded.");
+      })
+      .finally(() => {
+        if (live) setDetailLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [focusId]);
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = rows;
-    if (focusId) list = list.filter((r) => r.id === focusId);
+    const list = rows;
     if (!q) return list;
     return list.filter(
       (r) =>
         r.name.toLowerCase().includes(q) ||
         r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
     );
-  }, [rows, query, focusId]);
+  }, [rows, query]);
+
+  const selected = rows.find((r) => r.id === focusId) ?? null;
+  const shownEntries = useMemo(() => {
+    const bounds = resolveLedgerBounds(range, customFrom, customTo);
+    return entries.filter((e) => inRangeBounds(e.created_at, bounds));
+  }, [entries, range, customFrom, customTo]);
+  const shownTotals = useMemo(
+    () =>
+      ledgerColumnTotals(
+        shownEntries.map((e) =>
+          customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa),
+        ),
+      ),
+    [shownEntries],
+  );
 
   // Cards follow the focus: one customer's figures when focused,
   // otherwise the whole ledger's totals for the range.
@@ -159,6 +239,18 @@ export default function CustomerLedgerApp() {
   const rangeLabel = ledgerRangeLabel(range, customFrom, customTo);
 
   const generateReport = (format: LedgerReportFormat) => {
+    // One customer selected: their own ledger report (same columns
+    // as the screen). Nobody selected: the whole list report.
+    if (focusId) {
+      downloadExportFile(
+        "customer-ledger",
+        range === "custom"
+          ? { customer_id: focusId, range, from: customFrom, to: customTo }
+          : { customer_id: focusId, range },
+        format,
+      );
+      return;
+    }
     if (format === "csv") {
       downloadCsv(
         ledgerReportFilename("customers", range, "csv"),
@@ -193,14 +285,14 @@ export default function CustomerLedgerApp() {
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Customer Report (A-03)"
-        subtitle="Customer credit position for the selected period. Remaining Balance is the all-time outstanding."
+        title="Customer Ledger (A-03)"
+        subtitle="Click a customer name — the full ledger opens: Payment, Sales and Balance. Balance minus (red) is still receivable."
         back="sidebar"
         tone="light"
         actions={
           <>
-            <a href="/retail/credit" className={btnGhostCls}>
-              Open Customer
+            <a href="/retail/credit" className={`${btnCls} whitespace-nowrap`}>
+              Receive Payment
             </a>
             <ReportFormatMenu label="Generate Report" onPick={generateReport} />
           </>
@@ -241,24 +333,26 @@ export default function CustomerLedgerApp() {
             : undefined
         }
       >
-        <LedgerRangeFilter
-          range={range}
-          onChange={setRange}
-          customFrom={customFrom}
-          customTo={customTo}
-          onCustomChange={(from, to) => {
-            setCustomFrom(from);
-            setCustomTo(to);
-          }}
-        />
-        <input
-          className={inputCls}
-          type="text"
-          placeholder="Search customers by name or phone"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search customers by name or phone"
-        />
+        <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-2">
+          <LedgerRangeFilter
+            range={range}
+            onChange={setRange}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomChange={(from, to) => {
+              setCustomFrom(from);
+              setCustomTo(to);
+            }}
+          />
+          <input
+            className={`${inputCls} ml-auto min-w-[210px] max-w-[340px] flex-1 [margin-top:0] [padding-top:0.45rem] [padding-bottom:0.45rem] [font-size:0.875rem]`}
+            type="text"
+            placeholder="Search customers by name or phone"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search customers by name or phone"
+          />
+        </div>
       </PremiumFilterBar>
 
       <LedgerCards
@@ -267,110 +361,282 @@ export default function CustomerLedgerApp() {
           { label: "Sales Pending", paisa: displayTotals?.sales_pending_paisa ?? 0 },
           { label: "Manual Pending", paisa: displayTotals?.manual_pending_paisa ?? 0 },
           { label: "Manual Paid", paisa: displayTotals?.manual_paid_paisa ?? 0 },
-          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0 },
+          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0, tone: "balance" },
         ]}
       />
 
-      <Card title="Customers">
-        <div className="flex flex-wrap items-end gap-3">
-          {/* (Dec 7, owner order) Focus one specific customer — the
-              report below is generated for them alone. */}
-          <PartyPicker
-            label="Specific customer"
-            placeholder="Pick a customer for their own report"
-            options={rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone }))}
-            value={focusId}
-            onPick={setFocusId}
-          />
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          Showing {visible.length} of {rows.length} customers · {rangeLabel}
-          {focusId ? " · focused on one customer" : ""}
-        </p>
-        {loading ? (
-          <p className="mt-4 text-sm text-muted">Loading customers…</p>
-        ) : visible.length === 0 ? (
-          <div className="mt-4">
-            <EmptyNote>
-              No customers found. Customers are managed on the Customers screen; credit
-              sales, payments and limits live on the Customer page.
-            </EmptyNote>
+      <div className="flex flex-col gap-3 pb-28 lg:flex-row">
+        {/* Customer list — click a name, ledger opens (Dec 15). */}
+        <section className="w-full shrink-0 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg lg:w-[340px]">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+            <p className="text-base font-extrabold text-ink">Customers</p>
+            <p className="text-xs font-semibold text-muted">Click a name — ledger opens</p>
           </div>
-        ) : (
-          <div className={tableWrapCls}>
-            <table className="w-full text-sm">
-              <thead className={theadCls}>
-                <tr>
-                  <th className={thCls}>Customer</th>
-                  <th className={thCls}>Type</th>
-                  <th className={thNumCls}>Total Due</th>
-                  <th className={thNumCls}>Balance</th>
-                  <th className={thCls}>Status</th>
-                  <th className={thCls}>Detail</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((r) => (
-                  <tr key={r.id} className={trCls}>
-                    <td className={tdCls}>
-                      <span className="block font-semibold text-ink">{r.name}</span>
-                      <span className="block text-xs text-muted">{r.phone}</span>
-                    </td>
-                    <td className={tdCls}>{TYPE_LABELS[r.customer_type] ?? r.customer_type}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.total_billed_paisa)}</td>
-                    <td className={tdNumCls}>{formatPaisa(r.remaining_balance_paisa)}</td>
-                    <td className={tdCls}>
+          <p className="mt-1 px-1 text-xs text-muted">
+            Showing {visible.length} of {rows.length} customers · {rangeLabel}
+          </p>
+          {loading ? (
+            <p className="mt-4 text-sm text-muted">Loading customers…</p>
+          ) : visible.length === 0 ? (
+            <div className="mt-4">
+              <EmptyNote>
+                No customers found. Customers are managed on the Customers screen.
+              </EmptyNote>
+            </div>
+          ) : (
+            <ul className="mt-2.5 space-y-1.5">
+              {visible.map((r) => (
+                <li key={r.id} className="flex items-stretch gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFocusId(r.id)}
+                    className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-left transition ${
+                      r.id === focusId
+                        ? "border-emerald-500/50 bg-emerald-500/[0.07]"
+                        : "border-line hover:bg-raised"
+                    }`}
+                  >
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="block break-words text-sm font-semibold leading-snug text-ink">
+                          {r.name}
+                        </span>
+                        <span className="mt-0.5 block break-words text-xs text-muted">
+                          {r.phone || "No phone"} · {TYPE_LABELS[r.customer_type] ?? r.customer_type} · Balance{" "}
+                          <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
+                        </span>
+                      </span>
                       <StatusPill status={r.status} />
-                    </td>
-                    <td className={tdCls}>
-                      {/* (Dec 7, owner order) Every specific customer
-                          has their own Report shortcut — it opens
-                          that customer's own ledger report on the
-                          Credit Ledger, focused on them. */}
-                      <a
-                        href={`/retail/credit?customer=${encodeURIComponent(r.id)}`}
-                        className="font-semibold text-emerald-400 hover:underline"
-                      >
-                        Report →
-                      </a>
-                      {/* (T9 3.2) One-click khata reminder — WhatsApp
-                          opens with the message ready; the cashier
-                          sends it himself. Only for a real balance
-                          with a usable number. */}
-                      {r.remaining_balance_paisa > 0 &&
-                        (() => {
-                          const link = waLink(
-                            r.phone,
-                            buildKhataReminderMessage({
-                              shopName: businessName ?? "AsanTech Retail POS",
-                              customerName: r.name,
-                              outstandingPaisa: r.remaining_balance_paisa,
-                            }),
-                          );
-                          return link ? (
-                            <a
-                              href={link}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="ml-3 font-semibold text-emerald-400 hover:underline"
-                            >
-                              Remind
-                            </a>
-                          ) : null;
-                        })()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="mt-3 text-xs text-muted">
-          Total Due is what was billed in the selected period; Balance is the all-time
-          outstanding (credit sales + opening + adjustments − payments). Paid in full
-          shows when the balance is zero or the customer has overpaid.
-        </p>
-      </Card>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title={`Download ${r.name}'s ledger report (${rangeLabel})`}
+                    onClick={() =>
+                      downloadExportFile(
+                        "customer-ledger",
+                        range === "custom"
+                          ? { customer_id: r.id, range, from: customFrom, to: customTo }
+                          : { customer_id: r.id, range },
+                        "csv",
+                      )
+                    }
+                    className="shrink-0 self-center rounded-lg border-2 border-ink/25 px-3 py-2 text-xs font-extrabold text-ink shadow-sm transition hover:bg-raised"
+                  >
+                    Report
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Detail — same setting as Supplier Ledger (Dec 15). */}
+        <section className="min-w-0 flex-1 self-start rounded-2xl border border-line bg-panel p-3 shadow-lg">
+          {!selected ? (
+            <div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1 pb-2">
+                <p className="text-sm font-bold text-ink">Top receivable</p>
+                <p className="text-xs text-muted">Select a customer — full ledger opens here</p>
+              </div>
+              {rows.filter((r) => r.remaining_balance_paisa > 0).length === 0 ? (
+                <p className="rounded-xl border border-dashed border-line2 bg-inset/30 px-4 py-5 text-center text-sm text-muted">
+                  No customer balance receivable.
+                </p>
+              ) : (
+                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+                  {[...rows]
+                    .filter((r) => r.remaining_balance_paisa > 0)
+                    .sort((a, b) => b.remaining_balance_paisa - a.remaining_balance_paisa)
+                    .slice(0, 6)
+                    .map((r) => (
+                      <li key={r.id}>
+                        <button
+                          type="button"
+                          onClick={() => setFocusId(r.id)}
+                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-raised"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-ink">{r.name}</span>
+                            <span className="block text-xs text-muted">{r.phone || "No phone"}</span>
+                          </span>
+                          <span className="shrink-0 text-sm">
+                            <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          ) : detailLoading ? (
+            <p className="text-sm text-muted">Loading Customer Ledger…</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-ink">{selected.name}</h2>
+                  <p className="text-sm text-muted">
+                    {[selected.phone, TYPE_LABELS[selected.customer_type] ?? selected.customer_type]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`/retail/credit?customer=${encodeURIComponent(selected.id)}`}
+                    className="min-h-11 whitespace-nowrap rounded-xl bg-emerald-600 px-5 py-3 text-base font-extrabold text-white shadow-md ring-1 ring-inset ring-white/20 transition hover:bg-emerald-500"
+                  >
+                    Receive Payment
+                  </a>
+                  <ReportFormatMenu
+                    label="Download Report"
+                    onPick={(f) =>
+                      downloadExportFile(
+                        "customer-ledger",
+                        range === "custom"
+                          ? { customer_id: selected.id, range, from: customFrom, to: customTo }
+                          : { customer_id: selected.id, range },
+                        f,
+                      )
+                    }
+                  />
+                  {selected.remaining_balance_paisa > 0 &&
+                    (() => {
+                      const link = waLink(
+                        selected.phone,
+                        buildKhataReminderMessage({
+                          shopName: businessName ?? "AsanTech Retail POS",
+                          customerName: selected.name,
+                          outstandingPaisa: selected.remaining_balance_paisa,
+                        }),
+                      );
+                      return link ? (
+                        <a href={link} target="_blank" rel="noreferrer" className={`${btnGhostCls} whitespace-nowrap`}>
+                          Send Reminder
+                        </a>
+                      ) : null;
+                    })()}
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Receivable</p>
+                  <p className="mt-1 text-xl">
+                    <LedgerBalanceAmount balancePaisa={selected.remaining_balance_paisa} />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Sales ({rangeLabel})</p>
+                  <p className="mt-1 text-lg">
+                    <SignedLedgerAmount paisa={shownTotals.sales_paisa} bold />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Payment ({rangeLabel})</p>
+                  <p className="mt-1 text-lg">
+                    <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Entries</p>
+                  <p className="tnum mt-1 text-lg font-extrabold text-ink">{shownEntries.length}</p>
+                </div>
+              </div>
+
+              {shownEntries.length === 0 ? (
+                <p className="mt-4 text-sm text-muted">
+                  No ledger entries in {rangeLabel} — credit sales and payments for this
+                  customer will show here.
+                </p>
+              ) : (
+                <>
+                <div className={`${tableWrapCls} mt-3 max-h-[520px] overflow-y-auto`}>
+                  <table className="w-full text-sm">
+                    <thead className={`${reportTheadCls} sticky top-0 z-10`}>
+                      <tr>
+                        <th className={reportThCls}>Date</th>
+                        <th className={reportThCls}>Type</th>
+                        <th className={reportThCls}>Pay Mode</th>
+                        <th className={reportThCls}>Ref #</th>
+                        <th className={reportThCls}>Description</th>
+                        <th className={reportThNumCls}>Payment</th>
+                        <th className={reportThNumCls}>Sales</th>
+                        <th className={reportThNumCls}>Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownEntries.map((e) => {
+                        const cols = customerLedgerColumns(
+                          e.kind,
+                          e.amount_paisa,
+                          e.balance_after_paisa,
+                        );
+                        return (
+                          <tr key={e.id} className={trCls}>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>
+                              {KIND_LABELS[e.kind] ?? e.kind}
+                            </td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>
+                              {e.kind === "payment" ? (
+                                <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
+                              ) : e.kind === "credit_sale" ? (
+                                <span className="font-semibold text-amber-600">Credit</span>
+                              ) : (
+                                <span className="text-faint">—</span>
+                              )}
+                            </td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5`}>
+                              {e.sale_id ? billRefForSale(e.sale_id) : "—"}
+                            </td>
+                            <td className={`${tdCls} max-w-[230px] truncate py-2.5`} title={e.note ?? undefined}>
+                              {e.note ?? "—"}
+                              {e.split_legs && e.split_legs.length > 0 ? (
+                                <span className="block text-xs font-semibold text-sky-600">
+                                  Split bill{e.sale_total_paisa != null ? ` · bill ${formatPaisa(e.sale_total_paisa)}` : ""}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className={`${tdNumCls} py-2.5`}>
+                              <SignedLedgerAmount paisa={cols.payment_paisa} />
+                            </td>
+                            <td className={`${tdNumCls} py-2.5`}>
+                              <SignedLedgerAmount paisa={cols.sales_paisa} />
+                            </td>
+                            <td className={`${tdNumCls} py-2.5`}>
+                              <LedgerBalanceAmount balancePaisa={e.balance_after_paisa} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className={reportTotalsRowCls}>
+                        <td className={`${tdCls} py-2.5`} colSpan={5}>Total ({rangeLabel})</td>
+                        <td className={`${tdNumCls} py-2.5`}>
+                          <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
+                        </td>
+                        <td className={`${tdNumCls} py-2.5`}>
+                          <SignedLedgerAmount paisa={shownTotals.sales_paisa} bold />
+                        </td>
+                        <td className={`${tdNumCls} py-2.5`}>
+                          <LedgerBalanceAmount
+                            balancePaisa={shownEntries[0]?.balance_after_paisa ?? selected.remaining_balance_paisa}
+                          />
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <LedgerReadingKey kind="customer" />
+                </>
+              )}
+            </>
+          )}
+        </section>
+      </div>
       {/* Bottom clearance: last rows scroll clear of the fixed
           Asan avatar (owner Dec 10). */}
       <div className="pb-28" />

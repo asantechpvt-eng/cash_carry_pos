@@ -195,6 +195,28 @@ export function playSound(
   }
 }
 
+/** Payment-short error sound (owner Dec 15, 2026): cash kam par
+ *  popup WITH SOUND — three loud low beeps. Bypasses mute and the
+ *  anti-spam gate on purpose (a blocked bill must be heard), and
+ *  resumes a suspended context first so the beeps actually play
+ *  on the End-key gesture that triggered them. */
+export function playPaymentShortSound(): void {
+  const ctx = ensureCtx();
+  if (!ctx) return;
+  const beep = () => {
+    const t = ctx.currentTime + 0.01;
+    tone(ctx, 233.08, t, 0.16, 0.16);
+    tone(ctx, 233.08, t + 0.2, 0.16, 0.16);
+    tone(ctx, 185.0, t + 0.4, 0.28, 0.16);
+    plays.push({ kind: "warn", at: new Date().toISOString(), result: "played" });
+  };
+  if (ctx.state === "suspended") {
+    void ctx.resume().then(beep).catch(() => {});
+  } else {
+    beep();
+  }
+}
+
 /* ------------------------------ toasts ------------------------------ */
 
 export interface Toast {

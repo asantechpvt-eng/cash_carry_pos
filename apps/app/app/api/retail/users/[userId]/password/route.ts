@@ -44,9 +44,9 @@ export async function PUT(
   if (!isUuid(userId)) return badRequest("userId is invalid");
   const body = await readJson(req);
   const password = typeof body?.password === "string" ? body.password : "";
-  if (password.length < 8) {
+  if (password.length < 4) {
     return NextResponse.json(
-      { error: "Password must be at least 8 characters", code: "PASSWORD_WEAK" },
+      { error: "Password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }

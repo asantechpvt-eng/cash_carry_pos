@@ -46,7 +46,7 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
-  const permDenied = await requirePermission(session, "reports_view");
+  const permDenied = await requirePermission(session, "report:h-office");
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;
