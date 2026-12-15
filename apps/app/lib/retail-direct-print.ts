@@ -162,9 +162,9 @@ export async function sendPrinterTestPrint(input: {
     `Printer: ${printer}\n` +
     // Feed blank lines so the test slip clears the cutter and
     // never merges with the next bill (owner photos Dec 14-15);
-    // 6 lines, balanced like the bill slip (Dec 15: too much
-    // bottom space at 18).
-    `Direct printing is working.${"\n".repeat(6)}`;
+    // 3 newlines like the bill slip (Dec 15 13:43: bottom
+    // space still too much at 6 + agent feed).
+    `Direct printing is working.${"\n".repeat(3)}`;
   try {
     if (await isAsanPrintRunning()) {
       const sent = await printViaAsanPrint(printer, "\x1dL\x09\x00\x1bM\x01\x1bE\x01" + text);

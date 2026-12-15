@@ -44,8 +44,8 @@ function docWrap(widthPx: number, body: string): string {
     `<style>@page { margin: 0; } body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; font-weight: 700; color: #111; }</style></head>` +
     // Safe side margins + balanced bottom feed (owner Dec 15
     // photos: edges cut, previous footer stuck, then too much
-    // bottom space at 96px — 36px clears the cutter).
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 10px 36px;page-break-after:always;">${body}</div></body></html>`
+    // bottom space — 12px clears the cutter, minimal tail).
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 10px 12px;page-break-after:always;">${body}</div></body></html>`
   );
 }
 
