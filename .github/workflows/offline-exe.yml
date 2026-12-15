@@ -112,6 +112,22 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\smoke-setup2.log"
           if ($code2 -ne 0) { throw "second setup (restart) failed" }
           Write-Host "Restart setup OK (idempotent)"
+          # Owner-PC regression proof (build14 same start error):
+          # simulate the pre-14 psql era partial database — schema
+          # objects exist but the applied-files record is gone, so
+          # file 001 hits "relation tenants already exists". Setup
+          # must self-heal (rename broken DB aside, rebuild clean)
+          # instead of failing every start forever.
+          & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -c "DROP TABLE _offline_applied"
+          if ($LASTEXITCODE -ne 0) { throw "partial-state simulation failed" }
+          cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup3.log 2>&1"
+          $code3 = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke-setup3.log"
+          if ($code3 -ne 0) { throw "self-heal setup failed" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\smoke-setup3.log" -Pattern "Self-heal" -Quiet)) {
+            throw "self-heal did not run on partial database"
+          }
+          Write-Host "Self-heal setup OK (partial database rebuilt, backup kept)"
 
       - name: Smoke test — POS app + printer service start
         id: smokeapp

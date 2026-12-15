@@ -166,7 +166,66 @@ async function pgClient(db) {
   return client;
 }
 
-async function applyMigrations(env) {
+// Build <=13 applied database files through psql.exe WITHOUT a
+// transaction, so a failure mid-file (owner PC, D: install) left
+// partial DDL behind: tables like `tenants` exist but the file was
+// never recorded in _offline_applied. Build 14 made each file
+// transactional, which only turned that into a permanent loop —
+// every start retries file 001, hits "relation tenants already
+// exists", rolls back, same start error forever. Permanent fix:
+// self-heal. When a file fails with an already-exists error and the
+// database holds no real shop data (never finished first setup:
+// no non-demo tenant, no sales), rename the broken database aside
+// as a timestamped backup (nothing is deleted) and rebuild clean.
+const ALREADY_EXISTS_CODES = new Set(["42P07", "42710", "42P06", "42701"]);
+export function isAlreadyExistsError(e) {
+  return !!e && ALREADY_EXISTS_CODES.has(e.code);
+}
+export function healDecision({ nonDemoTenants, salesRows }) {
+  return nonDemoTenants === 0 && salesRows === 0;
+}
+
+async function countIfTable(client, table, where = "") {
+  const found = await client.query(
+    "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1",
+    [table]);
+  if (found.rowCount === 0) return 0;
+  const r = await client.query(`SELECT count(*)::int AS n FROM ${table} ${where}`);
+  return r.rows[0].n;
+}
+
+async function healPartialDatabase() {
+  const probe = await pgClient(DB_NAME);
+  let facts;
+  try {
+    facts = {
+      nonDemoTenants: await countIfTable(probe, "tenants", "WHERE slug <> 'offline-demo'"),
+      salesRows: await countIfTable(probe, "retail_sales"),
+    };
+  } finally {
+    await probe.end().catch(() => {});
+  }
+  if (!healDecision(facts)) {
+    log(`Partial database holds real shop data (${JSON.stringify(facts)}); not auto-rebuilding.`);
+    return false;
+  }
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+  const backupName = `${DB_NAME}_backup_${stamp}`;
+  const admin = await pgClient("postgres");
+  try {
+    await admin.query(
+      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid <> pg_backend_pid()",
+      [DB_NAME]);
+    await admin.query(`ALTER DATABASE ${DB_NAME} RENAME TO ${backupName}`);
+    await admin.query(`CREATE DATABASE ${DB_NAME}`);
+  } finally {
+    await admin.end().catch(() => {});
+  }
+  log(`Self-heal: incomplete first-setup database moved aside as ${backupName} (nothing deleted); rebuilding clean.`);
+  return true;
+}
+
+async function applyMigrations(env, attempt = 0) {
   const admin = await pgClient("postgres");
   try {
     const found = await admin.query(
@@ -202,7 +261,10 @@ async function applyMigrations(env) {
         await client.query("COMMIT");
       } catch (e) {
         await client.query("ROLLBACK").catch(() => {});
-        throw new Error(`Database file ${job.key} failed and was rolled back: ${e.message}`);
+        const err = new Error(`Database file ${job.key} failed and was rolled back: ${e.message}`);
+        err.code = e.code;
+        err.jobKey = job.key;
+        throw err;
       }
       count++;
       if (count % 25 === 0 || count === jobs.length) {
@@ -210,6 +272,24 @@ async function applyMigrations(env) {
       }
     }
     if (count) log(`Applied ${count} database files (schema up to date).`);
+    // Keep the app role password in step with this PC's settings
+    // file: if .env.local was ever regenerated (or the role came
+    // from an older install), the POS would fail every database
+    // login while setup looked fine. Trust auth locally, so sync
+    // it on every start — cheap and self-healing.
+    if (/^[A-Za-z0-9_-]+$/.test(env.OFFLINE_DB_PASSWORD)) {
+      const role = await client.query("SELECT 1 FROM pg_roles WHERE rolname='pos_app'");
+      if (role.rowCount) {
+        await client.query(`ALTER ROLE pos_app PASSWORD '${env.OFFLINE_DB_PASSWORD}'`);
+      }
+    }
+  } catch (e) {
+    if (attempt === 0 && isAlreadyExistsError(e)) {
+      await client.end().catch(() => {});
+      log(`Database file ${e.jobKey} hit existing objects from an incomplete first setup; checking self-heal...`);
+      if (await healPartialDatabase()) return applyMigrations(env, 1);
+    }
+    throw e;
   } finally {
     await client.end().catch(() => {});
   }
