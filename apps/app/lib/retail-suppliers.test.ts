@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   filterSuppliers,
+  isDuplicateSupplier,
   parseSupplierCreate,
   unlinkedSupplierNames,
   type RetailSupplierRow,
@@ -109,5 +110,29 @@ test("parseSupplierCreate requires a name and caps lengths", () => {
   assert.match(
     (parseSupplierCreate({ name: "Ok", email: 42 }) as { error: string }).error,
     /Email must be a text value/,
+  );
+});
+
+test("duplicate supplier: same normalized name+phone (Dec 15 audit)", () => {
+  assert.equal(
+    isDuplicateSupplier(
+      { name: "  Ali   Traders ", phone: "+92 300-1112223" },
+      { name: "ali traders", phone: "03001112223" },
+    ),
+    true,
+  );
+  assert.equal(
+    isDuplicateSupplier(
+      { name: "Ali Traders", phone: "03001112223" },
+      { name: "Ali Traders", phone: "03009998887" },
+    ),
+    false,
+  );
+  assert.equal(
+    isDuplicateSupplier(
+      { name: "Ali Traders", phone: "03001112223" },
+      { name: "Bilal Traders", phone: "03001112223" },
+    ),
+    false,
   );
 });

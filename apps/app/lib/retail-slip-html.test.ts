@@ -366,7 +366,9 @@ test("no address/phone set: header prints shop name only, nothing invented", () 
 });
 
 test("retailSlipDate: dd/mm/yy HH:mm, invalid input passes through", () => {
-  assert.match(retailSlipDate("2026-11-14T10:05:00.000Z"), /^\d{2}\/11\/26 \d{2}:05$/);
+  // Asia/Karachi PKT always (Dec 15 audit): 05:20 UTC = 10:20 PKT.
+  assert.equal(retailSlipDate("2026-12-15T05:20:00.000Z"), "15/12/26 10:20");
+  assert.equal(retailSlipDate("2026-11-14T10:05:00.000Z"), "14/11/26 15:05");
   assert.equal(retailSlipDate("not-a-date"), "not-a-date");
 });
 

@@ -304,11 +304,29 @@ export function effectivePermissions(
   if (!role) return [];
   const stored = new Map(rows.map((r) => [r.permission, r.allowed]));
   const legacy = new Set(legacyPermissionsForRole(role));
-  return RETAIL_PERMISSIONS.filter((p) => {
+  const effective = RETAIL_PERMISSIONS.filter((p) => {
     if (!p.roles.includes(role)) return false;
     const row = stored.get(p.key);
     return row !== undefined ? row : legacy.has(p.key);
   }).map((p) => p.key);
+  // (Dec 15 audit) "See reports" ticked on its own must open the
+  // reports in the same session — ticks are read fresh from the
+  // DB on every request, but each report gate checks its own
+  // report:* tick, so reports_view alone still 403'd. When no
+  // individual report is ticked, reports_view grants them all;
+  // once the owner ticks specific reports (the Dec 15 breakdown),
+  // that narrower set wins exactly as ticked.
+  if (
+    effective.includes("reports_view") &&
+    !effective.some((k) => k.startsWith("report:"))
+  ) {
+    for (const key of REPORT_PERMISSION_KEYS) {
+      if (roleCanHoldPermission(role, key) && !effective.includes(key)) {
+        effective.push(key);
+      }
+    }
+  }
+  return effective;
 }
 
 export function hasEffectivePermission(

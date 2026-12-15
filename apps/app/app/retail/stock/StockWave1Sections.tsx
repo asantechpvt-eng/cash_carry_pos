@@ -847,6 +847,7 @@ function AdjustmentsSection({ products, onStockChanged }: { products: Wave1Produ
 
 interface ReturnRow {
   id: string;
+  branch_id?: string | null;
   return_no: string;
   supplier_name: string;
   status: string;
@@ -1186,8 +1187,12 @@ export function ReturnsSection({ products: _products, onStockChanged, initialPro
     setSendingId(id);
     setErr(null);
     try {
+      const row = rows.find((r) => r.id === id);
       await apiPost(`/api/retail/purchase-returns/${id}/send`, {
-        branchId: branchId ?? undefined,
+        // The draft's own branch first (Dec 15 audit: sending an
+        // existing draft used the create-form branch state, which
+        // is empty from the list, so owner Send always failed).
+        branchId: row?.branch_id ?? branchId ?? undefined,
       });
       await load();
       onStockChanged();

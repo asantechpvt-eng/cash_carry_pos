@@ -11,6 +11,12 @@ import {
 import { readJson } from "@/lib/api";
 import { inventoryGate } from "@/lib/inventory-extras";
 import { buildUpdate, pgErrorResponse } from "@/lib/pg-errors";
+import { error } from "@/lib/api";
+import {
+  DUPLICATE_SUPPLIER_MESSAGE,
+  isDuplicateSupplier,
+  normalizeSupplierName,
+} from "@/lib/retail-suppliers";
 
 type Ctx = { params: Promise<{ id: string }> };
 const COLS =
@@ -54,6 +60,34 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (Object.keys(fields).length === 0) return badRequest("Nothing to update");
   try {
     const row = await withTenant(session.tenantId, async (client) => {
+      // (Dec 15 audit) Duplicate guard on edit too — the edited
+      // supplier itself is excluded, so saving it unchanged works.
+      if (fields.name !== undefined || fields.phone !== undefined) {
+        const current = await client.query(
+          "SELECT name, phone FROM suppliers WHERE id = $1",
+          [id],
+        );
+        if (current.rowCount === 0) return null;
+        const nextName = (fields.name as string | undefined) ?? current.rows[0].name;
+        const nextPhone =
+          (fields.phone as string | null | undefined) ?? current.rows[0].phone;
+        const candidates = await client.query(
+          `SELECT id, name, phone FROM suppliers
+            WHERE is_active = true AND id <> $2
+              AND lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = $1`,
+          [normalizeSupplierName(nextName), id],
+        );
+        if (
+          candidates.rows.some((row) =>
+            isDuplicateSupplier(
+              { name: nextName, phone: nextPhone },
+              row as { name: string; phone: string | null },
+            ),
+          )
+        ) {
+          return { duplicate: true as const };
+        }
+      }
       const { sets, values } = buildUpdate(fields);
       values.push(id);
       const res = await client.query(
@@ -66,6 +100,7 @@ export async function PUT(req: Request, { params }: Ctx) {
       return res.rows[0];
     });
     if (!row) return notFound("Supplier not found");
+    if ("duplicate" in row) return error(409, DUPLICATE_SUPPLIER_MESSAGE);
     return NextResponse.json({ supplier: row });
   } catch (err) {
     const mapped = pgErrorResponse(err);

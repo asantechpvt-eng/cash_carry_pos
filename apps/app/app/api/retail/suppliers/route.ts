@@ -11,7 +11,13 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
-import { parseSupplierCreate } from "@/lib/retail-suppliers";
+import {
+  DUPLICATE_SUPPLIER_MESSAGE,
+  isDuplicateSupplier,
+  normalizeSupplierName,
+  parseSupplierCreate,
+} from "@/lib/retail-suppliers";
+import { error } from "@/lib/api";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // /api/retail/suppliers (Xona full-parity, Nov 2026) — the retail
@@ -74,6 +80,19 @@ export async function POST(req: Request) {
   const s = parsed.supplier;
   try {
     const supplier = await withTenant(session.tenantId, async (client) => {
+      const candidates = await client.query(
+        `SELECT id, name, phone, whatsapp FROM suppliers
+          WHERE is_active = true
+            AND lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = $1`,
+        [normalizeSupplierName(s.name)],
+      );
+      if (
+        candidates.rows.some((row) =>
+          isDuplicateSupplier(s, row as { name: string; phone: string | null; whatsapp: string | null }),
+        )
+      ) {
+        return { duplicate: true as const };
+      }
       const res = await client.query(
         `INSERT INTO suppliers
            (tenant_id, name, contact_name, phone, whatsapp, email, address, city, ntn, notes, is_active)
@@ -97,6 +116,9 @@ export async function POST(req: Request) {
       });
       return res.rows[0];
     });
+    if ("duplicate" in supplier) {
+      return error(409, DUPLICATE_SUPPLIER_MESSAGE);
+    }
     return NextResponse.json({ supplier }, { status: 201 });
   } catch (err) {
     const mapped = pgErrorResponse(err);

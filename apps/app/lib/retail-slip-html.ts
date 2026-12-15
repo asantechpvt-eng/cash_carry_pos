@@ -67,14 +67,25 @@ function centered(extra = ""): string {
 }
 
 /** The reference slip's date form: 22/10/26 11:20 (dd/mm/yy
- *  HH:mm, the cashier PC's local time — the same clock the other
- *  builders' toLocaleString reads). An unparseable timestamp
+ *  HH:mm, Asia/Karachi PKT always — Dec 15 audit: the server
+ *  clock is UTC, so local getters printed 05:20 for a 10:20 PKT
+ *  bill on every server-built slip). An unparseable timestamp
  *  falls back to the raw value, never a guessed date. */
 export function retailSlipDate(createdAt: string): string {
   const d = new Date(createdAt);
   if (Number.isNaN(d.getTime())) return createdAt;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Karachi",
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? "00";
+  return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
 }
 
 /** Quantities on the reference slip print with two decimals

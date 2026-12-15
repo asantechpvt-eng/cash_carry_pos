@@ -199,3 +199,37 @@ export function parseSupplierCreate(
     },
   };
 }
+
+/** (Dec 15 audit) Duplicate supplier guard: the same name + phone
+ *  created twice splits the payable across two master records.
+ *  Names compare trimmed/collapsed/lowercase; phones compare by
+ *  digits with the Pakistan country code folded (0300…, +92 300…,
+ *  300… are one number). */
+export function normalizeSupplierName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function normalizeSupplierPhone(
+  phone: string | null | undefined,
+): string {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("92")) {
+    return `0${digits.slice(2)}`;
+  }
+  if (digits.length === 10 && digits.startsWith("3")) return `0${digits}`;
+  return digits;
+}
+
+export function isDuplicateSupplier(
+  a: { name: string; phone?: string | null; whatsapp?: string | null },
+  b: { name: string; phone?: string | null; whatsapp?: string | null },
+): boolean {
+  return (
+    normalizeSupplierName(a.name) === normalizeSupplierName(b.name) &&
+    normalizeSupplierPhone(a.phone ?? a.whatsapp) ===
+      normalizeSupplierPhone(b.phone ?? b.whatsapp)
+  );
+}
+
+export const DUPLICATE_SUPPLIER_MESSAGE =
+  "A supplier with this name and phone already exists — select the existing supplier instead of creating a duplicate.";

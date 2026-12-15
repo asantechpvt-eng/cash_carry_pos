@@ -574,7 +574,13 @@ export async function sendPurchaseReturn(
     }
     let effective: string | null =
       namedBranches.size === 1 ? [...namedBranches][0] : null;
-    const requested = opts?.branchId ?? null;
+    // (Dec 15 audit) The branch chosen at create time is stored on
+    // the draft — honour it at send when the caller names none
+    // (the owner UI Send passed no branch and always failed with
+    // "Choose the branch..."). An explicit send branch still wins
+    // and is checked against the batches/GRN below.
+    const requested =
+      opts?.branchId ?? ((head.rows[0].branch_id as string | null) ?? null);
     if (requested !== null) {
       const br = await client.query("SELECT id FROM branches WHERE id = $1", [requested]);
       if (br.rowCount === 0) return { error: "Branch not found" };

@@ -243,3 +243,21 @@ test("full breakdown: one tick per hub report, counter none by default", () => {
   const sup = effectivePermissions("supervisor", []);
   assert.equal(sup.filter((k) => k.startsWith("report:")).length, allReports().length);
 });
+
+test("reports_view alone grants report ticks; specific ticks narrow (Dec 15 audit)", () => {
+  const rows = (ticked: string[]) =>
+    RETAIL_PERMISSION_KEYS.map((permission) => ({
+      permission,
+      allowed: ticked.includes(permission),
+    }));
+  const alone = effectivePermissions("counter", rows(["sell", "reports_view"]));
+  assert.ok(alone.includes("report:sales-by-day"));
+  const narrowed = effectivePermissions(
+    "counter",
+    rows(["sell", "reports_view", "report:expenses"]),
+  );
+  assert.ok(narrowed.includes("report:expenses"));
+  assert.ok(!narrowed.includes("report:sales-by-day"));
+  const none = effectivePermissions("counter", rows(["sell"]));
+  assert.ok(!none.some((k) => k.startsWith("report:")));
+});

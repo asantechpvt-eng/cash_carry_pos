@@ -14,6 +14,7 @@ import {
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { hasPermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
   fetchReportScopeMeta,
@@ -47,6 +48,30 @@ async function gate() {
   return { session };
 }
 
+// (Dec 15 audit) The till Head Office button is visible to a
+// limited counter with the Expenses & Receiving tick, but this
+// GET was owner/supervisor-only, so the popup could not load the
+// accounts it must select from. GET now also admits an
+// expenses-ticked counter — account id+name list only, no
+// balances, no ledger detail. Create/edit (POST/PATCH) and the
+// ledger detail stay owner/supervisor exactly as before.
+async function gateRead() {
+  const session = await requireSession();
+  if (!session) return { denied: unauthorized() };
+  const featureDenied = await requireFeature(session, "retail_counter");
+  if (featureDenied) return { denied: featureDenied };
+  const moduleDenied = await requireRetailModule(session, "ledgers");
+  if (moduleDenied) return { denied: moduleDenied };
+  const role = await sessionRole(session);
+  const senior = role === "owner" || role === "supervisor";
+  const tillRole =
+    role === "counter" || role === "cashier" || role === "accountant";
+  if (!senior && !(tillRole && (await hasPermission(session, "expenses")))) {
+    return { denied: forbidden() };
+  }
+  return { session, senior };
+}
+
 async function scopeBranch(
   session: SessionClaims,
   branchParam: string | null,
@@ -78,7 +103,7 @@ async function scopeBranch(
 }
 
 export async function GET(req: Request) {
-  const { session, denied } = await gate();
+  const { session, denied, senior } = await gateRead();
   if (denied || !session) return denied;
   const params = new URL(req.url).searchParams;
   const scoped = await scopeBranch(session, params.get("branch"));
@@ -90,6 +115,9 @@ export async function GET(req: Request) {
     return badRequest("from/to must be YYYY-MM-DD");
   }
   const accountId = params.get("account");
+  if (accountId && !senior) {
+    return forbidden("The Head Office ledger is for the owner and manager only");
+  }
   if (accountId && !UUID_RE.test(accountId)) {
     return badRequest("account must be a valid id");
   }
@@ -115,6 +143,15 @@ export async function GET(req: Request) {
     return { accounts, banks: banks.rows, branches: scoped.branches, detail };
   });
   const role = await sessionRole(session);
+  if (!senior) {
+    return NextResponse.json({
+      accounts: result.accounts.map((a) => ({ id: a.id, name: a.name })),
+      banks: [],
+      branches: result.branches,
+      detail: null,
+      is_owner: false,
+    });
+  }
   return NextResponse.json({ ...result, is_owner: role === "owner" });
 }
 
