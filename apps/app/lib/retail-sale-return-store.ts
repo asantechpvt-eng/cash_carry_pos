@@ -832,7 +832,7 @@ async function resolveManualReturnLines(
       [line.productId, unit ? unit.id : null],
     );
     const lastSaleRate =
-      lastSale.rowCount > 0 ? num(lastSale.rows[0].rate_paisa) : null;
+      (lastSale.rowCount ?? 0) > 0 ? num(lastSale.rows[0].rate_paisa) : null;
     // Never sold: today's price net of the Default Discount
     // (Dec 6) — but never on a wholesale return, where the
     // typed price was already reduced (Dec 15).

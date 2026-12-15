@@ -326,6 +326,8 @@ export interface ManualReturnProduct {
     | { type: "flat_off"; amount_paisa: number }
     | { type: "percent_off"; percent: number }
     | null;
+  /** (owner Dec 15) Last sale rate per unit id ("" = base). */
+  last_sale_rates?: Record<string, number>;
   units: ManualReturnProductUnit[];
 }
 
