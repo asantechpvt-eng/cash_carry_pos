@@ -219,7 +219,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
           {banks.map((b) => (
             <span
               key={b.id}
-              className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-bold text-emerald-600"
+              className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-bold text-emerald-300"
             >
               {b.name} ({b.is_card_bank ? "Card" : "Bank"}) balance: {formatPaisa(b.balance_paisa ?? 0)}
             </span>
@@ -417,7 +417,7 @@ function TransactionsTable({
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                     <span>{entryDisplay(e.source, e.memo, e.lines).sourceLabel}</span>
                     {entryDisplay(e.source, e.memo, e.lines).methodLabel && (
-                      <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-bold text-sky-600">
+                      <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 font-bold text-sky-300">
                         {entryDisplay(e.source, e.memo, e.lines).methodLabel}
                       </span>
                     )}

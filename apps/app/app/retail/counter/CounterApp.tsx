@@ -8061,10 +8061,10 @@ export default function CounterApp() {
           type="button"
           className={`shrink-0 rounded-xl border px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold shadow-sm transition active:scale-[0.97] ${
             sessionState === "open"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600"
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
               : sessionState === "closed"
                 ? "border-line bg-panel text-muted"
-                : "border-amber-500/50 bg-amber-500/10 text-amber-600"
+                : "border-amber-500/50 bg-amber-500/10 text-amber-300"
           }`}
           onClick={() => {
             // Session ON: pill is information only, no popup.
@@ -8092,7 +8092,7 @@ export default function CounterApp() {
             <>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("expense")}
               aria-pressed={tillMoneyPopup === "expense"}
               title="Add an expense at this counter — a Cash expense reduces today's expected cash"
@@ -8101,7 +8101,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-600 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("receiving")}
               aria-pressed={tillMoneyPopup === "receiving"}
               title="Cash received at this counter without a bill or credit — increases today's expected cash"
@@ -8110,7 +8110,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-500 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
               onClick={() => setTillMoneyPopup("owner_out")}
               aria-pressed={tillMoneyPopup === "owner_out"}
               title="Cash paid to the Head Office account from this counter — reduces today's expected cash"
