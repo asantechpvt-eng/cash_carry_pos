@@ -525,21 +525,26 @@ export async function fetchIncomeStatement(
 // A-02 — Net inventory worth
 // ---------------------------------------------------------------------------
 
+// A-02 counts stock batches regardless of product active flag
+// (audit Dec 15): a deleted/inactive product's remaining stock is
+// still inventory worth, labelled inactive — excluding it made an
+// audit adjustment of -13 tie to a diff of 0. Cost is per-batch
+// ROUND(qty x cost) summed, so removing a whole batch quantity
+// moves the total by exactly the audit adjustment value.
 export async function fetchInventoryWorth(
   client: PoolClient,
   filter?: { q?: string; category?: string },
 ): Promise<ReturnType<typeof summarizeInventoryWorth>> {
   const res = await client.query(
-    `SELECT p.id AS product_id, p.sku, p.name,
+    `SELECT p.id AS product_id, p.sku, p.name, p.is_active,
             COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') AS category,
             p.base_unit AS unit,
             COALESCE(SUM(b.qty_on_hand), 0) AS qty_on_hand,
-            COALESCE(SUM(b.qty_on_hand * b.cost_paisa), 0) AS cost_value_paisa,
+            COALESCE(SUM(ROUND(b.qty_on_hand * b.cost_paisa)), 0) AS cost_value_paisa,
             COALESCE(p.retail_price_paisa, 0) AS retail_price_paisa
        FROM products p
-       LEFT JOIN stock_batches b ON b.product_id = p.id AND b.qty_on_hand > 0
-      WHERE p.is_active = true
-      GROUP BY p.id, p.sku, p.name, p.category, p.base_unit, p.retail_price_paisa
+       LEFT JOIN stock_batches b ON b.product_id = p.id
+      GROUP BY p.id, p.sku, p.name, p.is_active, p.category, p.base_unit, p.retail_price_paisa
      HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
         AND ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
         AND ($2 = '' OR COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') = $2)
@@ -550,6 +555,7 @@ export async function fetchInventoryWorth(
     res.rows.map((r) => ({
       product_id: r.product_id as string,
       name: r.name as string,
+      is_active: r.is_active !== false,
       sku: r.sku as string,
       category: r.category as string,
       unit: r.unit as string,
@@ -604,20 +610,19 @@ export async function fetchInventoryWorthPage(
   }[opts.sort];
   const cte = `
     WITH agg AS (
-      SELECT p.id AS product_id, p.sku, p.name,
+      SELECT p.id AS product_id, p.sku, p.name, p.is_active,
              COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') AS category,
              p.base_unit AS unit,
              COALESCE(SUM(b.qty_on_hand), 0) AS qty_on_hand,
-             COALESCE(SUM(b.qty_on_hand * b.cost_paisa), 0) AS cost_value_paisa,
+             COALESCE(SUM(ROUND(b.qty_on_hand * b.cost_paisa)), 0) AS cost_value_paisa,
              COALESCE(p.retail_price_paisa, 0) AS retail_price_paisa
         FROM products p
-        LEFT JOIN stock_batches b ON b.product_id = p.id AND b.qty_on_hand > 0
-       WHERE p.is_active = true
-         AND ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
-       GROUP BY p.id, p.sku, p.name, p.category, p.base_unit, p.retail_price_paisa
+        LEFT JOIN stock_batches b ON b.product_id = p.id
+       WHERE ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
+       GROUP BY p.id, p.sku, p.name, p.is_active, p.category, p.base_unit, p.retail_price_paisa
       HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
     ), worth AS (
-      SELECT product_id, sku, name, category, unit, qty_on_hand,
+      SELECT product_id, sku, name, is_active, category, unit, qty_on_hand,
              ROUND(cost_value_paisa) AS cost_value_paisa,
              retail_price_paisa,
              ROUND(qty_on_hand * retail_price_paisa) AS retail_value_paisa,
@@ -676,6 +681,7 @@ export async function fetchInventoryWorthPage(
     res.rows.map((r) => ({
       product_id: r.product_id as string,
       name: r.name as string,
+      is_active: r.is_active !== false,
       sku: r.sku as string,
       category: r.category as string,
       unit: r.unit as string,

@@ -2226,6 +2226,7 @@ export function incomeStatementExportTable(
 export interface InventoryWorthExportRow {
   sku: string;
   name: string;
+  is_active?: boolean;
   category?: string;
   unit: string;
   qty_on_hand: number;
@@ -2262,7 +2263,8 @@ export function inventoryWorthExportTable(
       { key: "margin_percent", header: "Margin %", format: "percent" },
     ],
     rows: rows.map((r) => [
-      r.sku, r.name, r.category ?? "Uncategorized", r.unit, r.qty_on_hand, r.cost_value_paisa,
+      r.sku, r.is_active === false ? `${r.name} (Inactive)` : r.name,
+      r.category ?? "Uncategorized", r.unit, r.qty_on_hand, r.cost_value_paisa,
       r.retail_value_paisa, r.margin_paisa, r.margin_percent ?? "",
     ]),
     totals: ["Total", "", "", "", 0, totals.cost, totals.retail, totals.margin, ""],

@@ -513,7 +513,10 @@ export function parseGrnBody(
 /** (172, Candela C4) A draft-GRN header patch. Every field is
  *  optional: absent means "leave unchanged", null means "clear"
  *  (nullable columns go to NULL, NOT NULL numerics go to 0).
- *  `items` carries comment-only line edits ({ id, comment }). */
+ *  `items` carries per-line edits ({ id, qty?, cost_paisa?,
+ *  discount_percent?, purchase_tax_percent?, comment? }) — a qty
+ *  or cost edit recomputes every line/header total in the store
+ *  (audit Dec 15: a qty PATCH was silently ignored). */
 export interface GrnDraftPatchInput {
   invoice_no?: string | null;
   invoice_amount_paisa?: number | null;
@@ -528,7 +531,14 @@ export interface GrnDraftPatchInput {
   advance_tax_percent?: number | null;
   advance_tax_paisa?: number | null;
   adj_amount_paisa?: number | null;
-  items?: { id: string; comment: string | null }[];
+  items?: {
+    id: string;
+    qty?: number;
+    cost_paisa?: number;
+    discount_percent?: number | null;
+    purchase_tax_percent?: number | null;
+    comment?: string | null;
+  }[];
 }
 
 /**
@@ -634,16 +644,74 @@ export function parseGrnDraftPatchBody(
   const rawItems = body.items;
   if (rawItems !== undefined) {
     present += 1;
-    if (!Array.isArray(rawItems)) return { error: "items must be an array of { id, comment }" };
-    const items: { id: string; comment: string | null }[] = [];
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      return { error: "items must be a non-empty array of { id, qty?, costPaisa?, comment? }" };
+    }
+    const items: NonNullable<GrnDraftPatchInput["items"]> = [];
+    const seenIds = new Set<string>();
+    const allowedItemKeys = new Set([
+      "id", "qty", "quantity", "costPaisa", "cost_paisa",
+      "discountPercent", "discount_percent",
+      "purchaseTaxPercent", "purchase_tax_percent", "comment",
+    ]);
     for (let i = 0; i < rawItems.length; i++) {
       const raw = rawItems[i] as Record<string, unknown>;
-      if (!raw || typeof raw !== "object" || !isUuidValue(raw.id)) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || !isUuidValue(raw.id)) {
         return { error: `items[${i}]: id must be a valid id` };
       }
-      const comment = optString(raw.comment, 200);
-      if (comment === undefined) return { error: `items[${i}]: comment must be a string (max 200 characters)` };
-      items.push({ id: raw.id as string, comment });
+      // Never silently ignore a line field (audit Dec 15: qty was
+      // dropped and the PATCH still reported success).
+      for (const key of Object.keys(raw)) {
+        if (!allowedItemKeys.has(key)) {
+          return { error: `items[${i}]: unknown field "${key}"` };
+        }
+      }
+      if (seenIds.has(raw.id as string)) {
+        return { error: `items[${i}]: this line is edited twice` };
+      }
+      seenIds.add(raw.id as string);
+      const item: NonNullable<GrnDraftPatchInput["items"]>[number] = {
+        id: raw.id as string,
+      };
+      const rawQty = raw.qty ?? raw.quantity;
+      if (rawQty !== undefined) {
+        const qty = parseQty(rawQty);
+        if (qty === null) return { error: `items[${i}]: qty must be above 0 (max 3 decimal places)` };
+        item.qty = qty;
+      }
+      const rawCost = raw.costPaisa ?? raw.cost_paisa;
+      if (rawCost !== undefined) {
+        if (typeof rawCost !== "number" || !Number.isInteger(rawCost) || rawCost < 0) {
+          return { error: `items[${i}]: costPaisa must be a non-negative whole number of paisa` };
+        }
+        item.cost_paisa = rawCost;
+      }
+      for (const [camel, snake, field] of [
+        ["discountPercent", "discount_percent", "discount_percent"],
+        ["purchaseTaxPercent", "purchase_tax_percent", "purchase_tax_percent"],
+      ] as const) {
+        const rawPct = Object.prototype.hasOwnProperty.call(raw, camel)
+          ? raw[camel]
+          : raw[snake];
+        if (rawPct !== undefined) {
+          if (rawPct === null) {
+            item[field] = null;
+          } else {
+            const pct = parseOptionalPercent(rawPct, `items[${i}].${camel}`);
+            if (typeof pct === "string") return { error: pct };
+            item[field] = pct;
+          }
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(raw, "comment")) {
+        const comment = optString(raw.comment, 200);
+        if (comment === undefined) return { error: `items[${i}]: comment must be a string (max 200 characters)` };
+        item.comment = comment;
+      }
+      if (Object.keys(item).length === 1) {
+        return { error: `items[${i}]: provide qty, costPaisa, a percent, or comment to change` };
+      }
+      items.push(item);
     }
     patch.items = items;
   }

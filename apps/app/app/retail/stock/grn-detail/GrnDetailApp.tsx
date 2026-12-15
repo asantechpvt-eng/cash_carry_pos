@@ -104,6 +104,7 @@ interface Grn {
   grn_no: string;
   supplier_name: string;
   supplier_id: string | null;
+  branch_id?: string | null;
   status: string;
   total_cost_paisa: number;
   grand_total_paisa: number;
@@ -326,6 +327,7 @@ export default function GrnDetailApp() {
   const [eAdvRs, setEAdvRs] = useState("");
   const [eAdjRs, setEAdjRs] = useState("");
   const [eCommentsByLine, setECommentsByLine] = useState<Record<string, string>>({});
+  const [eQtyByLine, setEQtyByLine] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!id) return;
@@ -385,8 +387,13 @@ export default function GrnDetailApp() {
     setEAdvRs(grn.advance_tax_paisa ? paisaToRupeesInput(grn.advance_tax_paisa) : "");
     setEAdjRs(grn.adj_amount_paisa ? paisaToRupeesInput(grn.adj_amount_paisa) : "");
     const byLine: Record<string, string> = {};
-    for (const item of grn.items) byLine[item.id] = item.comment ?? "";
+    const qtyByLine: Record<string, string> = {};
+    for (const item of grn.items) {
+      byLine[item.id] = item.comment ?? "";
+      qtyByLine[item.id] = String(item.qty);
+    }
     setECommentsByLine(byLine);
+    setEQtyByLine(qtyByLine);
     setEditError(null);
     setEditOpen(true);
   }
@@ -408,9 +415,21 @@ export default function GrnDetailApp() {
         freightExpensePaisa: rupeesToPaisa(eFreightRs) ?? 0,
         otherExpensePaisa: rupeesToPaisa(eOtherRs) ?? 0,
         advanceTaxPercent: eAdvPct.trim() === "" ? null : Number(eAdvPct),
-        advanceTaxPaisa: eAdvRs.trim() === "" ? null : (rupeesToPaisa(eAdvRs) ?? 0),
+        // A qty edit with an advance-tax % set lets the server
+        // recompute the Rs amount from the edited goods total.
+        advanceTaxPaisa:
+          eAdvPct.trim() !== "" &&
+          grn.items.some((item) => Number(eQtyByLine[item.id]) !== item.qty)
+            ? undefined
+            : eAdvRs.trim() === ""
+              ? null
+              : (rupeesToPaisa(eAdvRs) ?? 0),
         adjAmountPaisa: eAdjRs.trim() === "" ? null : (rupeesToPaisa(eAdjRs) ?? 0),
-        items: grn.items.map((item) => ({ id: item.id, comment: (eCommentsByLine[item.id] ?? "").trim() || null })),
+        items: grn.items.map((item) => ({
+          id: item.id,
+          qty: Number(eQtyByLine[item.id]),
+          comment: (eCommentsByLine[item.id] ?? "").trim() || null,
+        })),
       });
       setEditOpen(false);
       setReloadKey((k) => k + 1);
@@ -426,7 +445,9 @@ export default function GrnDetailApp() {
     setBusy(true);
     setError(null);
     try {
-      await apiPost(`/api/retail/grns/${grn.id}/receive`, {});
+      await apiPost(`/api/retail/grns/${grn.id}/receive`, {
+        locationId: postLocationId || null,
+      });
       setReloadKey((k) => k + 1);
     } catch (e) {
       setError((e as Error).message);
@@ -435,17 +456,15 @@ export default function GrnDetailApp() {
     }
   }
 
-  // (180) Post a received GRN — this is what adds the stock and
-  // moves the supplier payable. Branch-scoped tenants must pick
-  // the receiving location (loaded below); retail is branch-scoped
-  // since Dec 8, 2026, so it picks a location like bakery /
-  // department_store instead of posting into the main store.
+  // Receive is ONE flow (audit Dec 15): it adds the stock and moves
+  // the supplier payable. The receiving location defaults to the
+  // GRN branch's main store and stays editable in the picker.
   const [branchScoped, setBranchScoped] = useState(false);
-  const [locations, setLocations] = useState<{ id: string; name: string; branch_name: string | null; is_active: boolean }[]>([]);
+  const [locations, setLocations] = useState<{ id: string; name: string; kind?: string; branch_id?: string | null; branch_name: string | null; is_active: boolean }[]>([]);
   const [postLocationId, setPostLocationId] = useState("");
 
   useEffect(() => {
-    if (!grn || grn.status !== "received") return;
+    if (!grn || (grn.status !== "draft" && grn.status !== "received")) return;
     let live = true;
     (async () => {
       try {
@@ -460,11 +479,19 @@ export default function GrnDetailApp() {
         if (!live) return;
         setBranchScoped(scoped);
         if (scoped) {
-          const locs = await apiGet<{ locations: { id: string; name: string; branch_name: string | null; is_active: boolean }[] }>("/api/retail/locations");
+          const locs = await apiGet<{ locations: { id: string; name: string; kind?: string; branch_id?: string | null; branch_name: string | null; is_active: boolean }[] }>("/api/retail/locations");
           const active = (locs.locations ?? []).filter((l) => l.is_active);
           if (!live) return;
           setLocations(active);
-          if (active.length > 0) setPostLocationId(active[0].id);
+          // Default: the GRN branch's main store (editable).
+          const ownBranch = grn.branch_id
+            ? active.filter((l) => l.branch_id === grn.branch_id)
+            : active;
+          const mainStore =
+            ownBranch.find((l) => l.kind === "store" && l.name.startsWith("Main Store")) ??
+            ownBranch.find((l) => l.kind === "store") ??
+            ownBranch[0];
+          if (mainStore) setPostLocationId(mainStore.id);
         }
       } catch {
         /* location picker stays hidden — the API enforces the rule */
@@ -473,7 +500,7 @@ export default function GrnDetailApp() {
     return () => {
       live = false;
     };
-  }, [grn?.status, grn?.id]);
+  }, [grn?.status, grn?.id, grn?.branch_id]);
 
   async function postReceived() {
     if (!grn) return;
@@ -481,7 +508,7 @@ export default function GrnDetailApp() {
     setError(null);
     try {
       await apiPost(
-        `/api/retail/grns/${grn.id}/post`,
+        `/api/retail/grns/${grn.id}/receive`,
         branchScoped ? { locationId: postLocationId || null } : {},
       );
       setReloadKey((k) => k + 1);
@@ -578,7 +605,7 @@ export default function GrnDetailApp() {
       <style>{GRN_PRINT_CSS}</style>
       <PageHeader
         title={`Goods Receipt Note — ${grn.grn_no}`}
-        subtitle={`${grn.supplier_name} · ${grn.status === "posted" ? `Posted ${fmtDate(grn.posted_at)}` : grn.status === "received" ? `Received ${fmtDate(grn.received_at)} — awaiting posting` : "Draft — stock not added yet"}`}
+        subtitle={`${grn.supplier_name} · ${grn.status === "posted" ? `Posted ${fmtDate(grn.posted_at)}` : grn.status === "received" ? `Received ${fmtDate(grn.received_at)} — stock not added yet, press Receive` : "Draft — stock not added yet"}`}
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={closeToGrnList}
       />
@@ -586,15 +613,7 @@ export default function GrnDetailApp() {
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
       <div className="flex flex-wrap gap-2">
-        {grn.status === "draft" && (
-          <>
-            <button type="button" className={btnCls} onClick={() => void receiveDraft()} disabled={busy}>
-              {busy ? "Receiving…" : "Receive"}
-            </button>
-            <button type="button" className={btnGhostCls} onClick={openEdit}>Edit Details</button>
-          </>
-        )}
-        {grn.status === "received" && (
+        {(grn.status === "draft" || grn.status === "received") && (
           <>
             {branchScoped && locations.length > 0 && (
               <select className={selectCls} value={postLocationId} onChange={(e) => setPostLocationId(e.target.value)} aria-label="Receiving location">
@@ -605,10 +624,17 @@ export default function GrnDetailApp() {
                 ))}
               </select>
             )}
-            <button type="button" className={btnCls} onClick={() => void postReceived()} disabled={busy}>
-              {busy ? "Posting…" : "Post (Add Stock)"}
+            <button
+              type="button"
+              className={btnCls}
+              onClick={() => void (grn.status === "draft" ? receiveDraft() : postReceived())}
+              disabled={busy}
+            >
+              {busy ? "Receiving…" : "Receive (Add Stock)"}
             </button>
-            <Link href="/retail/stock/posting" className={btnGhostCls}>Goods Receipts Posting</Link>
+            {grn.status === "draft" && (
+              <button type="button" className={btnGhostCls} onClick={openEdit}>Edit Details</button>
+            )}
           </>
         )}
         <select className={selectCls} value={template} onChange={(e) => setTemplate(e.target.value as "standard" | "compact")} aria-label="Print template">
@@ -645,7 +671,7 @@ export default function GrnDetailApp() {
       <Card title="GRN Details">
         <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <p><span className="text-muted">Supplier:</span> <strong className="text-ink">{grn.supplier_name}</strong></p>
-          <p><span className="text-muted">Status:</span> <Pill tone={grn.status === "posted" ? "green" : "amber"}>{grn.status === "posted" ? "Posted" : grn.status === "received" ? "Received (awaiting posting)" : "Draft (Held)"}</Pill></p>
+          <p><span className="text-muted">Status:</span> <Pill tone={grn.status === "posted" ? "green" : "amber"}>{grn.status === "posted" ? "Posted" : grn.status === "received" ? "Received — stock not added yet" : "Draft (Held)"}</Pill></p>
           <p><span className="text-muted">Created:</span> <strong className="text-ink">{fmtDate(grn.created_at)}</strong></p>
           <p><span className="text-muted">Invoice no.:</span> <strong className="text-ink">{grn.invoice_no ?? "—"}</strong></p>
           <p><span className="text-muted">Invoice amount:</span> <strong className="text-ink">{grn.invoice_amount_paisa === null ? "—" : formatPaisa(grn.invoice_amount_paisa)}</strong></p>
@@ -854,7 +880,7 @@ export default function GrnDetailApp() {
                 label="Close edit GRN details"
               />
             </div>
-            <p className="mt-1 text-sm text-muted">Drafts only — a received GRN cannot be changed. Changing a landed-cost expense re-allocates it across the lines and recomputes the grand total.</p>
+            <p className="mt-1 text-sm text-muted">Drafts only — a received GRN cannot be changed. Changing a quantity or a landed-cost expense recomputes every line and the grand total exactly.</p>
             <ErrorBox error={editError} onDismiss={() => setEditError(null)} />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Field label="Invoice no.">
@@ -904,16 +930,30 @@ export default function GrnDetailApp() {
               </Field>
             </div>
             <div className="mt-4 space-y-3">
-              <p className="text-sm font-medium text-ink2">Line comments</p>
+              <p className="text-sm font-medium text-ink2">Lines — quantity and comment</p>
               {grn.items.map((item) => (
-                <Field key={item.id} label={(item.product_id ? data.line_info[item.product_id]?.name : undefined) ?? item.product_name ?? item.product_id ?? "Deleted product"}>
-                  <input
-                    className={inputCls}
-                    value={eCommentsByLine[item.id] ?? ""}
-                    onChange={(e) => setECommentsByLine((cur) => ({ ...cur, [item.id]: e.target.value }))}
-                    maxLength={200}
-                  />
-                </Field>
+                <div key={item.id} className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+                  <Field label="Quantity">
+                    <input
+                      className={inputCls}
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      value={eQtyByLine[item.id] ?? ""}
+                      onChange={(e) => setEQtyByLine((cur) => ({ ...cur, [item.id]: e.target.value }))}
+                      aria-label={`Quantity for ${(item.product_id ? data.line_info[item.product_id]?.name : undefined) ?? item.product_name ?? "line"}`}
+                    />
+                  </Field>
+                  <Field label={(item.product_id ? data.line_info[item.product_id]?.name : undefined) ?? item.product_name ?? item.product_id ?? "Deleted product"}>
+                    <input
+                      className={inputCls}
+                      value={eCommentsByLine[item.id] ?? ""}
+                      onChange={(e) => setECommentsByLine((cur) => ({ ...cur, [item.id]: e.target.value }))}
+                      maxLength={200}
+                      placeholder="Line comment"
+                    />
+                  </Field>
+                </div>
               ))}
             </div>
             <div className="mt-5 flex flex-wrap gap-2">

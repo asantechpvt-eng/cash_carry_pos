@@ -51,5 +51,18 @@ export async function resolve(specifier, context, nextResolve) {
       return { url: pathToFileURL(index).href, shortCircuit: true };
     }
   }
+  // Relative extensionless imports (e.g. "./active-session-core"
+  // from lib/active-session.ts) resolve to the .ts file, matching
+  // the Next/tsconfig resolution the app builds with.
+  if (
+    (specifier.startsWith("./") || specifier.startsWith("../")) &&
+    context.parentURL
+  ) {
+    const parentDir = path.dirname(fileURLToPath(context.parentURL));
+    const withExt = path.join(parentDir, `${specifier}.ts`);
+    if (existsSync(withExt)) {
+      return { url: pathToFileURL(withExt).href, shortCircuit: true };
+    }
+  }
   return nextResolve(specifier, context);
 }

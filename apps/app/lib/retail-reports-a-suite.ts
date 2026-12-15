@@ -520,6 +520,9 @@ export function buildIncomeStatement(
 export interface InventoryWorthRow {
   product_id: string;
   name: string;
+  /** False for a deleted/inactive product that still holds stock —
+   *  its batches still count in A-02 (audit Dec 15), labelled. */
+  is_active?: boolean;
   sku: string;
   category: string;
   unit: string;

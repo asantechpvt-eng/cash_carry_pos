@@ -78,6 +78,7 @@ class FakeDb {
   supplierTx: Row[] = [];
   returns: Row[] = [];
   auditLog: Row[] = [];
+  journalAccounts = new Map<string, string>();
 
   stamp(): string {
     this.seq += 1;
@@ -163,6 +164,36 @@ class FakeDb {
     const s = sql.replace(/\s+/g, " ").trim();
     const p = params as never[];
 
+
+    // -- money journal (228): chart + entry + lines ---------------
+    if (s.includes("FROM accounting_periods")) return this.q([]);
+    if (s.includes("INSERT INTO accounts")) {
+      const code = p[1] as string;
+      if (!this.journalAccounts.has(code)) {
+        this.journalAccounts.set(code, this.nextId("acct"));
+      }
+      return this.q([]);
+    }
+    if (s.includes("INSERT INTO expense_categories")) return this.q([]);
+    if (s.includes("SELECT id FROM accounts WHERE code = $1")) {
+      const id = this.journalAccounts.get(p[0] as string);
+      return this.q(id ? [{ id }] : []);
+    }
+    if (s.includes("INSERT INTO journal_entries")) {
+      return this.q([{ id: this.nextId("je") }]);
+    }
+    if (s.includes("INSERT INTO journal_lines")) return this.q([]);
+    if (s.includes("FROM journal_entries e")) {
+      return this.q([{
+        id: p[0], tenant_id: TENANT, branch_id: null,
+        entry_date: "2026-12-15", trading_day: null, source: "manual",
+        source_ref: null, memo: "", posted_by: null,
+        reverses_entry_id: null, created_at: this.stamp(),
+        branch_name: null, posted_by_name: null, is_reversed: false,
+      }]);
+    }
+    if (s.includes("FROM journal_lines l")) return this.q([]);
+    if (s.includes("SET journal_entry_id")) return this.q([]);
     if (s.includes("INSERT INTO audit_log")) {
       this.auditLog.push({ action: p[2], entity_id: p[4] });
       return this.q([]);

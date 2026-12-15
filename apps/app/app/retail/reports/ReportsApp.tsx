@@ -2873,6 +2873,7 @@ interface InventoryWorthLine {
   product_id: string;
   sku: string;
   name: string;
+  is_active?: boolean;
   category: string;
   unit: string;
   qty_on_hand: number;
@@ -3161,7 +3162,12 @@ function InventoryWorthSection() {
                     {report.lines.map((l) => (
                       <tr key={l.product_id} className={`border-t border-line ${trCls}`}>
                         <td className={tdCls}>{l.sku}</td>
-                        <td className={`${tdCls} font-medium text-ink`}>{l.name}</td>
+                        <td className={`${tdCls} font-medium text-ink`}>
+                          {l.name}
+                          {l.is_active === false && (
+                            <span className="ml-2 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-600">Inactive</span>
+                          )}
+                        </td>
                         <td className={tdCls}>{l.category}</td>
                         <td className={tdCls}>{l.unit}</td>
                         <td className={tdNumCls}>{Math.round(l.qty_on_hand * 1000) / 1000}</td>
