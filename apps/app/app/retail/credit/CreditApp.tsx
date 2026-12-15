@@ -827,7 +827,7 @@ export default function CreditApp({
               Customer Report (A-03)
             </a>
             <a href="/retail/ledgers/suppliers" className={btnGhostCls}>
-              Supplier/Vendor
+              Supplier
             </a>
             <a href="/api/retail/exports/credit" className={btnGhostCls}>
               Export CSV

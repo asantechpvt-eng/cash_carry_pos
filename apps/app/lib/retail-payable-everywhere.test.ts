@@ -379,12 +379,12 @@ test("naming: ledger pages use the owner names (Dec 11: Customer / Supplier-Vend
   );
   // (Dec 10, owner design complaint) The supplier page IS the asal
   // ledger (Pay Supplier lives there), so its title matches the menu
-  // — "Supplier/Vendor". "Supplier Report (A-04)" stays the
+  // — "Supplier". "Supplier Report (A-04)" stays the
   // Reports-hub report name only; titled as a report, the page read
   // as a duplicate.
   assert.ok(
-    supplierLedger.includes('title="Supplier/Vendor"'),
-    "supplier ledger page must be titled Supplier/Vendor (asal ledger, menu name)",
+    supplierLedger.includes('title="Supplier"'),
+    "supplier ledger page must be titled Supplier (asal ledger, menu name)",
   );
   assert.ok(
     !supplierLedger.includes('title="Supplier Report (A-04)"'),

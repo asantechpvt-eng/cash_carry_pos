@@ -1253,7 +1253,7 @@ export function supplierLedgerExportTable(
   rangeLabel: string,
 ): ExportTable {
   return partyLedgerExportTable(
-    `Supplier/Vendor — ${party.name}`,
+    `Supplier — ${party.name}`,
     party.name,
     party.phone,
     summary,

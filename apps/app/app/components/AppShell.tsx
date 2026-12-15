@@ -186,7 +186,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // No Customer entry here (owner Dec 9, 2026 ~19:22:
   // "ye customer ledger ka 2 dfa ku hai name menu m?") — the one
   // Customer entry is the asal page /retail/credit
-  // below, beside Supplier/Vendor. The A-03 report page
+  // below, beside Supplier. The A-03 report page
   // (/retail/ledgers/customers) has no menu entry; it lives in
   // Reports as "Customer Report (A-03)".
   // Credit Reminders (owner Dec 15, 2026): no sidebar entry — a
@@ -207,11 +207,11 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // Reports hub under their report names, never as a second
   // menu entry with the same name.
   { href: "/retail/credit", label: "Customer", icon: IconAccounting },
-  { href: "/retail/ledgers/suppliers", label: "Supplier/Vendor", icon: IconAccounting },
+  { href: "/retail/ledgers/suppliers", label: "Supplier", icon: IconAccounting },
   // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
   { href: "/retail/h-office", label: "Head Office", icon: IconAccounting },
-  { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
+  { href: "/retail/suppliers", label: "Supplier Definition", icon: IconInventory },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
   { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },
   { href: "/rider", label: "Rider", icon: IconRider },

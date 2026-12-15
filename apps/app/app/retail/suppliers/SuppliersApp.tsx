@@ -264,7 +264,7 @@ export default function SuppliersApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Supplier"
+        title="Supplier Definition"
         subtitle="Who the shop buys stock from — full profiles, with what the shop still owes each of them."
         back="sidebar"
         tone="light"

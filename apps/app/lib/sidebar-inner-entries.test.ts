@@ -295,9 +295,9 @@ test("Customer once in menu (asal ledger); A-03/A-04 are report names only (owne
     "exactly one Customer sidebar entry",
   );
   assert.equal(
-    (nav.match(/label: "Supplier\/Vendor"/g) ?? []).length,
+    (nav.match(/label: "Supplier"/g) ?? []).length,
     1,
-    "exactly one Supplier/Vendor sidebar entry",
+    "exactly one Supplier sidebar entry",
   );
   assert.ok(
     nav.includes('{ href: "/retail/credit", label: "Customer"'),

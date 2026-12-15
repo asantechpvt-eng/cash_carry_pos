@@ -270,7 +270,7 @@ export default function SupplierLedgerApp({
       setTotals(data.totals ?? null);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Supplier/Vendor could not be loaded.");
+      setError(e instanceof Error ? e.message : "Supplier could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -288,7 +288,7 @@ export default function SupplierLedgerApp({
       );
       setDetail(data.supplier ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Supplier/Vendor could not be loaded.");
+      setError(e instanceof Error ? e.message : "Supplier could not be loaded.");
     } finally {
       setDetailLoading(false);
     }
@@ -429,7 +429,7 @@ export default function SupplierLedgerApp({
       setNotice(
         openingFailed
           ? `“${created.name}” added. The opening balance could not be saved — use Add Opening Balance on their ledger.`
-          : `“${created.name}” added to Supplier/Vendor.`,
+          : `“${created.name}” added to Supplier.`,
       );
       setRange("all-time");
       await loadList("all-time");
@@ -704,13 +704,13 @@ export default function SupplierLedgerApp({
   return (
     <div className="retail-neat retail-fit">
       {/* (Dec 10, owner design complaint) This IS the asal Supplier/
-          Vendor page (Pay Supplier lives here) — titled "Supplier/Vendor"
+          Vendor page (Pay Supplier lives here) — titled "Supplier"
           like the menu, one tidy subtitle line, header buttons one
           line right. "Supplier Report (A-04)" stays the
           Reports-hub report name only, so the page never reads as a
           duplicate report. */}
       <PageHeader
-        title="Supplier/Vendor"
+        title="Supplier"
         subtitle="Supplier payable, purchases and payments. Remaining Balance is the all-time amount still owed."
         back="sidebar"
         tone="light"
@@ -860,7 +860,7 @@ export default function SupplierLedgerApp({
             Showing {visible.length} of {rows.length} suppliers · {rangeLabel}
           </p>
           {loading ? (
-            <p className="mt-4 text-sm text-muted">Loading Supplier/Vendor…</p>
+            <p className="mt-4 text-sm text-muted">Loading Supplier…</p>
           ) : visible.length === 0 ? (
             <p className="mt-4 text-sm text-muted">
               No suppliers found. Suppliers are managed on the Warehouse screen; purchases
@@ -963,7 +963,7 @@ export default function SupplierLedgerApp({
               )}
             </div>
           ) : detailLoading || !detail ? (
-            <p className="text-sm text-muted">Loading Supplier/Vendor…</p>
+            <p className="text-sm text-muted">Loading Supplier…</p>
           ) : (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">

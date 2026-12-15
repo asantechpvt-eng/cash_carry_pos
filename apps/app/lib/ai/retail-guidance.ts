@@ -796,19 +796,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
         "Open Goods Received Note from the sidebar and start a new GRN.",
         "Pick the supplier, then add items with quantity and cost. Expiry is optional.",
         "Save as draft to check it later, or receive it — received stock adds to the shop stock at once.",
-        "The supplier's payable grows by the GRN total; pay it from Supplier/Vendor.",
+        "The supplier's payable grows by the GRN total; pay it from Supplier.",
       ],
       roman: [
         "Sidebar se Goods Received Note kholein aur naya GRN shuru karein.",
         "Supplier chunein, phir items quantity aur cost ke sath add karein. Expiry optional hai.",
         "Draft save karein taake baad mein check ho, ya receive karein — received stock foran shop stock mein add ho jata hai.",
-        "Supplier ka payable GRN total se barhta hai; Supplier/Vendor se pay karein.",
+        "Supplier ka payable GRN total se barhta hai; Supplier se pay karein.",
       ],
       ur: [
         "سائیڈبار سے Goods Received Note کھولیں اور نیا GRN شروع کریں۔",
         "سپلائر چنیں، پھر آئٹمز مقدار اور قیمتِ خرید کے ساتھ شامل کریں۔ ایکسپائری اختیاری ہے۔",
         "ڈرافٹ محفوظ کریں تاکہ بعد میں چیک ہو، یا وصول کریں — موصول اسٹاک فوراً دکان کے اسٹاک میں شامل ہو جاتا ہے۔",
-        "سپلائر کا واجب الادا GRN کل سے بڑھتا ہے؛ Supplier/Vendor سے ادا کریں۔",
+        "سپلائر کا واجب الادا GRN کل سے بڑھتا ہے؛ Supplier سے ادا کریں۔",
       ],
     },
     keywords: [
@@ -918,13 +918,13 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open Purchase Return from the sidebar, beside Goods Received Note.",
         "Pick the GRN (purchase) to return from, then the item and quantity — never more than received.",
-        "Give the reason and save — the stock drops and Supplier/Vendor updates.",
+        "Give the reason and save — the stock drops and Supplier updates.",
         "A batch row also has its own Return button for a quick return.",
       ],
       roman: [
         "Sidebar se Purchase Return kholein, Goods Received Note ke saath hai.",
         "Woh GRN (purchase) chunein jis se return karna hai, phir item aur quantity — received se zyada kabhi nahi.",
-        "Wajah likhein aur save karein — stock kam ho jayega aur Supplier/Vendor update ho jayega.",
+        "Wajah likhein aur save karein — stock kam ho jayega aur Supplier update ho jayega.",
         "Batch row par apna Return button bhi hai, foran return ke liye.",
       ],
       ur: [
@@ -1431,27 +1431,27 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
   },
   {
     id: "suppliers.ledger",
-    menu: { label: "Supplier/Vendor", href: "/retail/ledgers/suppliers" },
+    menu: { label: "Supplier", href: "/retail/ledgers/suppliers" },
     what: {
-      en: "The Supplier/Vendor page is one supplier's full money trail — every GRN, payment and balance, with a running balance.",
-      roman: "Supplier/Vendor page aik supplier ka mukammal money trail hai — har GRN, payment aur balance, running balance ke sath.",
-      ur: "Supplier/Vendor صفحہ ایک سپلائر کا مکمل مالی ریکارڈ ہے — ہر GRN، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
+      en: "The Supplier page is one supplier's full money trail — every GRN, payment and balance, with a running balance.",
+      roman: "Supplier page aik supplier ka mukammal money trail hai — har GRN, payment aur balance, running balance ke sath.",
+      ur: "Supplier صفحہ ایک سپلائر کا مکمل مالی ریکارڈ ہے — ہر GRN، ادائیگی اور بیلنس، چلتے بیلنس کے ساتھ۔",
     },
     steps: {
       en: [
-        "Open Supplier/Vendor from the sidebar (or the Supplier Report (A-04) in Reports).",
+        "Open Supplier from the sidebar (or the Supplier Report (A-04) in Reports).",
         "Pick the supplier and a From/To range — or use Custom range.",
         "Pay Supplier pays the supplier against the payable — set the Payment Date (past dates allowed, future refused).",
         "Download gives the same rows as the screen (CSV, PDF or Excel).",
       ],
       roman: [
-        "Sidebar (ya Reports mein Supplier Report (A-04)) se Supplier/Vendor kholein.",
+        "Sidebar (ya Reports mein Supplier Report (A-04)) se Supplier kholein.",
         "Supplier aur From/To range chunein — ya Custom range use karein.",
         "Pay Supplier se supplier ko payable ke against pay karein — Payment Date set karein (past dates allowed, future refused).",
         "Download se wohi rows milti hain jo screen par hain (CSV, PDF ya Excel).",
       ],
       ur: [
-        "سائیڈبار (یا Reports میں Supplier Report (A-04)) سے Supplier/Vendor کھولیں۔",
+        "سائیڈبار (یا Reports میں Supplier Report (A-04)) سے Supplier کھولیں۔",
         "سپلائر اور From/To حد چنیں — یا Custom range استعمال کریں۔",
         "Pay Supplier سے سپلائر کو واجب الادا کے خلاف ادا کریں — Payment Date سیٹ کریں (ماضی کی تاریخیں جائز، مستقبل نامنظور)۔",
         "ڈاؤن لوڈ سے وہی قطاریں ملتی ہیں جو اسکرین پر ہیں (CSV، PDF یا Excel)۔",

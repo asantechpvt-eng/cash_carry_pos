@@ -282,7 +282,7 @@ export default function ItemHistoryCard({
                   <table className="w-full text-sm">
                     <thead className={theadCls}>
                       <tr>
-                        <th className={thCls}>Vendor</th>
+                        <th className={thCls}>Supplier</th>
                         <th className={thNumCls}>Qty received</th>
                         <th className={thNumCls}>Amount</th>
                         <th className={thCls}>First → Last</th>
@@ -310,7 +310,7 @@ export default function ItemHistoryCard({
                       <tr>
                         <th className={thCls}>Date</th>
                         <th className={thCls}>GRN</th>
-                        <th className={thCls}>Vendor</th>
+                        <th className={thCls}>Supplier</th>
                         <th className={thNumCls}>Qty</th>
                         <th className={thNumCls}>Cost</th>
                         <th className={thNumCls}>Amount</th>
