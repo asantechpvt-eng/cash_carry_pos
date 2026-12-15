@@ -162,14 +162,18 @@ jobs:
           "exe_path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
           "exe_size_mb=$sizeMb" >> $env:GITHUB_OUTPUT
           "exe_sha256=$hash" >> $env:GITHUB_OUTPUT
+          Write-Host "dist contents:"; Get-ChildItem "offline/desktop/dist" | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
 
       - uses: actions/upload-artifact@v4
+        id: upload
+        continue-on-error: true
         with:
           name: CashCarry-Offline-POS-Setup
           path: |
             offline/desktop/dist/*.exe
             offline/desktop/dist/latest.yml
-          retention-days: 90
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Publish release with the .exe
         id: release
@@ -185,7 +189,9 @@ jobs:
           Shop data stays in %APPDATA%\CashCarryOfflinePOS — update/uninstall never deletes it.
           Size: ${{ steps.facts.outputs.exe_size_mb }} MB. SHA256: ${{ steps.facts.outputs.exe_sha256 }}
           "@
-          gh release create $tag "${{ steps.facts.outputs.exe_path }}" "offline/desktop/dist/latest.yml" --title "Cash & Carry Offline POS $tag" --notes $notes
+          $assets = @("${{ steps.facts.outputs.exe_path }}")
+          if (Test-Path "offline/desktop/dist/latest.yml") { $assets += "offline/desktop/dist/latest.yml" }
+          gh release create $tag $assets --title "Cash & Carry Offline POS $tag" --notes $notes
           Write-Host "Release: $tag"
 
       # The build team has no GitHub API login on the dev VM, so the
@@ -212,6 +218,7 @@ jobs:
             "step_smokesetup=${{ steps.smokesetup.outcome }}",
             "step_smokeapp=${{ steps.smokeapp.outcome }}",
             "step_electron=${{ steps.electron.outcome }}",
+            "step_upload=${{ steps.upload.outcome }}",
             "step_release=${{ steps.release.outcome }}"
           )
           $dir = "$env:RUNNER_TEMP\status-branch"
