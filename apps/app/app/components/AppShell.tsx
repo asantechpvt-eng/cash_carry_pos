@@ -2819,6 +2819,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       multiBranchEnabled={me?.features?.multi_branch === true}
                     />
                   )}
+                  {/* Header Sync (owner Dec 15): Sync button upar
+                      header mein saaf — Sync Now + last sync time,
+                      offline desktop only. */}
+                  {syncInfo && (
+                    <button
+                      type="button"
+                      title={syncInfo.lastSyncAt ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Sync now"}
+                      aria-label="Sync Now"
+                      className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 text-[13px] font-extrabold text-white shadow-sm transition hover:bg-emerald-500"
+                      onClick={async () => {
+                        const bridge = (window as unknown as { offlineApp?: { syncNow?: () => Promise<boolean> } }).offlineApp;
+                        await bridge?.syncNow?.().catch(() => {});
+                        setTimeout(() => void refreshSync(), 1500);
+                      }}
+                    >
+                      <IconRefresh className={`h-4 w-4${syncInfo.running ? " animate-spin" : ""}`} />
+                      <span>{syncInfo.running ? "Syncing…" : "Sync Now"}</span>
+                      <span className="hidden text-[11px] font-semibold opacity-90 xl:inline">
+                        {syncInfo.lastSyncAt
+                          ? new Date(syncInfo.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                          : "not yet"}
+                      </span>
+                    </button>
+                  )}
                   <ThemeToggle />
                   <NotificationCenter businessType={me?.businessType} />
                   {/* Connectivity pill (layout batch Nov 18 2026, KKR
