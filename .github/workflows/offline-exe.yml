@@ -19,6 +19,7 @@ on:
     paths:
       - "offline/**"
       - "apps/app/app/login/**"
+      - "apps/app/app/retail/counter/**"
       - "apps/app/lib/tenant-branding*"
       - "apps/app/lib/auth.ts"
       - "apps/app/app/api/auth/**"
