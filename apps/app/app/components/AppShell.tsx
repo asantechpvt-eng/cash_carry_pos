@@ -314,7 +314,7 @@ const BARE_PREFIXES = ["/login", "/pin", "/platform", "/store"];
 // The identity fetch's bounded wait (see refreshMe): long enough for
 // a slow-but-alive server, short enough that a blackholed connection
 // degrades to the cached identity instead of freezing the shell.
-const ME_FETCH_TIMEOUT_MS = 4000;
+const ME_FETCH_TIMEOUT_MS = 6000;
 
 interface Me {
   tenant: { name: string; slug: string } | null;
@@ -1243,6 +1243,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // probe never raises the banner; consecutive failures do.
   // Success resets the streak and clears the banner at once.
   const probeFailuresRef = useRef(0);
+  const probeFirstFailureAtRef = useRef<number | null>(null);
+  // Single-flight + recent-success throttle (owner Dec 15 18:46,
+  // banner bar bar while net on): navigation, focus, mount and the
+  // watchdog all called refreshMe at once, so two CONCURRENT failed
+  // probes declared "sustained" instantly, and a stale probe could
+  // fail after a newer one succeeded and re-raise the banner.
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const lastMeSuccessAtRef = useRef(0);
   const reprobeTimerRef = useRef<number | null>(null);
   const browserOfflineTimerRef = useRef<number | null>(null);
 
@@ -1267,6 +1275,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setMeStatus("ready");
     meReadyRef.current = true;
     probeFailuresRef.current = 0;
+    probeFirstFailureAtRef.current = null;
+    lastMeSuccessAtRef.current = Date.now();
     if (reprobeTimerRef.current !== null) {
       window.clearTimeout(reprobeTimerRef.current);
       reprobeTimerRef.current = null;
@@ -1336,7 +1346,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshMeRef = useRef<() => Promise<void>>(async () => {});
-  const refreshMe = useCallback(async () => {
+  const refreshMeInner = useCallback(async () => {
+    // Recent-success throttle: identity was just proven, the banner
+    // is down and no failure streak is open — navigation/focus
+    // hints inside 45 s need no new probe.
+    if (
+      meReadyRef.current &&
+      !offlineRef.current &&
+      probeFailuresRef.current === 0 &&
+      Date.now() - lastMeSuccessAtRef.current < 45000
+    ) {
+      return;
+    }
     // Cache first — the network only ever REPLACES this identity.
     applyCachedIdentity();
     try {
@@ -1360,8 +1381,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           // reports offline is not acted on: half-dead links and
           // middleboxes can manufacture responses, and the local
           // session must survive an offline reload regardless.
-          setOffline(true);
-          setOfflineKind("browser");
+          // No instant banner: the browser-offline grace timer
+          // names it only if the device stays offline.
           return;
         }
         if (hasLocalTillStake(deviceSessionStorage)) {
@@ -1428,13 +1449,38 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       if (!meReadyRef.current) {
         setMeStatus((s) => (s === "loading" ? "failed" : s));
       }
-      // Sustained failure only (Dec 13 flap fix): this probe
-      // already retried 3 bounded attempts; the banner still
-      // waits for a second consecutive failed probe, with the
-      // confirming re-probe scheduled here. A single slow poll
-      // or one 502 during a deploy swap shows nothing.
-      const verdict = recordProbeFailure(probeFailuresRef.current);
+      // Confirm reachability with the lightweight health probe
+      // before counting this failure at all: /api/me does DB work
+      // and can time out / 5xx while the server is answering fine
+      // (owner Dec 15 18:46 — banner while net was on). If health
+      // answers, the server IS reachable: clear any banner/streak
+      // and never name it unreachable for an identity hiccup.
+      try {
+        const h = await fetchWithRetries(
+          "/api/health",
+          { cache: "no-store" },
+          { attempts: 2, timeoutMs: 3000 },
+        );
+        if (h.ok) {
+          probeFailuresRef.current = 0;
+          probeFirstFailureAtRef.current = null;
+          setOffline(false);
+          setOfflineKind(null);
+          return;
+        }
+      } catch {
+        /* health silent too — count the failure below */
+      }
+      // Sustained failure only: 3 consecutive failed probes AND
+      // 20 s of silence (lib/connectivity). A single slow poll, a
+      // deploy-swap 502, or a burst of concurrent failures shows
+      // nothing; confirming re-probes keep running until success.
+      const verdict = recordProbeFailure(
+        probeFailuresRef.current,
+        probeFirstFailureAtRef.current,
+      );
       probeFailuresRef.current = verdict.failures;
+      probeFirstFailureAtRef.current = verdict.firstFailureAt;
       if (verdict.declare) {
         setOffline(true);
         setOfflineKind(
@@ -1442,7 +1488,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             typeof navigator !== "undefined" && navigator.onLine === false,
           ),
         );
-      } else if (reprobeTimerRef.current === null) {
+      }
+      if (reprobeTimerRef.current === null) {
         reprobeTimerRef.current = window.setTimeout(() => {
           reprobeTimerRef.current = null;
           void refreshMeRef.current();
@@ -1450,6 +1497,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       }
     }
   }, [applyLiveMe, applyCachedIdentity]);
+
+  // Single-flight: every trigger (navigation, focus, online hint,
+  // watchdog, re-probe) shares ONE in-flight probe.
+  const refreshMe = useCallback(() => {
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    const p = refreshMeInner().finally(() => {
+      if (refreshInFlightRef.current === p) {
+        refreshInFlightRef.current = null;
+      }
+    });
+    refreshInFlightRef.current = p;
+    return p;
+  }, [refreshMeInner]);
 
   refreshMeRef.current = refreshMe;
   useEffect(() => {

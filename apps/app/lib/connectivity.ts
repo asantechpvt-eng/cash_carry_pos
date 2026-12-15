@@ -98,24 +98,48 @@ export async function fetchWithRetries(
 //   * recovery is instant on the first successful probe, and
 //     nothing clears the banner optimistically before that.
 
-/** Consecutive failed identity probes before the banner shows. */
-export const OFFLINE_FAILURES_TO_DECLARE = 2;
+/** Consecutive failed probes before the banner can show. */
+export const OFFLINE_FAILURES_TO_DECLARE = 3;
+
+/**
+ * Minimum sustained-unreachability window before the banner shows
+ * (owner Dec 15 18:46: banner kept appearing while net was on).
+ * A deploy swap / slow poll / Wi-Fi blip inside this window never
+ * declares — only a server still silent after it does.
+ */
+export const OFFLINE_SUSTAINED_MS = 20000;
 
 /** How long the browser must stay offline before it is named. */
-export const OFFLINE_BROWSER_GRACE_MS = 8000;
+export const OFFLINE_BROWSER_GRACE_MS = 15000;
 
-/** Delay before the confirming re-probe after a first failure. */
-export const OFFLINE_REPROBE_MS = 6000;
+/** Delay before each confirming re-probe after a failure. */
+export const OFFLINE_REPROBE_MS = 7000;
 
 export interface OfflineProbeVerdict {
   /** Consecutive failures after this one. */
   failures: number;
-  /** True when this failure is sustained enough to declare. */
+  /** When this failure streak began (ms epoch). */
+  firstFailureAt: number;
+  /** True only when failures AND sustained window both pass. */
   declare: boolean;
 }
 
-/** Record one failed probe against the current streak. */
-export function recordProbeFailure(failuresSoFar: number): OfflineProbeVerdict {
+/** Record one failed probe against the current streak. Concurrent
+ *  duplicate probes are coalesced by the caller (single-flight);
+ *  even so, the time window means a burst of failures in the same
+ *  second can never declare on its own. */
+export function recordProbeFailure(
+  failuresSoFar: number,
+  firstFailureAt: number | null = null,
+  now: number = Date.now(),
+): OfflineProbeVerdict {
   const failures = failuresSoFar + 1;
-  return { failures, declare: failures >= OFFLINE_FAILURES_TO_DECLARE };
+  const started = failuresSoFar > 0 && firstFailureAt ? firstFailureAt : now;
+  return {
+    failures,
+    firstFailureAt: started,
+    declare:
+      failures >= OFFLINE_FAILURES_TO_DECLARE &&
+      now - started >= OFFLINE_SUSTAINED_MS,
+  };
 }
