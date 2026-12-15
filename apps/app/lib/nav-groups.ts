@@ -62,7 +62,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/expenses": "sales",
   "/retail/sales": "sales",
   "/retail/top-selling": "sales",
-  "/retail/customers": "sales",
+  "/retail/customers": "finance", // Dec 15: Customer beside Customer Ledger
   "/kds": "operations",
   "/waiter": "operations",
   "/rider": "operations",
@@ -81,7 +81,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/stock": "inventory",
   "/retail/purchases": "inventory",
   "/retail/purchase-returns": "inventory",
-  "/retail/suppliers": "inventory",
+  "/retail/suppliers": "finance", // Dec 15: Supplier beside Supplier Ledger
   "/retail/transfers": "inventory",
   "/self-orders": "staff",
   "/payroll": "staff",
