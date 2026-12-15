@@ -157,3 +157,207 @@ export function groupNavItems<T extends { href: string }>(
 export function navGroupsAreValid(): boolean {
   return Object.values(NAV_GROUP_BY_HREF).every((g) => NAV_GROUP_IDS.has(g));
 }
+
+// ---------------------------------------------------------------------------
+// Retail menu (owner order, 16 Dec 2026: "menu structure design
+// live+offline same always — 13 groups, roz ka kaam upar, icon +
+// expand arrow animation, AK red/gold, Reports ke andar chote
+// groups collapsed, search, naam wohi, duplicate nahi").
+//
+// Retail tenants (business_type = retail — Alkareem live AND the
+// offline app, same code) get exactly these 13 groups, daily work
+// first. Item labels are untouched (AppShell NAV); grouping only
+// decides which collapsible header an already-visible entry sits
+// under. Every retail-visible href maps to exactly one group (a
+// record, so duplicates are impossible); an unmapped href falls
+// back to Dashboard instead of disappearing. Non-retail tenants
+// keep the 7-group behaviour above, byte-identical.
+// ---------------------------------------------------------------------------
+
+export type RetailNavGroupId =
+  | "daily"
+  | "dashboard"
+  | "sales"
+  | "customer"
+  | "supplier"
+  | "products"
+  | "stock"
+  | "purchase"
+  | "finance"
+  | "reports"
+  | "staff"
+  | "setup"
+  | "help";
+
+export interface RetailNavGroup {
+  id: RetailNavGroupId;
+  label: string;
+  /** Icon key — AppShell maps it to an icon component. */
+  icon: string;
+}
+
+export const RETAIL_NAV_GROUPS: readonly RetailNavGroup[] = [
+  { id: "daily", label: "Daily Work", icon: "till" },
+  { id: "dashboard", label: "Dashboard", icon: "home" },
+  { id: "sales", label: "Sales", icon: "reports" },
+  { id: "customer", label: "Customer", icon: "customers" },
+  { id: "supplier", label: "Supplier", icon: "inventory" },
+  { id: "products", label: "Products", icon: "products" },
+  { id: "stock", label: "Stock", icon: "inventory" },
+  { id: "purchase", label: "Purchase", icon: "orders" },
+  { id: "finance", label: "Finance", icon: "accounting" },
+  { id: "reports", label: "Reports", icon: "reports" },
+  { id: "staff", label: "Staff", icon: "payroll" },
+  { id: "setup", label: "Shop Setup", icon: "settings" },
+  { id: "help", label: "Help", icon: "assistant" },
+];
+
+export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
+  Record<string, RetailNavGroupId>
+> = {
+  // Daily Work — roz ka kaam sab se upar.
+  "/retail/counter": "daily",
+  "/retail/day-close": "daily",
+  "/retail/owner-day-close": "daily",
+  // Dashboard
+  "/": "dashboard",
+  "/retail/dashboard": "dashboard",
+  "/owner-dashboard": "dashboard",
+  // Sales
+  "/retail/sales": "sales",
+  "/retail/top-selling": "sales",
+  "/retail/schemes": "sales",
+  // Customer (Customer beside Customer Ledger — Dec 15 rule kept)
+  "/retail/customers": "customer",
+  "/retail/credit": "customer",
+  "/retail/credit/reminders": "customer",
+  "/retail/ledgers/customers": "customer",
+  // Supplier (Supplier beside Supplier Ledger — Dec 15 rule kept)
+  "/retail/suppliers": "supplier",
+  "/retail/ledgers/suppliers": "supplier",
+  // Products
+  "/retail/products": "products",
+  "/retail/categories": "products",
+  "/retail/prices": "products",
+  "/retail/branch-prices": "products",
+  "/retail/departments": "products",
+  // Stock (+ its inner sub-views, search hits included)
+  "/retail/stock": "stock",
+  "/retail/transfers": "stock",
+  "/retail/stock/movement": "stock",
+  "/retail/stock/labels": "stock",
+  "/retail/stock/label-templates": "stock",
+  "/retail/stock/opening": "stock",
+  "/retail/stock/receive": "stock",
+  "/retail/stock/markdown": "stock",
+  "/retail/stock/matrix": "stock",
+  "/retail/stock/assembly": "stock",
+  "/retail/stock/posting": "stock",
+  "/retail/stock/purchase-counter": "stock",
+  "/retail/stock/recall": "stock",
+  "/retail/stock/rate-compare": "stock",
+  "/retail/stock/grn-detail": "stock",
+  // Purchase
+  "/retail/purchases": "purchase",
+  "/retail/purchase-returns": "purchase",
+  "/retail/purchase-orders": "purchase",
+  "/retail/purchase-suggestions": "purchase",
+  // Finance
+  "/retail/manual-profits": "finance",
+  "/retail/accounts/transactions": "finance",
+  "/retail/expenses": "finance",
+  "/retail/expenses/add": "finance",
+  "/retail/h-office": "finance",
+  // Reports (chote groups is ke andar, collapsed — reports hub)
+  "/retail/reports": "reports",
+  // Staff
+  "/payroll": "staff",
+  "/my-salary": "staff",
+  "/my-attendance": "staff",
+  "/my-requests": "staff",
+  "/staff": "staff",
+  "/staff/roster": "staff",
+  // Shop Setup
+  "/retail/branches": "setup",
+  "/retail/users": "setup",
+  "/retail/roles": "setup",
+  "/retail/settings": "setup",
+  "/settings": "setup",
+  // Help
+  "/assistant": "help",
+};
+
+/** Groups open on first visit — roz ka kaam asaan: the first three. */
+export const RETAIL_NAV_DEFAULT_OPEN: readonly RetailNavGroupId[] = [
+  "daily",
+  "dashboard",
+  "sales",
+];
+
+/** localStorage slot for the retail group open/closed choices. */
+export const RETAIL_NAV_GROUPS_STORAGE_KEY = "asantech.retail-nav-groups.v1";
+
+const RETAIL_GROUP_IDS = new Set<string>(RETAIL_NAV_GROUPS.map((g) => g.id));
+
+/** Parse the persisted open/closed map; junk resolves to {} (defaults). */
+export function parseRetailNavGroupState(
+  raw: string | null | undefined,
+): Partial<Record<RetailNavGroupId, boolean>> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const out: Partial<Record<RetailNavGroupId, boolean>> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (RETAIL_GROUP_IDS.has(key) && typeof value === "boolean") {
+        out[key as RetailNavGroupId] = value;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Is a retail group open? Stored choice wins; else the defaults. */
+export function retailNavGroupOpen(
+  state: Partial<Record<RetailNavGroupId, boolean>>,
+  id: RetailNavGroupId,
+): boolean {
+  return state[id] ?? RETAIL_NAV_DEFAULT_OPEN.includes(id);
+}
+
+/** Which retail group an href belongs to (query stripped). */
+export function retailNavGroupForHref(href: string): RetailNavGroupId {
+  return RETAIL_NAV_GROUP_BY_HREF[href.split("?")[0]] ?? "dashboard";
+}
+
+/** Group a retail tenant's visible nav into the 13 groups (NAV
+ * order kept inside a group, empty groups omitted, nothing dropped,
+ * nothing duplicated). */
+export function groupRetailNavItems<T extends { href: string }>(
+  items: readonly T[],
+): { id: RetailNavGroupId; label: string; icon: string; items: T[] }[] {
+  const byGroup = new Map<RetailNavGroupId, T[]>();
+  for (const item of items) {
+    const group = retailNavGroupForHref(item.href);
+    const list = byGroup.get(group);
+    if (list) list.push(item);
+    else byGroup.set(group, [item]);
+  }
+  const out: {
+    id: RetailNavGroupId;
+    label: string;
+    icon: string;
+    items: T[];
+  }[] = [];
+  for (const g of RETAIL_NAV_GROUPS) {
+    const list = byGroup.get(g.id);
+    if (list && list.length > 0) {
+      out.push({ id: g.id, label: g.label, icon: g.icon, items: list });
+    }
+  }
+  return out;
+}

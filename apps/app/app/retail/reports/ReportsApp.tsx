@@ -8403,7 +8403,7 @@ function BranchTransfersSection() {
             className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
               category === "all"
                 ? "bg-grad-primary text-white"
-                : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+                : "border border-line bg-inset/40 text-ink2 hover:border-[var(--brand-hover-border-strong)]"
             }`}
           >
             All ({totalRows})
@@ -8582,10 +8582,10 @@ export default function ReportsApp() {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState<string | null>(null);
   const [myPerms, setMyPerms] = useState<string[] | null>(null);
-  // Collapsible groups (owner Dec 1 + Dec 7): the working group (C —
-  // Sales Reports) starts open, every other group starts closed and
-  // opens with one click — the page stays clean and fits without
-  // scrolling. A running search auto-expands every matching group.
+  // Collapsible groups (owner Dec 1 + Dec 7; Dec 16: "Reports ke
+  // andar chote groups collapsed"): EVERY group starts closed and
+  // opens with one click — the page stays clean. A running search
+  // auto-expands every matching group.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => defaultClosedGroups());
   // Return position (owner Dec 7, 2026): opening a report swaps the
   // hub's scroll container for the (shorter) report view, and the
@@ -8795,7 +8795,7 @@ export default function ReportsApp() {
                 {departments?.find((d) => d.id === department)?.label ?? department}
               </span>
               {" — "}opening a sales or stock report carries this department into it.{" "}
-              <button type="button" className="font-semibold text-emerald-400 hover:underline" onClick={() => setDepartment("all")}>
+              <button type="button" className="font-semibold text-[var(--color-accent)] hover:underline" onClick={() => setDepartment("all")}>
                 Show all departments
               </button>
             </p>
@@ -8819,11 +8819,11 @@ export default function ReportsApp() {
                 type="button"
                 aria-expanded={open}
                 onClick={() => setClosedGroups((prev) => toggleReportGroup(prev, group.title))}
-                className="flex items-center gap-2 rounded-md px-1 py-0.5 text-left text-[13px] font-bold uppercase tracking-[0.08em] text-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-[13px] font-extrabold uppercase tracking-[0.08em] text-ink transition hover:bg-[var(--brand-chip-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)]"
               >
                 <span
                   aria-hidden
-                  className={`inline-block text-[10px] leading-none transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+                  className={`ak-navgroup-arrow inline-block text-[10px] leading-none ${open ? "ak-navgroup-arrow-open" : ""}`}
                 >
                   ▶
                 </span>
@@ -8833,8 +8833,13 @@ export default function ReportsApp() {
                 </span>
               </button>
             </h2>
-            <p className="px-1 text-xs leading-relaxed text-muted">{group.description}</p>
-            {open && (
+            <div
+              className="shell-navgroup-items"
+              data-open={open ? "true" : "false"}
+              inert={!open}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <p className="px-1 pb-2.5 text-xs leading-relaxed text-muted">{group.description}</p>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {group.reports.map((report) => (
                 <button
@@ -8842,7 +8847,7 @@ export default function ReportsApp() {
                   id={`report-card-${report.id}`}
                   type="button"
                   onClick={() => openReport(report.id)}
-                  className={`min-w-0 rounded-xl border border-line bg-panel p-3.5 text-left shadow-sm transition duration-200 hover:border-line2 hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 active:scale-[0.99] ${report.id === returnToId ? "border-emerald-500 ring-2 ring-emerald-500/70" : ""}`}
+                  className={`min-w-0 rounded-xl border border-line bg-panel p-3.5 text-left shadow-sm transition duration-200 hover:border-line2 hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] active:scale-[0.99] ${report.id === returnToId ? "border-[var(--brand-solid)] ring-2 ring-[var(--brand-shadow-40)]" : ""}`}
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0 break-words text-[13px] font-semibold leading-snug text-ink">
@@ -8856,7 +8861,8 @@ export default function ReportsApp() {
                 </button>
               ))}
             </div>
-            )}
+              </div>
+            </div>
           </div>
           );
         })

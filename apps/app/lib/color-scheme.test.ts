@@ -20,7 +20,7 @@ import {
 import { MemoryKeyValueStorage } from "./boot-identity.ts";
 import { contrastRatio } from "./brand-color.ts";
 
-const ALKAREEM = "#1fa84a";
+const ALKAREEM = "#c1272d"; // AK red (owner Dec 16)
 
 test("validate: a full scheme normalizes to lowercase hex", () => {
   const parsed = validateColorSchemeInput({
@@ -108,12 +108,12 @@ test("resolve: the default scheme reproduces the Alkareem tokens", () => {
   assert.equal(vars["--brand-solid"], ALKAREEM);
   assert.equal(vars["--brand-grad-2"], ALKAREEM);
   assert.equal(vars["--brand-button-text"], "#ffffff");
-  assert.equal(vars["--color-accent"], "#3ecf6f");
+  assert.equal(vars["--color-accent"], "#e0a83c"); // AK gold
   assert.equal(vars["--color-success"], "#10b981");
   assert.equal(vars["--color-success-text"], DEFAULT_SUCCESS_TEXT);
-  assert.equal(vars["--color-app"], "#0a120d");
-  assert.equal(vars["--color-panel"], "#14211a");
-  assert.equal(vars["--color-ink"], "#eaf3ed");
+  assert.equal(vars["--color-app"], "#140d0d");
+  assert.equal(vars["--color-panel"], "#211414");
+  assert.equal(vars["--color-ink"], "#f7ecec");
   const light = resolveColorSchemeVars({
     businessType: "retail",
     colorScheme: DEFAULT_COLOR_SCHEME,
@@ -121,10 +121,10 @@ test("resolve: the default scheme reproduces the Alkareem tokens", () => {
     mode: "light",
   });
   assert.ok(light);
-  assert.equal(light["--color-accent"], "#0d9a47");
-  assert.equal(light["--color-app"], "#edf7f0");
+  assert.equal(light["--color-accent"], "#a31621");
+  assert.equal(light["--color-app"], "#fbf3ec");
   assert.equal(light["--color-panel"], "#ffffff");
-  assert.equal(light["--color-ink"], "#14231a");
+  assert.equal(light["--color-ink"], "#2a1414");
 });
 
 test("resolve: a custom primary repaints the brand derivation per mode", () => {
@@ -221,7 +221,7 @@ test("presets: Alkareem first, every preset a full two-mode scheme", () => {
       assert.ok(/^#[0-9a-f]{6}$/.test(m.primary), `${preset.id} ${mode}`);
       assert.ok(/^#[0-9a-f]{6}$/.test(m.buttonBg), `${preset.id} ${mode}`);
       // Button text is bold large text (WCAG large-text bar 3:1) —
-      // the live Alkareem look itself is white on #1fa84a (~3.1:1).
+      // the live Alkareem look itself is white on AK red #c1272d.
       assert.ok(
         contrastRatio(m.buttonText, m.buttonBg) >= 3.0,
         `${preset.id} ${mode} button text reads`,

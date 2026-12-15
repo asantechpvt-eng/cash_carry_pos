@@ -838,7 +838,7 @@ button:active:not(:disabled):not(.am-no-press) {
 }
 
 /* ---- Alkareem premium login (owner-approved design, 6 Dec 2026)
-   Split screen: deep-green branding panel (gradient + geometric
+   Split screen: deep AK-red branding panel (gradient + geometric
    pattern + gold divider) beside a floating white card on a soft
    light ground. Scoped to .alk-login-* — only the branded
    tenant's login renders these classes; every other login is
@@ -850,8 +850,8 @@ button:active:not(:disabled):not(.am-no-press) {
 }
 .alk-login-panel {
   background:
-    radial-gradient(120% 90% at 85% 10%, rgb(31 168 74 / 0.55), transparent 55%),
-    linear-gradient(155deg, #0b6e35 0%, #128a42 48%, #1fa84a 100%);
+    radial-gradient(120% 90% at 85% 10%, rgb(212 160 23 / 0.45), transparent 55%),
+    linear-gradient(155deg, #5f0f14 0%, #8f1d22 48%, #c1272d 100%);
 }
 .alk-login-pattern {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23d4af37' stroke-width='1'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 24 L72 48 L48 72 L24 48 Z'/%3E%3Cpath d='M6 6 L24 24 M90 6 L72 24 M6 90 L24 72 M90 90 L72 72'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
@@ -897,7 +897,7 @@ button:active:not(:disabled):not(.am-no-press) {
 .alk-login-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.06);
-  box-shadow: 0 14px 30px -10px rgb(11 110 53 / 0.55);
+  box-shadow: 0 14px 30px -10px rgb(143 29 34 / 0.55);
 }
 .alk-login-btn:active:not(:disabled) {
   transform: translateY(0) scale(0.99);
@@ -928,7 +928,7 @@ button:active:not(:disabled):not(.am-no-press) {
 .rhg-hero {
   background:
     radial-gradient(120% 140% at 88% -20%, rgb(255 255 255 / 0.18), transparent 55%),
-    linear-gradient(150deg, #0b6e35 0%, #128a42 48%, #1fa84a 100%);
+    linear-gradient(150deg, #5f0f14 0%, #8f1d22 48%, #c1272d 100%);
 }
 .rhg-hero-pattern {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23d4af37' stroke-width='1'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 24 L72 48 L48 72 L24 48 Z'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
@@ -2161,3 +2161,148 @@ html[data-theme="light"] .brand-logo-light {
   border-style: solid;
   border-color: var(--color-line3);
 }
+
+/* ---- Retail 13-group menu + AK red/gold scheme (owner order
+   16 Dec 2026: "menu structure 13 groups, roz ka kaam upar, icon +
+   expand arrow animation; color scheme poori AK logo red/gold
+   live+offline, green sirf Cash+").
+
+   .ak-shell is set by AppShell only for the cashcarry tenant (live
+   slug, or the offline local/LAN hostname) — restaurant, bakery
+   and every other tenant render exactly as before. Inside it, the
+   emerald SURFACE utilities the retail pages carry (selected
+   tints, borders, rings, buttons, gradient stops) repaint AK
+   red/gold. text-emerald-* is deliberately NOT remapped: green
+   text is the Cash+ / positive-money sense and stays green. */
+.ak-navgroup {
+  color: var(--color-faint, inherit);
+}
+.ak-navgroup:hover {
+  background: rgb(200 134 50 / 0.12);
+  color: var(--color-ink, inherit);
+}
+.ak-navgroup-icon {
+  background: linear-gradient(145deg, #8f1d22, #c1272d);
+  color: #f5c542;
+  box-shadow: inset 0 0 0 1px rgb(212 160 23 / 0.55);
+}
+.ak-navgroup-active {
+  background: rgb(193 39 45 / 0.08);
+  color: var(--color-ink, inherit);
+}
+.ak-navgroup-arrow {
+  color: #c88632;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ak-navgroup-arrow-open {
+  transform: rotate(90deg);
+}
+/* Expand/collapse height animation (grid-template-rows trick). */
+.shell-navgroup-items {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.25s ease;
+}
+.shell-navgroup-items[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell-navgroup-items,
+  .ak-navgroup-arrow {
+    transition: none;
+  }
+}
+@media screen and (min-width: 1024px) {
+  /* Collapsed icon rail: group headers hide (shell-navgroup rule
+     above) and every group flattens to its icons, open or not. */
+  html[data-sidebar="collapsed"] .shell-navgroup-items {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+.ak-shell .accent-emerald-600 { accent-color: rgb(193 39 45); }
+.ak-shell .bg-emerald-100 { background-color: #f7e8bd; }
+.ak-shell .bg-emerald-400 { background-color: #d4a017; }
+.ak-shell .bg-emerald-50 { background-color: #fdf6e3; }
+.ak-shell .bg-emerald-500 { background-color: rgb(193 39 45); }
+.ak-shell .bg-emerald-500\/10 { background-color: rgb(193 39 45 / 0.1); }
+.ak-shell .bg-emerald-500\/12 { background-color: rgb(193 39 45 / 0.12); }
+.ak-shell .bg-emerald-500\/15 { background-color: rgb(193 39 45 / 0.15); }
+.ak-shell .bg-emerald-500\/20 { background-color: rgb(193 39 45 / 0.2); }
+.ak-shell .bg-emerald-500\/5 { background-color: rgb(193 39 45 / 0.05); }
+.ak-shell .bg-emerald-500\/70 { background-color: rgb(193 39 45 / 0.7); }
+.ak-shell .bg-emerald-600 { background-color: rgb(193 39 45); }
+.ak-shell .bg-emerald-800 { background-color: rgb(127 29 29); }
+.ak-shell .border-emerald-300 { border-color: #d4a017; }
+.ak-shell .border-emerald-400 { border-color: #d4a017; }
+.ak-shell .border-emerald-400\/50 { border-color: rgb(200 134 50 / 0.5); }
+.ak-shell .border-emerald-400\/60 { border-color: rgb(200 134 50 / 0.6); }
+.ak-shell .border-emerald-500 { border-color: rgb(193 39 45); }
+.ak-shell .border-emerald-500\/25 { border-color: rgb(193 39 45 / 0.25); }
+.ak-shell .border-emerald-500\/30 { border-color: rgb(193 39 45 / 0.3); }
+.ak-shell .border-emerald-500\/40 { border-color: rgb(193 39 45 / 0.4); }
+.ak-shell .border-emerald-500\/50 { border-color: rgb(193 39 45 / 0.5); }
+.ak-shell .border-emerald-500\/60 { border-color: rgb(193 39 45 / 0.6); }
+.ak-shell .border-emerald-600 { border-color: rgb(193 39 45); }
+.ak-shell .border-emerald-700 { border-color: rgb(193 39 45); }
+.ak-shell .border-emerald-700\/40 { border-color: rgb(193 39 45 / 0.4); }
+.ak-shell .border-l-emerald-500 { border-left-color: rgb(193 39 45); }
+.ak-shell .border-l-emerald-600 { border-left-color: rgb(193 39 45); }
+.ak-shell .border-t-emerald-500 { border-top-color: rgb(193 39 45); }
+.ak-shell .focus-visible\:ring-emerald-400:focus-visible { --tw-ring-color: #d4a017; }
+.ak-shell .focus-visible\:ring-emerald-400\/80:focus-visible { --tw-ring-color: rgb(200 134 50 / 0.8); }
+.ak-shell .focus-visible\:ring-emerald-500\/60:focus-visible { --tw-ring-color: rgb(193 39 45 / 0.6); }
+.ak-shell .focus\:border-emerald-500\/50:focus { border-color: rgb(193 39 45 / 0.5); }
+.ak-shell .from-emerald-400 { --tw-gradient-from: #d4a017 var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-500 { --tw-gradient-from: rgb(193 39 45) var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-600 { --tw-gradient-from: rgb(193 39 45) var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-600\/80 { --tw-gradient-from: rgb(193 39 45 / 0.8) var(--tw-gradient-from-position); }
+.ak-shell .from-teal-400 { --tw-gradient-from: #d4a017 var(--tw-gradient-from-position); }
+.ak-shell .from-teal-500 { --tw-gradient-from: rgb(193 39 45) var(--tw-gradient-from-position); }
+.ak-shell .from-teal-500\/25 { --tw-gradient-from: rgb(193 39 45 / 0.25) var(--tw-gradient-from-position); }
+.ak-shell .from-teal-500\/35 { --tw-gradient-from: rgb(193 39 45 / 0.35) var(--tw-gradient-from-position); }
+.ak-shell .group:focus-visible .group-focus-visible\:bg-emerald-400 { background-color: #d4a017; }
+.ak-shell .group:hover .group-hover\:bg-emerald-400 { background-color: #d4a017; }
+.ak-shell .hover\:bg-emerald-400:hover { background-color: #d4a017; }
+.ak-shell .hover\:bg-emerald-50:hover { background-color: #fdf6e3; }
+.ak-shell .hover\:bg-emerald-500:hover { background-color: rgb(193 39 45); }
+.ak-shell .hover\:bg-emerald-500\/10:hover { background-color: rgb(193 39 45 / 0.1); }
+.ak-shell .hover\:bg-emerald-500\/20:hover { background-color: rgb(193 39 45 / 0.2); }
+.ak-shell .hover\:bg-emerald-700:hover { background-color: rgb(193 39 45); }
+.ak-shell .hover\:border-emerald-400:hover { border-color: #d4a017; }
+.ak-shell .hover\:border-emerald-400\/50:hover { border-color: rgb(200 134 50 / 0.5); }
+.ak-shell .hover\:border-emerald-400\/80:hover { border-color: rgb(200 134 50 / 0.8); }
+.ak-shell .hover\:border-emerald-500:hover { border-color: rgb(193 39 45); }
+.ak-shell .hover\:border-emerald-500\/40:hover { border-color: rgb(193 39 45 / 0.4); }
+.ak-shell .hover\:border-emerald-500\/50:hover { border-color: rgb(193 39 45 / 0.5); }
+.ak-shell .hover\:border-emerald-500\/55:hover { border-color: rgb(193 39 45 / 0.55); }
+.ak-shell .hover\:shadow-emerald-500\/10:hover { --tw-shadow-color: rgb(193 39 45 / 0.1); }
+.ak-shell .hover\:shadow-emerald-500\/15:hover { --tw-shadow-color: rgb(193 39 45 / 0.15); }
+.ak-shell .ring-emerald-400\/20 { --tw-ring-color: rgb(200 134 50 / 0.2); }
+.ak-shell .ring-emerald-400\/25 { --tw-ring-color: rgb(200 134 50 / 0.25); }
+.ak-shell .ring-emerald-400\/30 { --tw-ring-color: rgb(200 134 50 / 0.3); }
+.ak-shell .ring-emerald-400\/40 { --tw-ring-color: rgb(200 134 50 / 0.4); }
+.ak-shell .ring-emerald-400\/45 { --tw-ring-color: rgb(200 134 50 / 0.45); }
+.ak-shell .ring-emerald-500 { --tw-ring-color: rgb(193 39 45); }
+.ak-shell .ring-emerald-500\/20 { --tw-ring-color: rgb(193 39 45 / 0.2); }
+.ak-shell .ring-emerald-500\/60 { --tw-ring-color: rgb(193 39 45 / 0.6); }
+.ak-shell .ring-emerald-500\/70 { --tw-ring-color: rgb(193 39 45 / 0.7); }
+.ak-shell .shadow-emerald-900\/20 { --tw-shadow-color: rgb(127 29 29 / 0.2); }
+.ak-shell .to-emerald-400 { --tw-gradient-to: #d4a017 var(--tw-gradient-to-position); }
+.ak-shell .to-emerald-500 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
+.ak-shell .to-emerald-600 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
+.ak-shell .to-green-600 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-400 { --tw-gradient-to: #d4a017 var(--tw-gradient-to-position); }
+.ak-shell .to-teal-400\/40 { --tw-gradient-to: rgb(200 134 50 / 0.4) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-400\/55 { --tw-gradient-to: rgb(200 134 50 / 0.55) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-600 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-800 { --tw-gradient-to: rgb(127 29 29) var(--tw-gradient-to-position); }
+.ak-shell .via-emerald-700 { --tw-gradient-via: rgb(193 39 45) var(--tw-gradient-via-position); }
+.ak-shell .bg-emerald-500\/\[0\.07\] { background-color: rgb(193 39 45 / 0.07); }
+.ak-shell .bg-emerald-500\/\[0\.06\] { background-color: rgb(193 39 45 / 0.06); }
+.ak-shell .from-emerald-500\/\[0\.07\] { --tw-gradient-from: rgb(193 39 45 / 0.07) var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-600\/80 { --tw-gradient-from: rgb(193 39 45 / 0.8) var(--tw-gradient-from-position); }

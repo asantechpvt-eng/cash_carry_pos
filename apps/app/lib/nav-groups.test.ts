@@ -5,8 +5,14 @@ import assert from "node:assert/strict";
 import {
   NAV_GROUPS,
   NAV_GROUP_BY_HREF,
+  RETAIL_NAV_GROUPS,
+  RETAIL_NAV_GROUP_BY_HREF,
   groupNavItems,
+  groupRetailNavItems,
   navGroupsAreValid,
+  parseRetailNavGroupState,
+  retailNavGroupForHref,
+  retailNavGroupOpen,
 } from "./nav-groups.ts";
 
 // Every href in AppShell's NAV list (plus the two incoming sibling
@@ -169,4 +175,98 @@ test("the two ledgers sit together in Finance, Customer Ledger once (owner Dec 9
     grouped.map((g) => g.id),
     ["finance"],
   );
+});
+
+// Retail 13-group menu (owner order 16 Dec 2026): roz ka kaam upar,
+// naam wohi, duplicate nahi. Every retail-visible sidebar href.
+const RETAIL_VISIBLE_HREFS = [
+  "/",
+  "/retail/counter",
+  "/retail/dashboard",
+  "/retail/day-close",
+  "/retail/owner-day-close",
+  "/retail/reports",
+  "/retail/schemes",
+  "/retail/expenses",
+  "/retail/sales",
+  "/retail/top-selling",
+  "/retail/manual-profits",
+  "/retail/accounts/transactions",
+  "/retail/customers",
+  "/retail/credit",
+  "/retail/suppliers",
+  "/retail/ledgers/suppliers",
+  "/retail/h-office",
+  "/my-salary",
+  "/my-attendance",
+  "/my-requests",
+  "/payroll",
+  "/retail/products",
+  "/retail/departments",
+  "/retail/branches",
+  "/retail/categories",
+  "/retail/prices",
+  "/retail/branch-prices",
+  "/retail/stock",
+  "/retail/purchases",
+  "/retail/purchase-returns",
+  "/retail/transfers",
+  "/retail/settings",
+  "/retail/users",
+];
+
+test("retail menu: exactly 13 groups, Daily Work first", () => {
+  assert.equal(RETAIL_NAV_GROUPS.length, 13);
+  assert.deepEqual(
+    RETAIL_NAV_GROUPS.map((g) => g.label),
+    [
+      "Daily Work", "Dashboard", "Sales", "Customer", "Supplier",
+      "Products", "Stock", "Purchase", "Finance", "Reports",
+      "Staff", "Shop Setup", "Help",
+    ],
+  );
+  assert.equal(new Set(RETAIL_NAV_GROUPS.map((g) => g.id)).size, 13);
+});
+
+test("retail menu: every visible item in exactly one group, none dropped, no duplicates", () => {
+  const grouped = groupRetailNavItems(
+    RETAIL_VISIBLE_HREFS.map((href) => ({ href })),
+  );
+  const flat = grouped.flatMap((g) => g.items.map((i) => i.href));
+  assert.equal(flat.length, RETAIL_VISIBLE_HREFS.length);
+  assert.equal(new Set(flat).size, flat.length);
+  assert.deepEqual(new Set(flat), new Set(RETAIL_VISIBLE_HREFS));
+  for (const href of RETAIL_VISIBLE_HREFS) {
+    assert.ok(RETAIL_NAV_GROUP_BY_HREF[href], `${href} unmapped`);
+  }
+});
+
+test("retail menu: daily work holds Sale And Return + both closes, upar", () => {
+  const grouped = groupRetailNavItems(
+    RETAIL_VISIBLE_HREFS.map((href) => ({ href })),
+  );
+  assert.equal(grouped[0].id, "daily");
+  assert.deepEqual(
+    grouped[0].items.map((i) => i.href),
+    ["/retail/counter", "/retail/day-close", "/retail/owner-day-close"],
+  );
+  assert.equal(retailNavGroupForHref("/retail/credit"), "customer");
+  assert.equal(retailNavGroupForHref("/retail/ledgers/suppliers"), "supplier");
+  assert.equal(retailNavGroupForHref("/retail/reports?report=audit"), "reports");
+  assert.equal(retailNavGroupForHref("/assistant"), "help");
+  assert.equal(retailNavGroupForHref("/some-future-page"), "dashboard");
+});
+
+test("retail menu: first three groups open by default, stored choice wins", () => {
+  assert.equal(retailNavGroupOpen({}, "daily"), true);
+  assert.equal(retailNavGroupOpen({}, "dashboard"), true);
+  assert.equal(retailNavGroupOpen({}, "sales"), true);
+  assert.equal(retailNavGroupOpen({}, "reports"), false);
+  assert.equal(retailNavGroupOpen({ reports: true }, "reports"), true);
+  assert.equal(retailNavGroupOpen({ daily: false }, "daily"), false);
+  assert.deepEqual(parseRetailNavGroupState('{"daily":false,"junk":true,"sales":"x"}'), {
+    daily: false,
+  });
+  assert.deepEqual(parseRetailNavGroupState("not json"), {});
+  assert.deepEqual(parseRetailNavGroupState(null), {});
 });

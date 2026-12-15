@@ -10894,7 +10894,7 @@ export default function CounterApp() {
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#1fa84a] px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#178a3d] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1fa84a]/40"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#c1272d] px-4 py-3 text-sm font-extrabold text-white shadow-sm ring-1 ring-[#d4a017]/60 transition hover:bg-[#a31621] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#c1272d]/40"
                   onClick={() => answerPendingNegativeAdd(true)}
                 >
                   Yes, add item

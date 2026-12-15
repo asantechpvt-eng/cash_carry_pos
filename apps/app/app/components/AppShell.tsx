@@ -86,7 +86,12 @@ import { toggleSidebar } from "@/lib/sidebar";
 import { dispatchRetailRefresh } from "@/lib/retail-refresh";
 import { hasUnsavedWork } from "@/lib/unsaved-work";
 import { BRAND_COPY_RETAIL, getBrandCopy } from "@/lib/brand-copy";
-import { getTenantBranding } from "@/lib/tenant-branding";
+import {
+  akBrandColor,
+  akColorScheme,
+  getTenantBranding,
+  getTenantBrandingByHostname,
+} from "@/lib/tenant-branding";
 import {
   isWideShellRoute,
   shellContentClass,
@@ -150,7 +155,15 @@ import {
   navHiddenByBusinessType,
   type BusinessType,
 } from "@/lib/business-type";
-import { groupNavItems } from "@/lib/nav-groups";
+import {
+  groupNavItems,
+  groupRetailNavItems,
+  parseRetailNavGroupState,
+  retailNavGroupForHref,
+  retailNavGroupOpen,
+  RETAIL_NAV_GROUPS_STORAGE_KEY,
+  type RetailNavGroupId,
+} from "@/lib/nav-groups";
 import {
   subscriptionDaysText,
   type SubscriptionBadge,
@@ -308,6 +321,21 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/users", label: "Users", icon: IconCustomers },
   { href: "/settings", label: "Settings", icon: IconSettings },
 ];
+
+// Retail group header icons (lib/nav-groups.ts icon keys).
+const RETAIL_GROUP_ICONS: Record<string, Icon> = {
+  till: IconTill,
+  home: IconHome,
+  reports: IconReports,
+  customers: IconCustomers,
+  inventory: IconInventory,
+  products: IconProducts,
+  orders: IconOrders,
+  accounting: IconAccounting,
+  payroll: IconPayroll,
+  settings: IconSettings,
+  assistant: IconAssistant,
+};
 
 const BARE_PREFIXES = ["/login", "/pin", "/platform", "/store"];
 
@@ -1760,9 +1788,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const cached =
       loadCachedBrandColor(bootStorage, slug) ??
       readTillSnapshotBrandColor(bootStorage);
-    if (cached) setBrandColor(cached);
+    if (cached) setBrandColor(akBrandColor(slug, cached));
     const cachedScheme = loadCachedColorScheme(bootStorage, slug);
-    if (cachedScheme) setColorScheme(cachedScheme);
+    if (cachedScheme) setColorScheme(akColorScheme(slug, cachedScheme));
     let cancelled = false;
     void (async () => {
       try {
@@ -1780,9 +1808,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           typeof d.settings?.brand_color === "string"
             ? d.settings.brand_color
             : null;
-        setBrandColor(live);
-        saveCachedBrandColor(bootStorage, slug, live);
-        const liveScheme = parseColorScheme(d.settings?.color_scheme);
+        const akLive = akBrandColor(slug, live);
+        setBrandColor(akLive);
+        saveCachedBrandColor(bootStorage, slug, akLive);
+        const liveScheme = akColorScheme(
+          slug,
+          parseColorScheme(d.settings?.color_scheme),
+        );
         setColorScheme(liveScheme);
         saveCachedColorScheme(bootStorage, slug, liveScheme);
       } catch {
@@ -1804,7 +1836,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     // the CSS default). The old code returned before addEventListener
     // whenever vars was null, i.e. exactly the baseline state.
     const onChange = (e: Event) => {
-      const next = parseColorScheme((e as CustomEvent).detail);
+      const next = akColorScheme(
+        me?.tenant?.slug,
+        parseColorScheme((e as CustomEvent).detail),
+      );
       setColorScheme(next);
       saveCachedColorScheme(bootStorage, me?.tenant?.slug ?? null, next);
     };
@@ -1950,6 +1985,53 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const prevPathnameRef = useRef<string | null>(null);
   const cameFromRef = useRef<string | null>(null);
   const [lastVisitedHref, setLastVisitedHref] = useState<string | null>(null);
+  // Retail 13-group menu (owner order 16 Dec 2026): collapsible
+  // group headers, roz ka kaam upar, open choices persisted on the
+  // device. Hooks sit above the bare return (React #310 rule).
+  const [retailGroupState, setRetailGroupState] = useState<
+    Partial<Record<RetailNavGroupId, boolean>>
+  >({});
+  useEffect(() => {
+    try {
+      setRetailGroupState(
+        parseRetailNavGroupState(
+          window.localStorage.getItem(RETAIL_NAV_GROUPS_STORAGE_KEY),
+        ),
+      );
+    } catch {
+      /* storage blocked — defaults rule */
+    }
+  }, []);
+  const toggleRetailGroup = (id: RetailNavGroupId, open: boolean) => {
+    setRetailGroupState((prev) => {
+      const next = { ...prev, [id]: !open };
+      try {
+        window.localStorage.setItem(
+          RETAIL_NAV_GROUPS_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+      } catch {
+        /* best-effort */
+      }
+      return next;
+    });
+  };
+  // The group holding the current page opens on navigation (the
+  // owner can still close it by hand afterwards).
+  useEffect(() => {
+    if (me?.businessType !== "retail") return;
+    const id = retailNavGroupForHref(pathname);
+    setRetailGroupState((prev) =>
+      prev[id] === true ? prev : { ...prev, [id]: true },
+    );
+  }, [pathname, me?.businessType]);
+  // AK shell (owner order 16 Dec 2026): the cashcarry tenant — live
+  // slug or the offline local/LAN hostname — carries .ak-shell so
+  // globals.css paints the AK red/gold scheme (green sirf Cash+).
+  const [akHost, setAkHost] = useState(false);
+  useEffect(() => {
+    setAkHost(!!getTenantBrandingByHostname(window.location.hostname));
+  }, []);
   const saveNavScrollTop = (scrollTop: number) => {
     // While Find filters the list its height collapses and the
     // browser clamps scrollTop — saving that clamp would destroy
@@ -2216,11 +2298,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             setMobileNavOpen(false);
             setNavQuery("");
           }}
-          className={`shell-navlink group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+          className={`shell-navlink group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] ${
             active
               ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
               : lastVisited
-                ? "bg-emerald-500/10 text-ink ring-1 ring-emerald-500/50"
+                ? "bg-[var(--brand-chip-bg)] text-ink ring-1 ring-[var(--brand-shadow-40)]"
                 : "text-muted brand-navhover hover:text-ink"
           }`}
         >
@@ -2244,7 +2326,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             ) : (
               <span
-                className="shell-navdot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/60"
+                className="shell-navdot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-solid)] opacity-50"
                 aria-hidden="true"
               />
             ))}
@@ -2264,11 +2346,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           setMobileNavOpen(false);
           setNavQuery("");
         }}
-        className={`shell-navlink group relative flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+        className={`shell-navlink group relative flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] ${
           active
             ? "bg-grad-primary text-white shadow-md brand-sel-shadow"
             : lastVisited
-              ? "bg-emerald-500/10 text-ink ring-1 ring-emerald-500/50"
+              ? "bg-[var(--brand-chip-bg)] text-ink ring-1 ring-[var(--brand-shadow-40)]"
               : "text-muted brand-navhover hover:text-ink"
         }`}
       >
@@ -2345,7 +2427,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // is byte-identical.
   return (
     <div
-      className={`min-h-screen${isRetailFamilyBusinessType(me?.businessType) ? " retail-shell" : ""}${hideRetailSidebar ? " retail-no-sidebar" : ""}${mobileNavOpen ? " mobile-nav-open" : ""}`}
+      className={`min-h-screen${isRetailFamilyBusinessType(me?.businessType) ? " retail-shell" : ""}${tenantBranding || (akHost && me?.businessType === "retail") ? " ak-shell" : ""}${hideRetailSidebar ? " retail-no-sidebar" : ""}${mobileNavOpen ? " mobile-nav-open" : ""}`}
     >
       {/* Branded tenant: React hoists this <title> to <head>, so
           the browser tab carries the shop name through every
@@ -2503,7 +2585,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               }}
               placeholder="Find…"
               aria-label="Find in menu"
-              className="w-full rounded-lg border border-line bg-inset py-2 pl-9 pr-8 text-sm text-ink placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+              className="w-full rounded-lg border border-line bg-inset py-2 pl-9 pr-8 text-sm text-ink placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)]"
             />
             {navQuery !== "" && (
               <button
@@ -2530,11 +2612,72 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               No matching menu item.
             </p>
           ) : (
-            // Grouped sidebar (25 Oct 2026, owner order): the same
-            // visible entries, under small plain-text section
-            // headers. Headers are labels only — never links or
-            // buttons — and a group with no visible entries renders
-            // nothing at all.
+            // Retail menu (owner order 16 Dec 2026): exactly 13
+            // groups, Daily Work upar, collapsible headers with
+            // icon + rotating arrow + height animation, AK
+            // red/gold. Search auto-expands every matching group.
+            // Non-retail keeps the grouped sidebar below (25 Oct
+            // 2026): plain-text section headers, labels only.
+            me?.businessType === "retail" ? (
+              groupRetailNavItems(searchedNavItems).map((group) => {
+                const searching = navQuery.trim() !== "";
+                const open =
+                  searching || retailNavGroupOpen(retailGroupState, group.id);
+                const GroupIcon = RETAIL_GROUP_ICONS[group.icon] ?? IconHome;
+                const hasActive = group.items.some((i) =>
+                  isActive(pathname, i.href),
+                );
+                return (
+                  <div
+                    key={group.id}
+                    className="shell-navgroup-wrap pt-2 first:pt-0"
+                  >
+                    <button
+                      type="button"
+                      data-nav-group={group.id}
+                      aria-expanded={open}
+                      onClick={() => toggleRetailGroup(group.id, open)}
+                      className={`shell-navgroup ak-navgroup flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold uppercase tracking-[0.08em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] ${
+                        hasActive ? "ak-navgroup-active" : "text-faint"
+                      }`}
+                    >
+                      <span className="ak-navgroup-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full">
+                        <GroupIcon className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {group.label}
+                      </span>
+                      <span className="shell-navcount rounded-full bg-inset px-1.5 py-px text-[10px] font-bold normal-case tracking-normal text-muted ring-1 ring-inset ring-line">
+                        {group.items.length}
+                      </span>
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className={`ak-navgroup-arrow h-3.5 w-3.5 shrink-0 ${open ? "ak-navgroup-arrow-open" : ""}`}
+                      >
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </button>
+                    <div
+                      className="shell-navgroup-items"
+                      data-open={open ? "true" : "false"}
+                      inert={!open}
+                    >
+                      <div className="min-h-0 overflow-hidden">
+                        <div className="space-y-1 pt-1">
+                          {group.items.map(navLink)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
             groupNavItems(searchedNavItems).map((group) => (
               <div key={group.id} className="shell-navgroup-wrap pt-4 first:pt-0">
                 <p
@@ -2555,6 +2698,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="space-y-1">{group.items.map(navLink)}</div>
               </div>
             ))
+            )
           )}
           <div className="space-y-3 border-t border-line px-4 py-4">
             {me?.businessType !== "retail" && me?.tenant?.slug && me?.features?.online_store && (
@@ -2564,7 +2708,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 rel="noreferrer"
                 title="Online store"
                 aria-label="Online store"
-                className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)]"
               >
                 <IconStore className="h-5 w-5 shrink-0" />
                 <span className="shell-navlabel">Online store</span>
@@ -2577,7 +2721,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               disabled={updateBusy}
               title="Check for updates"
               aria-label="Update"
-              className="shell-navlink flex w-full items-center gap-3 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:opacity-60"
+              className="shell-navlink ak-update-btn flex w-full items-center gap-3 rounded-lg bg-grad-primary px-3 py-2.5 text-sm font-bold text-white shadow-sm ring-1 ring-[#d4a017]/60 transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] disabled:opacity-60"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
               <span className="shell-navlabel">
@@ -2597,13 +2741,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </button>
             {updateInfo?.status === "downloading" && (
               <div className="shell-navlabel px-1" aria-label={`Update downloading ${updateInfo.percent ?? 0} percent`}>
-                <div className="h-2 overflow-hidden rounded-full bg-emerald-100">
+                <div className="h-2 overflow-hidden rounded-full bg-[var(--brand-chip-bg)]">
                   <div
-                    className="h-full rounded-full bg-emerald-600 transition-all"
+                    className="h-full rounded-full bg-grad-primary transition-all"
                     style={{ width: `${updateInfo.percent ?? 0}%` }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                <p className="mt-1 text-[11px] font-semibold text-[var(--color-accent)]">
                   Update downloading… {updateInfo.percent ?? 0}%
                   {updateInfo.version ? ` (v${updateInfo.version})` : ""}
                 </p>
@@ -2613,7 +2757,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               href="/account"
               title="Account & PIN"
               aria-label="Account & PIN"
-              className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+              className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)]"
             >
               <IconLock className="h-5 w-5 shrink-0" />
               <span className="shell-navlabel">Account &amp; PIN</span>
@@ -2638,12 +2782,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         bottom card). Real role, real state. */}
                     {retailCompact && (
                       <span className="mt-1 flex items-center gap-1.5">
-                        <span className="rounded-full bg-emerald-500/12 px-1.5 py-px text-[10px] font-bold capitalize text-emerald-300">
+                        <span className="rounded-full bg-[var(--brand-chip-bg)] px-1.5 py-px text-[10px] font-bold capitalize text-[var(--color-accent)]">
                           {me?.role ?? "staff"}
                         </span>
                         <span className="flex items-center gap-1 text-[10px] font-semibold text-muted">
                           <span
-                            className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                            className="h-1.5 w-1.5 rounded-full bg-[var(--brand-solid)]"
                             aria-hidden="true"
                           />
                           Signed in
@@ -2690,7 +2834,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open menu"
               title="Open menu"
-              className="flex h-10 w-10 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-raised/70 text-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 active:scale-95 lg:hidden"
+              className="flex h-10 w-10 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-raised/70 text-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] active:scale-95 lg:hidden"
             >
               <span aria-hidden="true" className="flex flex-col items-center gap-[5px]">
                 <span className="block h-[2px] w-5 rounded bg-current" />
@@ -2814,8 +2958,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       <IconRefresh className={`h-3.5 w-3.5 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
                       <span>Sync</span>
                       {syncInfo.configured ? (
-                        <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-200 ring-1 ring-emerald-400/50">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        <span className="flex items-center gap-1 rounded-full bg-[#d4a017]/25 px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#ffe9a8] ring-1 ring-[#d4a017]/70">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" />
                           Connected
                         </span>
                       ) : (
@@ -2841,7 +2985,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold min-[420px]:inline-flex ${
                         offline
                           ? "bg-amber-500/12 text-amber-300"
-                          : "bg-emerald-500/12 text-emerald-300"
+                          : "bg-[var(--brand-chip-bg)] text-[var(--color-accent)]"
                       }`}
                     >
                       {offline ? "● Offline" : "● Online"}
@@ -2854,7 +2998,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         : "px-3 py-1.5 text-xs"
                     } ${
                       me?.pinVerified
-                        ? "bg-emerald-500/12 text-emerald-300"
+                        ? "bg-[var(--brand-chip-bg)] text-[var(--color-accent)]"
                         : "bg-amber-500/12 text-amber-300"
                     }`}
                   >
@@ -2924,7 +3068,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                  className={`flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] ${
                     active
                       ? "bg-grad-primary text-white shadow-sm brand-sel-shadow"
                       : "bg-inset text-muted hover:text-ink"
@@ -3095,7 +3239,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Connection</p>
-                  <p className={`mt-1 text-sm font-extrabold ${syncInfo.configured ? "text-emerald-700" : "text-red-700"}`}>
+                  <p className={`mt-1 text-sm font-extrabold ${syncInfo.configured ? "text-[#92600a]" : "text-red-700"}`}>
                     {syncInfo.configured ? "Connected" : "Not connected"}
                   </p>
                 </div>
@@ -3107,7 +3251,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Pending bills</p>
-                  <p className={`mt-1 text-sm font-extrabold ${(syncInfo.pending ?? 0) > 0 ? "text-red-700" : "text-emerald-700"}`}>
+                  <p className={`mt-1 text-sm font-extrabold ${(syncInfo.pending ?? 0) > 0 ? "text-red-700" : "text-[#92600a]"}`}>
                     {syncInfo.pending ?? 0}
                   </p>
                 </div>
@@ -3187,7 +3331,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </form>
               ) : (
                 <div className="space-y-3">
-                  <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                  <p className="rounded-2xl bg-[#fdf6e3] px-4 py-3 text-sm font-semibold text-[#6b4e00] ring-1 ring-[#d4a017]/50">
                     {syncInfo.running
                       ? "Sync is running in the background. Punching will not slow down."
                       : syncInfo.fullImportCompletedAt
@@ -3207,7 +3351,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     disabled={syncInfo.running}
-                    className="w-full rounded-2xl bg-emerald-600 px-4 py-3.5 text-base font-black text-white shadow transition hover:bg-emerald-500 disabled:opacity-60"
+                    className="w-full rounded-2xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#d4a017]/70 transition hover:brightness-110 disabled:opacity-60"
                     onClick={async () => {
                       const bridge = (window as unknown as { offlineApp?: { syncNow?: (quiet: boolean) => Promise<boolean> } }).offlineApp;
                       await bridge?.syncNow?.(true).catch(() => {});
@@ -3253,7 +3397,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               )}
 
               {syncMsg ? (
-                <p className={`rounded-2xl px-4 py-3 text-sm font-bold ring-1 ${syncMsg.ok ? "bg-emerald-50 text-emerald-900 ring-emerald-200" : "bg-red-50 text-red-800 ring-red-200"}`}>
+                <p className={`rounded-2xl px-4 py-3 text-sm font-bold ring-1 ${syncMsg.ok ? "bg-[#fdf6e3] text-[#6b4e00] ring-[#d4a017]/50" : "bg-red-50 text-red-800 ring-red-200"}`}>
                   {syncMsg.text}
                 </p>
               ) : null}

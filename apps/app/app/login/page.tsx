@@ -639,7 +639,7 @@ export default function LoginPage() {
                 type="checkbox"
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#1fa84a]"
+                className="h-4 w-4 rounded accent-[#c1272d]"
               />
               {hasSavedLoginBridge
                 ? "Remember username and password"
@@ -702,7 +702,7 @@ export default function LoginPage() {
         <section className="alk-login-panel alk-anim-panel relative flex flex-col items-center justify-center overflow-hidden px-6 py-10 text-center lg:min-h-screen lg:w-[46%] lg:py-0">
           <div className="alk-login-pattern absolute inset-0" aria-hidden="true" />
           <div
-            className="alk-login-glow -left-24 top-1/4 h-72 w-72 bg-emerald-300/25"
+            className="alk-login-glow -left-24 top-1/4 h-72 w-72 bg-[#d4a017]/25"
             aria-hidden="true"
           />
           <div
@@ -742,7 +742,7 @@ export default function LoginPage() {
         </section>
         <section className="relative flex flex-1 items-center justify-center bg-app px-4 py-10 lg:py-0">
           <div
-            className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl"
+            className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-[#c1272d]/10 blur-3xl"
             aria-hidden="true"
           />
           <div

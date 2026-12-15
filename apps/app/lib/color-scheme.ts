@@ -82,32 +82,33 @@ export type FullColorScheme = Record<
 >;
 
 /**
- * The Alkareem look, field for field — EXACTLY the live light/dark
- * tokens (globals.css @theme + the light block) and the saved brand
- * colour #1fa84a. A scheme that equals this renders pixel-identically
- * to no scheme at all; it is also the "Reset to default" target and
- * the base every preset and every partial save merges onto.
+ * The Alkareem look, field for field — AK logo red/gold (owner
+ * order 16 Dec 2026: "color scheme poori AK logo red/gold live+
+ * offline, green sirf Cash+"; red #c1272d / gold #c88632 sampled
+ * from the AK logo, lib/tenant-branding.ts). It is the "Reset to
+ * default" target and the base every preset and every partial save
+ * merges onto. Success stays green — Cash+ sense only.
  */
 export const DEFAULT_COLOR_SCHEME: FullColorScheme = {
   light: {
-    primary: "#1fa84a",
-    buttonBg: "#1fa84a",
+    primary: "#c1272d",
+    buttonBg: "#c1272d",
     buttonText: "#ffffff",
-    accent: "#0d9a47",
+    accent: "#a31621",
     success: "#10b981",
-    background: "#edf7f0",
+    background: "#fbf3ec",
     surface: "#ffffff",
-    text: "#14231a",
+    text: "#2a1414",
   },
   dark: {
-    primary: "#1fa84a",
-    buttonBg: "#1fa84a",
+    primary: "#c1272d",
+    buttonBg: "#c1272d",
     buttonText: "#ffffff",
-    accent: "#3ecf6f",
+    accent: "#e0a83c",
     success: "#10b981",
-    background: "#0a120d",
-    surface: "#14211a",
-    text: "#eaf3ed",
+    background: "#140d0d",
+    surface: "#211414",
+    text: "#f7ecec",
   },
 };
 
@@ -245,7 +246,7 @@ function guardTextOnSurface(
  *
  * `brandColor` is the tenant's saved brand_color (the fallback for
  * the primary when the scheme does not set one) — for cashcarry
- * that is #1fa84a, so a partial scheme never regresses the Alkareem
+ * that is the AK red, so a partial scheme never regresses the Alkareem
  * look.
  */
 export function resolveColorSchemeVars(input: {
@@ -268,7 +269,7 @@ export function resolveColorSchemeVars(input: {
     modeValue[field] ?? defaults[field];
   // The primary: the scheme's own value, else the tenant's saved
   // brand colour, else the scheme default — for cashcarry the brand
-  // colour is #1fa84a, so a partial scheme never regresses the
+  // colour is the AK red, so a partial scheme never regresses the
   // Alkareem look.
   const primaryResolved =
     modeValue.primary ??
@@ -397,7 +398,7 @@ function preset(
 export const COLOR_SCHEME_PRESETS: ColorSchemePreset[] = [
   {
     id: "alkareem",
-    label: "Alkareem Green (default)",
+    label: "Alkareem Red/Gold (default)",
     scheme: DEFAULT_COLOR_SCHEME,
   },
   preset("royal-blue", "Royal Blue", "#1d4ed8", "#1d4ed8", "#60a5fa"),

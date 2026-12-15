@@ -35,18 +35,34 @@ export interface TenantBranding {
   iconSrc: string;
   /** Accent hex — MUST match tenant_settings.brand_color. */
   color: string;
+  /** Secondary accent hex (AK gold), when the brand carries one. */
+  gold?: string;
 }
 
+/**
+ * AK logo colours, sampled from public/branding/alkareem-logo.png
+ * (red ≈ #d71213, gold ≈ #c88632; deepened a step for UI text/
+ * button contrast). Owner order 16 Dec 2026: poori colour scheme
+ * AK logo red/gold, live + offline same — green sirf Cash+ ke liye.
+ */
+export const AK_RED = "#c1272d";
+export const AK_GOLD = "#c88632";
+/** The pre-16-Dec Alkareem green, remapped wherever it still sits
+ * (DB row before migration 243, on-device caches). */
+export const AK_OLD_GREEN = "#1fa84a";
+
 const TENANT_BRANDING: Record<string, TenantBranding> = {
-  // Alkareem Cash and Carry, Hasilpur — AK monogram on gold,
-  // green primary (owner's 6 Dec 2026 app decision).
+  // Alkareem Cash and Carry, Hasilpur — AK monogram, red primary
+  // + gold secondary (owner order 16 Dec 2026, superseding the
+  // 6 Dec green: "color scheme poori AK logo red/gold").
   cashcarry: {
     slug: "cashcarry",
     displayName: "Alkareem Cash and Carry",
     tagline: "Quality Products • Best Prices",
     logoSrc: "/branding/alkareem-logo.png",
     iconSrc: "/branding/alkareem-icon-192.png",
-    color: "#1fa84a",
+    color: AK_RED,
+    gold: AK_GOLD,
   },
 };
 
@@ -101,4 +117,65 @@ export function getTenantBrandingByHostname(
 ): TenantBranding | null {
   const slug = brandingSlugFromHostname(hostname);
   return slug ? (TENANT_BRANDING[slug] ?? null) : null;
+}
+
+// ---- AK red/gold remap (owner order 16 Dec 2026) -------------------
+// Migration 243 rewrites the cashcarry tenant_settings row, but a
+// device can still paint from the old green first: the shell's
+// on-device brand/scheme caches and the till snapshot all predate
+// the change. These pure remaps run in AppShell wherever a saved
+// colour enters, so live and offline paint AK red/gold from the
+// first frame. Only the exact old Alkareem green (and its scheme
+// companions) move — any other colour the owner saved himself is
+// respected untouched.
+
+const AK_SCHEME_REMAP: Readonly<Record<string, string>> = {
+  "#1fa84a": AK_RED, // old primary / buttonBg
+  "#0d9a47": "#a31621", // old light accent -> deep AK red
+  "#3ecf6f": "#e0a83c", // old dark accent -> AK gold (bright step)
+  "#edf7f0": "#fbf3ec", // old light background -> warm cream
+  "#14231a": "#2a1414", // old light text -> warm ink
+  "#0a120d": "#140d0d", // old dark background
+  "#14211a": "#211414", // old dark surface
+  "#eaf3ed": "#f7ecec", // old dark text
+  // success (#10b981) deliberately NOT remapped: green sirf Cash+.
+};
+
+/** Saved brand colour with the old Alkareem green remapped to AK
+ * red (cashcarry only; every other tenant/value untouched). */
+export function akBrandColor(
+  slug: unknown,
+  color: string | null,
+): string | null {
+  if (!getTenantBranding(slug) || !color) return color;
+  return color.trim().toLowerCase() === AK_OLD_GREEN ? AK_RED : color;
+}
+
+/** Saved colour scheme with old Alkareem-green fields remapped to
+ * AK red/gold (cashcarry only). Shape-preserving: unknown fields
+ * and non-string values pass through exactly. */
+export function akColorScheme<T>(slug: unknown, scheme: T): T {
+  if (!getTenantBranding(slug) || !scheme || typeof scheme !== "object") {
+    return scheme;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [mode, fields] of Object.entries(
+    scheme as Record<string, unknown>,
+  )) {
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
+      out[mode] = fields;
+      continue;
+    }
+    const next: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(
+      fields as Record<string, unknown>,
+    )) {
+      next[field] =
+        typeof value === "string"
+          ? (AK_SCHEME_REMAP[value.trim().toLowerCase()] ?? value)
+          : value;
+    }
+    out[mode] = next;
+  }
+  return out as T;
 }

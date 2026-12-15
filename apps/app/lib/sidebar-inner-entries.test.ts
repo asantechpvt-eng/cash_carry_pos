@@ -299,9 +299,17 @@ test("Customer once in menu (asal ledger); A-03/A-04 are report names only (owne
     1,
     "exactly one Supplier sidebar entry",
   );
+  // Dec 15, 2026: Customer / Customer Ledger are two clearly named
+  // entries (client could not find either) — Customer Ledger is the
+  // asal ledger where payment is recorded, listed exactly once.
+  assert.equal(
+    (nav.match(/label: "Customer Ledger"/g) ?? []).length,
+    1,
+    "exactly one Customer Ledger sidebar entry",
+  );
   assert.ok(
-    nav.includes('{ href: "/retail/credit", label: "Customer"'),
-    "the one entry is the asal ledger where payment is recorded",
+    nav.includes('{ href: "/retail/credit", label: "Customer Ledger"'),
+    "the Customer Ledger entry is the asal ledger where payment is recorded",
   );
   assert.ok(
     !nav.includes('{ href: "/retail/ledgers/customers", label:'),
