@@ -1095,7 +1095,7 @@ export default function UsersApp() {
               onClick={() => setTabPopup(null)}
             >
               <div
-                className="flex max-h-[94vh] w-[96vw] max-w-6xl flex-col rounded-2xl bg-panel p-4 shadow-xl"
+                className="flex max-h-[94vh] w-[96vw] max-w-6xl flex-col rounded-2xl bg-panel p-3 shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="mb-0.5 flex items-start justify-between gap-3">
@@ -1149,7 +1149,7 @@ export default function UsersApp() {
                         {tabPopup.draftInner.length} of {tab.inner.length} ticked
                       </span>
                     </div>
-                    <div className="grid min-h-0 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 md:grid-cols-3 xl:grid-cols-4">
+                    <div className="grid min-h-0 grid-cols-2 gap-1 overflow-y-auto pr-0.5 md:grid-cols-3 xl:grid-cols-4">
                       {defs.map((d) => {
                         const ceilingLocked = !roleCanHoldPermission(u.role_name, d.key);
                         const actorLocked = !isOwner && !myPermissions.includes(d.key);
@@ -1159,7 +1159,7 @@ export default function UsersApp() {
                         return (
                           <label
                             key={d.key}
-                            className={`flex items-center gap-1.5 rounded-md border border-line px-2 py-1.5 ${
+                            className={`flex items-center gap-1.5 rounded-md border border-line px-2 py-1 ${
                               locked ? "opacity-50" : "hover:bg-white/5"
                             }`}
                           >
