@@ -137,3 +137,17 @@ na ho."
   deleted outright on live, not deactivated) do not yet travel
   as tombstones; deactivation does. Expense/receiving/Head
   Office/day-close push receivers are still the next slice.
+
+## Header Sync popup + token-free registration (owner Dec 16, 2026)
+
+Sidebar Sync panel removed. The AK red/gold **Sync** button in the
+top header opens a premium popup (connection, last sync, pending
+bills, Sync Now, Auto ON/OFF + interval). First connection is
+token-free for the owner: sign in once in the popup with the live
+owner account; `POST /api/offline-sync/register` verifies that
+active owner of the pinned Alkareem shop (rate-limited, generic
+error) and issues the device credential directly to the main
+computer over HTTPS. The owner never sees or pastes a token.
+First sync is the full live-data snapshot above; later syncs are
+delta only, background, and never slow punching. Cash+ stays
+green and Cash- stays red with minus everywhere hisaab is shown.

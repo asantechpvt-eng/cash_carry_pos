@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
@@ -11,13 +10,11 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 
-// Offline Sync device token (owner Dec 15, 2026). The owner
-// generates the token here on the live site (owner account only),
-// then pastes it once into the offline app on the main computer
-// (Sync panel > Sync setup). Only the SHA-256 hash is stored on
-// the server (offline_sync_devices); the token itself is shown
-// once in this response and never stored or sent anywhere else.
-// Generating a new token replaces the old one immediately.
+// Offline Sync connection status (owner Dec 16, 2026). Registration
+// is token-free: the owner signs in once in the offline app's
+// header Sync popup and the server issues the device credential
+// directly to that app. This Settings card only shows the
+// connected main computer and can disconnect it.
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -57,27 +54,21 @@ export async function GET() {
   );
 }
 
-export async function POST() {
+export async function DELETE() {
   const { session, denied } = await gate();
   if (denied) return denied;
-  const token = randomBytes(32).toString("base64url");
-  const tokenSha256 = createHash("sha256").update(token).digest("hex");
   await withTenant(session!.tenantId, async (client) => {
-    await client.query(
-      `DELETE FROM offline_sync_devices WHERE tenant_id = $1`,
-      [session!.tenantId],
-    );
-    await client.query(
-      `INSERT INTO offline_sync_devices (tenant_id, name, token_sha256)
-       VALUES ($1, 'Main Computer', $2)`,
-      [session!.tenantId, tokenSha256],
-    );
-    await audit(client, session!, "offline_sync_token_generated", "offline_sync_device", null, {
-      device: "Main Computer",
-    }).catch(() => {});
+    await client.query("DELETE FROM offline_sync_devices WHERE tenant_id = $1", [
+      session!.tenantId,
+    ]);
+    await audit(
+      client,
+      session!,
+      "offline_sync_device_disconnected",
+      "offline_sync_device",
+      null,
+      {},
+    ).catch(() => {});
   });
-  return NextResponse.json(
-    { ok: true, token, serverUrl: "https://cashcarry.asanaipos.com" },
-    { headers: NO_STORE },
-  );
+  return NextResponse.json({ ok: true }, { headers: NO_STORE });
 }

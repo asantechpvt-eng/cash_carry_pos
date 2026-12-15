@@ -1085,12 +1085,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const t = setInterval(() => void poll(), 1000);
     return () => clearInterval(t);
   }, []);
-  // Visible Sync panel (owner Dec 15) — offline desktop only.
-  const [syncToken, setSyncToken] = useState("");
-  const [syncSetupMsg, setSyncSetupMsg] = useState<string | null>(null);
+  // Header Sync popup (owner Dec 16) — offline desktop only.
+  // Sidebar panel removed; the top-header Sync button opens a
+  // premium AK red/gold popup. Registration is token-free: the
+  // owner signs in once with the live owner account.
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncUsername, setSyncUsername] = useState("");
+  const [syncPassword, setSyncPassword] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncReconnect, setSyncReconnect] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
     autoSync: boolean; intervalMinutes: number; running: boolean;
     configured: boolean; lastSyncAt: string | null; pending: number | null;
+    role?: string; pulled?: number | null; importMode?: string | null;
+    fullImportCompletedAt?: string | null; lastError?: string | null;
+    importCounts?: Record<string, number> | null;
   } | null>(null);
   const refreshSync = useCallback(async () => {
     const bridge = (window as unknown as {
@@ -1101,14 +1111,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     } else if ((window as unknown as { offlineApp?: unknown }).offlineApp) {
       // Offline desktop without sync bridge (older build): still show
       // the Sync button beside Update so it is never hidden.
-      setSyncInfo({ autoSync: true, intervalMinutes: 5, running: false, configured: false, lastSyncAt: null, pending: null });
+      setSyncInfo({ autoSync: true, intervalMinutes: 5, running: false, configured: false, lastSyncAt: null, pending: null, role: "main" });
     }
   }, []);
   useEffect(() => {
     void refreshSync();
-    const t = setInterval(() => void refreshSync(), 15000);
+    const t = setInterval(() => void refreshSync(), syncOpen ? 2000 : 15000);
     return () => clearInterval(t);
-  }, [refreshSync]);
+  }, [refreshSync, syncOpen]);
+  useEffect(() => {
+    if (!syncOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [syncOpen]);
   useEffect(() => {
     const bridge = (
       window as unknown as {
@@ -2591,84 +2609,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </p>
               </div>
             )}
-            {syncInfo && (
-              <div className="shell-navlabel rounded-lg border-2 border-emerald-500/60 bg-emerald-50 px-3 py-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-base font-extrabold text-ink">Sync</span>
-                  <span className={syncInfo.running ? "font-semibold text-emerald-600" : "text-faint"}>
-                    {syncInfo.running ? "Syncing…" : syncInfo.autoSync ? `Auto ${syncInfo.intervalMinutes} min` : "Auto OFF"}
-                  </span>
-                </div>
-                {!syncInfo.configured && (
-                  <div className="mt-2 space-y-1.5">
-                    <p className="text-faint">
-                      Sync setup: on the live site open Settings &gt; Offline
-                      Sync, generate a token, and paste it here once.
-                    </p>
-                    <input
-                      type="password"
-                      value={syncToken}
-                      onChange={(e) => setSyncToken(e.target.value)}
-                      placeholder="Paste sync token"
-                      aria-label="Sync token"
-                      className="w-full rounded-md border border-line bg-transparent px-2 py-1.5"
-                    />
-                    <button
-                      type="button"
-                      className="rounded-md bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-500"
-                      onClick={async () => {
-                        const bridge = (window as unknown as { offlineApp?: { syncSetup?: (t: string) => Promise<boolean> } }).offlineApp;
-                        const ok = await bridge?.syncSetup?.(syncToken).catch(() => false);
-                        setSyncSetupMsg(ok ? "Sync set up — first sync started." : "Token could not be saved. Please paste it again.");
-                        if (ok) setSyncToken("");
-                        setTimeout(() => void refreshSync(), 1500);
-                      }}
-                    >Save sync setup</button>
-                    {syncSetupMsg ? <p className="text-faint">{syncSetupMsg}</p> : null}
-                  </div>
-                )}
-                <p className="mt-1 text-faint">
-                  {syncInfo.lastSyncAt
-                    ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}`
-                    : "Last sync: not yet"}
-                  {syncInfo.pending !== null ? ` · Pending: ${syncInfo.pending}` : ""}
-                </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="flex-1 rounded-md bg-emerald-600 px-3 py-2 text-sm font-extrabold text-white hover:bg-emerald-500"
-                    onClick={async () => {
-                      const bridge = (window as unknown as { offlineApp?: { syncNow?: () => Promise<boolean> } }).offlineApp;
-                      await bridge?.syncNow?.().catch(() => {});
-                      setTimeout(() => void refreshSync(), 1500);
-                    }}
-                  >Sync Now</button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-line px-2.5 py-1.5 font-semibold text-muted hover:text-ink"
-                    onClick={async () => {
-                      const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
-                      await bridge?.syncSettings?.({ autoSync: !syncInfo.autoSync }).catch(() => {});
-                      void refreshSync();
-                    }}
-                  >{syncInfo.autoSync ? "Auto OFF" : "Auto ON"}</button>
-                  <select
-                    aria-label="Auto sync interval"
-                    className="rounded-md border border-line bg-transparent px-1.5 py-1.5 font-semibold text-muted"
-                    value={syncInfo.intervalMinutes}
-                    onChange={async (e) => {
-                      const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
-                      await bridge?.syncSettings?.({ intervalMinutes: Number(e.target.value) }).catch(() => {});
-                      void refreshSync();
-                    }}
-                  >
-                    {[1, 5, 10, 15, 30, 60].map((m) => (
-                      <option key={m} value={m}>{m} min</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
             <Link
               href="/account"
               title="Account & PIN"
@@ -2860,28 +2800,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       multiBranchEnabled={me?.features?.multi_branch === true}
                     />
                   )}
-                  {/* Header Sync (owner Dec 15): Sync button upar
-                      header mein saaf — Sync Now + last sync time,
-                      offline desktop only. */}
+                  {/* Header Sync (owner Dec 16): AK red/gold Sync
+                      button in the top header opens the premium
+                      Sync popup. No sidebar Sync panel. */}
                   {syncInfo && (
                     <button
                       type="button"
-                      title={syncInfo.lastSyncAt ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Sync now"}
-                      aria-label="Sync Now"
-                      className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 text-[13px] font-extrabold text-white shadow-sm transition hover:bg-emerald-500"
-                      onClick={async () => {
-                        const bridge = (window as unknown as { offlineApp?: { syncNow?: () => Promise<boolean> } }).offlineApp;
-                        await bridge?.syncNow?.().catch(() => {});
-                        setTimeout(() => void refreshSync(), 1500);
-                      }}
+                      title={syncInfo.lastSyncAt ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Open Sync"}
+                      aria-label="Sync"
+                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2.5 text-xs font-extrabold text-white shadow-sm ring-1 ring-[#d4a017]/70 transition hover:brightness-110"
+                      onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(true); void refreshSync(); }}
                     >
-                      <IconRefresh className={`h-4 w-4${syncInfo.running ? " animate-spin" : ""}`} />
-                      <span>{syncInfo.running ? "Syncing…" : "Sync Now"}</span>
-                      <span className="hidden text-[11px] font-semibold opacity-90 xl:inline">
-                        {syncInfo.lastSyncAt
-                          ? new Date(syncInfo.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-                          : "not yet"}
-                      </span>
+                      <IconRefresh className={`h-3.5 w-3.5 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
+                      <span>Sync</span>
+                      {syncInfo.configured ? (
+                        <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-200 ring-1 ring-emerald-400/50">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Connected
+                        </span>
+                      ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" aria-hidden="true" />
+                      )}
                     </button>
                   )}
                   <ThemeToggle />
@@ -3121,6 +3060,210 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       {/* Order alerts (Phase 3): toast stack + sound engine live in
           components/alerts.tsx; screens raise them via notify(). */}
+
+      {syncOpen && syncInfo && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live Sync"
+          onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }}
+        >
+          <div
+            className="max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto rounded-3xl bg-[#fffaf0] text-[#241611] shadow-2xl ring-1 ring-[#d4a017]/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-5 py-4 text-white">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f5b301] text-lg font-black tracking-tight text-[#641414] shadow">
+                AK
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-black leading-tight">Live Sync</h2>
+                <p className="truncate text-[13px] font-medium text-[#ffe9a8]">
+                  Alkareem Cash and Carry · Main computer
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Sync"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-xl font-bold text-white transition hover:bg-white/25"
+                onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }}
+              >×</button>
+            </div>
+
+            <div className="space-y-4 px-5 py-5">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Connection</p>
+                  <p className={`mt-1 text-sm font-extrabold ${syncInfo.configured ? "text-emerald-700" : "text-red-700"}`}>
+                    {syncInfo.configured ? "Connected" : "Not connected"}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Last sync</p>
+                  <p className="mt-1 truncate text-sm font-extrabold">
+                    {syncInfo.lastSyncAt ? new Date(syncInfo.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Not yet"}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Pending bills</p>
+                  <p className={`mt-1 text-sm font-extrabold ${(syncInfo.pending ?? 0) > 0 ? "text-red-700" : "text-emerald-700"}`}>
+                    {syncInfo.pending ?? 0}
+                  </p>
+                </div>
+              </div>
+
+              {syncInfo.role === "counter" ? (
+                <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+                  Sync is set up on the main computer only. This counter
+                  uses the main computer automatically.
+                </p>
+              ) : !syncInfo.configured || syncReconnect ? (
+                <form
+                  className="space-y-3"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSyncBusy(true);
+                    setSyncMsg(null);
+                    const bridge = (window as unknown as {
+                      offlineApp?: { syncRegister?: (u: string, p: string) => Promise<{ ok: boolean; error?: string; shopName?: string }> };
+                    }).offlineApp;
+                    const result = await bridge?.syncRegister?.(syncUsername, syncPassword)
+                      .catch(() => ({ ok: false, error: "Could not connect. Please check the internet and try again." }));
+                    setSyncBusy(false);
+                    if (result?.ok) {
+                      setSyncPassword("");
+                      setSyncReconnect(false);
+                      setSyncMsg({ ok: true, text: "Connected. Live shop data is importing now — first import can take a few minutes." });
+                      setTimeout(() => void refreshSync(), 1200);
+                    } else {
+                      setSyncMsg({ ok: false, text: result?.error || "Could not connect. Please try again." });
+                    }
+                  }}
+                >
+                  <p className="text-sm leading-relaxed text-[#5c4633]">
+                    Sign in once with the <strong>live owner account</strong>.
+                    {syncInfo.configured
+                      ? " This reconnects the main computer safely."
+                      : " Products, stock, prices, customers and suppliers will import automatically."}{" "}
+                    No token is needed.
+                  </p>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner username</span>
+                    <input
+                      value={syncUsername}
+                      onChange={(e) => setSyncUsername(e.target.value)}
+                      autoComplete="username"
+                      className="w-full rounded-xl border border-[#d9c48f] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#b42318] focus:ring-2 focus:ring-[#d4a017]/40"
+                      placeholder="Username"
+                      autoFocus
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner password</span>
+                    <input
+                      type="password"
+                      value={syncPassword}
+                      onChange={(e) => setSyncPassword(e.target.value)}
+                      autoComplete="current-password"
+                      className="w-full rounded-xl border border-[#d9c48f] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#b42318] focus:ring-2 focus:ring-[#d4a017]/40"
+                      placeholder="Password"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={syncBusy || !syncUsername.trim() || !syncPassword}
+                    className="w-full rounded-2xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#d4a017]/70 transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect & Import Live Data"}
+                  </button>
+                  {syncInfo.configured ? (
+                    <button
+                      type="button"
+                      className="w-full rounded-xl border border-[#d9c48f] bg-white px-3 py-2.5 text-sm font-extrabold text-[#641414] transition hover:bg-[#fff3d6]"
+                      onClick={() => setSyncReconnect(false)}
+                    >Cancel</button>
+                  ) : null}
+                </form>
+              ) : (
+                <div className="space-y-3">
+                  <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                    {syncInfo.running
+                      ? "Sync is running in the background. Punching will not slow down."
+                      : syncInfo.fullImportCompletedAt
+                        ? "Live shop data is imported. Only changed data syncs now."
+                        : "Connected. First live-data import is ready to run."}
+                  </p>
+                  {syncInfo.lastError ? (
+                    <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-800 ring-1 ring-red-200">
+                      Last sync needs attention. Press Sync Now, or reconnect the main computer below.
+                    </p>
+                  ) : null}
+                  {syncInfo.importCounts?.products ? (
+                    <p className="text-center text-xs font-bold text-[#8a6d1f]">
+                      Imported products: {syncInfo.importCounts.products.toLocaleString()}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={syncInfo.running}
+                    className="w-full rounded-2xl bg-emerald-600 px-4 py-3.5 text-base font-black text-white shadow transition hover:bg-emerald-500 disabled:opacity-60"
+                    onClick={async () => {
+                      const bridge = (window as unknown as { offlineApp?: { syncNow?: (quiet: boolean) => Promise<boolean> } }).offlineApp;
+                      await bridge?.syncNow?.(true).catch(() => {});
+                      setSyncMsg({ ok: true, text: "Sync started in the background." });
+                      setTimeout(() => void refreshSync(), 1200);
+                    }}
+                  >
+                    {syncInfo.running ? "Syncing…" : "Sync Now"}
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="flex-1 rounded-xl border border-[#d9c48f] bg-white px-3 py-2.5 text-sm font-extrabold text-[#641414] transition hover:bg-[#fff3d6]"
+                      onClick={async () => {
+                        const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
+                        await bridge?.syncSettings?.({ autoSync: !syncInfo.autoSync }).catch(() => {});
+                        void refreshSync();
+                      }}
+                    >
+                      Auto Sync: {syncInfo.autoSync ? "ON" : "OFF"}
+                    </button>
+                    <select
+                      aria-label="Auto sync interval"
+                      className="rounded-xl border border-[#d9c48f] bg-white px-3 py-2.5 text-sm font-extrabold text-[#641414]"
+                      value={syncInfo.intervalMinutes}
+                      onChange={async (e) => {
+                        const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
+                        await bridge?.syncSettings?.({ intervalMinutes: Number(e.target.value) }).catch(() => {});
+                        void refreshSync();
+                      }}
+                    >
+                      {[1, 5, 10, 15, 30, 60].map((m) => (
+                        <option key={m} value={m}>Every {m} min</option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className="w-full rounded-xl border border-[#d9c48f] bg-white px-3 py-2.5 text-sm font-extrabold text-[#641414] transition hover:bg-[#fff3d6]"
+                    onClick={() => { setSyncMsg(null); setSyncReconnect(true); }}
+                  >Reconnect Main Computer</button>
+                </div>
+              )}
+
+              {syncMsg ? (
+                <p className={`rounded-2xl px-4 py-3 text-sm font-bold ring-1 ${syncMsg.ok ? "bg-emerald-50 text-emerald-900 ring-emerald-200" : "bg-red-50 text-red-800 ring-red-200"}`}>
+                  {syncMsg.text}
+                </p>
+              ) : null}
+              <p className="text-center text-xs font-medium text-[#8a6d1f]">
+                Only changed data syncs · Background sync · Punching stays fast
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       <ToastStack />
       {/* Action Agent corner widget — same non-bare branch only, so
           it never appears on /login, /pin, /platform or /store; it

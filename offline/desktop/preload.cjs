@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld("offlineApp", {
   checkForUpdates: () => ipcRenderer.invoke("offline:check-updates"),
   updateStatus: () => ipcRenderer.invoke("offline:update-status"),
   syncStatus: () => ipcRenderer.invoke("offline:sync-status"),
-  syncNow: () => ipcRenderer.invoke("offline:sync-now"),
-  syncSetup: (token) => ipcRenderer.invoke("offline:sync-setup", token),
+  syncNow: (quiet) => ipcRenderer.invoke("offline:sync-now", quiet === true),
+  syncRegister: (username, password) => ipcRenderer.invoke("offline:sync-register", username, password),
   syncSettings: (next) => ipcRenderer.invoke("offline:sync-settings", next),
 });

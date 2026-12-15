@@ -28,6 +28,8 @@ test("sync config: old `token` key still loads after update", () => {
 
 test("sync config: desktop writer writes deviceToken, never token", () => {
   const main = readFileSync(new URL("./desktop/main.cjs", import.meta.url), "utf8");
-  assert.match(main, /deviceToken: clean/);
+  assert.match(main, /deviceToken: body\.deviceToken/);
+  assert.match(main, /offline-sync\/register/);
+  assert.doesNotMatch(main, /sync-setup|Paste sync token/);
   assert.doesNotMatch(main, /\{ serverUrl: "https:\/\/cashcarry\.asanaipos\.com", token:/);
 });

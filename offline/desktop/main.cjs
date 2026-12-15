@@ -266,6 +266,15 @@ function savedLoginSenderOk(event) {
     return local && url.pathname.startsWith("/login");
   } catch { return false; }
 }
+function localAppSenderOk(event) {
+  try {
+    const url = new URL(event.senderFrame.url);
+    const host = url.hostname.toLowerCase();
+    return host === "localhost" || host.endsWith(".local") ||
+      /^127\./.test(host) || /^10\./.test(host) ||
+      /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  } catch { return false; }
+}
 ipcMain.handle("offline:saved-login-get", (event) => {
   if (!savedLoginSenderOk(event)) return null;
   try {
@@ -305,40 +314,67 @@ ipcMain.handle("offline:check-updates", () => {
   return true;
 });
 
-// Visible Sync in the app sidebar (owner Dec 15: sync option
-// nazar nahi aa raha) — same engine as POS menu, delta only,
-// background, punching never waits.
+// Header Sync popup (owner Dec 16): premium popup from the top
+// header, no sidebar panel. Registration is token-free — the
+// owner signs in once with the live owner account and the server
+// issues the device credential directly to this main computer.
 ipcMain.handle("offline:sync-status", () => {
   let status = {};
   try { status = JSON.parse(readFileSync(join(DATA_DIR, "sync-status.json"), "utf8")); } catch { /* never synced */ }
+  let configured = false;
+  try {
+    const cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8"));
+    configured = Boolean(cfg.serverUrl && cfg.deviceToken);
+  } catch { /* not connected yet */ }
   return {
     ...syncSettings(),
+    role: currentRole,
     running: syncRunning,
-    configured: existsSync(join(DATA_DIR, "sync-config.json")),
+    configured,
     lastSyncAt: status.lastRunAt || status.lastPullAt || null,
     pending: status.pending ?? null,
     pulled: status.pulled ?? null,
+    importMode: status.importMode ?? null,
+    importCounts: status.importCounts ?? null,
+    fullImportCompletedAt: status.fullImportCompletedAt ?? null,
+    lastError: status.ok === false && status.reason ? String(status.reason) : null,
   };
 });
-ipcMain.handle("offline:sync-now", () => { syncNow(true); return true; });
-// Sync setup (owner Dec 15): paste the token generated on the live
-// site (Settings > Offline Sync) once; it is written to
-// sync-config.json in the app data folder and sync starts at once.
-ipcMain.handle("offline:sync-setup", (_event, token) => {
-  if (typeof token !== "string") return false;
-  const clean = token.trim();
-  if (clean.length < 20 || clean.length > 200) return false;
+ipcMain.handle("offline:sync-now", (_event, quiet) => {
+  if (currentRole !== "main") return false;
+  syncNow(quiet !== true);
+  return true;
+});
+ipcMain.handle("offline:sync-register", async (event, username, password) => {
+  if (!localAppSenderOk(event)) return { ok: false, error: "Open Sync from the offline POS on the main computer." };
+  if (currentRole !== "main") return { ok: false, error: "Sync is set up on the main computer only." };
+  if (typeof username !== "string" || typeof password !== "string" ||
+      !username.trim() || username.length > 200 || !password || password.length > 200) {
+    return { ok: false, error: "Enter the live owner username and password." };
+  }
   try {
+    const res = await fetch("https://cashcarry.asanaipos.com/api/offline-sync/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: username.trim(), password, deviceName: "Main Computer" }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.deviceToken || !body.serverUrl) {
+      return { ok: false, error: body.error || "Could not connect. Please check the internet and try again." };
+    }
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(
       join(DATA_DIR, "sync-config.json"),
-      JSON.stringify({ serverUrl: "https://cashcarry.asanaipos.com", deviceToken: clean }, null, 2),
+      JSON.stringify({ serverUrl: body.serverUrl, deviceToken: body.deviceToken }, null, 2),
       { mode: 0o600 },
     );
     scheduleSync();
     syncNow(false);
-    return true;
-  } catch { return false; }
+    return { ok: true, shopName: body.shopName || "Alkareem Cash and Carry" };
+  } catch {
+    return { ok: false, error: "Could not connect. Please check the internet and try again." };
+  }
 });
 ipcMain.handle("offline:sync-settings", (_event, next) => {
   const cur = syncSettings();
@@ -463,7 +499,7 @@ function syncNow(manual) {
           ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
           : r.reason === "bills-pending"
             ? `Bills are still pending (${r.pending ?? 0}); live data will import after they sync. Nothing is lost.`
-            : "Sync is not set up yet — place sync-config.json in the app data folder first (owner token).";
+            : "Sync is not connected yet — press Sync in the top header and sign in with the live owner account.";
       } catch { msg = "Sync could not run — please check the internet connection. Bills are safe and sync will retry."; }
       dialog.showMessageBox({ message: msg });
     }
