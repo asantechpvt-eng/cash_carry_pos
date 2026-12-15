@@ -2950,6 +2950,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       role={me?.role ?? null}
                       userBranchId={me?.user?.branch_id ?? null}
                       multiBranchEnabled={me?.features?.multi_branch === true}
+                      akScheme={!!tenantBranding || (akHost && me?.businessType === "retail")}
                     />
                   )}
                   {/* Header Sync (owner Dec 16): AK red/gold Sync
@@ -2963,38 +2964,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   {syncInfo && (syncPopupAllowed ? (
                     <button
                       type="button"
-                      title={syncInfo.lastSyncAt ? `Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Open Sync"}
+                      title={syncInfo.configured ? (syncInfo.lastSyncAt ? `Sync — Connected · Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Sync — Connected") : "Sync — Not connected"}
                       aria-label="Sync"
-                      className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70 transition hover:brightness-110"
+                      className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70 transition hover:brightness-110"
                       onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(true); void refreshSync(); }}
                     >
-                      <IconRefresh className={`h-3.5 w-3.5 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
+                      <IconRefresh className={`h-3 w-3 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
                       <span>Sync</span>
-                      {syncInfo.configured ? (
-                        <span className="flex items-center gap-0.5 rounded-full bg-[#d4a017]/25 px-1 py-px text-[9px] font-bold leading-none text-[#ffe9a8] ring-1 ring-[#d4a017]/70">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" />
-                          Connected
-                        </span>
-                      ) : (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" aria-hidden="true" />
-                      )}
+                      {/* Dot only (owner Dec 16): green = connected,
+                          default gold dot = not connected. No word. */}
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-emerald-400" : "bg-[#f5c542]"}`}
+                      />
                     </button>
                   ) : (
                     <span
-                      title={syncInfo.configured ? "Sync — Connected" : "Sync"}
+                      title={syncInfo.configured ? "Sync — Connected" : "Sync — Not connected"}
                       aria-label="Sync"
-                      className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70"
+                      className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70"
                     >
-                      <IconRefresh className={`h-3.5 w-3.5 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
+                      <IconRefresh className={`h-3 w-3 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
                       <span>Sync</span>
-                      {syncInfo.configured ? (
-                        <span className="flex items-center gap-0.5 rounded-full bg-[#d4a017]/25 px-1 py-px text-[9px] font-bold leading-none text-[#ffe9a8] ring-1 ring-[#d4a017]/70">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" />
-                          Connected
-                        </span>
-                      ) : (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#f5c542]" aria-hidden="true" />
-                      )}
+                      {/* Dot only (owner Dec 16): green = connected,
+                          default gold dot = not connected. No word. */}
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-emerald-400" : "bg-[#f5c542]"}`}
+                      />
                     </span>
                   ))}
                   <ThemeToggle />

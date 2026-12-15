@@ -28,10 +28,14 @@ export default function BranchSwitcher({
   role,
   userBranchId,
   multiBranchEnabled,
+  akScheme = false,
 }: {
   role: string | null;
   userBranchId: string | null | undefined;
   multiBranchEnabled: boolean;
+  /** Alkareem AK red/gold prominent pill (owner Dec 16). Other
+   *  retail-family tenants keep the plain pill unchanged. */
+  akScheme?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -151,9 +155,13 @@ export default function BranchSwitcher({
             ? `Current branch: ${currentName} — tap to switch`
             : `Current branch: ${currentName}`
         }
-        className="flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-bold leading-none text-emerald-600 shadow-sm transition hover:bg-emerald-500/20 dark:text-emerald-300"
+        className={
+          akScheme
+            ? "flex h-8 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-3 text-xs font-extrabold leading-none text-white shadow-md ring-1 ring-[#d4a017]/80 transition hover:brightness-110"
+            : "flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-bold leading-none text-emerald-600 shadow-sm transition hover:bg-emerald-500/20 dark:text-emerald-300"
+        }
       >
-        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${akScheme ? "bg-[#f5b301] ring-1 ring-white/40" : "bg-emerald-500"}`} />
         <span className="max-w-[110px] truncate">{currentName}</span>
         {canSwitch && (
           <span aria-hidden="true" className="text-[9px] leading-none">
@@ -178,7 +186,7 @@ export default function BranchSwitcher({
             >
               <span>{b.name}</span>
               {selection === b.id && (
-                <span aria-hidden="true" className="text-emerald-500">✓</span>
+                <span aria-hidden="true" className={akScheme ? "font-black text-[#b42318]" : "text-emerald-500"}>✓</span>
               )}
             </button>
           ))}
@@ -192,7 +200,7 @@ export default function BranchSwitcher({
           >
             <span>All branches</span>
             {selection === "all" && (
-              <span aria-hidden="true" className="text-emerald-500">✓</span>
+              <span aria-hidden="true" className={akScheme ? "font-black text-[#b42318]" : "text-emerald-500"}>✓</span>
             )}
           </button>
         </div>
