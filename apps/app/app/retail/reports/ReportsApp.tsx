@@ -172,6 +172,9 @@ function fmtQty(qty: number, unit: string): string {
 interface SalesDayRow {
   key: string;
   bills: number;
+  gross_sales_paisa?: number;
+  returns_paisa?: number;
+  net_sales_paisa?: number;
   gross_paisa: number;
   discount_paisa: number;
   total_paisa: number;
@@ -402,9 +405,9 @@ function SalesReportSection() {
                   <th className={reportThCls}>Code</th>
                   <th className={reportThNumCls}>Bills</th>
                   <th className={reportThNumCls}>Qty</th>
-                  <th className={reportThNumCls}>Gross</th>
+                  <th className={reportThNumCls}>Gross Sales</th>
                   <th className={reportThNumCls}>Discount</th>
-                  <th className={reportThNumCls}>Total</th>
+                  <th className={reportThNumCls}>Net Sales</th>
                 </tr>
               </thead>
               <tbody>
@@ -446,9 +449,10 @@ function SalesReportSection() {
                 <tr>
                   <th className={reportThCls}>Day</th>
                   <th className={reportThNumCls}>Bills</th>
-                  <th className={reportThNumCls}>Gross</th>
+                  <th className={reportThNumCls}>Gross Sales</th>
+                  <th className={reportThNumCls}>Returns</th>
+                  <th className={reportThNumCls}>Net Sales</th>
                   <th className={reportThNumCls}>Discount</th>
-                  <th className={reportThNumCls}>Total</th>
                   <th className={reportThNumCls}>Cash</th>
                   <th className={reportThNumCls}>Card</th>
                   <th className={reportThNumCls}>Credit</th>
@@ -464,9 +468,10 @@ function SalesReportSection() {
                   <tr key={r.key} className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>{r.key}</td>
                     <td className={tdNumCls}>{r.bills}</td>
-                    <td className={tdNumCls}><ReportMoney paisa={r.gross_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.gross_sales_paisa ?? r.total_paisa} mode="in" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.returns_paisa ?? 0} mode="out" /></td>
+                    <td className={tdNumCls}><ReportMoney paisa={r.net_sales_paisa ?? r.total_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.discount_paisa} mode="out" /></td>
-                    <td className={tdNumCls}><ReportMoney paisa={r.total_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.cash_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.card_paisa} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.credit_paisa} mode="in" /></td>
@@ -480,9 +485,10 @@ function SalesReportSection() {
                 <tr className={reportTotalsRowCls}>
                   <td className={tdCls}>Total</td>
                   <td className={tdNumCls}>{report.totals.bills}</td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.gross_sales_paisa ?? report.totals.total_paisa} mode="in" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.returns_paisa ?? 0} mode="out" /></td>
+                  <td className={tdNumCls}><ReportMoney paisa={report.totals.net_sales_paisa ?? report.totals.total_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.discount_paisa} mode="out" /></td>
-                  <td className={tdNumCls}><ReportMoney paisa={report.totals.total_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.card_paisa} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.credit_paisa} mode="in" /></td>

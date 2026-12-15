@@ -46,6 +46,8 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 
 interface Bucket {
   bills: number;
+  gross_sales_paisa?: number;
+  net_sales_paisa?: number;
   gross_paisa: number;
   discount_paisa: number;
   total_paisa: number;
@@ -134,6 +136,10 @@ interface OwnerDayCloseData {
     counted_paisa: number | null;
     variance_paisa: number | null;
     closes: CloseRow[];
+    attribution?: {
+      counters: { counter_no: number; drawer_paisa: number }[];
+      unattributed: { label: string; drawer_paisa: number };
+    };
   };
   banks: {
     id: string;
@@ -653,9 +659,9 @@ export default function OwnerDayCloseApp() {
           {/* Headline figures */}
           <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
-              label="Total sale"
-              paisa={c.total_paisa}
-              sub={`${c.bills} bills · discount ${formatPaisa(c.discount_paisa)}`}
+              label="Net Sales"
+              paisa={c.net_sales_paisa ?? c.total_paisa}
+              sub={`${c.bills} bills · Gross Sales ${formatPaisa(c.gross_sales_paisa ?? c.total_paisa)} · Returns ${formatPaisa(c.returns_paisa)}`}
               tone="hero"
             />
             <StatCard
@@ -690,22 +696,24 @@ export default function OwnerDayCloseApp() {
           <div className="grid items-start gap-5 lg:grid-cols-2">
             <Section
               title="Sale & Profit"
-              subtitle="Gross sale to net profit, one clear account"
+              subtitle="Gross Sales to net profit, one clear account"
               icon={<IconReports className="h-5 w-5" />}
               chipCls="bg-gradient-to-br from-emerald-500 to-teal-600"
             >
-              <Line label="Gross sale" paisa={c.gross_paisa} />
-              <Line label="Discount given" paisa={-c.discount_paisa} />
               <Line
-                label="Total sale"
-                paisa={c.total_paisa}
-                strong
-                sub={`${c.bills} bills`}
+                label="Gross Sales"
+                paisa={c.gross_sales_paisa ?? c.total_paisa}
+                sub={`${c.bills} bills · discount given ${formatPaisa(c.discount_paisa)}`}
               />
               <Line
-                label="Returns"
-                paisa={c.returns_paisa}
+                label="Less: Returns"
+                paisa={-c.returns_paisa}
                 sub={`${c.returns_count} bills`}
+              />
+              <Line
+                label="Net Sales"
+                paisa={c.net_sales_paisa ?? c.total_paisa}
+                strong
               />
               <Line
                 label="Void bills"
@@ -938,6 +946,21 @@ export default function OwnerDayCloseApp() {
                 paisa={data.drawer.cash_you_should_have_paisa}
                 strong
               />
+              {(data.drawer.attribution?.counters ?? []).map((ct) => (
+                <Line
+                  key={ct.counter_no}
+                  label={`Counter ${ct.counter_no} drawer`}
+                  paisa={ct.drawer_paisa}
+                  sub="own float + own cash sale + own receiving − own payments"
+                />
+              ))}
+              {data.drawer.attribution ? (
+                <Line
+                  label={data.drawer.attribution.unattributed.label}
+                  paisa={data.drawer.attribution.unattributed.drawer_paisa}
+                  sub="charged to no counter"
+                />
+              ) : null}
               {(data.drawer.money_entries ?? []).map((e, i) => (
                 <Line
                   key={`${e.kind}-${i}`}
@@ -1090,7 +1113,7 @@ export default function OwnerDayCloseApp() {
                     <tr>
                       <th className={thCls}>Branch</th>
                       <th className={thNumCls}>Bills</th>
-                      <th className={thNumCls}>Total sale</th>
+                      <th className={thNumCls}>Net Sales</th>
                       <th className={thNumCls}>Cash</th>
                       <th className={thNumCls}>Card</th>
                       <th className={thNumCls}>Bank Transfer</th>
@@ -1194,7 +1217,7 @@ export default function OwnerDayCloseApp() {
                     <tr>
                       <th className={thCls}>Counter</th>
                       <th className={thNumCls}>Bills</th>
-                      <th className={thNumCls}>Total sale</th>
+                      <th className={thNumCls}>Net Sales</th>
                       <th className={thNumCls}>Cash</th>
                       <th className={thNumCls}>Card</th>
                       <th className={thNumCls}>Bank Transfer</th>
