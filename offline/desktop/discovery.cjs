@@ -8,10 +8,39 @@ const DISCOVERY_PORT = 3101;
 const DISCOVER_MESSAGE = "CASHCARRY_MAIN_DISCOVER_V1";
 const APP_ID = "cash-carry-offline-pos";
 
-function encodeMainReply({ host, port, ownerReady }) {
+function encodeMainReply({ host, port, ownerReady, counterName }) {
   return Buffer.from(JSON.stringify({
     app: APP_ID, role: "main", host, port, ownerReady: !!ownerReady,
+    counterName: counterName || null,
   }));
+}
+
+// Counter -> main discovery request. Carries the counter computer's
+// permanent device id + hostname so the main computer can give it
+// its own clear folder name (Counter 1, Counter 2, ...) and keep
+// its status/backup records separate from every other system.
+function encodeDiscoverRequest({ deviceId, hostname, version } = {}) {
+  return Buffer.from(JSON.stringify({
+    app: APP_ID, role: "counter", message: DISCOVER_MESSAGE,
+    deviceId: deviceId || null, hostname: hostname || null,
+    version: version || null,
+  }));
+}
+
+function decodeDiscoverRequest(buf) {
+  const text = String(buf).trim();
+  if (text === DISCOVER_MESSAGE) return { deviceId: null, hostname: null, version: null };
+  try {
+    const msg = JSON.parse(text);
+    if (msg.app !== APP_ID || msg.role !== "counter" || msg.message !== DISCOVER_MESSAGE) return null;
+    return {
+      deviceId: typeof msg.deviceId === "string" ? msg.deviceId.slice(0, 100) : null,
+      hostname: typeof msg.hostname === "string" ? msg.hostname.slice(0, 100) : null,
+      version: typeof msg.version === "string" ? msg.version.slice(0, 30) : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function decodeMainReply(buf, fallbackHost) {
@@ -21,7 +50,7 @@ function decodeMainReply(buf, fallbackHost) {
     const host = typeof msg.host === "string" && msg.host ? msg.host : fallbackHost;
     if (!host) return null;
     const port = Number(msg.port) > 0 ? Number(msg.port) : 3100;
-    return { host, port, ownerReady: !!msg.ownerReady };
+    return { host, port, ownerReady: !!msg.ownerReady, counterName: msg.counterName || null };
   } catch {
     return null;
   }
@@ -67,6 +96,8 @@ module.exports = {
   APP_ID,
   encodeMainReply,
   decodeMainReply,
+  encodeDiscoverRequest,
+  decodeDiscoverRequest,
   broadcastAddress,
   broadcastTargets,
   localIpv4Addresses,

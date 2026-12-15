@@ -3260,6 +3260,85 @@ function MonthClosingCard() {
   );
 }
 
+/** Offline backup folders (owner Dec 15, 2026) — offline app only.
+ *  Daily backup per system on the main computer, each system in its
+ *  own clear folder: Backup/Main Computer, Backup/Counter 1, ... and
+ *  Counters/<system> for status + backup records. Hidden on live. */
+interface OfflineBackupStatus {
+  enabled: boolean;
+  backupFolder?: string | null;
+  countersFolder?: string | null;
+  retentionDays?: number;
+  lastBackupAt?: string | null;
+  lastBackupPath?: string | null;
+  systems?: Record<string, {
+    lastBackupAt?: string; lastBackupPath?: string; ok?: boolean; error?: string;
+  }>;
+}
+
+function OfflineBackupCard() {
+  const [status, setStatus] = useState<OfflineBackupStatus | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setStatus(await apiGet<OfflineBackupStatus>("/api/retail/settings/offline-backup"));
+    } catch {
+      setStatus({ enabled: false });
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useRetailRefresh(() => load());
+  if (!status?.enabled) return null;
+  const systems = Object.entries(status.systems ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b, undefined, { numeric: true }));
+  return (
+    <SettingsCard id="offline-backup" title="Offline Backup" summary="Daily backup folder and last backup">
+      <div className="space-y-3 text-sm">
+        <p>
+          A daily backup is saved automatically on the main computer.
+          Every system has its own folder — Main Computer, Counter 1,
+          Counter 2 — so no backup is mixed with another system.
+          Daily backups are kept for {status.retentionDays ?? 14} days.
+        </p>
+        <div>
+          <div className="font-semibold">Backup folder</div>
+          <div className="break-all opacity-80">{status.backupFolder ?? "—"}</div>
+        </div>
+        <div>
+          <div className="font-semibold">Counters folder</div>
+          <div className="break-all opacity-80">{status.countersFolder ?? "—"}</div>
+        </div>
+        <div>
+          <div className="font-semibold">Last backup</div>
+          <div className="opacity-80">
+            {status.lastBackupAt
+              ? new Date(status.lastBackupAt).toLocaleString()
+              : "No backup yet — it runs automatically when the POS starts."}
+          </div>
+          {status.lastBackupPath ? (
+            <div className="break-all opacity-60">{status.lastBackupPath}</div>
+          ) : null}
+        </div>
+        {systems.length ? (
+          <div className="space-y-1">
+            {systems.map(([name, row]) => (
+              <div key={name} className="flex flex-wrap gap-x-3">
+                <span className="font-semibold">{name}</span>
+                <span className={row.ok === false ? "text-red-600" : "text-green-700"}>
+                  {row.ok === false
+                    ? `Backup failed${row.error ? `: ${row.error}` : ""}`
+                    : row.lastBackupAt
+                      ? `Last backup ${new Date(row.lastBackupAt).toLocaleString()}`
+                      : "Waiting for first backup"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </SettingsCard>
+  );
+}
+
 export default function RetailSettingsApp() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3653,6 +3732,10 @@ export default function RetailSettingsApp() {
 
       <div id="settings-banks" className="scroll-mt-24">
       <BanksCard />
+      </div>
+
+      <div id="settings-offline-backup" className="scroll-mt-24">
+      <OfflineBackupCard />
       </div>
 
       <div id="settings-data-reset" className="scroll-mt-24">

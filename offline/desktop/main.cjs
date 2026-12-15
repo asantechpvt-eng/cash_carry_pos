@@ -10,9 +10,12 @@ const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage } = requir
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
-  DISCOVERY_PORT, DISCOVER_MESSAGE, encodeMainReply, decodeMainReply,
+  DISCOVERY_PORT, encodeMainReply, decodeMainReply,
+  encodeDiscoverRequest, decodeDiscoverRequest,
   broadcastTargets, localIpv4Addresses,
 } = require("./discovery.cjs");
+const { randomUUID } = require("node:crypto");
+const { pathToFileURL } = require("node:url");
 let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
 const VERSION = app.getVersion();
@@ -108,6 +111,7 @@ function startLauncher() {
     ELECTRON_RUN_AS_NODE: "1",
     OFFLINE_NODE: process.execPath,
     OFFLINE_DATA_DIR: join(DATA_DIR, "data"),
+    OFFLINE_HOME_DIR: DATA_DIR,
     OFFLINE_ENV_FILE: join(DATA_DIR, ".env.local"),
     OFFLINE_SEED_DIR: DATA_DIR,
     OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
@@ -390,6 +394,47 @@ function scheduleSync() {
   syncTimer = setInterval(() => syncNow(false), s.intervalMinutes * 60 * 1000);
 }
 
+// Per-system folders (owner Dec 15): Backup/<system>/Daily/... and
+// Counters/<system>/status.json on the main computer. The logic
+// lives in offline/backup.mjs (unit-tested); load it once here.
+let backupModulePromise = null;
+function backupModule() {
+  if (!backupModulePromise) {
+    backupModulePromise = import(pathToFileURL(join(RES, "offline", "backup.mjs")).href);
+  }
+  return backupModulePromise;
+}
+function lastBackupLabel() {
+  try {
+    const status = JSON.parse(readFileSync(join(DATA_DIR, "Backup", "backup-status.json"), "utf8"));
+    if (status.lastBackupAt) {
+      return `Last Backup: ${new Date(status.lastBackupAt).toLocaleString()}`;
+    }
+  } catch { /* no backup yet */ }
+  return "Last Backup: not yet";
+}
+function backupNow() {
+  const script = join(RES, "offline", "backup.mjs");
+  const child = spawn(process.execPath, [script], {
+    cwd: RES, windowsHide: true,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1",
+      OFFLINE_HOME_DIR: DATA_DIR,
+      OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
+      OFFLINE_PG_PORT: String(PG_PORT) },
+  });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; log(String(d).trimEnd()); });
+  child.stderr.on("data", (d) => log(`[backup] ${String(d).trim()}`));
+  child.on("close", (code) => {
+    installMenu();
+    dialog.showMessageBox({
+      message: code === 0
+        ? "Backup saved. Each system has its own named folder inside the Backup folder."
+        : "Backup could not finish. Please check the main computer is on and try again.",
+    });
+  });
+}
+
 function installMenu() {
   const s = syncSettings();
   const nextIn = s.autoSync && lastSyncRunAt
@@ -400,6 +445,17 @@ function installMenu() {
       { label: `Version ${VERSION}`, enabled: false },
       { label: "Check for Updates", click: () => checkForUpdates(true) },
       { label: "Sync Now", click: () => syncNow(true) },
+      { type: "separator" },
+      { label: lastBackupLabel(), enabled: false },
+      { label: "Backup Now", click: () => backupNow() },
+      { label: "Open Backup Folder", click: () => {
+          mkdirSync(join(DATA_DIR, "Backup"), { recursive: true });
+          shell.openPath(join(DATA_DIR, "Backup"));
+        } },
+      { label: "Open Counters Folder", click: () => {
+          mkdirSync(join(DATA_DIR, "Counters"), { recursive: true });
+          shell.openPath(join(DATA_DIR, "Counters"));
+        } },
       { label: s.autoSync ? `Auto Sync: ON (every ${s.intervalMinutes} min${nextIn !== null ? `, next in ~${nextIn} min` : ""})` : "Auto Sync: OFF",
         click: () => saveSyncSettings({ ...s, autoSync: !s.autoSync }) },
       { label: "Auto Sync Interval", submenu: [1,5,10,15,30,60].map((m) => ({
@@ -449,7 +505,9 @@ function saveRoleConfig(cfg) {
 
 function changeRole(role) {
   if (role === currentRole) return;
-  saveRoleConfig(role === "counter" ? { role } : { role: "main" });
+  saveRoleConfig(role === "counter"
+    ? { role, deviceId: readRoleConfig()?.deviceId || randomUUID() }
+    : { role: "main" });
   log(`Computer role changed to ${role}; restarting.`);
   stopAll();
   app.relaunch();
@@ -527,10 +585,36 @@ function startDiscoveryResponder() {
   const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
   discoverySocket = sock;
   sock.on("error", (e) => log(`Discovery responder: ${e.message}`));
-  sock.on("message", (msg, rinfo) => {
-    if (String(msg).trim() !== DISCOVER_MESSAGE) return;
+  const lastRecorded = new Map();
+  sock.on("message", async (msg, rinfo) => {
+    const request = decodeDiscoverRequest(msg);
+    if (!request) return;
     const host = localIpv4Addresses(os.networkInterfaces())[0] || "";
-    const reply = encodeMainReply({ host, port: APP_PORT, ownerReady });
+    let counterName = null;
+    try {
+      const backup = await backupModule();
+      const key = request.deviceId || request.hostname || rinfo.address;
+      // Counters check every few seconds; write status at most
+      // once a minute per counter so the disk stays quiet.
+      if (Date.now() - (lastRecorded.get(key) || 0) > 60_000 || !lastRecorded.has(key)) {
+        lastRecorded.set(key, Date.now());
+        counterName = backup.assignCounter(DATA_DIR, {
+          deviceId: request.deviceId, hostname: request.hostname,
+          address: rinfo.address, version: request.version, ownerReady,
+        });
+      } else {
+        counterName = backup.listSystems(DATA_DIR).length > 1
+          ? undefined : null;
+        // Name already assigned; read it back without a disk write.
+        try {
+          const registry = JSON.parse(readFileSync(join(DATA_DIR, "Counters", "registry.json"), "utf8"));
+          counterName = registry.counters?.[key]?.name || null;
+        } catch { counterName = null; }
+      }
+    } catch (e) {
+      log(`Counter folder record: ${e.message}`);
+    }
+    const reply = encodeMainReply({ host, port: APP_PORT, ownerReady, counterName });
     sock.send(reply, rinfo.port, rinfo.address, () => {});
   });
   sock.bind(DISCOVERY_PORT, () => {
@@ -541,7 +625,7 @@ function startDiscoveryResponder() {
 
 // Counter: broadcast once and wait briefly for the main computer to
 // answer. Resolves null when no main computer is on the network.
-function discoverMain(timeoutMs = 2500) {
+function discoverMain(cfg = {}, timeoutMs = 2500) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
     let done = false;
@@ -559,7 +643,11 @@ function discoverMain(timeoutMs = 2500) {
     sock.bind(0, () => {
       try { sock.setBroadcast(true); } catch { /* best effort */ }
       for (const target of broadcastTargets(os.networkInterfaces())) {
-        sock.send(Buffer.from(DISCOVER_MESSAGE), DISCOVERY_PORT, target, () => {});
+        sock.send(
+          encodeDiscoverRequest({
+            deviceId: cfg.deviceId, hostname: os.hostname(), version: VERSION,
+          }),
+          DISCOVERY_PORT, target, () => {});
       }
     });
     setTimeout(() => finish(null), timeoutMs);
@@ -599,6 +687,10 @@ function probeMain(host, port) {
 }
 
 async function bootCounter(cfg) {
+  if (!cfg.deviceId) {
+    cfg = { ...cfg, deviceId: randomUUID() };
+    saveRoleConfig(cfg);
+  }
   mainWindow = new BrowserWindow({
     width: 1400, height: 900, autoHideMenuBar: true,
     title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
@@ -623,16 +715,21 @@ async function bootCounter(cfg) {
     try {
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
-      const found = await discoverMain();
+      const found = await discoverMain(cfg);
       const host = found ? found.host : cfg.mainHost;
       const port = found ? found.port : APP_PORT;
       const ready = !!host && (!found || found.ownerReady) && (await probeMain(host, port));
       if (ready) {
         if (connectedHost !== host) {
           connectedHost = host;
-          if (cfg.mainHost !== host) {
+          if (cfg.mainHost !== host || (found.counterName && cfg.counterName !== found.counterName)) {
             cfg.mainHost = host;
-            saveRoleConfig({ role: "counter", mainHost: host });
+            if (found.counterName) cfg.counterName = found.counterName;
+            saveRoleConfig(cfg);
+            if (found.counterName) {
+              mainWindow.setTitle(`Cash & Carry Offline POS — ${found.counterName} v${VERSION}`);
+              log(`This counter is ${found.counterName} on the main computer.`);
+            }
           }
           log(`Counter connected to main computer at ${host}:${port}.`);
           await mainWindow.loadURL(`http://${host}:${port}/`);

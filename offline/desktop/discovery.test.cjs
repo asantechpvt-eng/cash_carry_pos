@@ -1,13 +1,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  encodeMainReply, decodeMainReply, broadcastAddress, broadcastTargets,
+  encodeMainReply, decodeMainReply, encodeDiscoverRequest, decodeDiscoverRequest,
+  broadcastAddress, broadcastTargets,
 } = require("./discovery.cjs");
 
 test("main reply round-trips host, port and owner-ready", () => {
   const buf = encodeMainReply({ host: "192.168.1.10", port: 3100, ownerReady: true });
   assert.deepEqual(decodeMainReply(buf, "10.0.0.9"), {
-    host: "192.168.1.10", port: 3100, ownerReady: true,
+    host: "192.168.1.10", port: 3100, ownerReady: true, counterName: null,
   });
 });
 
@@ -19,6 +20,15 @@ test("foreign or broken replies are ignored", () => {
 test("reply without host falls back to the sender address", () => {
   const buf = Buffer.from(JSON.stringify({ app: "cash-carry-offline-pos", role: "main" }));
   assert.equal(decodeMainReply(buf, "192.168.1.44").host, "192.168.1.44");
+});
+
+test("counter discovery request carries device identity for its own folder", () => {
+  const buf = encodeDiscoverRequest({ deviceId: "pc-a", hostname: "SHOP1", version: "1.0.0" });
+  assert.deepEqual(decodeDiscoverRequest(buf), { deviceId: "pc-a", hostname: "SHOP1", version: "1.0.0" });
+  assert.deepEqual(decodeDiscoverRequest(Buffer.from("CASHCARRY_MAIN_DISCOVER_V1")), {
+    deviceId: null, hostname: null, version: null,
+  });
+  assert.equal(decodeDiscoverRequest(Buffer.from("hello")), null);
 });
 
 test("subnet broadcast addresses are calculated per interface", () => {

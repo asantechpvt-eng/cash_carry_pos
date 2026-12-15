@@ -22,6 +22,10 @@ import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startPrinter } from "./printer.mjs";
+import {
+  backupRoot, backupStatusFile, countersRoot, ensureSystemFolders,
+  MAIN_SYSTEM, recordMainStatus, runDailyBackup,
+} from "./backup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -34,6 +38,9 @@ const APP_PORT = Number(process.env.OFFLINE_APP_PORT || 3100);
 const PG_PORT = Number(process.env.OFFLINE_PG_PORT || 55432);
 const PRINTER_PORT = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
 const DB_NAME = "cash_carry_offline";
+// Per-system folders live beside the database folder on the main
+// computer: Backup/<system>/Daily/... and Counters/<system>/...
+const HOME_DIR = resolve(process.env.OFFLINE_HOME_DIR || dirname(DATA));
 const PG_LIMITS =
   "-c shared_buffers=64MB -c work_mem=4MB -c maintenance_work_mem=32MB " +
   "-c effective_cache_size=256MB -c max_connections=30 " +
@@ -345,13 +352,38 @@ export function databaseUrls(env) {
   return { app, admin };
 }
 
+let backupRunning = false;
+async function dailyBackup(binDir) {
+  if (backupRunning) return;
+  backupRunning = true;
+  try {
+    ensureSystemFolders(HOME_DIR, MAIN_SYSTEM);
+    await runDailyBackup({
+      homeDir: HOME_DIR,
+      pgDumpPath: join(binDir, `pg_dump${EXE}`),
+      pgPort: PG_PORT,
+      dbName: DB_NAME,
+      retentionDays: Number(process.env.OFFLINE_BACKUP_RETENTION_DAYS || 14),
+      log,
+    });
+  } catch (e) {
+    // A failed backup must never stop selling; it is recorded in
+    // each system's backup-history and retried on the next check.
+    log(`Daily backup could not finish: ${e.message}`);
+  } finally {
+    backupRunning = false;
+  }
+}
+
 async function main() {
   const mode = process.argv[2] || "start";
   const { binDir, env } = await setupDatabase();
   const urls = databaseUrls(env);
   const { seedDemo } = await import("./seed.mjs");
   await seedDemo(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
+  recordMainStatus(HOME_DIR, { hostname: process.env.COMPUTERNAME || null, ownerReady: false });
   if (mode === "setup") {
+    await dailyBackup(binDir);
     log("Setup complete. Database is running on this PC.");
     return;
   }
@@ -396,6 +428,10 @@ async function main() {
       AUTH_SECRET: env.AUTH_SECRET,
       COOKIE_SECURE: "false",
       OFFLINE_POS: "1",
+      OFFLINE_HOME_DIR: HOME_DIR,
+      OFFLINE_BACKUP_FOLDER: backupRoot(HOME_DIR),
+      OFFLINE_COUNTERS_FOLDER: countersRoot(HOME_DIR),
+      OFFLINE_BACKUP_STATUS_FILE: backupStatusFile(HOME_DIR),
       PORT: String(APP_PORT),
       HOSTNAME: "0.0.0.0", // main (owner) PC serves counters on shop LAN
       // The offline POS must never call the live server.
@@ -405,6 +441,12 @@ async function main() {
     },
   });
   log(`Open the POS in the browser: http://127.0.0.1:${APP_PORT}`);
+  // Daily backup in the background: once now if today's is missing,
+  // then an hourly check so a computer left on overnight still gets
+  // the new day's backup. Never blocks punching.
+  void dailyBackup(binDir);
+  const backupTimer = setInterval(() => { void dailyBackup(binDir); }, 60 * 60 * 1000);
+  backupTimer.unref?.();
 
   let stopping = false;
   const stop = (code = 0) => {
