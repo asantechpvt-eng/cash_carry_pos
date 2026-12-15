@@ -297,7 +297,7 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
       await client.query("BEGIN");
       try {
         count += await upsertBatch(client, spec, localTenantId, page.rows ?? []);
-        if (spec.fullSnapshot && done) {
+        if (spec.fullSnapshot && done && spec.table === "stock_batches") {
           await client.query(
             `DELETE FROM stock_batches
               WHERE tenant_id = $1 AND offline_imported = true
