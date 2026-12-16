@@ -917,7 +917,33 @@ export default function CounterApp() {
     creditPickRefusedRef.current = false;
   };
 
-  const [lines, setLines] = useState<CartLine[]>([]);
+  // Draft safe (owner Dec 16): bill lines is device par autosave,
+  // disconnect/reload par wahi draft wapas (12 ghante tak). Bill
+  // complete/clear par draft khud saaf. Order queue clientRef
+  // idempotent hai — duplicate/miss/mix nahi.
+  const [lines, setLines] = useState<CartLine[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("asantech.counter-draft.v1");
+      if (!raw) return [];
+      const draft = JSON.parse(raw) as { at?: number; lines?: CartLine[] };
+      if (!draft.at || Date.now() - draft.at > 12 * 60 * 60 * 1000) return [];
+      return Array.isArray(draft.lines) ? draft.lines : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      if (lines.length === 0) {
+        window.localStorage.removeItem("asantech.counter-draft.v1");
+      } else {
+        window.localStorage.setItem(
+          "asantech.counter-draft.v1",
+          JSON.stringify({ at: Date.now(), lines }),
+        );
+      }
+    } catch { /* storage full/blocked: bill screen par hai */ }
+  }, [lines]);
   const [discountInput, setDiscountInput] = useState("");
   const [discountMode, setDiscountMode] = useState<BillDiscountMode>("rupees");
   // (Dec 3, % Age gate) The ONE funnel for the "% Age Allowed"

@@ -1172,6 +1172,7 @@ async function bootCounter(cfg) {
   mainWindow.maximize();
   installMenu();
   let connectedHost = null;
+  let everConnected = false;
   let checking = false;
   let lastWaitLog = 0;
   const waitLog = (msg) => {
@@ -1180,6 +1181,15 @@ async function bootCounter(cfg) {
     log(msg);
   };
   const showOff = async () => {
+    // Draft safe (owner Dec 16: disconnect par screen phanse na,
+    // relogin na, draft safe): ek dafa connect ho jaye to signal
+    // jane par POS screen waisi ki waisi rehti hai — bill/draft
+    // screen par, queued sale idempotent clientRef se sync hogi.
+    // Signal aate hi loop khud reconnect karta hai, reload nahi.
+    if (everConnected) {
+      waitLog("Counter connection lost; keeping the bill screen, auto-reconnecting.");
+      return;
+    }
     if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
       connectedHost = null;
       await mainWindow.loadURL(mainServerOffHtml(cfg.mainHost || ""));
@@ -1221,6 +1231,7 @@ async function bootCounter(cfg) {
       }
       const ready = reachable;
       if (ready) {
+        everConnected = true;
         if (connectedHost !== host) {
           connectedHost = host;
           if (cfg.mainHost !== host || (found.counterName && cfg.counterName !== found.counterName)) {
@@ -1269,7 +1280,7 @@ async function bootCounter(cfg) {
   const loop = async () => {
     await check();
     if (mainWindow && !mainWindow.isDestroyed()) {
-      setTimeout(loop, connectedHost ? 15_000 : 3_000);
+      setTimeout(loop, connectedHost && everConnected ? 5_000 : 3_000);
     }
   };
   loop();
