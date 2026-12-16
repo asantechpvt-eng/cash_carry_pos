@@ -82,6 +82,10 @@ export async function repairBranchMapping(client, tenantId) {
   }
   let remapped = 0;
   for (const table of [...new Set(BRANCH_REPAIR_TABLES)]) {
+    // Savepoint per table: a unique clash (e.g. seed printer row
+    // remapping onto Branch 1 where the imported printer row
+    // already sits) must never abort the import transaction.
+    await client.query("SAVEPOINT branch_repair_table").catch(() => {});
     const res = await client
       .query(
         `UPDATE ${table} SET branch_id = $1
@@ -93,8 +97,40 @@ export async function repairBranchMapping(client, tenantId) {
             )`,
         [def.id, tenantId],
       )
-      .catch(() => ({ rowCount: 0 }));
-    remapped += res.rowCount ?? 0;
+      .catch(() => null);
+    if (res) {
+      remapped += res.rowCount ?? 0;
+      await client.query("RELEASE SAVEPOINT branch_repair_table").catch(() => {});
+    } else {
+      await client.query("ROLLBACK TO SAVEPOINT branch_repair_table").catch(() => {});
+      await client.query("RELEASE SAVEPOINT branch_repair_table").catch(() => {});
+      // Row-by-row retry: remap what can move, skip only the
+      // conflicting duplicate config rows.
+      const stale = await client
+        .query(
+          `SELECT id FROM ${table}
+            WHERE tenant_id = $1 AND branch_id IS NOT NULL
+              AND branch_id NOT IN (
+                SELECT id FROM branches
+                 WHERE tenant_id = $1 AND is_active = true
+              )`,
+          [tenantId],
+        )
+        .catch(() => ({ rows: [] }));
+      for (const row of stale.rows) {
+        await client.query("SAVEPOINT branch_repair_row").catch(() => {});
+        const one = await client
+          .query(`UPDATE ${table} SET branch_id = $1 WHERE id = $2`, [def.id, row.id])
+          .catch(() => null);
+        if (one) {
+          remapped += one.rowCount ?? 0;
+          await client.query("RELEASE SAVEPOINT branch_repair_row").catch(() => {});
+        } else {
+          await client.query("ROLLBACK TO SAVEPOINT branch_repair_row").catch(() => {});
+          await client.query("RELEASE SAVEPOINT branch_repair_row").catch(() => {});
+        }
+      }
+    }
   }
   // Users with no branch at all (owner row on live carries none):
   // staff default to Branch 1 so their screens are never empty.
