@@ -710,15 +710,15 @@ export default function CounterApp() {
     return () => clearTimeout(t);
   }, [notice]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [belowCostPopup, setBelowCostPopup] = useState<string | null>(null);
+  const [belowCostPopup, setBelowCostPopup] = useState<{ title: string; message?: string } | null>(null);
   // Discount popup OK (owner Dec 16): field khali na ho — purani
   // value wapas dikhe aur focus usi field par jaye.
   const belowCostReturnFocusRef = useRef<HTMLInputElement | null>(null);
-  const openBelowCostPopup = (msg: string) => {
+  const openBelowCostPopup = (msg: string, title = "Discount blocked") => {
     const active = document.activeElement;
     belowCostReturnFocusRef.current =
       active instanceof HTMLInputElement ? active : null;
-    setBelowCostPopup(msg);
+    setBelowCostPopup(title === "Discount blocked" ? { title, message: msg } : { title });
   };
   const closeBelowCostPopup = () => {
     setBelowCostPopup(null);
@@ -3390,7 +3390,7 @@ export default function CounterApp() {
           costPaisa: product.cost_paisa ?? 0,
         })
       ) {
-        setErrorMsg(`"${product.name}": ${PRICE_BELOW_COST_ERROR}`);
+        openBelowCostPopup("", "Price cannot be less than cost.");
         return;
       }
       // Wholesale typed phir retail same item (owner Dec 16):
@@ -5231,7 +5231,7 @@ export default function CounterApp() {
         costPaisa: product.cost_paisa ?? 0,
       })
     ) {
-      openBelowCostPopup(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
+      openBelowCostPopup("", "Price cannot be less than cost.");
       return;
     }
     if (
@@ -11466,8 +11466,8 @@ export default function CounterApp() {
       {belowCostPopup && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-label="Discount blocked">
           <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
-            <p className="text-base font-bold text-red-400">Discount blocked</p>
-            <p className="mt-2 text-sm text-ink">{belowCostPopup}</p>
+            <p className="text-base font-bold text-red-400">{belowCostPopup.title}</p>
+            {belowCostPopup.message ? <p className="mt-2 text-sm text-ink">{belowCostPopup.message}</p> : null}
             <button type="button" autoFocus onClick={closeBelowCostPopup} onKeyDown={(e) => { if (e.key === "Escape") closeBelowCostPopup(); }} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
           </div>
         </div>
