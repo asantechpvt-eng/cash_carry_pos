@@ -1769,3 +1769,11 @@ test("Search jagah Payment button till supplier payment permission (owner Dec 16
   assert.ok(popup.includes("/payments`"));
   assert.ok(popup.includes("Pay Supplier"));
 });
+
+test("till expense popup Add Category nahi, counter select-only (owner Dec 16)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const till = readFileSync(new URL("../app/retail/counter/TillMoneyPopup.tsx", import.meta.url), "utf8");
+  const expenses = readFileSync(new URL("../app/retail/expenses/ExpensesApp.tsx", import.meta.url), "utf8");
+  assert.ok(till.includes("canCreateCategory={false}"));
+  assert.ok(expenses.includes("canCreateCategory={data?.can_create_head === true}"));
+});

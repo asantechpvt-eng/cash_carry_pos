@@ -151,7 +151,10 @@ function TillExpensePopup({
 
   return (
     <AddExpenseModal
-      canCreateCategory={options.can_create_head === true}
+      // Owner Dec 16: till popup mein Add Expense Category nahi —
+      // cashier/counter select-only; category add sirf Expense
+      // tab par owner/supervisor/admin (server 403 counter).
+      canCreateCategory={false}
       heads={options.expense_heads ?? []}
       banks={options.banks ?? []}
       branches={[{ id: branchId, name: branchName }]}
