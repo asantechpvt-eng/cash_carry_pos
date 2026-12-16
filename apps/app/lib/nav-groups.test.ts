@@ -215,17 +215,21 @@ const RETAIL_VISIBLE_HREFS = [
   "/retail/users",
 ];
 
-test("retail menu: exactly 13 groups, Daily Work first", () => {
+test("retail menu: exactly 13 groups, Counter first, plain names, distinct icons", () => {
   assert.equal(RETAIL_NAV_GROUPS.length, 13);
   assert.deepEqual(
     RETAIL_NAV_GROUPS.map((g) => g.label),
     [
-      "Daily Work", "Dashboard", "Sales", "Customer", "Supplier",
+      "Counter", "Dashboard", "Sales", "Customer", "Supplier",
       "Products", "Stock", "Purchase", "Finance", "Reports",
       "Staff", "Shop Setup", "Help",
     ],
   );
   assert.equal(new Set(RETAIL_NAV_GROUPS.map((g) => g.id)).size, 13);
+  // Owner Dec 16: no "Daily Work" label, professional saaf icons —
+  // every group carries its OWN icon (no duplicates).
+  assert.ok(!RETAIL_NAV_GROUPS.some((g) => /daily work/i.test(g.label)));
+  assert.equal(new Set(RETAIL_NAV_GROUPS.map((g) => g.icon)).size, 13);
 });
 
 test("retail menu: every visible item in exactly one group, none dropped, no duplicates", () => {
@@ -241,7 +245,7 @@ test("retail menu: every visible item in exactly one group, none dropped, no dup
   }
 });
 
-test("retail menu: daily work holds Sale And Return + both closes, upar", () => {
+test("retail menu: Counter holds Sale And Return + both closes, upar", () => {
   const grouped = groupRetailNavItems(
     RETAIL_VISIBLE_HREFS.map((href) => ({ href })),
   );
@@ -257,11 +261,13 @@ test("retail menu: daily work holds Sale And Return + both closes, upar", () => 
   assert.equal(retailNavGroupForHref("/some-future-page"), "dashboard");
 });
 
-test("retail menu: first three groups open by default, stored choice wins", () => {
-  assert.equal(retailNavGroupOpen({}, "daily"), true);
-  assert.equal(retailNavGroupOpen({}, "dashboard"), true);
-  assert.equal(retailNavGroupOpen({}, "sales"), true);
-  assert.equal(retailNavGroupOpen({}, "reports"), false);
+test("retail menu: ALL groups closed by default, stored choice wins", () => {
+  // Owner Dec 16: "Menu groups default close click submenu neeche"
+  // — no group opens until its header is clicked (or the active
+  // page's group auto-opens away from home/dashboard).
+  for (const id of ["daily", "dashboard", "sales", "reports", "setup"] as const) {
+    assert.equal(retailNavGroupOpen({}, id), false, id);
+  }
   assert.equal(retailNavGroupOpen({ reports: true }, "reports"), true);
   assert.equal(retailNavGroupOpen({ daily: false }, "daily"), false);
   assert.deepEqual(parseRetailNavGroupState('{"daily":false,"junk":true,"sales":"x"}'), {

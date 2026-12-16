@@ -180,13 +180,13 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/till", label: "POS Till", icon: IconTill },
   { href: "/retail/counter", label: "Sale And Return", icon: IconTill },
   { href: "/retail/dashboard", label: "Retail Dashboard", icon: IconOwner },
-  { href: "/retail/day-close", label: "Shift Close", icon: IconReports },
+  { href: "/retail/day-close", label: "Shift Close", icon: IconClock },
   // Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham
   // ny owner k liye b bnana hai" — owner Dec 11 ~10:11: sidebar
   // name "Day Close", beside the cashier Shift Close) — the whole
   // shop's day on one screen. Owner/supervisor only (NAV_ROLES
   // below; the API 403s a cashier).
-  { href: "/retail/owner-day-close", label: "Day Close", icon: IconOwner },
+  { href: "/retail/owner-day-close", label: "Day Close", icon: IconReservations },
   // (DoE Train B, Nov 2026) Reports + Schemes were built with
   // their APIs, pages and retail-nav allowlist entries but no
   // sidebar entry, so no one could reach them from the shell.
@@ -207,7 +207,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // Retail Expenses (Xona full-parity, Nov 2026): the manual
   // expenses page — owner/supervisor only, like its API.
   { href: "/retail/expenses", label: "Expenses", icon: IconBanknote },
-  { href: "/retail/sales", label: "Sales", icon: IconReports },
+  { href: "/retail/sales", label: "Sales", icon: IconBanknote },
   { href: "/retail/top-selling", label: "Top Selling", icon: IconProducts },
   { href: "/retail/manual-profits", label: "Other Income", icon: IconAccounting },
   // Accounts: Account Transactions only (owner Dec 13, 2026 —
@@ -219,7 +219,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // feedback: "na pata customer kahan, na customer ledger kahan").
   { href: "/retail/customers", label: "Customer", icon: IconCustomers },
   { href: "/retail/credit", label: "Customer Ledger", icon: IconAccounting },
-  { href: "/retail/suppliers", label: "Supplier", icon: IconInventory },
+  { href: "/retail/suppliers", label: "Supplier", icon: IconStore },
   { href: "/retail/ledgers/suppliers", label: "Supplier Ledger", icon: IconAccounting },
   // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
@@ -277,7 +277,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // bakery_karkhana key (a department_store tenant's gate forces
   // that key OFF, so they never render there either).
   { href: "/retail/departments", label: "Departments", icon: IconProducts },
-  { href: "/retail/branches", label: "Branches", icon: IconInventory },
+  { href: "/retail/branches", label: "Branches", icon: IconPin },
   // (D4.5) The Karkhana dashboard is the section landing, Raw
   // Materials its catalogue view — same key, same roles as
   // Production/Recipes below.
@@ -308,12 +308,12 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/stock", label: "Stock", icon: IconInventory },
   // (Dec 1, owner order) Candela name for the GRN screen — the
   // sidebar read "Purchases"; the owner wants the Candela term.
-  { href: "/retail/purchases", label: "Goods Received Note", icon: IconInventory },
+  { href: "/retail/purchases", label: "Goods Received Note", icon: IconOrders },
   // Purchase Return (owner Dec 10, 2026: "Yrr wo apny chupa k
   // rkha h" — it was only a tab inside Stock). One click in the
   // sidebar beside Goods Received Note; same screen, opened on
   // the returns tab. The Stock tab keeps working.
-  { href: "/retail/purchase-returns", label: "Purchase Return", icon: IconInventory },
+  { href: "/retail/purchase-returns", label: "Purchase Return", icon: IconOrders },
   { href: "/retail/transfers", label: "Transfers", icon: IconInventory },
   { href: "/retail/settings", label: "System Configuration", icon: IconSettings },
   // Owner user management (Dec 3 2026): the owner adds users with
@@ -323,18 +323,22 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
 ];
 
 // Retail group header icons (lib/nav-groups.ts icon keys).
+// One distinct, professional icon per retail group (owner
+// Dec 16: "Menu icons professional saaf") — no two groups share.
 const RETAIL_GROUP_ICONS: Record<string, Icon> = {
   till: IconTill,
   home: IconHome,
-  reports: IconReports,
+  banknote: IconBanknote,
   customers: IconCustomers,
-  inventory: IconInventory,
+  store: IconStore,
   products: IconProducts,
+  inventory: IconInventory,
   orders: IconOrders,
   accounting: IconAccounting,
+  reports: IconReports,
   payroll: IconPayroll,
   settings: IconSettings,
-  assistant: IconAssistant,
+  feedback: IconFeedback,
 };
 
 const BARE_PREFIXES = ["/login", "/pin", "/platform", "/store"];
@@ -1864,6 +1868,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         colorScheme,
         brandColor,
         mode: themeMode,
+        tenantSlug: me?.tenant?.slug,
       }) ??
       resolveBrandTheme({
         businessType: me?.businessType,
@@ -1884,7 +1889,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener(COLOR_SCHEME_CHANGED_EVENT, onChange);
       for (const name of names) root.style.removeProperty(name);
     };
-  }, [bare, me?.businessType, brandColor, colorScheme, themeMode]);
+  }, [bare, me?.businessType, me?.tenant?.slug, brandColor, colorScheme, themeMode]);
 
   // Per-tenant branding (lib/tenant-branding.ts; owner order
   // 6 Dec 2026): a branded tenant (cashcarry → Alkareem Cash and
@@ -2024,10 +2029,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return next;
     });
   };
-  // The group holding the current page opens on navigation (the
-  // owner can still close it by hand afterwards).
+  // Owner Dec 16: "Menu groups default close click submenu
+  // neeche" — all groups closed by default; clicking a header
+  // expands its submenu below it. The group holding the current
+  // page auto-opens on navigation so the user sees where they
+  // are — EXCEPT home/dashboard, where the default state is
+  // every group closed (arriving there resets the menu; a click
+  // afterwards still opens a group by hand).
   useEffect(() => {
     if (me?.businessType !== "retail") return;
+    if (pathname === "/" || pathname === "/retail/dashboard") {
+      setRetailGroupState((prev) =>
+        Object.keys(prev).length === 0 ? prev : {},
+      );
+      return;
+    }
     const id = retailNavGroupForHref(pathname);
     setRetailGroupState((prev) =>
       prev[id] === true ? prev : { ...prev, [id]: true },
@@ -2621,7 +2637,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </p>
           ) : (
             // Retail menu (owner order 16 Dec 2026): exactly 13
-            // groups, Daily Work upar, collapsible headers with
+            // groups, Counter upar, collapsible headers with
             // icon + rotating arrow + height animation, AK
             // red/gold. Search auto-expands every matching group.
             // Non-retail keeps the grouped sidebar below (25 Oct
@@ -2649,15 +2665,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         hasActive ? "ak-navgroup-active" : "text-faint"
                       }`}
                     >
-                      <span className="ak-navgroup-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full">
-                        <GroupIcon className="h-3.5 w-3.5" />
+                      <span className="ak-navgroup-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
+                        <GroupIcon className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1 truncate">
                         {group.label}
                       </span>
-                      <span className="shell-navcount rounded-full bg-inset px-1.5 py-px text-[10px] font-bold normal-case tracking-normal text-muted ring-1 ring-inset ring-line">
-                        {group.items.length}
-                      </span>
+                      {/* Owner Dec 16: "Menu naam numbering hatao"
+                          — no count badge beside the group name,
+                          label + arrow only. */}
                       <svg
                         aria-hidden="true"
                         viewBox="0 0 24 24"
@@ -2693,15 +2709,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   className={`shell-navgroup px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint${retailCompact ? " flex items-center gap-2" : ""}`}
                 >
                   <span>{group.label}</span>
-                  {/* Retail premium (Dec 1): the section carries a
-                      small count pill (FINTO's "9 TOOLS" badge) —
-                      the real number of visible items, never a
-                      decoration number. */}
-                  {retailCompact && (
-                    <span className="shell-navcount rounded-full bg-inset px-1.5 py-px text-[10px] font-bold normal-case tracking-normal text-muted ring-1 ring-inset ring-line">
-                      {group.items.length}
-                    </span>
-                  )}
+                  {/* Owner Dec 16: "Menu naam numbering hatao" —
+                      no count pill beside the group name. */}
                 </p>
                 <div className="space-y-1">{group.items.map(navLink)}</div>
               </div>

@@ -197,11 +197,11 @@ export interface RetailNavGroup {
 }
 
 export const RETAIL_NAV_GROUPS: readonly RetailNavGroup[] = [
-  { id: "daily", label: "Daily Work", icon: "till" },
+  { id: "daily", label: "Counter", icon: "till" },
   { id: "dashboard", label: "Dashboard", icon: "home" },
-  { id: "sales", label: "Sales", icon: "reports" },
+  { id: "sales", label: "Sales", icon: "banknote" },
   { id: "customer", label: "Customer", icon: "customers" },
-  { id: "supplier", label: "Supplier", icon: "inventory" },
+  { id: "supplier", label: "Supplier", icon: "store" },
   { id: "products", label: "Products", icon: "products" },
   { id: "stock", label: "Stock", icon: "inventory" },
   { id: "purchase", label: "Purchase", icon: "orders" },
@@ -209,13 +209,13 @@ export const RETAIL_NAV_GROUPS: readonly RetailNavGroup[] = [
   { id: "reports", label: "Reports", icon: "reports" },
   { id: "staff", label: "Staff", icon: "payroll" },
   { id: "setup", label: "Shop Setup", icon: "settings" },
-  { id: "help", label: "Help", icon: "assistant" },
+  { id: "help", label: "Help", icon: "feedback" },
 ];
 
 export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   Record<string, RetailNavGroupId>
 > = {
-  // Daily Work — roz ka kaam sab se upar.
+  // Counter — roz ka kaam sab se upar (owner Dec 16: plain professional group names only).
   "/retail/counter": "daily",
   "/retail/day-close": "daily",
   "/retail/owner-day-close": "daily",
@@ -288,15 +288,18 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   "/feedback": "help",
 };
 
-/** Groups open on first visit — roz ka kaam asaan: the first three. */
-export const RETAIL_NAV_DEFAULT_OPEN: readonly RetailNavGroupId[] = [
-  "daily",
-  "dashboard",
-  "sales",
-];
+/** Groups open on first visit — NONE (owner Dec 16, 2026: "Menu
+ * groups default close click submenu neeche"): every group starts
+ * closed, clicking its header expands the submenu below it. The
+ * active page's group auto-opens on navigation (AppShell), except
+ * home/dashboard where the menu stays all-closed by default. */
+export const RETAIL_NAV_DEFAULT_OPEN: readonly RetailNavGroupId[] = [];
 
-/** localStorage slot for the retail group open/closed choices. */
-export const RETAIL_NAV_GROUPS_STORAGE_KEY = "asantech.retail-nav-groups.v1";
+/** localStorage slot for the retail group open/closed choices.
+ * v2: the v1 slot carried the old first-three-open defaults on
+ * devices that had toggled a group; a fresh slot makes the
+ * all-closed default real after the update. */
+export const RETAIL_NAV_GROUPS_STORAGE_KEY = "asantech.retail-nav-groups.v2";
 
 const RETAIL_GROUP_IDS = new Set<string>(RETAIL_NAV_GROUPS.map((g) => g.id));
 

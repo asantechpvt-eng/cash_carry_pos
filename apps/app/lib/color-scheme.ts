@@ -254,6 +254,7 @@ export function resolveColorSchemeVars(input: {
   colorScheme: unknown;
   brandColor?: unknown;
   mode: ColorSchemeMode;
+  tenantSlug?: unknown;
 }): Record<string, string> | null {
   if (
     input.businessType !== "desi_restaurant" &&
@@ -261,9 +262,19 @@ export function resolveColorSchemeVars(input: {
   ) {
     return null;
   }
+  // Alkareem (cashcarry) ALWAYS renders the AK red/gold scheme
+  // (owner Dec 16: "active menu green fix, poora software AK
+  // red/gold, green sirf Cash+"). With no scheme saved — or a
+  // scheme missing this mode — the AK defaults apply instead of
+  // falling through to the emerald CSS defaults, which is exactly
+  // how the active menu item came back green. A saved custom
+  // scheme still wins field by field.
+  const isAlkareem =
+    typeof input.tenantSlug === "string" &&
+    input.tenantSlug.trim().toLowerCase() === "cashcarry";
   const stored = parseColorScheme(input.colorScheme);
-  const modeValue = stored?.[input.mode];
-  if (!modeValue || Object.keys(modeValue).length === 0) return null;
+  const modeValue = stored?.[input.mode] ?? {};
+  if (Object.keys(modeValue).length === 0 && !isAlkareem) return null;
   const defaults = DEFAULT_COLOR_SCHEME[input.mode];
   const get = (field: ColorSchemeField): string =>
     modeValue[field] ?? defaults[field];
@@ -271,12 +282,19 @@ export function resolveColorSchemeVars(input: {
   // brand colour, else the scheme default — for cashcarry the brand
   // colour is the AK red, so a partial scheme never regresses the
   // Alkareem look.
-  const primaryResolved =
+  // The pre-16-Dec Alkareem green never repaints the brand again,
+  // wherever it still sits (saved scheme, brand colour, cache).
+  const akRemap = (hex: string): string =>
+    isAlkareem && hex.trim().toLowerCase() === "#1fa84a"
+      ? defaults.primary
+      : hex;
+  const primaryResolved = akRemap(
     modeValue.primary ??
-    (typeof input.brandColor === "string" && input.brandColor.trim() !== ""
-      ? normalizeBrandColor(input.brandColor)
-      : defaults.primary);
-  const buttonBg = modeValue.buttonBg ?? primaryResolved;
+      (typeof input.brandColor === "string" && input.brandColor.trim() !== ""
+        ? normalizeBrandColor(input.brandColor)
+        : defaults.primary),
+  );
+  const buttonBg = akRemap(modeValue.buttonBg ?? primaryResolved);
   const surface = get("surface");
   const background = get("background");
   const textDefault = defaults.text;
@@ -342,6 +360,33 @@ export function resolveColorSchemeVars(input: {
   vars["--color-raised"] = surface;
   vars["--color-ink"] = text;
   vars["--color-ink2"] = `color-mix(in oklab, ${text} 72%, ${surface} 28%)`;
+  if (isAlkareem) {
+    // Warm AK surface tokens: the CSS defaults for inset/lines/
+    // muted text are mint-green tinted, so without these the
+    // borders and quiet text stayed green under the red/gold
+    // brand (owner: poora software AK, green sirf Cash+).
+    const warm =
+      input.mode === "light"
+        ? {
+            "--color-inset": "#f7e8dc",
+            "--color-line": "#ecd9c8",
+            "--color-line2": "#e2c6ab",
+            "--color-line3": "#cfa87e",
+            "--color-muted": "#7a5a52",
+            "--color-faint": "#a07a6d",
+            "--color-shimmer": "#f3e2d2",
+          }
+        : {
+            "--color-inset": "#1a1010",
+            "--color-line": "#3d2424",
+            "--color-line2": "#54302c",
+            "--color-line3": "#6e4238",
+            "--color-muted": "#c4a294",
+            "--color-faint": "#9c7a6a",
+            "--color-shimmer": "#2c1a18",
+          };
+    Object.assign(vars, warm);
+  }
   return vars;
 }
 
@@ -353,6 +398,7 @@ export const COLOR_SCHEME_VAR_NAMES: readonly string[] = Object.keys(
     businessType: "retail",
     colorScheme: DEFAULT_COLOR_SCHEME,
     mode: "dark",
+    tenantSlug: "cashcarry",
   }) ?? {},
 );
 

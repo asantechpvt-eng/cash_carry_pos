@@ -97,6 +97,56 @@ test("resolve: null for other business types and for a missing mode", () => {
   );
 });
 
+test("resolve: cashcarry with NO scheme still renders AK red/gold, never emerald", () => {
+  // Owner Dec 16: active menu green fix — with nothing saved the
+  // AK defaults apply (active item = --brand-grad-2), warm surface
+  // tokens replace the mint-green CSS defaults, success stays
+  // green (Cash+ sense only).
+  for (const mode of ["light", "dark"] as const) {
+    const vars = resolveColorSchemeVars({
+      businessType: "retail",
+      colorScheme: null,
+      brandColor: null,
+      mode,
+      tenantSlug: "cashcarry",
+    });
+    assert.ok(vars, mode);
+    assert.equal(vars["--brand-grad-2"], ALKAREEM, mode);
+    assert.equal(vars["--brand-solid"], ALKAREEM, mode);
+    assert.equal(vars["--color-success"], "#10b981", mode);
+    assert.ok(vars["--color-line"], mode);
+    assert.notEqual(vars["--color-line"], "#d7ecdd", mode);
+    assert.notEqual(vars["--color-line"], "#274233", mode);
+  }
+  // A light-only saved scheme still gives dark mode the AK look.
+  const dark = resolveColorSchemeVars({
+    businessType: "retail",
+    colorScheme: { light: { primary: "#1d4ed8" } },
+    mode: "dark",
+    tenantSlug: "cashcarry",
+  });
+  assert.equal(dark?.["--brand-grad-2"], ALKAREEM);
+  // The old Alkareem green saved anywhere remaps to AK red.
+  const remapped = resolveColorSchemeVars({
+    businessType: "retail",
+    colorScheme: { dark: { primary: "#1fa84a", buttonBg: "#1fa84a" } },
+    brandColor: "#1fa84a",
+    mode: "dark",
+    tenantSlug: "cashcarry",
+  });
+  assert.equal(remapped?.["--brand-grad-2"], ALKAREEM);
+  // Other tenants unchanged: no scheme = null (emerald defaults).
+  assert.equal(
+    resolveColorSchemeVars({
+      businessType: "retail",
+      colorScheme: null,
+      mode: "dark",
+      tenantSlug: "bakery-demo",
+    }),
+    null,
+  );
+});
+
 test("resolve: the default scheme reproduces the Alkareem tokens", () => {
   const vars = resolveColorSchemeVars({
     businessType: "retail",
