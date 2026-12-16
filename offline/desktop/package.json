@@ -71,7 +71,7 @@
   "scripts": {
     "dist": "electron-builder --win nsis --x64"
   },
-  "version": "1.1.54",
+  "version": "1.1.55",
   "dependencies": {
     "electron-updater": "6.3.9"
   }

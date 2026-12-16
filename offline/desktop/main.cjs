@@ -70,6 +70,73 @@ function log(msg) {
   console.log(msg);
 }
 
+// Renderer recovery (owner Dec 17: counter update ke baad black
+// screen atak, app khule): crash/hang/blank page par window kabhi
+// black nahi rehti — reason log, recovery screen, auto reopen.
+function showWhenReady(win, maximize = false) {
+  let shown = false;
+  const show = () => {
+    if (shown || win.isDestroyed()) return;
+    shown = true;
+    if (maximize) win.maximize();
+    win.show();
+    win.focus();
+  };
+  win.once("ready-to-show", show);
+  setTimeout(show, 4_000);
+}
+function installRendererRecovery(win, label, recover) {
+  let recoveries = 0;
+  let recovering = false;
+  let unresponsiveTimer = null;
+  const doRecover = async (reason) => {
+    if (recovering || win.isDestroyed() || quitting) return;
+    if (recoveries >= 5) {
+      log(`${label} renderer recovery limit reached (${reason}); showing recovery screen.`);
+    }
+    recovering = true;
+    recoveries += 1;
+    log(`${label} renderer recovery ${recoveries}: ${reason}. Reopening automatically; shop data is safe.`);
+    try {
+      win.setBackgroundColor("#2b0a0a");
+      if (!win.isVisible()) win.show();
+      await recover();
+    } catch (e) {
+      log(`${label} renderer recovery failed: ${e.message}`);
+    } finally {
+      recovering = false;
+    }
+  };
+  win.webContents.on("render-process-gone", (_event, details) => {
+    void doRecover(`renderer gone (${details?.reason || "unknown"}, exit ${details?.exitCode ?? "?"})`);
+  });
+  win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3 = aborted by a newer navigation
+    void doRecover(`page failed to load (${code} ${description}) ${url || ""}`);
+  });
+  win.on("unresponsive", () => {
+    log(`${label} window unresponsive; waiting 10 seconds before recovery.`);
+    clearTimeout(unresponsiveTimer);
+    unresponsiveTimer = setTimeout(() => void doRecover("window stayed unresponsive"), 10_000);
+  });
+  win.on("responsive", () => clearTimeout(unresponsiveTimer));
+  win.webContents.on("did-finish-load", () => {
+    const url = win.webContents.getURL();
+    setTimeout(async () => {
+      if (win.isDestroyed() || recovering || win.webContents.getURL() !== url) return;
+      const painted = await Promise.race([
+        win.webContents.executeJavaScript(
+          "(()=>{const b=document.body;return !!b&&((b.innerText||'').trim().length>0||b.children.length>0)})()",
+          true,
+        ).catch(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(true), 3_000)),
+      ]);
+      if (!painted) void doRecover(`blank/black page at ${url}`);
+      else recoveries = 0;
+    }, 1_500);
+  });
+}
+
 const LAUNCHER_PID_FILE = join(DATA_DIR, "launcher.pid");
 // Version marker (owner Dec 16 update loop): install se pehle
 // pending-update.json likho; nayi version khulay to marker saaf +
@@ -350,13 +417,14 @@ function showStartupError(message) {
   if (!mainWindow || mainWindow.isDestroyed()) {
     mainWindow = new BrowserWindow({
       width: 860, height: 640, autoHideMenuBar: true,
-      title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
+      title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
       webPreferences: {
         nodeIntegration: false, contextIsolation: true,
         preload: join(__dirname, "preload.cjs"),
       },
     });
     installMenu();
+    showWhenReady(mainWindow);
   }
   mainWindow.loadURL(html).catch(() => {});
 }
@@ -1119,13 +1187,17 @@ function setupHtml() {
 async function bootSetup() {
   mainWindow = new BrowserWindow({
     width: 860, height: 620, resizable: false, autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
     },
   });
   installMenu();
+  installRendererRecovery(mainWindow, "Setup", async () => {
+    await loadUrlTimeout(mainWindow, setupHtml(), 5_000).catch(() => {});
+  });
+  showWhenReady(mainWindow);
   await mainWindow.loadURL(setupHtml());
 }
 
@@ -1371,14 +1443,20 @@ async function bootCounter(cfg) {
   }
   mainWindow = new BrowserWindow({
     width: 1400, height: 900, autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
     },
   });
-  mainWindow.maximize();
   installMenu();
+  installRendererRecovery(mainWindow, "Counter", async () => {
+    connectedHost = null;
+    everConnected = false;
+    await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
+    if (counterRetryNow) await counterRetryNow();
+  });
+  showWhenReady(mainWindow, true);
   let connectedHost = null;
   let everConnected = false;
   let wasReachable = false;
@@ -1660,13 +1738,16 @@ async function boot() {
     width: 1400,
     height: 900,
     autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
     },
   });
-  mainWindow.maximize();
+  installRendererRecovery(mainWindow, "Main", async () => {
+    await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000).catch(() => {});
+  });
+  showWhenReady(mainWindow, true);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };

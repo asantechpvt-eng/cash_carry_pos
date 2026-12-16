@@ -91,3 +91,14 @@ test("counter history has no Business Overview paragraph and manual connect is o
   assert.match(main, /Status: waiting for the main computer/);
   assert.match(main, /Automatic checking is still ON/);
 });
+
+test("black screen renderer recovery reopens counter and main", () => {
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /render-process-gone/);
+  assert.match(main, /blank\/black page/);
+  assert.match(main, /window stayed unresponsive/);
+  assert.match(main, /installRendererRecovery\(mainWindow, "Counter"/);
+  assert.match(main, /installRendererRecovery\(mainWindow, "Main"/);
+  assert.match(main, /backgroundColor: "#2b0a0a", show: false/);
+  assert.match(main, /showWhenReady\(mainWindow, true\)/);
+});
