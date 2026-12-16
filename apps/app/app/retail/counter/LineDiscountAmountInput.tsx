@@ -14,7 +14,7 @@
 // per-unit U.Dist entry stays reachable from the Columns
 // chooser (U.Dist column, off by default).
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export default function LineDiscountAmountInput({
   lineDiscPaisa,
@@ -33,6 +33,7 @@ export default function LineDiscountAmountInput({
   className: string;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const focusValueRef = useRef<string>("0");
   const liveText =
     lineDiscPaisa > 0 ? String(Math.round(lineDiscPaisa) / 100) : "0";
   return (
@@ -42,13 +43,16 @@ export default function LineDiscountAmountInput({
       inputMode="decimal"
       value={text ?? liveText}
       placeholder="0"
-      onFocus={() => setText(liveText)}
+      onFocus={() => { focusValueRef.current = liveText; setText(liveText); }}
       onBlur={() => setText(null)}
       onChange={(e) => {
         // Below-cost block: counter false bole to typed value
         // revert — purani value hi field me rahegi.
         if (onInput(e.target.value) === false) {
-          setText(liveText);
+          // Purani (focus wali) value wapas — beech ki valid
+          // digits bhi revert, field khali nahi.
+          onInput(focusValueRef.current);
+          setText(focusValueRef.current);
           return;
         }
         setText(e.target.value);

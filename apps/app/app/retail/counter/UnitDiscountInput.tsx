@@ -11,7 +11,7 @@
 // Blur resyncs to the line's live per-unit discount. Empty
 // clears the discount, exactly like the Dis% cell.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export default function UnitDiscountInput({
   unitDiscPaisa,
@@ -31,6 +31,7 @@ export default function UnitDiscountInput({
   className: string;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const focusValueRef = useRef<string>("0");
   const liveText =
     unitDiscPaisa > 0 ? String(Math.round(unitDiscPaisa) / 100) : "0";
   return (
@@ -40,13 +41,16 @@ export default function UnitDiscountInput({
       inputMode="decimal"
       value={text ?? liveText}
       placeholder="0"
-      onFocus={() => setText(liveText)}
+      onFocus={() => { focusValueRef.current = liveText; setText(liveText); }}
       onBlur={() => setText(null)}
       onChange={(e) => {
         // Below-cost block: counter false bole to typed value
         // revert — purani value hi field me rahegi.
         if (onInput(e.target.value) === false) {
-          setText(liveText);
+          // Purani (focus wali) value wapas — beech ki valid
+          // digits bhi revert, field khali nahi.
+          onInput(focusValueRef.current);
+          setText(focusValueRef.current);
           return;
         }
         setText(e.target.value);

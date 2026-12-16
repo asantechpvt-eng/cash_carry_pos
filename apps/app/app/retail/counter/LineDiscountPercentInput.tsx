@@ -17,7 +17,7 @@
 // total percent. Empty clears the manual slice, exactly like
 // the Disc Rs / U.Dist cells.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatDiscountPercent } from "@/lib/retail-checkout";
 
 export default function LineDiscountPercentInput({
@@ -39,6 +39,7 @@ export default function LineDiscountPercentInput({
   placeholder?: string;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const focusValueRef = useRef<string>("0");
   const liveText = formatDiscountPercent(totalPercent);
   return (
     <input
@@ -47,13 +48,16 @@ export default function LineDiscountPercentInput({
       inputMode="decimal"
       value={text ?? liveText}
       placeholder={placeholder}
-      onFocus={() => setText(liveText)}
+      onFocus={() => { focusValueRef.current = liveText; setText(liveText); }}
       onBlur={() => setText(null)}
       onChange={(e) => {
         // Below-cost block: counter false bole to typed value
         // revert — purani value hi field me rahegi.
         if (onInput(e.target.value) === false) {
-          setText(liveText);
+          // Purani (focus wali) value wapas — beech ki valid
+          // digits bhi revert, field khali nahi.
+          onInput(focusValueRef.current);
+          setText(focusValueRef.current);
           return;
         }
         setText(e.target.value);
