@@ -157,6 +157,7 @@ import {
 } from "@/lib/retail-branch-prices";
 import {
   addBillLine,
+  duplicateRateLine,
   computeBillDiscountPaisa,
   convertLineUnitQty,
   formatBillQty,
@@ -3372,6 +3373,27 @@ export default function CounterApp() {
         setErrorMsg(`"${product.name}": ${PRICE_BELOW_COST_ERROR}`);
         return;
       }
+      // Wholesale typed phir retail same item (owner Dec 16):
+      // price same ho to qty merge (addBillLine), price alag ho
+      // to warning + separate line, net exact (average nahi).
+      const incomingPricePaisa =
+        overridePaisa ?? priceFor(product, unit, qty).unitPricePaisa;
+      const dupRate = counterSettingsRef.current.retail_separate_line_per_scan
+        ? null
+        : duplicateRateLine(linesRef.current, {
+            key: "incoming",
+            productId: product.id,
+            unitId: unit?.id ?? null,
+            qty,
+            salespersonId: null,
+            rateMode: effectiveRate,
+            unitPricePaisa: incomingPricePaisa,
+          });
+      if (dupRate) {
+        setNotice(
+          `"${product.name}" is already on this bill at ${formatPaisa(dupRate.unitPricePaisa ?? 0)}. Added as a separate line at ${formatPaisa(incomingPricePaisa)} so the total stays exact.`,
+        );
+      }
       billTouchedRef.current = true;
       selectTouchedLineRef.current = true;
       setLines((prev) => {
@@ -3422,8 +3444,10 @@ export default function CounterApp() {
             (l) =>
               l.productId === product.id &&
               l.unitId === (unit?.id ?? null) &&
-              l.priceOverridePaisa === overridePaisa &&
-              (l.rateMode ?? "retail") === effectiveRate &&
+              (l.priceOverridePaisa === overridePaisa ||
+                l.unitPricePaisa === overridePaisa) &&
+              ((l.rateMode ?? "retail") === effectiveRate ||
+                l.unitPricePaisa === overridePaisa) &&
               (l.salespersonId ?? null) === null,
           );
           if (idx === -1) return [...prev, incoming];

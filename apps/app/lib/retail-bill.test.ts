@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   addBillLine,
   computeBillDiscountPaisa,
+  duplicateRateLine,
   convertLineUnitQty,
   formatBillQty,
   multiSumForProduct,
@@ -551,4 +552,21 @@ test("same item wholesale phir retail: merge nahi, dono line apna mode (owner De
   assert.equal(merged.length, 2);
   assert.equal(merged.find((l) => l.rateMode === "wholesale")?.qty, 3);
   assert.equal(merged.find((l) => l.rateMode === "retail")?.qty, 1);
+});
+
+test("wholesale typed phir retail same item: same price qty merge, diff price separate+warning, net exact", () => {
+  const w = { ...line("w", "sugar", 1), rateMode: "wholesale" as const, unitPricePaisa: 80000 };
+  // Retail same item Rs 1,000: duplicate line, net 800+1000=1800 exact.
+  const r = { ...line("r", "sugar", 1), rateMode: "retail" as const, unitPricePaisa: 100000 };
+  let bill = addBillLine([w], r);
+  assert.equal(bill.length, 2);
+  assert.equal(bill.reduce((a, l) => a + l.qty * (l.unitPricePaisa ?? 0), 0), 180000);
+  assert.equal(duplicateRateLine([w], r)?.key, "w");
+  // Retail price bhi Rs 800 ho to qty merge, ek line qty 2, net 1600.
+  const rSame = { ...line("r2", "sugar", 1), rateMode: "retail" as const, unitPricePaisa: 80000 };
+  bill = addBillLine([w], rSame);
+  assert.equal(bill.length, 1);
+  assert.equal(bill[0].qty, 2);
+  assert.equal(bill[0].qty * (bill[0].unitPricePaisa ?? 0), 160000);
+  assert.equal(duplicateRateLine([w], rSame), null);
 });

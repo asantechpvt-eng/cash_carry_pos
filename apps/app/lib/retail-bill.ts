@@ -31,6 +31,9 @@ export interface BillLineIdentity {
   /** Line ka apna rate mode (owner Dec 16): wholesale line retail
    *  add se merge nahi hoti, apna mode preserve rehta hai. */
   rateMode?: "retail" | "wholesale";
+  /** Unit price paisa — same price across rate modes merges
+   *  (qty barhe, net exact); different price stays separate. */
+  unitPricePaisa?: number;
 }
 
 export const roundQty = (qty: number) => Math.round(qty * 1000) / 1000;
@@ -67,7 +70,16 @@ export function addBillLine<T extends BillLineIdentity>(
       l.productId === incoming.productId &&
       l.unitId === incoming.unitId &&
       (l.salespersonId ?? null) === (incoming.salespersonId ?? null) &&
-      (l.rateMode ?? "retail") === (incoming.rateMode ?? "retail"),
+      ((l.rateMode ?? "retail") === (incoming.rateMode ?? "retail") ||
+        // Wholesale typed phir retail same item (owner Dec 16):
+        // price bilkul same ho to qty merge, net exact wahi.
+        // Price alag ho to separate line (warning counter par),
+        // net kabhi average/reprice se nahi bigrega.
+        (l.unitPricePaisa !== undefined &&
+          incoming.unitPricePaisa !== undefined &&
+          l.unitPricePaisa === incoming.unitPricePaisa &&
+          l.qty > 0 &&
+          incoming.qty > 0)),
   );
   if (idx === -1) return [...lines, incoming];
   const existing = lines[idx];
@@ -81,6 +93,34 @@ export function addBillLine<T extends BillLineIdentity>(
   }
   const merged: T = { ...existing, qty: mergedQty };
   return [...lines.slice(0, idx), ...lines.slice(idx + 1), merged];
+}
+
+/** Existing same item+unit line at a DIFFERENT price/rate mode —
+ *  counter warning ke liye: duplicate line alag rahegi taake net
+ *  exact rahe (wholesale 800 + retail 1000 = 1800, average nahi). */
+export function duplicateRateLine<T extends BillLineIdentity>(
+  lines: readonly T[],
+  incoming: T,
+): T | null {
+  if (incoming.qty <= 0) return null;
+  return (
+    lines.find(
+      (l) =>
+        l.productId === incoming.productId &&
+        l.unitId === incoming.unitId &&
+        (l.salespersonId ?? null) === (incoming.salespersonId ?? null) &&
+        l.qty > 0 &&
+        ((l.rateMode ?? "retail") !== (incoming.rateMode ?? "retail") ||
+          (l.unitPricePaisa !== undefined &&
+            incoming.unitPricePaisa !== undefined &&
+            l.unitPricePaisa !== incoming.unitPricePaisa)) &&
+        !(
+          l.unitPricePaisa !== undefined &&
+          incoming.unitPricePaisa !== undefined &&
+          l.unitPricePaisa === incoming.unitPricePaisa
+        ),
+    ) ?? null
+  );
 }
 
 /** Set one line's quantity from the stepper / qty field. A qty of
