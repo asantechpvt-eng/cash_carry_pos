@@ -36,7 +36,7 @@ const ENV_FILE = process.env.OFFLINE_ENV_FILE || join(HERE, ".env.local");
 const IS_WINDOWS = process.platform === "win32";
 const EXE = IS_WINDOWS ? ".exe" : "";
 const APP_PORT = Number(process.env.OFFLINE_APP_PORT || 3100);
-const PG_PORT = Number(process.env.OFFLINE_PG_PORT || 55432);
+let PG_PORT = Number(process.env.OFFLINE_PG_PORT || 55432);
 const PRINTER_PORT = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
 const DB_NAME = "cash_carry_offline";
 // Per-system folders live beside the database folder on the main
@@ -197,6 +197,39 @@ function waitForDatabase(timeoutMs = 60_000) {
       sock.once("timeout", retry);
     };
     attempt();
+  });
+}
+
+
+// Owner v1.1.25 (Dec 16): "POS could not start — password
+// authentication failed", launcher exit 1. Existing pgdata ka
+// pg_hba scram/md5 par ho (purani install / env file regenerate)
+// to postgres/pos_app login fail, app kabhi nahi khulta. Database
+// sirf 127.0.0.1 par hai (listen_addresses loopback), is liye
+// loopback lines trust par heal karo — data bilkul nahi chhedta,
+// sirf local login rule. Bahar ki lines (0.0.0.0/0 waghera) waisi
+// ki waisi rehti hain.
+export function healLoopbackTrustHba(hba) {
+  let changed = false;
+  const out = String(hba).split(/\r?\n/).map((line) => {
+    const m = line.match(/^(\s*(?:local|host|hostssl|hostnossl)\s+\S+\s+\S+(?:\s+(?:127\.0\.0\.1\/32|::1\/128|samehost))?)\s+(scram-sha-256|md5|password|peer|ident|reject)\b(.*)$/);
+    if (!m) return line;
+    const isLocal = /^\s*local\s/.test(line);
+    const isLoopbackHost = /(?:127\.0\.0\.1\/32|::1\/128|samehost)/.test(line);
+    if (!isLocal && !isLoopbackHost) return line;
+    changed = true;
+    return `${m[1]} trust${m[3] || ""}`;
+  }).join("\n");
+  return { hba: out, changed };
+}
+
+function portOpen(port) {
+  return new Promise((resolveProbe) => {
+    const sock = connect({ host: "127.0.0.1", port });
+    sock.setTimeout(800);
+    sock.once("connect", () => { sock.destroy(); resolveProbe(true); });
+    sock.once("error", () => { sock.destroy(); resolveProbe(false); });
+    sock.once("timeout", () => { sock.destroy(); resolveProbe(false); });
   });
 }
 
@@ -421,7 +454,38 @@ export async function setupDatabase() {
     log("First run: creating the local database folder...");
     runPg(binDir, "initdb", initdbArgs(PGDATA));
   }
-  const status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+  // Password-auth heal (v1.1.25): loopback trust, data safe.
+  let hbaChanged = false;
+  try {
+    const hbaPath = join(PGDATA, "pg_hba.conf");
+    if (existsSync(hbaPath)) {
+      const healed = healLoopbackTrustHba(readFileSync(hbaPath, "utf8"));
+      if (healed.changed) {
+        writeFileSync(hbaPath, healed.hba);
+        hbaChanged = true;
+        log("Local database login rule healed (loopback trust); shop data untouched.");
+      }
+    }
+  } catch (e) {
+    log(`pg_hba heal skipped: ${e.message}`);
+  }
+  let status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+  if (status.status === 0 && hbaChanged) {
+    runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true, timeout: 30_000 });
+    status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+  }
+  if (status.status !== 0 && await portOpen(PG_PORT)) {
+    // Port par koi aur (purani) database chal rahi hai — us se
+    // connect karne par password auth fail hota tha. Apni database
+    // agle free port par chalao, data wahi apna pgdata.
+    for (let candidate = PG_PORT + 1; candidate <= PG_PORT + 10; candidate++) {
+      if (!(await portOpen(candidate))) {
+        log(`Database port ${PG_PORT} is busy with another program; using ${candidate} for this POS.`);
+        PG_PORT = candidate;
+        break;
+      }
+    }
+  }
   if (status.status !== 0) {
     log("Starting local database...");
     // Windows hang fix (Actions runs 1-4, cancelled at the 60-min job

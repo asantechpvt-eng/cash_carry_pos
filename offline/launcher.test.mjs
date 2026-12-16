@@ -61,3 +61,21 @@ test("initdb pins UTF8 with C locale on every laptop", () => {
   assert.ok(args.includes("--locale=C"));
   assert.ok(args.includes("UTF8"));
 });
+
+import { healLoopbackTrustHba } from "./launcher.mjs";
+test("pg_hba loopback scram heal trust, bahar wali line same (v1.1.25 password auth)", () => {
+  const hba = [
+    "local all all scram-sha-256",
+    "host all all 127.0.0.1/32 scram-sha-256",
+    "host all all ::1/128 md5",
+    "host all all 0.0.0.0/0 scram-sha-256",
+    "# comment",
+  ].join("\n");
+  const { hba: out, changed } = healLoopbackTrustHba(hba);
+  assert.equal(changed, true);
+  assert.ok(out.includes("local all all trust"));
+  assert.ok(out.includes("127.0.0.1/32 trust"));
+  assert.ok(out.includes("::1/128 trust"));
+  assert.ok(out.includes("0.0.0.0/0 scram-sha-256"));
+  assert.equal(healLoopbackTrustHba(out).changed, false);
+});

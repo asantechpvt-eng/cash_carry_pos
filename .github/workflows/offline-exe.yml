@@ -133,6 +133,19 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\smoke-setup2.log"
           if ($code2 -ne 0) { throw "second setup (restart) failed" }
           Write-Host "Restart setup OK (idempotent)"
+          # Owner v1.1.25 password-auth proof: existing data, pg_hba
+          # scram + env file gone (regenerated password) — launcher
+          # must heal loopback trust, open, data safe. Fresh proof
+          # upar first-run hai.
+          & "$env:OFFLINE_PG_BIN\pg_ctl.exe" -D "$env:OFFLINE_DATA_DIR\pgdata" -m fast stop
+          $hba = "$env:OFFLINE_DATA_DIR\pgdata\pg_hba.conf"
+          (Get-Content $hba) -replace 'trust','scram-sha-256' | Set-Content $hba
+          Remove-Item "$env:OFFLINE_ENV_FILE" -Force
+          cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup-auth.log 2>&1"
+          $codeAuth = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke-setup-auth.log"
+          if ($codeAuth -ne 0) { throw "password-auth heal setup failed (existing data)" }
+          Write-Host "Password-auth heal OK (existing data opens, env regenerated)"
           # Branding proof: offline shop is Alkareem Cash and Carry
           # (slug cashcarry, same as live), never a demo store.
           $shop = & "$env:OFFLINE_PG_BIN\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants WHERE slug='cashcarry'"
