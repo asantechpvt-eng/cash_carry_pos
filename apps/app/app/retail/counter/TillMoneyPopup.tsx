@@ -835,9 +835,9 @@ function TillSupplierPaymentPopup({
 
   useEffect(() => {
     let live = true;
-    apiGet<{ rows: PopupSupplier[] }>(
-      `/api/retail/ledgers/suppliers?branch=${encodeURIComponent(branchId)}`,
-    )
+    // Balance all-time payable hai (server payment bhi isi par
+    // gate karta hai) — branch filter opening ko chhupa deta tha.
+    apiGet<{ rows: PopupSupplier[] }>("/api/retail/ledgers/suppliers")
       .then((d) => { if (live) setSuppliers(d.rows ?? []); })
       .catch((e) => { if (live) setError((e as Error).message); });
     apiGet<{ banks: { id: string; name: string; is_card_bank: boolean }[] }>(
