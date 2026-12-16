@@ -1090,6 +1090,28 @@ function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true) {
   });
 }
 
+// Smooth loading, no flash (owner Dec 16: counter login screen
+// flash jhatka phir main off). Pehle ye loading screen, main mil
+// jaye to seedha POS; main off sirf pehli check fail par.
+function mainServerLoadingHtml() {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  h1{margin:0 0 10px;font-size:30px} p{opacity:.85;margin:0;font-size:16px}
+  .spin{width:34px;height:34px;border-radius:50%;border:4px solid rgba(255,255,255,.25);
+  border-top-color:#f5b301;margin-top:26px;animation:r 0.9s linear infinite}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>Cash &amp; Carry Offline POS</h1>
+  <p>Main computer se connect ho raha hai…</p>
+  <div class="spin"></div>
+</body></html>`);
+}
+
 function mainServerOffHtml(savedIp = "") {
   return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -1275,7 +1297,7 @@ async function bootCounter(cfg) {
     void check();
     return { ok: true, status: `Main computer mil gaya (${found.host}), owner login hai — connect ho raha hai…` };
   };
-  await mainWindow.loadURL(mainServerOffHtml(cfg.mainHost || ""));
+  await mainWindow.loadURL(mainServerLoadingHtml());
   checkForUpdates(false);
   const loop = async () => {
     await check();
