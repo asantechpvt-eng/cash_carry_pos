@@ -438,7 +438,7 @@ function ReceivingPopup({
     if (!q) return true;
     return (
       c.name.toLowerCase().includes(q) ||
-      c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""))
+      (q.replace(/\D/g, "") !== "" && c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")))
     );
   });
 
@@ -865,7 +865,7 @@ function TillSupplierPaymentPopup({
   const visible = (suppliers ?? []).filter((x) => {
     const q = query.trim().toLowerCase();
     return !q || x.name.toLowerCase().includes(q) ||
-      (x.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, ""));
+      (q.replace(/\D/g, "") !== "" && (x.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, "")));
   });
 
   const save = async () => {

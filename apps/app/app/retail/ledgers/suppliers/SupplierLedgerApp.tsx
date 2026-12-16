@@ -350,7 +350,7 @@ export default function SupplierLedgerApp({
     return list.filter(
       (r) =>
         r.name.toLowerCase().includes(q) ||
-        r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
+        (q.replace(/\D/g, "") !== "" && r.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""))),
     );
   }, [rows, query]);
 

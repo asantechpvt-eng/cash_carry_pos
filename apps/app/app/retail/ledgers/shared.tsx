@@ -215,7 +215,7 @@ export function PartyPicker({
         .filter(
           (o) =>
             o.name.toLowerCase().includes(q) ||
-            o.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
+            (q.replace(/\D/g, "") !== "" && o.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""))),
         )
         .slice(0, 8);
 

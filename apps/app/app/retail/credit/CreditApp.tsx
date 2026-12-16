@@ -403,7 +403,7 @@ export default function CreditApp({
     const q = query.trim().toLowerCase();
     if (!q) return customers;
     return customers.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")),
+      (c) => c.name.toLowerCase().includes(q) || (q.replace(/\D/g, "") !== "" && c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""))),
     );
   }, [customers, query]);
 
