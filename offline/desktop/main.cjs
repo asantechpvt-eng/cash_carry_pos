@@ -16,6 +16,7 @@ const {
 } = require("./discovery.cjs");
 const firewall = require("./firewall.cjs");
 const { ensureAutoLaunch } = require("./startup.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
@@ -57,6 +58,8 @@ let transitioning = false; // window closing for retry/role change, not quit
 let syncRunning = false;
 let counterRetryNow = null; // set while the counter screen is up
 let counterSetManualMain = null;
+let bootingMain = false; // startup watchdog owns launcher exits
+let healingStartup = false;
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -114,29 +117,110 @@ function killStaleLauncher() {
   try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
 }
 
-function waitForApp(timeoutMs = 180_000) {
+function portOpen(port, timeoutMs = 800) {
+  return new Promise((resolveProbe) => {
+    const net = require("node:net");
+    const sock = net.connect({ host: "127.0.0.1", port });
+    sock.setTimeout(timeoutMs);
+    sock.once("connect", () => { sock.destroy(); resolveProbe(true); });
+    sock.once("error", () => { sock.destroy(); resolveProbe(false); });
+    sock.once("timeout", () => { sock.destroy(); resolveProbe(false); });
+  });
+}
+
+function waitForApp(timeoutMs = 75_000, onProgress = null) {
   const started = Date.now();
+  let lastStatus = null;
+  let settled = false;
   return new Promise((resolve, reject) => {
+    const fail = (message) => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(message);
+      err.lastStatus = lastStatus;
+      reject(err);
+    };
     const tryOnce = () => {
+      if (settled) return;
+      const elapsed = Date.now() - started;
+      if (onProgress) onProgress(Math.round(elapsed / 1000));
+      // Launcher mar gaya aur POS bhi nahi khula to 180s splash
+      // par atka nahi rehna — foran heal/relaunch.
+      if (bootingMain && !launcher && elapsed > 3000) {
+        return fail("POS launcher exited before the app opened.");
+      }
+      if (elapsed > timeoutMs) {
+        return fail(`POS app did not open within ${Math.round(timeoutMs / 1000)} seconds.`);
+      }
       const req = http.get(
         { host: "127.0.0.1", port: APP_PORT, path: "/login", timeout: 3000 },
         (res) => {
+          lastStatus = res.statusCode;
           res.resume();
-          if (res.statusCode && res.statusCode < 500) return resolve();
-          retry();
+          if (res.statusCode && res.statusCode < 500) {
+            settled = true;
+            return resolve();
+          }
+          setTimeout(tryOnce, 250);
         },
       );
-      req.on("error", retry);
-      req.on("timeout", () => { req.destroy(); retry(); });
-    };
-    const retry = () => {
-      if (Date.now() - started > timeoutMs) {
-        return reject(new Error("POS app did not start in time. See offline-pos.log in the app data folder."));
-      }
-      setTimeout(tryOnce, 250);
+      req.on("error", () => setTimeout(tryOnce, 250));
+      req.on("timeout", () => { req.destroy(); setTimeout(tryOnce, 250); });
     };
     tryOnce();
   });
+}
+
+function runCommand(cmd, args, timeoutMs = 20_000) {
+  return new Promise((resolveRun) => {
+    const child = spawn(cmd, args, { windowsHide: true, stdio: "ignore" });
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch { /* already gone */ }
+      resolveRun(false);
+    }, timeoutMs);
+    child.on("error", () => { clearTimeout(timer); resolveRun(false); });
+    child.on("exit", (code) => { clearTimeout(timer); resolveRun(code === 0); });
+  });
+}
+
+async function healStartupProcesses(reason) {
+  healingStartup = true;
+  const [appPortOpen, dbPortOpen, printerPortOpen] = await Promise.all([
+    portOpen(APP_PORT), portOpen(PG_PORT), portOpen(PRINTER_PORT),
+  ]);
+  log(startupReason({
+    attempt: reason.attempt,
+    label: reason.label,
+    launcherAlive: !!launcher,
+    appPortOpen, dbPortOpen, printerPortOpen,
+    lastStatus: reason.lastStatus,
+  }));
+  log(`Startup heal reason: ${reason.message}`);
+  try {
+    const tail = readFileSync(LOG_FILE, "utf8").split(/\r?\n/).filter(Boolean).slice(-8).join(" | ");
+    if (tail) log(`Startup heal log tail: ${tail.slice(-1800)}`);
+  } catch { /* no log yet */ }
+  // Database saaf band (fast), phir sirf recorded launcher tree.
+  // pgdata/data kabhi delete nahi — heal sirf process/port ka hai.
+  const runtimePgCtl = join(DATA_DIR, "runtime", "pgsql", "bin", "pg_ctl.exe");
+  const pgCtl = existsSync(runtimePgCtl)
+    ? runtimePgCtl
+    : join(RES, "pgsql", "bin", "pg_ctl.exe");
+  const pgData = join(DATA_DIR, "data", "pgdata");
+  if (existsSync(pgCtl) && existsSync(join(pgData, "PG_VERSION"))) {
+    await runCommand(pgCtl, ["-D", pgData, "-m", "fast", "-w", "-t", "20", "stop"], 25_000);
+  }
+  if (launcher && launcher.pid) {
+    await runCommand("taskkill", ["/PID", String(launcher.pid), "/T", "/F"], 15_000);
+    launcher = null;
+  }
+  killStaleLauncher();
+  for (let i = 0; i < 30; i++) {
+    if (!(await portOpen(APP_PORT)) && !(await portOpen(PG_PORT))) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  healingStartup = false;
+  log("Startup heal complete; relaunching POS processes.");
 }
 
 function startLauncher() {
@@ -169,7 +253,7 @@ function startLauncher() {
     log(`Launcher exited with code ${code}`);
     launcher = null;
     try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
-    if (!quitting) {
+    if (!quitting && !bootingMain && !healingStartup) {
       // Never dead-end on a dialog + quit (owner install crash):
       // show a professional screen with Retry. Shop data is safe.
       showStartupError(
@@ -221,7 +305,7 @@ function splashWindow() {
         `<body style="font-family:Segoe UI,Arial,sans-serif;background:#0f3d1e;color:#fff;
           display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
           <h1 style="margin:0 0 8px">Cash &amp; Carry Offline POS</h1><p style="opacity:.7;margin:0 0 6px">Version ${VERSION}</p>
-          <p style="opacity:.85;margin:0">Starting database, printer and counter…</p>
+          <p id="status" style="opacity:.85;margin:0">Starting database, printer and counter…</p>
           <p style="opacity:.6;font-size:13px">First start takes a little longer.</p>
         </body>`,
       ),
@@ -1476,16 +1560,47 @@ async function boot() {
   // A previous POS may still be serving (crash/restart overlap):
   // reuse it instead of starting a second copy that dies on the
   // busy port and takes the database down with it.
-  const alreadyRunning = await probeMain("127.0.0.1", APP_PORT);
-  if (alreadyRunning) log("POS already running on this computer; opening it.");
-  else { killStaleLauncher(); startLauncher(); }
-  try {
-    await waitForApp();
-  } catch (e) {
+  const setSplashStatus = (text) => {
+    if (!splash.isDestroyed()) {
+      splash.webContents.executeJavaScript(
+        `document.getElementById('status').textContent = ${JSON.stringify(text)}`,
+      ).catch(() => {});
+    }
+  };
+  bootingMain = true;
+  let opened = false;
+  let lastError = null;
+  for (let attempt = 0; attempt < STARTUP_ATTEMPTS.length; attempt++) {
+    const plan = STARTUP_ATTEMPTS[attempt];
+    try {
+      const alreadyRunning = attempt === 0 && await probeMain("127.0.0.1", APP_PORT);
+      if (alreadyRunning) log("POS already running on this computer; opening it.");
+      else { killStaleLauncher(); startLauncher(); }
+      await waitForApp(plan.waitMs, (seconds) => {
+        if (seconds > 0 && seconds % 10 === 0) {
+          setSplashStatus(`Starting database, printer and counter… ${seconds}s`);
+          log(`Startup waiting: attempt ${attempt + 1}, ${seconds}s, launcher=${launcher ? "running" : "exited"}.`);
+        }
+      });
+      opened = true;
+      break;
+    } catch (e) {
+      lastError = e;
+      log(`Startup attempt ${attempt + 1} failed: ${e.message}`);
+      if (!shouldHeal(attempt)) break;
+      setSplashStatus("POS did not open in time. Healing and reopening automatically…");
+      await healStartupProcesses({
+        attempt, label: plan.label, message: e.message, lastStatus: e.lastStatus,
+      });
+    }
+  }
+  bootingMain = false;
+  if (!opened) {
     splash.close();
     showStartupError(
-      "The POS is taking too long to start. Your shop data is safe. " +
-      "Please press Retry. If it happens again, restart the computer once and try again.",
+      "The POS could not start after automatic healing. Your shop data is safe. " +
+      `Reason: ${lastError?.message || "unknown startup error"}. ` +
+      "Please press Retry. The exact reason is in the log below.",
     );
     return;
   }

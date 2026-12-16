@@ -20,6 +20,7 @@ import {
   rmSync, writeFileSync, chmodSync,
 } from "node:fs";
 import { connect } from "node:net";
+import http from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startPrinter } from "./printer.mjs";
@@ -280,7 +281,8 @@ async function pgClient(db) {
   const { default: pg } = await import("pg");
   const client = new pg.Client({
     host: "127.0.0.1", port: PG_PORT, user: "postgres", database: db,
-    connectionTimeoutMillis: 10_000, query_timeout: 120_000,
+    connectionTimeoutMillis: 10_000, query_timeout: 45_000,
+    statement_timeout: 45_000, lock_timeout: 10_000,
   });
   await client.connect();
   return client;
@@ -474,6 +476,23 @@ export async function setupDatabase() {
     runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true, timeout: 30_000 });
     status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
   }
+  if (status.status === 0 && !(await portOpen(PG_PORT))) {
+    // Stale postmaster / recovery hang: pg_ctl says running lekin
+    // port band hai, app "Starting database" par atka rehta tha.
+    // Thoda wait, phir saaf stop + fresh start. Data safe.
+    log("Database process exists but its port is closed; waiting briefly before heal restart.");
+    try { await waitForDatabase(15_000); } catch {
+      log("Database port still closed; healing with a clean database restart. Shop data is safe.");
+      runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
+        { allowFail: true, timeout: 25_000 });
+      status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+      if (status.status === 0 && !(await portOpen(PG_PORT))) {
+        runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "immediate", "stop"],
+          { allowFail: true, timeout: 15_000 });
+        status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+      }
+    }
+  }
   if (status.status !== 0 && await portOpen(PG_PORT)) {
     // Port par koi aur (purani) database chal rahi hai — us se
     // connect karne par password auth fail hota tha. Apni database
@@ -508,7 +527,9 @@ export async function setupDatabase() {
     await waitForDatabase();
     log("Local database is ready.");
   }
+  log("Checking database files...");
   await applyMigrations(env);
+  log("Database check complete.");
   return { binDir, env };
 }
 
@@ -546,7 +567,9 @@ async function main() {
   const { binDir, env } = await setupDatabase();
   const urls = databaseUrls(env);
   const { seedShop } = await import("./seed.mjs");
+  log("Checking shop account and settings...");
   await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
+  log("Shop check complete.");
   recordMainStatus(HOME_DIR, { hostname: process.env.COMPUTERNAME || null, ownerReady: false });
   if (mode === "setup") {
     await dailyBackup(binDir);
@@ -629,7 +652,26 @@ async function main() {
   };
   process.on("SIGINT", () => stop(0));
   process.on("SIGTERM", () => stop(0));
-  app.on("exit", (code) => { if (!stopping) stop(code ?? 1); });
+  app.on("exit", async (code) => {
+    if (stopping) return;
+    // Update overlap: purani POS app port par healthy serve kar
+    // rahi ho to nayi copy EADDRINUSE se band hoti hai. Database
+    // band kar ke healthy POS ko bhi na girao; launcher zinda rakho.
+    const healthy = await new Promise((resolveProbe) => {
+      const req = http.get(
+        { host: "127.0.0.1", port: APP_PORT, path: "/login", timeout: 3000 },
+        (res) => { res.resume(); resolveProbe(res.statusCode < 500); },
+      );
+      req.on("error", () => resolveProbe(false));
+      req.on("timeout", () => { req.destroy(); resolveProbe(false); });
+    }).catch(() => false);
+    if (healthy) {
+      log(`POS app copy exited (${code}) but the POS already open on port ${APP_PORT} is healthy; keeping database running.`);
+      return;
+    }
+    log(`POS app exited with code ${code}; startup watchdog will heal/relaunch.`);
+    stop(code ?? 1);
+  });
 }
 
 import { pathToFileURL } from "node:url";

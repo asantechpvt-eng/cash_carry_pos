@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { STARTUP_ARG, loginItemSettings, ensureAutoLaunch } = require("./startup.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason } = require("./startup-heal.cjs");
 
 test("Windows packaged app registers visible startup auto-launch", () => {
   assert.deepEqual(loginItemSettings({
@@ -48,4 +49,26 @@ test("installer writes Run entry and actual uninstall removes it", () => {
   assert.match(installer, /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Cash & Carry Offline POS" '"\$INSTDIR\\Cash & Carry Offline POS\.exe" --startup'/);
   assert.match(installer, /DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Cash & Carry Offline POS"/);
   assert.match(installer, /\$\{ifNot\} \$\{isUpdated\}[\s\S]*DeleteRegValue HKCU/);
+});
+
+test("startup watchdog heals and relaunches instead of hanging on splash", () => {
+  assert.equal(STARTUP_ATTEMPTS.length, 3);
+  assert.ok(STARTUP_ATTEMPTS.every((a) => a.waitMs <= 75_000));
+  assert.equal(shouldHeal(0), true);
+  assert.equal(shouldHeal(1), true);
+  assert.equal(shouldHeal(2), false);
+  const reason = startupReason({
+    attempt: 0, label: "first start", launcherAlive: true,
+    appPortOpen: false, dbPortOpen: true, printerPortOpen: true, lastStatus: 500,
+  });
+  assert.match(reason, /launcher=running/);
+  assert.match(reason, /dbPort=open/);
+  assert.match(reason, /Shop data is safe/);
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /healStartupProcesses/);
+  assert.match(main, /Healing and reopening automatically/);
+  assert.match(main, /automatic healing/);
+  const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
+  assert.match(launcher, /Database port still closed; healing/);
+  assert.match(launcher, /lock_timeout: 10_000/);
 });

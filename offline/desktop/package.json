@@ -22,6 +22,7 @@
       "license.cjs",
       "lan-update.cjs",
       "startup.cjs",
+      "startup-heal.cjs",
       "package.json",
       "build/icon.png"
     ],
@@ -70,7 +71,7 @@
   "scripts": {
     "dist": "electron-builder --win nsis --x64"
   },
-  "version": "1.1.51",
+  "version": "1.1.52",
   "dependencies": {
     "electron-updater": "6.3.9"
   }

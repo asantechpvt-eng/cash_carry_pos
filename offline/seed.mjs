@@ -24,7 +24,13 @@ function genPassword() {
 }
 
 export async function seedShop(adminUrl, offlineDir) {
-  const client = new pg.Client({ connectionString: adminUrl });
+  const client = new pg.Client({
+    connectionString: adminUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 45_000,
+    statement_timeout: 45_000,
+    lock_timeout: 10_000,
+  });
   await client.connect();
   try {
     const existing = await client.query(
