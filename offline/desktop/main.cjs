@@ -20,7 +20,7 @@ const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./licens
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
-  ensureMainUpdatePackage,
+  ensureMainUpdatePackage, buildUpdateHelperCmd, updateMarkerAction,
 } = require("./lan-update.cjs");
 const { pathToFileURL } = require("node:url");
 let autoUpdater = null;
@@ -67,6 +67,29 @@ function log(msg) {
 }
 
 const LAUNCHER_PID_FILE = join(DATA_DIR, "launcher.pid");
+// Version marker (owner Dec 16 update loop): install se pehle
+// pending-update.json likho; nayi version khulay to marker saaf +
+// "Update complete" log. Purani version dobara khulay (install
+// fail) to 30 minute tak wahi update dobara nahi — app normal
+// khulegi, band loop khatam.
+const UPDATE_MARKER_FILE = join(DATA_DIR, "pending-update.json");
+function writeUpdateMarker(version) {
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(UPDATE_MARKER_FILE, JSON.stringify({ version, at: Date.now() }));
+  } catch { /* best effort */ }
+}
+function readUpdateMarker() {
+  try { return JSON.parse(readFileSync(UPDATE_MARKER_FILE, "utf8")); }
+  catch { return null; }
+}
+function settleUpdateMarkerOnBoot() {
+  const marker = readUpdateMarker();
+  if (updateMarkerAction({ marker, version: VERSION }) === "complete") {
+    try { rmSync(UPDATE_MARKER_FILE, { force: true }); } catch { /* best effort */ }
+    log(`Update complete: now running v${VERSION}.`);
+  }
+}
 function rotateLog() {
   try {
     if (statSync(LOG_FILE).size > 2 * 1024 * 1024) {
@@ -487,6 +510,7 @@ let updateInstallArmed = false;
 function installUpdateSilently() {
   updateState = { status: "installing", percent: 100, version: updateState.version };
   log(`Installing update ${updateState.version} silently; app will reopen.`);
+  writeUpdateMarker(updateState.version);
   stopAll();
   autoUpdater.quitAndInstall(true, true);
 }
@@ -622,6 +646,11 @@ function lanUpdatingHtml(version) {
 async function lanUpdateFromMain(found) {
   if (lanUpdating || !found?.host) return false;
   if (compareVersions(found.version, VERSION) <= 0) return false;
+  if (updateMarkerAction({ marker: readUpdateMarker(), version: VERSION }) === "wait"
+      && readUpdateMarker()?.version === found.version) {
+    log(`Update v${found.version} already attempted recently; counter opens normally, no update loop.`);
+    return false;
+  }
   if (Date.now() - lastLanAttemptAt < 5 * 60_000) return false;
   lanUpdating = true;
   lastLanAttemptAt = Date.now();
@@ -657,11 +686,14 @@ async function lanUpdateFromMain(found) {
     log(`Counter update v${manifest.version} verified; installing silently, app will reopen.`);
     // Silent oneClick install after this app closes (no wizard, no
     // admin prompt, data folder untouched, runAfterFinish reopens).
-    const helper = spawn(
-      "cmd.exe",
-      ["/c", `timeout /t 2 /nobreak >nul & "${installer}" /S`],
-      { detached: true, stdio: "ignore", windowsHide: true },
-    );
+    writeUpdateMarker(manifest.version);
+    const helperFile = join(DATA_DIR, "update-helper.cmd");
+    writeFileSync(helperFile, buildUpdateHelperCmd({
+      pid: process.pid, installer, exePath: process.execPath,
+    }));
+    const helper = spawn("cmd.exe", ["/c", helperFile], {
+      detached: true, stdio: "ignore", windowsHide: true,
+    });
     helper.unref();
     quitting = true;
     app.quit();
@@ -1358,6 +1390,7 @@ function ensureMainFirewall() {
 async function boot() {
   mkdirSync(DATA_DIR, { recursive: true });
   rotateLog();
+  settleUpdateMarkerOnBoot();
   const roleCfg = readRoleConfig();
   if (!roleCfg) {
     // Fresh install (or role reset): pehli screen hamesha

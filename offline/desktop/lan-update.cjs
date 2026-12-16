@@ -280,7 +280,41 @@ async function ensureMainUpdatePackage({
   }
 }
 
+// Update-complete marker + relaunch helper (owner Dec 16: counter
+// update 100% par app gaib, double click par phir update, band loop).
+// Cause: silent NSIS (/S) runAfterFinish ko suppress karta hai aur
+// installer app band honay se pehle chal parta tha (files locked,
+// install fail, purani version khulti, phir wahi update — loop).
+// Helper: app PID khatam honay ka wait, phir installer
+// /S --updated --force-run, phir exe khud start agar na khula ho.
+function buildUpdateHelperCmd({ pid, installer, exePath }) {
+  const q = (v) => `"${String(v).replace(/"/g, "")}"`;
+  return [
+    "@echo off",
+    `set PID=${Number(pid) || 0}`,
+    ":waitapp",
+    'tasklist /FI "PID eq %PID%" /NH 2>nul | findstr /C:"%PID%" >nul',
+    "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto waitapp)",
+    `${q(installer)} /S --updated --force-run`,
+    "timeout /t 2 /nobreak >nul",
+    `start "" ${q(exePath)}`,
+    "",
+  ].join("\r\n");
+}
+// Marker decision on boot / before a LAN update attempt:
+// complete = running version marker tak pohanch gayi (marker saaf);
+// wait = isi version ki koshish abhi haal mein hui, loop mat karo,
+// app normal khule; none = koi marker nahi / purana marker.
+function updateMarkerAction({ marker, version, now = Date.now(), cooldownMs = 30 * 60_000 }) {
+  if (!marker || !marker.version) return "none";
+  if (compareVersions(version, marker.version) >= 0) return "complete";
+  if (now - Number(marker.at || 0) < cooldownMs) return "wait";
+  return "none";
+}
+
 module.exports = {
+  buildUpdateHelperCmd,
+  updateMarkerAction,
   LAN_UPDATE_PORT,
   compareVersions,
   packageFileName,

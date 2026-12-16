@@ -12,7 +12,7 @@ const { createHash, randomBytes } = require("node:crypto");
 const {
   compareVersions, packageFileName, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate, parseLatestYml,
-  ensureMainUpdatePackage,
+  ensureMainUpdatePackage, buildUpdateHelperCmd, updateMarkerAction,
 } = require("./lan-update.cjs");
 
 function tempDir() {
@@ -121,4 +121,23 @@ test("ensure package from updater cache; feed yml parses exact", async () => {
     size: 135930627,
   });
   assert.equal(parseLatestYml("version: 1.1.18\npath: ../evil.exe\nsha512: x\n  size: 5"), null);
+});
+
+test("update helper waits app exit, silent force-run, relaunches exe (owner Dec 16 gaib/loop)", () => {
+  const cmd = buildUpdateHelperCmd({ pid: 4242, installer: "C:\\Users\\x\\AppData\\Roaming\\CashCarryOfflinePOS\\updates-download\\setup.exe", exePath: "C:\\Users\\x\\AppData\\Local\\Programs\\Cash & Carry Offline POS\\Cash & Carry Offline POS.exe" });
+  assert.match(cmd, /set PID=4242/);
+  assert.match(cmd, /tasklist \/FI "PID eq %PID%"/);
+  assert.match(cmd, /setup\.exe" \/S --updated --force-run/);
+  assert.match(cmd, /start "" "C:\\Users\\x\\AppData\\Local\\Programs\\Cash & Carry Offline POS\\Cash & Carry Offline POS\.exe"/);
+  // Purana tareeqa (2s timeout + /S, no relaunch) nahi.
+  assert.doesNotMatch(cmd, /timeout \/t 2 \/nobreak >nul &/);
+});
+
+test("version marker: complete clears, recent attempt waits, no loop (owner Dec 16)", () => {
+  const now = 1_000_000_000;
+  assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: now - 60_000 }, version: "1.1.40", now }), "complete");
+  assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: now - 60_000 }, version: "1.1.41", now }), "complete");
+  assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: now - 60_000 }, version: "1.1.39", now }), "wait");
+  assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: now - 31 * 60_000 }, version: "1.1.39", now }), "none");
+  assert.equal(updateMarkerAction({ marker: null, version: "1.1.39", now }), "none");
 });
