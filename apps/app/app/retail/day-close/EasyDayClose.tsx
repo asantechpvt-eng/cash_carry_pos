@@ -591,7 +591,7 @@ export function DayCloseSteps({
       {showClosed && closed ? (
         <div>
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-base font-bold text-emerald-600">
-            Shift closed ✓ — Counter {closed.counter_no}
+            Shift closed ✓ · Session OFF — Counter {closed.counter_no}
             {closed.counted_by_name ? ` · closed by ${closed.counted_by_name}` : ""}
           </p>
           <div className="mt-2">
@@ -769,6 +769,7 @@ export function DayClosePopup({
   branchId,
   onClose,
   onShiftClosed,
+  onSessionOpened,
   date: dateProp,
 }: {
   mode: "close" | "today";
@@ -781,12 +782,15 @@ export function DayClosePopup({
    *  caller can show the gate on the right branch (owner Dec 12:
    *  after Day Close the session-open screen must appear). */
   onShiftClosed?: (closed: { counterNo: number; branchId: string | null }) => void;
+  /** Next session opened from this same screen. */
+  onSessionOpened?: () => void;
   /** Pending day settle (owner Dec 10): close a past date with
    *  the same flow. Defaults to today, exactly as before. */
   date?: string;
 }) {
   const [data, setData] = useState<DayCloseFetch | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [closedSession, setClosedSession] = useState<{ counterNo: number; branchId: string | null } | null>(null);
   const today = currentShiftDate();
   const date = dateProp ?? today;
   const isPastDay = date !== today;
@@ -881,9 +885,32 @@ export function DayClosePopup({
                 easy={data.easy}
                 onClosed={(closed) => {
                   void load();
-                  if (!isPastDay) onShiftClosed?.(closed);
+                  if (!isPastDay) {
+                    // Same screen (owner Dec 17): Session ON saaf,
+                    // Session OFF clear, opening float + Open
+                    // Session button yahin — popup band nahi hota.
+                    setClosedSession(closed);
+                    onShiftClosed?.(closed);
+                  }
                 }}
               />
+              {closedSession && !isPastDay && (
+                <div className="mt-4">
+                  <p className="mb-2 rounded-xl border border-line bg-raised px-3 py-2 text-sm font-extrabold text-ink">
+                    Session OFF — open the next session with opening float
+                  </p>
+                  <SessionCard
+                    date={date}
+                    counterNo={closedSession.counterNo}
+                    branchId={closedSession.branchId ?? branchId ?? "all"}
+                    onChanged={() => {
+                      setClosedSession(null);
+                      void load();
+                      onSessionOpened?.();
+                    }}
+                  />
+                </div>
+              )}
             </div>
             <div>
               <Card title={isPastDay ? `${dateLabel} Summary` : "Today's Summary"}>

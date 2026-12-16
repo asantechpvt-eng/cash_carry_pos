@@ -1281,6 +1281,11 @@ export default function OwnerDayCloseApp() {
               branchId: closed.branchId,
             });
           }}
+          onSessionOpened={() => {
+            setSessionGate(null);
+            setShowClose(false);
+            void load();
+          }}
         />
       )}
     </div>

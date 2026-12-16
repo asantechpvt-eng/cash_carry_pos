@@ -102,3 +102,13 @@ test("black screen renderer recovery reopens counter and main", () => {
   assert.match(main, /backgroundColor: "#2b0a0a", show: false/);
   assert.match(main, /showWhenReady\(mainWindow, true\)/);
 });
+
+test("session close clears Session ON and opening float button stays same screen", () => {
+  const easy = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "day-close", "EasyDayClose.tsx"), "utf8");
+  assert.match(easy, /Shift closed ✓ · Session OFF/);
+  assert.match(easy, /Session OFF — open the next session with opening float/);
+  assert.match(easy, /closedSession && !isPastDay/);
+  const counter = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "counter", "CounterApp.tsx"), "utf8");
+  assert.match(counter, /Session OFF · Open Session/);
+  assert.match(counter, /onSessionOpened/);
+});

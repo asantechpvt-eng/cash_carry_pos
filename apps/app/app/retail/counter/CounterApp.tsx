@@ -8450,7 +8450,7 @@ export default function CounterApp() {
           {sessionState === "open"
             ? `Session ON · Float ${formatPaisa(sessionFloatPaisa)}`
             : sessionState === "closed"
-              ? "Session Closed"
+              ? "Session OFF · Open Session"
               : "Open Session"}
         </button>
         {!isClassic && (
@@ -10702,9 +10702,9 @@ export default function CounterApp() {
             void loadSession();
           }}
           onShiftClosed={() => {
-            // Owner Dec 10 ~21:57: shift close ke baad punching
-            // screen band, opening float gate foran.
-            setDayClosePopup(null);
+            // Owner Dec 17: same Shift Close screen par Session
+            // OFF + opening float/Open Session button. Popup band
+            // nahi; punching gate peeche ready rehta hai.
             if (sessionScope) {
               setScopedSession((prev) => ({
                 scope: sessionScope,
@@ -10712,6 +10712,10 @@ export default function CounterApp() {
                 floatPaisa: prev?.floatPaisa ?? 0,
               }));
             }
+            void loadSession();
+          }}
+          onSessionOpened={() => {
+            setDayClosePopup(null);
             void loadSession();
           }}
         />
