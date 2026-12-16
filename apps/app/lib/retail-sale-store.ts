@@ -10,6 +10,7 @@
 // FOR UPDATE in FEFO order so two counters cannot sell the same stock.
 import type { PoolClient } from "pg";
 import { nestedDisplayName } from "./retail-barcodes.ts";
+import { belowCostViolation } from "./retail-below-cost.ts";
 import {
   allocateFefoWithShortfall,
   computeSaleTotals,
@@ -1430,6 +1431,25 @@ export async function createRetailSale(
       status: 400,
     };
   }
+  // No sale below cost, any path (owner Dec 16): line/bill
+  // discount Rs/%, scheme, customer %, coupon, loyalty and a
+  // negative receipt adjustment together can never take a
+  // line's net below its cost. Exact cost is allowed.
+  const belowCost = belowCostViolation(
+    lines.map((l, i) => ({
+      name: l.productName,
+      qty: l.qty,
+      baseQty: l.baseQty,
+      grossPaisa: l.grossLineTotalPaisa,
+      lineDiscountPaisa: l.lineDiscountPaisa,
+      schemeDiscountPaisa: lineSchemeDiscountsPaisa[i] ?? 0,
+      costPaisa: l.costPaisa,
+      freeSchemeLine: l.unitPricePaisa === 0 && l.grossLineTotalPaisa === 0,
+    })),
+    billDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + loyaltyRedeemPaisa,
+    receiptAdjustmentPaisa,
+  );
+  if (belowCost) return { error: belowCost, status: 400 };
   // (189, Candela completion T6) Mixed bill: the carried
   // returns settle against this payable — khata reversal
   // first (decided by the orchestrator's plan), then netting,
