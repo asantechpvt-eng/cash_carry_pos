@@ -130,6 +130,7 @@ import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { lineDisplayCode, slipUnitSuffix } from "@/lib/retail-barcodes";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
 import { retailUnitLabel } from "@/lib/retail-card";
+import { selectedLineProfitPaisa } from "@/lib/retail-dashboard";
 import {
   defaultDiscountUnitSavingPaisa,
   defaultDiscountValueFromPayload,
@@ -2031,6 +2032,33 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               ?.factor_to_base ?? 1),
         )
       : null);
+  // F8 profit = SELECTED item profit (owner Dec 16: pehle bill-wide
+  // figure tha, item select badalne par same rehta tha — stale price
+  // lagta tha). Entry pick: typed wholesale price / catalog rate
+  // minus its cost, qty ke saath. Added line: grid TOTAL (manual +
+  // scheme discount ke baad) minus line cost. Har selection par
+  // figure usi item ka hoga.
+  const entryPickUnitPricePaisa =
+    entryPriceText !== null && entryPriceText.trim() !== ""
+      ? rupeesToPaisa(entryPriceText.trim())
+      : pickRatePaisa;
+  const selectedProfitPaisa =
+    entryPick && entryPickUnitCostPaisa !== null && entryPickUnitPricePaisa !== null
+      ? Math.round((entryPickUnitPricePaisa - entryPickUnitCostPaisa) * pickQty)
+      : selectedProduct?.cost_paisa != null && selectedLine && selectedLineIndex >= 0
+        ? selectedLineProfitPaisa({
+            netTotalPaisa:
+              (lineMoney[selectedLineIndex]?.totalPaisa ?? 0) -
+              (selectedLine.qty > 0
+                ? (lineSchemeDiscountsPaisa[selectedLineIndex] ?? 0)
+                : -(lineSchemeDiscountsPaisa[selectedLineIndex] ?? 0)),
+            qty: selectedLine.qty,
+            factorToBase:
+              selectedProduct.units.find((u) => u.id === selectedLine.unitId)
+                ?.factor_to_base ?? 1,
+            costPaisa: selectedProduct.cost_paisa,
+          })
+        : null;
   // (187, Candela completion T4) Warn mode: the selected
   // product's total bill quantity (base units) vs its on-hand —
   // the On Hand figure flags red when the bill needs more.
@@ -5055,11 +5083,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 </span>
                 <span
                   className={`tnum text-sm font-bold leading-none ${
-                    billProfitPaisa < 0 ? "text-red-300" : "text-emerald-200"
+                    (selectedProfitPaisa ?? 0) < 0 ? "text-red-300" : "text-emerald-200"
                   }${railProfitShown ? "" : " invisible"}`}
-                  title="Estimated profit on this bill (payable total minus lines at current cost) — F8 hides it"
+                  title="Selected item profit (selected line total minus its cost) — F8 hides it"
                 >
-                  {formatPaisaDigits(billProfitPaisa)}
+                  {formatPaisaDigits(selectedProfitPaisa ?? 0)}
                 </span>
               </div>
             )}

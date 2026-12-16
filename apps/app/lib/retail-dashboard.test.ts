@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import {
   buildXonaDailySeries,
   grossProfitEstimatePaisa,
+  selectedLineProfitPaisa,
   groupXonaWeeks,
   shiftDate,
   soldItemCostPaisa,
@@ -198,6 +199,17 @@ test("gross profit estimate: total minus lines at current cost, per-line roundin
     72000 - 10000 - 6000,
   );
   assert.equal(grossProfitEstimatePaisa(5000, []), 5000);
+});
+
+test("F8 selected-line profit changes with the selected item (owner Dec 16 stale price)", () => {
+  // Item A: net Rs 200, cost Rs 150 -> profit Rs 50.
+  assert.equal(selectedLineProfitPaisa({ netTotalPaisa: 20000, qty: 1, factorToBase: 1, costPaisa: 15000 }), 5000);
+  // Item B selected next: net Rs 1,000, cost Rs 600 -> Rs 400, not A's 50.
+  assert.equal(selectedLineProfitPaisa({ netTotalPaisa: 100000, qty: 1, factorToBase: 1, costPaisa: 60000 }), 40000);
+  // Nested child 500g (factor 0.5) x2: net Rs 280, cost 2x0.5xRs200=Rs200.
+  assert.equal(selectedLineProfitPaisa({ netTotalPaisa: 28000, qty: 2, factorToBase: 0.5, costPaisa: 20000 }), 8000);
+  // Return line: signed negative profit.
+  assert.equal(selectedLineProfitPaisa({ netTotalPaisa: -20000, qty: -1, factorToBase: 1, costPaisa: 15000 }), -5000);
 });
 
 // ---------------------------------------------------------------------------

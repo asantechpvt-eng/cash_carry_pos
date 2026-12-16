@@ -187,7 +187,7 @@ import {
   splitBreakdownText,
   validateRailSplit,
 } from "@/lib/retail-split";
-import { grossProfitEstimatePaisa } from "@/lib/retail-dashboard";
+import { grossProfitEstimatePaisa, selectedLineProfitPaisa } from "@/lib/retail-dashboard";
 import {
   isCashOverPaid,
   isCashShortPaid,
@@ -4140,12 +4140,19 @@ export default function CounterApp() {
   // as On Hand above), shown below the Total Amount band
   // instead of under every card's item name. Null for a cashier
   // (cost_paisa is null in their catalog).
-  const cardsLastLine = lines.length > 0 ? lines[lines.length - 1] : null;
+  // F6/F8 focus = SELECTED line (owner Dec 16 stale price: figure
+  // pehle last/bill-wide tha, select badalne par same rehta tha).
+  const cardsLastLine =
+    lines.find((l) => l.key === selectedLineKey) ??
+    (lines.length > 0 ? lines[lines.length - 1] : null);
+  const cardsFocusProduct = cardsLastLine
+    ? (productById.get(cardsLastLine.productId) ?? null)
+    : null;
   const cardsSelectedUnitCostPaisa =
-    multiSumProduct?.cost_paisa != null && cardsLastLine
+    cardsFocusProduct?.cost_paisa != null && cardsLastLine
       ? Math.round(
-          multiSumProduct.cost_paisa *
-            (multiSumProduct.units.find((u) => u.id === cardsLastLine.unitId)
+          cardsFocusProduct.cost_paisa *
+            (cardsFocusProduct.units.find((u) => u.id === cardsLastLine.unitId)
               ?.factor_to_base ?? 1),
         )
       : null;
@@ -4706,6 +4713,23 @@ export default function CounterApp() {
         ]),
       )
     : null;
+  // F8 rail figure = selected item profit (checkout Show Profit
+  // bill-wide hi rehta hai). Selection badle to figure badle.
+  const cardsSelectedProfitPaisa =
+    canViewMargin && cardsFocusProduct?.cost_paisa != null && cardsLastLine
+      ? selectedLineProfitPaisa({
+          netTotalPaisa:
+            (lineMoney[lines.findIndex((l) => l.key === cardsLastLine.key)]?.totalPaisa ?? 0) -
+            (cardsLastLine.qty > 0
+              ? (lineSchemeDiscountsPaisa[lines.findIndex((l) => l.key === cardsLastLine.key)] ?? 0)
+              : -(lineSchemeDiscountsPaisa[lines.findIndex((l) => l.key === cardsLastLine.key)] ?? 0)),
+          qty: cardsLastLine.qty,
+          factorToBase:
+            cardsFocusProduct.units.find((u) => u.id === cardsLastLine.unitId)
+              ?.factor_to_base ?? 1,
+          costPaisa: cardsFocusProduct.cost_paisa,
+        })
+      : null;
   const checkoutProfitPaisa = showProfit ? billProfitPaisa : null;
 
   // Stepper / qty-field edits go through updateBillLineQty: a qty
@@ -9893,11 +9917,11 @@ export default function CounterApp() {
                 </span>
                 <span
                   className={`tnum text-sm font-bold leading-none ${
-                    billProfitPaisa < 0 ? "text-red-300" : "text-emerald-300"
+                    (cardsSelectedProfitPaisa ?? 0) < 0 ? "text-red-300" : "text-emerald-300"
                   }${railProfitShown ? "" : " invisible"}`}
-                  title="Estimated profit on this bill (payable total minus lines at current cost) — F8 hides it"
+                  title="Selected item profit (selected line total minus its cost) — F8 hides it"
                 >
-                  {formatPaisaDigits(billProfitPaisa)}
+                  {formatPaisaDigits(cardsSelectedProfitPaisa ?? 0)}
                 </span>
               </div>
             )}

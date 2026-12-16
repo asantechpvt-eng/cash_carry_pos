@@ -140,6 +140,23 @@ export function grossProfitEstimatePaisa(
   return totalPaisa - cost;
 }
 
+/** F8 selected-item profit: the SELECTED line's net total minus that
+ *  line's cost (qty x unit factor x current cost). Selecting another
+ *  item must change the figure — a bill-wide total stays the same on
+ *  every selection, which reads as a stale price (owner Dec 16).
+ *  Signed: a return line (negative qty/net) gives negative profit. */
+export function selectedLineProfitPaisa(input: {
+  netTotalPaisa: number;
+  qty: number;
+  factorToBase: number;
+  costPaisa: number;
+}): number {
+  return (
+    input.netTotalPaisa -
+    Math.round(input.qty * input.factorToBase * input.costPaisa)
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Xona-style dashboard (Phase 1) — daily series, month totals, weekly
 // bars and top products. All pure: the API hands in the range's
