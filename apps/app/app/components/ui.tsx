@@ -129,7 +129,7 @@ function popupButtons(dialog: Element): HTMLElement[] {
 
 function topmostPopup(): Element | null {
   const dialogs = document.querySelectorAll(
-    '[role="dialog"][aria-modal="true"]',
+    '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
   );
   for (let i = dialogs.length - 1; i >= 0; i--) {
     if (dialogs[i].getClientRects().length > 0) return dialogs[i];
@@ -240,17 +240,17 @@ export function PopupArrowKeys() {
       });
     }
     document
-      .querySelectorAll('[role="dialog"][aria-modal="true"]')
+      .querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')
       .forEach(maybeFocus);
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         m.addedNodes.forEach((node) => {
           if (!(node instanceof Element)) return;
-          if (node.matches('[role="dialog"][aria-modal="true"]')) {
+          if (node.matches('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) {
             maybeFocus(node);
           }
           node
-            .querySelectorAll?.('[role="dialog"][aria-modal="true"]')
+            .querySelectorAll?.('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')
             .forEach(maybeFocus);
         });
       }

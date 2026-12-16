@@ -2875,6 +2875,24 @@ export default function CounterApp() {
     setNegativeStockConfirm(null),
   );
   useEscapeClose(cashShortPopup !== null, () => setCashShortPopup(null));
+  // Price/cost + discount popup (owner Dec 16): focus OK par,
+  // Enter aur Esc dono band karein — Esc shared stack se,
+  // Enter OK button ka native click (PopupArrowKeys alertdialog
+  // ko bhi focus karta hai). Cash-short popup mein button nahi
+  // (owner rule) — wahan Enter bhi Esc ki tarah band kare,
+  // peeche bill par Enter na jaye.
+  useEscapeClose(belowCostPopup !== null, closeBelowCostPopup);
+  useEffect(() => {
+    if (cashShortPopup === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCashShortPopup(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [cashShortPopup]);
   const submitCardsDeleteRow = () => {
     const ls = linesRef.current;
     const n = Math.trunc(Number(cardsDeleteRowText));
@@ -3502,33 +3520,54 @@ export default function CounterApp() {
           // The line must also carry no salesperson of its own —
           // the fresh add follows the bill-level SP, and merging
           // into an SP-carrying line would misattribute the qty.
-          const idx = prev.findIndex(
-            (l) =>
-              l.productId === product.id &&
-              l.unitId === (unit?.id ?? null) &&
-              (l.priceOverridePaisa === overridePaisa ||
-                l.unitPricePaisa === overridePaisa ||
-                netUnitFor(
-                  l.priceOverridePaisa ?? l.unitPricePaisa,
-                  l.rateMode ?? "retail",
-                  l.discountPercent ?? 0,
-                ) === incomingNetPaisa) &&
-              ((l.rateMode ?? "retail") === effectiveRate ||
-                l.unitPricePaisa === overridePaisa ||
-                netUnitFor(
-                  l.priceOverridePaisa ?? l.unitPricePaisa,
-                  l.rateMode ?? "retail",
-                  l.discountPercent ?? 0,
-                ) === incomingNetPaisa) &&
-              (l.salespersonId ?? null) === null,
+          const customMatch = (l: CartLine) =>
+            l.productId === product.id &&
+            l.unitId === (unit?.id ?? null) &&
+            (l.priceOverridePaisa === overridePaisa ||
+              l.unitPricePaisa === overridePaisa ||
+              netUnitFor(
+                l.priceOverridePaisa ?? l.unitPricePaisa,
+                l.rateMode ?? "retail",
+                l.discountPercent ?? 0,
+              ) === incomingNetPaisa) &&
+            ((l.rateMode ?? "retail") === effectiveRate ||
+              l.unitPricePaisa === overridePaisa ||
+              netUnitFor(
+                l.priceOverridePaisa ?? l.unitPricePaisa,
+                l.rateMode ?? "retail",
+                l.discountPercent ?? 0,
+              ) === incomingNetPaisa) &&
+            (l.salespersonId ?? null) === null;
+          // Merge PER MODE pehle (owner Dec 16): wholesale add
+          // wholesale line mein hi merge ho — bill par retail
+          // line pehle ho to uski qty/DISC nahi barhega.
+          let idx = prev.findIndex(
+            (l) => customMatch(l) && (l.rateMode ?? "retail") === effectiveRate,
           );
+          if (idx === -1) idx = prev.findIndex(customMatch);
           if (idx === -1) return [...prev, incoming];
           const existing = prev[idx];
-          const mergedLine = {
-            ...existing,
-            qty: roundQty(existing.qty + qty),
-            fromScale: existing.fromScale || fromScale,
-          };
+          // Cross-mode same-net merge (220 qty3 disc60): merged
+          // line incoming mode/price leti hai — wholesale typed
+          // 200 par DISC 0, net exact wahi. Same-mode merge
+          // purani line waisi ki waisi.
+          const mergedLine =
+            (existing.rateMode ?? "retail") !== effectiveRate
+              ? {
+                  ...existing,
+                  qty: roundQty(existing.qty + qty),
+                  rateMode: effectiveRate,
+                  unitPricePaisa: overridePaisa,
+                  priceOverridePaisa: overridePaisa,
+                  discountPercent: incoming.discountPercent,
+                  netUnitPricePaisa: incomingNetPaisa,
+                  fromScale: existing.fromScale || fromScale,
+                }
+              : {
+                  ...existing,
+                  qty: roundQty(existing.qty + qty),
+                  fromScale: existing.fromScale || fromScale,
+                };
           return [...prev.slice(0, idx), ...prev.slice(idx + 1), mergedLine];
         }
         const prevWithNet = prev.map((l) => ({

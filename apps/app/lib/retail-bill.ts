@@ -38,6 +38,16 @@ export interface BillLineIdentity {
    *  Rs 220 − Rs 20 discount = Rs 200 net; wholesale typed
    *  Rs 200 is the SAME net, so qty merges dono taraf. */
   netUnitPricePaisa?: number;
+  /** Typed price override (wholesale price / grid Rate edit).
+   *  Cross-mode same-net merge par incoming ka override hi
+   *  rehta hai — wholesale typed Rs 200 merge ho to line
+   *  Rs 200 wholesale (DISC 0), retail wapas add ho to
+   *  override clear aur Default Discount restore. */
+  priceOverridePaisa?: number | null;
+  /** Manual/markdown Dis% — cross-mode merge par incoming
+   *  ka, taake net exact rahe (purana manual % nayi price
+   *  par dobara discount na de). */
+  discountPercent?: number;
 }
 
 function sameNetPrice(
@@ -78,18 +88,34 @@ export function addBillLine<T extends BillLineIdentity>(
   opts?: AddBillLineOptions,
 ): T[] {
   if (opts?.separatePerScan) return [...lines, incoming];
-  const idx = lines.findIndex(
+  const sameItem = (l: T) =>
+    l.productId === incoming.productId &&
+    l.unitId === incoming.unitId &&
+    (l.salespersonId ?? null) === (incoming.salespersonId ?? null);
+  // Merge PER MODE pehle (owner Dec 16): wholesale add hamesha
+  // wholesale line mein, retail add retail line mein — bill par
+  // dono mode ki lines hon to pehli milne wali cross-mode line
+  // qty nahi kha sakti (retail line ka DISC wholesale add se
+  // barh jata tha). Cross-mode same-net merge sirf tab, jab
+  // apne mode ki line bill par hai hi nahi.
+  let idx = lines.findIndex(
     (l) =>
-      l.productId === incoming.productId &&
-      l.unitId === incoming.unitId &&
-      (l.salespersonId ?? null) === (incoming.salespersonId ?? null) &&
-      ((l.rateMode ?? "retail") === (incoming.rateMode ?? "retail") ||
+      sameItem(l) &&
+      (l.rateMode ?? "retail") === (incoming.rateMode ?? "retail"),
+  );
+  if (idx === -1) {
+    idx = lines.findIndex(
+      (l) =>
+        sameItem(l) &&
         // Wholesale typed phir retail same item (owner Dec 16):
         // price bilkul same ho to qty merge, net exact wahi.
         // Price alag ho to separate line (warning counter par),
         // net kabhi average/reprice se nahi bigrega.
-        (sameNetPrice(l, incoming) && l.qty > 0 && incoming.qty > 0)),
-  );
+        sameNetPrice(l, incoming) &&
+        l.qty > 0 &&
+        incoming.qty > 0,
+    );
+  }
   if (idx === -1) return [...lines, incoming];
   const existing = lines[idx];
   const mergedQty = roundQty(existing.qty + incoming.qty);
@@ -100,7 +126,35 @@ export function addBillLine<T extends BillLineIdentity>(
   if (mergedQty === 0) {
     return [...lines.slice(0, idx), ...lines.slice(idx + 1)];
   }
-  const merged: T = { ...existing, qty: mergedQty };
+  // Cross-mode same-net merge (owner Dec 16, 220 qty3 disc60):
+  // retail line (220 − 20 Default Discount = 200 net) mein
+  // wholesale typed 200 add ho to qty merge hoti thi lekin
+  // line retail hi rehti thi — DISC 20×3 = 60 wholesale par
+  // bhi dikhta tha. Net same hai, is liye merged line
+  // INCOMING mode/price leti hai: wholesale par price 200
+  // DISC 0, retail wapas add ho to price 220 aur Default
+  // Discount restore — dono taraf net exact wahi. Same-mode
+  // merge purani line bilkul waisi (override/Dis% preserve).
+  const crossMode =
+    (existing.rateMode ?? "retail") !== (incoming.rateMode ?? "retail");
+  const merged: T = crossMode
+    ? {
+        ...existing,
+        qty: mergedQty,
+        rateMode: incoming.rateMode ?? "retail",
+        unitPricePaisa: incoming.unitPricePaisa ?? existing.unitPricePaisa,
+        netUnitPricePaisa:
+          incoming.netUnitPricePaisa ?? existing.netUnitPricePaisa,
+        priceOverridePaisa:
+          incoming.priceOverridePaisa !== undefined
+            ? incoming.priceOverridePaisa
+            : existing.priceOverridePaisa,
+        discountPercent:
+          incoming.discountPercent !== undefined
+            ? incoming.discountPercent
+            : existing.discountPercent,
+      }
+    : { ...existing, qty: mergedQty };
   return [...lines.slice(0, idx), ...lines.slice(idx + 1), merged];
 }
 

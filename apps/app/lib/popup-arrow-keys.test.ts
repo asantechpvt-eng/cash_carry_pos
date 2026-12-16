@@ -82,3 +82,21 @@ test("popup arrows: every retail popup is a modal dialog", () => {
     );
   }
 });
+
+test("alert popups: price/cost OK focus, Enter/Esc band (owner Dec 16)", () => {
+  // alertdialog bhi global popup handler mein — OK button ko
+  // opening focus mile, Enter native click se band ho.
+  assert.ok(
+    ui.includes('[role="alertdialog"][aria-modal="true"]'),
+    "alertdialog popups must get OK focus + Enter handling",
+  );
+  const counter = read("../app/retail/counter/CounterApp.tsx");
+  assert.ok(
+    counter.includes("useEscapeClose(belowCostPopup !== null, closeBelowCostPopup)"),
+    "price/cost popup Esc se band ho",
+  );
+  assert.ok(
+    counter.includes("useEscapeClose(cashShortPopup !== null"),
+    "cash-short popup Esc se band ho",
+  );
+});

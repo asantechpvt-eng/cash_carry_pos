@@ -590,3 +590,51 @@ test("05 CABLE dono taraf: retail 220-20=200 net, wholesale typed 200 — qty me
   assert.equal(bill.length, 2);
   assert.equal(duplicateRateLine([retail], w190)?.key, "r");
 });
+
+test("wholesale disc 0: retail 220 qty1 + wholesale typed 200 qty2 = ek line qty3 price200 DISC 0 net600 (owner Dec 16)", () => {
+  const retail = { ...line("r", "cable", 1), rateMode: "retail" as const, unitPricePaisa: 22000, netUnitPricePaisa: 20000, priceOverridePaisa: null, discountPercent: 0 };
+  const wholesale = { ...line("w", "cable", 2), rateMode: "wholesale" as const, unitPricePaisa: 20000, netUnitPricePaisa: 20000, priceOverridePaisa: 20000, discountPercent: 0 };
+  const bill = addBillLine([retail], wholesale);
+  assert.equal(bill.length, 1);
+  assert.equal(bill[0].qty, 3);
+  assert.equal(bill[0].rateMode, "wholesale");
+  assert.equal(bill[0].unitPricePaisa, 20000);
+  assert.equal(bill[0].priceOverridePaisa, 20000);
+  // DISC 0: gross = net = 3 x 200 = Rs 600 exact, 220/60 nahi.
+  assert.equal(bill[0].qty * (bill[0].unitPricePaisa ?? 0), 60000);
+  assert.equal(bill[0].qty * (bill[0].netUnitPricePaisa ?? 0), 60000);
+});
+
+test("retail restore: wholesale typed 200 qty1 + retail 220 qty2 = ek line qty3 price220 disc60 net600", () => {
+  const wholesale = { ...line("w", "cable", 1), rateMode: "wholesale" as const, unitPricePaisa: 20000, netUnitPricePaisa: 20000, priceOverridePaisa: 20000, discountPercent: 0 };
+  const retail = { ...line("r", "cable", 2), rateMode: "retail" as const, unitPricePaisa: 22000, netUnitPricePaisa: 20000, priceOverridePaisa: null, discountPercent: 0 };
+  const bill = addBillLine([wholesale], retail);
+  assert.equal(bill.length, 1);
+  assert.equal(bill[0].qty, 3);
+  assert.equal(bill[0].rateMode, "retail");
+  assert.equal(bill[0].unitPricePaisa, 22000);
+  assert.equal(bill[0].priceOverridePaisa, null);
+  // Default Discount restore: gross 660 − disc 60 = net 600 exact.
+  assert.equal(bill[0].qty * (bill[0].unitPricePaisa ?? 0), 66000);
+  assert.equal(bill[0].qty * (bill[0].netUnitPricePaisa ?? 0), 60000);
+});
+
+test("merge per mode: dono lines hon to wholesale add wholesale mein, retail DISC nahi barhta", () => {
+  const retail = { ...line("r", "cable", 1), rateMode: "retail" as const, unitPricePaisa: 22000, netUnitPricePaisa: 20000, priceOverridePaisa: null, discountPercent: 0 };
+  const wholesale = { ...line("w", "cable", 1), rateMode: "wholesale" as const, unitPricePaisa: 20000, netUnitPricePaisa: 20000, priceOverridePaisa: 20000, discountPercent: 0 };
+  // Retail line pehle hai — purana findIndex usi mein merge kar
+  // ke DISC 20 se 40 kar deta tha.
+  let bill = addBillLine([retail, wholesale], { ...wholesale, key: "w2", qty: 1 });
+  assert.equal(bill.length, 2);
+  assert.equal(bill.find((l) => l.rateMode === "retail")?.qty, 1);
+  assert.equal(bill.find((l) => l.rateMode === "wholesale")?.qty, 2);
+  // Retail add bhi retail line mein hi.
+  bill = addBillLine(bill, { ...retail, key: "r2", qty: 1 });
+  assert.equal(bill.find((l) => l.rateMode === "retail")?.qty, 2);
+  assert.equal(bill.find((l) => l.rateMode === "wholesale")?.qty, 2);
+  // Net exact: retail 2x200 + wholesale 2x200 = Rs 800.
+  assert.equal(
+    bill.reduce((a, l) => a + l.qty * (l.netUnitPricePaisa ?? 0), 0),
+    80000,
+  );
+});
