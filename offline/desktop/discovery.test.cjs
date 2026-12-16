@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   encodeMainReply, decodeMainReply, encodeDiscoverRequest, decodeDiscoverRequest,
-  broadcastAddress, broadcastTargets,
+  broadcastAddress, broadcastTargets, unicastTargets, chooseReplyHost,
 } = require("./discovery.cjs");
 
 test("main reply round-trips host, port and owner-ready", () => {
@@ -10,10 +10,13 @@ test("main reply round-trips host, port and owner-ready", () => {
     host: "192.168.1.10", port: 3100, ownerReady: true,
     version: "1.1.18", updatePort: 3102,
   });
-  assert.deepEqual(decodeMainReply(buf, "10.0.0.9"), {
+  // Sender address wins over the advertised host (owner Dec 16:
+  // advertised virtual-adapter address was unreachable on Wi-Fi).
+  assert.deepEqual(decodeMainReply(buf, "192.168.1.10"), {
     host: "192.168.1.10", port: 3100, ownerReady: true, counterName: null,
     version: "1.1.18", updatePort: 3102,
   });
+  assert.equal(decodeMainReply(buf, "192.168.1.77").host, "192.168.1.77");
   // An older main computer sends no version: counter simply waits.
   const old = decodeMainReply(
     Buffer.from(JSON.stringify({ app: "cash-carry-offline-pos", role: "main", host: "192.168.1.10" })),
@@ -50,4 +53,24 @@ test("subnet broadcast addresses are calculated per interface", () => {
     lo: [{ family: "IPv4", internal: true, address: "127.0.0.1", netmask: "255.0.0.0" }],
   });
   assert.deepEqual(targets.sort(), ["192.168.1.255", "255.255.255.255"]);
+});
+
+test("main advertises the Wi-Fi address, not a virtual adapter (owner Dec 16)", () => {
+  const interfaces = {
+    "vEthernet (WSL)": [{ family: "IPv4", internal: false, address: "172.20.0.1", netmask: "255.255.240.0" }],
+    "Wi-Fi": [{ family: "IPv4", internal: false, address: "192.168.1.10", netmask: "255.255.255.0" }],
+    "Loopback Pseudo-Interface 1": [{ family: "IPv4", internal: true, address: "127.0.0.1", netmask: "255.0.0.0" }],
+  };
+  assert.equal(chooseReplyHost(interfaces, "192.168.1.55"), "192.168.1.10");
+});
+
+test("unicast sweep covers the counter subnet when broadcast is dropped", () => {
+  const targets = unicastTargets({
+    "Wi-Fi": [{ family: "IPv4", internal: false, address: "192.168.1.55", netmask: "255.255.255.0" }],
+    "vEthernet (WSL)": [{ family: "IPv4", internal: false, address: "172.20.0.1", netmask: "255.255.240.0" }],
+  });
+  assert.equal(targets.length, 253);
+  assert.ok(targets.includes("192.168.1.10"));
+  assert.ok(!targets.includes("192.168.1.55"));
+  assert.ok(!targets.some((t) => t.startsWith("172.20.")));
 });

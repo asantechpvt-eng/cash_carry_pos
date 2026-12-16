@@ -52,7 +52,12 @@ function decodeMainReply(buf, fallbackHost) {
   try {
     const msg = JSON.parse(String(buf));
     if (msg.app !== APP_ID || msg.role !== "main") return null;
-    const host = typeof msg.host === "string" && msg.host ? msg.host : fallbackHost;
+    // The packet's source address is the main computer's address on
+    // THIS counter's network. The advertised host can be a virtual
+    // adapter (Hyper-V/VMware/VPN) that the counter cannot reach —
+    // owner Dec 16: counter stayed on "Main server is off" on the
+    // same Wi-Fi. Always trust the sender address first.
+    const host = fallbackHost || (typeof msg.host === "string" && msg.host ? msg.host : null);
     if (!host) return null;
     const port = Number(msg.port) > 0 ? Number(msg.port) : 3100;
     return {
@@ -89,6 +94,66 @@ function broadcastTargets(interfaces) {
   return [...targets];
 }
 
+function ipv4Parts(address) {
+  const parts = String(address || "").split(".").map(Number);
+  return parts.length === 4 && parts.every((n) => n >= 0 && n <= 255) ? parts : null;
+}
+
+function isPrivateIpv4(address) {
+  const p = ipv4Parts(address);
+  if (!p) return false;
+  return p[0] === 10 || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+    (p[0] === 192 && p[1] === 168);
+}
+
+function sameSubnet(address, netmask, other) {
+  const a = ipv4Parts(address); const m = ipv4Parts(netmask); const o = ipv4Parts(other);
+  if (!a || !m || !o) return false;
+  return a.every((part, i) => (part & m[i]) === (o[i] & m[i]));
+}
+
+const VIRTUAL_ADAPTER = /virtual|vmware|hyper-v|vethernet|tailscale|zerotier|hamachi|docker|wsl|vpn|loopback/i;
+
+// Address the main computer should advertise to a counter at
+// `remoteAddress`: the interface on the counter's own subnet, never
+// blindly the first adapter (often a virtual one on Windows).
+function chooseReplyHost(interfaces, remoteAddress) {
+  let best = null;
+  for (const [name, list] of Object.entries(interfaces || {})) {
+    for (const iface of list || []) {
+      if (iface.family !== "IPv4" || iface.internal) continue;
+      let score = 0;
+      if (sameSubnet(iface.address, iface.netmask, remoteAddress)) score += 100;
+      if (isPrivateIpv4(iface.address)) score += 10;
+      if (VIRTUAL_ADAPTER.test(name)) score -= 50;
+      if (/wi-?fi|wlan|ethernet/i.test(name)) score += 5;
+      if (!best || score > best.score) best = { address: iface.address, score };
+    }
+  }
+  return best ? best.address : "";
+}
+
+// Direct (unicast) discovery targets in each local /24. Some Wi-Fi
+// routers drop or delay broadcast between clients; a direct packet
+// to every address in the counter's own subnet still finds the main
+// computer with nobody typing an IP. Capped at one /24 per adapter.
+function unicastTargets(interfaces) {
+  const targets = new Set();
+  for (const [name, list] of Object.entries(interfaces || {})) {
+    if (VIRTUAL_ADAPTER.test(name)) continue;
+    for (const iface of list || []) {
+      if (iface.family !== "IPv4" || iface.internal) continue;
+      if (!isPrivateIpv4(iface.address)) continue;
+      const p = ipv4Parts(iface.address);
+      for (let last = 1; last <= 254; last++) {
+        if (last === p[3]) continue;
+        targets.add(`${p[0]}.${p[1]}.${p[2]}.${last}`);
+      }
+    }
+  }
+  return [...targets];
+}
+
 function localIpv4Addresses(interfaces) {
   const out = [];
   for (const list of Object.values(interfaces || {})) {
@@ -109,5 +174,9 @@ module.exports = {
   decodeDiscoverRequest,
   broadcastAddress,
   broadcastTargets,
+  unicastTargets,
+  chooseReplyHost,
+  sameSubnet,
+  isPrivateIpv4,
   localIpv4Addresses,
 };

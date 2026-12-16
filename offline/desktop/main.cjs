@@ -12,8 +12,9 @@ const os = require("node:os");
 const {
   DISCOVERY_PORT, encodeMainReply, decodeMainReply,
   encodeDiscoverRequest, decodeDiscoverRequest,
-  broadcastTargets, localIpv4Addresses,
+  broadcastTargets, unicastTargets, chooseReplyHost,
 } = require("./discovery.cjs");
+const firewall = require("./firewall.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
@@ -936,7 +937,7 @@ function startDiscoveryResponder() {
   sock.on("message", async (msg, rinfo) => {
     const request = decodeDiscoverRequest(msg);
     if (!request) return;
-    const host = localIpv4Addresses(os.networkInterfaces())[0] || "";
+    const host = chooseReplyHost(os.networkInterfaces(), rinfo.address);
     let counterName = null;
     try {
       const backup = await backupModule();
@@ -973,15 +974,20 @@ function startDiscoveryResponder() {
   });
 }
 
-// Counter: broadcast once and wait briefly for the main computer to
-// answer. Resolves null when no main computer is on the network.
-function discoverMain(cfg = {}, timeoutMs = 2500) {
+// Counter: find the main computer by itself — nobody types an IP.
+// Broadcast first; if the router drops broadcast between Wi-Fi
+// clients (owner Dec 16: same Wi-Fi, counter never found main),
+// also ask every address in the counter's own subnet directly and
+// the last known main address. Resolves null when no main answers.
+function discoverMain(cfg = {}, timeoutMs = 3500, sweep = true) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
     let done = false;
+    const timers = [];
     const finish = (value) => {
       if (done) return;
       done = true;
+      for (const t of timers) clearTimeout(t);
       try { sock.close(); } catch { /* already closed */ }
       resolve(value);
     };
@@ -992,15 +998,32 @@ function discoverMain(cfg = {}, timeoutMs = 2500) {
     });
     sock.bind(0, () => {
       try { sock.setBroadcast(true); } catch { /* best effort */ }
-      for (const target of broadcastTargets(os.networkInterfaces())) {
-        sock.send(
-          encodeDiscoverRequest({
-            deviceId: cfg.deviceId, hostname: os.hostname(), version: VERSION,
-          }),
-          DISCOVERY_PORT, target, () => {});
+      const packet = encodeDiscoverRequest({
+        deviceId: cfg.deviceId, hostname: os.hostname(), version: VERSION,
+      });
+      const send = (target) => {
+        if (!done) sock.send(packet, DISCOVERY_PORT, target, () => {});
+      };
+      const interfaces = os.networkInterfaces();
+      for (const target of broadcastTargets(interfaces)) send(target);
+      if (cfg.mainHost) send(cfg.mainHost);
+      if (sweep) {
+        // Direct subnet sweep, chunked so the Wi-Fi is not flooded.
+        // Starts after a short broadcast-only wait so the normal
+        // case stays exactly as quiet as before.
+        const targets = unicastTargets(interfaces);
+        timers.push(setTimeout(() => {
+          let i = 0;
+          const chunk = () => {
+            if (done) return;
+            for (let n = 0; n < 64 && i < targets.length; n++, i++) send(targets[i]);
+            if (i < targets.length) timers.push(setTimeout(chunk, 60));
+          };
+          chunk();
+        }, 700));
       }
     });
-    setTimeout(() => finish(null), timeoutMs);
+    timers.push(setTimeout(() => finish(null), timeoutMs));
   });
 }
 
@@ -1053,6 +1076,12 @@ async function bootCounter(cfg) {
   installMenu();
   let connectedHost = null;
   let checking = false;
+  let lastWaitLog = 0;
+  const waitLog = (msg) => {
+    if (Date.now() - lastWaitLog < 60_000) return;
+    lastWaitLog = Date.now();
+    log(msg);
+  };
   const showOff = async () => {
     if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
       connectedHost = null;
@@ -1065,7 +1094,7 @@ async function bootCounter(cfg) {
     try {
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
-      const found = await discoverMain(cfg);
+      const found = await discoverMain(cfg, 3500, connectedHost === null);
       // No saved-address fallback (Dec 15 retest): a counter may
       // connect only when the main computer answers discovery NOW
       // and says the owner account is logged in. The saved host
@@ -1084,7 +1113,16 @@ async function bootCounter(cfg) {
           url.startsWith("data:") || url.includes("/login");
         if (safeMoment && (await lanUpdateFromMain(found))) return;
       }
-      const ready = !!host && found.ownerReady === true && (await probeMain(host, port));
+      if (!found) {
+        waitLog("Counter waiting: no main computer answered on this network yet.");
+      } else if (found.ownerReady !== true) {
+        waitLog(`Counter waiting: main computer ${host} found, owner account not logged in there yet.`);
+      }
+      const reachable = !!host && found.ownerReady === true && (await probeMain(host, port));
+      if (found && found.ownerReady === true && !reachable) {
+        waitLog(`Counter waiting: main computer ${host}:${port} answered discovery but the POS page did not open (firewall?).`);
+      }
+      const ready = reachable;
       if (ready) {
         if (connectedHost !== host) {
           connectedHost = host;
@@ -1120,6 +1158,53 @@ async function bootCounter(cfg) {
   loop();
 }
 
+// Main computer only: counters cannot reach this computer until
+// Windows Firewall allows the shop-network ports (see firewall.cjs).
+// Check quietly; ask once (one UAC Yes) only when a rule is
+// missing. Never blocks the POS from opening.
+function ensureMainFirewall() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  try {
+    const missing = firewall.RULES.filter((rule) => {
+      const r = spawnSync("netsh", firewall.showRuleArgs(rule), {
+        windowsHide: true, timeout: 10_000, encoding: "utf8",
+      });
+      return r.status !== 0;
+    });
+    if (missing.length === 0) {
+      log("Windows Firewall already allows counters on the shop network.");
+      return;
+    }
+    // Do not nag on every start if the owner pressed No: ask at
+    // most once a day until the rules exist.
+    const marker = join(DATA_DIR, "firewall-asked.json");
+    try {
+      const asked = JSON.parse(readFileSync(marker, "utf8"));
+      if (Date.now() - Number(asked.at || 0) < 24 * 60 * 60 * 1000) return;
+    } catch { /* first ask */ }
+    writeFileSync(marker, JSON.stringify({ at: Date.now() }));
+    log(`Windows Firewall rules missing for counters (${missing.map((r) => r.port).join(", ")}); asking Windows to allow the shop network.`);
+    const inner = firewall.elevatedAddCommand(missing).replace(/'/g, "''");
+    const ps = spawn("powershell.exe", [
+      "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+      `Start-Process cmd -ArgumentList '/c ${inner}' -Verb RunAs -Wait`,
+    ], { windowsHide: true, stdio: "ignore" });
+    ps.on("exit", () => {
+      const still = firewall.RULES.filter((rule) => {
+        const r = spawnSync("netsh", firewall.showRuleArgs(rule), {
+          windowsHide: true, timeout: 10_000, encoding: "utf8",
+        });
+        return r.status !== 0;
+      });
+      log(still.length === 0
+        ? "Windows Firewall now allows counters on the shop network."
+        : "Windows Firewall still blocks counters; owner pressed No or Windows refused. Will ask again tomorrow.");
+    });
+  } catch (e) {
+    log(`Firewall check: ${e.message}`);
+  }
+}
+
 async function boot() {
   mkdirSync(DATA_DIR, { recursive: true });
   rotateLog();
@@ -1138,6 +1223,7 @@ async function boot() {
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
   startDiscoveryResponder();
   startLanUpdateServer();
+  ensureMainFirewall();
   const splash = splashWindow();
   // A previous POS may still be serving (crash/restart overlap):
   // reuse it instead of starting a second copy that dies on the
