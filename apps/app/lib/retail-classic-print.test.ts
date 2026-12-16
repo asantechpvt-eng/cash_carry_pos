@@ -1751,3 +1751,10 @@ test("openCounterPopupLabels reads modal dialog labels in DOM order", () => {
     ["Product list", ""],
   );
 });
+
+test("bottom Search F2 button removed, F2 shortcut + top search stay (owner Dec 16)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const classic = readFileSync(new URL("../app/retail/counter/ClassicCounterView.tsx", import.meta.url), "utf8");
+  assert.ok(!classic.includes('title="Focus the Product (SKU) entry (F2)"'));
+  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "F2" }), "focus-entry");
+});

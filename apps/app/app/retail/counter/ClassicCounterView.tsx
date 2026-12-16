@@ -5401,21 +5401,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               Alt+R
             </kbd>
           </button>
-          <button
-            type="button"
-            className={barBtn}
-            onClick={() => {
-              setOpenPanel(null);
-              entryRef.current?.focus();
-              entryRef.current?.select();
-            }}
-            title="Focus the Product (SKU) entry (F2)"
-          >
-            Search{" "}
-            <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
-              F2
-            </kbd>
-          </button>
+          {/* Bottom Search button removed (owner Dec 16): top search + F2 shortcut stay. */}
           {onOpenTillExpense && (
             <button type="button" className={barBtn} onClick={onOpenTillExpense} title="Add an expense at this counter — a Cash expense reduces today's expected cash">
               Expense
