@@ -141,3 +141,12 @@ test("version marker: complete clears, recent attempt waits, no loop (owner Dec 
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: now - 31 * 60_000 }, version: "1.1.39", now }), "none");
   assert.equal(updateMarkerAction({ marker: null, version: "1.1.39", now }), "none");
 });
+
+test("helper exact PID + wait cap, marker 2 fails no loop", () => {
+  const cmd = buildUpdateHelperCmd({ pid: 4242, installer: "C:\\setup.exe", exePath: "C:\\app.exe" });
+  assert.match(cmd, /FO CSV/);
+  assert.match(cmd, /TRIES/);
+  assert.match(cmd, /LSS 60/);
+  assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 2 }, version: "1.1.38", now: 10**13 }), "wait");
+  assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 1 }, version: "1.1.40", now: 10**13 }), "complete");
+});

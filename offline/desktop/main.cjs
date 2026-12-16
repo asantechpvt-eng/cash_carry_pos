@@ -76,7 +76,9 @@ const UPDATE_MARKER_FILE = join(DATA_DIR, "pending-update.json");
 function writeUpdateMarker(version) {
   try {
     mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(UPDATE_MARKER_FILE, JSON.stringify({ version, at: Date.now() }));
+    const prev = readUpdateMarker();
+    const attempts = prev?.version === version ? Number(prev.attempts || 1) + 1 : 1;
+    writeFileSync(UPDATE_MARKER_FILE, JSON.stringify({ version, at: Date.now(), attempts }));
   } catch { /* best effort */ }
 }
 function readUpdateMarker() {

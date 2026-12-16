@@ -160,6 +160,9 @@ async function checkLanUpdate({ host, port = LAN_UPDATE_PORT, currentVersion }) 
   const { status, body } = await getJson({ host, port, path: "/version.json" });
   if (status !== 200 || !body || body.app !== APP_ID) return null;
   if (compareVersions(body.version, currentVersion) <= 0) return null;
+  // Main naya hai lekin package abhi ready nahi (feed/main package
+  // mismatch): error loop nahi, counter normal chale, retry baad me.
+  if (!body.file) return null;
   if (basename(String(body.file || "")) !== body.file ||
       !/^[0-9a-f]{64}$/.test(body.sha256 || "") || !(Number(body.size) > 0)) {
     throw new Error("Main computer update package details are not valid.");
@@ -292,9 +295,13 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
   return [
     "@echo off",
     `set PID=${Number(pid) || 0}`,
+    "set /a TRIES=0",
     ":waitapp",
-    'tasklist /FI "PID eq %PID%" /NH 2>nul | findstr /C:"%PID%" >nul',
-    "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto waitapp)",
+    // Exact PID field (CSV quotes) — substring match doosre PID
+    // (4242 vs 42425) par helper hamesha wait karta, app gaib.
+    // 60 tries cap: phir bhi installer chale, band loop kabhi nahi.
+    'tasklist /FI "PID eq %PID%" /NH /FO CSV 2>nul | findstr /C:"\"%PID%\"" >nul',
+    "if not errorlevel 1 (set /a TRIES+=1 & if %TRIES% LSS 60 (timeout /t 1 /nobreak >nul & goto waitapp))",
     `${q(installer)} /S --updated --force-run`,
     "timeout /t 2 /nobreak >nul",
     `start "" ${q(exePath)}`,
@@ -308,6 +315,9 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
 function updateMarkerAction({ marker, version, now = Date.now(), cooldownMs = 30 * 60_000 }) {
   if (!marker || !marker.version) return "none";
   if (compareVersions(version, marker.version) >= 0) return "complete";
+  // Do nakam koshishon ke baad isi version par kabhi loop nahi —
+  // app normal khulegi, nayi version aane par hi update hoga.
+  if (Number(marker.attempts || 1) >= 2) return "wait";
   if (now - Number(marker.at || 0) < cooldownMs) return "wait";
   return "none";
 }
