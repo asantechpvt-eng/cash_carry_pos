@@ -799,6 +799,7 @@ export async function createRetailSale(
     isTierPrice: boolean;
     discountPercent: number;
     priceOverridePaisa: number | null;
+    rateType: "retail" | "wholesale";
     /** (170, Candela C2) Product-master flags + tax, snapshotted
      *  from the product row for the discount / tax steps below. */
     notForDiscount: boolean;
