@@ -929,11 +929,14 @@ export async function createRetailSale(
       ? lookupCustomerPrice(customerPriceMap, item.productId, item.unitId)
       : null;
     const branchOverride = lookupBranchPrice(branchPriceMap, branchId, item.productId, item.unitId);
+    // Line ka apna mode (owner Dec 16): F7 wholesale line retail
+    // item add hone ke baad bhi wholesale hi rehti hai.
+    const lineRateType = item.rateType ?? effectiveRateType;
     const branchBaseSide =
-      effectiveRateType === "wholesale" ? branchOverride?.wholesale : branchOverride?.retail;
+      lineRateType === "wholesale" ? branchOverride?.wholesale : branchOverride?.retail;
     const basePrice = resolveCustomerPricePaisa({
       fallbackPaisa: resolveBranchPricePaisa({
-        fallbackPaisa: resolveUnitPricePaisa(pricedProduct, pricedUnit, effectiveRateType),
+        fallbackPaisa: resolveUnitPricePaisa(pricedProduct, pricedUnit, lineRateType),
         overridePaisa: branchBaseSide ?? null,
       }),
       overridePaisa: customerOverride,
@@ -951,7 +954,7 @@ export async function createRetailSale(
       tiers: await tiersFor(item.productId),
       unitId: item.unitId,
       qty: item.qty,
-      rateType: effectiveRateType,
+      rateType: lineRateType,
       enabled: tierPricingEnabled,
     });
     // Per-line checkout overrides (145): a cashier-set Price wins
@@ -1024,6 +1027,7 @@ export async function createRetailSale(
       salesTaxPercent: (p.sales_tax_percent as number | string | null) ?? null,
       salesTaxValuePaisa: (p.sales_tax_value_paisa as number | null) ?? null,
       salespersonId: item.salespersonId,
+      rateType: lineRateType,
     });
   }
 
@@ -1097,6 +1101,7 @@ export async function createRetailSale(
             factorToBase: l.factorToBase,
             unitPricePaisa: l.unitPricePaisa,
             lineTotalPaisa: l.lineTotalPaisa,
+            rateType: l.rateType,
           })),
         schemes,
         now,

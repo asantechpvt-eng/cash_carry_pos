@@ -417,6 +417,11 @@ export interface CartLine {
    *  Only settable while the tenant's item-wise salesperson
    *  setting is ON; old held bills lack it and resume as none. */
   salespersonId?: string | null;
+  /** Line ka apna mode (owner Dec 16): F7 wholesale par add hui
+   *  line wholesale hi rehti hai — retail par naya item add ho to
+   *  pehle wholesale line par Default Discount nahi lagta, price
+   *  bhi nahi badalta. Absent (purani held bill) = bill mode. */
+  rateMode?: RetailCounterRate;
 }
 /** (189, Candela completion T6) One return line riding the open
  *  bill (Candela L1): a line of a COMPLETED bill being taken
@@ -552,6 +557,12 @@ function normalizeHeldBill(b: HeldBill): HeldBill {
       discountPercent: l.discountPercent ?? 0,
       priceOverridePaisa: l.priceOverridePaisa ?? null,
       salespersonId: l.salespersonId ?? null,
+      rateMode:
+        l.rateMode === "retail" || l.rateMode === "wholesale"
+          ? l.rateMode
+          : b.rateMode === "retail" || b.rateMode === "wholesale"
+            ? b.rateMode
+            : "retail",
     })),
     discountInput: b.discountInput ?? (b as { discountRupees?: string }).discountRupees ?? "",
     discountMode: b.discountMode === "percent" ? "percent" : "rupees",
@@ -3126,8 +3137,8 @@ export default function CounterApp() {
   // in the sale transaction — when the line qty reaches a tier, the
   // tier price replaces the catalog price for that line. Resolution
   // order (168): customer override → branch override → catalog → tier.
-  const priceFor = useCallback(
-    (product: ProductRow, unit: UnitRow | null, qty: number) => {
+  const priceForMode = useCallback(
+    (product: ProductRow, unit: UnitRow | null, qty: number, mode: RetailCounterRate) => {
       // (170, Candela C2) A product with user_price OFF ignores the
       // attached customer's per-customer price override entirely.
       const customerOverride =
@@ -3143,8 +3154,8 @@ export default function CounterApp() {
       return resolveTierAwarePrice({
         fallbackPaisa: resolveCustomerPricePaisa({
           fallbackPaisa: resolveBranchPricePaisa({
-            fallbackPaisa: resolveUnitPricePaisa(product, unit, effectiveRate),
-            overridePaisa: effectiveRate === "wholesale" ? branchWholesale : branchRetail,
+            fallbackPaisa: resolveUnitPricePaisa(product, unit, mode),
+            overridePaisa: mode === "wholesale" ? branchWholesale : branchRetail,
           }),
           overridePaisa: customerOverride,
         }),
@@ -3158,11 +3169,16 @@ export default function CounterApp() {
         tiers: product.tiers ?? [],
         unitId: unit?.id ?? null,
         qty,
-        rateType: effectiveRate,
+        rateType: mode,
         enabled: tierPricingEnabled,
       });
     },
-    [effectiveRate, tierPricingEnabled, customerPrices, branchPrices, branchId],
+    [tierPricingEnabled, customerPrices, branchPrices, branchId],
+  );
+  const priceFor = useCallback(
+    (product: ProductRow, unit: UnitRow | null, qty: number) =>
+      priceForMode(product, unit, qty, effectiveRate),
+    [priceForMode, effectiveRate],
   );
 
   // Customer search against the shared customer database (the same
@@ -3205,21 +3221,19 @@ export default function CounterApp() {
       const product = productById.get(l.productId);
       if (!product) return l;
       const unit = product.units.find((u) => u.id === l.unitId) ?? null;
-      const priced = priceFor(product, unit, l.qty);
+      const priced = priceForMode(product, unit, l.qty, l.rateMode ?? effectiveRate);
       return { ...l, unitPricePaisa: priced.unitPricePaisa, isTierPrice: priced.isTierPrice };
     },
-    [priceFor, productById],
+    [priceForMode, effectiveRate, productById],
   );
 
-  // Reprice the open bill whenever the effective rate changes (a
-  // wholesale customer is picked, or the cashier pins a rate) or
-  // the attached customer's price overrides arrive.
+  // Customer price overrides arrive: reprice har line apne mode
+  // par. F7 rate switch existing lines ko NAHI chhedta (owner
+  // Dec 16) — wholesale line wholesale, retail line retail.
   useEffect(() => {
     setLines((prev) => prev.map((l) => repriceLine(l)));
-    // productById identity changes on every catalog reload; the rate
-    // and the customer overrides are the triggers that matter here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveRate, customerPrices]);
+  }, [customerPrices]);
 
   const addLine = useCallback(
     (
@@ -3358,6 +3372,7 @@ export default function CounterApp() {
           // (188) A fresh line follows the bill-level salesperson
           // until the cashier picks one in the SP Code column.
           salespersonId: null,
+          rateMode: effectiveRate,
         };
         // (190, Candela completion T7 — Candela D13) "Separate
         // line per scan": every add is its own line, never a
@@ -3378,6 +3393,7 @@ export default function CounterApp() {
               l.productId === product.id &&
               l.unitId === (unit?.id ?? null) &&
               l.priceOverridePaisa === overridePaisa &&
+              (l.rateMode ?? "retail") === effectiveRate &&
               (l.salespersonId ?? null) === null,
           );
           if (idx === -1) return [...prev, incoming];
@@ -3396,6 +3412,7 @@ export default function CounterApp() {
         // it); the merged line keeps its own Dis%.
         return merged.map((l) => {
           if (l.productId !== product.id || l.unitId !== (unit?.id ?? null)) return l;
+          if ((l.rateMode ?? "retail") !== effectiveRate) return l;
           const repriced = repriceLine(l);
           return { ...repriced, fromScale: repriced.fromScale || fromScale };
         });
@@ -4028,7 +4045,7 @@ export default function CounterApp() {
     l.qty < 0 &&
     // (owner Dec 15) A wholesale bill never carried the Default
     // Discount, so its return line refunds the full typed rate.
-    effectiveRate !== "wholesale" &&
+    (l.rateMode ?? effectiveRate) !== "wholesale" &&
     productById.get(l.productId)?.not_for_discount !== true
       ? billReturnLineSavingPaisa({
           unitPricePaisa: l.priceOverridePaisa ?? l.unitPricePaisa,
@@ -4145,6 +4162,7 @@ export default function CounterApp() {
                 })(),
                 unitPricePaisa: l.unitPricePaisa,
                 lineTotalPaisa: lineMoney[i]?.totalPaisa ?? computeLineTotalPaisa(l.unitPricePaisa, l.qty),
+                rateType: l.rateMode ?? effectiveRate,
                 // (Dec 3) A return line (negative qty) is not a
                 // sale line — schemes never see it, exactly as
                 // the server evaluates the positive lines only.
@@ -4729,7 +4747,8 @@ export default function CounterApp() {
           l.priceOverridePaisa === null &&
           // (188) Merge only into a sibling with the SAME
           // salesperson — never misattribute the qty.
-          (l.salespersonId ?? null) === (line.salespersonId ?? null),
+          (l.salespersonId ?? null) === (line.salespersonId ?? null) &&
+          (l.rateMode ?? "retail") === (line.rateMode ?? "retail"),
       );
       if (siblingIdx === -1) {
         return prev.map((l) => (l.key === key ? changed : l));
@@ -5869,6 +5888,7 @@ export default function CounterApp() {
         // (188, Candela D3/I3) The line's own salesperson, only
         // when picked — absent = bill-level default server-side.
         ...(l.salespersonId ? { salespersonId: l.salespersonId } : {}),
+        rateType: l.rateMode ?? effectiveRate,
       })),
     // (Dec 3) The negative-qty return lines: product, unit, the
     // returned quantity (positive), the line's own rate (its
@@ -5894,7 +5914,8 @@ export default function CounterApp() {
                 ...(l.unitId ? { unitId: l.unitId } : {}),
                 qty: Math.abs(l.qty),
                 ratePaisa:
-                  productById.get(l.productId)?.not_for_discount === true
+                  productById.get(l.productId)?.not_for_discount === true ||
+                  (l.rateMode ?? effectiveRate) === "wholesale"
                     ? (l.priceOverridePaisa ?? l.unitPricePaisa)
                     : netUnitPriceAfterDefaultDiscount(
                         l.priceOverridePaisa ?? l.unitPricePaisa,
@@ -6393,7 +6414,8 @@ export default function CounterApp() {
                         unit_name: l.unitName,
                         unit_price_paisa:
                           productById.get(l.productId)?.not_for_discount ===
-                          true
+                            true ||
+                          (l.rateMode ?? effectiveRate) === "wholesale"
                             ? l.unitPricePaisa
                             : netUnitPriceAfterDefaultDiscount(
                                 l.priceOverridePaisa ?? l.unitPricePaisa,

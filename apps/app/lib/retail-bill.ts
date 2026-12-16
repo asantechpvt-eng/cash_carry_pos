@@ -28,6 +28,9 @@ export interface BillLineIdentity {
    *  (old held bills, item-wise OFF) reads as none — the merge
    *  rule is then exactly the pre-188 one. */
   salespersonId?: string | null;
+  /** Line ka apna rate mode (owner Dec 16): wholesale line retail
+   *  add se merge nahi hoti, apna mode preserve rehta hai. */
+  rateMode?: "retail" | "wholesale";
 }
 
 export const roundQty = (qty: number) => Math.round(qty * 1000) / 1000;
@@ -63,7 +66,8 @@ export function addBillLine<T extends BillLineIdentity>(
     (l) =>
       l.productId === incoming.productId &&
       l.unitId === incoming.unitId &&
-      (l.salespersonId ?? null) === (incoming.salespersonId ?? null),
+      (l.salespersonId ?? null) === (incoming.salespersonId ?? null) &&
+      (l.rateMode ?? "retail") === (incoming.rateMode ?? "retail"),
   );
   if (idx === -1) return [...lines, incoming];
   const existing = lines[idx];

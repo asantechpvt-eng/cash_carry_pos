@@ -433,6 +433,10 @@ export interface RetailSaleItemInput {
    *  tenant's item-wise salesperson setting is ON; the store
    *  validates it against the tenant's active salespersons. */
   salespersonId: string | null;
+  /** Line ka apna mode (owner Dec 16 F7): wholesale add hui line
+   *  par Default Discount kabhi nahi, retail add ke baad bhi.
+   *  Absent = bill rateType (purani calls). */
+  rateType?: RateType | null;
 }
 
 /** Checkout Payment Status (145, Xona checkout Nov 2026): shown in
@@ -683,7 +687,14 @@ export function parseRetailSaleBody(
       }
       salespersonId = item.salespersonId;
     }
-    items.push({ productId: item.productId, unitId, qty: item.qty, discountPercent, unitPricePaisa, salespersonId });
+    let itemRateType: RateType | null = null;
+    if (item.rateType !== undefined && item.rateType !== null) {
+      if (!isRateType(item.rateType)) {
+        return { error: "Each item rateType must be retail or wholesale" };
+      }
+      itemRateType = item.rateType;
+    }
+    items.push({ productId: item.productId, unitId, qty: item.qty, discountPercent, unitPricePaisa, salespersonId, rateType: itemRateType });
   }
 
   const payment = body.payment;

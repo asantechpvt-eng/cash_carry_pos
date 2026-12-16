@@ -732,3 +732,25 @@ test("wholesale bill: Default Discount never applies, promotions still do (owner
   // No rateType = retail behaviour, unchanged.
   assert.equal(evaluateSchemes(bill, [ddFlat], NOW).totalDiscountPaisa, 9000);
 });
+
+test("mixed bill: wholesale line keeps mode, retail add discount sirf retail line par (owner Dec 16)", () => {
+  // Wholesale typed Rs 800 (Default Discount Rs 100/item), phir
+  // F7 retail Rs 1,000 (Default Discount Rs 100): total discount
+  // sirf Rs 100, net Rs 1,700 exact — pehli line par discount nahi.
+  const ddW = scheme({ id: "ddw", type: "flat_off", config: { productId: P1, amountPaisa: 10000, defaultDiscount: true } });
+  const ddR = scheme({ id: "ddr", type: "flat_off", config: { productId: P2, amountPaisa: 10000, defaultDiscount: true } });
+  const bill = [
+    line({ productId: P1, unitPricePaisa: 80000, lineTotalPaisa: 80000, rateType: "wholesale" }),
+    line({ productId: P2, unitPricePaisa: 100000, lineTotalPaisa: 100000, rateType: "retail" }),
+  ];
+  for (const rateType of ["retail", "wholesale"] as const) {
+    const ev = evaluateSchemes(bill, [ddW, ddR], NOW, { rateType });
+    assert.deepEqual(ev.lineDiscountsPaisa, [0, 10000]);
+    assert.equal(ev.totalDiscountPaisa, 10000);
+    assert.equal(180000 - ev.totalDiscountPaisa, 170000);
+  }
+  // Promotion wholesale line par phir bhi lagti hai.
+  const promo = scheme({ id: "promo", type: "flat_off", config: { productId: P1, amountPaisa: 5000 } });
+  const ev2 = evaluateSchemes(bill, [ddW, ddR, promo], NOW, { rateType: "retail" });
+  assert.deepEqual(ev2.lineDiscountsPaisa, [5000, 10000]);
+});

@@ -124,6 +124,10 @@ export interface SchemeBillLine {
   factorToBase?: number;
   unitPricePaisa: number;
   lineTotalPaisa: number;
+  /** Line ka apna mode (owner Dec 16): F7 wholesale par add hui
+   *  line wholesale hi rehti hai, baad mein retail item add ho to
+   *  us par Default Discount nahi lagta. Absent = bill rateType. */
+  rateType?: "retail" | "wholesale";
 }
 
 /** Switch + date window only (no Happy Hours time check). The
@@ -357,9 +361,15 @@ export function evaluateSchemes(
       (!s.config.branchId || s.config.branchId === (opts?.branchId ?? null)) &&
       // (owner Dec 15) Wholesale: the typed price is already
       // reduced — a product's Default Discount never applies.
-      !(opts?.rateType === "wholesale" && s.config.defaultDiscount === true),
+      // Bill wholesale ho aur koi line apna mode na de to purana
+      // rule; line mode diya ho to per-line check neeche hota hai.
+      !(opts?.rateType === "wholesale" && s.config.defaultDiscount === true &&
+        !lines.some((l) => l.rateType === "retail")),
   );
   const lineDiscounts = lines.map(() => 0);
+  const defaultDiscountBlocked = (scheme: RetailScheme, line: SchemeBillLine) =>
+    scheme.config.defaultDiscount === true &&
+    (line.rateType ?? opts?.rateType) === "wholesale";
   const freeLines: SchemeFreeLine[] = [];
   const apps = new Map<string, SchemeApplication>();
   const appFor = (s: RetailScheme): SchemeApplication => {
@@ -429,6 +439,7 @@ export function evaluateSchemes(
     let best = 0;
     for (const scheme of active) {
       if (scheme.type === "bundle") continue;
+      if (defaultDiscountBlocked(scheme, line)) continue;
       if (scheme.type === "buy_x_get_y" && !scheme.config.productId) continue;
       if (!targetMatches(scheme, line)) continue;
       if (scheme.type === "buy_x_get_y") {
@@ -543,6 +554,7 @@ export function evaluateSchemes(
     let bestScheme: RetailScheme | null = null;
     for (const scheme of active) {
       if (scheme.type === "bundle") continue;
+      if (defaultDiscountBlocked(scheme, line)) continue;
       // Category / whole-bill Buy X Get Y ran pooled above.
       if (scheme.type === "buy_x_get_y" && !scheme.config.productId) continue;
       if (!targetMatches(scheme, line)) continue;

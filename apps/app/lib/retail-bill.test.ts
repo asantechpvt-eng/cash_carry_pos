@@ -540,3 +540,15 @@ test("multiSum: unknown unit id falls back to factor 1 via the caller", () => {
   );
   assert.equal(ms.baseQty, 4);
 });
+
+test("same item wholesale phir retail: merge nahi, dono line apna mode (owner Dec 16)", () => {
+  const base = { key: "a", productId: "p1", unitId: null, qty: 1, rateMode: "wholesale" as const };
+  const two = addBillLine([base], { key: "b", productId: "p1", unitId: null, qty: 1, rateMode: "retail" as const });
+  assert.equal(two.length, 2);
+  assert.equal(two[0].rateMode, "wholesale");
+  assert.equal(two[1].rateMode, "retail");
+  const merged = addBillLine(two, { key: "c", productId: "p1", unitId: null, qty: 2, rateMode: "wholesale" as const });
+  assert.equal(merged.length, 2);
+  assert.equal(merged.find((l) => l.rateMode === "wholesale")?.qty, 3);
+  assert.equal(merged.find((l) => l.rateMode === "retail")?.qty, 1);
+});
