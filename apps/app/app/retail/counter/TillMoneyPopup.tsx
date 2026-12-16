@@ -886,10 +886,13 @@ function TillSupplierPaymentPopup({
         note: note.trim() || undefined,
         date: currentShiftDate(),
       });
-      let shopName = "AsanTech Retail POS";
+      let shopName = "Alkareem Cash and Carry";
       try {
-        const d = await apiGet<{ receipt?: { shopName?: string } }>("/api/retail/counter");
-        if (d.receipt?.shopName) shopName = d.receipt.shopName;
+        const d = await Promise.race([
+          apiGet<{ receipt?: { shopName?: string } }>("/api/retail/counter"),
+          new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+        ]);
+        if (d?.receipt?.shopName) shopName = d.receipt.shopName;
       } catch { /* default shop name */ }
       const balanceAfter = result.payable_paisa ??
         Math.max(supplier.remaining_balance_paisa - amountPaisa, 0);

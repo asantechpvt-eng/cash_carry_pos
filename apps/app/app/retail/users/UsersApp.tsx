@@ -482,6 +482,16 @@ export default function UsersApp() {
     }, `${u.full_name} logged out — they can log in again now.`);
   }
 
+  async function onDeleteUser(u: RetailUserRow) {
+    const ok = window.confirm(
+      `Delete ${u.full_name}?\n\nLogin band ho jayega. Sales, ledger aur saari history preserve rahegi — kuch delete nahi hoga history se.`,
+    );
+    if (!ok) return;
+    await run(async () => {
+      await api(`/api/retail/users/${u.user_id}`, { method: "DELETE" });
+    }, `${u.full_name} deleted — login band, history preserve hai.`);
+  }
+
   async function onToggleActive(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}/active`, {
@@ -743,6 +753,17 @@ export default function UsersApp() {
                                     onClick={() => void onToggleActive(u)}
                                   >
                                     {u.is_active ? "Deactivate" : "Reactivate"}
+                                  </button>
+                                )}
+                                {isOwner && !isMe && (
+                                  <button
+                                    type="button"
+                                    className={btnDangerCls}
+                                    disabled={busy}
+                                    onClick={() => void onDeleteUser(u)}
+                                    title="Delete this user — login band, history preserve"
+                                  >
+                                    Delete
                                   </button>
                                 )}
                               </div>

@@ -993,7 +993,10 @@ function startDiscoveryResponder() {
   // reconnect ho to 30s mein naya socket khud ban jata hai.
   const refresh = () => {
     const addresses = localIpv4Addresses(os.networkInterfaces());
-    for (const address of addresses.length ? addresses : ["0.0.0.0"]) {
+    // Wildcard socket hamesha (owner Dec 16 main login phir bhi
+    // Main off): Windows par broadcast packet sirf wildcard bind
+    // ko milta hai, per-interface bind ko nahi — dono rakho.
+    for (const address of ["0.0.0.0", ...addresses]) {
       if (discoverySockets.has(address)) continue;
       const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
       discoverySockets.set(address, sock);
@@ -1314,11 +1317,20 @@ async function boot() {
   // window's session cookie; only role "owner" opens the gate.
   const refreshOwnerReady = async () => {
     try {
+      // Page ke andar se /api/me (owner Dec 16: main 192.168.1.8
+      // found, owner login hai phir bhi "owner not logged in" —
+      // bahar se cookie nikalna fail ho raha tha). Same-origin
+      // fetch cookie khud bhejta hai, gate hamesha sahi.
+      const role = await mainWindow.webContents.executeJavaScript(
+        "fetch('/api/me').then(r=>r.json()).then(j=>j&&j.role||null).catch(()=>null)",
+        true,
+      ).catch(() => null);
+      if (role) { ownerReady = role === "owner"; return; }
       const cookies = await mainWindow.webContents.session.cookies.get({
         url: `http://127.0.0.1:${APP_PORT}/`,
       });
       const header = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-      const role = await new Promise((resolve) => {
+      const role2 = await new Promise((resolve) => {
         const req = http.get(
           {
             host: "127.0.0.1", port: APP_PORT, path: "/api/me",
@@ -1336,7 +1348,7 @@ async function boot() {
         req.on("error", () => resolve(null));
         req.on("timeout", () => { req.destroy(); resolve(null); });
       });
-      ownerReady = role === "owner";
+      ownerReady = role2 === "owner";
     } catch {
       ownerReady = false;
     }
@@ -1349,7 +1361,7 @@ async function boot() {
     } catch { /* data: pages */ }
   };
   // Logout / session expiry may not navigate: re-check regularly.
-  setInterval(() => { void refreshOwnerReady(); }, 15_000);
+  setInterval(() => { void refreshOwnerReady(); }, 5_000);
   mainWindow.webContents.on("did-navigate", trackOwnerLogin);
   mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
   await mainWindow.loadURL(`http://127.0.0.1:${APP_PORT}/`);

@@ -86,3 +86,76 @@ export async function PATCH(
     throw err;
   }
 }
+
+// DELETE /api/retail/users/[userId] — delete a user (owner
+// Dec 16: "Main server user delete option, owner safe confirm,
+// history preserve, cannot delete self/last owner"). Soft delete:
+// login band (is_active false + credentials + active session
+// gone), username free, lekin sales/ledger/history rows aur naam
+// bilkul preserve — history kabhi nahi udti. Sirf owner delete
+// kar sakta hai; khud ko aur akhri owner ko kabhi nahi.
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ userId: string }> },
+) {
+  const session = await requireSession();
+  if (!session) return unauthorized();
+  const featureDenied = await requireFeature(session, "retail_catalog");
+  if (featureDenied) return featureDenied;
+  const moduleDenied = await requireRetailModule(session, "users");
+  if (moduleDenied) return moduleDenied;
+  if (session.role !== "owner") {
+    return forbidden("Only the owner can delete a user");
+  }
+  const permDenied = await requirePermission(session, "users_manage");
+  if (permDenied) return permDenied;
+  const { userId } = await params;
+  if (!isUuid(userId)) return badRequest("userId is invalid");
+  if (userId === session.userId) {
+    return forbidden("You cannot delete your own account");
+  }
+  try {
+    const done = await withTenant(session.tenantId, async (client) => {
+      const target = await client.query<{ role_name: string | null; full_name: string; email: string | null }>(
+        `SELECT r.name AS role_name, u.full_name, u.email FROM users u
+           LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
+        [userId],
+      );
+      if (target.rowCount === 0) return "missing" as const;
+      if (target.rows[0].role_name === "owner") {
+        const owners = await client.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM users u
+             JOIN roles r ON r.id = u.role_id
+            WHERE r.name = 'owner' AND u.is_active = true`,
+        );
+        if ((owners.rows[0]?.n ?? 0) <= 1) return "last-owner" as const;
+      }
+      const stamp = Date.now();
+      await client.query(
+        `UPDATE users
+            SET is_active = false,
+                email = CASE WHEN email IS NULL THEN NULL
+                             ELSE 'deleted-' || $2 || '-' || email END,
+                updated_at = now()
+          WHERE id = $1`,
+        [userId, String(stamp)],
+      );
+      await client.query("DELETE FROM user_credentials WHERE user_id = $1", [userId]).catch(() => {});
+      await client.query("DELETE FROM user_active_sessions WHERE user_id = $1", [userId]).catch(() => {});
+      await audit(client, session, "staff.delete", "users", userId, {
+        name: target.rows[0].full_name,
+        target_role: target.rows[0].role_name,
+        history_preserved: true,
+        surface: "retail_users",
+      });
+      return "ok" as const;
+    });
+    if (done === "missing") return notFound("User not found");
+    if (done === "last-owner") return forbidden("You cannot delete the last owner account");
+    return NextResponse.json({ ok: true, deleted: true, history_preserved: true });
+  } catch (err) {
+    const mapped = pgErrorResponse(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+}
