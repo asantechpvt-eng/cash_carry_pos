@@ -85,6 +85,7 @@ import {
   type ScaleConnection,
 } from "@/lib/retail-scale-serial";
 import { computeRetailTax } from "@/lib/retail-tax";
+import { belowCostViolation } from "@/lib/retail-below-cost";
 import {
   belowCostViolations,
   discountableGrossPaisa,
@@ -706,6 +707,7 @@ export default function CounterApp() {
     return () => clearTimeout(t);
   }, [notice]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [belowCostPopup, setBelowCostPopup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // (Audit fix Dec 15, duplicate bill guard) `busy` is state — it
   // flips only on re-render, so a double End in the same tick ran
@@ -963,11 +965,6 @@ export default function CounterApp() {
   const changeDiscountMode = (mode: BillDiscountMode) => {
     if (mode === "percent" && !customerDiscountAllowed) return;
     setDiscountMode(mode);
-  };
-  const changeDiscountInput = (value: string) => {
-    if (!canDo("discount")) return;
-    if (discountMode === "percent" && !customerDiscountAllowed) return;
-    setDiscountInput(value);
   };
   // Checkout modal (145, Xona parity Nov 2026): the tender, the
   // payment status, the amount received, the sale date, the sales
@@ -4520,6 +4517,99 @@ export default function CounterApp() {
   // un-adjusted total.
   const receiptAdjustmentPaisa =
     parseReceiptAdjustmentPaisa(receiptAdjustmentInput) ?? 0;
+  // Typing-time below-cost block (owner Dec 16: Rs 220, discount
+  // 55, net below cost, profit -5 phir bhi add ho raha tha):
+  // har discount field (line Disc Rs/%/U.Dist, bill discount
+  // Rs/%, adjustment, price edit) proposed value pehle check
+  // hoti hai — violation ho to value REVERT (state change nahi)
+  // + popup. Exact cost allowed. Cashier catalog me cost nahi
+  // hota, wahan server block hi word hai.
+  const discountBelowCost = (opts: {
+    lineKey?: string;
+    linePct?: number;
+    linePricePaisa?: number | null;
+    billDiscountPaisa?: number;
+    adjustmentPaisa?: number;
+  }): string | null =>
+    belowCostViolation(
+      lines.map((l, i) => {
+        const product = productById.get(l.productId);
+        const unit = product?.units.find((u) => u.id === l.unitId) ?? null;
+        const factor = unit ? Number(unit.factor_to_base) : 1;
+        const price =
+          opts.lineKey === l.key && opts.linePricePaisa !== undefined
+            ? (opts.linePricePaisa ?? l.unitPricePaisa)
+            : (l.priceOverridePaisa ?? l.unitPricePaisa);
+        const pct =
+          opts.lineKey === l.key && opts.linePct !== undefined
+            ? opts.linePct
+            : product?.not_for_discount === true
+              ? 0
+              : l.discountPercent;
+        const money = computeCheckoutLinePaisa({
+          unitPricePaisa: price,
+          qty: l.qty,
+          discountPercent: pct,
+        });
+        return {
+          name: l.name,
+          qty: l.qty,
+          baseQty: l.qty * factor,
+          grossPaisa: money.grossPaisa,
+          lineDiscountPaisa: money.discountPaisa,
+          schemeDiscountPaisa: lineSchemeDiscountsPaisa[i] ?? 0,
+          costPaisa: product?.cost_paisa ?? 0,
+          freeSchemeLine: price === 0 && money.grossPaisa === 0,
+        };
+      }),
+      (opts.billDiscountPaisa ?? discountPaisa) +
+        customerDiscountPaisa +
+        couponDiscountPaisa +
+        redeemPaisa,
+      opts.adjustmentPaisa ?? receiptAdjustmentPaisa,
+    );
+  const blockBelowCost = (msg: string | null): boolean => {
+    if (!msg) return false;
+    setBelowCostPopup(msg);
+    return true;
+  };
+  const changeDiscountInputChecked = (value: string) => {
+    if (!canDo("discount")) return;
+    if (discountMode === "percent" && !customerDiscountAllowed) return;
+    const proposed = computeBillDiscountPaisa({
+      subtotalPaisa: discountableGrossPaisa(
+        lines.map((l, i) => ({
+          grossPaisa: lineMoney[i]?.grossPaisa ?? 0,
+          notForDiscount:
+            productById.get(l.productId)?.not_for_discount === true,
+        })),
+      ),
+      percentBasePaisa: receiptPercentBasePaisa({
+        discountableNetPaisa: lines.reduce(
+          (a, l, i) =>
+            a +
+            (productById.get(l.productId)?.not_for_discount === true ||
+            l.qty < 0
+              ? 0
+              : (lineMoney[i]?.totalPaisa ?? 0)),
+          0,
+        ),
+        schemeDiscountPaisa,
+      }),
+      mode: discountMode,
+      value: parseBillDiscountInput(discountMode, value, rupeesToPaisa),
+      percentAllowed: customerDiscountAllowed,
+    });
+    if (blockBelowCost(discountBelowCost({ billDiscountPaisa: proposed })))
+      return;
+    setDiscountInput(value);
+  };
+  const changeAdjustmentInputChecked = (value: string) => {
+    const proposed = parseReceiptAdjustmentPaisa(value) ?? 0;
+    if (blockBelowCost(discountBelowCost({ adjustmentPaisa: proposed })))
+      return;
+    setReceiptAdjustmentInput(value);
+  };
   const total =
     (gst.enabled
       ? taxPreview.payable_paisa
@@ -4899,7 +4989,7 @@ export default function CounterApp() {
   // discount from the percent at completion.
   // (170, Candela C2) A Not For Discount line takes no Dis% at all
   // — the box refuses the value and says why.
-  const setLineDiscountPercent = (key: string, input: string) => {
+  const setLineDiscountPercent = (key: string, input: string): boolean => {
     const line = lines.find((l) => l.key === key);
     const product = line ? productById.get(line.productId) : undefined;
     if (product?.not_for_discount === true) {
@@ -4907,17 +4997,17 @@ export default function CounterApp() {
         prev.map((l) => (l.key === key ? { ...l, discountPercent: 0 } : l)),
       );
       setNotice(`"${line?.name ?? "This product"}" is Not For Discount — no discount applies to it.`);
-      return;
+      return false;
     }
     const trimmed = input.trim();
     if (trimmed === "") {
       setLines((prev) =>
         prev.map((l) => (l.key === key ? { ...l, discountPercent: 0 } : l)),
       );
-      return;
+      return true;
     }
     const n = Number(trimmed);
-    if (!Number.isFinite(n) || n < 0) return;
+    if (!Number.isFinite(n) || n < 0) return false;
     // (Owner Dec 14, 2026) Input is the TOTAL discount percent
     // (DISC Rs / gross, Default Discount included); the manual
     // slice is what remains after the scheme slice.
@@ -4931,9 +5021,12 @@ export default function CounterApp() {
       grossPaisa,
       schemePaisa,
     });
+    if (blockBelowCost(discountBelowCost({ lineKey: key, linePct: pct })))
+      return false;
     setLines((prev) =>
       prev.map((l) => (l.key === key ? { ...l, discountPercent: pct } : l)),
     );
+    return true;
   };
 
   // Per-line U.Dist (Dec 1, Candela completion T3): the cashier
@@ -4944,7 +5037,7 @@ export default function CounterApp() {
   // Empty clears, garbage is ignored (a half-typed value never
   // blanks the line), and a Not For Discount line refuses with
   // the same notice as the Dis% box.
-  const setLineUnitDiscount = (key: string, input: string) => {
+  const setLineUnitDiscount = (key: string, input: string): boolean => {
     const line = lines.find((l) => l.key === key);
     const product = line ? productById.get(line.productId) : undefined;
     if (product?.not_for_discount === true) {
@@ -4952,17 +5045,17 @@ export default function CounterApp() {
         prev.map((l) => (l.key === key ? { ...l, discountPercent: 0 } : l)),
       );
       setNotice(`"${line?.name ?? "This product"}" is Not For Discount — no discount applies to it.`);
-      return;
+      return false;
     }
     const trimmed = input.trim();
     if (trimmed === "") {
       setLines((prev) =>
         prev.map((l) => (l.key === key ? { ...l, discountPercent: 0 } : l)),
       );
-      return;
+      return true;
     }
     const paisa = rupeesToPaisa(trimmed);
-    if (paisa === null || paisa < 0 || !line) return;
+    if (paisa === null || paisa < 0 || !line) return false;
     // (194, owner Dec 3) U.Dist shows the TOTAL per-unit
     // discount (manual + scheme), so the typed figure is that
     // total — the manual slice is what remains after the
@@ -4977,9 +5070,12 @@ export default function CounterApp() {
       unitPricePaisa: line.priceOverridePaisa ?? line.unitPricePaisa,
       qty: line.qty,
     });
+    if (blockBelowCost(discountBelowCost({ lineKey: key, linePct: pct })))
+      return false;
     setLines((prev) =>
       prev.map((l) => (l.key === key ? { ...l, discountPercent: pct } : l)),
     );
+    return true;
   };
 
   // Record Missed Sale (Dec 1, Candela completion T3): the
@@ -5049,9 +5145,15 @@ export default function CounterApp() {
         costPaisa: product.cost_paisa ?? 0,
       })
     ) {
-      setNotice(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
+      setBelowCostPopup(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
       return;
     }
+    if (
+      blockBelowCost(
+        discountBelowCost({ lineKey: key, linePricePaisa: paisa }),
+      )
+    )
+      return;
     setLines((prev) =>
       prev.map((l) =>
         l.key === key
@@ -8561,7 +8663,7 @@ export default function CounterApp() {
           lineDiscountPaisa={lineDiscountPaisa}
           discountPaisa={discountPaisa}
           discountInput={discountInput}
-          onDiscountInputChange={changeDiscountInput}
+          onDiscountInputChange={changeDiscountInputChecked}
           discountMode={discountMode}
           onDiscountModeChange={changeDiscountMode}
           // (189) Classic's Net Total / change / Pay read the
@@ -8739,7 +8841,7 @@ export default function CounterApp() {
           onSalespersonIdChange={setSalespersonId}
           onCreateSalesperson={createSalesperson}
           adjustmentInput={receiptAdjustmentInput}
-          onAdjustmentInputChange={setReceiptAdjustmentInput}
+          onAdjustmentInputChange={changeAdjustmentInputChecked}
           additionalNote={additionalNote}
           onAdditionalNoteChange={setAdditionalNote}
           receiptCopies={receiptCopies}
@@ -9659,7 +9761,7 @@ export default function CounterApp() {
                   placeholder="0"
                   value={discountInput}
                   disabled={discountMode === "percent" && !customerDiscountAllowed}
-                  onChange={(e) => changeDiscountInput(e.target.value)}
+                  onChange={(e) => changeDiscountInputChecked(e.target.value)}
                   onKeyDown={(e) => {
                     // (Dec 6, owner: Enter moves to the next
                     // field) With the split open, Enter lands on
@@ -9956,6 +10058,15 @@ export default function CounterApp() {
                 Give Change bar. */}
           </dl>
 
+          {belowCostPopup && (
+            <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-label="Discount blocked">
+              <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
+                <p className="text-base font-bold text-red-400">Discount blocked</p>
+                <p className="mt-2 text-sm text-ink">{belowCostPopup}</p>
+                <button type="button" autoFocus onClick={() => setBelowCostPopup(null)} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
+              </div>
+            </div>
+          )}
           {errorMsg && (
             <p className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200">
               <span className="min-w-0 flex-1">{errorMsg}</span>
@@ -11135,7 +11246,7 @@ export default function CounterApp() {
         cashRefundPaisa={cashRefundEstimate}
         discountInput={discountInput}
         discountMode={discountMode}
-        onDiscountInputChange={changeDiscountInput}
+        onDiscountInputChange={changeDiscountInputChecked}
         onDiscountModeChange={changeDiscountMode}
         percentDiscountAllowed={customerDiscountAllowed}
         customer={selectedCustomer}
@@ -11215,7 +11326,7 @@ export default function CounterApp() {
         onPaymentBankIdChange={setPaymentBankId}
         adjustmentPaisa={receiptAdjustmentPaisa}
         adjustmentInput={receiptAdjustmentInput}
-        onAdjustmentInputChange={setReceiptAdjustmentInput}
+        onAdjustmentInputChange={changeAdjustmentInputChecked}
         adjustmentNote={receiptAdjustmentNote}
         onAdjustmentNoteChange={setReceiptAdjustmentNote}
         canViewMargin={canViewMargin}

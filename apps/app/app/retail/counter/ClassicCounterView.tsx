@@ -328,11 +328,11 @@ interface ClassicCounterViewProps {
   /** (T1) The User Price popup is open in CounterApp — the
    *  entry bind waits for the priced line to land. */
   floatingPricePending?: boolean;
-  onSetLineDiscountPercent: (key: string, input: string) => void;
+  onSetLineDiscountPercent: (key: string, input: string) => boolean;
   /** (Dec 1, Candela completion T3) U.Dist entry: per-unit
    *  discount in rupees — the parent converts it to the line's
    *  discount percent (U.Dist × qty, clamped to the line gross). */
-  onSetLineUnitDiscount?: (key: string, input: string) => void;
+  onSetLineUnitDiscount?: (key: string, input: string) => boolean;
   onSetLinePriceOverride: (key: string, input: string) => void;
   /** (187, Candela completion T4 — Candela D5) This user's
    *  price-edit right, resolved server-side. False (a cashier
@@ -4042,20 +4042,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                         onInput={(input) => {
                           const trimmed = input.trim();
                           if (trimmed === "") {
-                            onSetLineDiscountPercent(line.key, "");
-                            return;
+                            return onSetLineDiscountPercent(line.key, "");
                           }
                           const paisa = rupeesToPaisa(trimmed);
                           const grossPaisa =
                             (line.priceOverridePaisa ?? line.unitPricePaisa) *
                             line.qty;
                           if (paisa === null || paisa < 0 || grossPaisa <= 0)
-                            return;
+                            return false;
                           const pct = Math.min(
                             (paisa / grossPaisa) * 100,
                             100,
                           );
-                          onSetLineDiscountPercent(line.key, String(pct));
+                          return onSetLineDiscountPercent(line.key, String(pct));
                         }}
                         ariaLabel={`Discount in rupees for ${line.name}`}
                         title={

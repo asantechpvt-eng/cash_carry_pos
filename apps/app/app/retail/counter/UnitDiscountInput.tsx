@@ -24,7 +24,7 @@ export default function UnitDiscountInput({
   /** The line's live per-unit discount in paisa (may be
    *  fractional — discount paisa spread over quantity). */
   unitDiscPaisa: number;
-  onInput: (input: string) => void;
+  onInput: (input: string) => boolean | void;
   ariaLabel: string;
   disabled?: boolean;
   title?: string;
@@ -43,8 +43,13 @@ export default function UnitDiscountInput({
       onFocus={() => setText(liveText)}
       onBlur={() => setText(null)}
       onChange={(e) => {
+        // Below-cost block: counter false bole to typed value
+        // revert — purani value hi field me rahegi.
+        if (onInput(e.target.value) === false) {
+          setText(liveText);
+          return;
+        }
         setText(e.target.value);
-        onInput(e.target.value);
       }}
       aria-label={ariaLabel}
       title={title}

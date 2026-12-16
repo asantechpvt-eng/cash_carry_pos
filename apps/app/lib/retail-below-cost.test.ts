@@ -24,3 +24,8 @@ test("free scheme line excluded, return line excluded", () => {
   assert.equal(belowCostViolation([line(), line({ grossPaisa: 0, freeSchemeLine: true })], 0, 0), null);
   assert.equal(belowCostViolation([line({ qty: -1, grossPaisa: -100000 })], 0, 0), null);
 });
+test("owner example Rs220 discount55 net165 cost170 profit -5 blocked; discount50 exact allowed", () => {
+  const l = line({ grossPaisa: 22000, costPaisa: 17000 });
+  assert.match(belowCostViolation([{ ...l, lineDiscountPaisa: 5500 }], 0, 0)!, /more than the profit/);
+  assert.equal(belowCostViolation([{ ...l, lineDiscountPaisa: 5000 }], 0, 0), null);
+});

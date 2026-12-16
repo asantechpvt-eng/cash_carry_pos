@@ -31,7 +31,7 @@ export default function LineDiscountPercentInput({
 }: {
   /** The line's live total discount percent (manual + scheme). */
   totalPercent: number;
-  onInput: (input: string) => void;
+  onInput: (input: string) => boolean | void;
   ariaLabel: string;
   disabled?: boolean;
   title?: string;
@@ -50,8 +50,13 @@ export default function LineDiscountPercentInput({
       onFocus={() => setText(liveText)}
       onBlur={() => setText(null)}
       onChange={(e) => {
+        // Below-cost block: counter false bole to typed value
+        // revert — purani value hi field me rahegi.
+        if (onInput(e.target.value) === false) {
+          setText(liveText);
+          return;
+        }
         setText(e.target.value);
-        onInput(e.target.value);
       }}
       aria-label={ariaLabel}
       title={title}
