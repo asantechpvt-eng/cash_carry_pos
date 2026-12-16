@@ -64,13 +64,19 @@ test("main advertises the Wi-Fi address, not a virtual adapter (owner Dec 16)", 
   assert.equal(chooseReplyHost(interfaces, "192.168.1.55"), "192.168.1.10");
 });
 
-test("unicast sweep covers the counter subnet when broadcast is dropped", () => {
+test("unicast sweep covers wired + Wi-Fi + neighbouring subnets (owner Dec 16 wire)", () => {
   const targets = unicastTargets({
     "Wi-Fi": [{ family: "IPv4", internal: false, address: "192.168.1.55", netmask: "255.255.255.0" }],
-    "vEthernet (WSL)": [{ family: "IPv4", internal: false, address: "172.20.0.1", netmask: "255.255.240.0" }],
+    "Ethernet": [{ family: 4, internal: false, address: "192.168.0.20", netmask: "255.255.255.0" }],
+    "Ethernet 2": [{ family: "IPv4", internal: false, address: "169.254.10.5", netmask: "255.255.0.0" }],
   });
-  assert.equal(targets.length, 253);
+  // Own subnets first: Wi-Fi, wired, cable-without-DHCP.
   assert.ok(targets.includes("192.168.1.10"));
+  assert.ok(targets.includes("192.168.0.10"));
+  assert.ok(targets.includes("169.254.10.10"));
   assert.ok(!targets.includes("192.168.1.55"));
-  assert.ok(!targets.some((t) => t.startsWith("172.20.")));
+  assert.ok(targets.indexOf("192.168.0.10") < targets.indexOf("10.0.0.10"));
+  // Neighbouring/common shop subnets bhi.
+  assert.ok(targets.includes("192.168.2.10"));
+  assert.ok(targets.includes("10.0.0.10"));
 });

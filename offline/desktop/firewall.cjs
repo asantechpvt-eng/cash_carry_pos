@@ -10,12 +10,13 @@
 // off" while the owner account was logged in on the main computer.
 // So the main computer checks once and, only if the rules are
 // missing, asks Windows (one UAC Yes) to allow them on the local
-// subnet only. Rules are port-based, so updates never re-ask.
+// private shop ranges only (wired and Wi-Fi may be different
+// subnets). Rules are port-based, so updates never re-ask.
 
 const RULES = [
-  { name: "Cash & Carry Offline POS (Discovery)", protocol: "UDP", port: 3101 },
-  { name: "Cash & Carry Offline POS (Counter)", protocol: "TCP", port: 3100 },
-  { name: "Cash & Carry Offline POS (Counter Update)", protocol: "TCP", port: 3102 },
+  { name: "Cash & Carry Offline POS (Discovery LAN)", protocol: "UDP", port: 3101 },
+  { name: "Cash & Carry Offline POS (Counter LAN)", protocol: "TCP", port: 3100 },
+  { name: "Cash & Carry Offline POS (Counter Update LAN)", protocol: "TCP", port: 3102 },
 ];
 
 function showRuleArgs(rule) {
@@ -30,7 +31,7 @@ function addRuleArgs(rule) {
     `protocol=${rule.protocol}`, `localport=${rule.port}`,
     // Shop network only, whatever Windows calls the Wi-Fi profile
     // (Private or Public) — never the whole internet.
-    "profile=any", "remoteip=localsubnet",
+    "profile=any", "remoteip=192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,169.254.0.0/16",
   ];
 }
 

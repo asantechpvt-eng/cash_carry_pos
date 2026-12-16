@@ -82,11 +82,15 @@ function broadcastAddress(address, netmask) {
   return a.map((part, i) => (part | (~m[i] & 255))).join(".");
 }
 
+function isIpv4Iface(iface) {
+  return !!iface && (iface.family === "IPv4" || iface.family === 4) && !iface.internal;
+}
+
 function broadcastTargets(interfaces) {
   const targets = new Set(["255.255.255.255"]);
   for (const list of Object.values(interfaces || {})) {
     for (const iface of list || []) {
-      if (iface.family !== "IPv4" || iface.internal) continue;
+      if (!isIpv4Iface(iface)) continue;
       const b = broadcastAddress(iface.address, iface.netmask);
       if (b) targets.add(b);
     }
@@ -121,7 +125,7 @@ function chooseReplyHost(interfaces, remoteAddress) {
   let best = null;
   for (const [name, list] of Object.entries(interfaces || {})) {
     for (const iface of list || []) {
-      if (iface.family !== "IPv4" || iface.internal) continue;
+      if (!isIpv4Iface(iface)) continue;
       let score = 0;
       if (sameSubnet(iface.address, iface.netmask, remoteAddress)) score += 100;
       if (isPrivateIpv4(iface.address)) score += 10;
@@ -133,32 +137,60 @@ function chooseReplyHost(interfaces, remoteAddress) {
   return best ? best.address : "";
 }
 
-// Direct (unicast) discovery targets in each local /24. Some Wi-Fi
-// routers drop or delay broadcast between clients; a direct packet
-// to every address in the counter's own subnet still finds the main
-// computer with nobody typing an IP. Capped at one /24 per adapter.
+// Direct (unicast) discovery targets. Broadcast alone is not
+// enough (owner Dec 16: counter wire se connect phir bhi Main
+// off): routers drop broadcast between wired/Wi-Fi clients, wired
+// and Wi-Fi can sit on different subnets, and a cable without DHCP
+// gets a 169.254 address. So ask, in order: every address in every
+// local adapter's own /24 (wired, Wi-Fi, virtual last), then the
+// neighbouring and common shop subnets. Nobody types an IP.
 function unicastTargets(interfaces) {
-  const targets = new Set();
+  const own = [];
+  const seen = new Set();
+  const pushSubnet = (list, a, b, c, selfLast) => {
+    for (let last = 1; last <= 254; last++) {
+      if (last === selfLast) continue;
+      const t = `${a}.${b}.${c}.${last}`;
+      if (!seen.has(t)) { seen.add(t); list.push(t); }
+    }
+  };
+  const adapters = [];
   for (const [name, list] of Object.entries(interfaces || {})) {
-    if (VIRTUAL_ADAPTER.test(name)) continue;
     for (const iface of list || []) {
-      if (iface.family !== "IPv4" || iface.internal) continue;
-      if (!isPrivateIpv4(iface.address)) continue;
+      if (!isIpv4Iface(iface)) continue;
       const p = ipv4Parts(iface.address);
-      for (let last = 1; last <= 254; last++) {
-        if (last === p[3]) continue;
-        targets.add(`${p[0]}.${p[1]}.${p[2]}.${last}`);
+      if (!p || p[0] === 127) continue;
+      adapters.push({ name, p, virtual: VIRTUAL_ADAPTER.test(name) });
+    }
+  }
+  adapters.sort((x, y) => Number(x.virtual) - Number(y.virtual));
+  for (const { p } of adapters) seen.add(p.join("."));
+  for (const { p } of adapters) pushSubnet(own, p[0], p[1], p[2], p[3]);
+  const extra = [];
+  const prefixes = new Set();
+  for (const { p } of adapters) {
+    if (p[0] === 192 && p[1] === 168) {
+      for (const d of [-2, -1, 1, 2]) {
+        if (p[2] + d >= 0 && p[2] + d <= 255) prefixes.add(`192.168.${p[2] + d}`);
       }
     }
   }
-  return [...targets];
+  for (const prefix of ["192.168.0", "192.168.1", "192.168.2", "192.168.10",
+    "192.168.100", "10.0.0", "10.0.1", "172.16.0", "172.16.1"]) {
+    prefixes.add(prefix);
+  }
+  for (const prefix of prefixes) {
+    const [a, b, c] = prefix.split(".").map(Number);
+    pushSubnet(extra, a, b, c, -1);
+  }
+  return [...own, ...extra];
 }
 
 function localIpv4Addresses(interfaces) {
   const out = [];
   for (const list of Object.values(interfaces || {})) {
     for (const iface of list || []) {
-      if (iface.family === "IPv4" && !iface.internal) out.push(iface.address);
+      if (isIpv4Iface(iface) && !out.includes(iface.address)) out.push(iface.address);
     }
   }
   return out;
@@ -179,4 +211,5 @@ module.exports = {
   sameSubnet,
   isPrivateIpv4,
   localIpv4Addresses,
+  isIpv4Iface,
 };

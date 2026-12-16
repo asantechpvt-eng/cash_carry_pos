@@ -12,7 +12,7 @@ const os = require("node:os");
 const {
   DISCOVERY_PORT, encodeMainReply, decodeMainReply,
   encodeDiscoverRequest, decodeDiscoverRequest,
-  broadcastTargets, unicastTargets, chooseReplyHost,
+  broadcastTargets, unicastTargets, chooseReplyHost, localIpv4Addresses,
 } = require("./discovery.cjs");
 const firewall = require("./firewall.cjs");
 const { randomUUID } = require("node:crypto");
@@ -51,7 +51,7 @@ let currentRole = "main";
 // True once the owner account is logged in on this (main) computer.
 // Counters stay on the "Main server is off" screen until then.
 let ownerReady = false;
-let discoverySocket = null;
+let discoverySockets = new Map(); // address -> socket, har adapter
 let transitioning = false; // window closing for retry/role change, not quit
 let syncRunning = false;
 let counterRetryNow = null; // set while the counter screen is up
@@ -957,12 +957,8 @@ async function bootSetup() {
 // network. The reply carries this computer's LAN address and whether
 // the owner account is logged in yet.
 function startDiscoveryResponder() {
-  if (discoverySocket) return;
-  const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
-  discoverySocket = sock;
-  sock.on("error", (e) => log(`Discovery responder: ${e.message}`));
   const lastRecorded = new Map();
-  sock.on("message", async (msg, rinfo) => {
+  const onMessage = (sock) => async (msg, rinfo) => {
     const request = decodeDiscoverRequest(msg);
     if (!request) return;
     const host = chooseReplyHost(os.networkInterfaces(), rinfo.address);
@@ -970,8 +966,6 @@ function startDiscoveryResponder() {
     try {
       const backup = await backupModule();
       const key = request.deviceId || request.hostname || rinfo.address;
-      // Counters check every few seconds; write status at most
-      // once a minute per counter so the disk stays quiet.
       if (Date.now() - (lastRecorded.get(key) || 0) > 60_000 || !lastRecorded.has(key)) {
         lastRecorded.set(key, Date.now());
         counterName = backup.assignCounter(DATA_DIR, {
@@ -979,9 +973,6 @@ function startDiscoveryResponder() {
           address: rinfo.address, version: request.version, ownerReady,
         });
       } else {
-        counterName = backup.listSystems(DATA_DIR).length > 1
-          ? undefined : null;
-        // Name already assigned; read it back without a disk write.
         try {
           const registry = JSON.parse(readFileSync(join(DATA_DIR, "Counters", "registry.json"), "utf8"));
           counterName = registry.counters?.[key]?.name || null;
@@ -995,11 +986,37 @@ function startDiscoveryResponder() {
       version: VERSION, updatePort: LAN_UPDATE_PORT,
     });
     sock.send(reply, rinfo.port, rinfo.address, () => {});
-  });
-  sock.bind(DISCOVERY_PORT, () => {
-    try { sock.setBroadcast(true); } catch { /* best effort */ }
-    log(`Main computer is discoverable on the shop network (UDP ${DISCOVERY_PORT}).`);
-  });
+  };
+  // Har adapter par alag socket (owner Dec 16: wire connect phir
+  // bhi Main off) — Windows ek wildcard socket par broadcast sirf
+  // ek interface se de sakta hai. Wire baad mein lage ya Wi-Fi
+  // reconnect ho to 30s mein naya socket khud ban jata hai.
+  const refresh = () => {
+    const addresses = localIpv4Addresses(os.networkInterfaces());
+    for (const address of addresses.length ? addresses : ["0.0.0.0"]) {
+      if (discoverySockets.has(address)) continue;
+      const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
+      discoverySockets.set(address, sock);
+      sock.on("error", (e) => {
+        log(`Discovery responder ${address}: ${e.message}`);
+        discoverySockets.delete(address);
+        try { sock.close(); } catch { /* already closed */ }
+      });
+      sock.on("message", onMessage(sock));
+      sock.bind(DISCOVERY_PORT, address, () => {
+        try { sock.setBroadcast(true); } catch { /* best effort */ }
+        log(`Main computer is discoverable on ${address} (UDP ${DISCOVERY_PORT}).`);
+      });
+    }
+    for (const [address, sock] of discoverySockets) {
+      if (address !== "0.0.0.0" && !addresses.includes(address)) {
+        discoverySockets.delete(address);
+        try { sock.close(); } catch { /* already closed */ }
+      }
+    }
+  };
+  refresh();
+  setInterval(refresh, 30_000).unref?.();
 }
 
 // Counter: find the main computer by itself — nobody types an IP.
@@ -1007,7 +1024,7 @@ function startDiscoveryResponder() {
 // clients (owner Dec 16: same Wi-Fi, counter never found main),
 // also ask every address in the counter's own subnet directly and
 // the last known main address. Resolves null when no main answers.
-function discoverMain(cfg = {}, timeoutMs = 3500, sweep = true) {
+function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
     let done = false;
@@ -1044,8 +1061,8 @@ function discoverMain(cfg = {}, timeoutMs = 3500, sweep = true) {
           let i = 0;
           const chunk = () => {
             if (done) return;
-            for (let n = 0; n < 64 && i < targets.length; n++, i++) send(targets[i]);
-            if (i < targets.length) timers.push(setTimeout(chunk, 60));
+            for (let n = 0; n < 128 && i < targets.length; n++, i++) send(targets[i]);
+            if (i < targets.length) timers.push(setTimeout(chunk, 50));
           };
           chunk();
         }, 700));
@@ -1128,7 +1145,7 @@ async function bootCounter(cfg) {
     try {
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
-      const found = await discoverMain(cfg, 3500, connectedHost === null);
+      const found = await discoverMain(cfg, 6000, connectedHost === null);
       // No saved-address fallback (Dec 15 retest): a counter may
       // connect only when the main computer answers discovery NOW
       // and says the owner account is logged in. The saved host
