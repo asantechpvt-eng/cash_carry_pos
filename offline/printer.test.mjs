@@ -109,7 +109,7 @@ test("printer answers shop-network clients only", async () => {
   assert.equal(isPrivateClient("172.32.0.9"), false);
 });
 
-test("printer discovery cached + job_id exact-once (slip delay fix)", async () => {
+test("printer discovery cached + job_id exact-once (slip delay fix)", { skip: process.platform === "win32" ? "mock CUPS shell scripts are POSIX-only" : false }, async () => {
   const { printText, invalidatePrinterCache } = await import("./printer.mjs");
   const dir = mkdtempSync(join(tmpdir(), "offline-printer-speed-"));
   const lpstat = join(dir, "lpstat"); const lp = join(dir, "lp");
