@@ -1,0 +1,295 @@
+// LAN counter auto-update (owner Dec 16, 2026: "Main server wale
+// laptop se update karne se sab counters par update khud jani
+// chahye"). The main computer keeps the installer package for the
+// version it is running and serves it on the shop network; a
+// counter that finds the main computer running a newer version
+// downloads the package from the main computer (no internet needed
+// on the counter), verifies its SHA-256, installs silently and
+// reopens itself. Shop data lives in %APPDATA%\CashCarryOfflinePOS
+// and is never touched by install/update. Pure helpers + a small
+// HTTP server/client here so they can be unit-tested without
+// Electron; main.cjs owns the windows and the installer launch.
+
+const http = require("node:http");
+const https = require("node:https");
+const { createHash } = require("node:crypto");
+const {
+  existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync,
+  statSync, renameSync, rmSync, readdirSync, createReadStream,
+  createWriteStream,
+} = require("node:fs");
+const { join, basename } = require("node:path");
+
+const LAN_UPDATE_PORT = 3102;
+const APP_ID = "cash-carry-offline-pos";
+
+// "1.1.18" > "1.1.17"; missing parts count as 0. Returns 1/0/-1.
+function compareVersions(a, b) {
+  const pa = String(a || "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+function packageFileName(version) {
+  return `CashCarry-Offline-POS-Setup-${version}.exe`;
+}
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = createReadStream(file);
+    stream.on("data", (d) => hash.update(d));
+    stream.on("end", () => resolve(hash.digest("hex")));
+    stream.on("error", reject);
+  });
+}
+
+function readManifest(dir) {
+  try {
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    if (m && m.app === APP_ID && typeof m.version === "string" &&
+        typeof m.file === "string" && basename(m.file) === m.file &&
+        Number(m.size) > 0 && /^[0-9a-f]{64}$/.test(m.sha256 || "")) {
+      return m;
+    }
+  } catch { /* no package stored yet */ }
+  return null;
+}
+
+// The package this computer can serve: manifest + file present with
+// the exact recorded size. (Hash is verified when the package is
+// stored and again by the counter after download.)
+function servablePackage(dir, version) {
+  const m = readManifest(dir);
+  if (!m || m.version !== version) return null;
+  try {
+    if (statSync(join(dir, m.file)).size !== m.size) return null;
+  } catch { return null; }
+  return m;
+}
+
+// Copy an installer into the updates folder and record its exact
+// size + SHA-256. Written via temp + rename so a counter never
+// downloads a half-copied package. Older packages are pruned,
+// keeping the newest two.
+async function storeUpdatePackage({ sourceFile, version, dir }) {
+  mkdirSync(dir, { recursive: true });
+  const file = packageFileName(version);
+  const dest = join(dir, file);
+  const existing = servablePackage(dir, version);
+  if (!existing || existing.file !== file) {
+    const tmp = `${dest}.part-${process.pid}`;
+    copyFileSync(sourceFile, tmp);
+    renameSync(tmp, dest);
+  }
+  const manifest = {
+    app: APP_ID,
+    version,
+    file,
+    size: statSync(dest).size,
+    sha256: await sha256File(dest),
+    storedAt: new Date().toISOString(),
+  };
+  const manifestTmp = join(dir, `manifest.json.part-${process.pid}`);
+  writeFileSync(manifestTmp, JSON.stringify(manifest, null, 2));
+  renameSync(manifestTmp, join(dir, "manifest.json"));
+  try {
+    const packages = readdirSync(dir)
+      .filter((n) => /^CashCarry-Offline-POS-Setup-.+\.exe$/.test(n) && n !== file)
+      .map((n) => ({ n, v: n.replace(/^CashCarry-Offline-POS-Setup-|\.exe$/g, "") }))
+      .sort((a, b) => compareVersions(b.v, a.v));
+    for (const old of packages.slice(1)) rmSync(join(dir, old.n), { force: true });
+  } catch { /* prune is best-effort */ }
+  return manifest;
+}
+
+// Main computer: serve the stored package for the running version.
+//   GET /version.json  -> manifest (404 when no package yet)
+//   GET /package.exe   -> the installer bytes
+function createLanUpdateServer({ dir, version, log = () => {} }) {
+  const server = http.createServer((req, res) => {
+    const manifest = servablePackage(dir, version);
+    if (req.url === "/version.json") {
+      if (!manifest) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ app: APP_ID, version, package: null }));
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify(manifest));
+    }
+    if (req.url === "/package.exe" && manifest) {
+      const file = join(dir, manifest.file);
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": manifest.size,
+        "Cache-Control": "no-store",
+      });
+      const stream = createReadStream(file);
+      stream.on("error", () => res.destroy());
+      return stream.pipe(res);
+    }
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    return res.end("Not found");
+  });
+  server.on("error", (e) => log(`LAN update server: ${e.message}`));
+  return server;
+}
+
+function getJson({ host, port, path, timeoutMs = 10_000 }) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host, port, path, timeout: timeoutMs }, (res) => {
+      let raw = "";
+      res.on("data", (d) => { raw += d; });
+      res.on("end", () => {
+        try { resolve({ status: res.statusCode, body: JSON.parse(raw) }); }
+        catch { reject(new Error("Main computer sent an unreadable update reply.")); }
+      });
+    });
+    req.on("timeout", () => { req.destroy(); reject(new Error("Main computer update check timed out.")); });
+    req.on("error", reject);
+  });
+}
+
+// Counter: ask the main computer what package it serves. Resolves
+// the manifest only when it is strictly newer than this counter.
+async function checkLanUpdate({ host, port = LAN_UPDATE_PORT, currentVersion }) {
+  const { status, body } = await getJson({ host, port, path: "/version.json" });
+  if (status !== 200 || !body || body.app !== APP_ID) return null;
+  if (compareVersions(body.version, currentVersion) <= 0) return null;
+  if (basename(String(body.file || "")) !== body.file ||
+      !/^[0-9a-f]{64}$/.test(body.sha256 || "") || !(Number(body.size) > 0)) {
+    throw new Error("Main computer update package details are not valid.");
+  }
+  return body;
+}
+
+// Counter: download the package from the main computer with
+// progress, then verify exact size + SHA-256 before it is ever
+// run. A failed check deletes the partial file and throws — the
+// counter keeps selling on its current version.
+async function downloadLanUpdate({ host, port = LAN_UPDATE_PORT, manifest, destDir, onProgress = () => {} }) {
+  mkdirSync(destDir, { recursive: true });
+  const dest = join(destDir, manifest.file);
+  const part = `${dest}.part`;
+  rmSync(part, { force: true });
+  await new Promise((resolve, reject) => {
+    const req = http.get({ host, port, path: "/package.exe" }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`Main computer update download failed (${res.statusCode}).`));
+      }
+      let received = 0;
+      const out = createWriteStream(part);
+      res.on("data", (d) => {
+        received += d.length;
+        onProgress(Math.max(0, Math.min(100, Math.round((received / manifest.size) * 100))));
+      });
+      res.pipe(out);
+      out.on("finish", () => out.close(resolve));
+      out.on("error", reject);
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+  }).catch((e) => { rmSync(part, { force: true }); throw e; });
+  const size = statSync(part).size;
+  const sha256 = await sha256File(part);
+  if (size !== manifest.size || sha256 !== manifest.sha256) {
+    rmSync(part, { force: true });
+    throw new Error("Downloaded update did not match the main computer package; not installing.");
+  }
+  rmSync(dest, { force: true });
+  renameSync(part, dest);
+  onProgress(100);
+  return dest;
+}
+
+// Parse the public feed latest.yml (main computer fallback when it
+// was installed from a direct download and has no cached package
+// to serve counters). Only the exact running version is fetched.
+function parseLatestYml(text) {
+  const version = /^version:\s*(\S+)\s*$/m.exec(text)?.[1] || null;
+  const file = /^path:\s*(\S+)\s*$/m.exec(text)?.[1] || null;
+  const sha512 = /^sha512:\s*(\S+)\s*$/m.exec(text)?.[1] || null;
+  const size = Number(/^\s+size:\s*(\d+)\s*$/m.exec(text)?.[1] || 0);
+  if (!version || !file || basename(file) !== file || !sha512 || !(size > 0)) return null;
+  return { version, file, sha512, size };
+}
+
+function httpsGetBuffer(url, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: timeoutMs }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`Update feed replied ${res.statusCode}.`));
+      }
+      const chunks = [];
+      res.on("data", (d) => chunks.push(d));
+      res.on("end", () => resolve(Buffer.concat(chunks)));
+    });
+    req.on("timeout", () => { req.destroy(); reject(new Error("Update feed timed out.")); });
+    req.on("error", reject);
+  });
+}
+
+// Main computer: make sure the running version's package is stored
+// locally so counters can take it over the LAN. Sources, in order:
+// already stored -> electron-updater's download cache -> the public
+// feed (one download on the main computer only). Never throws:
+// counters simply wait until a package is available.
+async function ensureMainUpdatePackage({
+  version, dir, updaterCacheDirs = [], feedUrl = null, log = () => {},
+}) {
+  const existing = servablePackage(dir, version);
+  if (existing) return existing;
+  for (const cacheDir of updaterCacheDirs) {
+    try {
+      const names = readdirSync(cacheDir)
+        .filter((n) => n === packageFileName(version));
+      for (const name of names) {
+        const manifest = await storeUpdatePackage({
+          sourceFile: join(cacheDir, name), version, dir,
+        });
+        log(`Update package v${version} stored from the updater cache for counters.`);
+        return manifest;
+      }
+    } catch { /* cache folder may not exist yet */ }
+  }
+  if (!feedUrl) return null;
+  try {
+    const yml = (await httpsGetBuffer(`${feedUrl}latest.yml`)).toString("utf8");
+    const feed = parseLatestYml(yml);
+    if (!feed || feed.version !== version) return null;
+    const bytes = await httpsGetBuffer(`${feedUrl}${feed.file}`, 10 * 60_000);
+    if (bytes.length !== feed.size) throw new Error("feed package size mismatch");
+    const sha512 = createHash("sha512").update(bytes).digest("base64");
+    if (sha512 !== feed.sha512) throw new Error("feed package hash mismatch");
+    mkdirSync(dir, { recursive: true });
+    const tmp = join(dir, `${feed.file}.feed-part`);
+    writeFileSync(tmp, bytes);
+    const manifest = await storeUpdatePackage({ sourceFile: tmp, version, dir });
+    rmSync(tmp, { force: true });
+    log(`Update package v${version} downloaded once on the main computer for counters.`);
+    return manifest;
+  } catch (e) {
+    log(`Update package for counters not ready yet: ${e.message}`);
+    return null;
+  }
+}
+
+module.exports = {
+  LAN_UPDATE_PORT,
+  compareVersions,
+  packageFileName,
+  readManifest,
+  servablePackage,
+  storeUpdatePackage,
+  createLanUpdateServer,
+  checkLanUpdate,
+  downloadLanUpdate,
+  parseLatestYml,
+  ensureMainUpdatePackage,
+};

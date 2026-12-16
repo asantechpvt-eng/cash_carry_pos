@@ -8,10 +8,15 @@ const DISCOVERY_PORT = 3101;
 const DISCOVER_MESSAGE = "CASHCARRY_MAIN_DISCOVER_V1";
 const APP_ID = "cash-carry-offline-pos";
 
-function encodeMainReply({ host, port, ownerReady, counterName }) {
+function encodeMainReply({ host, port, ownerReady, counterName, version, updatePort }) {
   return Buffer.from(JSON.stringify({
     app: APP_ID, role: "main", host, port, ownerReady: !!ownerReady,
     counterName: counterName || null,
+    // LAN counter auto-update (owner Dec 16): counters compare the
+    // main computer's version with their own and take the update
+    // package from the main computer over the shop network.
+    version: version || null,
+    updatePort: Number(updatePort) > 0 ? Number(updatePort) : null,
   }));
 }
 
@@ -50,7 +55,11 @@ function decodeMainReply(buf, fallbackHost) {
     const host = typeof msg.host === "string" && msg.host ? msg.host : fallbackHost;
     if (!host) return null;
     const port = Number(msg.port) > 0 ? Number(msg.port) : 3100;
-    return { host, port, ownerReady: !!msg.ownerReady, counterName: msg.counterName || null };
+    return {
+      host, port, ownerReady: !!msg.ownerReady, counterName: msg.counterName || null,
+      version: typeof msg.version === "string" ? msg.version.slice(0, 30) : null,
+      updatePort: Number(msg.updatePort) > 0 ? Number(msg.updatePort) : null,
+    };
   } catch {
     return null;
   }

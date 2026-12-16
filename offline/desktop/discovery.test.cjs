@@ -6,10 +6,21 @@ const {
 } = require("./discovery.cjs");
 
 test("main reply round-trips host, port and owner-ready", () => {
-  const buf = encodeMainReply({ host: "192.168.1.10", port: 3100, ownerReady: true });
+  const buf = encodeMainReply({
+    host: "192.168.1.10", port: 3100, ownerReady: true,
+    version: "1.1.18", updatePort: 3102,
+  });
   assert.deepEqual(decodeMainReply(buf, "10.0.0.9"), {
     host: "192.168.1.10", port: 3100, ownerReady: true, counterName: null,
+    version: "1.1.18", updatePort: 3102,
   });
+  // An older main computer sends no version: counter simply waits.
+  const old = decodeMainReply(
+    Buffer.from(JSON.stringify({ app: "cash-carry-offline-pos", role: "main", host: "192.168.1.10" })),
+    "10.0.0.9",
+  );
+  assert.equal(old.version, null);
+  assert.equal(old.updatePort, null);
 });
 
 test("foreign or broken replies are ignored", () => {

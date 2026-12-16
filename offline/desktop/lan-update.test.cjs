@@ -1,0 +1,124 @@
+// Owner Dec 16: main laptop update kare to sab counters par update
+// khud jaye. Proof: version compare exact, package store + manifest
+// hash exact, LAN server serves only the running version, counter
+// downloads over HTTP with progress and verifies SHA-256 — a
+// corrupted package is refused and never installed.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { mkdtempSync, writeFileSync, readFileSync, existsSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { createHash, randomBytes } = require("node:crypto");
+const {
+  compareVersions, packageFileName, storeUpdatePackage, servablePackage,
+  createLanUpdateServer, checkLanUpdate, downloadLanUpdate, parseLatestYml,
+  ensureMainUpdatePackage,
+} = require("./lan-update.cjs");
+
+function tempDir() {
+  return mkdtempSync(join(tmpdir(), "lan-update-test-"));
+}
+
+test("version compare is numeric and exact", () => {
+  assert.equal(compareVersions("1.1.18", "1.1.17"), 1);
+  assert.equal(compareVersions("1.1.17", "1.1.17"), 0);
+  assert.equal(compareVersions("1.1.9", "1.1.17"), -1);
+  assert.equal(compareVersions("1.2", "1.1.99"), 1);
+  assert.equal(compareVersions("", "0.0.1"), -1);
+});
+
+test("package store records exact size and sha256, prunes old", async () => {
+  const dir = tempDir();
+  const src = join(dir, "src.exe");
+  const bytes = randomBytes(100_000);
+  writeFileSync(src, bytes);
+  const manifest = await storeUpdatePackage({ sourceFile: src, version: "1.1.18", dir });
+  assert.equal(manifest.file, packageFileName("1.1.18"));
+  assert.equal(manifest.size, bytes.length);
+  assert.equal(manifest.sha256, createHash("sha256").update(bytes).digest("hex"));
+  assert.deepEqual(servablePackage(dir, "1.1.18"), manifest);
+  assert.equal(servablePackage(dir, "1.1.19"), null);
+  // A truncated stored file is never served.
+  writeFileSync(join(dir, manifest.file), bytes.subarray(0, 10));
+  assert.equal(servablePackage(dir, "1.1.18"), null);
+});
+
+test("counter downloads from main over LAN, progress + hash verified", async () => {
+  const mainDir = tempDir();
+  const counterDir = tempDir();
+  const bytes = randomBytes(300_000);
+  const src = join(mainDir, "src.exe");
+  writeFileSync(src, bytes);
+  await storeUpdatePackage({ sourceFile: src, version: "1.1.18", dir: mainDir });
+  const server = createLanUpdateServer({ dir: mainDir, version: "1.1.18" });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  try {
+    // Same version: no update. Older counter: exact manifest.
+    assert.equal(await checkLanUpdate({ host: "127.0.0.1", port, currentVersion: "1.1.18" }), null);
+    assert.equal(await checkLanUpdate({ host: "127.0.0.1", port, currentVersion: "1.1.19" }), null);
+    const manifest = await checkLanUpdate({ host: "127.0.0.1", port, currentVersion: "1.1.17" });
+    assert.equal(manifest.version, "1.1.18");
+    const progress = [];
+    const dest = await downloadLanUpdate({
+      host: "127.0.0.1", port, manifest, destDir: counterDir,
+      onProgress: (p) => progress.push(p),
+    });
+    assert.deepEqual(readFileSync(dest), bytes);
+    assert.equal(progress[progress.length - 1], 100);
+    assert.ok(progress.every((p) => p >= 0 && p <= 100));
+    // Corrupted manifest hash: download refused, nothing kept.
+    await assert.rejects(
+      downloadLanUpdate({
+        host: "127.0.0.1", port, destDir: counterDir,
+        manifest: { ...manifest, sha256: "0".repeat(64) },
+      }),
+      /did not match/,
+    );
+    assert.equal(existsSync(join(counterDir, `${manifest.file}.part`)), false);
+  } finally {
+    server.close();
+  }
+});
+
+test("main with no stored package answers no package, counter waits", async () => {
+  const server = createLanUpdateServer({ dir: tempDir(), version: "1.1.18" });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    assert.equal(
+      await checkLanUpdate({ host: "127.0.0.1", port: server.address().port, currentVersion: "1.1.17" }),
+      null,
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("ensure package from updater cache; feed yml parses exact", async () => {
+  const dir = tempDir();
+  const cache = tempDir();
+  const bytes = randomBytes(50_000);
+  writeFileSync(join(cache, packageFileName("1.1.18")), bytes);
+  const manifest = await ensureMainUpdatePackage({
+    version: "1.1.18", dir, updaterCacheDirs: [cache],
+  });
+  assert.equal(manifest.size, bytes.length);
+  assert.deepEqual(readFileSync(join(dir, manifest.file)), bytes);
+  const yml = [
+    "version: 1.1.18",
+    "files:",
+    "  - url: CashCarry-Offline-POS-Setup-1.1.18.exe",
+    "    sha512: abcDEF123+/==",
+    "    size: 135930627",
+    "path: CashCarry-Offline-POS-Setup-1.1.18.exe",
+    "sha512: abcDEF123+/==",
+    "releaseDate: '2026-12-16T00:00:00.000Z'",
+  ].join("\n");
+  assert.deepEqual(parseLatestYml(yml), {
+    version: "1.1.18",
+    file: "CashCarry-Offline-POS-Setup-1.1.18.exe",
+    sha512: "abcDEF123+/==",
+    size: 135930627,
+  });
+  assert.equal(parseLatestYml("version: 1.1.18\npath: ../evil.exe\nsha512: x\n  size: 5"), null);
+});

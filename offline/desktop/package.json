@@ -19,6 +19,7 @@
       "preload.cjs",
       "discovery.cjs",
       "license.cjs",
+      "lan-update.cjs",
       "package.json",
       "build/icon.png"
     ],
@@ -66,7 +67,7 @@
   "scripts": {
     "dist": "electron-builder --win nsis --x64"
   },
-  "version": "1.1.17",
+  "version": "1.1.18",
   "dependencies": {
     "electron-updater": "6.3.9"
   }

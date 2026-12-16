@@ -16,6 +16,11 @@ const {
 } = require("./discovery.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
+const {
+  LAN_UPDATE_PORT, compareVersions, storeUpdatePackage,
+  createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
+  ensureMainUpdatePackage,
+} = require("./lan-update.cjs");
 const { pathToFileURL } = require("node:url");
 let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
@@ -365,6 +370,15 @@ ipcMain.handle("offline:license-open-data-folder", (event) => {
   return true;
 });
 ipcMain.handle("offline:check-updates", () => {
+  // Counter: take the update from the main computer over the LAN
+  // first (no internet needed); internet feed only as fallback.
+  if (currentRole === "counter" && lastFoundMain &&
+      compareVersions(lastFoundMain.version, VERSION) > 0) {
+    void lanUpdateFromMain(lastFoundMain).then((started) => {
+      if (!started) checkForUpdates(true);
+    });
+    return true;
+  }
   checkForUpdates(true);
   return true;
 });
@@ -456,6 +470,11 @@ ipcMain.handle("offline:open-log", () => {
 // sidebar Update button so it is clear an update is downloading.
 let updateState = { status: "idle", percent: null, version: null };
 let updateListenersReady = false;
+// LAN counter auto-update state (owner Dec 16).
+let lastFoundMain = null;
+let lanUpdating = false;
+let lastLanAttemptAt = 0;
+let lanUpdateServer = null;
 // Owner Dec 16: Update click ke baad client ko kuch na karna pare —
 // no dialog, no installer wizard. A manual Update click arms the
 // install; when the download finishes the app installs silently
@@ -509,7 +528,18 @@ function checkForUpdates(manual) {
     });
     autoUpdater.on("update-downloaded", (info) => {
       updateState = { status: "ready", percent: 100, version: info.version };
-      if (updateInstallArmed) installUpdateSilently();
+      // Keep the package on the main computer so every counter can
+      // take this update over the LAN after the main computer
+      // restarts on it (owner Dec 16). Store first, then install.
+      const downloadedFile = info.downloadedFile;
+      const store = currentRole === "main" && downloadedFile && existsSync(downloadedFile)
+        ? storeUpdatePackage({
+            sourceFile: downloadedFile, version: info.version,
+            dir: join(DATA_DIR, "updates"),
+          }).then(() => log(`Update package v${info.version} kept on the main computer for counters.`))
+            .catch((e) => log(`Keeping update package for counters: ${e.message}`))
+        : Promise.resolve();
+      void store.then(() => { if (updateInstallArmed) installUpdateSilently(); });
     });
     autoUpdater.on("error", (e) => {
       updateState = { status: "error", percent: null, version: null };
@@ -532,6 +562,114 @@ function checkForUpdates(manual) {
       updateInstallArmed = false;
       log(`Update: ${e.message}`);
     });
+}
+
+// Main computer: serve this version's installer package to
+// counters on the shop network, and make sure the package is
+// stored locally (updater cache, or one feed download on the main
+// computer only when it was installed from a direct download).
+function startLanUpdateServer() {
+  if (lanUpdateServer) return;
+  const dir = join(DATA_DIR, "updates");
+  lanUpdateServer = createLanUpdateServer({ dir, version: VERSION, log });
+  lanUpdateServer.listen(LAN_UPDATE_PORT, () => {
+    log(`Main computer serves update v${VERSION} to counters on the shop network (port ${LAN_UPDATE_PORT}).`);
+  });
+  const localAppData = join(app.getPath("appData"), "..", "Local");
+  void ensureMainUpdatePackage({
+    version: VERSION,
+    dir,
+    updaterCacheDirs: [
+      join(localAppData, "cash-carry-offline-pos-updater", "pending"),
+      join(localAppData, "Cash & Carry Offline POS-updater", "pending"),
+    ],
+    feedUrl: "https://cashcarry.asanaipos.com/offline-updates/",
+    log,
+  });
+}
+
+function lanUpdatingHtml(version) {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#2b0a0a;color:#fff;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;
+  text-align:center;padding:24px}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#5b0f0f;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  h1{margin:0 0 10px;font-size:32px} p{opacity:.88;margin:0 0 8px;font-size:16px}
+  .bar{width:420px;max-width:85vw;height:14px;border-radius:999px;background:rgba(255,255,255,.18);
+  overflow:hidden;margin:22px 0 10px}
+  .fill{height:100%;width:0;background:#f5b301;border-radius:999px;transition:width .3s}
+  .pct{font-size:22px;font-weight:700}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>Updating counter</h1>
+  <p>New version ${version} is coming from the main computer.</p>
+  <p>Please wait — the counter will reopen itself. Shop data is safe.</p>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="pct" id="pct">0%</div>
+</body></html>`);
+}
+
+// Counter: download the newer package from the main computer,
+// verify it, install silently and reopen. Returns true when the
+// install started. Any failure logs, shows nothing blocking, and
+// returns false so the counter keeps selling on its version and
+// retries on the next reconnect (5-minute cooldown).
+async function lanUpdateFromMain(found) {
+  if (lanUpdating || !found?.host) return false;
+  if (compareVersions(found.version, VERSION) <= 0) return false;
+  if (Date.now() - lastLanAttemptAt < 5 * 60_000) return false;
+  lanUpdating = true;
+  lastLanAttemptAt = Date.now();
+  try {
+    const manifest = await checkLanUpdate({
+      host: found.host, port: found.updatePort || LAN_UPDATE_PORT,
+      currentVersion: VERSION,
+    });
+    if (!manifest) {
+      lastLanAttemptAt = 0; // package may appear any moment; retry next check
+      log(`Main computer is v${found.version} but its update package is not ready yet; counter will retry.`);
+      return false;
+    }
+    log(`Updating counter v${VERSION} -> v${manifest.version} from the main computer (${found.host}).`);
+    updateState = { status: "downloading", percent: 0, version: manifest.version };
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.loadURL(lanUpdatingHtml(manifest.version));
+    }
+    const installer = await downloadLanUpdate({
+      host: found.host, port: found.updatePort || LAN_UPDATE_PORT,
+      manifest, destDir: join(DATA_DIR, "updates-download"),
+      onProgress: (percent) => {
+        updateState = { status: "downloading", percent, version: manifest.version };
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.executeJavaScript(
+            `document.getElementById('fill').style.width='${percent}%';` +
+            `document.getElementById('pct').textContent='${percent}%';`,
+          ).catch(() => {});
+        }
+      },
+    });
+    updateState = { status: "installing", percent: 100, version: manifest.version };
+    log(`Counter update v${manifest.version} verified; installing silently, app will reopen.`);
+    // Silent oneClick install after this app closes (no wizard, no
+    // admin prompt, data folder untouched, runAfterFinish reopens).
+    const helper = spawn(
+      "cmd.exe",
+      ["/c", `timeout /t 2 /nobreak >nul & "${installer}" /S`],
+      { detached: true, stdio: "ignore", windowsHide: true },
+    );
+    helper.unref();
+    quitting = true;
+    app.quit();
+    return true;
+  } catch (e) {
+    updateState = { status: "error", percent: null, version: null };
+    log(`Counter LAN update: ${e.message}`);
+    return false;
+  } finally {
+    lanUpdating = false;
+  }
 }
 
 function syncNow(manual) {
@@ -823,7 +961,10 @@ function startDiscoveryResponder() {
     } catch (e) {
       log(`Counter folder record: ${e.message}`);
     }
-    const reply = encodeMainReply({ host, port: APP_PORT, ownerReady, counterName });
+    const reply = encodeMainReply({
+      host, port: APP_PORT, ownerReady, counterName,
+      version: VERSION, updatePort: LAN_UPDATE_PORT,
+    });
     sock.send(reply, rinfo.port, rinfo.address, () => {});
   });
   sock.bind(DISCOVERY_PORT, () => {
@@ -932,6 +1073,17 @@ async function bootCounter(cfg) {
       // the POS server still running, or the owner logged out.
       const host = found ? found.host : null;
       const port = found ? found.port : APP_PORT;
+      if (found) lastFoundMain = found;
+      // LAN auto-update (owner Dec 16): when the main computer is
+      // on a newer version, this counter updates itself from the
+      // main computer — at boot/reconnect (main was off while it
+      // updated) or from the login screen, never mid-bill.
+      if (found && compareVersions(found.version, VERSION) > 0) {
+        const url = mainWindow.webContents.getURL();
+        const safeMoment = connectedHost === null ||
+          url.startsWith("data:") || url.includes("/login");
+        if (safeMoment && (await lanUpdateFromMain(found))) return;
+      }
       const ready = !!host && found.ownerReady === true && (await probeMain(host, port));
       if (ready) {
         if (connectedHost !== host) {
@@ -985,6 +1137,7 @@ async function boot() {
   currentRole = roleCfg.role;
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
   startDiscoveryResponder();
+  startLanUpdateServer();
   const splash = splashWindow();
   // A previous POS may still be serving (crash/restart overlap):
   // reuse it instead of starting a second copy that dies on the
