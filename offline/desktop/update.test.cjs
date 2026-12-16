@@ -39,12 +39,14 @@ test("duplicate old install entry cleaned, data untouched (owner Dec 16)", () =>
   assert.match(nsh, /StrCmp \$2 "Cash & Carry Offline POS"/);
   assert.match(nsh, /StrCmp \$3 \$INSTDIR/);
   // Old uninstaller silent; stale entry removed; shortcut recreated.
-  assert.match(nsh, /ExecWait '\$4 \/S _\?=\$3'/);
+  assert.match(nsh, /ExecWait '\$4 \/S --updated _\?=\$3'/);
   assert.match(nsh, /DeleteRegKey/);
   assert.match(nsh, /CreateShortCut "\$DESKTOP\\Cash & Carry Offline POS\.lnk"/);
   // Data folder is never deleted by the installer script.
   assert.doesNotMatch(nsh, /RMDir.*CashCarryOfflinePOS/);
-  assert.doesNotMatch(nsh, /Delete.*APPDATA/);
+  // Data folder kabhi delete nahi; uninstall par sirf role setting.
+  assert.doesNotMatch(nsh, /RMDir.*APPDATA/);
+  assert.doesNotMatch(nsh, /Delete.*CashCarryOfflinePOS\\data/);
 });
 
 test("counter waiting screen always has Retry, Back/reset role, Update (owner Dec 16)", () => {
@@ -57,4 +59,17 @@ test("counter waiting screen always has Retry, Back/reset role, Update (owner De
   assert.match(main, /ipcMain\.handle\("offline:reset-role"/);
   assert.match(main, /ipcMain\.handle\("offline:counter-retry"/);
   assert.match(main, /counterRetryNow = check/);
+});
+
+test("uninstall resets role only, fresh install asks Main/Counter, data safe (owner Dec 16)", () => {
+  const nsh = readFileSync(join(__dirname, "build/installer.nsh"), "utf8");
+  assert.match(nsh, /!macro customUnInstall/);
+  assert.match(nsh, /\$\{ifNot\} \$\{isUpdated\}/);
+  assert.match(nsh, /Delete "\$APPDATA\\CashCarryOfflinePOS\\offline-role\.json"/);
+  // Sirf role setting; data folder kabhi delete nahi.
+  assert.doesNotMatch(nsh, /RMDir.*CashCarryOfflinePOS/);
+  assert.doesNotMatch(nsh, /Delete.*\\data\\/);
+  // Role na ho to pehli screen Main/Counter, purani auto-main nahi.
+  assert.match(main, /Fresh install \(or role reset\): pehli screen hamesha/);
+  assert.doesNotMatch(main, /already holds shop data is the main computer/);
 });

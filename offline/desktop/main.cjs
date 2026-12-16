@@ -936,7 +936,7 @@ function setupHtml() {
       No address to type and no separate data on this computer.</p>
     </button>
   </div>
-  <p class="note">You can change this later from POS &gt; Computer Role.</p>
+  <p class="note">Shop data on this computer stays safe. You can change this later from POS &gt; Computer Role.</p>
 </body></html>`);
 }
 
@@ -1244,16 +1244,13 @@ function ensureMainFirewall() {
 async function boot() {
   mkdirSync(DATA_DIR, { recursive: true });
   rotateLog();
-  let roleCfg = readRoleConfig();
+  const roleCfg = readRoleConfig();
   if (!roleCfg) {
-    // Upgrade from a build without role setup: a computer that
-    // already holds shop data is the main computer, no question.
-    if (existsSync(join(DATA_DIR, "login.txt")) || existsSync(join(DATA_DIR, "demo-login.txt"))) {
-      roleCfg = { role: "main" };
-      saveRoleConfig(roleCfg);
-    } else {
-      return bootSetup();
-    }
+    // Fresh install (or role reset): pehli screen hamesha
+    // Main/Counter choice (owner Dec 16 — uninstall/reinstall par
+    // purani setting nahi rehni chahye). Shop data is computer par
+    // ho to bhi safe rehta hai; Main choose karte hi wahi khulta hai.
+    return bootSetup();
   }
   currentRole = roleCfg.role;
   if (roleCfg.role === "counter") return bootCounter(roleCfg);

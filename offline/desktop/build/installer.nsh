@@ -28,12 +28,12 @@
     ReadRegStr $4 ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
     StrCmp $4 "" cleanup_stale_${SUFFIX}
     StrCmp $3 "" 0 cleanup_run_${SUFFIX}
-    ExecWait '$4 /S'
+    ExecWait '$4 /S --updated'
     Goto cleanup_stale_${SUFFIX}
     cleanup_run_${SUFFIX}:
     ; _?= se uninstaller wahin ruk kar khatam hota hai, ExecWait
     ; asal completion tak wait karta hai.
-    ExecWait '$4 /S _?=$3'
+    ExecWait '$4 /S --updated _?=$3'
     cleanup_stale_${SUFFIX}:
     ; Uninstaller ke baad bhi entry reh jaye to stale entry saaf.
     DeleteRegKey ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1"
@@ -54,4 +54,20 @@
   CreateShortCut "$DESKTOP\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
   CreateDirectory "$SMPROGRAMS\Cash & Carry Offline POS"
   CreateShortCut "$SMPROGRAMS\Cash & Carry Offline POS\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
+!macroend
+
+; Owner Dec 16: uninstall -> reinstall par purani Counter setting
+; reh jati thi, fresh install par pehli Main/Counter screen nahi
+; aati thi. Asal uninstall par SIRF role setting saaf karo taake
+; agli fresh install pehli screen se shuru ho. Shop data
+; (%APPDATA%\CashCarryOfflinePOS\data, login, backup) kabhi nahi
+; chhedna — main computer ka data bilkul safe rahega, Main choose
+; karte hi wahi data khulega. Update (--updated) par role setting
+; bhi nahi urti, warna har update par dobara poochta.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    SetShellVarContext current
+    Delete "$APPDATA\CashCarryOfflinePOS\offline-role.json"
+    Delete "$APPDATA\CashCarryOfflinePOS\firewall-asked.json"
+  ${endIf}
 !macroend
