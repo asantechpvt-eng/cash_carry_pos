@@ -73,3 +73,17 @@ test("uninstall resets role only, fresh install asks Main/Counter, data safe (ow
   assert.match(main, /Fresh install \(or role reset\): pehli screen hamesha/);
   assert.doesNotMatch(main, /already holds shop data is the main computer/);
 });
+
+test("LAN package-ready retry + reconnect/login trigger (owner Dec 16)", () => {
+  // Main: package ready na ho to har minute retry, ready par stop.
+  assert.match(main, /servablePackage\(dir, VERSION\)/);
+  assert.match(main, /setInterval\(\(\) => \{\s+void ensurePackage\(\)\.then\(\(done\) => \{ if \(done\) clearInterval\(retry\); \}\);/);
+  assert.match(main, /Update package v\$\{VERSION\} ready for counters/);
+  // Counter: reconnect trigger yaad rehta hai jab tak package
+  // ready na ho; login screen bhi trigger hai.
+  assert.match(main, /const reconnected = reachable && !wasReachable && everConnected/);
+  assert.match(main, /pendingLanUpdate = true/);
+  assert.match(main, /pendingLanUpdate \|\|\s+url\.startsWith\("data:"\) \|\| url\.includes\("\/login"\)/);
+  // Package-not-ready par cooldown reset: agla check phir koshish.
+  assert.match(main, /lastLanAttemptAt = 0; \/\/ package may appear any moment/);
+});

@@ -18,7 +18,7 @@ const firewall = require("./firewall.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
-  LAN_UPDATE_PORT, compareVersions, storeUpdatePackage,
+  LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
   ensureMainUpdatePackage, buildUpdateHelperCmd, updateMarkerAction,
 } = require("./lan-update.cjs");
@@ -502,6 +502,7 @@ let updateListenersReady = false;
 let lastFoundMain = null;
 let lanUpdating = false;
 let lastLanAttemptAt = 0;
+let lastPackageWaitLogAt = 0;
 let lanUpdateServer = null;
 // Owner Dec 16: Update click ke baad client ko kuch na karna pare —
 // no dialog, no installer wizard. A manual Update click arms the
@@ -605,15 +606,36 @@ function startLanUpdateServer() {
     log(`Main computer serves update v${VERSION} to counters on the shop network (port ${LAN_UPDATE_PORT}).`);
   });
   const localAppData = join(app.getPath("appData"), "..", "Local");
-  void ensureMainUpdatePackage({
-    version: VERSION,
-    dir,
-    updaterCacheDirs: [
-      join(localAppData, "cash-carry-offline-pos-updater", "pending"),
-      join(localAppData, "Cash & Carry Offline POS-updater", "pending"),
-    ],
-    feedUrl: "https://cashcarry.asanaipos.com/offline-updates/",
-    log,
+  // Package-ready retry (owner Dec 16: main update ke baad counter
+  // auto nahi hota): pehli koshish par feed abhi purani version par
+  // ho ya download fail ho jaye to package kabhi ready nahi hota
+  // tha aur counter hamesha wait karta tha. Ab jab tak package
+  // servable na ho, har minute dobara koshish — ready hote hi
+  // counter apne agle reconnect/login check par khud update hoga.
+  const ensurePackage = async () => {
+    if (servablePackage(dir, VERSION)) return true;
+    const manifest = await ensureMainUpdatePackage({
+      version: VERSION,
+      dir,
+      updaterCacheDirs: [
+        join(localAppData, "cash-carry-offline-pos-updater", "pending"),
+        join(localAppData, "Cash & Carry Offline POS-updater", "pending"),
+      ],
+      feedUrl: "https://cashcarry.asanaipos.com/offline-updates/",
+      log,
+    });
+    if (manifest) {
+      log(`Update package v${VERSION} ready for counters on the shop network.`);
+      return true;
+    }
+    return false;
+  };
+  void ensurePackage().then((ready) => {
+    if (ready) return;
+    const retry = setInterval(() => {
+      void ensurePackage().then((done) => { if (done) clearInterval(retry); });
+    }, 60_000);
+    if (retry.unref) retry.unref();
   });
 }
 
@@ -663,7 +685,10 @@ async function lanUpdateFromMain(found) {
     });
     if (!manifest) {
       lastLanAttemptAt = 0; // package may appear any moment; retry next check
-      log(`Main computer is v${found.version} but its update package is not ready yet; counter will retry.`);
+      if (Date.now() - lastPackageWaitLogAt > 60_000) {
+        lastPackageWaitLogAt = Date.now();
+        log(`Main computer is v${found.version} but its update package is not ready yet; counter will retry.`);
+      }
       return false;
     }
     log(`Updating counter v${VERSION} -> v${manifest.version} from the main computer (${found.host}).`);
@@ -1229,6 +1254,8 @@ async function bootCounter(cfg) {
   installMenu();
   let connectedHost = null;
   let everConnected = false;
+  let wasReachable = false;
+  let pendingLanUpdate = false;
   let checking = false;
   let lastWaitLog = 0;
   const waitLog = (msg) => {
@@ -1266,22 +1293,36 @@ async function bootCounter(cfg) {
       const host = found ? found.host : null;
       const port = found ? found.port : APP_PORT;
       if (found) lastFoundMain = found;
-      // LAN auto-update (owner Dec 16): when the main computer is
-      // on a newer version, this counter updates itself from the
-      // main computer — at boot/reconnect (main was off while it
-      // updated) or from the login screen, never mid-bill.
+      const reachable = !!host && found.ownerReady === true && (await probeMain(host, port));
+      // LAN auto-update (owner Dec 16: main update counter auto
+      // nahi): trigger moments are boot, RECONNECT (main wapas
+      // reachable hua — update ke liye restart hua tha) aur login
+      // screen. Package ready na ho to lanUpdateFromMain false
+      // deta hai aur har agla check dobara koshish karta hai, is
+      // liye package ready hote hi counter khud update ho jata
+      // hai. Mid-bill (till screen, connection chal raha) kabhi
+      // nahi — draft/bill safe.
+      const reconnected = reachable && !wasReachable && everConnected;
+      if (reconnected && found && compareVersions(found.version, VERSION) > 0) {
+        // Package abhi ready na ho to ye trigger yaad rakho: ready
+        // hote hi agle check par update khud shuru hoga.
+        pendingLanUpdate = true;
+      }
       if (found && compareVersions(found.version, VERSION) > 0) {
         const url = mainWindow.webContents.getURL();
-        const safeMoment = connectedHost === null ||
+        const safeMoment = connectedHost === null || reconnected ||
+          pendingLanUpdate ||
           url.startsWith("data:") || url.includes("/login");
         if (safeMoment && (await lanUpdateFromMain(found))) return;
+      } else if (found) {
+        pendingLanUpdate = false;
       }
+      wasReachable = reachable;
       if (!found) {
         waitLog("Counter waiting: no main computer answered on this network yet.");
       } else if (found.ownerReady !== true) {
         waitLog(`Counter waiting: main computer ${host} found, owner account not logged in there yet.`);
       }
-      const reachable = !!host && found.ownerReady === true && (await probeMain(host, port));
       if (found && found.ownerReady === true && !reachable) {
         waitLog(`Counter waiting: main computer ${host}:${port} answered discovery but the POS page did not open (firewall?).`);
       }
