@@ -1297,9 +1297,9 @@ function mainServerOffHtml(savedIp = "") {
   <div class="badge">AK</div>
   <h1>Main server is off</h1>
   <p>Please switch on the main (owner) computer and log in to the owner account.</p>
-  <p class="wait">This counter will connect automatically. Waiting…</p>
+  <p class="wait">Status: waiting for the main computer. This counter checks automatically every 3 seconds.</p>
   <div class="row">
-    <button class="retry" onclick="this.textContent='Connecting…';window.offlineSetup.counterRetry()">Retry connection</button>
+    <button class="retry" onclick="retryNow(this)">Retry connection</button>
     <button class="ghost" onclick="window.offlineSetup.resetRole()">Back — change computer role</button>
     <button class="ghost" onclick="window.offlineSetup.checkUpdate()">Check for update</button>
   </div>
@@ -1307,23 +1307,38 @@ function mainServerOffHtml(savedIp = "") {
     <h2>Main computer not found automatically?</h2>
     <p>Enter the main computer IP address and test it. You can find the IP on the main computer in
     Settings &gt; Network, for example 192.168.1.8</p>
+    ${savedIp ? `<div class="line"><button class="retry" style="flex:1" onclick="connectSaved(this)">Connect to saved main computer (${savedIp})</button></div>` : ""}
     <div class="line">
       <input id="ip" inputmode="decimal" placeholder="192.168.1.8" value="${savedIp}">
-      <button class="retry" onclick="testMain(this)">Test &amp; Connect</button>
+      <button id="testBtn" class="retry" onclick="testMain(this)">Test &amp; Connect</button>
     </div>
     <div id="status"></div>
   </div>
   <script>
+    async function retryNow(btn){
+      var st=document.getElementById('status');
+      btn.textContent='Connecting…'; st.textContent='Status: checking the main computer now…';
+      try{ await window.offlineSetup.counterRetry(); st.textContent='Status: check complete. Automatic checking is still ON.'; }
+      catch(e){ st.textContent='Status: check could not be completed. Automatic checking is still ON.'; }
+      btn.textContent='Retry connection';
+    }
+    async function connectSaved(btn){
+      document.getElementById('ip').value='${savedIp}';
+      await testMain(btn);
+    }
     async function testMain(btn){
-      var ip=document.getElementById('ip').value.trim();
+      var label=btn.textContent; var ip=document.getElementById('ip').value.trim();
       var st=document.getElementById('status');
       btn.textContent='Testing…'; st.textContent='Checking the main computer…';
       try{
         var r=await window.offlineSetup.setManualMain(ip);
         st.textContent=r&&r.status?r.status:'Check complete.';
       }catch(e){ st.textContent='Check could not be completed. Please try again.'; }
-      btn.textContent='Test & Connect';
+      btn.textContent=label;
     }
+    document.getElementById('ip').addEventListener('keydown',function(e){
+      if(e.key==='Enter'){ e.preventDefault(); testMain(document.getElementById('testBtn')); }
+    });
   </script>
 </body></html>`);
 }

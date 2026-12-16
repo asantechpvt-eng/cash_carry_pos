@@ -81,3 +81,13 @@ test("counter retry never sticks: watchdog auto reconnects and updates", () => {
   assert.match(main, /loadUrlTimeout\(mainWindow, `http:\/\/\$\{host\}:\$\{port\}\/`\)/);
   assert.match(main, /counterRetryNow = \(\) => check\(true\)/);
 });
+
+test("counter history has no Business Overview paragraph and manual connect is one click with status", () => {
+  const dash = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "dashboard", "DashboardApp.tsx"), "utf8");
+  assert.match(dash, /subtitle=\{mode === "counter_history" \? undefined/);
+  assert.match(dash, /Session OFF/);
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /Connect to saved main computer/);
+  assert.match(main, /Status: waiting for the main computer/);
+  assert.match(main, /Automatic checking is still ON/);
+});

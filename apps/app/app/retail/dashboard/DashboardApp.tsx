@@ -834,7 +834,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     <div className="retail-neat retail-fit">
       <PageHeader
         title={mode === "counter_history" ? "Counter History" : "Retail Dashboard"}
-        subtitle="Business Overview first (yesterday, last 7 days, this month and this year, today's performance, balances and stock values), then this month's Xona view (Total Sale, Total Profit, Pending Payment, Total Expense, charts and top products), then today across every branch — sales, estimated gross profit, stock value and credit outstanding. Prices for all branches are managed from Product Price."
+        subtitle={mode === "counter_history" ? undefined : "Business Overview first (yesterday, last 7 days, this month and this year, today's performance, balances and stock values), then this month's Xona view (Total Sale, Total Profit, Pending Payment, Total Expense, charts and top products), then today across every branch — sales, estimated gross profit, stock value and credit outstanding. Prices for all branches are managed from Product Price."}
         back="sidebar"
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -936,11 +936,9 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   </p>
                   <p className="mt-1 text-xl font-black text-ink">
                     Counter {c.counter_no}
-                    {c.open_sessions > 0 && (
-                      <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-xs font-extrabold text-emerald-600">
-                        Session ON
-                      </span>
-                    )}
+                    <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-xs font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
+                      {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
+                    </span>
                   </p>
                   <p className="mt-2 text-sm text-muted">
                     {c.sessions} session{c.sessions === 1 ? "" : "s"} · {c.bills} bills
