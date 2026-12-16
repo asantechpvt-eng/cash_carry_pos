@@ -46,12 +46,14 @@ function printerBaseUrl(): string {
   return asanPrintBaseUrl(window.location.hostname);
 }
 
-const DETECTION_CACHE_TTL_MS = 30_000;
+const DETECTION_CACHE_TTL_MS = 5 * 60_000;
+const DETECTION_FAIL_TTL_MS = 5_000;
 const STATUS_TIMEOUT_MS = 2_000;
-const PRINT_TIMEOUT_MS = 15_000;
+const PRINT_TIMEOUT_MS = 8_000;
 
 let cachedRunning: boolean | null = null;
 let cachedAt = 0;
+let detectionInflight: Promise<boolean> | null = null;
 
 async function fetchJson(
   path: string,
@@ -66,28 +68,39 @@ async function fetchJson(
       ...init,
       signal: controller.signal,
     });
-    if (!res.ok) return null;
-    return (await res.json()) as { ok?: unknown };
-  } catch {
+    const body = (await res.json().catch(() => null)) as { ok?: unknown } | null;
+    if (!res.ok) return body;
+    return body;
+  } catch (e) {
+    // Timeout != refused: the spool may still accept the job, so
+    // callers must not retry/fall back (duplicate slip).
+    if ((e as Error)?.name === "AbortError") return { ok: false, error: "timeout-unknown" };
     return null;
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** True when AsanPrint answers on this PC right now (30s cache).
- *  Never throws. */
-export async function isAsanPrintRunning(): Promise<boolean> {
+/** True when AsanPrint answers on this PC right now (success
+ *  cached 5 min, failure only 5s, single-flight). Never throws. */
+export function isAsanPrintRunning(): Promise<boolean> {
   const now = Date.now();
-  if (cachedRunning !== null && now - cachedAt < DETECTION_CACHE_TTL_MS) {
+  const ttl = cachedRunning ? DETECTION_CACHE_TTL_MS : DETECTION_FAIL_TTL_MS;
+  if (cachedRunning !== null && now - cachedAt < ttl) return Promise.resolve(cachedRunning);
+  if (detectionInflight) return detectionInflight;
+  detectionInflight = (async () => {
+    const body = await fetchJson("/status", { method: "GET" }, STATUS_TIMEOUT_MS);
+    cachedRunning = body?.ok === true;
+    cachedAt = Date.now();
+    detectionInflight = null;
     return cachedRunning;
-  }
-  const body = await fetchJson("/status", { method: "GET" }, STATUS_TIMEOUT_MS);
-  const running = body?.ok === true;
-  cachedRunning = running;
-  cachedAt = now;
-  return running;
+  })();
+  return detectionInflight;
 }
+
+/** Warm the printer path at till load so the first End never
+ *  pays detection. Fire-and-forget. */
+export function warmAsanPrint(): void { void isAsanPrintRunning().catch(() => {}); }
 
 /** Forget the cached detection result (settings test print). */
 export function clearAsanPrintCache(): void {
@@ -129,29 +142,34 @@ export interface AsanPrintResult {
 // miss na, exact once): jobs print one by one in order, an
 // identical job already queued/just printed is not sent twice.
 let printQueue: Promise<unknown> = Promise.resolve();
-const recentPrintJobs = new Map<string, number>();
+const inflightJobs = new Map<string, Promise<AsanPrintResult>>();
+let jobSeq = 0;
 export function printViaAsanPrint(
   printer: string,
   text: string,
   logoRasterBase64?: string | null,
+  jobSalt?: string,
 ): Promise<AsanPrintResult> {
-  const key = `${printer}\n${text}`;
-  const now = Date.now();
-  if (now - (recentPrintJobs.get(key) ?? 0) < 10_000) {
-    return Promise.resolve({ ok: true, printer });
-  }
-  recentPrintJobs.set(key, now);
+  // Exact-once: an identical job still in flight is shared, but a
+  // finished job never suppresses a later reprint/copy (salt
+  // distinguishes intended copies of the same slip).
+  const key = `${printer}\n${jobSalt ?? ""}\n${text}`;
+  const existing = inflightJobs.get(key);
+  if (existing) return existing;
+  const jobId = `slip-${Date.now()}-${++jobSeq}-${jobSalt ?? "1"}`;
   const job = printQueue.then(async () => {
-    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64);
+    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId);
     if (!result.ok && result.error === "unreachable") {
       clearAsanPrintCache();
-      await new Promise((r) => setTimeout(r, 800));
-      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64);
+      await new Promise((r) => setTimeout(r, 150));
+      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId);
     }
-    if (!result.ok) recentPrintJobs.delete(key);
+    if (result.ok) { cachedRunning = true; cachedAt = Date.now(); }
     return result;
   });
   printQueue = job.catch(() => undefined);
+  inflightJobs.set(key, job);
+  void job.finally(() => inflightJobs.delete(key));
   return job;
 }
 
@@ -159,6 +177,7 @@ async function printViaAsanPrintOnce(
   printer: string,
   text: string,
   logoRasterBase64?: string | null,
+  jobId?: string,
 ): Promise<AsanPrintResult> {
   if (!printer.trim() || !text) {
     return { ok: false, error: "printer-and-text-required" };
@@ -172,6 +191,7 @@ async function printViaAsanPrintOnce(
         printer,
         text,
         cut: true,
+        ...(jobId ? { job_id: jobId } : {}),
         // ESC/POS raster logo printed before the text (agent
         // v1.2.0+; older agents ignore the field).
         ...(logoRasterBase64
@@ -188,6 +208,6 @@ async function printViaAsanPrintOnce(
     };
   return {
     ok: false,
-    error: typeof body?.error === "string" ? body.error : "unreachable",
+    error: typeof body?.error === "string" ? body.error : body ? "print-failed" : "unreachable",
   };
 }

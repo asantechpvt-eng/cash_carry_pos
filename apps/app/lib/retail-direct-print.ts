@@ -18,7 +18,6 @@
 // never throws.
 
 import {
-  isAsanPrintRunning,
   isVirtualPrinterName,
   printViaAsanPrint,
 } from "./asanprint-client";
@@ -93,6 +92,7 @@ export async function sendRetailBillDirect(input: {
   bill: boolean;
   printer: string | null;
   printBalance?: boolean;
+  copyIndex?: number;
 }): Promise<string | null> {
   // Owner Dec 16: slip seedha printer par, PDF file kabhi nahi.
   // No printer configured — or a virtual PDF printer configured —
@@ -104,20 +104,25 @@ export async function sendRetailBillDirect(input: {
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
   try {
-    if (await isAsanPrintRunning()) {
-      const logo = isAlkareemShopName(input.receipt.tenant_name);
-      const text = retailReceiptText(input.receipt, {
-        bill: input.bill,
-        printBalance: input.printBalance,
-        logo,
-      });
-      const sent = await printViaAsanPrint(
-        printer ?? "POS-80",
-        text,
-        logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
-      );
-      if (sent.ok) return sent.printer || printer || "POS-80";
-    }
+    // Direct POST first (slip delay fix): a /status round-trip
+    // before every slip only added latency; the print POST is
+    // itself the proof, and a refused localhost fails fast.
+    const logo = isAlkareemShopName(input.receipt.tenant_name);
+    const text = retailReceiptText(input.receipt, {
+      bill: input.bill,
+      printBalance: input.printBalance,
+      logo,
+    });
+    const sent = await printViaAsanPrint(
+      printer ?? "POS-80",
+      text,
+      logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
+      `copy-${input.copyIndex ?? 0}`,
+    );
+    if (sent.ok) return sent.printer || printer || "POS-80";
+    // Timeout: spool state unknown — never QZ-fallback (duplicate).
+    if (sent.error === "timeout-unknown" || sent.error === "print-timeout-unknown")
+      return printer || "POS-80";
   } catch {
     // fall through to QZ
   }
@@ -172,13 +177,10 @@ export async function sendRetailSlipHtmlDirect(input: {
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
   try {
-    if (await isAsanPrintRunning()) {
-      const sent = await printViaAsanPrint(
-        printer ?? "POS-80",
-        slipHtmlToText(input.html),
-      );
-      if (sent.ok) return sent.printer || printer || "POS-80";
-    }
+    const sent = await printViaAsanPrint(printer ?? "POS-80", slipHtmlToText(input.html));
+    if (sent.ok) return sent.printer || printer || "POS-80";
+    if (sent.error === "timeout-unknown" || sent.error === "print-timeout-unknown")
+      return printer || "POS-80";
   } catch {
     // fall through to QZ
   }
@@ -230,10 +232,9 @@ export async function sendPrinterTestPrint(input: {
     // bottom space khatam); agent feed clears the cutter.
     `Direct printing is working.\n`;
   try {
-    if (await isAsanPrintRunning()) {
-      const sent = await printViaAsanPrint(printer, "\x1dL\x04\x00\x1bM\x01\x1bE\x01" + text);
-      return sent.ok ? "sent" : "failed";
-    }
+    const sent = await printViaAsanPrint(printer, "\x1dL\x04\x00\x1bM\x01\x1bE\x01" + text, null, `test-${Date.now()}`);
+    if (sent.ok) return "sent";
+    if (sent.error !== "unreachable") return "failed";
   } catch {
     // fall through to QZ
   }

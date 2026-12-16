@@ -272,6 +272,7 @@ import {
   sendRetailHtmlDirect,
 } from "@/lib/retail-direct-print";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
+import { warmAsanPrint } from "@/lib/asanprint-client";
 import { apiGet, type ReceiptData } from "@/lib/client";
 import {
   counterPopupBlocksKeyAction,
@@ -704,6 +705,8 @@ export default function CounterApp() {
   // resume/discard clear it — see resumeHeld / discardHeld).
   // Errors (errorMsg) are NOT auto-dismissed; since Dec 3 they
   // carry a × like every other bar (owner order).
+  // Printer warm-up: detection paid at till load, never at End.
+  useEffect(() => { warmAsanPrint(); }, []);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 8000);
@@ -3089,6 +3092,7 @@ export default function CounterApp() {
             receipt,
             bill,
             printer: invoicePrinter,
+            copyIndex: i,
             // (Dec 2, Candela rail) "Print Balance" rides every
             // direct print (sale, reprint, bill).
             printBalance,

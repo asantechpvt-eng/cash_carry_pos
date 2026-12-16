@@ -108,3 +108,23 @@ test("printer answers shop-network clients only", async () => {
   assert.equal(isPrivateClient("8.8.8.8"), false);
   assert.equal(isPrivateClient("172.32.0.9"), false);
 });
+
+test("printer discovery cached + job_id exact-once (slip delay fix)", async () => {
+  const { printText, invalidatePrinterCache } = await import("./printer.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "offline-printer-speed-"));
+  const lpstat = join(dir, "lpstat"); const lp = join(dir, "lp");
+  writeFileSync(lpstat, `#!/bin/sh\necho x >> ${dir}/calls\nsleep 0.2\nif [ "$1" = "-p" ]; then echo "printer POS-80 is idle."; else echo "system default destination: POS-80"; fi\n`);
+  writeFileSync(lp, `#!/bin/sh\necho x >> ${dir}/jobs\ncat >> ${dir}/job.bin\n`);
+  chmodSync(lpstat, 0o755); chmodSync(lp, 0o755);
+  const env = { ...process.env, OFFLINE_LPSTAT: lpstat, OFFLINE_LP: lp };
+  invalidatePrinterCache();
+  const t0 = Date.now(); await printText("POS-80", "ONE", true, env, { jobId: "speed-1" });
+  const first = Date.now() - t0;
+  const t1 = Date.now(); await printText("POS-80", "TWO", true, env, { jobId: "speed-2" });
+  const second = Date.now() - t1;
+  assert.ok(second < 100, `cached slip ${second}ms (first ${first}ms)`);
+  assert.equal(readFileSync(join(dir, "calls"), "utf8").trim().split("\n").length, 2, "discovery once, parallel");
+  await Promise.all([printText("POS-80", "DUP", true, env, { jobId: "speed-dup" }), printText("POS-80", "DUP", true, env, { jobId: "speed-dup" })]);
+  assert.equal(readFileSync(join(dir, "jobs"), "utf8").trim().split("\n").length, 3, "dup job_id spooled once");
+  invalidatePrinterCache();
+});

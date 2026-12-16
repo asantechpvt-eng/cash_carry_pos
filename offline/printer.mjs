@@ -25,7 +25,7 @@ import { join } from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
 
-export const PRINTER_VERSION = "1.0.0-offline";
+export const PRINTER_VERSION = "1.1.0-offline";
 
 function run(cmd, args) {
   return new Promise((resolve) => {
@@ -66,7 +66,7 @@ export function pickRealPrinter(requested, known, defaultName) {
   return real[0] || null;
 }
 
-export async function listPrinters(env = process.env) {
+async function listPrintersRaw(env = process.env) {
   if (IS_WINDOWS && !env.OFFLINE_LPSTAT) {
     const { ok, stdout } = await powershell(
       "Get-Printer | ForEach-Object { $_.Name }",
@@ -88,7 +88,7 @@ export async function listPrinters(env = process.env) {
   return names.sort();
 }
 
-export async function defaultPrinter(env = process.env) {
+async function defaultPrinterRaw(env = process.env) {
   if (IS_WINDOWS && !env.OFFLINE_LPSTAT) {
     const { ok, stdout } = await powershell(
       "(Get-CimInstance Win32_Printer | Where-Object { $_.Default } | Select-Object -First 1).Name",
@@ -102,41 +102,91 @@ export async function defaultPrinter(env = process.env) {
   return m ? m[1] : null;
 }
 
+
+// Printer discovery cache (owner Dec 16: slip late kabhi kabhi):
+// EVERY slip used to spawn PowerShell twice (Get-Printer +
+// Get-CimInstance default) before spooling — seconds, variable.
+// Resolve once, cache 5 min, refresh both in parallel, warm at
+// startup; a print failure invalidates so a changed printer is
+// re-found on the next slip.
+const PRINTER_CACHE_TTL_MS = 5 * 60_000;
+let printerCache = { at: 0, key: "", known: null, def: null, inflight: null };
+function printerCacheKey(env) { return env.OFFLINE_LPSTAT || process.platform; }
+async function refreshPrinters(env) {
+  const key = printerCacheKey(env);
+  if (printerCache.inflight && printerCache.key === key) return printerCache.inflight;
+  const job = (async () => {
+    const [known, def] = await Promise.all([listPrintersRaw(env), defaultPrinterRaw(env)]);
+    printerCache = { at: Date.now(), key, known, def, inflight: null };
+    return printerCache;
+  })();
+  printerCache = { ...printerCache, key, inflight: job };
+  return job;
+}
+export async function listPrinters(env = process.env, force = false) {
+  const fresh = printerCache.known && printerCache.key === printerCacheKey(env) && Date.now() - printerCache.at < PRINTER_CACHE_TTL_MS;
+  if (!force && fresh) return printerCache.known;
+  return (await refreshPrinters(env)).known;
+}
+export async function defaultPrinter(env = process.env) {
+  const fresh = printerCache.known && printerCache.key === printerCacheKey(env) && Date.now() - printerCache.at < PRINTER_CACHE_TTL_MS;
+  if (fresh) return printerCache.def;
+  return (await refreshPrinters(env)).def;
+}
+export function invalidatePrinterCache() { printerCache = { at: 0, key: "", known: null, def: null, inflight: null }; }
+export function warmPrinter(env = process.env) {
+  void refreshPrinters(env).catch(() => {});
+  if (IS_WINDOWS && !env.OFFLINE_LP && !env.OFFLINE_PRINT_NO_WORKER) ensureRawWorker();
+}
+
 /** ESC/POS job: init, text, feeds, optional full cut. */
-export function buildPrintJob(text, cut = true) {
+export function buildPrintJob(text, cut = true, logoRasterBase64 = null) {
   const head = Buffer.from([0x1b, 0x40]); // ESC @
-  const body = Buffer.from(String(text), "utf8");
+  const logo = logoRasterBase64 ? Buffer.from(String(logoRasterBase64), "base64") : Buffer.alloc(0);
+  const body = Buffer.concat([logo, Buffer.from(String(text), "utf8")]);
   const tail = cut
     ? Buffer.from([0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x00]) // feeds + GS V 0
     : Buffer.from([0x0a, 0x0a]);
   return Buffer.concat([head, body, tail]);
 }
 
-export async function printText(printer, text, cut = true, env = process.env) {
+// Serial spool queue + job-id dedupe: slips spool one by one in
+// order; a retry of the same job_id never prints twice.
+let printQueue = Promise.resolve();
+const recentJobs = new Map();
+export function printText(printer, text, cut = true, env = process.env, opts = {}) {
+  const jobId = opts.jobId ? String(opts.jobId) : null;
+  if (jobId && recentJobs.has(jobId)) return recentJobs.get(jobId);
+  const job = printQueue.then(() => printTextOnce(printer, text, cut, env, opts));
+  printQueue = job.catch(() => undefined);
+  if (jobId) {
+    recentJobs.set(jobId, job);
+    setTimeout(() => recentJobs.delete(jobId), 10 * 60_000).unref?.();
+  }
+  return job;
+}
+
+async function printTextOnce(printer, text, cut, env, opts) {
   const known = await listPrinters(env);
-  // Seedha real printer — configured name, thermal printer, or
-  // real default. A PDF/virtual target (configured OR Windows
-  // default) is refused so no PDF file is ever saved.
-  const used = pickRealPrinter(printer, known, await defaultPrinter(env));
-  if (!used) return { ok: false, error: "no-real-printer-found" };
-  const job = buildPrintJob(text, cut);
-  if (IS_WINDOWS && !env.OFFLINE_LP) return printRawWindows(used, job);
-  return new Promise((resolve) => {
-    const child = spawn(env.OFFLINE_LP || "lp", ["-d", used, "-o", "raw"], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    let errText = "";
-    child.stderr.on("data", (d) => (errText += d));
-    child.on("error", (e) => resolve({ ok: false, error: String(e.message || e) }));
-    child.on("close", (code) =>
-      resolve(
-        code === 0
-          ? { ok: true, printer: used }
-          : { ok: false, error: errText.trim() || `lp-exit-${code}` },
-      ),
-    );
-    child.stdin.end(job);
-  });
+  // Fast path: configured real printer already known — no
+  // default-printer lookup at all before spooling.
+  const used = known.includes(printer) && !isVirtualPrinter(printer)
+    ? printer
+    : pickRealPrinter(printer, known, await defaultPrinter(env));
+  if (!used) { invalidatePrinterCache(); return { ok: false, error: "no-real-printer-found" }; }
+  const job = buildPrintJob(text, cut, opts.logoRasterBase64);
+  const result = IS_WINDOWS && !env.OFFLINE_LP
+    ? await printRawWindows(used, job, env)
+    : await new Promise((resolve) => {
+        const child = spawn(env.OFFLINE_LP || "lp", ["-d", used, "-o", "raw"], { stdio: ["pipe", "pipe", "pipe"] });
+        let errText = "";
+        child.stderr.on("data", (d) => (errText += d));
+        child.on("error", (e) => resolve({ ok: false, error: String(e.message || e) }));
+        child.on("close", (code) => resolve(code === 0 ? { ok: true, printer: used } : { ok: false, error: errText.trim() || `lp-exit-${code}` }));
+        child.stdin.end(job);
+      });
+  if (!result.ok) invalidatePrinterCache();
+  return result;
 }
 
 // Windows raw print through the print spooler (winspool WritePrinter,
@@ -189,34 +239,78 @@ $bytes = [System.IO.File]::ReadAllBytes($env:OFFLINE_PRINT_FILE)
 [RawPrinter]::Send($env:OFFLINE_PRINT_PRINTER, $bytes)
 `;
 
-function printRawWindows(printer, job) {
-  return new Promise((resolve) => {
-    const file = join(tmpdir(), `offline-pos-slip-${process.pid}-${Date.now()}.bin`);
-    try {
-      writeFileSync(file, job);
-    } catch (e) {
-      return resolve({ ok: false, error: String(e.message || e) });
+// Persistent PowerShell raw-print worker: Add-Type compiles the
+// winspool helper ONCE at startup, not on every slip (that
+// compile + two discovery spawns was the variable slip delay).
+const RAW_WORKER_PS = RAW_PRINT_PS.split("$bytes =")[0] + `
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  if (-not $line.Trim()) { continue }
+  $req = $line | ConvertFrom-Json
+  try {
+    $bytes = [System.IO.File]::ReadAllBytes($req.file)
+    [RawPrinter]::Send($req.printer, $bytes)
+    [Console]::Out.WriteLine("OK " + $req.id)
+  } catch {
+    [Console]::Out.WriteLine("ERR " + $req.id + " " + $_.Exception.Message)
+  }
+  [Console]::Out.Flush()
+}
+`;
+let rawWorker = null;
+function ensureRawWorker() {
+  if (rawWorker) return rawWorker;
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", RAW_WORKER_PS], { stdio: ["pipe", "pipe", "pipe"] });
+  const w = { child, buf: "", pending: new Map(), seq: 0 };
+  child.stdout.on("data", (d) => {
+    w.buf += d;
+    let i;
+    while ((i = w.buf.indexOf("\n")) >= 0) {
+      const line = w.buf.slice(0, i).trim(); w.buf = w.buf.slice(i + 1);
+      const m = line.match(/^(OK|ERR) (\d+) ?(.*)$/);
+      if (!m) continue;
+      const p = w.pending.get(Number(m[2]));
+      if (p) { w.pending.delete(Number(m[2])); clearTimeout(p.timer); p.resolve(m[1] === "OK" ? { ok: true } : { ok: false, error: m[3] || "print-failed" }); }
     }
-    execFile(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", RAW_PRINT_PS],
-      {
-        timeout: 30_000,
-        env: {
-          ...process.env,
-          OFFLINE_PRINT_FILE: file,
-          OFFLINE_PRINT_PRINTER: printer,
-        },
-      },
-      (err, stdout, stderr) => {
-        try { unlinkSync(file); } catch { /* already gone */ }
-        resolve(
-          err
-            ? { ok: false, error: String(stderr || err.message).trim().slice(-500) }
-            : { ok: true, printer },
-        );
-      },
-    );
+  });
+  const dead = () => {
+    if (rawWorker === w) rawWorker = null;
+    for (const p of w.pending.values()) { clearTimeout(p.timer); p.resolve({ ok: false, error: "printer-worker-stopped" }); }
+    w.pending.clear();
+  };
+  child.on("error", dead); child.on("close", dead);
+  rawWorker = w;
+  return w;
+}
+export function stopPrinterWorker() {
+  if (!rawWorker) return;
+  try { rawWorker.child.stdin.end(); rawWorker.child.kill(); } catch { /* gone */ }
+  rawWorker = null;
+}
+
+function printRawWindows(printer, job, env = process.env) {
+  const file = join(tmpdir(), `offline-pos-slip-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.bin`);
+  try { writeFileSync(file, job); } catch (e) { return Promise.resolve({ ok: false, error: String(e.message || e) }); }
+  const done = (r) => { try { unlinkSync(file); } catch { /* gone */ } return r.ok ? { ok: true, printer } : r; };
+  if (env.OFFLINE_PRINT_NO_WORKER) {
+    return new Promise((resolve) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", RAW_PRINT_PS],
+        { timeout: 30_000, env: { ...process.env, OFFLINE_PRINT_FILE: file, OFFLINE_PRINT_PRINTER: printer } },
+        (err, stdout, stderr) => resolve(done(err ? { ok: false, error: String(stderr || err.message).trim().slice(-500) } : { ok: true })));
+    });
+  }
+  const w = ensureRawWorker();
+  const id = ++w.seq;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      // Spool state unknown — never auto-retry (duplicate slip);
+      // kill the stuck worker so the next slip starts clean.
+      w.pending.delete(id); stopPrinterWorker();
+      resolve(done({ ok: false, error: "print-timeout-unknown" }));
+    }, 10_000);
+    w.pending.set(id, { resolve: (r) => resolve(done(r)), timer });
+    w.child.stdin.write(JSON.stringify({ id, printer, file }) + "\n");
   });
 }
 
@@ -273,7 +367,7 @@ export function startPrinter({ port = 8080, env = process.env } = {}) {
         if (!body.printer || !body.text) {
           return json(400, { ok: false, error: "printer-and-text-required" });
         }
-        const result = await printText(body.printer, body.text, body.cut !== false, env);
+        const result = await printText(body.printer, body.text, body.cut !== false, env, { jobId: body.job_id, logoRasterBase64: body.logo_raster_base64 });
         return json(result.ok ? 200 : 500, result);
       }
       if (req.method === "GET" && url.pathname === "/") {
@@ -292,7 +386,7 @@ export function startPrinter({ port = 8080, env = process.env } = {}) {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "0.0.0.0", () => resolve(server));
+    server.listen(port, "0.0.0.0", () => { warmPrinter(env); resolve(server); });
   });
 }
 
