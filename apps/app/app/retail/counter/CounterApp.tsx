@@ -170,6 +170,7 @@ import {
   totalBillUnits,
   updateBillLineQty,
   type BillDiscountMode,
+  type BillLineIdentity,
 } from "@/lib/retail-bill";
 import {
   checkoutProfitItems,
@@ -3377,7 +3378,7 @@ export default function CounterApp() {
         overridePaisa ?? priceFor(product, unit, qty).unitPricePaisa;
       const dupRate = counterSettingsRef.current.retail_separate_line_per_scan
         ? null
-        : duplicateRateLine(linesRef.current, {
+        : duplicateRateLine<BillLineIdentity>(linesRef.current, {
             key: "incoming",
             productId: product.id,
             unitId: unit?.id ?? null,
