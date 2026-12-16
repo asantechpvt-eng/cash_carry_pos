@@ -54,6 +54,7 @@ let ownerReady = false;
 let discoverySocket = null;
 let transitioning = false; // window closing for retry/role change, not quit
 let syncRunning = false;
+let counterRetryNow = null; // set while the counter screen is up
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -864,13 +865,40 @@ function changeRole(role) {
 
 ipcMain.handle("offline:choose-role", (_event, role) => {
   if (role !== "main" && role !== "counter") return false;
-  saveRoleConfig({ role });
+  // Keep the counter device id across role resets so this computer
+  // keeps its own Counter folder/name on the main computer.
+  let deviceId = null;
+  try { deviceId = JSON.parse(readFileSync(ROLE_FILE(), "utf8")).deviceId || null; } catch { /* first run */ }
+  saveRoleConfig(role === "counter" ? { role, deviceId: deviceId || randomUUID() } : { role });
   currentRole = role;
   log(`First run: this computer is the ${role}.`);
   transitioning = true;
   if (mainWindow) { mainWindow.close(); mainWindow = null; }
   transitioning = false;
   boot().catch((e) => log(`Boot after role choice: ${e.message}`));
+  return true;
+});
+
+// Back / reset role (owner Dec 16: counter screen par back/retry
+// nahi, app reopen par wahi phansi screen — kabhi na). From the
+// waiting screen the user can always go back to the Main/Counter
+// choice; shop data is never touched.
+ipcMain.handle("offline:reset-role", async () => {
+  let deviceId = null;
+  try { deviceId = JSON.parse(readFileSync(ROLE_FILE(), "utf8")).deviceId || null; } catch { /* none */ }
+  saveRoleConfig(deviceId ? { deviceId } : {});
+  counterRetryNow = null;
+  log("Computer role reset from the waiting screen; showing Main/Counter choice.");
+  transitioning = true;
+  if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
+  transitioning = false;
+  await bootSetup().catch((e) => log(`Role reset: ${e.message}`));
+  return true;
+});
+
+ipcMain.handle("offline:counter-retry", async () => {
+  log("Retry pressed on the counter waiting screen.");
+  if (counterRetryNow) await counterRetryNow();
   return true;
 });
 
@@ -1037,14 +1065,20 @@ function mainServerOffHtml() {
   font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
   h1{margin:0 0 10px;font-size:34px} p{opacity:.85;margin:0 0 8px;font-size:16px}
   .wait{opacity:.6;font-size:13px}
-  button{margin-top:26px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);
-  border-radius:999px;padding:8px 18px;font-size:13px;cursor:pointer}
+  .row{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;justify-content:center}
+  button{border-radius:999px;padding:12px 28px;font-size:15px;cursor:pointer;border:0}
+  .retry{background:#f5b301;color:#0f3d1e;font-weight:800}
+  .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5)}
 </style></head><body>
   <div class="badge">AK</div>
   <h1>Main server is off</h1>
   <p>Please switch on the main (owner) computer and log in to the owner account.</p>
   <p class="wait">This counter will connect automatically. Waiting…</p>
-  <button onclick="window.offlineSetup.chooseRole('main')">This is the main computer</button>
+  <div class="row">
+    <button class="retry" onclick="this.textContent='Connecting…';window.offlineSetup.counterRetry()">Retry connection</button>
+    <button class="ghost" onclick="window.offlineSetup.resetRole()">Back — change computer role</button>
+    <button class="ghost" onclick="window.offlineSetup.checkUpdate()">Check for update</button>
+  </div>
 </body></html>`);
 }
 
@@ -1148,7 +1182,9 @@ async function bootCounter(cfg) {
       checking = false;
     }
   };
+  counterRetryNow = check;
   await mainWindow.loadURL(mainServerOffHtml());
+  checkForUpdates(false);
   const loop = async () => {
     await check();
     if (mainWindow && !mainWindow.isDestroyed()) {

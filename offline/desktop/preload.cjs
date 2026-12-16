@@ -7,6 +7,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 // only answers these calls from the local/LAN login page.
 contextBridge.exposeInMainWorld("offlineSetup", {
   chooseRole: (role) => ipcRenderer.invoke("offline:choose-role", role),
+  resetRole: () => ipcRenderer.invoke("offline:reset-role"),
+  counterRetry: () => ipcRenderer.invoke("offline:counter-retry"),
+  checkUpdate: () => ipcRenderer.invoke("offline:check-updates"),
   retry: () => ipcRenderer.invoke("offline:retry"),
   openLog: () => ipcRenderer.invoke("offline:open-log"),
 });

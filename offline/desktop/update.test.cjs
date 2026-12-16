@@ -46,3 +46,15 @@ test("duplicate old install entry cleaned, data untouched (owner Dec 16)", () =>
   assert.doesNotMatch(nsh, /RMDir.*CashCarryOfflinePOS/);
   assert.doesNotMatch(nsh, /Delete.*APPDATA/);
 });
+
+test("counter waiting screen always has Retry, Back/reset role, Update (owner Dec 16)", () => {
+  const off = main.slice(main.indexOf("function mainServerOffHtml"), main.indexOf("function probeMain"));
+  assert.match(off, /Retry connection/);
+  assert.match(off, /counterRetry\(\)/);
+  assert.match(off, /Back — change computer role/);
+  assert.match(off, /resetRole\(\)/);
+  assert.match(off, /Check for update/);
+  assert.match(main, /ipcMain\.handle\("offline:reset-role"/);
+  assert.match(main, /ipcMain\.handle\("offline:counter-retry"/);
+  assert.match(main, /counterRetryNow = check/);
+});
