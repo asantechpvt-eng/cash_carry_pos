@@ -1539,6 +1539,9 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       if (qtyRef.current) qtyRef.current.value = String(qty);
     }
     setEntryPick({ code, product, unit });
+    // Owner Dec 16: har item select apni price aye — pichle item
+    // ki typed price naye item par nahi chipkegi.
+    setEntryPriceText(null);
     // (Dec 2, owner report — "enter krty e search b khali ni
     // hota likha e rhta") The search text clears the moment an
     // item is SELECTED, not only when it is added: the pending

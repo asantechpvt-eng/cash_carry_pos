@@ -35,6 +35,7 @@ export const RECEIPT_FIELDS = [
   { key: "signature", label: "Received By signature" },
 ] as const;
 
+import { ALKAREEM_SLIP_LOGO_PNG_DATA_URI, isAlkareemShopName } from "./retail-slip-logo.ts";
 export type ReceiptFieldKey = (typeof RECEIPT_FIELDS)[number]["key"];
 export type ReceiptDesign = Record<ReceiptFieldKey, boolean>;
 
@@ -153,11 +154,11 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>
 <style>
   @page { size: 80mm auto; margin: 4mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; font-weight: 700; }
   .slip { width: 72mm; max-width: 100%; margin: 0 auto; font-size: 13px; line-height: 1.45; }
   @media print and (min-width: 120mm) { .slip { width: 90mm; } }
 </style></head><body><div class="slip">
-  ${d.shopName ? `<div style="text-align:center;font-size:19px;font-weight:800;letter-spacing:.2px;">${esc(input.shopName)}</div>` : ""}
+  ${d.shopName ? (isAlkareemShopName(input.shopName) ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:160px;max-width:100%;height:auto;"/>` : `<div style="text-align:center;font-size:19px;font-weight:800;letter-spacing:.2px;">${esc(input.shopName)}</div>`) : ""}
   ${d.branch && input.branchName ? `<div style="text-align:center;font-size:12px;color:#333;">${esc(input.branchName)}</div>` : ""}
   ${d.shopPhone && input.shopPhone ? `<div style="text-align:center;font-size:12px;color:#333;">${esc(input.shopPhone)}</div>` : ""}
   <div style="text-align:center;margin-top:8px;"><span style="display:inline-block;border:1.5px solid #111;border-radius:999px;padding:3px 14px;font-size:12.5px;font-weight:800;letter-spacing:1.2px;">${title}</span></div>

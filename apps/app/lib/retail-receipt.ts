@@ -339,7 +339,9 @@ function name(value: string | null | undefined): string | null {
  *  sequential bill number (037), so the reference is the sale id's
  *  first block — stable across the original print and any reprint,
  *  and unique per tenant in practice. */
-export function billRefForSale(saleId: string): string {
+export function billRefForSale(saleId: string, invoiceNo?: number | string | null): string {
+  const n = Number(invoiceNo);
+  if (Number.isFinite(n) && n > 0) return String(Math.trunc(n));
   return saleId.replace(/-/g, "").slice(0, 8).toUpperCase();
 }
 
@@ -430,7 +432,7 @@ export function shapeRetailReceipt(
     branchName: name(sale.branch_name) ?? name(context.branchName),
     branchAddress: name(sale.branch_address) ?? name(context.branchAddress),
     branchPhone: name(sale.branch_phone) ?? name(context.branchPhone),
-    billRef: billRefForSale(sale.id),
+    billRef: billRefForSale(sale.id, (sale as { invoice_no?: number | string | null }).invoice_no),
     createdAt: sale.created_at,
     counterNo: Math.trunc(num(sale.counter_no)) || 1,
     cashierName: name(sale.cashier_name) ?? name(context.cashierName),
@@ -701,7 +703,7 @@ export function shapeReturnReceipt(
     branchName: name(sale.branch_name) ?? name(context.branchName),
     branchAddress: name(sale.branch_address) ?? name(context.branchAddress),
     branchPhone: name(sale.branch_phone) ?? name(context.branchPhone),
-    billRef: billRefForSale(sale.id),
+    billRef: billRefForSale(sale.id, (sale as { invoice_no?: number | string | null }).invoice_no),
     createdAt: ret.created_at,
     counterNo: Math.trunc(num(sale.counter_no)) || 1,
     cashierName: name(sale.cashier_name) ?? name(context.cashierName),

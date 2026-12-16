@@ -1802,9 +1802,15 @@ export async function createRetailSale(
 
   // Every check has passed — write the sale, its lines, the FEFO
   // record, and deduct the batches, all in this transaction.
+  // Sequential invoice number per branch+counter, no duplicate
+  // (owner Dec 16): advisory lock serializes counters racing.
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtext($1))",
+    [`retail-invoice:${tenantId}:${branchId}:${input.counterNo}`],
+  );
   const saleRes = await client.query(
     `INSERT INTO retail_sales
-       (tenant_id, branch_id, counter_no, cashier_user_id, customer_id,
+       (invoice_no, tenant_id, branch_id, counter_no, cashier_user_id, customer_id,
         status, payment_method, payment_status, amount_received_paisa,
         salesperson_name, salesperson_id, note, additional_note,
         receipt_adjustment_paisa, receipt_adjustment_note,
@@ -1817,7 +1823,7 @@ export async function createRetailSale(
         payment_bank_id, split_legs, walk_in_name, customer_discount_paisa,
         return_total_paisa, return_offset_paisa,
         coupon_id, coupon_discount_paisa)
-     VALUES ($1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
+     VALUES ((SELECT COALESCE(MAX(invoice_no),0)+1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3),$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
      RETURNING *`,
     [
       tenantId,

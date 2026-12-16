@@ -15,7 +15,7 @@ test("supplier payment slip: shop, supplier, amount, Card, balance, paid by", ()
     paidByName: "Owner",
   });
   for (const s of [
-    "Alkareem Cash and Carry",
+    "AL-KAREEM CASH &amp; CARRY",
     "SUPPLIER PAYMENT RECEIPT",
     "ZZ Supplier",
     "2026-12-10",
