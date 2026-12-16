@@ -27,13 +27,14 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerIcon": "build/icon.ico",
       "oneClick": true,
       "perMachine": false,
       "runAfterFinish": true,
       "shortcutName": "Cash & Carry Offline POS",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "installerHeaderIcon": "build/icon.ico"
+      "uninstallerIcon": "build/icon.ico"
     },
     "productName": "Cash & Carry Offline POS",
     "win": {
@@ -67,7 +68,7 @@
   "scripts": {
     "dist": "electron-builder --win nsis --x64"
   },
-  "version": "1.1.20",
+  "version": "1.1.21",
   "dependencies": {
     "electron-updater": "6.3.9"
   }

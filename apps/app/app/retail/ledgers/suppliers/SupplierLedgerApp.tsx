@@ -69,8 +69,6 @@ import { PremiumFilterBar } from "../../components/PremiumFilterBar";
 // (Dec 3, owner add-on) Supplier bill prints — per-GRN slip,
 // all bills on one slip, one-click Print All Slips. The same
 // silent-first print path as the counter (QZ, browser fallback).
-import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
-import { qzPrintHtml } from "@/lib/qz-client";
 import {
   retailSupplierLedgerSlipHtml,
   supplierLedgerBills,
@@ -82,6 +80,7 @@ import {
   type GrnSlipLineInfo,
 } from "@/lib/retail-grn-slip";
 import type { RetailReceiptSettings } from "@/lib/retail-receipt-settings";
+import { sendRetailSlipHtmlDirect } from "@/lib/retail-direct-print";
 
 interface SupplierLedgerRow {
   id: string;
@@ -493,12 +492,12 @@ export default function SupplierLedgerApp({
         return;
       }
       const html = retailGrnSlipHtml(slip);
-      if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
-        setNotice(`Bill slip sent to ${invoicePrinter}.`);
+      const sentTo = await sendRetailSlipHtmlDirect({ printer: invoicePrinter, html });
+        if (sentTo) {
+          setNotice(`Bill slip sent to ${sentTo}.`);
         return;
       }
-      printReceiptHtmlViaBrowser(html);
-      setNotice("Printer not connected — the browser print dialog opened instead.");
+      setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
     } catch {
       setError("That bill could not be loaded for printing. Please check the connection and try again.");
     } finally {
@@ -521,12 +520,12 @@ export default function SupplierLedgerApp({
       outstandingPaisa: detail.summary.remainingBalancePaisa,
       printedAtIso: new Date().toISOString(),
     });
-    if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
-      setNotice(`Ledger slip sent to ${invoicePrinter}.`);
+    const sentTo = await sendRetailSlipHtmlDirect({ printer: invoicePrinter, html });
+      if (sentTo) {
+        setNotice(`Ledger slip sent to ${sentTo}.`);
       return;
     }
-    printReceiptHtmlViaBrowser(html);
-    setNotice("Printer not connected — the browser print dialog opened instead.");
+    setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
   };
 
   /** One click: EVERY bill's individual GRN slip. QZ sends them
@@ -548,14 +547,14 @@ export default function SupplierLedgerApp({
         setError("The bills could not be loaded for printing.");
         return;
       }
-      if (invoicePrinter) {
+      {
         let sent = 0;
         for (const slip of slips) {
-          if (await qzPrintHtml(invoicePrinter, retailGrnSlipHtml(slip))) sent += 1;
+          if (await sendRetailSlipHtmlDirect({ printer: invoicePrinter, html: retailGrnSlipHtml(slip) })) sent += 1;
           else break;
         }
         if (sent === slips.length) {
-          setNotice(`${sent} bill slips sent to ${invoicePrinter}.`);
+          setNotice(`${sent} bill slips sent to the printer.`);
           return;
         }
         if (sent > 0) {
@@ -565,8 +564,7 @@ export default function SupplierLedgerApp({
           return;
         }
       }
-      printReceiptHtmlViaBrowser(retailGrnSlipsBatchHtml(slips));
-      setNotice("Printer not connected — the browser print dialog opened instead.");
+      setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
     } catch {
       setError("The bills could not be loaded for printing. Please check the connection and try again.");
     } finally {
@@ -618,12 +616,12 @@ export default function SupplierLedgerApp({
 
   const printPaymentSlip = async (slip: PaymentSlipInput) => {
     const html = retailPaymentSlipHtml({ ...slip, design: receiptDesign });
-    if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
-      setNotice(`Payment slip sent to ${invoicePrinter}.`);
+    const sentTo = await sendRetailSlipHtmlDirect({ printer: invoicePrinter, html });
+      if (sentTo) {
+        setNotice(`Payment slip sent to ${sentTo}.`);
       return;
     }
-    printReceiptHtmlViaBrowser(html);
-    setNotice("Printer not connected — the browser print dialog opened instead.");
+    setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
   };
 
   const recordPayment = async () => {

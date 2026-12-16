@@ -57,7 +57,7 @@ async function fetchJson(
   path: string,
   init: RequestInit,
   timeoutMs: number,
-): Promise<{ ok?: unknown; version?: unknown; printers?: unknown; error?: unknown } | null> {
+): Promise<{ ok?: unknown; version?: unknown; printers?: unknown; error?: unknown; printer?: unknown } | null> {
   if (typeof window === "undefined" || typeof fetch === "undefined") return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -97,15 +97,29 @@ export function clearAsanPrintCache(): void {
 
 /** The Windows printer names AsanPrint can see on this PC, or
  *  null when AsanPrint is not running. Never throws. */
+/** Virtual file-saving "printers" (owner Dec 16: slip PDF file
+ *  Documents mein save ho rahi thi — band). Never offer or use
+ *  these for a slip. */
+export function isVirtualPrinterName(name: string | null | undefined): boolean {
+  return /print to pdf|microsoft xps|xps document|onenote|send to onenote|\bfax\b|pdfcreator|cutepdf|dopdf|adobe pdf|foxit.*pdf|pdf24|bullzip|primopdf|nitro pdf/i.test(
+    String(name || ""),
+  );
+}
+
 export async function asanPrintPrinters(): Promise<string[] | null> {
   const body = await fetchJson("/printers", { method: "GET" }, STATUS_TIMEOUT_MS);
   if (body?.ok !== true || !Array.isArray(body.printers)) return null;
-  return body.printers.filter((p): p is string => typeof p === "string");
+  return body.printers.filter(
+    (p): p is string => typeof p === "string" && !isVirtualPrinterName(p),
+  );
 }
 
 export interface AsanPrintResult {
   ok: boolean;
   error?: string;
+  /** Actual printer the service sent to (it resolves a real
+   *  printer itself when the configured name is missing/PDF). */
+  printer?: string;
 }
 
 /** Send a plain-text slip to a named Windows printer via
@@ -137,7 +151,11 @@ export async function printViaAsanPrint(
     },
     PRINT_TIMEOUT_MS,
   );
-  if (body?.ok === true) return { ok: true };
+  if (body?.ok === true)
+    return {
+      ok: true,
+      printer: typeof body.printer === "string" ? body.printer : undefined,
+    };
   return {
     ok: false,
     error: typeof body?.error === "string" ? body.error : "unreachable",

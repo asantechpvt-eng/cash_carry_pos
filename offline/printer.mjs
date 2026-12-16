@@ -39,20 +39,51 @@ function powershell(script) {
   return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
 }
 
+/** Virtual "printers" that save a FILE instead of printing
+ *  (owner Dec 16: "Print Notification file saved Documents —
+ *  slip band, seedha printer, no PDF file, memory full na ho").
+ *  A slip must NEVER go to one of these: Windows Print to PDF
+ *  silently saves a PDF into Documents on every bill and fills
+ *  the disk. They are hidden from the printer list and refused
+ *  as a print target / default fallback. */
+const VIRTUAL_PRINTER_RE =
+  /print to pdf|microsoft xps|xps document|onenote|send to onenote|\bfax\b|pdfcreator|cutepdf|dopdf|adobe pdf|foxit.*pdf|pdf24|bullzip|primopdf|nitro pdf/i;
+
+export function isVirtualPrinter(name) {
+  return VIRTUAL_PRINTER_RE.test(String(name || ""));
+}
+
+/** Pick the real printer for a slip: exact configured name when
+ *  it is a real printer, else a thermal-looking real printer
+ *  (POS/80/thermal/receipt in the name), else the real default,
+ *  else the first real printer. Virtual/PDF never wins. */
+export function pickRealPrinter(requested, known, defaultName) {
+  const real = (known || []).filter((n) => n && !isVirtualPrinter(n));
+  if (requested && real.includes(requested)) return requested;
+  const thermal = real.find((n) => /pos|80|thermal|receipt|slip/i.test(n));
+  if (thermal) return thermal;
+  if (defaultName && real.includes(defaultName)) return defaultName;
+  return real[0] || null;
+}
+
 export async function listPrinters(env = process.env) {
   if (IS_WINDOWS && !env.OFFLINE_LPSTAT) {
     const { ok, stdout } = await powershell(
       "Get-Printer | ForEach-Object { $_.Name }",
     );
     if (!ok) return [];
-    return stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).sort();
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((n) => n && !isVirtualPrinter(n))
+      .sort();
   }
   const { ok, stdout } = await run(env.OFFLINE_LPSTAT || "lpstat", ["-p"]);
   if (!ok) return [];
   const names = [];
   for (const line of stdout.split("\n")) {
     const m = line.match(/^printer\s+(\S+)\s/);
-    if (m) names.push(m[1]);
+    if (m && !isVirtualPrinter(m[1])) names.push(m[1]);
   }
   return names.sort();
 }
@@ -83,11 +114,11 @@ export function buildPrintJob(text, cut = true) {
 
 export async function printText(printer, text, cut = true, env = process.env) {
   const known = await listPrinters(env);
-  let used = printer;
-  if (!known.includes(used)) {
-    used = (await defaultPrinter(env)) || known[0] || null;
-  }
-  if (!used) return { ok: false, error: "no-printer-found" };
+  // Seedha real printer — configured name, thermal printer, or
+  // real default. A PDF/virtual target (configured OR Windows
+  // default) is refused so no PDF file is ever saved.
+  const used = pickRealPrinter(printer, known, await defaultPrinter(env));
+  if (!used) return { ok: false, error: "no-real-printer-found" };
   const job = buildPrintJob(text, cut);
   if (IS_WINDOWS && !env.OFFLINE_LP) return printRawWindows(used, job);
   return new Promise((resolve) => {

@@ -1,0 +1,57 @@
+; Owner Dec 16: duplicate install (1.1.4 + 1.1.19 dono dikh rahe
+; the) — ek hi app rehni chahye, purani entry saaf, data loss
+; bilkul nahi.
+;
+; Cause: 1.1.4 tak assisted installer tha (custom folder / all
+; users choice), 1.1.5 se one-click per-user. Dono ke uninstall
+; entries alag hive (HKLM/HKCU) ya alag folder mein reh gaye, is
+; liye Windows Apps list mein do entries dikhti hain.
+;
+; Fix: naya install hone ke baad purani doosri jagah wali entry
+; ka uninstaller silent chalao aur stale registry entry saaf
+; karo. DATA KABHI NAHI CHHEDNA: shop data
+; %APPDATA%\CashCarryOfflinePOS mein hai, install folder se
+; alag, aur deleteAppDataOnUninstall false hai — purana
+; uninstaller sirf apni program files hatata hai, data, orders
+; aur figures waisay ke waisay rehte hain.
+
+!macro CleanupOldCashCarryInstall ROOT SUFFIX
+  StrCpy $0 0
+  cleanup_loop_${SUFFIX}:
+    EnumRegKey $1 ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall" $0
+    StrCmp $1 "" cleanup_done_${SUFFIX}
+    ReadRegStr $2 ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
+    StrCmp $2 "Cash & Carry Offline POS" 0 cleanup_next_${SUFFIX}
+    ReadRegStr $3 ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "InstallLocation"
+    ; Apni hi (nayi) entry ko haath nahi lagana.
+    StrCmp $3 $INSTDIR cleanup_next_${SUFFIX}
+    ReadRegStr $4 ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
+    StrCmp $4 "" cleanup_stale_${SUFFIX}
+    StrCmp $3 "" 0 cleanup_run_${SUFFIX}
+    ExecWait '$4 /S'
+    Goto cleanup_stale_${SUFFIX}
+    cleanup_run_${SUFFIX}:
+    ; _?= se uninstaller wahin ruk kar khatam hota hai, ExecWait
+    ; asal completion tak wait karta hai.
+    ExecWait '$4 /S _?=$3'
+    cleanup_stale_${SUFFIX}:
+    ; Uninstaller ke baad bhi entry reh jaye to stale entry saaf.
+    DeleteRegKey ${ROOT} "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1"
+    ; Key delete hone se enumeration shift hoti hai — index wahi
+    ; rakho taake agli entry skip na ho.
+    Goto cleanup_loop_${SUFFIX}
+    cleanup_next_${SUFFIX}:
+    IntOp $0 $0 + 1
+    Goto cleanup_loop_${SUFFIX}
+  cleanup_done_${SUFFIX}:
+!macroend
+
+!macro customInstall
+  !insertmacro CleanupOldCashCarryInstall HKCU hkcu
+  !insertmacro CleanupOldCashCarryInstall HKLM hklm
+  ; Purana uninstaller same-name shortcuts hata sakta hai — naye
+  ; install ki taraf dobara bana do, ek hi icon/entry rahegi.
+  CreateShortCut "$DESKTOP\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
+  CreateDirectory "$SMPROGRAMS\Cash & Carry Offline POS"
+  CreateShortCut "$SMPROGRAMS\Cash & Carry Offline POS\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
+!macroend

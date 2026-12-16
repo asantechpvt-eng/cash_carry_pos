@@ -27,3 +27,22 @@ test("update installs silently and relaunches, no dialog", () => {
   assert.match(main, /if \(manual\) updateInstallArmed = true/);
   assert.match(main, /if \(updateInstallArmed\) installUpdateSilently\(\)/);
 });
+
+test("duplicate old install entry cleaned, data untouched (owner Dec 16)", () => {
+  assert.equal(pkg.build.nsis.include, "build/installer.nsh");
+  assert.equal(pkg.build.appId, "com.asanaipos.cashcarry.offline");
+  assert.equal(pkg.build.productName, "Cash & Carry Offline POS");
+  const nsh = readFileSync(join(__dirname, "build/installer.nsh"), "utf8");
+  // Both hives scanned by exact display name; own entry skipped.
+  assert.match(nsh, /CleanupOldCashCarryInstall HKCU/);
+  assert.match(nsh, /CleanupOldCashCarryInstall HKLM/);
+  assert.match(nsh, /StrCmp \$2 "Cash & Carry Offline POS"/);
+  assert.match(nsh, /StrCmp \$3 \$INSTDIR/);
+  // Old uninstaller silent; stale entry removed; shortcut recreated.
+  assert.match(nsh, /ExecWait '\$4 \/S _\?=\$3'/);
+  assert.match(nsh, /DeleteRegKey/);
+  assert.match(nsh, /CreateShortCut "\$DESKTOP\\Cash & Carry Offline POS\.lnk"/);
+  // Data folder is never deleted by the installer script.
+  assert.doesNotMatch(nsh, /RMDir.*CashCarryOfflinePOS/);
+  assert.doesNotMatch(nsh, /Delete.*APPDATA/);
+});

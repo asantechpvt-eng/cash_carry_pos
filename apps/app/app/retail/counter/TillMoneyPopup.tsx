@@ -33,7 +33,7 @@ import AddExpenseModal, {
   type ExpenseHeadOption,
 } from "../expenses/AddExpenseModal";
 import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payment-slip";
-import { printReceiptHtmlViaBrowser } from "@/lib/retail-classic-print";
+import { sendRetailSlipHtmlDirect } from "@/lib/retail-direct-print";
 import { useReceiptDesign } from "../components/ReceiptDesigner";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 
@@ -476,9 +476,13 @@ function ReceivingPopup({
                   type="button"
                   className={`${btnCls} h-10 flex-1`}
                   onClick={() =>
-                    printReceiptHtmlViaBrowser(
-                      retailPaymentSlipHtml({ ...slip, design: receiptDesign }),
-                    )
+                    void sendRetailSlipHtmlDirect({
+                      printer: null,
+                      html: retailPaymentSlipHtml({
+                        ...slip,
+                        design: receiptDesign,
+                      }),
+                    })
                   }
                 >
                   Print Receipt

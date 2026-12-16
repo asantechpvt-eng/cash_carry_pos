@@ -44,12 +44,10 @@ import {
 } from "@/lib/retail-receipt";
 import type { RetailReceiptSettings } from "@/lib/retail-receipt-settings";
 import {
-  printReceiptHtmlViaBrowser,
   retailReceiptToReceiptData,
 } from "@/lib/retail-classic-print";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
-import { qzPrintHtml } from "@/lib/qz-client";
-import { sendRetailBillDirect } from "@/lib/retail-direct-print";
+import { sendRetailBillDirect, sendRetailSlipHtmlDirect } from "@/lib/retail-direct-print";
 import {
   ledgerBills,
   retailLedgerSlipHtml,
@@ -494,12 +492,12 @@ export default function CreditApp({
 
   const printReceiptSlip = async (slip: PaymentSlipInput) => {
     const html = retailPaymentSlipHtml({ ...slip, design: receiptDesign });
-    if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
-      setNotice(`Receipt slip sent to ${invoicePrinter}.`);
+    const sentTo = await sendRetailSlipHtmlDirect({ printer: invoicePrinter, html });
+      if (sentTo) {
+        setNotice(`Receipt slip sent to ${sentTo}.`);
       return;
     }
-    printReceiptHtmlViaBrowser(html);
-    setNotice("Printer not connected — the browser print dialog opened instead.");
+    setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
   };
 
   const recordPayment = async () => {
@@ -693,13 +691,10 @@ export default function CreditApp({
         return;
       }
       if (await sendSlip(receipt)) {
-        setNotice(`Bill slip sent to ${invoicePrinter}.`);
+        setNotice(`Bill slip sent to the printer.`);
         return;
       }
-      printReceiptHtmlViaBrowser(
-        retailReceiptHtml(receipt, { bill: false, printBalance: true }),
-      );
-      setNotice("Printer not connected — the browser print dialog opened instead.");
+      setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
     } catch {
       setError("That bill could not be loaded for printing. Please check the connection and try again.");
     } finally {
@@ -722,12 +717,12 @@ export default function CreditApp({
       outstandingPaisa: selected.outstanding_paisa,
       printedAtIso: new Date().toISOString(),
     });
-    if (invoicePrinter && (await qzPrintHtml(invoicePrinter, html))) {
-      setNotice(`Ledger slip sent to ${invoicePrinter}.`);
+    const sentTo = await sendRetailSlipHtmlDirect({ printer: invoicePrinter, html });
+      if (sentTo) {
+        setNotice(`Ledger slip sent to ${sentTo}.`);
       return;
     }
-    printReceiptHtmlViaBrowser(html);
-    setNotice("Printer not connected — the browser print dialog opened instead.");
+    setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
   };
 
   /** One click: EVERY bill's individual slip. QZ sends them one
@@ -749,14 +744,14 @@ export default function CreditApp({
         setError("The bills could not be loaded for printing.");
         return;
       }
-      if (invoicePrinter) {
+      {
         let sent = 0;
         for (const receipt of receipts) {
           if (await sendSlip(receipt)) sent += 1;
           else break;
         }
         if (sent === receipts.length) {
-          setNotice(`${sent} bill slips sent to ${invoicePrinter}.`);
+          setNotice(`${sent} bill slips sent to the printer.`);
           return;
         }
         if (sent > 0) {
@@ -766,8 +761,7 @@ export default function CreditApp({
           return;
         }
       }
-      printReceiptHtmlViaBrowser(retailLedgerSlipsBatchHtml(receipts));
-      setNotice("Printer not connected — the browser print dialog opened instead.");
+      setNotice("Printer not connected — slip not printed. Connect the printer and try again.");
     } catch {
       setError("The bills could not be loaded for printing. Please check the connection and try again.");
     } finally {

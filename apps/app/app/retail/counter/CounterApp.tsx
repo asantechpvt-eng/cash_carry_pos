@@ -273,7 +273,6 @@ import { apiGet, type ReceiptData } from "@/lib/client";
 import {
   counterPopupBlocksKeyAction,
   openCounterPopupLabels,
-  printReceiptHtmlViaBrowser,
   recentBillsF9Blocked,
   resolveClassicKey,
   retailBillToReceiptData,
@@ -1113,7 +1112,6 @@ export default function CounterApp() {
   // no preview open; opening it never disturbs the armed thermal
   // receipt above.
   const [a4Receipt, setA4Receipt] = useState<RetailReceiptData | null>(null);
-  const printArmedRef = useRef(false);
   // Receipt customisation (092, Xona parity Phase 6): the tenant's
   // logo / thank-you note / "Scan to Pay" QR, loaded once with the
   // counter and passed to every receipt shaping call — fresh sale,
@@ -2983,14 +2981,9 @@ export default function CounterApp() {
     }
   };
 
-  // A reprint arms the print BEFORE the slip renders; fire the print
-  // dialog only once the armed receipt is actually on the page.
-  useEffect(() => {
-    if (lastReceipt && printArmedRef.current) {
-      printArmedRef.current = false;
-      window.print();
-    }
-  }, [lastReceipt]);
+  // Owner Dec 16: slip kabhi browser/PDF dialog mein nahi jayegi
+  // (Windows Print to PDF Documents mein PDF save kar ke memory
+  // bharta tha) — seedha real printer, warna saaf notice.
 
   // Direct print (Nov 2026; chain completed Dec 14, 2026): the
   // silent send for a Classic/Cards receipt or bill, on the Bill
@@ -3005,11 +2998,14 @@ export default function CounterApp() {
   // (which prints once — the operator re-prints from there).
   const tryDirectPrint = useCallback(
     async (receipt: ReceiptData, bill: boolean): Promise<string | null> => {
-      if (!invoicePrinter) return null;
+      // No printer configured still tries direct: the embedded
+      // printer service finds the real thermal printer itself
+      // (owner Dec 16: seedha printer, PDF file kabhi nahi).
       try {
         const copies = Math.max(1, Math.min(5, receipt.copies ?? 1));
+        let sentTo: string | null = null;
         for (let i = 0; i < copies; i++) {
-          const sentTo = await sendRetailBillDirect({
+          sentTo = await sendRetailBillDirect({
             receipt,
             bill,
             printer: invoicePrinter,
@@ -3019,7 +3015,7 @@ export default function CounterApp() {
           });
           if (!sentTo) return null;
         }
-        return invoicePrinter;
+        return sentTo;
       } catch {
         return null;
       }
@@ -6059,8 +6055,7 @@ export default function CounterApp() {
           printSuffix = ` Receipt sent to ${sentTo}.`;
         } else {
           printSuffix =
-            " Printer not connected — the browser print dialog opened instead.";
-          printArmedRef.current = true;
+            " Printer not connected — slip not printed. Connect the printer and use Print Last.";
           setLastReceipt({ ...receipt });
         }
       }
@@ -6084,9 +6079,7 @@ export default function CounterApp() {
           if (sentTo) {
             printSuffix += ` Stickers sent to ${sentTo}.`;
           } else {
-            printReceiptHtmlViaBrowser(retailStickersHtml(labels));
-            printSuffix +=
-              " Stickers opened in the browser print dialog.";
+            printSuffix += " Label printer not connected — stickers not printed.";
           }
         }
       }
@@ -7250,10 +7243,9 @@ export default function CounterApp() {
         setNotice(`Receipt sent to ${sentTo}.`);
         return;
       }
-      printArmedRef.current = true;
       setLastReceipt(receipt);
       setNotice(
-        "Printer not connected — the browser print dialog opened instead.",
+        "Printer not connected — slip not printed. Connect the printer and use Print Last.",
       );
     } catch {
       setErrorMsg(
@@ -7602,16 +7594,12 @@ export default function CounterApp() {
         if (sentTo) {
           setNotice(`${refundText} Receipt sent to ${sentTo}.`);
         } else {
-          printArmedRef.current = true;
           setNotice(
-            `${refundText} Printer not connected — the browser print dialog opened instead.`,
+            `${refundText} Printer not connected — slip not printed.`,
           );
         }
       } else {
-        printArmedRef.current = true;
-        setNotice(
-          `${refundText} The return slip opened in the browser print dialog.`,
-        );
+        setNotice(`${refundText} Slip not printed.`);
       }
       setLastReceipt(receipt);
       await load();
@@ -7689,16 +7677,12 @@ export default function CounterApp() {
         if (sentTo) {
           setNotice(`${refundText} Receipt sent to ${sentTo}.`);
         } else {
-          printArmedRef.current = true;
           setNotice(
-            `${refundText} Printer not connected — the browser print dialog opened instead.`,
+            `${refundText} Printer not connected — slip not printed.`,
           );
         }
       } else {
-        printArmedRef.current = true;
-        setNotice(
-          `${refundText} The return slip opened in the browser print dialog.`,
-        );
+        setNotice(`${refundText} Slip not printed.`);
       }
       setLastReceipt(receipt);
       await load();
@@ -7734,9 +7718,8 @@ export default function CounterApp() {
         return;
       }
       setNotice(
-        "Printer not connected — the browser print dialog opened instead.",
+        "Printer not connected — slip not printed. Connect the printer and try again.",
       );
-      printArmedRef.current = true;
       setLastReceipt(duplicate);
       return;
     }
@@ -7856,11 +7839,8 @@ export default function CounterApp() {
       setNotice(`Bill sent to ${sentTo}.`);
       return;
     }
-    printReceiptHtmlViaBrowser(
-      retailReceiptHtml(data, { bill: true, printBalance }),
-    );
     setNotice(
-      "Printer not connected — the bill opened in the browser print dialog.",
+      "Printer not connected — bill not printed. Connect the printer and try again.",
     );
   };
 

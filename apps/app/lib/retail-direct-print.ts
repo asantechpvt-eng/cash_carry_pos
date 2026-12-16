@@ -19,6 +19,7 @@
 
 import {
   isAsanPrintRunning,
+  isVirtualPrinterName,
   printViaAsanPrint,
 } from "./asanprint-client";
 import { qzAvailable, qzPrintHtml } from "./qz-client";
@@ -93,8 +94,15 @@ export async function sendRetailBillDirect(input: {
   printer: string | null;
   printBalance?: boolean;
 }): Promise<string | null> {
-  const printer = input.printer?.trim();
-  if (!printer) return null;
+  // Owner Dec 16: slip seedha printer par, PDF file kabhi nahi.
+  // No printer configured — or a virtual PDF printer configured —
+  // no longer drops to the browser dialog (whose Windows default
+  // "Microsoft Print to PDF" saved a PDF into Documents on every
+  // bill): the embedded printer service resolves the real thermal
+  // printer itself and refuses virtual targets.
+  const configured = input.printer?.trim();
+  const printer =
+    configured && !isVirtualPrinterName(configured) ? configured : null;
   try {
     if (await isAsanPrintRunning()) {
       const logo = isAlkareemShopName(input.receipt.tenant_name);
@@ -104,15 +112,16 @@ export async function sendRetailBillDirect(input: {
         logo,
       });
       const sent = await printViaAsanPrint(
-        printer,
+        printer ?? "POS-80",
         text,
         logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
       );
-      if (sent.ok) return printer;
+      if (sent.ok) return sent.printer || printer || "POS-80";
     }
   } catch {
     // fall through to QZ
   }
+  if (!printer) return null;
   try {
     if (await qzAvailable()) {
       const html = retailReceiptHtml(input.receipt, {
@@ -127,6 +136,63 @@ export async function sendRetailBillDirect(input: {
   return null;
 }
 
+/** Plain-text form of a slip HTML document, for the embedded
+ *  thermal printer (text only). Layout tables become lines. */
+export function slipHtmlToText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(div|tr|p|li|h[1-6]|table)>/gi, "\n")
+    .replace(/<\/td>/gi, "  ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Send one slip HTML document (payment / ledger slip) straight
+ *  to the real printer: embedded printer text first (auto real
+ *  printer, PDF refused), then QZ HTML. Null = not printed —
+ *  caller shows a notice, NEVER the browser/PDF dialog
+ *  (owner Dec 16: PDF file Documents mein save band). */
+export async function sendRetailSlipHtmlDirect(input: {
+  printer: string | null;
+  html: string;
+}): Promise<string | null> {
+  if (!input.html) return null;
+  const configured = input.printer?.trim();
+  const printer =
+    configured && !isVirtualPrinterName(configured) ? configured : null;
+  try {
+    if (await isAsanPrintRunning()) {
+      const sent = await printViaAsanPrint(
+        printer ?? "POS-80",
+        slipHtmlToText(input.html),
+      );
+      if (sent.ok) return sent.printer || printer || "POS-80";
+    }
+  } catch {
+    // fall through to QZ
+  }
+  if (!printer) return null;
+  try {
+    if ((await qzAvailable()) && (await qzPrintHtml(printer, input.html))) {
+      return printer;
+    }
+  } catch {
+    // not printed
+  }
+  return null;
+}
+
 /** Send one HTML document (labels / A4 / report sheet) silently
  *  to a named printer via QZ Tray. Returns the printer name, or
  *  null for the browser-dialog fallback. Never throws. */
@@ -135,7 +201,7 @@ export async function sendRetailHtmlDirect(input: {
   html: string;
 }): Promise<string | null> {
   const printer = input.printer?.trim();
-  if (!printer || !input.html) return null;
+  if (!printer || isVirtualPrinterName(printer) || !input.html) return null;
   try {
     if ((await qzAvailable()) && (await qzPrintHtml(printer, input.html))) {
       return printer;

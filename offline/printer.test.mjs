@@ -3,7 +3,46 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildPrintJob, startPrinter } from "./printer.mjs";
+import {
+  buildPrintJob,
+  isVirtualPrinter,
+  pickRealPrinter,
+  startPrinter,
+} from "./printer.mjs";
+
+test("virtual PDF printers are refused — slip seedha real printer (owner Dec 16)", () => {
+  for (const n of [
+    "Microsoft Print to PDF",
+    "Microsoft XPS Document Writer",
+    "OneNote for Windows 10",
+    "Fax",
+    "PDFCreator",
+  ]) {
+    assert.equal(isVirtualPrinter(n), true, n);
+  }
+  for (const n of ["POS-80", "POS-80 Series", "HP LaserJet", "BlackCopper 80mm"]) {
+    assert.equal(isVirtualPrinter(n), false, n);
+  }
+  // Configured PDF + Windows default PDF: thermal real printer wins.
+  assert.equal(
+    pickRealPrinter(
+      "Microsoft Print to PDF",
+      ["Microsoft Print to PDF", "POS-80 Series", "HP LaserJet"],
+      "Microsoft Print to PDF",
+    ),
+    "POS-80 Series",
+  );
+  // Exact real configured name wins.
+  assert.equal(
+    pickRealPrinter("HP LaserJet", ["POS-80", "HP LaserJet"], "POS-80"),
+    "HP LaserJet",
+  );
+  // Only virtual printers: nothing prints, no PDF file saved.
+  assert.equal(
+    pickRealPrinter("POS-80", ["Microsoft Print to PDF"], "Microsoft Print to PDF"),
+    null,
+  );
+});
 
 test("print job: ESC @ head, text, feeds + GS V 0 cut tail", () => {
   const job = buildPrintJob("HELLO", true);
