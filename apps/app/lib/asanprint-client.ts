@@ -125,7 +125,37 @@ export interface AsanPrintResult {
 /** Send a plain-text slip to a named Windows printer via
  *  AsanPrint. Never throws; { ok: false } means the caller
  *  falls through to QZ / the browser dialog. */
-export async function printViaAsanPrint(
+// Persistent serial print queue (owner Dec 16: slip late/ruk/
+// miss na, exact once): jobs print one by one in order, an
+// identical job already queued/just printed is not sent twice.
+let printQueue: Promise<unknown> = Promise.resolve();
+const recentPrintJobs = new Map<string, number>();
+export function printViaAsanPrint(
+  printer: string,
+  text: string,
+  logoRasterBase64?: string | null,
+): Promise<AsanPrintResult> {
+  const key = `${printer}\n${text}`;
+  const now = Date.now();
+  if (now - (recentPrintJobs.get(key) ?? 0) < 10_000) {
+    return Promise.resolve({ ok: true, printer });
+  }
+  recentPrintJobs.set(key, now);
+  const job = printQueue.then(async () => {
+    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64);
+    if (!result.ok && result.error === "unreachable") {
+      clearAsanPrintCache();
+      await new Promise((r) => setTimeout(r, 800));
+      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64);
+    }
+    if (!result.ok) recentPrintJobs.delete(key);
+    return result;
+  });
+  printQueue = job.catch(() => undefined);
+  return job;
+}
+
+async function printViaAsanPrintOnce(
   printer: string,
   text: string,
   logoRasterBase64?: string | null,

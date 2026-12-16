@@ -2043,6 +2043,10 @@ export default function CounterApp() {
   const refreshCatalog = useCallback(() => {
     void load(branchId, counterNo);
   }, [branchId, counterNo, load]);
+  // F6 cost / F8 profit dynamic (owner Dec 16): toggle par fresh
+  // catalog, stale cache price/cost nahi.
+  const refreshCatalogRef = useRef(refreshCatalog);
+  refreshCatalogRef.current = refreshCatalog;
 
   // Header refresh button (Dec 5 2026): data-only refetch —
   // catalog/settings, recent sales, salespersons, banks and the
@@ -2637,7 +2641,7 @@ export default function CounterApp() {
       if (action === "toggle-profit") {
         // Owner/supervisor only (canViewMargin): for a cashier F8
         // does nothing — no cost data exists on their client.
-        if (canViewMarginRef.current) setRailProfitShown((v) => !v);
+        if (canViewMarginRef.current) { setRailProfitShown((v) => !v); refreshCatalogRef.current(); }
         return;
       }
       if (action === "delete-row-prompt") {
@@ -2647,7 +2651,7 @@ export default function CounterApp() {
       if (action === "toggle-cost") {
         // F6 (Nov 30 ~20:28): cost readout — same margin gate as
         // F8; a cashier's F6 does nothing.
-        if (canViewMarginRef.current) setRailCostShown((v) => !v);
+        if (canViewMarginRef.current) { setRailCostShown((v) => !v); refreshCatalogRef.current(); }
         return;
       }
       if (action === "toggle-print") {
