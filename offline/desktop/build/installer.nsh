@@ -54,6 +54,14 @@
   CreateShortCut "$DESKTOP\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
   CreateDirectory "$SMPROGRAMS\Cash & Carry Offline POS"
   CreateShortCut "$SMPROGRAMS\Cash & Carry Offline POS\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
+  ; Windows startup auto-launch (owner Dec 16): sign-in par POS
+  ; khud khulay. Saved Main/Counter role app-data mein hai aur
+  ; yahan bilkul nahi chheda jata, har computer apne role mein
+  ; khulega. Purani disabled StartupApproved entry bhi saaf karo
+  ; taake Task Manager ki purani OFF setting auto-launch na roke.
+  SetShellVarContext current
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Cash & Carry Offline POS" '"$INSTDIR\Cash & Carry Offline POS.exe" --startup'
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Cash & Carry Offline POS"
 !macroend
 
 ; Owner Dec 16: uninstall -> reinstall par purani Counter setting
@@ -69,5 +77,7 @@
     SetShellVarContext current
     Delete "$APPDATA\CashCarryOfflinePOS\offline-role.json"
     Delete "$APPDATA\CashCarryOfflinePOS\firewall-asked.json"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Cash & Carry Offline POS"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Cash & Carry Offline POS"
   ${endIf}
 !macroend

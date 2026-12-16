@@ -15,6 +15,7 @@ const {
   broadcastTargets, unicastTargets, chooseReplyHost, localIpv4Addresses,
 } = require("./discovery.cjs");
 const firewall = require("./firewall.cjs");
+const { ensureAutoLaunch } = require("./startup.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
@@ -132,7 +133,7 @@ function waitForApp(timeoutMs = 180_000) {
       if (Date.now() - started > timeoutMs) {
         return reject(new Error("POS app did not start in time. See offline-pos.log in the app data folder."));
       }
-      setTimeout(tryOnce, 1000);
+      setTimeout(tryOnce, 250);
     };
     tryOnce();
   });
@@ -209,6 +210,8 @@ function splashWindow() {
     height: 320,
     resizable: false,
     autoHideMenuBar: true,
+    show: true,
+    backgroundColor: "#0f3d1e",
     title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
@@ -1449,6 +1452,10 @@ async function boot() {
   mkdirSync(DATA_DIR, { recursive: true });
   rotateLog();
   settleUpdateMarkerOnBoot();
+  // Windows sign-in par app khud khulay. Ye sirf startup entry
+  // self-heal karta hai; saved Main/Counter role bilkul nahi
+  // chhedta, is liye har computer apne role mein hi khulta hai.
+  ensureAutoLaunch(app, { log });
   const roleCfg = readRoleConfig();
   if (!roleCfg) {
     // Fresh install (or role reset): pehli screen hamesha
@@ -1461,8 +1468,11 @@ async function boot() {
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
   startDiscoveryResponder();
   startLanUpdateServer();
-  ensureMainFirewall();
   const splash = splashWindow();
+  // Firewall netsh checks synchronous hain; splash/launcher ko
+  // rok kar fast open slow na karein. POS start ke saath peeche
+  // check ho jayega, counters ke liye rule phir bhi ensure hoga.
+  setImmediate(ensureMainFirewall);
   // A previous POS may still be serving (crash/restart overlap):
   // reuse it instead of starting a second copy that dies on the
   // busy port and takes the database down with it.
@@ -1564,10 +1574,14 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
   });
-  app.whenReady().then(boot);
+  app.whenReady().then(() => boot()).catch((e) => {
+    log(`Boot failed: ${e.message}`);
+    showStartupError("The POS could not start. Your shop data is safe. Please press Retry.");
+  });
   app.on("window-all-closed", () => {
     if (transitioning) return;
     stopAll();
