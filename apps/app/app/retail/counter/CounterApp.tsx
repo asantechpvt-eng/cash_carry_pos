@@ -10059,15 +10059,6 @@ export default function CounterApp() {
                 Give Change bar. */}
           </dl>
 
-          {belowCostPopup && (
-            <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-label="Discount blocked">
-              <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
-                <p className="text-base font-bold text-red-400">Discount blocked</p>
-                <p className="mt-2 text-sm text-ink">{belowCostPopup}</p>
-                <button type="button" autoFocus onClick={() => setBelowCostPopup(null)} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
-              </div>
-            </div>
-          )}
           {errorMsg && (
             <p className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200">
               <span className="min-w-0 flex-1">{errorMsg}</span>
@@ -11381,6 +11372,15 @@ export default function CounterApp() {
         />
       )}
 
+      {belowCostPopup && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-label="Discount blocked">
+          <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
+            <p className="text-base font-bold text-red-400">Discount blocked</p>
+            <p className="mt-2 text-sm text-ink">{belowCostPopup}</p>
+            <button type="button" autoFocus onClick={() => setBelowCostPopup(null)} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
+          </div>
+        </div>
+      )}
       {/* Manual (bill-less) return (192) — opened from the
           Classic Return panel / Cards Recent Bills. The rate
           default is the catalog retail price net of the item's
