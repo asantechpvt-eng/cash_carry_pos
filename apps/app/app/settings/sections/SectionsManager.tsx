@@ -271,7 +271,7 @@ export default function SectionsManager() {
               className={inputCls}
               value={vendorName}
               onChange={(e) => setVendorName(e.target.value)}
-              placeholder="e.g. Dairy Wala"
+              placeholder="e.g. Dairy Supplier"
               required
             />
           </Field>

@@ -484,12 +484,12 @@ export default function UsersApp() {
 
   async function onDeleteUser(u: RetailUserRow) {
     const ok = window.confirm(
-      `Delete ${u.full_name}?\n\nLogin band ho jayega. Sales, ledger aur saari history preserve rahegi — kuch delete nahi hoga history se.`,
+      `Delete ${u.full_name}?\n\nLogin will be disabled. Sales, ledger and all history will be preserved — no history will be deleted.`,
     );
     if (!ok) return;
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}`, { method: "DELETE" });
-    }, `${u.full_name} deleted — login band, history preserve hai.`);
+    }, `${u.full_name} deleted — login disabled, history preserved.`);
   }
 
   async function onToggleActive(u: RetailUserRow) {
@@ -761,7 +761,7 @@ export default function UsersApp() {
                                     className={btnDangerCls}
                                     disabled={busy}
                                     onClick={() => void onDeleteUser(u)}
-                                    title="Delete this user — login band, history preserve"
+                                    title="Delete this user — login disabled, history preserved"
                                   >
                                     Delete
                                   </button>

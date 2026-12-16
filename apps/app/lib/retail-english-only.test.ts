@@ -7,7 +7,7 @@
 // Run: node --test lib/retail-english-only.test.ts (from apps/app).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -29,7 +29,36 @@ const FILES = [
 // case-insensitive). "godown" as a kind value is internal; the
 // visible label is Warehouse, so only the capitalised label and
 // the plural in sentences are banned here.
-const BANNED = [/\bmaal\b/i, /\bgodowns\b/i, /"Godown"/, />Godown</, /\bkarkhana\b/i];
+const BANNED = [
+  /\bmaal\b/i, /\bgodowns\b/i, /"Godown"/, />Godown</, /\bkarkhana\b/i,
+  // Distinctive Roman-Urdu visible phrases (owner Dec 16: Main
+  // computer connect screen English only, all screens + offline
+  // launcher). Comments are stripped before scanning; internal
+  // keys and the shop address are not visible UI sentences.
+  /\bkarein\b/i, /\blikhein\b/i, /\bmaslan\b/i, /\btayyar\b/i,
+  /\bdobara\b/i, /\bnahi\b/i, /\bmil gaya\b/i, /\bho raha\b/i,
+  /\bho gaya\b/i, /\bkhud\b/i, /\blekin\b/i, /\bsaari\b/i,
+  /\brahegi\b/i, /\bjayega\b/i, /\baayega\b/i, /\bchahye\b/i,
+  /\blogin band\b/i, /\bDairy Wala\b/i,
+];
+
+function collect(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...collect(path));
+    else if (/\.(tsx?|jsx?|cjs|mjs)$/.test(name) && !name.includes(".test.")) out.push(path);
+  }
+  return out;
+}
+
+function visibleSource(path: string) {
+  return readFileSync(path, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
+}
 
 test("retail UI strings carry no Roman Urdu (Dec 15 sweep)", () => {
   for (const rel of FILES) {
@@ -42,6 +71,35 @@ test("retail UI strings carry no Roman Urdu (Dec 15 sweep)", () => {
       assert.ok(!banned.test(src), `${rel} still shows Roman Urdu: ${banned}`);
     }
   }
+});
+
+test("all retail screens and offline launcher screens are English only", () => {
+  const roots = [
+    join(here, "../app/retail"),
+    join(here, "../app/components"),
+    join(here, "../app/login"),
+    join(here, "../app/settings/sections"),
+    join(here, "../../../offline/desktop"),
+  ];
+  const files = [
+    ...roots.flatMap((root) => collect(root)),
+    join(here, "../../../offline/launcher.mjs"),
+  ];
+  assert.ok(files.length > 100, `guard scanned only ${files.length} files`);
+  for (const path of files) {
+    // Bakery-only Karkhana nav/keys are not Cash & Carry screens.
+    const src = visibleSource(path)
+      .split("\n")
+      .filter((l) => !l.includes("/bakery/karkhana") && !l.includes('label: "Karkhana"'))
+      .join("\n");
+    for (const banned of BANNED) {
+      assert.ok(!banned.test(src), `${path} still shows Roman Urdu: ${banned}`);
+    }
+  }
+  const main = readFileSync(join(here, "../../../offline/desktop/main.cjs"), "utf8");
+  assert.ok(main.includes("Connecting to the main computer"));
+  assert.ok(main.includes("Main computer not found automatically?"));
+  assert.ok(main.includes("owner is logged in — connecting"));
 });
 
 test("the English replacements are in place", () => {

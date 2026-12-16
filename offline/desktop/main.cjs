@@ -988,9 +988,9 @@ ipcMain.handle("offline:set-manual-main", async (_event, ip) => {
   const clean = String(ip || "").trim();
   if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(clean) ||
       clean.split(".").some((n) => Number(n) > 255)) {
-    return { ok: false, status: "Sahi IP likhein, maslan 192.168.1.8" };
+    return { ok: false, status: "Enter a correct IP address, for example 192.168.1.8" };
   }
-  if (!counterSetManualMain) return { ok: false, status: "Counter screen tayyar nahi, dobara try karein." };
+  if (!counterSetManualMain) return { ok: false, status: "Counter screen is not ready. Please try again." };
   return counterSetManualMain(clean);
 });
 
@@ -1184,7 +1184,7 @@ function mainServerLoadingHtml() {
 </style></head><body>
   <div class="badge">AK</div>
   <h1>Cash &amp; Carry Offline POS</h1>
-  <p>Main computer se connect ho raha hai…</p>
+  <p>Connecting to the main computer…</p>
   <div class="spin"></div>
 </body></html>`);
 }
@@ -1220,9 +1220,9 @@ function mainServerOffHtml(savedIp = "") {
     <button class="ghost" onclick="window.offlineSetup.checkUpdate()">Check for update</button>
   </div>
   <div class="manual">
-    <h2>Main computer khud nahi mil raha?</h2>
-    <p>Main computer ka IP likh kar test karein. IP main computer par
-    Settings &gt; Network mein milega, maslan 192.168.1.8</p>
+    <h2>Main computer not found automatically?</h2>
+    <p>Enter the main computer IP address and test it. You can find the IP on the main computer in
+    Settings &gt; Network, for example 192.168.1.8</p>
     <div class="line">
       <input id="ip" inputmode="decimal" placeholder="192.168.1.8" value="${savedIp}">
       <button class="retry" onclick="testMain(this)">Test &amp; Connect</button>
@@ -1233,11 +1233,11 @@ function mainServerOffHtml(savedIp = "") {
     async function testMain(btn){
       var ip=document.getElementById('ip').value.trim();
       var st=document.getElementById('status');
-      btn.textContent='Testing…'; st.textContent='Main computer check ho raha hai…';
+      btn.textContent='Testing…'; st.textContent='Checking the main computer…';
       try{
         var r=await window.offlineSetup.setManualMain(ip);
-        st.textContent=r&&r.status?r.status:'Check ho gaya.';
-      }catch(e){ st.textContent='Check nahi ho saka, dobara try karein.'; }
+        st.textContent=r&&r.status?r.status:'Check complete.';
+      }catch(e){ st.textContent='Check could not be completed. Please try again.'; }
       btn.textContent='Test & Connect';
     }
   </script>
@@ -1378,17 +1378,17 @@ async function bootCounter(cfg) {
     log(`Manual main IP set from counter screen: ${ip}; testing.`);
     const found = await discoverMain(cfg, 4000, false);
     if (!found) {
-      return { ok: false, status: `Is IP (${ip}) par main computer nahi mila. Main computer ON aur same Wi-Fi/wire par check karein.` };
+      return { ok: false, status: `Main computer was not found at this IP (${ip}). Check that the main computer is ON and on the same Wi-Fi or wired network.` };
     }
     if (found.ownerReady !== true) {
-      return { ok: false, status: `Main computer mil gaya (${found.host}), lekin owner account login nahi hai. Main par owner login karein, counter khud connect ho jayega.` };
+      return { ok: false, status: `Main computer found (${found.host}), but the owner account is not logged in. Log in as owner on the main computer and this counter will connect automatically.` };
     }
     const reachable = await probeMain(found.host, found.port);
     if (!reachable) {
-      return { ok: false, status: `Main computer mil gaya (${found.host}), lekin POS page nahi khula. Main par Windows Firewall mein Yes karein.` };
+      return { ok: false, status: `Main computer found (${found.host}), but the POS page did not open. Press Yes in Windows Firewall on the main computer.` };
     }
     void check();
-    return { ok: true, status: `Main computer mil gaya (${found.host}), owner login hai — connect ho raha hai…` };
+    return { ok: true, status: `Main computer found (${found.host}), owner is logged in — connecting…` };
   };
   await mainWindow.loadURL(mainServerLoadingHtml());
   checkForUpdates(false);
