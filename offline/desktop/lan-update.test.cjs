@@ -150,3 +150,36 @@ test("helper exact PID + wait cap, marker 2 fails no loop", () => {
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 2 }, version: "1.1.38", now: 10**13 }), "wait");
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 1 }, version: "1.1.40", now: 10**13 }), "complete");
 });
+
+test("download hang par timeout, counter phansta nahi (owner Dec 16)", async () => {
+  const http = require("node:http");
+  const { createHash } = require("node:crypto");
+  const dir = tempDir();
+  const payload = Buffer.alloc(1024, 7);
+  const manifest = {
+    app: "cash-carry-offline-pos", version: "9.9.9",
+    file: "CashCarry-Offline-POS-Setup-9.9.9.exe",
+    size: payload.length,
+    sha256: createHash("sha256").update(payload).digest("hex"),
+  };
+  // Server headers bhej kar chup ho jata hai — purana code yahin
+  // hamesha ke liye phans jata tha.
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Length": payload.length });
+    res.write(payload.subarray(0, 10));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      downloadLanUpdate({
+        host: "127.0.0.1", port: server.address().port, manifest,
+        destDir: dir, inactivityTimeoutMs: 300, totalTimeoutMs: 5000,
+      }),
+      /timed out/,
+    );
+    assert.equal(existsSync(join(dir, `${manifest.file}.part`)), false);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+  }
+});

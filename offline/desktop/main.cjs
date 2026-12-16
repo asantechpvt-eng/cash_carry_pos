@@ -678,6 +678,9 @@ async function lanUpdateFromMain(found) {
   if (Date.now() - lastLanAttemptAt < 5 * 60_000) return false;
   lanUpdating = true;
   lastLanAttemptAt = Date.now();
+  let updatingScreenShown = false;
+  const prevUrl = mainWindow && !mainWindow.isDestroyed()
+    ? mainWindow.webContents.getURL() : "";
   try {
     const manifest = await checkLanUpdate({
       host: found.host, port: found.updatePort || LAN_UPDATE_PORT,
@@ -694,6 +697,7 @@ async function lanUpdateFromMain(found) {
     log(`Updating counter v${VERSION} -> v${manifest.version} from the main computer (${found.host}).`);
     updateState = { status: "downloading", percent: 0, version: manifest.version };
     if (mainWindow && !mainWindow.isDestroyed()) {
+      updatingScreenShown = true;
       await mainWindow.loadURL(lanUpdatingHtml(manifest.version));
     }
     const installer = await downloadLanUpdate({
@@ -728,6 +732,17 @@ async function lanUpdateFromMain(found) {
   } catch (e) {
     updateState = { status: "error", percent: null, version: null };
     log(`Counter LAN update: ${e.message}`);
+    // Timeout recovery (owner Dec 16: update screen phans gayi,
+    // app khule): download fail/timeout par counter wapas apni
+    // screen par khulta hai — update screen par kabhi atka nahi
+    // rehta. 5-minute cooldown ke baad khud dobara koshish hogi.
+    if (updatingScreenShown && mainWindow && !mainWindow.isDestroyed()) {
+      const backUrl = prevUrl && !prevUrl.startsWith("data:")
+        ? prevUrl
+        : `http://${found.host}:${found.port || APP_PORT}/login`;
+      log("Counter update did not finish; reopening the counter screen.");
+      await mainWindow.loadURL(backUrl).catch(() => {});
+    }
     return false;
   } finally {
     lanUpdating = false;

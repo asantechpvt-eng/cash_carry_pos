@@ -174,29 +174,53 @@ async function checkLanUpdate({ host, port = LAN_UPDATE_PORT, currentVersion }) 
 // progress, then verify exact size + SHA-256 before it is ever
 // run. A failed check deletes the partial file and throws — the
 // counter keeps selling on its current version.
-async function downloadLanUpdate({ host, port = LAN_UPDATE_PORT, manifest, destDir, onProgress = () => {} }) {
+async function downloadLanUpdate({
+  host, port = LAN_UPDATE_PORT, manifest, destDir, onProgress = () => {},
+  inactivityTimeoutMs = 60_000, totalTimeoutMs = 10 * 60_000,
+}) {
   mkdirSync(destDir, { recursive: true });
   const dest = join(destDir, manifest.file);
   const part = `${dest}.part`;
   rmSync(part, { force: true });
   await new Promise((resolve, reject) => {
-    const req = http.get({ host, port, path: "/package.exe" }, (res) => {
-      if (res.statusCode !== 200) {
-        res.resume();
-        return reject(new Error(`Main computer update download failed (${res.statusCode}).`));
-      }
-      let received = 0;
-      const out = createWriteStream(part);
-      res.on("data", (d) => {
-        received += d.length;
-        onProgress(Math.max(0, Math.min(100, Math.round((received / manifest.size) * 100))));
-      });
-      res.pipe(out);
-      out.on("finish", () => out.close(resolve));
-      out.on("error", reject);
-      res.on("error", reject);
+    // Timeout recovery (owner Dec 16: counter update screen phans
+    // gayi, app khule): download hang ho to screen hamesha ke liye
+    // atki rehti thi. 60s tak koi data na aye ya kul 10 minute se
+    // zyada lage to download rukta hai, error ata hai aur counter
+    // apni purani screen par wapas khul jata hai.
+    let settled = false;
+    const fail = (e) => { if (!settled) { settled = true; reject(e); } };
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    const req = http.get(
+      { host, port, path: "/package.exe", timeout: inactivityTimeoutMs },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return fail(new Error(`Main computer update download failed (${res.statusCode}).`));
+        }
+        let received = 0;
+        const out = createWriteStream(part);
+        res.on("data", (d) => {
+          received += d.length;
+          onProgress(Math.max(0, Math.min(100, Math.round((received / manifest.size) * 100))));
+        });
+        res.pipe(out);
+        out.on("finish", () => out.close(done));
+        out.on("error", fail);
+        res.on("error", fail);
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy();
+      fail(new Error("Main computer update download timed out; counter opens normally and will retry."));
     });
-    req.on("error", reject);
+    req.on("error", fail);
+    const totalTimer = setTimeout(() => {
+      req.destroy();
+      fail(new Error("Main computer update download timed out; counter opens normally and will retry."));
+    }, totalTimeoutMs);
+    if (totalTimer.unref) totalTimer.unref();
+    req.on("close", () => clearTimeout(totalTimer));
   }).catch((e) => { rmSync(part, { force: true }); throw e; });
   const size = statSync(part).size;
   const sha256 = await sha256File(part);

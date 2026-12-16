@@ -87,3 +87,9 @@ test("LAN package-ready retry + reconnect/login trigger (owner Dec 16)", () => {
   // Package-not-ready par cooldown reset: agla check phir koshish.
   assert.match(main, /lastLanAttemptAt = 0; \/\/ package may appear any moment/);
 });
+
+test("update screen phanse to counter wapas khulta hai (owner Dec 16)", () => {
+  assert.match(main, /updatingScreenShown = true/);
+  assert.match(main, /reopening the counter screen/);
+  assert.match(main, /await mainWindow\.loadURL\(backUrl\)/);
+});
