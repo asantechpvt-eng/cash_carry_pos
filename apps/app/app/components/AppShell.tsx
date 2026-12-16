@@ -181,6 +181,7 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/counter", label: "Sale And Return", icon: IconTill },
   { href: "/retail/dashboard", label: "Retail Dashboard", icon: IconOwner },
   { href: "/retail/day-close", label: "Shift Close", icon: IconClock },
+  { href: "/retail/counter-history", label: "Counter History", icon: IconClock },
   // Owner Day Close (owner Dec 9, 2026 ~19:44: "ak day close ham
   // ny owner k liye b bnana hai" — owner Dec 11 ~10:11: sidebar
   // name "Day Close", beside the cashier Shift Close) — the whole
@@ -513,6 +514,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // bakery / department-store cashier, who sees their OWN day-close
   // (D2: navCashierDayViewAllowed + the scoped API).
   "/retail/day-close": ["owner", "supervisor"],
+  "/retail/counter-history": ["owner", "supervisor"],
   "/retail/owner-day-close": ["owner", "supervisor"],
   // Retail Reports (DoE Train B): the C6/C7 report hub —
   // owner/supervisor only, matching the report APIs
@@ -633,6 +635,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/transfers",
   "/retail/counter",
   "/retail/day-close",
+  "/retail/counter-history",
   "/retail/owner-day-close",
   "/retail/reports",
   "/retail/schemes",
@@ -716,6 +719,7 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/transfers": "retail_catalog",
   "/retail/counter": "retail_counter",
   "/retail/day-close": "retail_counter",
+  "/retail/counter-history": "retail_counter",
   "/retail/owner-day-close": "retail_counter",
   "/retail/dashboard": "retail_counter",
   "/retail/reports": "retail_counter",
@@ -783,6 +787,7 @@ const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   // require reports_view for retail.
   "/retail/dashboard": ["reports_view"],
   "/retail/day-close": ["day_close"],
+  "/retail/counter-history": ["reports_view"],
   // Owner Day Close is owner/supervisor only: a cashier's day_close
   // tick (session + own Shift Close) must not open it.
   "/retail/owner-day-close": ["reports_view"],

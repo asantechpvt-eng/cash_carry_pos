@@ -184,6 +184,7 @@ const RETAIL_VISIBLE_HREFS = [
   "/retail/counter",
   "/retail/dashboard",
   "/retail/day-close",
+  "/retail/counter-history",
   "/retail/owner-day-close",
   "/retail/reports",
   "/retail/schemes",
@@ -252,7 +253,7 @@ test("retail menu: Counter holds Sale And Return + both closes, upar", () => {
   assert.equal(grouped[0].id, "daily");
   assert.deepEqual(
     grouped[0].items.map((i) => i.href),
-    ["/retail/counter", "/retail/day-close", "/retail/owner-day-close"],
+    ["/retail/counter", "/retail/day-close", "/retail/counter-history", "/retail/owner-day-close"],
   );
   assert.equal(retailNavGroupForHref("/retail/credit"), "customer");
   assert.equal(retailNavGroupForHref("/retail/ledgers/suppliers"), "supplier");

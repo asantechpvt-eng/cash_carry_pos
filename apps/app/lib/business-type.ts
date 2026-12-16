@@ -541,6 +541,7 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/payroll",
   "/retail/counter",
   "/retail/dashboard",
+  "/retail/counter-history",
   "/retail/day-close",
   "/retail/owner-day-close",
   "/retail/credit",

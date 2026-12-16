@@ -218,6 +218,7 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   // Counter — roz ka kaam sab se upar (owner Dec 16: plain professional group names only).
   "/retail/counter": "daily",
   "/retail/day-close": "daily",
+  "/retail/counter-history": "daily",
   "/retail/owner-day-close": "daily",
   // Dashboard
   "/": "dashboard",

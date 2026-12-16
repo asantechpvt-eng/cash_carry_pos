@@ -658,14 +658,14 @@ function MoneyCells({ row }: { row: GroupRow }) {
 
 const MONEY_HEADS = ["Bills", "Gross Sales", "Returns", "Net Sales", "Discount", "Cash (Cash+)", "Card", "Credit", "Split"];
 
-export default function DashboardApp() {
+export default function DashboardApp({ mode = "overview" }: { mode?: "overview" | "counter_history" }) {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   // Counter History tab (owner Dec 16): har counter/system ki
   // session history alag, exact, no mix.
-  const [dashboardTab, setDashboardTab] = useState<"overview" | "counter_history">("overview");
+  const dashboardTab = mode;
   const [historyCounter, setHistoryCounter] = useState<string>("all");
   // (T9 3.6) Supplier payments due this week — its own fetch so
   // a failure never blanks the dashboard.
@@ -833,7 +833,7 @@ export default function DashboardApp() {
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Retail Dashboard"
+        title={mode === "counter_history" ? "Counter History" : "Retail Dashboard"}
         subtitle="Business Overview first (yesterday, last 7 days, this month and this year, today's performance, balances and stock values), then this month's Xona view (Total Sale, Total Profit, Pending Payment, Total Expense, charts and top products), then today across every branch — sales, estimated gross profit, stock value and credit outstanding. Prices for all branches are managed from Product Price."
         back="sidebar"
         actions={
@@ -905,50 +905,19 @@ export default function DashboardApp() {
       )}
       {loading && !data && <p className="mt-4 text-sm text-muted">Loading dashboard…</p>}
 
-      {data && (
-        <div className="mt-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Dashboard tabs">
-          {(
-            [
-              ["overview", "Overview"],
-              ["counter_history", "Counter History"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={dashboardTab === key}
-              onClick={() => setDashboardTab(key)}
-              className={
-                dashboardTab === key
-                  ? "rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2 text-sm font-black text-white ring-1 ring-[#d4a017]/70"
-                  : "rounded-full border border-[#d9c48f] bg-white px-4 py-2 text-sm font-extrabold text-[#641414]"
-              }
-            >
-              {label}
-            </button>
-          ))}
-          {dashboardTab === "counter_history" && (
-            <label className="ml-auto flex items-center gap-2 text-sm text-muted">
-              Counter
-              <select
-                className={selectCls}
-                value={historyCounter}
-                onChange={(e) => setHistoryCounter(e.target.value)}
-                aria-label="Counter history filter"
-              >
-                <option value="all">All counters</option>
-                {(data.counter_history?.counters ?? []).map((c) => (
-                  <option
-                    key={`${c.branch_id ?? ""}::${c.counter_no}`}
-                    value={`${c.branch_id ?? ""}::${c.counter_no}`}
-                  >
-                    {c.branch_name ? `${c.branch_name} · ` : ""}Counter {c.counter_no}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+      {data && dashboardTab === "counter_history" && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <label className="ml-auto flex items-center gap-2 text-sm text-muted">
+            Counter
+            <select className={selectCls} value={historyCounter} onChange={(e) => setHistoryCounter(e.target.value)} aria-label="Counter history filter">
+              <option value="all">All counters</option>
+              {(data.counter_history?.counters ?? []).map((c) => (
+                <option key={`${c.branch_id ?? ""}::${c.counter_no}`} value={`${c.branch_id ?? ""}::${c.counter_no}`}>
+                  {c.branch_name ? `${c.branch_name} · ` : ""}Counter {c.counter_no}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
       {data && dashboardTab === "counter_history" && (
