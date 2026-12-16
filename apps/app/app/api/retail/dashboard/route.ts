@@ -44,6 +44,10 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  summarizeCounterHistory,
+  type CounterSessionHistoryRow,
+} from "@/lib/retail-counter-history";
 
 // GET /api/retail/dashboard?branch=<id|all> — the Retail Owner
 // Dashboard (Retail POS C3): today's sales, the gross profit
@@ -554,9 +558,99 @@ export async function GET(req: Request) {
         split_paisa: r.split_paisa,
       }));
 
+    // Counter History tab (owner Dec 16): har counter/system ki
+    // session history alag — last 30 shift days, one row per
+    // (branch, counter, date) session with that session's own
+    // sales matched by the same triple. Branch scope applies;
+    // a cashier-scoped view sees only sessions they opened.
+    const histVals: unknown[] = [date];
+    let histWhere = "c.business_date > $1::date - 30 AND c.business_date <= $1::date";
+    if (scope.branchId !== null) {
+      histVals.push(scope.branchId);
+      histWhere += ` AND c.branch_id = $${histVals.length}`;
+    }
+    if (scope.cashierUserId !== null) {
+      histVals.push(scope.cashierUserId);
+      histWhere += ` AND c.opened_by = $${histVals.length}`;
+    }
+    const histRes = await client.query(
+      `SELECT c.id, c.branch_id, b.name AS branch_name, c.counter_no,
+              c.business_date::text AS business_date,
+              c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
+              c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
+              c.opened_at, c.closed_at,
+              ou.full_name AS opened_by_name,
+              cu.full_name AS counted_by_name,
+              COALESCE(sa.bills, 0) AS bills,
+              COALESCE(sa.net_sales_paisa, 0) AS net_sales_paisa,
+              COALESCE(sa.cash_sales_paisa, 0) AS cash_sales_paisa,
+              COALESCE(sa.card_sales_paisa, 0) AS card_sales_paisa,
+              COALESCE(sa.credit_sales_paisa, 0) AS credit_sales_paisa
+         FROM retail_cash_counts c
+         LEFT JOIN branches b ON b.id = c.branch_id
+         LEFT JOIN users ou ON ou.id = c.opened_by
+         LEFT JOIN users cu ON cu.id = c.counted_by
+         LEFT JOIN LATERAL (
+           SELECT count(*)::int AS bills,
+                  COALESCE(SUM(s.total_paisa - s.returned_paisa), 0) AS net_sales_paisa,
+                  COALESCE(SUM(CASE WHEN s.payment_method = 'cash'
+                    THEN LEAST(COALESCE(s.amount_received_paisa, s.total_paisa), s.total_paisa) - s.returned_refund_paisa
+                    ELSE 0 END), 0)
+                  + COALESCE((SELECT SUM((leg->>'amountPaisa')::bigint)
+                                FROM retail_sales ss
+                                CROSS JOIN LATERAL jsonb_array_elements(
+                                  CASE WHEN jsonb_typeof(ss.split_legs) = 'array' THEN ss.split_legs ELSE '[]'::jsonb END
+                                ) AS leg
+                               WHERE ss.status = 'completed' AND ss.payment_method = 'split'
+                                 AND leg->>'method' = 'cash'
+                                 AND ss.branch_id IS NOT DISTINCT FROM c.branch_id
+                                 AND ss.counter_no = c.counter_no
+                                 AND ${shiftDateSql("ss.created_at", shift)} = c.business_date), 0)
+                    AS cash_sales_paisa,
+                  COALESCE(SUM(CASE WHEN s.payment_method = 'card' THEN s.total_paisa - s.returned_paisa ELSE 0 END), 0) AS card_sales_paisa,
+                  COALESCE(SUM(CASE WHEN s.payment_method = 'credit' THEN s.total_paisa - s.returned_paisa ELSE 0 END), 0) AS credit_sales_paisa
+             FROM retail_sales s
+            WHERE s.status = 'completed'
+              AND s.branch_id IS NOT DISTINCT FROM c.branch_id
+              AND s.counter_no = c.counter_no
+              AND ${shiftDateSql("s.created_at", shift)} = c.business_date
+         ) sa ON true
+        WHERE ${histWhere}
+        ORDER BY c.business_date DESC, b.name, c.counter_no, c.created_at DESC
+        LIMIT 300`,
+      histVals,
+    );
+    const counterHistory: CounterSessionHistoryRow[] = histRes.rows.map((r) => ({
+      id: r.id as string,
+      branch_id: (r.branch_id as string | null) ?? null,
+      branch_name: (r.branch_name as string | null) ?? null,
+      counter_no: num(r.counter_no),
+      business_date: String(r.business_date).slice(0, 10),
+      status: r.counted_cash_paisa === null ? "open" : "closed",
+      opened_by_name: (r.opened_by_name as string | null) ?? null,
+      counted_by_name: (r.counted_by_name as string | null) ?? null,
+      opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
+      closed_at: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
+      opening_float_paisa: num(r.float_paisa),
+      bills: num(r.bills),
+      net_sales_paisa: num(r.net_sales_paisa),
+      cash_sales_paisa: num(r.cash_sales_paisa),
+      card_sales_paisa: num(r.card_sales_paisa),
+      credit_sales_paisa: num(r.credit_sales_paisa),
+      expected_cash_paisa: r.expected_cash_paisa === null ? null : num(r.expected_cash_paisa),
+      counted_cash_paisa: r.counted_cash_paisa === null ? null : num(r.counted_cash_paisa),
+      variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
+      deposit_paisa: num(r.deposit_paisa ?? 0),
+      next_float_paisa: r.next_float_paisa === null ? null : num(r.next_float_paisa),
+    }));
+
     return {
       date,
       branches: meta.branches,
+      counter_history: {
+        sessions: counterHistory,
+        counters: summarizeCounterHistory(counterHistory),
+      },
       branch_filter: scope.branchId ?? "all",
       scope: {
         role: (role ?? "").toLowerCase(),

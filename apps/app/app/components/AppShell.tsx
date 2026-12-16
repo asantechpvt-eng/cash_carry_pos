@@ -1200,7 +1200,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // baaki roles see just the header Sync + Connected badge — the
   // badge is not clickable and the popup never renders for them.
   // The owner ticks "Sync connection popup" in Users to grant it.
-  const syncPopupAllowed = canOpenSyncPopup(me?.role, myPermissions);
+  // Sync main only (owner Dec 16): counter system par Sync button
+  // nahi, sirf chota dot badge. Popup sirf main computer par.
+  const isCounterSystem = syncInfo?.role === "counter";
+  const syncPopupAllowed =
+    !isCounterSystem && canOpenSyncPopup(me?.role, myPermissions);
   useEffect(() => {
     if (syncOpen && !syncPopupAllowed) setSyncOpen(false);
   }, [syncOpen, syncPopupAllowed]);
@@ -2973,7 +2977,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       non-clickable pill (no popup, no settings
                       click) until the owner ticks "Sync
                       connection popup" for them in Users. */}
-                  {syncInfo && (syncPopupAllowed ? (
+                  {syncInfo && (isCounterSystem ? (
+                    <span
+                      title={syncInfo.configured ? "Connected to main computer" : "Main computer not connected"}
+                      aria-label={syncInfo.configured ? "Connected to main computer" : "Main computer not connected"}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#d9c48f] bg-white shadow-sm"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${syncInfo.configured ? "bg-[#22c55e]" : "bg-[#d4a017]"}`}
+                      />
+                    </span>
+                  ) : syncPopupAllowed ? (
                     <button
                       type="button"
                       title={syncInfo.configured ? (syncInfo.lastSyncAt ? `Sync — Connected · Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Sync — Connected") : "Sync — Not connected"}
@@ -2992,17 +3007,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     </button>
                   ) : (
                     <span
-                      title={syncInfo.configured ? "Sync — Connected" : "Sync — Not connected"}
-                      aria-label="Sync"
-                      className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#d4a017]/70"
+                      title={syncInfo.configured ? "Connected" : "Not connected"}
+                      aria-label={syncInfo.configured ? "Connected" : "Not connected"}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#d9c48f] bg-white shadow-sm"
                     >
-                      <IconRefresh className={`h-3 w-3 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
-                      <span>Sync</span>
-                      {/* Dot only (owner Dec 16): green = connected,
-                          default gold dot = not connected. No word. */}
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-[#34d399]" : "bg-[#f5c542]"}`}
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${syncInfo.configured ? "bg-[#22c55e]" : "bg-[#d4a017]"}`}
                       />
                     </span>
                   ))}

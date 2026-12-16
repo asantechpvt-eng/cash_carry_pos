@@ -570,3 +570,23 @@ test("wholesale typed phir retail same item: same price qty merge, diff price se
   assert.equal(bill[0].qty * (bill[0].unitPricePaisa ?? 0), 160000);
   assert.equal(duplicateRateLine([w], rSame), null);
 });
+
+test("05 CABLE dono taraf: retail 220-20=200 net, wholesale typed 200 — qty merge, duplicate nahi", () => {
+  const retail = { ...line("r", "cable", 1), rateMode: "retail" as const, unitPricePaisa: 22000, netUnitPricePaisa: 20000 };
+  const wholesale = { ...line("w", "cable", 1), rateMode: "wholesale" as const, unitPricePaisa: 20000, netUnitPricePaisa: 20000 };
+  // Wholesale pehle, retail baad mein.
+  let bill = addBillLine([wholesale], retail);
+  assert.equal(bill.length, 1);
+  assert.equal(bill[0].qty, 2);
+  assert.equal(duplicateRateLine([wholesale], retail), null);
+  // Retail pehle, wholesale baad mein.
+  bill = addBillLine([retail], wholesale);
+  assert.equal(bill.length, 1);
+  assert.equal(bill[0].qty, 2);
+  assert.equal(duplicateRateLine([retail], wholesale), null);
+  // Net alag (wholesale 190) — separate line + warning, total exact.
+  const w190 = { ...wholesale, key: "w2", unitPricePaisa: 19000, netUnitPricePaisa: 19000 };
+  bill = addBillLine([retail], w190);
+  assert.equal(bill.length, 2);
+  assert.equal(duplicateRateLine([retail], w190)?.key, "r");
+});

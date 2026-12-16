@@ -32,7 +32,7 @@ export default function UnitDiscountInput({
 }) {
   const [text, setText] = useState<string | null>(null);
   const liveText =
-    unitDiscPaisa > 0 ? String(Math.round(unitDiscPaisa) / 100) : "";
+    unitDiscPaisa > 0 ? String(Math.round(unitDiscPaisa) / 100) : "0";
   return (
     <input
       className={className}

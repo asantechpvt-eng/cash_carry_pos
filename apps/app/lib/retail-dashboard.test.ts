@@ -165,14 +165,18 @@ test("groupBy=branch: branch names carried, rows sum to the totals", () => {
   );
 });
 
-test("groupBy=counter: sorted by counter number, rows sum to the totals", () => {
+test("groupBy=counter: har branch ka counter alag, rows sum to the totals", () => {
   const r = summarizeRetailSales(ROWS, "counter");
+  // Main Counter 1, Main Counter 2, North Counter 1 — North ka
+  // Counter 1 Main ke Counter 1 mein mix nahi hota.
   assert.deepEqual(
-    r.rows.map((x) => x.counter_no),
-    [1, 2],
+    r.rows.map((x) => `${x.branch_name}:${x.counter_no}`),
+    ["Main Branch:1", "Main Branch:2", "North Branch:1"],
   );
-  assert.equal(r.rows[0].bills, 3);
+  assert.equal(r.rows[0].bills, 2);
+  assert.equal(r.rows[0].credit_paisa, 0);
   assert.equal(r.rows[1].card_paisa, 23000);
+  assert.equal(r.rows[2].credit_paisa, 9000);
   assert.equal(
     r.rows.reduce((s, x) => s + x.total_paisa, 0),
     r.totals.total_paisa,

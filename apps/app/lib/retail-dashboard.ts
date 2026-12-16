@@ -56,7 +56,9 @@ function groupKey(
 ): string {
   if (groupBy === "day") return row.sale_date;
   if (groupBy === "branch") return row.branch_id;
-  return String(row.counter_no);
+  // Counter history alag (owner Dec 16): Counter 1 in Branch 1 and
+  // Counter 1 in Branch 2 are different tills — never one figure.
+  return `${row.branch_id}::${row.counter_no}`;
 }
 
 /**
@@ -89,8 +91,8 @@ export function summarizeRetailSales(
         ...bucket,
         key,
         date: groupBy === "day" ? key : null,
-        branch_id: groupBy === "branch" ? first.branch_id : null,
-        branch_name: groupBy === "branch" ? first.branch_name : null,
+        branch_id: groupBy === "day" ? null : first.branch_id,
+        branch_name: groupBy === "day" ? null : first.branch_name,
         counter_no: groupBy === "counter" ? first.counter_no : null,
       };
     },
@@ -98,7 +100,10 @@ export function summarizeRetailSales(
 
   out.sort((a, b) => {
     if (groupBy === "day") return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-    if (groupBy === "counter") return (a.counter_no ?? 0) - (b.counter_no ?? 0);
+    if (groupBy === "counter") {
+      const bn2 = (a.branch_name ?? "").localeCompare(b.branch_name ?? "");
+      return bn2 || (a.counter_no ?? 0) - (b.counter_no ?? 0);
+    }
     const an = (a.branch_name ?? "").toLowerCase();
     const bn = (b.branch_name ?? "").toLowerCase();
     if (an !== bn) return an < bn ? -1 : 1;

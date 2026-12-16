@@ -425,6 +425,8 @@ export interface CartLine {
    *  pehle wholesale line par Default Discount nahi lagta, price
    *  bhi nahi badalta. Absent (purani held bill) = bill mode. */
   rateMode?: RetailCounterRate;
+  /** Net unit price after discount — duplicate merge identity. */
+  netUnitPricePaisa?: number;
 }
 /** (189, Candela completion T6) One return line riding the open
  *  bill (Candela L1): a line of a COMPLETED bill being taken
@@ -709,6 +711,24 @@ export default function CounterApp() {
   }, [notice]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [belowCostPopup, setBelowCostPopup] = useState<string | null>(null);
+  // Discount popup OK (owner Dec 16): field khali na ho — purani
+  // value wapas dikhe aur focus usi field par jaye.
+  const belowCostReturnFocusRef = useRef<HTMLInputElement | null>(null);
+  const openBelowCostPopup = (msg: string) => {
+    const active = document.activeElement;
+    belowCostReturnFocusRef.current =
+      active instanceof HTMLInputElement ? active : null;
+    setBelowCostPopup(msg);
+  };
+  const closeBelowCostPopup = () => {
+    setBelowCostPopup(null);
+    const field = belowCostReturnFocusRef.current;
+    belowCostReturnFocusRef.current = null;
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.select();
+    });
+  };
   const [busy, setBusy] = useState(false);
   // (Audit fix Dec 15, duplicate bill guard) `busy` is state — it
   // flips only on re-render, so a double End in the same tick ran
@@ -1142,6 +1162,7 @@ export default function CounterApp() {
   // the Recent Bills reprint from GET /api/retail/sales/[id].
   const [shopName, setShopName] = useState<string | null>(null);
   const [cashierName, setCashierName] = useState<string | null>(null);
+  const [myRole, setMyRole] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<RetailReceiptData | null>(null);
   // A4 Sales Invoice preview (owner Dec 12, 2026 — Nimbus-style
   // A4): the receipt the preview modal shows + prints. Null =
@@ -2113,6 +2134,7 @@ export default function CounterApp() {
       .then((d) => {
         if (d?.tenant?.name) setShopName(d.tenant.name);
         if (d?.user?.full_name) setCashierName(d.user.full_name);
+        if (d?.role) setMyRole(String(d.role).toLowerCase());
       })
       .catch(() => {});
   }, []);
@@ -3376,9 +3398,49 @@ export default function CounterApp() {
       // to warning + separate line, net exact (average nahi).
       const incomingPricePaisa =
         overridePaisa ?? priceFor(product, unit, qty).unitPricePaisa;
+      // Net unit price dono taraf (owner Dec 16, 05 CABLE):
+      // retail Rs 220 - Rs 20 Default Discount = Rs 200 net;
+      // wholesale typed Rs 200 = Rs 200 net. Net same ho to
+      // qty merge, duplicate line nahi — retail->wholesale aur
+      // wholesale->retail dono. Net alag ho to warning +
+      // separate line, total exact (average nahi).
+      const netUnitFor = (
+        pricePaisa: number,
+        mode: RetailCounterRate,
+        discountPercent: number,
+      ) => {
+        const afterManual = Math.round(
+          (pricePaisa * (100 - Math.min(Math.max(discountPercent, 0), 100))) / 100,
+        );
+        if (mode === "wholesale" || product.not_for_discount) return afterManual;
+        return netUnitPriceAfterDefaultDiscount(
+          afterManual,
+          defaultDiscountValueFromPayload(product.default_discount),
+          unit ? Number(unit.factor_to_base) : 1,
+        );
+      };
+      const incomingDiscountPercent = product.not_for_discount
+        ? 0
+        : (product.markdown_percent ?? 0);
+      const incomingNetPaisa = netUnitFor(
+        incomingPricePaisa,
+        effectiveRate,
+        incomingDiscountPercent,
+      );
+      const linesWithNet = linesRef.current.map((l) => ({
+        ...l,
+        netUnitPricePaisa:
+          l.productId === product.id
+            ? netUnitFor(
+                l.priceOverridePaisa ?? l.unitPricePaisa,
+                l.rateMode ?? "retail",
+                l.discountPercent ?? 0,
+              )
+            : undefined,
+      }));
       const dupRate = counterSettingsRef.current.retail_separate_line_per_scan
         ? null
-        : duplicateRateLine<BillLineIdentity>(linesRef.current, {
+        : duplicateRateLine<BillLineIdentity>(linesWithNet, {
             key: "incoming",
             productId: product.id,
             unitId: unit?.id ?? null,
@@ -3386,10 +3448,11 @@ export default function CounterApp() {
             salespersonId: null,
             rateMode: effectiveRate,
             unitPricePaisa: incomingPricePaisa,
+            netUnitPricePaisa: incomingNetPaisa,
           });
       if (dupRate) {
         setNotice(
-          `"${product.name}" is already on this bill at ${formatPaisa(dupRate.unitPricePaisa ?? 0)}. Added as a separate line at ${formatPaisa(incomingPricePaisa)} so the total stays exact.`,
+          `"${product.name}" is already on this bill at ${formatPaisa(dupRate.netUnitPricePaisa ?? dupRate.unitPricePaisa ?? 0)} net. Added as a separate line at ${formatPaisa(incomingNetPaisa)} net so the total stays exact.`,
         );
       }
       billTouchedRef.current = true;
@@ -3423,6 +3486,7 @@ export default function CounterApp() {
           // until the cashier picks one in the SP Code column.
           salespersonId: null,
           rateMode: effectiveRate,
+          netUnitPricePaisa: incomingNetPaisa,
         };
         // (190, Candela completion T7 — Candela D13) "Separate
         // line per scan": every add is its own line, never a
@@ -3443,9 +3507,19 @@ export default function CounterApp() {
               l.productId === product.id &&
               l.unitId === (unit?.id ?? null) &&
               (l.priceOverridePaisa === overridePaisa ||
-                l.unitPricePaisa === overridePaisa) &&
+                l.unitPricePaisa === overridePaisa ||
+                netUnitFor(
+                  l.priceOverridePaisa ?? l.unitPricePaisa,
+                  l.rateMode ?? "retail",
+                  l.discountPercent ?? 0,
+                ) === incomingNetPaisa) &&
               ((l.rateMode ?? "retail") === effectiveRate ||
-                l.unitPricePaisa === overridePaisa) &&
+                l.unitPricePaisa === overridePaisa ||
+                netUnitFor(
+                  l.priceOverridePaisa ?? l.unitPricePaisa,
+                  l.rateMode ?? "retail",
+                  l.discountPercent ?? 0,
+                ) === incomingNetPaisa) &&
               (l.salespersonId ?? null) === null,
           );
           if (idx === -1) return [...prev, incoming];
@@ -3457,7 +3531,18 @@ export default function CounterApp() {
           };
           return [...prev.slice(0, idx), ...prev.slice(idx + 1), mergedLine];
         }
-        const merged = addBillLine(prev, incoming, { separatePerScan });
+        const prevWithNet = prev.map((l) => ({
+          ...l,
+          netUnitPricePaisa:
+            l.productId === product.id
+              ? netUnitFor(
+                  l.priceOverridePaisa ?? l.unitPricePaisa,
+                  l.rateMode ?? "retail",
+                  l.discountPercent ?? 0,
+                )
+              : undefined,
+        }));
+        const merged = addBillLine(prevWithNet, incoming, { separatePerScan });
         // A merge grows the qty — reprice the merged line at its new
         // qty so a tier reached by merging applies immediately. A
         // set Price override survives the merge (repriceLine keeps
@@ -4571,7 +4656,7 @@ export default function CounterApp() {
     );
   const blockBelowCost = (msg: string | null): boolean => {
     if (!msg) return false;
-    setBelowCostPopup(msg);
+    openBelowCostPopup(msg);
     return true;
   };
   const changeDiscountInputChecked = (value: string) => {
@@ -5146,7 +5231,7 @@ export default function CounterApp() {
         costPaisa: product.cost_paisa ?? 0,
       })
     ) {
-      setBelowCostPopup(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
+      openBelowCostPopup(`"${line?.name ?? product.name}": ${PRICE_BELOW_COST_ERROR}`);
       return;
     }
     if (
@@ -8398,9 +8483,15 @@ export default function CounterApp() {
             type="number"
             min={1}
             aria-label="Counter No."
-            title="Counter No."
+            title={
+              myRole === "owner" || myRole === "supervisor"
+                ? "Counter No. — this system's own till"
+                : "Counter No. — set by the owner in Settings"
+            }
+            readOnly={myRole !== null && myRole !== "owner" && myRole !== "supervisor"}
             value={counterNo}
             onChange={(e) => {
+              if (myRole !== null && myRole !== "owner" && myRole !== "supervisor") return;
               const v = Math.max(1, Math.trunc(Number(e.target.value) || 1));
               setCounterNo(v);
               writeDeviceCounterNo(v);
@@ -11377,7 +11468,7 @@ export default function CounterApp() {
           <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
             <p className="text-base font-bold text-red-400">Discount blocked</p>
             <p className="mt-2 text-sm text-ink">{belowCostPopup}</p>
-            <button type="button" autoFocus onClick={() => setBelowCostPopup(null)} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
+            <button type="button" autoFocus onClick={closeBelowCostPopup} onKeyDown={(e) => { if (e.key === "Escape") closeBelowCostPopup(); }} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
           </div>
         </div>
       )}

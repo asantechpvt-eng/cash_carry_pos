@@ -34,6 +34,19 @@ export interface BillLineIdentity {
   /** Unit price paisa — same price across rate modes merges
    *  (qty barhe, net exact); different price stays separate. */
   unitPricePaisa?: number;
+  /** Net unit price after Default/manual discount — retail
+   *  Rs 220 − Rs 20 discount = Rs 200 net; wholesale typed
+   *  Rs 200 is the SAME net, so qty merges dono taraf. */
+  netUnitPricePaisa?: number;
+}
+
+function sameNetPrice(
+  a: BillLineIdentity,
+  b: BillLineIdentity,
+): boolean {
+  const an = a.netUnitPricePaisa ?? a.unitPricePaisa;
+  const bn = b.netUnitPricePaisa ?? b.unitPricePaisa;
+  return an !== undefined && bn !== undefined && an === bn;
 }
 
 export const roundQty = (qty: number) => Math.round(qty * 1000) / 1000;
@@ -75,11 +88,7 @@ export function addBillLine<T extends BillLineIdentity>(
         // price bilkul same ho to qty merge, net exact wahi.
         // Price alag ho to separate line (warning counter par),
         // net kabhi average/reprice se nahi bigrega.
-        (l.unitPricePaisa !== undefined &&
-          incoming.unitPricePaisa !== undefined &&
-          l.unitPricePaisa === incoming.unitPricePaisa &&
-          l.qty > 0 &&
-          incoming.qty > 0)),
+        (sameNetPrice(l, incoming) && l.qty > 0 && incoming.qty > 0)),
   );
   if (idx === -1) return [...lines, incoming];
   const existing = lines[idx];
@@ -110,15 +119,11 @@ export function duplicateRateLine<T extends BillLineIdentity>(
         l.unitId === incoming.unitId &&
         (l.salespersonId ?? null) === (incoming.salespersonId ?? null) &&
         l.qty > 0 &&
+        !sameNetPrice(l, incoming) &&
         ((l.rateMode ?? "retail") !== (incoming.rateMode ?? "retail") ||
           (l.unitPricePaisa !== undefined &&
             incoming.unitPricePaisa !== undefined &&
-            l.unitPricePaisa !== incoming.unitPricePaisa)) &&
-        !(
-          l.unitPricePaisa !== undefined &&
-          incoming.unitPricePaisa !== undefined &&
-          l.unitPricePaisa === incoming.unitPricePaisa
-        ),
+            l.unitPricePaisa !== incoming.unitPricePaisa)),
     ) ?? null
   );
 }

@@ -212,6 +212,43 @@ interface DashboardResponse {
   }[];
   sales_by_branch: GroupRow[];
   sales_by_counter: GroupRow[];
+  counter_history?: {
+    sessions: {
+      id: string;
+      branch_id: string | null;
+      branch_name: string | null;
+      counter_no: number;
+      business_date: string;
+      status: "open" | "closed";
+      opened_by_name: string | null;
+      counted_by_name: string | null;
+      opened_at: string | null;
+      closed_at: string | null;
+      opening_float_paisa: number;
+      bills: number;
+      net_sales_paisa: number;
+      cash_sales_paisa: number;
+      card_sales_paisa: number;
+      credit_sales_paisa: number;
+      expected_cash_paisa: number | null;
+      counted_cash_paisa: number | null;
+      variance_paisa: number | null;
+      deposit_paisa: number;
+      next_float_paisa: number | null;
+    }[];
+    counters: {
+      branch_id: string | null;
+      branch_name: string | null;
+      counter_no: number;
+      sessions: number;
+      open_sessions: number;
+      bills: number;
+      net_sales_paisa: number;
+      cash_sales_paisa: number;
+      variance_paisa: number;
+      last_business_date: string | null;
+    }[];
+  };
   // (Phase B/D5) Per-branch stock value + credit outstanding (the
   // D2 gap): stock valued at batch cost, credit attributed FIFO
   // (credit sales carry their sale's branch; payments settle the
@@ -626,6 +663,10 @@ export default function DashboardApp() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
+  // Counter History tab (owner Dec 16): har counter/system ki
+  // session history alag, exact, no mix.
+  const [dashboardTab, setDashboardTab] = useState<"overview" | "counter_history">("overview");
+  const [historyCounter, setHistoryCounter] = useState<string>("all");
   // (T9 3.6) Supplier payments due this week — its own fetch so
   // a failure never blanks the dashboard.
   const [paymentsDue, setPaymentsDue] = useState<{
@@ -865,6 +906,159 @@ export default function DashboardApp() {
       {loading && !data && <p className="mt-4 text-sm text-muted">Loading dashboard…</p>}
 
       {data && (
+        <div className="mt-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Dashboard tabs">
+          {(
+            [
+              ["overview", "Overview"],
+              ["counter_history", "Counter History"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={dashboardTab === key}
+              onClick={() => setDashboardTab(key)}
+              className={
+                dashboardTab === key
+                  ? "rounded-full bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2 text-sm font-black text-white ring-1 ring-[#d4a017]/70"
+                  : "rounded-full border border-[#d9c48f] bg-white px-4 py-2 text-sm font-extrabold text-[#641414]"
+              }
+            >
+              {label}
+            </button>
+          ))}
+          {dashboardTab === "counter_history" && (
+            <label className="ml-auto flex items-center gap-2 text-sm text-muted">
+              Counter
+              <select
+                className={selectCls}
+                value={historyCounter}
+                onChange={(e) => setHistoryCounter(e.target.value)}
+                aria-label="Counter history filter"
+              >
+                <option value="all">All counters</option>
+                {(data.counter_history?.counters ?? []).map((c) => (
+                  <option
+                    key={`${c.branch_id ?? ""}::${c.counter_no}`}
+                    value={`${c.branch_id ?? ""}::${c.counter_no}`}
+                  >
+                    {c.branch_name ? `${c.branch_name} · ` : ""}Counter {c.counter_no}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      {data && dashboardTab === "counter_history" && (
+        <div className="retail-scroll mt-2 flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {(data.counter_history?.counters ?? [])
+              .filter(
+                (c) =>
+                  historyCounter === "all" ||
+                  historyCounter === `${c.branch_id ?? ""}::${c.counter_no}`,
+              )
+              .map((c) => (
+                <Card key={`${c.branch_id ?? ""}::${c.counter_no}`} title={`Counter ${c.counter_no}`}>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-faint">
+                    {c.branch_name ?? "Branch"}
+                  </p>
+                  <p className="mt-1 text-xl font-black text-ink">
+                    Counter {c.counter_no}
+                    {c.open_sessions > 0 && (
+                      <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-xs font-extrabold text-emerald-600">
+                        Session ON
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-2 text-sm text-muted">
+                    {c.sessions} session{c.sessions === 1 ? "" : "s"} · {c.bills} bills
+                    {c.last_business_date ? ` · last ${c.last_business_date}` : ""}
+                  </p>
+                  <p className="mt-2 text-sm">
+                    Net Sales{" "}
+                    <strong className="text-ink">{formatPaisa(c.net_sales_paisa)}</strong>
+                    {" · "}Cash{" "}
+                    <strong className="text-emerald-600">{formatPaisa(c.cash_sales_paisa)}</strong>
+                  </p>
+                  <p className={`mt-1 text-sm font-bold ${c.variance_paisa < 0 ? "text-red-600" : c.variance_paisa > 0 ? "text-emerald-600" : "text-muted"}`}>
+                    Difference {c.variance_paisa < 0 ? "−" : c.variance_paisa > 0 ? "+" : ""}
+                    {formatPaisa(Math.abs(c.variance_paisa))}
+                  </p>
+                </Card>
+              ))}
+          </div>
+          <Card title="Session History">
+            {(data.counter_history?.sessions ?? []).filter(
+              (s) =>
+                historyCounter === "all" ||
+                historyCounter === `${s.branch_id ?? ""}::${s.counter_no}`,
+            ).length === 0 ? (
+              <EmptyNote>No counter sessions in the last 30 days.</EmptyNote>
+            ) : (
+              <div className={tableWrapCls}>
+                <table className="w-full text-sm">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className={thCls}>Date</th>
+                      <th className={thCls}>Counter</th>
+                      <th className={thCls}>Opened By</th>
+                      <th className={thCls}>Status</th>
+                      <th className={thNumCls}>Opening</th>
+                      <th className={thNumCls}>Bills</th>
+                      <th className={thNumCls}>Net Sales</th>
+                      <th className={thNumCls}>Cash (Cash+)</th>
+                      <th className={thNumCls}>Expected</th>
+                      <th className={thNumCls}>Counted</th>
+                      <th className={thNumCls}>Difference</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.counter_history?.sessions ?? [])
+                      .filter(
+                        (s) =>
+                          historyCounter === "all" ||
+                          historyCounter === `${s.branch_id ?? ""}::${s.counter_no}`,
+                      )
+                      .map((s) => (
+                        <tr key={s.id} className={trCls}>
+                          <td className={tdCls}>{s.business_date}</td>
+                          <td className={tdCls}>
+                            {s.branch_name ? `${s.branch_name} · ` : ""}Counter {s.counter_no}
+                          </td>
+                          <td className={tdCls}>{s.opened_by_name ?? "—"}</td>
+                          <td className={tdCls}>
+                            <Pill tone={s.status === "open" ? "green" : "neutral"}>
+                              {s.status === "open" ? "Session ON" : "Closed"}
+                            </Pill>
+                          </td>
+                          <td className={tdNumCls}>{formatPaisa(s.opening_float_paisa)}</td>
+                          <td className={tdNumCls}>{s.bills}</td>
+                          <td className={tdNumCls}>{formatPaisa(s.net_sales_paisa)}</td>
+                          <td className={`${tdNumCls} text-emerald-600`}>{formatPaisa(s.cash_sales_paisa)}</td>
+                          <td className={tdNumCls}>
+                            {s.expected_cash_paisa === null ? "—" : formatPaisa(s.expected_cash_paisa)}
+                          </td>
+                          <td className={tdNumCls}>
+                            {s.counted_cash_paisa === null ? "—" : formatPaisa(s.counted_cash_paisa)}
+                          </td>
+                          <td className={`${tdNumCls} font-bold ${s.variance_paisa !== null && s.variance_paisa < 0 ? "text-red-600" : s.variance_paisa !== null && s.variance_paisa > 0 ? "text-emerald-600" : ""}`}>
+                            {s.variance_paisa === null
+                              ? "—"
+                              : `${s.variance_paisa < 0 ? "−" : s.variance_paisa > 0 ? "+" : ""}${formatPaisa(Math.abs(s.variance_paisa))}`}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+      {data && dashboardTab === "overview" && (
         <div className="retail-scroll mt-2 flex flex-col gap-4">
           {/* Business Overview (Xona §3a) — above the Xona month
               view, in Xona's order: period cards, today's
@@ -1368,7 +1562,7 @@ export default function DashboardApp() {
                   <tbody>
                     {data.sales_by_counter.map((row) => (
                       <tr key={`${row.branch_id ?? ""}::${row.counter_no ?? "counter"}`} className={trCls}>
-                        <td className={tdCls}>Counter {row.counter_no}</td>
+                        <td className={tdCls}>{row.branch_name ? `${row.branch_name} · ` : ""}Counter {row.counter_no}</td>
                         <MoneyCells row={row} />
                       </tr>
                     ))}

@@ -34,7 +34,7 @@ export default function LineDiscountAmountInput({
 }) {
   const [text, setText] = useState<string | null>(null);
   const liveText =
-    lineDiscPaisa > 0 ? String(Math.round(lineDiscPaisa) / 100) : "";
+    lineDiscPaisa > 0 ? String(Math.round(lineDiscPaisa) / 100) : "0";
   return (
     <input
       className={className}
