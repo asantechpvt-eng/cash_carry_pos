@@ -1339,6 +1339,16 @@ function probeMain(host, port) {
   });
 }
 
+function loadUrlTimeout(win, url, timeoutMs = 12_000) {
+  return Promise.race([
+    win.loadURL(url),
+    new Promise((_, reject) => setTimeout(
+      () => reject(new Error(`Page load timed out after ${Math.round(timeoutMs / 1000)} seconds: ${url}`)),
+      timeoutMs,
+    )),
+  ]);
+}
+
 async function bootCounter(cfg) {
   if (!cfg.deviceId) {
     cfg = { ...cfg, deviceId: randomUUID() };
@@ -1359,6 +1369,7 @@ async function bootCounter(cfg) {
   let wasReachable = false;
   let pendingLanUpdate = false;
   let checking = false;
+  let checkGeneration = 0;
   let lastWaitLog = 0;
   const waitLog = (msg) => {
     if (Date.now() - lastWaitLog < 60_000) return;
@@ -1377,12 +1388,10 @@ async function bootCounter(cfg) {
     }
     if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
       connectedHost = null;
-      await mainWindow.loadURL(mainServerOffHtml(cfg.mainHost || ""));
+      await loadUrlTimeout(mainWindow, mainServerOffHtml(cfg.mainHost || ""), 5_000).catch(() => {});
     }
   };
-  const check = async () => {
-    if (checking || !mainWindow || mainWindow.isDestroyed()) return;
-    checking = true;
+  const checkOnce = async (generation) => {
     try {
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
@@ -1415,6 +1424,7 @@ async function bootCounter(cfg) {
         const safeMoment = connectedHost === null || reconnected ||
           pendingLanUpdate ||
           url.startsWith("data:") || url.includes("/login");
+        if (generation !== checkGeneration) return;
         if (safeMoment && (await lanUpdateFromMain(found))) return;
       } else if (found) {
         pendingLanUpdate = false;
@@ -1428,6 +1438,7 @@ async function bootCounter(cfg) {
       if (found && found.ownerReady === true && !reachable) {
         waitLog(`Counter waiting: main computer ${host}:${port} answered discovery but the POS page did not open (firewall?).`);
       }
+      if (generation !== checkGeneration) return;
       const ready = reachable;
       if (ready) {
         everConnected = true;
@@ -1443,19 +1454,46 @@ async function bootCounter(cfg) {
             }
           }
           log(`Counter connected to main computer at ${host}:${port}.`);
-          await mainWindow.loadURL(`http://${host}:${port}/`);
+          await loadUrlTimeout(mainWindow, `http://${host}:${port}/`);
         }
       } else {
         await showOff();
       }
     } catch (e) {
       log(`Counter main check: ${e.message}`);
-      await showOff();
-    } finally {
-      checking = false;
+      if (generation === checkGeneration) await showOff();
     }
   };
-  counterRetryNow = check;
+  const check = async (force = false) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (checking && !force) return;
+    if (force && checking) {
+      // Retry ruka hua tha (owner Dec 16: main ON, counter Retry
+      // par atka, khud chale): purani hung check ko stale kar ke
+      // foran nayi reconnect/update check chalao.
+      log("Counter retry forced: clearing a stuck connection check and reconnecting now.");
+    }
+    checking = true;
+    const generation = ++checkGeneration;
+    try {
+      await Promise.race([
+        checkOnce(generation),
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error("Counter connection check timed out; reconnecting automatically.")),
+          25_000,
+        )),
+      ]);
+    } catch (e) {
+      log(`Counter reconnect watchdog: ${e.message}`);
+      if (generation === checkGeneration) {
+        connectedHost = null;
+        await showOff();
+      }
+    } finally {
+      if (generation === checkGeneration) checking = false;
+    }
+  };
+  counterRetryNow = () => check(true);
   counterSetManualMain = async (ip) => {
     cfg.mainHost = ip;
     saveRoleConfig(cfg);
@@ -1474,15 +1512,14 @@ async function bootCounter(cfg) {
     void check();
     return { ok: true, status: `Main computer found (${found.host}), owner is logged in — connecting…` };
   };
-  await mainWindow.loadURL(mainServerLoadingHtml());
+  await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
   checkForUpdates(false);
-  const loop = async () => {
-    await check();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      setTimeout(loop, connectedHost && everConnected ? 5_000 : 3_000);
-    }
-  };
-  loop();
+  // Independent tick: ek check hang ho jaye to loop bhi nahi
+  // rukta; watchdog stale check saaf kar ke khud reconnect/update
+  // karta hai, Retry dabane ki zaroorat nahi.
+  void check();
+  const loopTimer = setInterval(() => { void check(); }, 3_000);
+  if (loopTimer.unref) loopTimer.unref();
 }
 
 // Main computer only: counters cannot reach this computer until

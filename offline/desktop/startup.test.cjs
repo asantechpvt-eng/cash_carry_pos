@@ -72,3 +72,12 @@ test("startup watchdog heals and relaunches instead of hanging on splash", () =>
   assert.match(launcher, /Database port still closed; healing/);
   assert.match(launcher, /lock_timeout: 10_000/);
 });
+
+test("counter retry never sticks: watchdog auto reconnects and updates", () => {
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /Counter retry forced: clearing a stuck connection check/);
+  assert.match(main, /Counter connection check timed out; reconnecting automatically/);
+  assert.match(main, /setInterval\(\(\) => \{ void check\(\); \}, 3_000\)/);
+  assert.match(main, /loadUrlTimeout\(mainWindow, `http:\/\/\$\{host\}:\$\{port\}\/`\)/);
+  assert.match(main, /counterRetryNow = \(\) => check\(true\)/);
+});
