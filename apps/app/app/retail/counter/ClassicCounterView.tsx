@@ -217,6 +217,7 @@ interface ClassicCounterViewProps {
   onOpenTillExpense?: () => void;
   onOpenTillReceiving?: () => void;
   onOpenTillOwnerOut?: () => void;
+  onOpenTillPayment?: () => void;
   entryRef: RefObject<HTMLInputElement | null>;
   /** (Dec 6, owner: a re-scanned item comes to the end updated)
    *  The bill grid's scroll container — CounterApp scrolls it to
@@ -989,6 +990,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onOpenDayClose,
     onOpenMyToday,
     onOpenTillExpense,
+    onOpenTillPayment,
     onOpenTillReceiving,
     onOpenTillOwnerOut,
     entryRef,
@@ -5401,7 +5403,13 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               Alt+R
             </kbd>
           </button>
-          {/* Bottom Search button removed (owner Dec 16): top search + F2 shortcut stay. */}
+          {/* Search button jagah Payment (owner Dec 16): cashier
+              kisi supplier ko yahin se pay kare; top search + F2 stay. */}
+          {onOpenTillPayment && (
+            <button type="button" className={barBtn} onClick={onOpenTillPayment} title="Pay a supplier from this counter — ledger, drawer, My Today and Day Close update exactly">
+              Payment
+            </button>
+          )}
           {onOpenTillExpense && (
             <button type="button" className={barBtn} onClick={onOpenTillExpense} title="Add an expense at this counter — a Cash expense reduces today's expected cash">
               Expense

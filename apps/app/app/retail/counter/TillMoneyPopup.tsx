@@ -38,7 +38,7 @@ import { useReceiptDesign } from "../components/ReceiptDesigner";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 
 
-export type TillMoneyMode = "expense" | "receiving" | "owner_out";
+export type TillMoneyMode = "expense" | "receiving" | "owner_out" | "supplier_payment";
 
 export default function TillMoneyPopup({
   mode,
@@ -55,6 +55,17 @@ export default function TillMoneyPopup({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  if (mode === "supplier_payment") {
+    return (
+      <TillSupplierPaymentPopup
+        branchId={branchId}
+        branchName={branchName}
+        counterNo={counterNo}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+  }
   if (mode === "expense") {
     return (
       <TillExpensePopup
@@ -771,6 +782,321 @@ function ReceivingPopup({
             </button>
           </div>
         </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+// Payment button (owner Dec 16: "Search button jagah Payment
+// button, supplier payment cashier kisi supplier pay") — till se
+// supplier payment, wahi server flow jo Supplier Ledger ka hai:
+// ledger Payment column, journal, Cash drawer minus (Cash- red),
+// Bank Transfer bank minus, My Today / Day Close exact. Slip
+// yahin se print. Permission: supplier_payment (server bhi gate).
+interface PopupSupplier {
+  id: string;
+  name: string;
+  phone: string | null;
+  remaining_balance_paisa: number;
+}
+
+function TillSupplierPaymentPopup({
+  branchId,
+  branchName,
+  counterNo,
+  onClose,
+  onSaved,
+}: {
+  branchId: string;
+  branchName: string;
+  counterNo: number;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [suppliers, setSuppliers] = useState<PopupSupplier[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [supplier, setSupplier] = useState<PopupSupplier | null>(null);
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState("Cash");
+  const [banks, setBanks] = useState<{ id: string; name: string; is_card_bank: boolean }[]>([]);
+  const [bankId, setBankId] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [receiptDesign] = useReceiptDesign("customer_receipt");
+  useEscapeClose(true, onClose);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<{ rows: PopupSupplier[] }>(
+      `/api/retail/ledgers/suppliers?branch=${encodeURIComponent(branchId)}`,
+    )
+      .then((d) => { if (live) setSuppliers(d.rows ?? []); })
+      .catch((e) => { if (live) setError((e as Error).message); });
+    apiGet<{ banks: { id: string; name: string; is_card_bank: boolean }[] }>(
+      "/api/retail/cash/movements?options=receiving",
+    )
+      .then((d) => {
+        if (!live) return;
+        const list = (d.banks ?? []).filter((b) => !b.is_card_bank);
+        setBanks(list);
+        if (list.length === 1) setBankId(list[0].id);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [branchId]);
+
+  const amountPaisa = rupeesToPaisa(amount);
+  const needsBank = method === "Bank Transfer" || method === "Cheque";
+  const complete =
+    supplier !== null &&
+    amountPaisa !== null &&
+    amountPaisa > 0 &&
+    amountPaisa <= supplier.remaining_balance_paisa &&
+    (!needsBank || bankId !== "");
+
+  const visible = (suppliers ?? []).filter((x) => {
+    const q = query.trim().toLowerCase();
+    return !q || x.name.toLowerCase().includes(q) ||
+      (x.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, ""));
+  });
+
+  const save = async () => {
+    if (!complete || busy || !supplier || amountPaisa === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await apiPost<{
+        tx_id?: string;
+        payable_paisa?: number;
+        allocations?: PaymentSlipInput["allocations"];
+        bank_name?: string | null;
+      }>(`/api/retail/ledgers/suppliers/${supplier.id}/payments`, {
+        amountPaisa,
+        method,
+        bankId: needsBank ? bankId : undefined,
+        branchId,
+        note: note.trim() || undefined,
+        date: currentShiftDate(),
+      });
+      let shopName = "AsanTech Retail POS";
+      try {
+        const d = await apiGet<{ receipt?: { shopName?: string } }>("/api/retail/counter");
+        if (d.receipt?.shopName) shopName = d.receipt.shopName;
+      } catch { /* default shop name */ }
+      const balanceAfter = result.payable_paisa ??
+        Math.max(supplier.remaining_balance_paisa - amountPaisa, 0);
+      setSlip({
+        kind: "supplier_payment",
+        slipNo: result.tx_id ? `SPR-${result.tx_id.slice(0, 8).toUpperCase()}` : null,
+        shopName,
+        partyName: supplier.name,
+        partyPhone: supplier.phone,
+        date: new Date().toISOString(),
+        amountPaisa,
+        methodLabel: method,
+        bankName: result.bank_name ?? null,
+        balanceAfterPaisa: balanceAfter,
+        note: note.trim() || null,
+        allocations: result.allocations,
+      });
+      setSavedMsg(
+        `Supplier paid — ${supplier.name} ${formatPaisa(amountPaisa)} (${method}${method === "Cash" ? " · Cash-" : ""}). Balance was ${formatPaisa(supplier.remaining_balance_paisa)}, now ${formatPaisa(balanceAfter)} remains. Ledger, drawer, My Today and Day Close updated. Press Print Receipt for the slip.`,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const methodBtn = (value: string) => (
+    <button
+      key={value}
+      type="button"
+      onClick={() => setMethod(value)}
+      aria-pressed={method === value}
+      className={`h-9 flex-1 rounded-lg border px-2 text-[13px] font-semibold transition active:scale-[0.98] ${
+        method === value
+          ? "border-red-600 bg-red-600 text-white shadow-sm"
+          : "border-line bg-inset text-muted hover:border-red-500 hover:text-ink"
+      }`}
+    >
+      {value}
+    </button>
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Pay Supplier"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[94vh] w-full max-w-[540px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-0.5 flex items-center justify-between">
+          <h2 className="text-lg font-bold text-ink">Pay Supplier</h2>
+          <DialogCloseButton onClose={onClose} />
+        </div>
+        <p className="mb-3 text-xs text-muted">
+          Branch: {branchName} · Counter {counterNo}
+        </p>
+        <ErrorBox error={error} onDismiss={() => setError(null)} />
+        {savedMsg ? (
+          <div className="space-y-3">
+            <p className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
+              {savedMsg}
+            </p>
+            <div className="flex gap-2">
+              {slip && (
+                <button
+                  type="button"
+                  className={`${btnCls} h-10 flex-1`}
+                  onClick={() =>
+                    void sendRetailSlipHtmlDirect({
+                      printer: null,
+                      html: retailPaymentSlipHtml({ ...slip, design: receiptDesign }),
+                    })
+                  }
+                >
+                  Print Receipt
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${btnGhostCls} h-10 flex-1`}
+                onClick={() => { onSaved(savedMsg); onClose(); }}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onKeyDown={handleEnterToNextField}
+            className="space-y-3"
+            onSubmit={(e) => { e.preventDefault(); void save(); }}
+          >
+            <CompactField label="Supplier *">
+              {supplier ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2">
+                  <span className="text-sm font-semibold text-red-900">
+                    {supplier.name}
+                    {supplier.phone ? ` · ${supplier.phone}` : ""} · Balance{" "}
+                    <span className="text-red-700">-{formatPaisa(supplier.remaining_balance_paisa)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-red-800 underline"
+                    onClick={() => setSupplier(null)}
+                  >
+                    Change
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <input
+                    className={compactInputCls}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search supplier name or phone"
+                    aria-label="Search supplier"
+                    autoFocus
+                  />
+                  <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-line">
+                    {suppliers === null ? (
+                      <p className="p-3 text-sm text-muted">Loading suppliers…</p>
+                    ) : visible.length === 0 ? (
+                      <p className="p-3 text-sm text-muted">No supplier found.</p>
+                    ) : (
+                      visible.slice(0, 30).map((x) => (
+                        <button
+                          key={x.id}
+                          type="button"
+                          onClick={() => setSupplier(x)}
+                          className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-sm last:border-b-0 hover:bg-red-50"
+                        >
+                          <span className="font-medium text-ink">
+                            {x.name}
+                            {x.phone ? <span className="text-muted"> · {x.phone}</span> : null}
+                          </span>
+                          <span className={`font-semibold ${x.remaining_balance_paisa > 0 ? "text-red-600" : "text-muted"}`}>
+                            {x.remaining_balance_paisa > 0 ? `-${formatPaisa(x.remaining_balance_paisa)}` : formatPaisa(0)}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </CompactField>
+            <CompactField label="Payment method *">
+              <div className="mt-1 flex gap-1.5">
+                {methodBtn("Cash")}
+                {methodBtn("Bank Transfer")}
+                {methodBtn("Card")}
+                {methodBtn("Cheque")}
+              </div>
+            </CompactField>
+            {needsBank && (
+              <CompactField label="Bank *">
+                <select
+                  className={compactInputCls}
+                  value={bankId}
+                  onChange={(e) => setBankId(e.target.value)}
+                  aria-label="Bank"
+                >
+                  <option value="">Select bank</option>
+                  {banks.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </CompactField>
+            )}
+            <div className="flex gap-3">
+              <CompactField label="Amount (Rs) *" className="w-[170px] shrink-0">
+                <input
+                  className={`${compactInputCls} text-base font-semibold`}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0"
+                  inputMode="decimal"
+                  aria-label="Payment amount in rupees"
+                />
+              </CompactField>
+              <CompactField label="Note (optional)" className="min-w-0 flex-1">
+                <input
+                  className={compactInputCls}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Any detail (optional)"
+                  maxLength={300}
+                  aria-label="Note"
+                />
+              </CompactField>
+            </div>
+            {supplier && amountPaisa !== null && amountPaisa > supplier.remaining_balance_paisa && (
+              <p className="text-xs font-medium text-red-600">
+                Payment is more than the balance {formatPaisa(supplier.remaining_balance_paisa)}.
+              </p>
+            )}
+            <div className="flex gap-2 pt-0.5">
+              <button type="submit" className={`${btnCls} h-10 flex-1`} disabled={!complete || busy}>
+                {busy ? "Saving…" : "Pay Supplier"}
+              </button>
+              <button type="button" className={`${btnGhostCls} h-10`} onClick={onClose}>
+                Cancel
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </div>

@@ -8177,6 +8177,17 @@ export default function CounterApp() {
             </button>
             </>
             )}
+            {canDo("supplier_payment") && (
+            <button
+              type="button"
+              className="shrink-0 rounded-xl border border-red-500/40 bg-red-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-red-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
+              onClick={() => setTillMoneyPopup("supplier_payment")}
+              aria-pressed={tillMoneyPopup === "supplier_payment"}
+              title="Pay a supplier from this counter — ledger, drawer, My Today and Day Close update exactly"
+            >
+              Payment
+            </button>
+            )}
             <button
               type="button"
               className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
@@ -8453,6 +8464,7 @@ export default function CounterApp() {
           onOpenTillExpense={canDo("expenses") ? () => setTillMoneyPopup("expense") : undefined}
           onOpenTillReceiving={canDo("expenses") ? () => setTillMoneyPopup("receiving") : undefined}
           onOpenTillOwnerOut={canDo("expenses") ? () => setTillMoneyPopup("owner_out") : undefined}
+          onOpenTillPayment={canDo("supplier_payment") ? () => setTillMoneyPopup("supplier_payment") : undefined}
           entryRef={classicEntryRef}
           billGridRef={classicGridRef}
           search={search}
