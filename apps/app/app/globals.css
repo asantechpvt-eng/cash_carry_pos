@@ -2175,21 +2175,66 @@ html[data-theme="light"] .brand-logo-light {
    red/gold. text-emerald-* is deliberately NOT remapped: green
    text is the Cash+ / positive-money sense and stays green. */
 /* Premium sidebar (owner Dec 16: "Sidebar pyari premium AK
-   red/gold saaf icons no numbering groups band"): warm gradient
-   panel with a gold edge, rich red/gold group medallions, gold
-   item-icon chips with AK red glyphs, active group = red/gold
-   gradient tint + gold ring, active item = AK red gradient. */
+   red/gold saaf icons no numbering groups band", phir "icons
+   bakwas, bg nahi hona chahye, premium animated type icon"):
+   warm gradient panel with a gold edge, BARE duotone animated
+   icons — no filled circle/chip background anywhere — primary
+   AK red stroke + soft gold/red duotone fill inside the glyph,
+   spring pop + gold glow on hover, gentle float on the active
+   icon, active group = red/gold gradient tint + gold ring,
+   active item = AK red gradient. Research pattern (premium
+   dashboards): thin-line duotone icon, one brand accent, moves
+   on hover, motion off for reduced-motion users. */
+/* Premium gradient panel (owner video reference Dec 16:
+   collapsible sidebar, smooth toggle, gradient theme, premium
+   dropdowns, hover effects — AK red/gold instead of purple). */
 .ak-shell .shell-sidebar {
   background:
-    linear-gradient(180deg, rgb(200 134 50 / 0.1), transparent 220px),
+    radial-gradient(120% 220px at 0% 0%, rgb(245 197 66 / 0.22), transparent 70%),
+    linear-gradient(180deg, rgb(193 39 45 / 0.1), transparent 260px),
+    linear-gradient(0deg, rgb(200 134 50 / 0.1), transparent 200px),
     var(--color-panel);
-  border-right-color: rgb(200 134 50 / 0.35);
-  box-shadow: 12px 0 32px -24px rgb(143 29 34 / 0.45);
+  border-right-color: rgb(200 134 50 / 0.4);
+  box-shadow: 12px 0 32px -24px rgb(143 29 34 / 0.5);
+}
+.ak-shell .shell-navgroup-items > div > div {
+  margin-left: 13px;
+  padding-left: 8px;
+  border-left: 1.5px solid rgb(200 134 50 / 0.35);
+}
+.ak-shell .shell-navlink {
+  transition:
+    transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.25s ease;
+}
+.ak-shell .shell-navlink:hover {
+  transform: translateX(3px);
+}
+.ak-shell .shell-navlink[data-active="true"] {
+  box-shadow:
+    0 8px 18px -8px rgb(193 39 45 / 0.75),
+    inset 0 0 0 1px rgb(245 197 66 / 0.55);
+}
+.ak-navgroup {
+  transition:
+    transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.ak-navgroup:hover {
+  transform: translateX(3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ak-shell .shell-navlink:hover,
+  .ak-navgroup:hover {
+    transform: none;
+  }
 }
 .ak-navgroup {
   color: var(--color-faint, inherit);
-  transition: background-color 0.2s ease, color 0.2s ease,
-    box-shadow 0.2s ease;
 }
 .ak-navgroup:hover {
   background: linear-gradient(
@@ -2199,13 +2244,69 @@ html[data-theme="light"] .brand-logo-light {
   );
   color: var(--color-ink, inherit);
 }
-.ak-navgroup-icon {
-  background: linear-gradient(145deg, #7f1d1d, #c1272d 55%, #d43a31);
-  color: #f5c542;
-  box-shadow:
-    inset 0 0 0 1px rgb(245 197 66 / 0.6),
-    inset 0 1px 0 rgb(255 255 255 / 0.25),
-    0 4px 10px -4px rgb(193 39 45 / 0.65);
+/* Bare animated duotone icons — NO background chip/medallion. */
+.ak-navgroup-icon,
+.ak-shell .ak-navicon {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  color: color-mix(in oklab, #c1272d 68%, var(--color-ink) 32%);
+  transition:
+    transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 0.2s ease,
+    filter 0.25s ease;
+  will-change: transform;
+}
+.ak-navgroup-icon svg,
+.ak-shell .ak-navicon svg {
+  /* Duotone: soft brand fill inside the glyph, red stroke. */
+  fill: rgb(200 134 50 / 0.16);
+  stroke-width: 1.9;
+  overflow: visible;
+}
+.ak-navgroup:hover .ak-navgroup-icon,
+.ak-navgroup[aria-expanded="true"] .ak-navgroup-icon {
+  color: #c1272d;
+  transform: translateY(-1px) scale(1.16) rotate(-5deg);
+  filter: drop-shadow(0 3px 5px rgb(200 134 50 / 0.5));
+}
+.ak-navgroup:hover .ak-navgroup-icon svg,
+.ak-navgroup[aria-expanded="true"] .ak-navgroup-icon svg {
+  fill: rgb(193 39 45 / 0.2);
+}
+.ak-navgroup-active .ak-navgroup-icon {
+  color: #b42318;
+  filter: drop-shadow(0 2px 4px rgb(200 134 50 / 0.45));
+}
+.ak-shell .ak-navicon {
+  color: color-mix(in oklab, #c1272d 52%, var(--color-muted) 48%);
+}
+.ak-shell .shell-navlink:hover .ak-navicon,
+.ak-shell .shell-navlink:focus-visible .ak-navicon {
+  color: #c1272d;
+  transform: translateY(-1px) scale(1.18) rotate(-6deg);
+  filter: drop-shadow(0 3px 5px rgb(200 134 50 / 0.55));
+}
+.ak-shell .shell-navlink:hover .ak-navicon svg,
+.ak-shell .shell-navlink:focus-visible .ak-navicon svg {
+  fill: rgb(193 39 45 / 0.22);
+}
+.ak-shell .ak-navicon-active {
+  color: #ffd76a;
+  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.35));
+  animation: ak-icon-float 2.6s ease-in-out infinite;
+}
+.ak-shell .ak-navicon-active svg {
+  fill: rgb(255 215 106 / 0.3);
+}
+@keyframes ak-icon-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.08);
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.14) rotate(-3deg);
+  }
 }
 .ak-navgroup-active {
   background: linear-gradient(
@@ -2215,20 +2316,6 @@ html[data-theme="light"] .brand-logo-light {
   );
   box-shadow: inset 0 0 0 1px rgb(200 134 50 / 0.4);
   color: color-mix(in oklab, #c1272d 62%, var(--color-ink) 38%);
-}
-.ak-shell .shell-navchip {
-  background: linear-gradient(145deg, rgb(200 134 50 / 0.16), rgb(193 39 45 / 0.1));
-  color: color-mix(in oklab, #c1272d 58%, var(--color-ink) 42%);
-  box-shadow: inset 0 0 0 1px rgb(200 134 50 / 0.3);
-}
-.ak-shell .shell-navlink:hover .shell-navchip {
-  background: linear-gradient(145deg, rgb(200 134 50 / 0.28), rgb(193 39 45 / 0.16));
-  color: color-mix(in oklab, #c1272d 72%, var(--color-ink) 28%);
-}
-.ak-shell .shell-navlink[data-active="true"] .shell-navchip {
-  background: rgb(255 255 255 / 0.22);
-  color: #fff;
-  box-shadow: inset 0 0 0 1px rgb(245 197 66 / 0.65);
 }
 .ak-navgroup-arrow {
   color: #c88632;
@@ -2252,8 +2339,17 @@ html[data-theme="light"] .brand-logo-light {
 }
 @media (prefers-reduced-motion: reduce) {
   .shell-navgroup-items,
-  .ak-navgroup-arrow {
+  .ak-navgroup-arrow,
+  .ak-navgroup-icon,
+  .ak-shell .ak-navicon {
     transition: none;
+  }
+  .ak-shell .ak-navicon-active {
+    animation: none;
+  }
+  .ak-navgroup:hover .ak-navgroup-icon,
+  .ak-shell .shell-navlink:hover .ak-navicon {
+    transform: none;
   }
 }
 @media screen and (min-width: 1024px) {

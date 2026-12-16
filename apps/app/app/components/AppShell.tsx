@@ -2302,12 +2302,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {item.parentShort}
       </span>
     ) : null;
-    // Retail premium sidebar (Dec 1, design train, owner order —
-    // beat the FINTO reference): card-style items — the icon sits
-    // in a circular chip, inactive items carry a small status
-    // dot, the active item is the highlighted card with a
-    // chevron. Retail-family tenants only (retailCompact);
-    // restaurant/Desi render exactly as before.
+    // Retail premium sidebar: card-style items with a bare
+    // duotone animated icon (owner Dec 16: gol bhara bg hatao),
+    // inactive items carry a small status dot, the active item
+    // is the highlighted card with a chevron. Retail-family
+    // tenants only (retailCompact); restaurant/Desi render
+    // exactly as before.
     if (retailCompact) {
       return (
         <Link
@@ -2330,14 +2330,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 : "text-muted brand-navhover hover:text-ink"
           }`}
         >
+          {/* Owner Dec 16: icon ka gol bhara bg hatao — bare
+              premium duotone animated icon, koi chip nahi. */}
           <span
-            className={`shell-navchip flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${
-              active
-                ? "bg-white/20 text-white"
-                : "bg-inset text-muted group-hover:text-ink"
+            className={`ak-navicon flex h-7 w-7 shrink-0 items-center justify-center ${
+              active ? "ak-navicon-active" : ""
             }`}
+            aria-hidden="true"
           >
-            <I className="h-4 w-4" />
+            <I className="h-[21px] w-[21px]" />
           </span>
           <span className="shell-navlabel">{item.label}</span>
           {parentTag ??
@@ -2665,8 +2666,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         hasActive ? "ak-navgroup-active" : "text-faint"
                       }`}
                     >
-                      <span className="ak-navgroup-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
-                        <GroupIcon className="h-4 w-4" />
+                      <span
+                        className="ak-navgroup-icon flex h-7 w-7 shrink-0 items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        <GroupIcon className="h-[22px] w-[22px]" />
                       </span>
                       <span className="min-w-0 flex-1 truncate">
                         {group.label}
