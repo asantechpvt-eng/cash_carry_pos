@@ -55,6 +55,7 @@ let discoverySockets = new Map(); // address -> socket, har adapter
 let transitioning = false; // window closing for retry/role change, not quit
 let syncRunning = false;
 let counterRetryNow = null; // set while the counter screen is up
+let counterSetManualMain = null;
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -902,6 +903,20 @@ ipcMain.handle("offline:counter-retry", async () => {
   return true;
 });
 
+// Manual main IP fallback (owner Dec 16: "easy pakka counter
+// connect, screen se set manual main select/IP, test connection,
+// clear status, khapta na"). Auto discovery pehle; na mile to
+// owner main computer ka IP likh kar test kare — status saaf.
+ipcMain.handle("offline:set-manual-main", async (_event, ip) => {
+  const clean = String(ip || "").trim();
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(clean) ||
+      clean.split(".").some((n) => Number(n) > 255)) {
+    return { ok: false, status: "Sahi IP likhein, maslan 192.168.1.8" };
+  }
+  if (!counterSetManualMain) return { ok: false, status: "Counter screen tayyar nahi, dobara try karein." };
+  return counterSetManualMain(clean);
+});
+
 function setupHtml() {
   return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -1075,7 +1090,7 @@ function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true) {
   });
 }
 
-function mainServerOffHtml() {
+function mainServerOffHtml(savedIp = "") {
   return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
   body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
@@ -1089,6 +1104,12 @@ function mainServerOffHtml() {
   button{border-radius:999px;padding:12px 28px;font-size:15px;cursor:pointer;border:0}
   .retry{background:#f5b301;color:#0f3d1e;font-weight:800}
   .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5)}
+  .manual{margin-top:30px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);
+  border-radius:16px;padding:18px 20px;max-width:520px;width:100%}
+  .manual h2{margin:0 0 6px;font-size:17px}.manual p{font-size:13px;opacity:.8}
+  .manual .line{display:flex;gap:10px;margin-top:12px}
+  .manual input{flex:1;border-radius:999px;border:0;padding:12px 18px;font-size:16px;text-align:center}
+  #status{margin-top:12px;font-size:14px;font-weight:700;min-height:20px}
 </style></head><body>
   <div class="badge">AK</div>
   <h1>Main server is off</h1>
@@ -1099,6 +1120,28 @@ function mainServerOffHtml() {
     <button class="ghost" onclick="window.offlineSetup.resetRole()">Back — change computer role</button>
     <button class="ghost" onclick="window.offlineSetup.checkUpdate()">Check for update</button>
   </div>
+  <div class="manual">
+    <h2>Main computer khud nahi mil raha?</h2>
+    <p>Main computer ka IP likh kar test karein. IP main computer par
+    Settings &gt; Network mein milega, maslan 192.168.1.8</p>
+    <div class="line">
+      <input id="ip" inputmode="decimal" placeholder="192.168.1.8" value="${savedIp}">
+      <button class="retry" onclick="testMain(this)">Test &amp; Connect</button>
+    </div>
+    <div id="status"></div>
+  </div>
+  <script>
+    async function testMain(btn){
+      var ip=document.getElementById('ip').value.trim();
+      var st=document.getElementById('status');
+      btn.textContent='Testing…'; st.textContent='Main computer check ho raha hai…';
+      try{
+        var r=await window.offlineSetup.setManualMain(ip);
+        st.textContent=r&&r.status?r.status:'Check ho gaya.';
+      }catch(e){ st.textContent='Check nahi ho saka, dobara try karein.'; }
+      btn.textContent='Test & Connect';
+    }
+  </script>
 </body></html>`);
 }
 
@@ -1139,7 +1182,7 @@ async function bootCounter(cfg) {
   const showOff = async () => {
     if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
       connectedHost = null;
-      await mainWindow.loadURL(mainServerOffHtml());
+      await mainWindow.loadURL(mainServerOffHtml(cfg.mainHost || ""));
     }
   };
   const check = async () => {
@@ -1203,7 +1246,25 @@ async function bootCounter(cfg) {
     }
   };
   counterRetryNow = check;
-  await mainWindow.loadURL(mainServerOffHtml());
+  counterSetManualMain = async (ip) => {
+    cfg.mainHost = ip;
+    saveRoleConfig(cfg);
+    log(`Manual main IP set from counter screen: ${ip}; testing.`);
+    const found = await discoverMain(cfg, 4000, false);
+    if (!found) {
+      return { ok: false, status: `Is IP (${ip}) par main computer nahi mila. Main computer ON aur same Wi-Fi/wire par check karein.` };
+    }
+    if (found.ownerReady !== true) {
+      return { ok: false, status: `Main computer mil gaya (${found.host}), lekin owner account login nahi hai. Main par owner login karein, counter khud connect ho jayega.` };
+    }
+    const reachable = await probeMain(found.host, found.port);
+    if (!reachable) {
+      return { ok: false, status: `Main computer mil gaya (${found.host}), lekin POS page nahi khula. Main par Windows Firewall mein Yes karein.` };
+    }
+    void check();
+    return { ok: true, status: `Main computer mil gaya (${found.host}), owner login hai — connect ho raha hai…` };
+  };
+  await mainWindow.loadURL(mainServerOffHtml(cfg.mainHost || ""));
   checkForUpdates(false);
   const loop = async () => {
     await check();
