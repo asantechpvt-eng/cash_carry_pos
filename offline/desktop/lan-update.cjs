@@ -1,6 +1,6 @@
-// LAN counter auto-update (owner Dec 16, 2026: "Main server wale
-// laptop se update karne se sab counters par update khud jani
-// chahye"). The main computer keeps the installer package for the
+// LAN counter auto-update (owner Dec 16, 2026: updating the main
+// computer must update every counter by itself). The main
+// computer keeps the installer package for the
 // version it is running and serves it on the shop network; a
 // counter that finds the main computer running a newer version
 // downloads the package from the main computer (no internet needed
@@ -12,7 +12,8 @@
 
 const http = require("node:http");
 const https = require("node:https");
-const { createHash } = require("node:crypto");
+const { createHash, createPublicKey, verify } = require("node:crypto");
+const { LICENSE_PUBLIC_KEY_PEM } = require("./license.cjs");
 const {
   existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync,
   statSync, renameSync, rmSync, readdirSync, createReadStream,
@@ -48,12 +49,68 @@ function sha256File(file) {
   });
 }
 
+// Package signature (integrity audit Dec 18): the SHA-256 in the
+// manifest travels over the same unauthenticated LAN channel as
+// the package, so it proves the download was not corrupted — not
+// that it came from the owner. A signed manifest closes that: the
+// release is signed with the owner's Ed25519 private key (the
+// same key family as license keys; private key never in the repo
+// or app, see offline/keygen/sign-update.mjs) and every counter
+// verifies it against the embedded public key before installing.
+// A manifest carrying a signature that does not verify is refused
+// outright. Unsigned packages still install during rollout
+// (UPDATE_SIGNATURE_REQUIRED=false) because the public feed does
+// not publish signatures yet; flip it once every feed release is
+// signed, and unsigned LAN packages will be refused too.
+const UPDATE_SIGNATURE_REQUIRED = false;
+
+function updateSignaturePayload({ version, file, size, sha256 }) {
+  return Buffer.from(
+    ["AK-UPDATE-1", APP_ID, version, file, String(size), sha256].join("\n"),
+    "utf8",
+  );
+}
+
+function verifyUpdateSignature(manifest, publicKeyPem = LICENSE_PUBLIC_KEY_PEM) {
+  if (!manifest || typeof manifest.signature !== "string" || !manifest.signature) {
+    return false;
+  }
+  try {
+    const signature = Buffer.from(
+      manifest.signature.replace(/-/g, "+").replace(/_/g, "/"), "base64",
+    );
+    return verify(
+      null, updateSignaturePayload(manifest),
+      createPublicKey(publicKeyPem), signature,
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Throws when the manifest must not be installed: a present but
+// invalid signature always refuses; a missing signature refuses
+// only once signatures are required.
+function assertUpdateSignature(manifest, { required = UPDATE_SIGNATURE_REQUIRED, publicKeyPem } = {}) {
+  if (manifest?.signature) {
+    if (!verifyUpdateSignature(manifest, publicKeyPem)) {
+      throw new Error("Update package signature did not verify; not installing.");
+    }
+    return "signed";
+  }
+  if (required) {
+    throw new Error("Update package is not signed; not installing.");
+  }
+  return "unsigned";
+}
+
 function readManifest(dir) {
   try {
     const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     if (m && m.app === APP_ID && typeof m.version === "string" &&
         typeof m.file === "string" && basename(m.file) === m.file &&
         Number(m.size) > 0 && /^[0-9a-f]{64}$/.test(m.sha256 || "")) {
+      if (m.signature !== undefined && typeof m.signature !== "string") return null;
       return m;
     }
   } catch { /* no package stored yet */ }
@@ -76,7 +133,7 @@ function servablePackage(dir, version) {
 // size + SHA-256. Written via temp + rename so a counter never
 // downloads a half-copied package. Older packages are pruned,
 // keeping the newest two.
-async function storeUpdatePackage({ sourceFile, version, dir }) {
+async function storeUpdatePackage({ sourceFile, version, dir, signature = null }) {
   mkdirSync(dir, { recursive: true });
   const file = packageFileName(version);
   const dest = join(dir, file);
@@ -92,8 +149,12 @@ async function storeUpdatePackage({ sourceFile, version, dir }) {
     file,
     size: statSync(dest).size,
     sha256: await sha256File(dest),
+    ...(signature ? { signature } : {}),
     storedAt: new Date().toISOString(),
   };
+  // A package whose signature does not verify is never stored,
+  // so it can never be served to a counter.
+  if (signature) assertUpdateSignature(manifest);
   const manifestTmp = join(dir, `manifest.json.part-${process.pid}`);
   writeFileSync(manifestTmp, JSON.stringify(manifest, null, 2));
   renameSync(manifestTmp, join(dir, "manifest.json"));
@@ -110,8 +171,14 @@ async function storeUpdatePackage({ sourceFile, version, dir }) {
 // Main computer: serve the stored package for the running version.
 //   GET /version.json  -> manifest (404 when no package yet)
 //   GET /package.exe   -> the installer bytes
-function createLanUpdateServer({ dir, version, log = () => {} }) {
+function createLanUpdateServer({ dir, version, log = () => {}, isBlockedAddress = null }) {
   const server = http.createServer((req, res) => {
+    // A counter the owner disconnected gets no update either;
+    // reconnecting restores updates with everything else.
+    if (isBlockedAddress && isBlockedAddress(req.socket.remoteAddress)) {
+      res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({ ok: false, error: "Main server disconnected.", disconnected: true }));
+    }
     const manifest = servablePackage(dir, version);
     if (req.url === "/version.json") {
       if (!manifest) {
@@ -160,13 +227,15 @@ async function checkLanUpdate({ host, port = LAN_UPDATE_PORT, currentVersion }) 
   const { status, body } = await getJson({ host, port, path: "/version.json" });
   if (status !== 200 || !body || body.app !== APP_ID) return null;
   if (compareVersions(body.version, currentVersion) <= 0) return null;
-  // Main naya hai lekin package abhi ready nahi (feed/main package
-  // mismatch): error loop nahi, counter normal chale, retry baad me.
+  // Main is newer but its package is not ready yet (feed/main
+  // package mismatch): no error loop, the counter opens normally
+  // and retries on the next check.
   if (!body.file) return null;
   if (basename(String(body.file || "")) !== body.file ||
       !/^[0-9a-f]{64}$/.test(body.sha256 || "") || !(Number(body.size) > 0)) {
     throw new Error("Main computer update package details are not valid.");
   }
+  assertUpdateSignature(body);
   return body;
 }
 
@@ -227,6 +296,14 @@ async function downloadLanUpdate({
   if (size !== manifest.size || sha256 !== manifest.sha256) {
     rmSync(part, { force: true });
     throw new Error("Downloaded update did not match the main computer package; not installing.");
+  }
+  // Final gate before the installer can ever run: signature
+  // (when present / required) over the exact verified bytes.
+  try {
+    assertUpdateSignature({ ...manifest, size, sha256 });
+  } catch (e) {
+    rmSync(part, { force: true });
+    throw e;
   }
   rmSync(dest, { force: true });
   renameSync(part, dest);
@@ -294,10 +371,21 @@ async function ensureMainUpdatePackage({
     if (bytes.length !== feed.size) throw new Error("feed package size mismatch");
     const sha512 = createHash("sha512").update(bytes).digest("base64");
     if (sha512 !== feed.sha512) throw new Error("feed package hash mismatch");
+    // Signed feed release: <file>.sig carries the base64url
+    // Ed25519 signature over the package identity. Present but
+    // invalid = refuse the package whole; absent = unsigned
+    // rollout package (see UPDATE_SIGNATURE_REQUIRED).
+    let signature = null;
+    try {
+      signature = (await httpsGetBuffer(`${feedUrl}${feed.file}.sig`))
+        .toString("utf8").trim() || null;
+    } catch { signature = null; }
     mkdirSync(dir, { recursive: true });
     const tmp = join(dir, `${feed.file}.feed-part`);
     writeFileSync(tmp, bytes);
-    const manifest = await storeUpdatePackage({ sourceFile: tmp, version, dir });
+    const manifest = await storeUpdatePackage({
+      sourceFile: tmp, version, dir, signature,
+    });
     rmSync(tmp, { force: true });
     log(`Update package v${version} downloaded once on the main computer for counters.`);
     return manifest;
@@ -347,6 +435,10 @@ function updateMarkerAction({ marker, version, now = Date.now(), cooldownMs = 30
 }
 
 module.exports = {
+  UPDATE_SIGNATURE_REQUIRED,
+  updateSignaturePayload,
+  verifyUpdateSignature,
+  assertUpdateSignature,
   buildUpdateHelperCmd,
   updateMarkerAction,
   LAN_UPDATE_PORT,

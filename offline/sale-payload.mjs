@@ -163,6 +163,12 @@ export function buildSaleSyncPayload(sale, items, returns = []) {
     clientRef: sale.client_ref,
     branchId: sale.branch_id,
     counterNo: num(sale.counter_no),
+    // The invoice number exactly as printed on the customer's
+    // slip. Live keeps it when still free for this branch+counter,
+    // otherwise renumbers and stores this as the printed
+    // reference — the slip number is never silently lost or
+    // pointed at a different bill.
+    printedInvoiceNo: num(sale.invoice_no) > 0 ? Math.trunc(num(sale.invoice_no)) : null,
     // The cashier who punched it (a live-imported user keeps the
     // same UUID on live; a local-seed cashier falls back to the
     // till identity server-side).

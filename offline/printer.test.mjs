@@ -128,3 +128,23 @@ test("printer discovery cached + job_id exact-once (slip delay fix)", { skip: pr
   assert.equal(readFileSync(join(dir, "jobs"), "utf8").trim().split("\n").length, 3, "dup job_id spooled once");
   invalidatePrinterCache();
 });
+
+// Slice D: owner-disconnected counter cannot print on the main
+// computer's printer; loopback (main itself) always can.
+test("printerAddressBlocked: blocked LAN address only", async () => {
+  const { printerAddressBlocked } = await import("./printer.mjs");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "printer-access-"));
+  const accessFile = join(dir, "counter-access.json");
+  const registryFile = join(dir, "registry.json");
+  writeFileSync(accessFile, JSON.stringify({
+    blocked: { "dev-1": { at: null, name: "Counter 1", addresses: ["192.168.1.9"] } },
+  }));
+  writeFileSync(registryFile, JSON.stringify({ counters: {} }));
+  assert.equal(printerAddressBlocked("::ffff:192.168.1.9", { accessFile, registryFile }), true);
+  assert.equal(printerAddressBlocked("192.168.1.10", { accessFile, registryFile }), false);
+  assert.equal(printerAddressBlocked("127.0.0.1", { accessFile, registryFile }), false);
+  assert.equal(printerAddressBlocked("192.168.1.9", {}), false);
+});

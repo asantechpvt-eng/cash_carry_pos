@@ -19,6 +19,7 @@
       "preload.cjs",
       "discovery.cjs",
       "connected-systems.cjs",
+      "counter-gate.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",

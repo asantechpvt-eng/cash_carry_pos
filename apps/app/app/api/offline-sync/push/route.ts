@@ -113,7 +113,16 @@ export async function POST(req: Request) {
   // the legacy replay path.
   let syncReplay = undefined;
   if (payload.syncSnapshot !== undefined && payload.syncSnapshot !== null) {
-    const snapshot = parseSyncSnapshot(payload.syncSnapshot, parsed);
+    // The printed invoice number rides the payload top level
+    // (249); fold it into the snapshot the store replays.
+    const rawSnapshot = payload.syncSnapshot as Record<string, unknown>;
+    const snapshot = parseSyncSnapshot(
+      rawSnapshot.printedInvoiceNo === undefined &&
+        payload.printedInvoiceNo !== undefined
+        ? { ...rawSnapshot, printedInvoiceNo: payload.printedInvoiceNo }
+        : rawSnapshot,
+      parsed,
+    );
     if ("error" in snapshot) {
       return NextResponse.json({ ok: false, error: snapshot.error }, { status: 422 });
     }
@@ -287,9 +296,24 @@ export async function POST(req: Request) {
       { status: outcome.status ?? 422 },
     );
   }
+  const invoiceNo = Number(
+    (outcome.sale as { invoice_no?: number | string | null }).invoice_no ?? 0,
+  ) || null;
+  const printedInvoiceNo = Number(
+    (outcome.sale as { printed_invoice_no?: number | string | null })
+      .printed_invoice_no ?? 0,
+  ) || null;
   return NextResponse.json({
     ok: true,
     duplicate: outcome.sale.duplicate === true,
     saleId: outcome.sale.id,
+    // Invoice mapping (249): the live number, the number printed
+    // offline, and whether sync had to renumber. A re-sync of the
+    // same bill returns the same mapping and changes nothing.
+    invoiceNo,
+    printedInvoiceNo,
+    renumbered:
+      printedInvoiceNo !== null && invoiceNo !== null &&
+      printedInvoiceNo !== invoiceNo,
   });
 }

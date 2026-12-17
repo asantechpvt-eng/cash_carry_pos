@@ -1,8 +1,8 @@
-// Connected systems (owner Dec 17, 2026): main server ke sath kaun
-// kaun se counter systems connect hain, alag column mein dikhao;
-// wahan click se connect karo, band karna ho to disconnect bhi —
-// counter screen par "Main server disconnected" aaye aur app use
-// na ho jab tak main se dobara connect na karo.
+// Connected systems (owner Dec 17, 2026): the main computer lists
+// every counter system connected to it; the owner can connect or
+// disconnect a counter there. A disconnected counter shows
+// "Main server disconnected" and cannot use the POS until the
+// owner connects it again.
 //
 // Pure helpers here (unit-tested); main.cjs owns sockets/files.
 // A counter is "connected" when its discovery check was seen very
@@ -21,6 +21,13 @@ function parseAccessStore(raw) {
         blocked[key] = {
           at: typeof value?.at === "string" ? value.at : null,
           name: typeof value?.name === "string" ? value.name : null,
+          // Last LAN addresses this counter was seen from. The
+          // server-side gate (counter-gate.cjs) blocks by address,
+          // so the address must persist with the disconnect and
+          // follow the counter if the router gives it a new IP.
+          addresses: Array.isArray(value?.addresses)
+            ? [...new Set(value.addresses.map(normalizeAddress).filter(Boolean))].slice(-3)
+            : [],
         };
       }
     }
@@ -30,23 +37,89 @@ function parseAccessStore(raw) {
   }
 }
 
+function normalizeAddress(address) {
+  if (typeof address !== "string") return null;
+  let a = address.trim().toLowerCase();
+  if (a.startsWith("::ffff:")) a = a.slice(7);
+  if (a === "::1") a = "127.0.0.1";
+  return a || null;
+}
+
+function isLoopbackAddress(address) {
+  const a = normalizeAddress(address);
+  return a === "127.0.0.1" || a === "localhost";
+}
+
 function isBlocked(store, key) {
   return !!(key && store?.blocked && store.blocked[String(key)]);
 }
 
-function setAccess(store, key, allowed, name, now = new Date()) {
+function setAccess(store, key, allowed, name, now = new Date(), address = null) {
   const next = parseAccessStore(store);
   const cleanKey = String(key || "").trim();
   if (!cleanKey) return next;
   if (allowed) {
     delete next.blocked[cleanKey];
+    // Connecting this computer also clears its address from any
+    // older disconnect entry (reinstall = new device id, same
+    // computer): the gate blocks by address, so Connect must
+    // unblock the address or the counter stays refused.
+    const seen = normalizeAddress(address);
+    if (seen) {
+      for (const entry of Object.values(next.blocked)) {
+        entry.addresses = (entry.addresses || []).filter((a) => a !== seen);
+      }
+    }
   } else {
+    const prior = next.blocked[cleanKey]?.addresses || [];
+    const seen = normalizeAddress(address);
     next.blocked[cleanKey] = {
       at: now.toISOString(),
       name: typeof name === "string" && name ? name : null,
+      addresses: [...new Set([...prior, ...(seen ? [seen] : [])])].slice(-3),
     };
   }
   return next;
+}
+
+// Record where a blocked counter is now (discovery heartbeat), so
+// the gate keeps blocking it after a router IP change or a restart
+// of either computer. Returns the same store object when nothing
+// changed, so callers can skip the file write.
+function recordBlockedAddress(store, key, address) {
+  const cleanKey = String(key || "").trim();
+  const seen = normalizeAddress(address);
+  if (!cleanKey || !seen || !isBlocked(store, cleanKey)) return store;
+  const entry = store.blocked[cleanKey];
+  if ((entry.addresses || []).includes(seen)) return store;
+  const next = parseAccessStore(store);
+  next.blocked[cleanKey].addresses = [
+    ...new Set([...(next.blocked[cleanKey].addresses || []), seen]),
+  ].slice(-3);
+  return next;
+}
+
+// Every LAN address the gate must refuse: the addresses saved with
+// each disconnect plus the registry address of each blocked
+// counter (covers disconnects saved before addresses were stored).
+function blockedAddresses(store, registry) {
+  const out = new Set();
+  for (const [key, entry] of Object.entries(store?.blocked || {})) {
+    for (const a of entry?.addresses || []) {
+      const n = normalizeAddress(a);
+      if (n && !isLoopbackAddress(n)) out.add(n);
+    }
+    const reg = registry?.counters?.[key]?.address;
+    const n = normalizeAddress(reg);
+    if (n && !isLoopbackAddress(n)) out.add(n);
+  }
+  return out;
+}
+
+function isAddressBlocked(store, registry, address) {
+  const n = normalizeAddress(address);
+  if (!n || isLoopbackAddress(n)) return false;
+  return blockedAddresses(store, registry).has(n);
 }
 
 // registry: Counters/registry.json shape {counters:{key:{name,
@@ -62,12 +135,14 @@ function buildSystemsList({ registry, seen, access, now = Date.now() } = {}) {
     const live = seenMap.get(key) || {};
     const lastSeenMs = Number(live.lastSeenAt) ||
       (entry.lastSeenAt ? Date.parse(entry.lastSeenAt) : NaN);
-    const blocked = isBlocked(access, key);
+    const address = live.address || entry.address || null;
+    const blocked = isBlocked(access, key) ||
+      isAddressBlocked(access, registry, address);
     systems.push({
       key,
       name: entry.name || access?.blocked?.[key]?.name || "Counter",
       hostname: live.hostname || entry.hostname || null,
-      address: live.address || entry.address || null,
+      address,
       version: live.version || entry.version || null,
       lastSeenAt: Number.isFinite(lastSeenMs) ? new Date(lastSeenMs).toISOString() : null,
       connected: !blocked && Number.isFinite(lastSeenMs) &&
@@ -85,4 +160,9 @@ module.exports = {
   isBlocked,
   setAccess,
   buildSystemsList,
+  normalizeAddress,
+  isLoopbackAddress,
+  recordBlockedAddress,
+  blockedAddresses,
+  isAddressBlocked,
 };

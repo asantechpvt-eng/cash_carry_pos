@@ -1985,13 +1985,22 @@ export async function createRetailSale(
   // record, and deduct the batches, all in this transaction.
   // Sequential invoice number per branch+counter, no duplicate
   // (owner Dec 16): advisory lock serializes counters racing.
+  // Offline sync (249): keep the printed number when it is still
+  // free for this tenant+branch+counter, so the customer's slip
+  // and the live bill carry the same number. When live already
+  // used it for another bill, renumber to the next live number
+  // and store the printed number as the permanent reference —
+  // never a duplicate, never a silent remap. The check runs
+  // under the same advisory lock, and the 244 unique index is
+  // the structural backstop.
+  const printedInvoiceNo = replay?.printedInvoiceNo ?? null;
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext($1))",
     [`retail-invoice:${tenantId}:${branchId}:${input.counterNo}`],
   );
   const saleRes = await client.query(
     `INSERT INTO retail_sales
-       (invoice_no, tenant_id, branch_id, counter_no, cashier_user_id, customer_id,
+       (invoice_no, printed_invoice_no, tenant_id, branch_id, counter_no, cashier_user_id, customer_id,
         status, payment_method, payment_status, amount_received_paisa,
         salesperson_name, salesperson_id, note, additional_note,
         receipt_adjustment_paisa, receipt_adjustment_note,
@@ -2004,7 +2013,7 @@ export async function createRetailSale(
         payment_bank_id, split_legs, walk_in_name, customer_discount_paisa,
         return_total_paisa, return_offset_paisa,
         coupon_id, coupon_discount_paisa)
-     VALUES ((SELECT COALESCE(MAX(invoice_no),0)+1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3),$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
+     VALUES ((SELECT CASE WHEN $41::bigint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_no=$41) THEN $41 ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3),$41,$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
      RETURNING *`,
     [
       tenantId,
@@ -2056,6 +2065,7 @@ export async function createRetailSale(
       // discount_paisa (null / 0 when no coupon rode the bill).
       couponId,
       couponDiscountPaisa,
+      printedInvoiceNo,
     ],
   );
   const sale = priceRow(saleRes.rows[0]);
@@ -2760,8 +2770,12 @@ export function saleSearchClauses(
     const asCounter = /^\d+$/.test(txn) ? Number(txn) : null;
     if (asCounter !== null && Number.isInteger(asCounter) && asCounter >= 1) {
       const counterPh = push(asCounter);
+      // (249) A typed number is also the invoice number on the
+      // customer's slip: match the live invoice_no AND the
+      // printed offline reference, so a renumbered bill is still
+      // found by the number the customer is holding.
       clauses.push(
-        `(replace(${saleRef}.id::text, '-', '') ILIKE ${refPh} || '%' OR ${saleRef}.counter_no = ${counterPh})`,
+        `(replace(${saleRef}.id::text, '-', '') ILIKE ${refPh} || '%' OR ${saleRef}.counter_no = ${counterPh} OR ${saleRef}.invoice_no = ${counterPh} OR ${saleRef}.printed_invoice_no = ${counterPh})`,
       );
     } else {
       clauses.push(

@@ -903,3 +903,44 @@ test("sync payload payment shapes parse: split credit, cash partial, unpaid, ret
     assert.equal(returnOnly.givenPaisa, 0);
   }
 });
+
+// Slice D (249): printed invoice number in the snapshot parses
+// exactly; bad values park the bill; absent stays null (old app).
+test("sync snapshot printedInvoiceNo: exact, validated, optional", () => {
+  const body = {
+    clientRef: "33333333-3333-4333-8333-333333333334",
+    counterNo: 2,
+    rateType: "retail",
+    saleDate: "2026-12-17",
+    items: [{ productId: P1, unitId: null, qty: 1, unitPricePaisa: 10000, discountPercent: 0 }],
+    payment: { method: "cash", givenPaisa: 10000 },
+    discountPaisa: 0,
+  };
+  const parsed = parseRetailSaleBody(body);
+  assert.ok(!("error" in parsed));
+  if ("error" in parsed) return;
+  const snap = {
+    version: 1, subtotalPaisa: 10000, discountPaisa: 0, totalPaisa: 10000,
+    billDiscountPaisa: 0, lineDiscountPaisa: 0, schemeDiscountPaisa: 0,
+    customerDiscountPaisa: 0, couponDiscountPaisa: 0, couponId: null,
+    loyaltyRedeemPaisa: 0, loyaltyPointsRedeemed: 0, loyaltyPointsEarned: 0,
+    taxPaisa: 0, taxRatePercent: 0, taxInclusive: false,
+    returnTotalPaisa: 0, returnCreditReversedPaisa: 0,
+    lines: [{
+      productName: "Tea", unitName: null, factorToBase: 1,
+      lineDiscountPaisa: 0, schemeDiscountPaisa: 0, schemeName: null,
+      lineTotalPaisa: 10000, taxPaisa: 0, priceOverridePaisa: null,
+      notForDiscount: false,
+    }],
+  };
+  const withPrinted = parseSyncSnapshot({ ...snap, printedInvoiceNo: 105 }, parsed);
+  assert.ok(!("error" in withPrinted));
+  if (!("error" in withPrinted)) assert.equal(withPrinted.printedInvoiceNo, 105);
+  const without = parseSyncSnapshot(snap, parsed);
+  assert.ok(!("error" in without));
+  if (!("error" in without)) assert.equal(without.printedInvoiceNo, null);
+  for (const bad of [0, -1, 1.5, "105"]) {
+    const r = parseSyncSnapshot({ ...snap, printedInvoiceNo: bad }, parsed);
+    assert.ok("error" in r, `printedInvoiceNo ${String(bad)} must park`);
+  }
+});

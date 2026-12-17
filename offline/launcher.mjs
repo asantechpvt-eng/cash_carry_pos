@@ -37,6 +37,11 @@ const ENV_FILE = process.env.OFFLINE_ENV_FILE || join(HERE, ".env.local");
 const IS_WINDOWS = process.platform === "win32";
 const EXE = IS_WINDOWS ? ".exe" : "";
 const APP_PORT = Number(process.env.OFFLINE_APP_PORT || 3100);
+// The desktop app sets OFFLINE_APP_HOST=127.0.0.1 and puts the
+// counter gate in front on the LAN port, so an owner-disconnected
+// counter is refused by the main computer itself. A standalone
+// launcher run keeps serving the shop network directly.
+const APP_HOST = process.env.OFFLINE_APP_HOST || "0.0.0.0";
 let PG_PORT = Number(process.env.OFFLINE_PG_PORT || 55432);
 const PRINTER_PORT = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
 const DB_NAME = "cash_carry_offline";
@@ -670,7 +675,11 @@ async function main() {
   const mode = process.argv[2] || "start";
   // Printer database se independent hai: setup/seed ke sath
   // parallel start, POS khulne ke raste mein sequential nahi.
-  const printerPromise = mode === "setup" ? null : startPrinter({ port: PRINTER_PORT })
+  const printerPromise = mode === "setup" ? null : startPrinter({
+    port: PRINTER_PORT,
+    accessFile: join(HOME_DIR, "counter-access.json"),
+    registryFile: join(countersRoot(HOME_DIR), "registry.json"),
+  })
     .then((printer) => {
       log(`Printer service ready on http://127.0.0.1:${PRINTER_PORT} (inside this app).`);
       return printer;
@@ -712,10 +721,10 @@ async function main() {
     appCwd = dirname(standaloneServer);
     log("Starting POS app (packaged version)...");
   } else if (built) {
-    appArgs = [nextBin, "start", "-p", String(APP_PORT), "-H", "0.0.0.0"];
+    appArgs = [nextBin, "start", "-p", String(APP_PORT), "-H", APP_HOST];
     log("Starting POS app (built version)...");
   } else {
-    appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", "0.0.0.0"];
+    appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", APP_HOST];
     log("Starting POS app (dev version, first start is slower)...");
   }
   const app = spawn(process.env.OFFLINE_NODE || process.execPath, appArgs, {
@@ -733,7 +742,7 @@ async function main() {
       OFFLINE_COUNTERS_FOLDER: countersRoot(HOME_DIR),
       OFFLINE_BACKUP_STATUS_FILE: backupStatusFile(HOME_DIR),
       PORT: String(APP_PORT),
-      HOSTNAME: "0.0.0.0", // main (owner) PC serves counters on shop LAN
+      HOSTNAME: APP_HOST, // loopback behind the counter gate in the desktop app
       // The offline POS must never call the live server.
       NEXT_PUBLIC_OFFLINE_POS: "1",
       ELECTRON_RUN_AS_NODE: "1",
