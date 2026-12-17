@@ -73,6 +73,15 @@ export interface RetailOfflineSaleOp {
   kind: "retail_offline_sale";
   queuedAt: string;
   soldAt: string;
+  /** (Mix audit Dec 17, C7) Who punched this bill, on which
+   *  till, for which sale date — stamped at queue time so the
+   *  drain posts it under the ORIGINAL cashier/till even when
+   *  someone else is signed in when connectivity returns. The
+   *  stamp also rides the body (queuedCashierUserId /
+   *  queuedCounterNo / queuedSaleDate) for the server. */
+  cashierUserId?: string | null;
+  counterNo?: number;
+  saleDate?: string;
   /** The exact POST /api/retail/sales body (carries clientRef). */
   body: Record<string, unknown>;
   preview: RetailOfflinePreview;
@@ -217,6 +226,36 @@ export interface RetailSyncSummary {
 
 const MAX_CONFIRMED_KEPT = 50;
 
+/** Stamp the punching cashier/till/date onto the queued body
+ *  (C7). Idempotent: an already-stamped body keeps its stamp. */
+export function stampRetailOfflineOp(
+  op: RetailOfflineSaleOp,
+): RetailOfflineSaleOp {
+  const cashierUserId = op.cashierUserId ?? null;
+  const counterNo = op.counterNo ?? op.preview.counterNo;
+  const saleDate =
+    op.saleDate ??
+    (typeof op.body.saleDate === "string" ? op.body.saleDate : undefined);
+  return {
+    ...op,
+    cashierUserId,
+    counterNo,
+    ...(saleDate ? { saleDate } : {}),
+    body: {
+      ...op.body,
+      ...(cashierUserId && !op.body.queuedCashierUserId
+        ? { queuedCashierUserId: cashierUserId }
+        : {}),
+      ...(op.body.queuedCounterNo === undefined
+        ? { queuedCounterNo: counterNo }
+        : {}),
+      ...(saleDate && !op.body.queuedSaleDate
+        ? { queuedSaleDate: saleDate }
+        : {}),
+    },
+  };
+}
+
 export class RetailOutbox {
   private state: RetailOutboxState = structuredClone(EMPTY);
   private loaded = false;
@@ -241,6 +280,7 @@ export class RetailOutbox {
    *  the clientRef (minted before the first attempt). */
   async enqueue(op: RetailOfflineSaleOp): Promise<QueuedRetailSale> {
     await this.init();
+    op = stampRetailOfflineOp(op);
     const existing = this.state.ops.find((q) => q.op.clientRef === op.clientRef);
     if (existing) return existing;
     const queued: QueuedRetailSale = { op, attempts: 0, lastError: null, failed: false };

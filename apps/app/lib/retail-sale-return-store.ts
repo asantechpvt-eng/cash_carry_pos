@@ -145,6 +145,9 @@ export interface CreateSaleReturnInput {
    *  Absent = the standalone split (credit first, the rest
    *  cash), exactly as before. */
   splitOverride?: { creditReversedPaisa: number; nettedPaisa: number };
+  /** (Mix audit Dec 17) Trusted offline-sync replay: the return
+   *  already happened offline; month-close does not strand it. */
+  syncReplay?: boolean;
 }
 
 export type CreateSaleReturnOutcome =
@@ -204,8 +207,11 @@ export async function createSaleReturn(
     return { error: "Choose at least one line to return", status: 400 };
   }
   // Month closing (183): a return is dated today — refused
-  // inside a closed month.
-  const monthClosed = await assertRetailMonthOpen(client, todayInKarachi());
+  // inside a closed month. Replay of an offline return is not
+  // a new return: it lands with its stored figures.
+  const monthClosed = input.syncReplay
+    ? null
+    : await assertRetailMonthOpen(client, todayInKarachi());
   if (monthClosed) return { error: monthClosed, status: 409 };
 
   const saleRes = await client.query(
@@ -539,6 +545,10 @@ export async function planMixedReturn(
     lines: ReturnLineRequest[];
     /** The new bill's customer (null = walk-in). */
     billCustomerId: string | null;
+    /** (Mix audit Dec 17) Offline replay: the khata reversal as
+     *  stored offline wins over today's live outstanding, so the
+     *  net payable ties with the stored given/split figures. */
+    syncReplayCreditReversedPaisa?: number;
   },
 ): Promise<MixedReturnPlan> {
   if (input.lines.length === 0) {
@@ -607,7 +617,12 @@ export async function planMixedReturn(
   // The khata reversal, by the standalone rule: the customer's
   // aggregate outstanding, capped at the return value.
   let creditReversedPaisa = 0;
-  if (customerId) {
+  if (input.syncReplayCreditReversedPaisa !== undefined) {
+    creditReversedPaisa = Math.min(
+      Math.max(Math.trunc(input.syncReplayCreditReversedPaisa), 0),
+      computed.totalPaisa,
+    );
+  } else if (customerId) {
     const outstandingRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS outstanding
          FROM credit_transactions
@@ -697,6 +712,10 @@ export interface CreateManualReturnInput {
    *  price (the price the bill itself charges), not retail.
    *  Absent = "retail", exactly as before. */
   rateType?: "retail" | "wholesale";
+  /** (Mix audit Dec 17) Trusted offline-sync replay: stored
+   *  rate/figures land as punched; month-close, branch-actor
+   *  and price-edit gates do not strand the return. */
+  syncReplay?: boolean;
 }
 
 export type CreateManualReturnOutcome =
@@ -741,7 +760,7 @@ export type CreateManualReturnOutcome =
  *  the shape both the plan (no writes) and the record path run
  *  on, so the two can never disagree about a line's gates. */
 interface ManualResolvedLine {
-  productId: string;
+  productId: string | null;
   productName: string;
   unitId: string | null;
   unitLabel: string | null;
@@ -775,6 +794,7 @@ async function resolveManualReturnLines(
     branchId: string | null;
     cashierRole: string | null;
     rateType: "retail" | "wholesale";
+    syncReplay?: boolean;
   },
 ): Promise<ResolveManualReturnResult> {
   const counterSettings = await fetchRetailCounterSettings(client);
@@ -824,17 +844,33 @@ async function resolveManualReturnLines(
       `SELECT id, name, base_unit, retail_price_paisa,
               wholesale_price_paisa, cost_paisa,
               allow_price_change, floating_price, not_for_discount
-         FROM products WHERE id = $1 AND is_active = true`,
+         FROM products WHERE id = $1 ${args.syncReplay ? "" : "AND is_active = true"}`,
       [line.productId],
     );
-    if (productRes.rowCount === 0) {
+    if (productRes.rowCount === 0 && !args.syncReplay) {
       return {
         error: "An item on this return was not found or is inactive",
         status: 400,
       };
     }
-    const p = productRes.rows[0];
-    const productName = p.name as string;
+    // Replay with the product deleted on live: snapshot name +
+    // stored rate, no product link, no stock restore.
+    const productMissing = productRes.rowCount === 0;
+    const p = productMissing
+      ? {
+          id: line.productId,
+          name: line.productName ?? "Item",
+          base_unit: null,
+          retail_price_paisa: line.ratePaisa,
+          wholesale_price_paisa: line.ratePaisa,
+          cost_paisa: 0,
+          allow_price_change: true,
+          floating_price: false,
+          not_for_discount: false,
+        }
+      : productRes.rows[0];
+    const productName =
+      args.syncReplay && line.productName ? line.productName : (p.name as string);
     let unit: {
       id: string;
       unit_name: string;
@@ -849,14 +885,14 @@ async function resolveManualReturnLines(
            FROM product_units WHERE id = $1 AND product_id = $2`,
         [line.unitId, line.productId],
       );
-      if (unitRes.rowCount === 0) {
+      if (unitRes.rowCount === 0 && !args.syncReplay) {
         return {
           error: `The selected unit does not belong to "${productName}"`,
           status: 400,
         };
       }
       const u = unitRes.rows[0];
-      unit = {
+      unit = !u ? null : {
         id: u.id as string,
         unit_name: u.unit_name as string,
         factor_to_base: num(u.factor_to_base),
@@ -868,7 +904,14 @@ async function resolveManualReturnLines(
             : num(u.wholesale_price_paisa),
       };
     }
-    const factorToBase = unit ? unit.factor_to_base : 1;
+    // Replay restores stock by the factor stored on the return,
+    // even if the unit was deleted or edited on live afterwards.
+    const factorToBase =
+      args.syncReplay && line.factorToBase
+        ? line.factorToBase
+        : unit
+          ? unit.factor_to_base
+          : 1;
     if (!(factorToBase > 0)) {
       return { error: `"${productName}" has an invalid unit factor`, status: 400 };
     }
@@ -916,7 +959,7 @@ async function resolveManualReturnLines(
     // A rate different from the catalog default is a price
     // change — the same two gates a sale's typed rate rides
     // (170 flag + 187 per-user right), floating-price exempt.
-    if (ratePaisa !== defaultRate && !floatingPrice) {
+    if (!args.syncReplay && ratePaisa !== defaultRate && !floatingPrice) {
       if (p.allow_price_change === false) {
         return {
           error: `"${productName}" does not allow a price change — return it at its price ${defaultRate} paisa or remove the changed rate.`,
@@ -934,10 +977,18 @@ async function resolveManualReturnLines(
       }
     }
     resolved.push({
-      productId: line.productId,
-      productName: nestedDisplayName(productName, unit?.unit_name),
+      productId: productMissing ? null : line.productId,
+      productName: nestedDisplayName(
+        productName,
+        args.syncReplay && line.unitLabel ? line.unitLabel : unit?.unit_name,
+      ),
       unitId: unit ? unit.id : null,
-      unitLabel: unit ? unit.unit_name : ((p.base_unit as string | null) ?? null),
+      unitLabel:
+        args.syncReplay && line.unitLabel
+          ? line.unitLabel
+          : unit
+            ? unit.unit_name
+            : ((p.base_unit as string | null) ?? null),
       factorToBase,
       qty: line.qty,
       ratePaisa,
@@ -945,14 +996,16 @@ async function resolveManualReturnLines(
       // line never carries a Dis% — the same force the sale
       // store applies to its lines.
       discountPercent:
-        p.not_for_discount === true ? 0 : (line.discountPercent ?? 0),
+        !args.syncReplay && p.not_for_discount === true
+          ? 0
+          : (line.discountPercent ?? 0),
       costPaisa: num(p.cost_paisa),
     });
   }
 
   const computed = computeManualReturn(
-    resolved.map((l) => ({
-      productId: l.productId,
+    resolved.map((l, i) => ({
+      productId: l.productId ?? args.lines[i].productId,
       unitId: l.unitId,
       qty: l.qty,
       ratePaisa: l.ratePaisa,
@@ -994,6 +1047,8 @@ export async function planManualReturn(
     branchId?: string | null;
     cashierRole?: string | null;
     rateType?: "retail" | "wholesale";
+    syncReplay?: boolean;
+    syncReplayCreditReversedPaisa?: number;
   },
 ): Promise<ManualReturnPlan> {
   if (input.lines.length === 0) {
@@ -1017,12 +1072,19 @@ export async function planManualReturn(
     branchId: input.branchId ?? null,
     cashierRole: input.cashierRole ?? null,
     rateType: input.rateType ?? "retail",
+    syncReplay: input.syncReplay,
   });
   if ("error" in planned) return planned;
   // The khata reversal, by the standalone rule: the customer's
-  // aggregate outstanding, capped at the return value.
+  // aggregate outstanding, capped at the return value. Replay
+  // uses the stored offline reversal so figures tie exact.
   let creditReversedPaisa = 0;
-  if (customerId) {
+  if (input.syncReplayCreditReversedPaisa !== undefined) {
+    creditReversedPaisa = Math.min(
+      Math.max(Math.trunc(input.syncReplayCreditReversedPaisa), 0),
+      planned.computed.totalPaisa,
+    );
+  } else if (customerId) {
     const outstandingRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS outstanding
          FROM credit_transactions
@@ -1054,7 +1116,9 @@ export async function createManualReturn(
   if (shapeError) return { error: shapeError, status: 400 };
   // Month closing (183): a return is dated today — refused
   // inside a closed month (the same gate as createSaleReturn).
-  const monthClosed = await assertRetailMonthOpen(client, todayInKarachi());
+  const monthClosed = input.syncReplay
+    ? null
+    : await assertRetailMonthOpen(client, todayInKarachi());
   if (monthClosed) return { error: monthClosed, status: 409 };
 
   const customerId = input.customerId ?? null;
@@ -1073,7 +1137,7 @@ export async function createManualReturn(
   // branch is a plain 403, never a silent restore into the wrong
   // branch. Head-office staff (owner/supervisor — the role, not the
   // user row) may return into any branch.
-  if (input.branchId) {
+  if (input.branchId && !input.syncReplay) {
     const actor = await client.query<{
       branch_id: string | null;
       role_name: string | null;
@@ -1105,6 +1169,7 @@ export async function createManualReturn(
     branchId: input.branchId ?? null,
     cashierRole: input.cashierRole ?? null,
     rateType: input.rateType ?? "retail",
+    syncReplay: input.syncReplay,
   });
   if ("error" in planned) return planned;
   const { resolved, computed, stockScope } = planned;
@@ -1212,7 +1277,7 @@ export async function createManualReturn(
     // unit — convert with the line's factor (the same milli
     // arithmetic the bill-referenced restore uses).
     const restoreMilli = Math.round(line.qty * line.factorToBase * 1000);
-    if (restoreMilli <= 0) continue;
+    if (restoreMilli <= 0 || !line.productId) continue;
 
     const clause = branchBatchWhereClause(stockScope, 2);
     const batchRes = await client.query(
@@ -1283,7 +1348,7 @@ export async function createManualReturn(
           : new Date().toISOString(),
     customerId,
     lines: resolved.map((l, i) => ({
-      productId: l.productId,
+      productId: l.productId ?? "",
       productName: l.productName,
       unitLabel: l.unitLabel,
       qty: l.qty,

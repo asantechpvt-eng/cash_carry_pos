@@ -1093,3 +1093,243 @@ export function parseRetailSaleBody(
     ...(billDiscountPercent !== undefined ? { billDiscountPercent } : {}),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Offline sync snapshot (mix audit Dec 17, C3/C4) — the stored
+// figures of a bill punched on the offline main computer, carried
+// in the push payload so the live server replays it paisa-exact
+// instead of re-running schemes / customer % / coupon / loyalty
+// on top of a discount that already contains them. ONLY the
+// device-token push route parses this and hands it to the sale
+// store as a trusted replay; the counter sales route never reads
+// it, so a browser client cannot forge snapshot figures.
+// ---------------------------------------------------------------------------
+
+export interface SyncSnapshotLine {
+  productName: string | null;
+  unitName: string | null;
+  factorToBase: number;
+  lineDiscountPaisa: number;
+  schemeDiscountPaisa: number;
+  schemeName: string | null;
+  lineTotalPaisa: number;
+  taxPaisa: number;
+  priceOverridePaisa: number | null;
+  notForDiscount: boolean;
+}
+
+export interface SyncSnapshot {
+  version: 1;
+  subtotalPaisa: number;
+  discountPaisa: number;
+  totalPaisa: number;
+  billDiscountPaisa: number;
+  lineDiscountPaisa: number;
+  schemeDiscountPaisa: number;
+  customerDiscountPaisa: number;
+  couponDiscountPaisa: number;
+  couponId: string | null;
+  loyaltyRedeemPaisa: number;
+  loyaltyPointsRedeemed: number;
+  loyaltyPointsEarned: number;
+  taxPaisa: number;
+  taxRatePercent: number;
+  taxInclusive: boolean;
+  returnTotalPaisa: number;
+  returnCreditReversedPaisa: number;
+  lines: SyncSnapshotLine[];
+}
+
+function snapPaisa(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+/** Parse + cross-check a sync snapshot against the parsed sale
+ *  body. Every identity the sale store relies on is verified
+ *  here: discount components sum to the combined discount, line
+ *  grosses sum to the subtotal, each line total is gross minus
+ *  its line discount, and the payable is subtotal - discount
+ *  (+ exclusive tax) + receipt adjustment. A snapshot that does
+ *  not tie is refused whole — the bill parks with the reason
+ *  instead of landing with wrong figures. */
+export function parseSyncSnapshot(
+  raw: unknown,
+  input: RetailSaleInput,
+): SyncSnapshot | { error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { error: "syncSnapshot is required for an offline sync bill" };
+  }
+  const s = raw as Record<string, unknown>;
+  if (s.version !== 1) return { error: "syncSnapshot version is not supported" };
+  const fields = [
+    "subtotalPaisa",
+    "discountPaisa",
+    "totalPaisa",
+    "billDiscountPaisa",
+    "lineDiscountPaisa",
+    "schemeDiscountPaisa",
+    "customerDiscountPaisa",
+    "couponDiscountPaisa",
+    "loyaltyRedeemPaisa",
+    "loyaltyPointsRedeemed",
+    "loyaltyPointsEarned",
+    "taxPaisa",
+    "returnTotalPaisa",
+    "returnCreditReversedPaisa",
+  ] as const;
+  const nums = {} as Record<(typeof fields)[number], number>;
+  for (const field of fields) {
+    const value = snapPaisa(s[field]);
+    if (value === null) {
+      return { error: `syncSnapshot.${field} must be a non-negative whole number of paisa` };
+    }
+    nums[field] = value;
+  }
+  if (
+    typeof s.taxRatePercent !== "number" ||
+    !Number.isFinite(s.taxRatePercent) ||
+    s.taxRatePercent < 0 ||
+    s.taxRatePercent > 100
+  ) {
+    return { error: "syncSnapshot.taxRatePercent must be a number between 0 and 100" };
+  }
+  if (typeof s.taxInclusive !== "boolean") {
+    return { error: "syncSnapshot.taxInclusive must be a boolean" };
+  }
+  let couponId: string | null = null;
+  if (s.couponId !== undefined && s.couponId !== null) {
+    if (!isUuid(s.couponId)) return { error: "syncSnapshot.couponId must be a valid id" };
+    couponId = s.couponId;
+  }
+  if (!Array.isArray(s.lines) || s.lines.length !== input.items.length) {
+    return { error: "syncSnapshot lines must match the bill items" };
+  }
+  const lines: SyncSnapshotLine[] = [];
+  for (const rawLine of s.lines) {
+    if (!rawLine || typeof rawLine !== "object" || Array.isArray(rawLine)) {
+      return { error: "Each syncSnapshot line must be an object" };
+    }
+    const l = rawLine as Record<string, unknown>;
+    const lineDiscountPaisa = snapPaisa(l.lineDiscountPaisa);
+    const schemeDiscountPaisa = snapPaisa(l.schemeDiscountPaisa);
+    const lineTotalPaisa = snapPaisa(l.lineTotalPaisa);
+    const taxPaisa = snapPaisa(l.taxPaisa);
+    if (
+      lineDiscountPaisa === null ||
+      schemeDiscountPaisa === null ||
+      lineTotalPaisa === null ||
+      taxPaisa === null
+    ) {
+      return { error: "Each syncSnapshot line needs whole-paisa figures" };
+    }
+    if (
+      typeof l.factorToBase !== "number" ||
+      !Number.isFinite(l.factorToBase) ||
+      l.factorToBase <= 0
+    ) {
+      return { error: "Each syncSnapshot line needs a positive factorToBase" };
+    }
+    let priceOverridePaisa: number | null = null;
+    if (l.priceOverridePaisa !== undefined && l.priceOverridePaisa !== null) {
+      priceOverridePaisa = snapPaisa(l.priceOverridePaisa);
+      if (priceOverridePaisa === null) {
+        return { error: "Each syncSnapshot line priceOverridePaisa must be whole paisa" };
+      }
+    }
+    lines.push({
+      productName: typeof l.productName === "string" ? l.productName : null,
+      unitName: typeof l.unitName === "string" ? l.unitName : null,
+      factorToBase: l.factorToBase,
+      lineDiscountPaisa,
+      schemeDiscountPaisa,
+      schemeName: typeof l.schemeName === "string" ? l.schemeName : null,
+      lineTotalPaisa,
+      taxPaisa,
+      priceOverridePaisa,
+      notForDiscount: l.notForDiscount === true,
+    });
+  }
+  const snapshot: SyncSnapshot = {
+    version: 1,
+    ...nums,
+    couponId,
+    taxRatePercent: s.taxRatePercent,
+    taxInclusive: s.taxInclusive,
+    lines,
+  };
+  const componentSum =
+    snapshot.billDiscountPaisa +
+    snapshot.lineDiscountPaisa +
+    snapshot.schemeDiscountPaisa +
+    snapshot.customerDiscountPaisa +
+    snapshot.couponDiscountPaisa +
+    snapshot.loyaltyRedeemPaisa;
+  if (componentSum !== snapshot.discountPaisa) {
+    return { error: "Offline bill discount components do not add up — bill parked for checking" };
+  }
+  if (snapshot.billDiscountPaisa !== input.discountPaisa) {
+    return { error: "Offline bill discount does not match its snapshot — bill parked for checking" };
+  }
+  let grossSum = 0;
+  let lineDiscountSum = 0;
+  let lineSchemeSum = 0;
+  let lineTaxSum = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const item = input.items[i];
+    if (item.unitPricePaisa === null) {
+      return { error: "Each offline bill line must carry its stored price" };
+    }
+    const gross = Math.round(item.unitPricePaisa * item.qty);
+    grossSum += gross;
+    lineDiscountSum += lines[i].lineDiscountPaisa;
+    lineSchemeSum += lines[i].schemeDiscountPaisa;
+    lineTaxSum += lines[i].taxPaisa;
+    if (gross - lines[i].lineDiscountPaisa !== lines[i].lineTotalPaisa) {
+      return { error: "Offline bill line total does not tie — bill parked for checking" };
+    }
+  }
+  if (grossSum !== snapshot.subtotalPaisa) {
+    return { error: "Offline bill subtotal does not tie — bill parked for checking" };
+  }
+  if (lineDiscountSum !== snapshot.lineDiscountPaisa) {
+    return { error: "Offline bill line discounts do not tie — bill parked for checking" };
+  }
+  if (lineSchemeSum > snapshot.schemeDiscountPaisa) {
+    return { error: "Offline bill scheme figures do not tie — bill parked for checking" };
+  }
+  if (lineTaxSum !== snapshot.taxPaisa) {
+    return { error: "Offline bill tax does not tie — bill parked for checking" };
+  }
+  const payable =
+    snapshot.subtotalPaisa -
+    snapshot.discountPaisa +
+    (snapshot.taxInclusive ? 0 : snapshot.taxPaisa) +
+    (input.receiptAdjustmentPaisa ?? 0);
+  if (payable !== snapshot.totalPaisa || payable < 0) {
+    return { error: "Offline bill total does not tie — bill parked for checking" };
+  }
+  if (snapshot.returnCreditReversedPaisa > snapshot.returnTotalPaisa) {
+    return { error: "Offline bill return figures do not tie — bill parked for checking" };
+  }
+  return snapshot;
+}
+
+/** The replay totals identity, pure: gross 1000 with line 100 +
+ *  scheme 50 + customer 45 lands 805 — never 715 (scheme and
+ *  customer counted twice). */
+export function syncReplayTotalPaisa(
+  snapshot: Pick<
+    SyncSnapshot,
+    "subtotalPaisa" | "discountPaisa" | "taxPaisa" | "taxInclusive"
+  >,
+  receiptAdjustmentPaisa: number,
+): number {
+  return (
+    snapshot.subtotalPaisa -
+    snapshot.discountPaisa +
+    (snapshot.taxInclusive ? 0 : snapshot.taxPaisa) +
+    receiptAdjustmentPaisa
+  );
+}

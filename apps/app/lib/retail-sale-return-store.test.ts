@@ -593,6 +593,11 @@ class FakeManualClient {
       const p = this.products[params?.[0] as string];
       return p ? { rows: [p], rowCount: 1 } : { rows: [], rowCount: 0 };
     }
+    // Last-sale rate lookup (owner Dec 15): these fixtures were
+    // never sold, so the catalog/default-discount rate stands.
+    if (sql.includes("FROM retail_sale_items i") && sql.includes("rate_paisa")) {
+      return { rows: [], rowCount: 0 };
+    }
     if (sql.includes("FROM product_units WHERE id")) {
       const u = this.units[params?.[0] as string];
       const ok = u && u.product_id === params?.[1];

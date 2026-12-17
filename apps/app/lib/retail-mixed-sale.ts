@@ -191,7 +191,14 @@ export function parseMixedReturns(
  *  its discount percent. */
 export interface BillReturnLine {
   productId: string;
+  /** Stored name snapshot (offline sync replay of a product
+   *  deleted on live since punching). */
+  productName?: string | null;
   unitId: string | null;
+  /** Stored unit snapshot for offline replay if the unit was
+   *  deleted or its factor edited on live since punching. */
+  unitLabel?: string | null;
+  factorToBase?: number;
   qty: number;
   ratePaisa: number;
   discountPercent: number;
@@ -286,7 +293,18 @@ export function parseBillReturns(
     }
     lines.push({
       productId: line.productId,
+      ...(typeof line.productName === "string"
+        ? { productName: line.productName }
+        : {}),
       unitId,
+      ...(typeof line.unitLabel === "string"
+        ? { unitLabel: line.unitLabel }
+        : {}),
+      ...(typeof line.factorToBase === "number" &&
+      Number.isFinite(line.factorToBase) &&
+      line.factorToBase > 0
+        ? { factorToBase: line.factorToBase }
+        : {}),
       qty,
       ratePaisa: line.ratePaisa,
       discountPercent,

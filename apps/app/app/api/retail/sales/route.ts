@@ -315,13 +315,98 @@ export async function POST(req: Request) {
     // for the price-edit right (D5) — the store refuses a
     // cashier's typed rate override when the tenant setting is
     // off, whatever the client allowed.
-    const cashierRole = await sessionRole(session);
+    const sessionCashierRole = await sessionRole(session);
+    // (Mix audit Dec 17, C7) A queued offline bill carries the
+    // stamp of who punched it (cashier + till + sale date). The
+    // drain may run under a different login; the bill must land
+    // on the ORIGINAL cashier's till/records, never the drainer's.
+    // The stamp is honoured only when it names a real user of
+    // this tenant whose till matches the stamped counter and
+    // whose sale date matches the bill — and a counter login can
+    // never drain an owner/supervisor bill into existence (that
+    // bill waits in Needs Attention for its own login).
+    const stampedCashierId =
+      typeof body.queuedCashierUserId === "string"
+        ? body.queuedCashierUserId
+        : null;
+    const stampedCounterNo =
+      typeof body.queuedCounterNo === "number" ? body.queuedCounterNo : null;
+    const stampedSaleDate =
+      typeof body.queuedSaleDate === "string" ? body.queuedSaleDate : null;
     const outcome = await withTenant(session.tenantId, async (client) => {
+      let cashierId = session.userId;
+      let cashierRole = sessionCashierRole;
+      if (stampedCashierId && stampedCashierId !== session.userId) {
+        if (
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            stampedCashierId,
+          ) ||
+          stampedCounterNo === null ||
+          !Number.isInteger(stampedCounterNo) ||
+          stampedCounterNo < 1 ||
+          stampedCounterNo > 999 ||
+          stampedSaleDate === null
+        ) {
+          return {
+            error: "This queued bill's cashier stamp is incomplete — it needs attention",
+            status: 422,
+          };
+        }
+        if (stampedSaleDate !== parsed.saleDate) {
+          return {
+            error: "This queued bill's date does not match its stamp — it needs attention",
+            status: 422,
+          };
+        }
+        const stamped = await client.query<{
+          id: string;
+          full_name: string;
+          role_name: string | null;
+          till_counter_no: number | null;
+        }>(
+          `SELECT u.id, u.full_name, lower(r.name) AS role_name,
+                  u.till_counter_no
+             FROM users u LEFT JOIN roles r ON r.id = u.role_id
+            WHERE u.tenant_id = $1 AND u.id = $2 LIMIT 1`,
+          [session.tenantId, stampedCashierId],
+        );
+        const stampedUser = stamped.rows[0];
+        if (!stampedUser) {
+          return {
+            error: "This queued bill belongs to a user who is no longer on this shop — it needs attention",
+            status: 422,
+          };
+        }
+        if (
+          stampedUser.till_counter_no !== null &&
+          Number(stampedUser.till_counter_no) !== stampedCounterNo
+        ) {
+          return {
+            error: `This queued bill was punched on Counter ${stampedCounterNo} but ${stampedUser.full_name} now holds a different till — it needs attention`,
+            status: 422,
+          };
+        }
+        const stampedRole = (stampedUser.role_name ?? "").toLowerCase();
+        const drainerRole = (sessionCashierRole ?? "").toLowerCase();
+        if (
+          (stampedRole === "owner" || stampedRole === "supervisor") &&
+          drainerRole !== "owner" &&
+          drainerRole !== "supervisor"
+        ) {
+          return {
+            error: `This queued bill belongs to ${stampedUser.full_name}. Sign in as that user to sync it.`,
+            status: 403,
+          };
+        }
+        cashierId = stampedUser.id;
+        cashierRole = stampedUser.role_name;
+        parsed.counterNo = stampedCounterNo;
+      }
       const result = billReturns
         ? await createBillReturnSale(
             client,
             session.tenantId,
-            session.userId,
+            cashierId,
             parsed,
             billReturns,
             { cashierRole, requireOpenSession: true },
@@ -330,7 +415,7 @@ export async function POST(req: Request) {
           ? await createMixedSale(
               client,
               session.tenantId,
-              session.userId,
+              cashierId,
               parsed,
               mixedReturns,
               { cashierRole, requireOpenSession: true },
@@ -338,7 +423,7 @@ export async function POST(req: Request) {
           : await createRetailSale(
               client,
               session.tenantId,
-              session.userId,
+              cashierId,
               parsed,
               { cashierRole, requireOpenSession: true },
             );
@@ -362,6 +447,12 @@ export async function POST(req: Request) {
             rate_type: result.sale.rateType ?? parsed.rateType,
             total_paisa: result.sale.total_paisa,
             items: parsed.items.length,
+            // C7: a queued bill drained under another login
+            // audits both identities — actor is the drainer,
+            // the bill belongs to the stamped cashier.
+            ...(stampedCashierId && stampedCashierId !== session.userId
+              ? { queued_for_user_id: stampedCashierId }
+              : {}),
             // (187, Candela completion T4) An oversell in warn /
             // allow mode is recorded with the mode, whether the
             // cashier confirmed the warning, and each short

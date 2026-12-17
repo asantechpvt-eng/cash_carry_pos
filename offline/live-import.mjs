@@ -168,7 +168,7 @@ async function archiveConflicts(client, spec, tenantId, rows, columns) {
 function rowValues(spec, row, columns, localTenantId) {
   const out = {};
   for (const [key, value] of Object.entries(row)) {
-    if (key === "__cursor_delta" || !columns.has(key)) continue;
+    if (key.startsWith("__") || !columns.has(key)) continue;
     out[key] = value;
   }
   if (columns.has("tenant_id")) out.tenant_id = localTenantId;
@@ -193,13 +193,86 @@ function rowValues(spec, row, columns, localTenantId) {
   return out;
 }
 
+/** Till-identity collision (mix audit Dec 17, C1): the local
+ *  seed logins (Waqas 99, Counter 1/2) already hold the till
+ *  numbers the live users arrive with, and the partial unique
+ *  index users_tenant_till_counter_no_uidx (migration 246)
+ *  rejects the whole users upsert batch — first import rolled
+ *  back and sync was dead. The live user always wins the till:
+ *  a different local row holding that number has it nulled
+ *  (the seed login itself stays active; ensureTillCounterNo
+ *  assigns it the next free identity in its role range on next
+ *  use, so its records never mix into the live till). Within
+ *  one incoming batch the first row keeps a duplicated number
+ *  and later duplicates arrive with NULL instead of aborting
+ *  the batch. Pure part exported for the guard test. */
+export function dedupeTillCounterNos(rows) {
+  const seen = new Set();
+  return rows.map((row) => {
+    const till = row.till_counter_no;
+    if (till == null) return row;
+    if (seen.has(till)) return { ...row, till_counter_no: null };
+    seen.add(till);
+    return row;
+  });
+}
+
+async function archiveTillConflicts(client, tenantId, prepared, columns) {
+  if (!columns.has("till_counter_no")) return;
+  for (const row of prepared) {
+    if (row.till_counter_no == null) continue;
+    await client.query(
+      `UPDATE users SET till_counter_no = NULL
+        WHERE tenant_id = $3 AND till_counter_no = $1 AND id::text <> $2`,
+      [row.till_counter_no, String(row.id), tenantId],
+    );
+  }
+}
+
+/** Khata double after sync (mix audit Dec 17, C5): an offline
+ *  credit bill writes local credit row A (sale_id = the local
+ *  sale); pushing it makes the live server write row B, and the
+ *  next pull used to import B beside A — the customer's balance
+ *  doubled. The pull route now tags each credit row with the
+ *  client_ref of the sale that created it (__sale_client_ref);
+ *  a row whose bill already exists locally IS row A, so it is
+ *  skipped and the local row stays the single record. A credit
+ *  row for a bill punched on live (no local sale) imports
+ *  normally, so live khata still arrives. */
+async function dropLocalKhataMirrors(client, rows) {
+  const refs = [
+    ...new Set(rows.map((r) => r.__sale_client_ref).filter(Boolean)),
+  ];
+  if (!refs.length) return rows;
+  const local = await client
+    .query(
+      `SELECT client_ref FROM retail_sales WHERE client_ref = ANY($1::text[])`,
+      [refs],
+    )
+    .catch(() => ({ rows: [] }));
+  const localRefs = new Set(local.rows.map((r) => r.client_ref));
+  if (!localRefs.size) return rows;
+  return rows.filter(
+    (r) => !r.__sale_client_ref || !localRefs.has(r.__sale_client_ref),
+  );
+}
+
 async function upsertBatch(client, spec, tenantId, rows) {
   if (!rows.length) return 0;
   const columns = await localColumns(client, spec.table);
   if (!columns.size) throw new Error(`local table missing: ${spec.table}`);
-  const prepared = rows.map((row) => rowValues(spec, row, columns, tenantId));
+  let incoming = rows;
+  if (spec.table === "credit_transactions") {
+    incoming = await dropLocalKhataMirrors(client, incoming);
+    if (!incoming.length) return 0;
+  }
+  let prepared = incoming.map((row) => rowValues(spec, row, columns, tenantId));
+  if (spec.table === "users") prepared = dedupeTillCounterNos(prepared);
   const cols = Object.keys(prepared[0]).filter((c) => columns.has(c));
   await archiveConflicts(client, spec, tenantId, prepared, columns);
+  if (spec.table === "users") {
+    await archiveTillConflicts(client, tenantId, prepared, columns);
+  }
   const values = [];
   const tuples = prepared.map((row) => {
     const marks = cols.map((c) => {

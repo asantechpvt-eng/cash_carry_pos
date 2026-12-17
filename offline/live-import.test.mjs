@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { importLiveData, IMPORT_TABLES } from "./live-import.mjs";
+import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos } from "./live-import.mjs";
 
 const LOCAL_TENANT = "local-tenant";
 const LIVE_TENANT = "live-tenant";
@@ -33,11 +33,15 @@ function fakeDb() {
           "manager_user_id", "section_id", "merged_into_id", "sale_id",
           "journal_entry_id", "po_id", "account_id", "qty_on_hand",
           "password_hash", "pin_hash", "updated_at", "created_at",
+          "till_counter_no", "customer_id", "amount_paisa", "kind",
         ];
         return {
           rows: cols.map((column_name) => ({ column_name, data_type: "text" })),
           rowCount: cols.length,
         };
+      }
+      if (sql.includes("FROM retail_sales WHERE client_ref")) {
+        return { rows: [{ client_ref: "local-bill-ref" }], rowCount: 1 };
       }
       if (sql.startsWith("INSERT INTO")) {
         db.inserts.push({ sql, params });
@@ -147,4 +151,74 @@ test("import stops instead of mixing when the server shop changes", async () => 
     importLiveData({ client: db, fetchPage: async () => page([]) }),
     /server shop changed/,
   );
+});
+
+test("C1 till collision: live till wins, seed till nulled, batch never aborts", async () => {
+  // Pure dedupe: first row keeps the number, a duplicate in the
+  // same batch arrives NULL instead of violating the index.
+  assert.deepEqual(
+    dedupeTillCounterNos([
+      { id: "a", till_counter_no: 99 },
+      { id: "b", till_counter_no: 99 },
+      { id: "c", till_counter_no: 1 },
+      { id: "d", till_counter_no: null },
+    ]).map((r) => r.till_counter_no),
+    [99, null, 1, null],
+  );
+  const db = fakeDb();
+  const fetchPage = async (table) => {
+    if (table === "users") {
+      return page([
+        { id: "live-owner", tenant_id: LIVE_TENANT, email: "waqas@shop.local", till_counter_no: 99 },
+        { id: "live-counter1", tenant_id: LIVE_TENANT, email: "c1@shop.local", till_counter_no: 1 },
+        { id: "live-counter2", tenant_id: LIVE_TENANT, email: "c2@shop.local", till_counter_no: 2 },
+      ]);
+    }
+    return page([]);
+  };
+  const out = await importLiveData({ client: db, fetchPage });
+  assert.equal(out.counts.users, 3);
+  // Each incoming till first nulls any OTHER local row holding it
+  // (the seed Waqas/Counter 1/2), so the unique index can never
+  // reject the batch. The seed logins themselves are not
+  // deactivated or renamed by this.
+  const tillClears = db.updates.filter((u) => u.sql.includes("SET till_counter_no = NULL"));
+  assert.deepEqual(
+    tillClears.map((u) => u.params),
+    [
+      [99, "live-owner", LOCAL_TENANT],
+      [1, "live-counter1", LOCAL_TENANT],
+      [2, "live-counter2", LOCAL_TENANT],
+    ],
+  );
+  const userInsert = db.inserts.find((i) => i.sql.includes("INSERT INTO users"));
+  assert.ok(userInsert.params.includes(99));
+  assert.ok(userInsert.params.includes(1));
+  assert.ok(userInsert.params.includes(2));
+});
+
+test("C5 khata mirror: credit row for a local bill is not pulled beside it", async () => {
+  const db = fakeDb();
+  const fetchPage = async (table) => {
+    if (table === "credit_transactions") {
+      return page([
+        // Row B for the offline bill already recorded locally as
+        // row A: must be skipped or the balance doubles.
+        { id: "live-row-b", tenant_id: LIVE_TENANT, customer_id: "cust-1", kind: "credit_sale", amount_paisa: 80500, sale_id: "live-sale", __sale_client_ref: "local-bill-ref" },
+        // A credit row for a bill punched on live: imports.
+        { id: "live-row-c", tenant_id: LIVE_TENANT, customer_id: "cust-1", kind: "credit_sale", amount_paisa: 20000, sale_id: "live-sale-2", __sale_client_ref: "live-only-ref" },
+        // A plain payment (no sale): imports.
+        { id: "live-row-d", tenant_id: LIVE_TENANT, customer_id: "cust-1", kind: "payment", amount_paisa: -10000, sale_id: null, __sale_client_ref: null },
+      ]);
+    }
+    return page([]);
+  };
+  const out = await importLiveData({ client: db, fetchPage });
+  assert.equal(out.counts.credit_transactions, 2);
+  const insert = db.inserts.find((i) => i.sql.includes("INSERT INTO credit_transactions"));
+  assert.ok(!insert.params.includes("live-row-b"));
+  assert.ok(insert.params.includes("live-row-c"));
+  assert.ok(insert.params.includes("live-row-d"));
+  // The mirror tag itself never reaches a column.
+  assert.ok(!insert.params.includes("local-bill-ref"));
 });

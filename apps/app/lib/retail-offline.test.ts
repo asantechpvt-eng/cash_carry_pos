@@ -7,6 +7,7 @@ import {
   RetailOutbox,
   classifyRetailSyncResponse,
   newRetailClientRef,
+  stampRetailOfflineOp,
   type RetailOfflineSaleOp,
   type RetailSyncVerdict,
 } from "./retail-offline.ts";
@@ -120,4 +121,47 @@ test("discard is the only non-acknowledged exit, and it is explicit", async () =
   await outbox.syncNow(async () => ({ kind: "rejected", error: "No credit line" }));
   await outbox.discard("r1");
   assert.equal((await outbox.all()).length, 0);
+});
+
+// C7 guard (mix audit Dec 17): a queued bill stamps the cashier
+// who punched it, their till and the sale date onto the body,
+// so a drain under another login still posts to the original
+// till — never the drainer's.
+test("C7 queued bill stamps cashier, counter and sale date", async () => {
+  const stamped = stampRetailOfflineOp({
+    ...op("ref-c7", 80500),
+    cashierUserId: "counter-1-user",
+    counterNo: 1,
+    saleDate: "2026-12-16",
+    body: {
+      clientRef: "ref-c7",
+      counterNo: 1,
+      saleDate: "2026-12-16",
+      items: [],
+      payment: { method: "cash", givenPaisa: 80500 },
+    },
+  });
+  assert.equal(stamped.body.queuedCashierUserId, "counter-1-user");
+  assert.equal(stamped.body.queuedCounterNo, 1);
+  assert.equal(stamped.body.queuedSaleDate, "2026-12-16");
+  assert.equal(stamped.cashierUserId, "counter-1-user");
+
+  // Enqueue stamps too, and the stamp survives a drain attempt
+  // under whoever is signed in (transport sees the same body).
+  const outbox = new RetailOutbox(new RetailMemoryStorage());
+  await outbox.enqueue({
+    ...op("ref-c7-b", 10000),
+    cashierUserId: "counter-2-user",
+    counterNo: 2,
+    saleDate: "2026-12-16",
+  });
+  const seen: Record<string, unknown>[] = [];
+  const summary = await outbox.syncNow(async (queuedOp) => {
+    seen.push(queuedOp.body);
+    return { kind: "created", saleId: "sale-1" } satisfies RetailSyncVerdict;
+  });
+  assert.equal(summary.confirmed, 1);
+  assert.equal(seen[0].queuedCashierUserId, "counter-2-user");
+  assert.equal(seen[0].queuedCounterNo, 2);
+  assert.equal(seen[0].queuedSaleDate, "2026-12-16");
 });

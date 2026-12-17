@@ -24,7 +24,7 @@ cp -a apps/app/.next/static "$STAGE/app/apps/app/.next/static"
 cp -a apps/app/public "$STAGE/app/apps/app/public"
 
 # Offline launcher, printer, seed, sync and docs.
-cp offline/launcher.mjs offline/printer.mjs offline/seed.mjs offline/sync.mjs offline/sync-worker.mjs offline/sync-config.mjs offline/live-import.mjs offline/sync-merge.mjs offline/backup.mjs \
+cp offline/launcher.mjs offline/printer.mjs offline/seed.mjs offline/sync.mjs offline/sync-worker.mjs offline/sync-config.mjs offline/live-import.mjs offline/sale-payload.mjs offline/branch-repair.mjs offline/local-login-repair.mjs offline/sync-merge.mjs offline/backup.mjs \
    offline/README.md offline/SYNC.md "$STAGE/offline/"
 cp offline/sql/*.sql "$STAGE/offline/sql/"
 

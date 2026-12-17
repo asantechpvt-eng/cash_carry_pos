@@ -19,6 +19,7 @@
       "preload.cjs",
       "discovery.cjs",
       "connected-systems.cjs",
+      "role-config.cjs",
       "firewall.cjs",
       "license.cjs",
       "lan-update.cjs",

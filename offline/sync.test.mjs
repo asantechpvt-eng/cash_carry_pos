@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { queueOutbox, pushOutbox } from "./sync.mjs";
+import {
+  queueOutbox,
+  pushOutbox,
+  pendingOutboxCount,
+  parkedOutboxCount,
+  isPermanentPushFailure,
+  OUTBOX_MAX_ATTEMPTS,
+} from "./sync.mjs";
 
 // In-memory stand-in for the offline_outbox table.
 function fakeDb() {
@@ -8,25 +15,44 @@ function fakeDb() {
   return {
     rows,
     async query(sql, params = []) {
+      if (sql.startsWith("ALTER TABLE")) return { rows: [] };
       if (sql.includes("INSERT INTO offline_outbox")) {
         const [tenant_id, branch_id, entity, entity_id, action, payload] = params;
         const existing = rows.find((r) => r.entity === entity && r.entity_id === entity_id && r.action === action);
         if (existing) { existing.payload = JSON.parse(payload); return { rows: [existing] }; }
-        const row = { id: `row-${rows.length + 1}`, tenant_id, branch_id, entity, entity_id, action, payload: JSON.parse(payload), synced_at: null, attempts: 0 };
+        const row = { id: `row-${rows.length + 1}`, tenant_id, branch_id, entity, entity_id, action, payload: JSON.parse(payload), synced_at: null, attempts: 0, parked_at: null, park_reason: null, last_error: null };
         rows.push(row);
         return { rows: [row] };
       }
-      if (sql.includes("FROM offline_outbox WHERE synced_at IS NULL")) {
-        return { rows: rows.filter((r) => !r.synced_at).slice(0, params[0]) };
+      if (sql.includes("count(*)::int AS n FROM offline_outbox")) {
+        return { rows: [{ n: rows.filter((r) => !r.synced_at && !r.parked_at).length }] };
+      }
+      if (sql.includes("park_reason FROM offline_outbox")) {
+        const parked = rows.filter((r) => r.parked_at && !r.synced_at);
+        return { rows: [{ n: parked.length, last_error: parked.at(-1)?.park_reason ?? null }] };
+      }
+      if (sql.includes("FROM offline_outbox")) {
+        return { rows: rows.filter((r) => !r.synced_at && !r.parked_at).slice(0, params[0]) };
       }
       if (sql.includes("SET synced_at = now()")) {
         const row = rows.find((r) => r.id === params[0]);
-        row.synced_at = new Date(); row.attempts++;
+        row.synced_at = new Date(); row.attempts++; row.last_error = null;
+        return { rows: [] };
+      }
+      if (sql.includes("parked_at = now()")) {
+        const row = rows.find((r) => r.id === params[0]);
+        row.attempts++; row.last_error = params[1];
+        row.parked_at = new Date(); row.park_reason = params[1];
         return { rows: [] };
       }
       if (sql.includes("SET attempts = attempts + 1")) {
         const row = rows.find((r) => r.id === params[0]);
         row.attempts++; row.last_error = params[1];
+        return { rows: [] };
+      }
+      if (sql.includes("SET last_error = $2")) {
+        const row = rows.find((r) => r.id === params[0]);
+        row.last_error = params[1];
         return { rows: [] };
       }
       if (sql.includes("offline_sync_state")) return { rows: [] };
@@ -49,15 +75,100 @@ test("outbox: queue, push, dedupe by entity_id, failure keeps queue", async () =
     return { ok: true };
   };
   const first = await pushOutbox(db, receiver);
-  assert.deepEqual(first, { pushed: 1, remaining: 0 });
+  assert.deepEqual(first, { pushed: 1, parked: 0, remaining: 0 });
   assert.equal(received.get("uuid-1").totalPaisa, 468000);
   const second = await pushOutbox(db, receiver);
-  assert.deepEqual(second, { pushed: 0, remaining: 0 });
+  assert.deepEqual(second, { pushed: 0, parked: 0, remaining: 0 });
 
   await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "sale", entityId: "uuid-2", payload: {} });
   const failed = await pushOutbox(db, async () => ({ ok: false, error: "offline" }));
   assert.equal(failed.pushed, 0);
+  assert.equal(failed.parked, 0);
   assert.equal(failed.remaining, 1);
   assert.equal(db.rows[1].synced_at, null);
   assert.equal(db.rows[1].attempts, 1);
+});
+
+test("C2 quarantine: poison bill parks after attempts, rest drains, pull unblocked", async () => {
+  const db = fakeDb();
+  for (const id of ["poison", "good-1", "good-2"]) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "sale", entityId: id, payload: {} });
+  }
+  const send = async (row) =>
+    row.entity_id === "poison"
+      ? { ok: false, error: "A product on this bill was not found", status: 422 }
+      : { ok: true };
+  // First push: the two good bills behind the poison bill drain
+  // in the SAME run; the poison bill counts one attempt.
+  const first = await pushOutbox(db, send);
+  assert.deepEqual(first, {
+    pushed: 2,
+    parked: 0,
+    remaining: 1,
+    error: "A product on this bill was not found",
+  });
+  assert.equal(db.rows[0].attempts, 1);
+  assert.equal(db.rows[0].parked_at, null);
+  // Attempts 2..5: the fifth parks it with the reason kept.
+  let last;
+  for (let i = 2; i <= OUTBOX_MAX_ATTEMPTS; i++) last = await pushOutbox(db, send);
+  assert.equal(last.pushed, 0);
+  assert.equal(last.parked, 1);
+  // Remaining excludes the parked bill: the stock pull may run.
+  assert.equal(last.remaining, 0);
+  assert.equal(db.rows[0].attempts, OUTBOX_MAX_ATTEMPTS);
+  assert.equal(db.rows[0].park_reason, "A product on this bill was not found");
+  assert.equal(db.rows[0].synced_at, null);
+  assert.deepEqual(await parkedOutboxCount(db), {
+    parked: 1,
+    lastError: "A product on this bill was not found",
+  });
+  assert.equal(await pendingOutboxCount(db), 0);
+  // A later push never retries the parked bill.
+  let calls = 0;
+  const again = await pushOutbox(db, async () => { calls++; return { ok: true }; });
+  assert.equal(calls, 0);
+  assert.deepEqual(again, { pushed: 0, parked: 0, remaining: 0 });
+});
+
+test("C2 transient/auth failures stop the push and never park", async () => {
+  const db = fakeDb();
+  for (const id of ["a", "b", "c"]) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "sale", entityId: id, payload: {} });
+  }
+  for (const failure of [
+    { ok: false, error: "unauthorized", status: 401 },
+    { ok: false, error: "http-503", status: 503 },
+    { ok: false, error: "rate", status: 429 },
+  ]) {
+    const out = await pushOutbox(db, async () => failure);
+    assert.equal(out.pushed, 0);
+    assert.equal(out.parked, 0);
+    assert.equal(out.remaining, 3);
+    assert.equal(out.error, failure.error);
+  }
+  // Network throw: same — stop, no attempt counted, nothing parked.
+  const thrown = await pushOutbox(db, async () => { throw new Error("fetch failed"); });
+  assert.equal(thrown.remaining, 3);
+  assert.deepEqual(db.rows.map((r) => r.attempts), [0, 0, 0]);
+  assert.deepEqual(db.rows.map((r) => r.parked_at), [null, null, null]);
+  assert.equal(isPermanentPushFailure({ ok: false, status: 422 }), true);
+  assert.equal(isPermanentPushFailure({ ok: false, status: 401 }), false);
+  assert.equal(isPermanentPushFailure({ ok: false, status: 500 }), false);
+  assert.equal(isPermanentPushFailure({ ok: false, retryable: true, status: 422 }), false);
+});
+
+test("C10 remaining counts every pending page, push drains past one page", async () => {
+  const db = fakeDb();
+  for (let i = 0; i < 250; i++) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "sale", entityId: `bill-${i}`, payload: {} });
+  }
+  assert.equal(await pendingOutboxCount(db), 250);
+  // A transient stop on the first bill reports all 250 remaining,
+  // not the 100-row page.
+  const stopped = await pushOutbox(db, async () => ({ ok: false, error: "down", status: 503 }), 100);
+  assert.equal(stopped.remaining, 250);
+  // A healthy push drains all three pages in one run.
+  const drained = await pushOutbox(db, async () => ({ ok: true }), 100);
+  assert.deepEqual(drained, { pushed: 250, parked: 0, remaining: 0 });
 });

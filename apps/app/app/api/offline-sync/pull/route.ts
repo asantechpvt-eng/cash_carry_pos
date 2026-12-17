@@ -135,9 +135,18 @@ export async function GET(req: Request) {
     }
     params.push(limit + 1);
     const order = [spec.delta, ...spec.pk].join(", ");
+    // Khata mirror guard (mix audit Dec 17, C5): credit rows
+    // carry the client_ref of the sale that created them, so
+    // the importer can skip the live copy of a bill already
+    // recorded offline instead of doubling the balance.
+    const extraSelect =
+      spec.table === "credit_transactions"
+        ? `, (SELECT s.client_ref FROM retail_sales s
+              WHERE s.id = credit_transactions.sale_id) AS __sale_client_ref`
+        : "";
     const rows = (
       await client.query(
-        `SELECT *, ${spec.delta}::text AS __cursor_delta FROM ${spec.table}
+        `SELECT *, ${spec.delta}::text AS __cursor_delta${extraSelect} FROM ${spec.table}
           WHERE ${tenantWhere}
             AND ($2::timestamptz IS NULL OR ${spec.delta} > $2)
             AND ${spec.delta} <= $3

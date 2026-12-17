@@ -16,7 +16,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { pushOutbox } from "./sync.mjs";
+import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount } from "./sync.mjs";
+import { buildSaleSyncPayload } from "./sale-payload.mjs";
 import { importLiveData } from "./live-import.mjs";
 
 export { loadSyncConfig } from "./sync-config.mjs";
@@ -26,9 +27,17 @@ export async function syncStatus(adminUrl) {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
   try {
+    await ensureOutboxQuarantineColumns(client).catch(() => {});
     const pending = await client.query(
-      "SELECT count(*)::int AS n FROM offline_outbox WHERE synced_at IS NULL",
+      `SELECT count(*)::int AS n FROM offline_outbox
+        WHERE synced_at IS NULL AND parked_at IS NULL`,
     );
+    // Quarantined bills (C2): parked with their reason, visible
+    // here and in sync-status.json, never silently dropped.
+    const parked = await parkedOutboxCount(client).catch(() => ({
+      parked: 0,
+      lastError: null,
+    }));
     const state = await client.query(
       `SELECT last_push_at, last_pull_at,
               to_jsonb(offline_sync_state) ->> 'full_import_completed_at' AS full_import_completed_at
@@ -36,6 +45,8 @@ export async function syncStatus(adminUrl) {
     ).catch(() => ({ rows: [] }));
     return {
       pending: pending.rows[0].n,
+      parked: parked.parked,
+      lastError: parked.lastError,
       lastPushAt: state.rows[0]?.last_push_at ?? null,
       lastPullAt: state.rows[0]?.last_pull_at ?? null,
       fullImportCompletedAt: state.rows[0]?.full_import_completed_at ?? null,
@@ -45,52 +56,96 @@ export async function syncStatus(adminUrl) {
   }
 }
 
-// Queue every completed local sale that is not in the outbox yet.
-// Payload is the exact counter sale body, so the server replays it
-// through the same sale path (stock, drawer, reports all tie) and
-// dedupes on clientRef.
+// Queue every completed local sale that has not synced yet.
+// Payload is the exact stored bill (offline/sale-payload.mjs):
+// original discount components + syncSnapshot, sale date,
+// partial/split/bank, receipt adjustment and return lines, so
+// the server replays it paisa-exact and dedupes on clientRef.
+// An already-queued unsynced row gets its payload rebuilt; when
+// the rebuilt payload differs (a fixed build), a parked row
+// un-parks for one fresh attempt — an identical payload never
+// un-parks, so a poison bill cannot loop.
 export async function queueLocalSales(client) {
+  await ensureOutboxQuarantineColumns(client).catch(() => {});
   const sales = await client.query(
-    `SELECT s.id, s.client_ref, s.branch_id, s.counter_no, s.customer_id,
-            s.payment_method, s.rate_type, s.total_paisa, s.given_paisa,
-            s.discount_paisa, s.tenant_id
+    `SELECT s.*, s.sale_date::text AS sale_date_text
        FROM retail_sales s
       WHERE s.status = 'completed' AND s.client_ref IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM offline_outbox o
-           WHERE o.entity = 'sale' AND o.entity_id = s.client_ref)
-      ORDER BY s.created_at LIMIT 200`,
+           WHERE o.entity = 'sale' AND o.entity_id = s.client_ref
+             AND o.synced_at IS NOT NULL)
+      -- New bills first, then bills already waiting, then parked
+      -- bills (payload refresh only): 200 parked bills must never
+      -- starve newer sales out of the queue (C2/C10).
+      ORDER BY CASE
+                 WHEN NOT EXISTS (
+                   SELECT 1 FROM offline_outbox o
+                    WHERE o.entity = 'sale' AND o.entity_id = s.client_ref)
+                 THEN 0
+                 WHEN EXISTS (
+                   SELECT 1 FROM offline_outbox o
+                    WHERE o.entity = 'sale' AND o.entity_id = s.client_ref
+                      AND o.synced_at IS NULL AND o.parked_at IS NULL)
+                 THEN 1
+                 ELSE 2
+               END,
+               s.created_at
+      LIMIT 200`,
   );
   let queued = 0;
   for (const s of sales.rows) {
     const items = await client.query(
-      `SELECT product_id, unit_id, qty, unit_price_paisa
-         FROM retail_sale_items WHERE sale_id = $1`,
+      `SELECT * FROM retail_sale_items
+        WHERE sale_id = $1 ORDER BY created_at, id`,
       [s.id],
     );
-    const payload = {
-      clientRef: s.client_ref,
-      branchId: s.branch_id,
-      counterNo: s.counter_no,
-      customerId: s.customer_id,
-      rateType: s.rate_type,
-      items: items.rows.map((i) => ({
-        productId: i.product_id,
-        unitId: i.unit_id,
-        qty: Number(i.qty),
-        unitPricePaisa: Number(i.unit_price_paisa),
-      })),
-      payment: {
-        method: s.payment_method,
-        givenPaisa: Number(s.given_paisa || s.total_paisa),
-      },
-      discountPaisa: Number(s.discount_paisa || 0),
-      offlineSync: true,
-    };
+    const returnRows = await client.query(
+      `SELECT r.*, os.client_ref AS original_client_ref
+         FROM retail_sale_returns r
+         LEFT JOIN retail_sales os ON os.id = r.sale_id
+        WHERE r.new_sale_id = $1
+        ORDER BY r.created_at, r.id`,
+      [s.id],
+    ).catch(() => ({ rows: [] }));
+    const returns = [];
+    for (const ret of returnRows.rows) {
+      const lines = await client.query(
+        `SELECT ri.*,
+                oi.product_id AS orig_product_id,
+                oi.unit_id AS orig_unit_id,
+                oi.qty AS orig_qty,
+                oi.unit_price_paisa AS orig_unit_price_paisa,
+                oi.line_total_paisa AS orig_line_total_paisa,
+                pu.id AS resolved_unit_id
+           FROM retail_sale_return_items ri
+           LEFT JOIN retail_sale_items oi ON oi.id = ri.sale_item_id
+           LEFT JOIN product_units pu
+             ON pu.product_id = ri.product_id
+            AND pu.unit_name = ri.unit_label
+            AND pu.factor_to_base = ri.factor_to_base
+          WHERE ri.return_id = $1
+          ORDER BY ri.created_at, ri.id`,
+        [ret.id],
+      ).catch(() => ({ rows: [] }));
+      returns.push({ ...ret, items: lines.rows });
+    }
+    const payload = buildSaleSyncPayload(s, items.rows, returns);
     await client.query(
       `INSERT INTO offline_outbox (tenant_id, branch_id, entity, entity_id, payload)
        VALUES ($1,$2,'sale',$3,$4)
-       ON CONFLICT (entity, entity_id, action) DO NOTHING`,
+       ON CONFLICT (entity, entity_id, action) DO UPDATE
+          SET payload = EXCLUDED.payload,
+              parked_at = CASE
+                WHEN offline_outbox.payload IS DISTINCT FROM EXCLUDED.payload
+                THEN NULL ELSE offline_outbox.parked_at END,
+              park_reason = CASE
+                WHEN offline_outbox.payload IS DISTINCT FROM EXCLUDED.payload
+                THEN NULL ELSE offline_outbox.park_reason END,
+              attempts = CASE
+                WHEN offline_outbox.payload IS DISTINCT FROM EXCLUDED.payload
+                THEN 0 ELSE offline_outbox.attempts END
+        WHERE offline_outbox.synced_at IS NULL`,
       [s.tenant_id, s.branch_id, s.client_ref, JSON.stringify(payload)],
     );
     queued++;
@@ -135,9 +190,31 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
         signal: AbortSignal.timeout(60_000),
       });
       const body = await res.json().catch(() => ({}));
-      return res.ok && body.ok !== false
-        ? { ok: true, duplicate: body.duplicate === true }
-        : { ok: false, error: body.error || `http-${res.status}` };
+      if (!(res.ok && body.ok !== false)) {
+        return { ok: false, error: body.error || `http-${res.status}`, status: res.status };
+      }
+      // Khata mirror (C5): a bill-less return's credit reversal
+      // is a local adjustment row with no sale link, so the pull
+      // cannot recognise the live copy as a mirror. On the push
+      // ack, drop the one local mirror; the live row then pulls
+      // down as the single record in this same sync. Sale-linked
+      // credit rows need no delete — the importer skips their
+      // live copies by client_ref.
+      const payload = row.payload ?? {};
+      const reversed = Number(payload.syncSnapshot?.returnCreditReversedPaisa || 0);
+      if (payload.billReturns && payload.customerId && reversed > 0) {
+        await client.query(
+          `DELETE FROM credit_transactions
+            WHERE id = (
+              SELECT id FROM credit_transactions
+               WHERE customer_id = $1 AND kind = 'adjustment'
+                 AND amount_paisa = $2 AND sale_id IS NULL
+                 AND note LIKE 'Manual return %'
+               ORDER BY created_at LIMIT 1)`,
+          [payload.customerId, -reversed],
+        ).catch(() => {});
+      }
+      return { ok: true, duplicate: body.duplicate === true };
     };
 
     const before = await syncStatus(adminUrl).catch(() => ({}));
@@ -175,6 +252,8 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
       importMode: imported?.mode ?? null,
       importCounts: imported?.counts ?? null,
       pending: status.pending,
+      parked: status.parked ?? pushed.parked ?? 0,
+      lastError: status.lastError ?? pushed.error ?? null,
       fullImportCompletedAt: status.fullImportCompletedAt ?? null,
     };
     writeFileSync(

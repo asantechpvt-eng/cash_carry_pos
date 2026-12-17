@@ -21,6 +21,7 @@ import {
   totalBatchQty,
   type RetailSaleInput,
   type RateType,
+  type SyncSnapshot,
 } from "@/lib/retail-sale";
 import {
   canRoleBackdate,
@@ -449,6 +450,16 @@ export async function createRetailSale(
      *  current-shift bill while the counter session is not open.
      *  Internal system callers (advance-order delivery) omit it. */
     requireOpenSession?: boolean;
+    /** (Mix audit Dec 17, C3/C4) Trusted offline-sync replay:
+     *  the stored figures of a bill already punched on the
+     *  offline main computer. ONLY the device-token push route
+     *  passes this. Schemes / customer % / coupon / loyalty are
+     *  NOT re-evaluated (their portions ride the snapshot), and
+     *  gates that judge a fresh counter bill (typed price,
+     *  below cost, tender toggles, credit limit, month close,
+     *  negative-stock block) do not strand a real stored bill.
+     *  Stock, khata, drawer and reports still run exactly. */
+    syncReplay?: SyncSnapshot;
   },
 ): Promise<CreateSaleOutcome> {
   // Idempotency (066, Wave 3 j1): a client_ref this tenant already
@@ -468,11 +479,14 @@ export async function createRetailSale(
     }
   }
 
+  const replay = opts?.syncReplay ?? null;
   // Month closing (183): a sale dated inside a closed month is
   // refused before any price, stock, credit or loyalty work. The
   // idempotent replay above stays first — re-asking for a sale
   // that already exists is not creating one in a closed month.
-  const monthClosed = await assertRetailMonthOpen(client, input.saleDate);
+  const monthClosed = replay
+    ? null
+    : await assertRetailMonthOpen(client, input.saleDate);
   if (monthClosed) return { error: monthClosed, status: 409 };
 
   // (187, Candela completion T4) Counter behaviour settings —
@@ -506,9 +520,10 @@ export async function createRetailSale(
   // and credit (udhaar) are never gated. "split" is not a counter
   // tender and is not gated either.
   if (
-    input.paymentMethod === "card" ||
-    input.paymentMethod === "jazzcash" ||
-    input.paymentMethod === "easypaisa"
+    !replay &&
+    (input.paymentMethod === "card" ||
+      input.paymentMethod === "jazzcash" ||
+      input.paymentMethod === "easypaisa")
   ) {
     const paymentSettings = await fetchRetailPaymentSettings(client);
     if (
@@ -535,7 +550,7 @@ export async function createRetailSale(
   // (218, owner Dec 9) Card money posts to the shop's separate
   // Card Bank — server-side, whatever the counter sent — so card
   // never merges into the bank-transfer bank in any ledger/report.
-  const cardBank = await fetchCardBank(client);
+  const cardBank = replay ? null : await fetchCardBank(client);
   if (cardBank) {
     if (input.paymentMethod === "card") input.paymentBankId = cardBank.id;
     for (const leg of input.splitLegs ?? []) {
@@ -546,7 +561,24 @@ export async function createRetailSale(
     input.paymentBankId,
     ...(input.splitLegs ?? []).map((l) => l.paymentBankId),
   ].filter((b): b is string => b !== null && b !== undefined);
-  if (bankIdsToCheck.length > 0) {
+  if (bankIdsToCheck.length > 0 && replay) {
+    // A bank deactivated/deleted since the bill was punched must
+    // not strand it: keep the bank when it still exists (active
+    // or not), drop the attribution only when it is gone.
+    const existing = await client.query(
+      `SELECT id FROM retail_banks WHERE id = ANY($1::uuid[])`,
+      [bankIdsToCheck],
+    );
+    const existingIds = new Set(existing.rows.map((r) => r.id as string));
+    if (input.paymentBankId && !existingIds.has(input.paymentBankId)) {
+      input.paymentBankId = null;
+    }
+    for (const leg of input.splitLegs ?? []) {
+      if (leg.paymentBankId && !existingIds.has(leg.paymentBankId)) {
+        leg.paymentBankId = null;
+      }
+    }
+  } else if (bankIdsToCheck.length > 0) {
     const activeBankIds = await fetchActiveBankIds(client);
     if (bankIdsToCheck.some((b) => !activeBankIds.has(b))) {
       return { error: "The selected bank is not available for this shop", status: 400 };
@@ -558,7 +590,9 @@ export async function createRetailSale(
   let branchId = input.branchId;
   if (branchId) {
     const branch = await client.query(
-      "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+      replay
+        ? "SELECT id FROM branches WHERE id = $1"
+        : "SELECT id FROM branches WHERE id = $1 AND is_active = true",
       [branchId],
     );
     if (branch.rowCount === 0) return { error: "Branch not found", status: 400 };
@@ -612,14 +646,17 @@ export async function createRetailSale(
       WHERE user_id = $1 AND permission = 'branch_switch'`,
     [cashierUserId],
   ).catch(() => ({ rows: [] as { allowed: boolean }[] }));
-  const refused = crossBranchSaleRefused({
-    businessType,
-    requestedBranchId: input.branchId ?? null,
-    cashierBranchId,
-    role: cashierRow.rows[0]?.role_name ?? null,
-    mainBranchId: await fetchMainBranchId(client, tenantId),
-    permissions: branchTick.rows[0]?.allowed === true ? ["branch_switch"] : [],
-  });
+  const refused = replay
+    ? null
+    : crossBranchSaleRefused({
+        businessType,
+        requestedBranchId: input.branchId ?? null,
+        cashierBranchId,
+        role: cashierRow.rows[0]?.role_name ?? null,
+        mainBranchId: await fetchMainBranchId(client, tenantId),
+        permissions:
+          branchTick.rows[0]?.allowed === true ? ["branch_switch"] : [],
+      });
   if (refused) return { error: refused, status: 403 };
 
   // (Audit fix Dec 15) Session gate: no punching without an open
@@ -689,7 +726,7 @@ export async function createRetailSale(
               t.discount_percent AS type_discount_percent
          FROM customers c
          LEFT JOIN retail_customer_types t ON t.id = c.customer_type_id
-        WHERE c.id = $1 AND c.is_active = true`,
+        WHERE c.id = $1 ${replay ? "" : "AND c.is_active = true"}`,
       [input.customerId],
     );
     if (customer.rowCount === 0) {
@@ -705,7 +742,7 @@ export async function createRetailSale(
       // (Dec 2, Candela rail) "% Age Allowed" unticked on the
       // counter = the customer % does not apply to THIS bill.
       // Absent/true keeps the percent, exactly as before.
-      allowed: input.applyCustomerDiscount !== false,
+      allowed: !replay && input.applyCustomerDiscount !== false,
     });
   }
   const effectiveRateType: RateType = input.rateTypeExplicit
@@ -794,7 +831,7 @@ export async function createRetailSale(
 
   // Resolve every line from the catalog — never from the client.
   interface Line {
-    productId: string;
+    productId: string | null;
     productName: string;
     category: string | null;
     departmentId: string | null;
@@ -829,18 +866,44 @@ export async function createRetailSale(
     freeSchemeName?: string | null;
   }
   const lines: Line[] = [];
-  for (const item of input.items) {
+  for (const [itemIndex, item] of input.items.entries()) {
+    const snapLine = replay?.lines[itemIndex] ?? null;
     const product = await client.query(
       `SELECT id, name, category, department_id, retail_price_paisa, wholesale_price_paisa,
               cost_paisa, not_for_discount, allow_price_change, allow_below_cost_sale,
               floating_price, user_price, sales_tax_mode, sales_tax_percent, sales_tax_value_paisa
-         FROM products WHERE id = $1 AND is_active = true AND is_sellable = true`,
+         FROM products WHERE id = $1 ${replay ? "" : "AND is_active = true AND is_sellable = true"}`,
       [item.productId],
     );
-    if (product.rowCount === 0) {
+    if (product.rowCount === 0 && !replay) {
       return { error: "A product on this bill was not found or is inactive", status: 400 };
     }
-    const p = priceRow(product.rows[0]);
+    // Replay of a bill whose product was deleted on live since
+    // punching: the line lands with its name/price snapshot and
+    // no product link (stock cannot move for a gone product),
+    // instead of stranding the whole bill in the queue.
+    const productMissing = product.rowCount === 0;
+    const p = priceRow(
+      productMissing
+        ? {
+            id: item.productId,
+            name: snapLine?.productName ?? "Item",
+            category: null,
+            department_id: null,
+            retail_price_paisa: item.unitPricePaisa ?? 0,
+            wholesale_price_paisa: item.unitPricePaisa ?? 0,
+            cost_paisa: 0,
+            not_for_discount: snapLine?.notForDiscount ?? false,
+            allow_price_change: true,
+            allow_below_cost_sale: true,
+            floating_price: false,
+            user_price: true,
+            sales_tax_mode: null,
+            sales_tax_percent: null,
+            sales_tax_value_paisa: null,
+          }
+        : product.rows[0],
+    );
     // (170, Candela C2) Flag enforcement — the server is the source
     // of truth; the counter preview applies the same rules, but a
     // direct API call cannot dodge them.
@@ -855,7 +918,7 @@ export async function createRetailSale(
     // change is OFF — the flag pair would otherwise make the
     // product unsellable. Non-floating products keep the gate
     // exactly as before.
-    if (item.unitPricePaisa !== null && !allowPriceChange && !floatingPrice) {
+    if (!replay && item.unitPricePaisa !== null && !allowPriceChange && !floatingPrice) {
       return {
         error: `"${p.name as string}" does not allow a price change — remove its changed price and try again.`,
         status: 400,
@@ -870,6 +933,7 @@ export async function createRetailSale(
     // pass no role (advance-order delivery — order-time snapshot
     // prices) stay ungated.
     if (
+      !replay &&
       item.unitPricePaisa !== null &&
       !floatingPrice &&
       opts?.cashierRole != null &&
@@ -880,7 +944,7 @@ export async function createRetailSale(
         status: 400,
       };
     }
-    if (floatingPrice && item.unitPricePaisa === null) {
+    if (!replay && floatingPrice && item.unitPricePaisa === null) {
       return {
         error: `"${p.name as string}" has a floating price — enter its price at the counter before completing the bill.`,
         status: 400,
@@ -890,6 +954,7 @@ export async function createRetailSale(
     // ONLY that department's products — refused here, in the sale
     // transaction, never trusted to the counter preview.
     if (
+      !replay &&
       tillDepartment &&
       (p.department_id as string | null) !== tillDepartment.id
     ) {
@@ -905,20 +970,24 @@ export async function createRetailSale(
            FROM product_units WHERE id = $1 AND product_id = $2`,
         [item.unitId, item.productId],
       );
-      if (unitRes.rowCount === 0) {
+      if (unitRes.rowCount === 0 && !replay) {
         return {
           error: `The selected unit does not belong to "${p.name as string}"`,
           status: 400,
         };
       }
-      const unitRow = priceRow(unitRes.rows[0]) as Record<string, unknown>;
-      unitRow.factor_to_base = num(unitRow.factor_to_base);
-      unit = unitRow;
+      if (unitRes.rowCount && unitRes.rowCount > 0) {
+        const unitRow = priceRow(unitRes.rows[0]) as Record<string, unknown>;
+        unitRow.factor_to_base = num(unitRow.factor_to_base);
+        unit = unitRow;
+      }
     }
     const unitSnapshot = unit;
-    const factor = unitSnapshot
-      ? (unitSnapshot.factor_to_base as number)
-      : 1;
+    // Replay stock must move by the factor stored on the bill,
+    // even if the unit's factor was edited on live afterwards.
+    const factor =
+      snapLine?.factorToBase ??
+      (unitSnapshot ? (unitSnapshot.factor_to_base as number) : 1);
     const pricedProduct = {
       retail_price_paisa: p.retail_price_paisa as number,
       wholesale_price_paisa: p.wholesale_price_paisa as number,
@@ -988,6 +1057,7 @@ export async function createRetailSale(
     // (the allow-below-cost flag governs catalog prices, never
     // a typed rate). Cost-equal is allowed.
     if (
+      !replay &&
       item.unitPricePaisa !== null &&
       typedPriceBelowCost({
         pricePaisa: item.unitPricePaisa,
@@ -1000,7 +1070,7 @@ export async function createRetailSale(
         status: 400,
       };
     }
-    if (!allowBelowCostSale && unitPrice > 0) {
+    if (!replay && !allowBelowCostSale && unitPrice > 0) {
       const factorScaled = Math.round(factor * 10000);
       const costPaisa = num(p.cost_paisa);
       if (factorScaled > 0 && unitPrice * 10000 < costPaisa * factorScaled) {
@@ -1010,22 +1080,38 @@ export async function createRetailSale(
         };
       }
     }
-    const effectiveDiscountPercent = notForDiscount ? 0 : item.discountPercent;
-    const lineMoney = computeCheckoutLinePaisa({
-      unitPricePaisa: unitPrice,
-      qty: item.qty,
-      discountPercent: effectiveDiscountPercent,
-    });
+    const effectiveDiscountPercent = snapLine
+      ? item.discountPercent
+      : notForDiscount
+        ? 0
+        : item.discountPercent;
+    // Replay: the stored line figures win paisa-exact (the
+    // percent re-derived from them can round a paisa off).
+    const lineMoney = snapLine
+      ? {
+          grossPaisa: Math.round(unitPrice * item.qty),
+          discountPaisa: snapLine.lineDiscountPaisa,
+          totalPaisa: snapLine.lineTotalPaisa,
+        }
+      : computeCheckoutLinePaisa({
+          unitPricePaisa: unitPrice,
+          qty: item.qty,
+          discountPercent: effectiveDiscountPercent,
+        });
     lines.push({
-      productId: item.productId,
-      productName: nestedDisplayName(
-        p.name as string,
-        unitSnapshot ? (unitSnapshot.unit_name as string) : null,
-      ),
+      productId: productMissing ? null : item.productId,
+      productName:
+        snapLine?.productName ??
+        nestedDisplayName(
+          p.name as string,
+          unitSnapshot ? (unitSnapshot.unit_name as string) : null,
+        ),
       category: (p.category as string | null) ?? null,
       departmentId: (p.department_id as string | null) ?? null,
-      unitId: item.unitId,
-      unitName: unitSnapshot ? (unitSnapshot.unit_name as string) : null,
+      unitId: unitSnapshot ? item.unitId : null,
+      unitName:
+        snapLine?.unitName ??
+        (unitSnapshot ? (unitSnapshot.unit_name as string) : null),
       qty: item.qty,
       factorToBase: factor,
       baseQty: lineBaseQty(item.qty, factor),
@@ -1033,10 +1119,16 @@ export async function createRetailSale(
       grossLineTotalPaisa: lineMoney.grossPaisa,
       lineDiscountPaisa: lineMoney.discountPaisa,
       lineTotalPaisa: lineMoney.totalPaisa,
-      isTierPrice: item.unitPricePaisa !== null ? false : tiered.isTierPrice,
+      isTierPrice: replay
+        ? false
+        : item.unitPricePaisa !== null
+          ? false
+          : tiered.isTierPrice,
       discountPercent: effectiveDiscountPercent,
-      priceOverridePaisa: item.unitPricePaisa,
-      notForDiscount,
+      priceOverridePaisa: snapLine
+        ? snapLine.priceOverridePaisa
+        : item.unitPricePaisa,
+      notForDiscount: snapLine ? snapLine.notForDiscount : notForDiscount,
       costPaisa: num(p.cost_paisa),
       salesTaxMode: (p.sales_tax_mode as string | null) ?? null,
       salesTaxPercent: (p.sales_tax_percent as number | string | null) ?? null,
@@ -1086,7 +1178,11 @@ export async function createRetailSale(
   let lineSchemeDiscountsPaisa: number[] = [];
   // (Dec 9) Winning scheme name per full-bill line index.
   let lineSchemeNames: (string | null)[] = [];
-  if (wave2.retail_schemes_enabled) {
+  if (replay) {
+    schemeDiscountPaisa = replay.schemeDiscountPaisa;
+    lineSchemeDiscountsPaisa = replay.lines.map((l) => l.schemeDiscountPaisa);
+    lineSchemeNames = replay.lines.map((l) => l.schemeName);
+  } else if (wave2.retail_schemes_enabled) {
     const now = new Date();
     // (speed round 2) Only schemes that can affect THIS bill —
     // its products, their categories, bundle schemes and
@@ -1094,7 +1190,13 @@ export async function createRetailSale(
     const schemes = await fetchActiveSchemesForSlice(
       client,
       now,
-      [...new Set(lines.map((l) => l.productId))],
+      [
+        ...new Set(
+          lines
+            .map((l) => l.productId)
+            .filter((id): id is string => id !== null),
+        ),
+      ],
       [
         ...new Set(
           lines.map((l) => l.category).filter((c): c is string => !!c),
@@ -1107,7 +1209,10 @@ export async function createRetailSale(
         // line — neither as a discount target nor towards a bundle
         // threshold, and never as a free item.
         lines
-          .filter((l) => !l.notForDiscount)
+          .filter(
+            (l): l is typeof l & { productId: string } =>
+              !l.notForDiscount && l.productId !== null,
+          )
           .map((l) => ({
             productId: l.productId,
             unitId: l.unitId,
@@ -1185,8 +1290,9 @@ export async function createRetailSale(
     (a, l) => a + (l.notForDiscount ? 0 : l.lineTotalPaisa),
     0,
   );
-  const billDiscountPaisa =
-    input.billDiscountMode === "percent"
+  const billDiscountPaisa = replay
+    ? replay.billDiscountPaisa
+    : input.billDiscountMode === "percent"
       ? resolveBillDiscountPaisa({
           subtotalPaisa: discountableGrossPaisa,
           percentBasePaisa: receiptPercentBasePaisa({
@@ -1220,8 +1326,9 @@ export async function createRetailSale(
   // exceed what is left payable on discountable lines. The paisa
   // joins discount_paisa below and is also stored on its own in
   // customer_discount_paisa. Walk-in (no customer) → 0.
-  const customerDiscountPaisa =
-    customerDiscountPercent > 0
+  const customerDiscountPaisa = replay
+    ? replay.customerDiscountPaisa
+    : customerDiscountPercent > 0
       ? computeCustomerDiscountPaisa({
           discountableNetPaisa: lines.reduce(
             (a, l) => a + (l.notForDiscount ? 0 : l.lineTotalPaisa),
@@ -1246,7 +1353,18 @@ export async function createRetailSale(
   // (redeemCoupon), after every check that can refuse the bill.
   let couponId: string | null = null;
   let couponDiscountPaisa = 0;
-  if (input.couponCode) {
+  if (replay) {
+    // The coupon already redeemed offline: carry its portion,
+    // never redeem a second use on live.
+    couponDiscountPaisa = replay.couponDiscountPaisa;
+    if (replay.couponId) {
+      const existing = await client.query(
+        `SELECT id FROM retail_coupons WHERE id = $1`,
+        [replay.couponId],
+      ).catch(() => ({ rowCount: 0 }));
+      couponId = existing.rowCount ? replay.couponId : null;
+    }
+  } else if (input.couponCode) {
     const coupon = await fetchCouponByCode(client, input.couponCode);
     if (!coupon) {
       return { error: `Coupon "${input.couponCode}" was not found`, status: 400 };
@@ -1273,7 +1391,10 @@ export async function createRetailSale(
   // recorded in loyalty_redeem_paisa.
   let loyaltyRedeemPoints = 0;
   let loyaltyRedeemPaisa = 0;
-  if (input.loyaltyRedeemPoints !== null) {
+  if (replay) {
+    loyaltyRedeemPoints = replay.loyaltyPointsRedeemed;
+    loyaltyRedeemPaisa = replay.loyaltyRedeemPaisa;
+  } else if (input.loyaltyRedeemPoints !== null) {
     if (!wave2.retail_loyalty_enabled) {
       return { error: "Loyalty points are not enabled for this shop", status: 400 };
     }
@@ -1379,7 +1500,12 @@ export async function createRetailSale(
   let taxRatePercent = 0;
   let taxInclusive = false;
   let lineTaxPaisa: number[] = lines.map(() => 0);
-  if (wave3.retail_gst_on_bills_enabled) {
+  if (replay) {
+    taxPaisa = replay.taxPaisa;
+    taxRatePercent = replay.taxRatePercent;
+    taxInclusive = replay.taxInclusive;
+    lineTaxPaisa = replay.lines.map((l) => l.taxPaisa);
+  } else if (wave3.retail_gst_on_bills_enabled) {
     const taxRowRes = await client.query(
       `SELECT retail_tax_inclusive, retail_gst_rate FROM tenant_settings LIMIT 1`,
     );
@@ -1429,7 +1555,7 @@ export async function createRetailSale(
   // The payable total: base total, plus the tax when it is charged
   // on top (exclusive). Change is recomputed against the payable.
   const payablePaisa =
-    wave3.retail_gst_on_bills_enabled && !taxInclusive
+    (replay ? taxPaisa > 0 : wave3.retail_gst_on_bills_enabled) && !taxInclusive
       ? baseTotals.total_paisa + taxPaisa
       : baseTotals.total_paisa;
   // (173, Candela C5) Receipt adjustment: a signed final tweak
@@ -1462,7 +1588,7 @@ export async function createRetailSale(
     billDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + loyaltyRedeemPaisa,
     receiptAdjustmentPaisa,
   );
-  if (belowCost) return { error: belowCost, status: 400 };
+  if (!replay && belowCost) return { error: belowCost, status: 400 };
   // (189, Candela completion T6) Mixed bill: the carried
   // returns settle against this payable — khata reversal
   // first (decided by the orchestrator's plan), then netting,
@@ -1519,8 +1645,9 @@ export async function createRetailSale(
   // the sale row records it; the ledger row is written below.
   // (189) On a mixed bill the amount actually paid is the NET
   // payable — the returned value was paid on the original bill.
-  const loyaltyPointsEarned =
-    wave2.retail_loyalty_enabled && input.customerId
+  const loyaltyPointsEarned = replay
+    ? replay.loyaltyPointsEarned
+    : wave2.retail_loyalty_enabled && input.customerId
       ? pointsEarnedFor(netPayablePaisa, wave2.retail_loyalty_points_per_100rs)
       : 0;
   // Split legs (175, Candela C6): when the client sent legs, they
@@ -1656,8 +1783,9 @@ export async function createRetailSale(
     // the return only credits the khata) — needs no credit line:
     // the limit guards new debt, and there is none. The verdict
     // below still runs for every bill that actually adds debt.
-    const verdict =
-      creditLedgerAmountPaisa > 0
+    const verdict = replay
+      ? ({ decision: "allow" } as const)
+      : creditLedgerAmountPaisa > 0
         ? evaluateCreditLimit({
             creditLimitPaisa,
             outstandingPaisa: outstandingForLimit,
@@ -1702,14 +1830,22 @@ export async function createRetailSale(
   let resolvedSalespersonName = input.salespersonName;
   if (input.salespersonId) {
     const spRes = await client.query(
-      `SELECT name FROM retail_salespersons WHERE id = $1 AND is_active = true`,
+      replay
+        ? `SELECT name FROM retail_salespersons WHERE id = $1`
+        : `SELECT name FROM retail_salespersons WHERE id = $1 AND is_active = true`,
       [input.salespersonId],
     );
     const spRow = spRes.rows[0];
-    if (!spRow) {
+    if (!spRow && !replay) {
       return { error: "Salesperson not found", status: 400 };
     }
-    resolvedSalespersonName = spRow.name as string;
+    if (spRow) {
+      resolvedSalespersonName = spRow.name as string;
+    } else {
+      // Salesperson deleted on live since punching: keep the
+      // stored name, drop the link, never strand the bill.
+      input.salespersonId = null;
+    }
   }
 
   // (188, Candela D3/I3) Per-line salespersons (SP Code): every
@@ -1723,12 +1859,18 @@ export async function createRetailSale(
   for (const line of lines) {
     if (line.salespersonId && !lineSalespersonById.has(line.salespersonId)) {
       const spRes = await client.query(
-        `SELECT name, code FROM retail_salespersons WHERE id = $1 AND is_active = true`,
+        replay
+          ? `SELECT name, code FROM retail_salespersons WHERE id = $1`
+          : `SELECT name, code FROM retail_salespersons WHERE id = $1 AND is_active = true`,
         [line.salespersonId],
       );
       const spRow = spRes.rows[0];
-      if (!spRow) {
+      if (!spRow && !replay) {
         return { error: "Salesperson not found", status: 400 };
+      }
+      if (!spRow) {
+        line.salespersonId = null;
+        continue;
       }
       lineSalespersonById.set(line.salespersonId, {
         name: spRow.name as string,
@@ -1746,6 +1888,7 @@ export async function createRetailSale(
   // branch-scoped since Dec 8, 2026 — owner order: two branches.)
   const requiredByProduct = new Map<string, number>();
   for (const line of lines) {
+    if (!line.productId) continue;
     requiredByProduct.set(
       line.productId,
       lineBaseQty(
@@ -1764,7 +1907,12 @@ export async function createRetailSale(
   // the counter; 'allow' proceeds. In the last two, the shortfall
   // is recorded against the last FEFO batch (qty goes negative)
   // and reported on the outcome so the caller can audit it.
-  const negativeStockMode = counterSettings.retail_negative_stock_mode;
+  // Replay: the goods already left the shelf offline; a live
+  // stock shortage records the honest negative instead of
+  // stranding the bill (the pull then reconciles batches).
+  const negativeStockMode = replay
+    ? "allow"
+    : counterSettings.retail_negative_stock_mode;
   const negativeStockShortfalls: NegativeStockRecord["shortfalls"] = [];
   for (const [productId, required] of requiredByProduct) {
     const batchRows = await fetchBranchFefoBatches(client, productId, stockScope);
@@ -1823,7 +1971,7 @@ export async function createRetailSale(
   // counters racing for the last use cannot both land (the
   // loser's UPDATE affects 0 rows and the bill is refused
   // plainly, with nothing written).
-  if (couponId) {
+  if (couponId && !replay) {
     const redeemed = await redeemCoupon(client, couponId);
     if (!redeemed) {
       return {
@@ -1888,8 +2036,8 @@ export async function createRetailSale(
       loyaltyPointsEarned,
       input.clientRef,
       taxPaisa,
-      wave3.retail_gst_on_bills_enabled ? taxRatePercent : 0,
-      wave3.retail_gst_on_bills_enabled ? taxInclusive : false,
+      replay || wave3.retail_gst_on_bills_enabled ? taxRatePercent : 0,
+      replay || wave3.retail_gst_on_bills_enabled ? taxInclusive : false,
       wave3.retail_tax_authority,
       input.paymentBankId ?? null,
       input.splitLegs ? JSON.stringify(input.splitLegs) : null,
@@ -1932,10 +2080,38 @@ export async function createRetailSale(
     }
   }
 
+  if (replay && schemeDiscountPaisa > 0) {
+    // Scheme usage record from the snapshot line savings (the
+    // scheme evaluation did not re-run): one row per scheme
+    // name, plus any bundle remainder the lines do not carry.
+    const byName = new Map<string, number>();
+    replay.lines.forEach((l) => {
+      if (l.schemeDiscountPaisa > 0) {
+        const name = l.schemeName ?? "Scheme discount";
+        byName.set(name, (byName.get(name) ?? 0) + l.schemeDiscountPaisa);
+      }
+    });
+    const lined = [...byName.values()].reduce((a, b) => a + b, 0);
+    if (schemeDiscountPaisa > lined) {
+      byName.set(
+        "Scheme discount",
+        (byName.get("Scheme discount") ?? 0) + (schemeDiscountPaisa - lined),
+      );
+    }
+    for (const [name, paisa] of byName) {
+      await client.query(
+        `INSERT INTO retail_sale_schemes
+           (tenant_id, sale_id, scheme_id, scheme_name, discount_paisa, free_value_paisa)
+         VALUES ($1,$2,NULL,$3,$4,0)`,
+        [tenantId, sale.id, name, paisa],
+      );
+    }
+  }
+
   // Loyalty ledger (063): redeem first, then earn — both inside this
   // transaction, so a sale and its points are one atomic fact.
   let loyaltyBalanceAfter: number | null = null;
-  if (input.customerId && wave2.retail_loyalty_enabled) {
+  if (input.customerId && (wave2.retail_loyalty_enabled || replay)) {
     if (loyaltyRedeemPoints > 0) {
       await insertLoyaltyTx(client, {
         tenantId,
@@ -2061,7 +2237,7 @@ export async function createRetailSale(
     itemRow.base_qty = num(itemRow.base_qty);
     itemRow.factor_to_base = num(itemRow.factor_to_base);
 
-    const pool = pools.get(line.productId) ?? [];
+    const pool = line.productId ? (pools.get(line.productId) ?? []) : [];
     let remainingMilli = Math.round(line.baseQty * 1000);
     const batchRowsOut: Record<string, unknown>[] = [];
     for (const alloc of pool) {
@@ -2150,8 +2326,17 @@ export async function createRetailSale(
         ? { credit_outstanding_paisa: creditOutstandingAfterPaisa }
         : {}),
       scheme_discount_paisa: schemeDiscountPaisa,
-      schemes_applied: schemeEval
-        ? schemeEval.applications.map((a) => ({
+      schemes_applied: replay
+        ? replay.lines
+            .filter((l) => l.schemeDiscountPaisa > 0)
+            .map((l) => ({
+              scheme_id: null,
+              scheme_name: l.schemeName ?? "Scheme discount",
+              discount_paisa: l.schemeDiscountPaisa,
+              free_value_paisa: 0,
+            }))
+        : schemeEval
+          ? schemeEval.applications.map((a) => ({
             scheme_id: a.schemeId,
             scheme_name: a.schemeName,
             discount_paisa: a.discountPaisa + a.freeValuePaisa,
