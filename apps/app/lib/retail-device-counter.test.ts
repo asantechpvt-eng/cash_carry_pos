@@ -151,3 +151,21 @@ test("identity all surfaces: har route pickTillCounterNo, hardcoded Counter 1 ka
   const easy = read("../app/retail/day-close/EasyDayClose.tsx");
   assert.ok(easy.includes("manageCounter: manageAll ||"));
 });
+
+test("till identity migration safe: long counter name cast nahi, duplicate identity nahi", () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  for (const rel of [
+    "../../../infra/db/init/245_retail_till_identity.sql",
+    "../../../infra/db/init/246_retail_till_identity_safe.sql",
+  ]) {
+    const sql = read(rel);
+    assert.ok(sql.includes("length(m.n_text) BETWEEN 1 AND 2"), rel);
+    assert.ok(sql.includes("users_tenant_till_counter_no_uidx"), rel);
+    assert.ok(sql.includes("ranked.rn = 1"), rel);
+    assert.ok(!sql.includes("NULLIF(substring"), rel);
+  }
+  const store = read("./retail-till-identity-store.ts");
+  assert.ok(store.includes("counter[^0-9]*([0-9]{1,2})(?![0-9])"));
+  assert.ok(store.includes("NOT EXISTS"));
+  assert.ok(store.includes("!taken.has(parsed)"));
+});

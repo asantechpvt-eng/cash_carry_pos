@@ -1,13 +1,14 @@
-// Till identity per user (owner Dec 17, 2026): har user ki apni
-// till — owner 99, Owner 2 98, supervisor 89..., Counter 1 user 1,
-// Counter 2 user 2. Session/float/drawer/sales isi counter_no se
-// alag hain; ek ka shift close doosre ko nahi rokta. Device par
-// jo bhi counter save ho, user ki till identity jeet-ti hai.
+// Till identity per user (owner Dec 17, 2026): every user has a
+// separate till — owner 99, Owner 2 98, supervisor 89..., Counter 1
+// user 1, Counter 2 user 2. Session/float/drawer/sales stay separate;
+// closing one till never stops another. The signed-in user's till
+// identity always wins over a counter saved on the device.
 import type { PoolClient } from "pg";
 
-/** User ki till counter_no — pehli dafa assign kar ke save bhi
- *  kar deta hai (naye user ke liye). Null sirf tab jab role ki
- *  range bhar jaye (practically kabhi nahi). */
+/** Return the user's till counter number, assigning and saving the
+ *  first free identity on first use. A name such as Counter 1 is a
+ *  preference only: if another user already owns that identity, this
+ *  user gets the next free number so records can never mix. */
 export async function ensureTillCounterNo(
   client: PoolClient,
   tenantId: string,
@@ -29,47 +30,66 @@ export async function ensureTillCounterNo(
   if (row.till_counter_no !== null) return Number(row.till_counter_no);
 
   const role = row.role_name ?? "";
-  let candidate: number | null = null;
-  if (role === "owner" || role === "supervisor") {
-    const top = role === "owner" ? 99 : 89;
-    const used = await client.query<{ till_counter_no: number }>(
-      `SELECT till_counter_no FROM users
-        WHERE tenant_id = $1 AND till_counter_no BETWEEN $2 AND $3`,
-      [tenantId, top - 9, top],
-    );
-    const taken = new Set(used.rows.map((r) => Number(r.till_counter_no)));
-    for (let n = top; n > top - 10; n--) {
-      if (!taken.has(n)) {
-        candidate = n;
-        break;
-      }
-    }
-  } else {
+  const range =
+    role === "owner"
+      ? { min: 90, max: 99, descending: true }
+      : role === "supervisor"
+        ? { min: 80, max: 89, descending: true }
+        : { min: 1, max: 79, descending: false };
+  const used = await client.query<{ till_counter_no: number }>(
+    `SELECT till_counter_no FROM users
+      WHERE tenant_id = $1 AND till_counter_no BETWEEN $2 AND $3`,
+    [tenantId, range.min, range.max],
+  );
+  const taken = new Set(used.rows.map((r) => Number(r.till_counter_no)));
+  const candidates: number[] = [];
+
+  if (range.min === 1) {
     const match = `${row.email ?? ""} ${row.full_name ?? ""}`
       .toLowerCase()
-      .match(/counter[^0-9]*([0-9]+)/);
+      .match(/counter[^0-9]*([0-9]{1,2})(?![0-9])/);
     const parsed = match ? Number(match[1]) : null;
-    if (parsed !== null && parsed >= 1 && parsed <= 79) {
-      candidate = parsed;
-    } else {
-      const used = await client.query<{ till_counter_no: number }>(
-        `SELECT till_counter_no FROM users
-          WHERE tenant_id = $1 AND till_counter_no BETWEEN 1 AND 79`,
-        [tenantId],
-      );
-      const taken = new Set(used.rows.map((r) => Number(r.till_counter_no)));
-      for (let n = 1; n <= 79; n++) {
-        if (!taken.has(n)) {
-          candidate = n;
-          break;
-        }
-      }
+    if (parsed !== null && parsed >= 1 && parsed <= 79 && !taken.has(parsed)) {
+      candidates.push(parsed);
     }
   }
-  if (candidate === null) return null;
-  await client.query(
-    `UPDATE users SET till_counter_no = $2 WHERE id = $1 AND till_counter_no IS NULL`,
-    [userId, candidate],
-  );
-  return candidate;
+  if (range.descending) {
+    for (let n = range.max; n >= range.min; n--) {
+      if (!taken.has(n) && !candidates.includes(n)) candidates.push(n);
+    }
+  } else {
+    for (let n = range.min; n <= range.max; n++) {
+      if (!taken.has(n) && !candidates.includes(n)) candidates.push(n);
+    }
+  }
+
+  for (const candidate of candidates) {
+    // Guarded update: two simultaneous first logins cannot claim the
+    // same identity. The unique index from migration 246 is the final
+    // database guard; this NOT EXISTS check avoids aborting the
+    // caller's transaction on the normal race path.
+    const updated = await client.query<{ till_counter_no: number }>(
+      `UPDATE users u SET till_counter_no = $3
+        WHERE u.id = $1
+          AND u.tenant_id = $2
+          AND u.till_counter_no IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM users taken
+             WHERE taken.tenant_id = $2
+               AND taken.till_counter_no = $3
+               AND taken.id <> $1
+          )
+        RETURNING u.till_counter_no`,
+      [userId, tenantId, candidate],
+    );
+    if (updated.rows[0]) return Number(updated.rows[0].till_counter_no);
+
+    const again = await client.query<{ till_counter_no: number | null }>(
+      `SELECT till_counter_no FROM users WHERE id = $1 AND tenant_id = $2`,
+      [userId, tenantId],
+    );
+    const current = again.rows[0]?.till_counter_no;
+    if (current !== null && current !== undefined) return Number(current);
+  }
+  return null;
 }
