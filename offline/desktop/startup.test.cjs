@@ -135,3 +135,18 @@ test("timeout par Retry screen nahi, app khud heal/reopen hoti hai", () => {
   assert.match(main, /scheduleAutoHeal\(lastError\?\.message/);
   assert.match(main, /auto heal reopen/);
 });
+
+test("Reload/server error screen par atakna nahi, khud reopen", () => {
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  // Error page painted nahi mana jata: recovery reload karegi.
+  assert.match(main, /couldn't load\|server error\|application error/);
+  // Page 500 + server answering: healthy DB heal-kill loop nahi,
+  // grace ke baad window khulti hai auto recovery ke liye.
+  assert.match(main, /first500At/);
+  assert.match(main, /opening window for auto recovery instead of healing/);
+  const errPage = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "error.tsx"), "utf8");
+  assert.match(errPage, /Opening again automatically/);
+  assert.doesNotMatch(errPage, />Reload</);
+  const globalErr = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "global-error.tsx"), "utf8");
+  assert.match(globalErr, /Opening again automatically/);
+});

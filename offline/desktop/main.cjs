@@ -129,7 +129,7 @@ function installRendererRecovery(win, label, recover) {
   win.on("responsive", () => clearTimeout(unresponsiveTimer));
   const paintedNow = async () => Promise.race([
     win.webContents.executeJavaScript(
-      "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();const visible=[...b.querySelectorAll('*')].some((el)=>{const r=el.getBoundingClientRect();const cs=getComputedStyle(el);return r.width>8&&r.height>8&&cs.visibility!=='hidden'&&cs.display!=='none'&&Number(cs.opacity||1)>0});return text.length>0&&visible})()",
+      "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return false;const visible=[...b.querySelectorAll('*')].some((el)=>{const r=el.getBoundingClientRect();const cs=getComputedStyle(el);return r.width>8&&r.height>8&&cs.visibility!=='hidden'&&cs.display!=='none'&&Number(cs.opacity||1)>0});return text.length>0&&visible})()",
       true,
     ).catch(() => false),
     new Promise((resolve) => setTimeout(() => resolve(false), 3_000)),
@@ -225,6 +225,7 @@ function portOpen(port, timeoutMs = 800) {
 function waitForApp(timeoutMs = 75_000, onProgress = null) {
   const started = Date.now();
   let lastStatus = null;
+  let first500At = null;
   let settled = false;
   return new Promise((resolve, reject) => {
     const fail = (message) => {
@@ -266,6 +267,18 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
           if (res.statusCode && res.statusCode < 500) {
             settled = true;
             return resolve();
+          }
+          // Server jawab de raha hai lekin page 500 hai: healthy
+          // database ko heal mein band karna loop banata tha
+          // (healing screen, phir Reload). 12s grace ke baad window
+          // kholo — error screen khud dobara khulti hai.
+          if (res.statusCode && res.statusCode >= 500) {
+            if (!first500At) first500At = Date.now();
+            if (Date.now() - first500At > 12_000) {
+              log("POS server answering but page error; opening window for auto recovery instead of healing.");
+              settled = true;
+              return resolve();
+            }
           }
           setTimeout(tryOnce, 500);
         },
