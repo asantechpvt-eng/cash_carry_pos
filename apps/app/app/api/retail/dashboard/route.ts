@@ -45,6 +45,7 @@ import {
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
+  sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
   type CounterSessionHistoryRow,
 } from "@/lib/retail-counter-history";
@@ -585,7 +586,15 @@ export async function GET(req: Request) {
               COALESCE(sa.net_sales_paisa, 0) AS net_sales_paisa,
               COALESCE(sa.cash_sales_paisa, 0) AS cash_sales_paisa,
               COALESCE(sa.card_sales_paisa, 0) AS card_sales_paisa,
-              COALESCE(sa.credit_sales_paisa, 0) AS credit_sales_paisa
+              COALESCE(sa.credit_sales_paisa, 0) AS credit_sales_paisa,
+              COALESCE(li.expenses_paisa, 0) AS expenses_paisa,
+              COALESCE(li.supplier_payments_paisa, 0) AS supplier_payments_paisa,
+              COALESCE(li.customer_receipts_paisa, 0) AS customer_receipts_paisa,
+              COALESCE(li.manual_return_refunds_paisa, 0) AS manual_return_refunds_paisa,
+              COALESCE(mv.receiving_paisa, 0) AS receiving_paisa,
+              COALESCE(mv.head_office_out_paisa, 0) AS head_office_out_paisa,
+              COALESCE(mv.safe_drops_paisa, 0) AS safe_drops_paisa,
+              COALESCE(mv.bank_deposits_paisa, 0) AS bank_deposits_paisa
          FROM retail_cash_counts c
          LEFT JOIN branches b ON b.id = c.branch_id
          LEFT JOIN users ou ON ou.id = c.opened_by
@@ -615,18 +624,72 @@ export async function GET(req: Request) {
               AND s.counter_no = c.counter_no
               AND ${shiftDateSql("s.created_at", shift)} = c.business_date
          ) sa ON true
+         LEFT JOIN LATERAL (
+           -- Complete My Today li-di for THIS session (Dec 17):
+           -- actor's permanent till identity owns the entry
+           -- (Owner 99 / Owner 2 98 / Counter user 1-2), legacy
+           -- no-identity actor falls back to the session opener.
+           SELECT
+             COALESCE((SELECT SUM(e.amount_paisa) FROM expenses e
+                        JOIN users actor ON actor.id = e.created_by
+                       WHERE e.expense_date = c.business_date
+                         AND e.status = 'active' AND e.paid_from = 'cash'
+                         AND e.source_cash_count_id IS NULL
+                         AND e.branch_id IS NOT DISTINCT FROM c.branch_id
+                         AND (actor.till_counter_no = c.counter_no
+                              OR (actor.till_counter_no IS NULL AND c.opened_by = e.created_by))), 0)
+               AS expenses_paisa,
+             COALESCE((SELECT SUM(ABS(t.amount_paisa)) FROM supplier_transactions t
+                        JOIN users actor ON actor.id = t.created_by
+                       WHERE t.kind = 'payment'
+                         AND COALESCE(t.payment_method, 'cash') = 'cash'
+                         AND ${shiftDateSql("t.created_at", shift)} = c.business_date
+                         AND t.branch_id IS NOT DISTINCT FROM c.branch_id
+                         AND (actor.till_counter_no = c.counter_no
+                              OR (actor.till_counter_no IS NULL AND c.opened_by = t.created_by))), 0)
+               AS supplier_payments_paisa,
+             COALESCE((SELECT SUM(ABS(t.amount_paisa)) FROM credit_transactions t
+                        JOIN users actor ON actor.id = t.created_by
+                       WHERE t.kind = 'payment'
+                         AND COALESCE(t.payment_method, 'cash') = 'cash'
+                         AND ${shiftDateSql("t.created_at", shift)} = c.business_date
+                         AND t.branch_id IS NOT DISTINCT FROM c.branch_id
+                         AND (actor.till_counter_no = c.counter_no
+                              OR (actor.till_counter_no IS NULL AND c.opened_by = t.created_by))), 0)
+               AS customer_receipts_paisa,
+             COALESCE((SELECT SUM(r.refund_paisa) FROM retail_sale_returns r
+                        JOIN users actor ON actor.id = r.created_by
+                       WHERE r.sale_id IS NULL
+                         AND ${shiftDateSql("r.created_at", shift)} = c.business_date
+                         AND (actor.till_counter_no = c.counter_no
+                              OR (actor.till_counter_no IS NULL AND c.opened_by = r.created_by))), 0)
+               AS manual_return_refunds_paisa
+         ) li ON true
+         LEFT JOIN LATERAL (
+           SELECT
+             COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'receiving' AND m.payment_method = 'cash'), 0) AS receiving_paisa,
+             COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'owner_cash_out' AND m.payment_method = 'cash'), 0) AS head_office_out_paisa,
+             COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'safe_drop'), 0) AS safe_drops_paisa,
+             COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'bank_deposit'), 0) AS bank_deposits_paisa
+             FROM retail_cash_movements m
+            WHERE m.counter_no = c.counter_no
+              AND m.branch_id IS NOT DISTINCT FROM c.branch_id
+              AND m.source_cash_count_id IS NULL
+              AND ${businessShiftDateSql("m.business_date", "m.created_at", shift)} = c.business_date
+         ) mv ON true
         WHERE ${histWhere}
         ORDER BY c.business_date DESC, b.name, c.counter_no, c.created_at DESC
         LIMIT 300`,
       histVals,
     );
-    const counterHistory: CounterSessionHistoryRow[] = histRes.rows.map((r) => ({
+    const counterHistory: CounterSessionHistoryRow[] = histRes.rows.map((r) => {
+      const base = {
       id: r.id as string,
       branch_id: (r.branch_id as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       counter_no: num(r.counter_no),
       business_date: String(r.business_date).slice(0, 10),
-      status: r.counted_cash_paisa === null ? "open" : "closed",
+      status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
       opened_by_name: (r.opened_by_name as string | null) ?? null,
       counted_by_name: (r.counted_by_name as string | null) ?? null,
       opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
@@ -642,7 +705,17 @@ export async function GET(req: Request) {
       variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
       deposit_paisa: num(r.deposit_paisa ?? 0),
       next_float_paisa: r.next_float_paisa === null ? null : num(r.next_float_paisa),
-    }));
+      expenses_paisa: num(r.expenses_paisa ?? 0),
+      supplier_payments_paisa: num(r.supplier_payments_paisa ?? 0),
+      customer_receipts_paisa: num(r.customer_receipts_paisa ?? 0),
+      receiving_paisa: num(r.receiving_paisa ?? 0),
+      head_office_out_paisa: num(r.head_office_out_paisa ?? 0),
+      manual_return_refunds_paisa: num(r.manual_return_refunds_paisa ?? 0),
+      safe_drops_paisa: num(r.safe_drops_paisa ?? 0),
+      bank_deposits_paisa: num(r.bank_deposits_paisa ?? 0),
+      };
+      return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
+    });
 
     return {
       date,

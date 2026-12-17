@@ -4,6 +4,13 @@
 // (branch, counter_no, business_date) cash-count row; sales are
 // matched to it by the SAME triple, so two counters (or the same
 // counter number in two branches) can never share a figure.
+//
+// (Dec 17, 2026) One-screen complete record: every session row
+// also carries its whole My Today li-di — cash expense, supplier
+// payment, customer receipt, receiving, Head Office, manual
+// refund, safe drop and bank deposit — so Counter History, My
+// Today and Shift Close read the same record, no scroll hunting.
+import { cashYouShouldHavePaisa } from "./retail-day-close-easy.ts";
 
 export interface CounterSessionHistoryRow {
   id: string;
@@ -27,6 +34,45 @@ export interface CounterSessionHistoryRow {
   variance_paisa: number | null;
   deposit_paisa: number;
   next_float_paisa: number | null;
+  /** Cash expense paid from this till's drawer (Cash-). */
+  expenses_paisa: number;
+  /** Cash supplier payment from this till's drawer (Cash-). */
+  supplier_payments_paisa: number;
+  /** Cash customer receipt into this till's drawer (Cash+). */
+  customer_receipts_paisa: number;
+  /** Cash receiving at this till (Cash+). */
+  receiving_paisa: number;
+  /** Cash paid to Head Office from this till (Cash-). */
+  head_office_out_paisa: number;
+  /** Manual (bill-less) return cash refund (Cash-). */
+  manual_return_refunds_paisa: number;
+  safe_drops_paisa: number;
+  bank_deposits_paisa: number;
+  /** Drawer cash that should be there: stored expected on a
+   *  closed session, live My Today expected on an open one. */
+  drawer_expected_paisa: number;
+}
+
+/** Live drawer expected for one session — the exact My Today /
+ *  Shift Close formula (cashYouShouldHavePaisa), cash sale net
+ *  of manual refunds. No second formula anywhere. */
+export function sessionDrawerExpectedPaisa(
+  row: Omit<CounterSessionHistoryRow, "drawer_expected_paisa">,
+): number {
+  if (row.status === "closed" && row.expected_cash_paisa !== null) {
+    return row.expected_cash_paisa;
+  }
+  return cashYouShouldHavePaisa({
+    floatPaisa: row.opening_float_paisa,
+    cashSalePaisa: row.cash_sales_paisa - row.manual_return_refunds_paisa,
+    moneyReceivedPaisa: row.customer_receipts_paisa,
+    receivingPaisa: row.receiving_paisa,
+    ownerCashOutPaisa: row.head_office_out_paisa,
+    expensesPaisa: row.expenses_paisa,
+    supplierPaymentsPaisa: row.supplier_payments_paisa,
+    safeDropsPaisa: row.safe_drops_paisa,
+    bankDepositsPaisa: row.bank_deposits_paisa,
+  });
 }
 
 export interface CounterHistorySummary {
@@ -39,6 +85,11 @@ export interface CounterHistorySummary {
   net_sales_paisa: number;
   cash_sales_paisa: number;
   variance_paisa: number;
+  expenses_paisa: number;
+  supplier_payments_paisa: number;
+  customer_receipts_paisa: number;
+  receiving_paisa: number;
+  head_office_out_paisa: number;
   last_business_date: string | null;
 }
 
@@ -61,6 +112,11 @@ export function summarizeCounterHistory(
         net_sales_paisa: 0,
         cash_sales_paisa: 0,
         variance_paisa: 0,
+        expenses_paisa: 0,
+        supplier_payments_paisa: 0,
+        customer_receipts_paisa: 0,
+        receiving_paisa: 0,
+        head_office_out_paisa: 0,
         last_business_date: null,
       };
       byCounter.set(key, summary);
@@ -71,6 +127,11 @@ export function summarizeCounterHistory(
     summary.net_sales_paisa += row.net_sales_paisa;
     summary.cash_sales_paisa += row.cash_sales_paisa;
     summary.variance_paisa += row.variance_paisa ?? 0;
+    summary.expenses_paisa += row.expenses_paisa;
+    summary.supplier_payments_paisa += row.supplier_payments_paisa;
+    summary.customer_receipts_paisa += row.customer_receipts_paisa;
+    summary.receiving_paisa += row.receiving_paisa;
+    summary.head_office_out_paisa += row.head_office_out_paisa;
     if (
       summary.last_business_date === null ||
       row.business_date > summary.last_business_date

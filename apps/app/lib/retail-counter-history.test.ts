@@ -1,6 +1,8 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
+  sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
   type CounterSessionHistoryRow,
 } from "./retail-counter-history.ts";
@@ -29,6 +31,15 @@ const row = (
   variance_paisa: -1000,
   deposit_paisa: 200000,
   next_float_paisa: 49000,
+  expenses_paisa: 0,
+  supplier_payments_paisa: 0,
+  customer_receipts_paisa: 0,
+  receiving_paisa: 0,
+  head_office_out_paisa: 0,
+  manual_return_refunds_paisa: 0,
+  safe_drops_paisa: 0,
+  bank_deposits_paisa: 0,
+  drawer_expected_paisa: 250000,
   ...p,
 });
 
@@ -78,4 +89,56 @@ test("har counter alag — Counter 1, Counter 2 aur doosri branch ka Counter 1 m
   assert.equal(c2.open_sessions, 1);
   const b2c1 = summary.find((s) => s.branch_id === "b2")!;
   assert.equal(b2c1.net_sales_paisa, 900000);
+});
+
+test("complete li-di: expense payment receipt receiving Head Office exact, drawer ties My Today", () => {
+  const open = row({
+    status: "open",
+    expected_cash_paisa: null,
+    counted_cash_paisa: null,
+    variance_paisa: null,
+    opening_float_paisa: 500000, // Rs 5,000
+    cash_sales_paisa: 2000000, // Rs 20,000 Cash+
+    customer_receipts_paisa: 300000, // Rs 3,000 Cash+
+    receiving_paisa: 100000, // Rs 1,000 Cash+
+    expenses_paisa: 150000, // Rs 1,500 Cash-
+    supplier_payments_paisa: 400000, // Rs 4,000 Cash-
+    head_office_out_paisa: 200000, // Rs 2,000 Cash-
+    manual_return_refunds_paisa: 50000, // Rs 500 Cash-
+    safe_drops_paisa: 0,
+    bank_deposits_paisa: 0,
+  });
+  // 5,000 + (20,000-500) + 3,000 + 1,000 - 1,500 - 4,000 - 2,000
+  assert.equal(sessionDrawerExpectedPaisa(open), 2100000);
+  const summary = summarizeCounterHistory([
+    { ...open, drawer_expected_paisa: 2100000 },
+    row({ id: "other", counter_no: 2, expenses_paisa: 99900 }),
+  ]);
+  const c1 = summary.find((x) => x.counter_no === 1)!;
+  assert.equal(c1.expenses_paisa, 150000);
+  assert.equal(c1.supplier_payments_paisa, 400000);
+  assert.equal(c1.customer_receipts_paisa, 300000);
+  assert.equal(c1.receiving_paisa, 100000);
+  assert.equal(c1.head_office_out_paisa, 200000);
+  // Closed session keeps its stored expected, never recomputed.
+  assert.equal(sessionDrawerExpectedPaisa(row({})), 250000);
+});
+
+test("one screen complete record: no scroll, pagination, li-di labels, till identity", () => {
+  const ui = readFileSync(new URL("../app/retail/dashboard/DashboardApp.tsx", import.meta.url), "utf8");
+  const start = ui.indexOf('dashboardTab === "counter_history" && (() =>');
+  const end = ui.indexOf('dashboardTab === "overview"');
+  const block = ui.slice(start, end);
+  assert.ok(start > 0 && end > start);
+  assert.ok(!block.includes("retail-scroll"), "scroll khatam");
+  for (const label of ["Expense Cash-", "Supplier Pay Cash-", "Customer Rcpt Cash+", "Receiving Cash+", "Head Office Cash-", "Expected in Drawer", "Session History", "Prev", "Next"]) {
+    assert.ok(block.includes(label), label);
+  }
+  assert.ok(block.includes("const PAGE = 8"));
+  const route = readFileSync(new URL("../app/api/retail/dashboard/route.ts", import.meta.url), "utf8");
+  for (const marker of ["expenses_paisa", "supplier_payments_paisa", "customer_receipts_paisa", "receiving_paisa", "head_office_out_paisa", "actor.till_counter_no = c.counter_no", "sessionDrawerExpectedPaisa"]) {
+    assert.ok(route.includes(marker), marker);
+  }
+  const attr = readFileSync(new URL("./retail-drawer-attribution.ts", import.meta.url), "utf8");
+  assert.ok(attr.includes("entry.till_counter_no"));
 });

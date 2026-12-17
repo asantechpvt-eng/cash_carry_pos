@@ -43,6 +43,11 @@ export interface DrawerMoneyEntry {
   created_by_role?: string | null;
   /** Recorded counter when the entry carries one (movements). */
   counter_no?: number | null;
+  /** Actor's permanent till identity (245: Owner 99, Owner 2 98,
+   *  Counter 1 user 1...). When present it IS the drawer — an
+   *  owner expense / supplier payment charges the Owner till,
+   *  never unattributed, never another counter. */
+  till_counter_no?: number | null;
   /** Shift/business date YYYY-MM-DD the entry belongs to. */
   business_date: string;
   created_at?: string | null;
@@ -128,6 +133,9 @@ export function attributeDrawerEntry(
 ): number | null {
   if (entry.counter_no !== null && entry.counter_no !== undefined) {
     return entry.counter_no;
+  }
+  if (entry.till_counter_no !== null && entry.till_counter_no !== undefined) {
+    return entry.till_counter_no;
   }
   if (!entry.created_by) return null;
   if ((entry.created_by_role ?? "").toLowerCase() === "owner") return null;

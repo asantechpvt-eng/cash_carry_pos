@@ -233,3 +233,21 @@ test("owner office entries never charge a counter the owner opened", () => {
     350000,
   );
 });
+
+test("till identity: Owner expense/payment Owner till par, Owner 2 alag, counter mix nahi (Dec 17)", () => {
+  const a = summarizeDrawerAttribution(
+    [
+      { kind: "expense", amount_paisa: 150000, created_by: "owner", created_by_role: "owner", till_counter_no: 99, business_date: DATE },
+      { kind: "supplier_payment", amount_paisa: 400000, created_by: "owner", created_by_role: "owner", till_counter_no: 99, business_date: DATE },
+      { kind: "customer_receipt", amount_paisa: 300000, created_by: "owner2", created_by_role: "owner", till_counter_no: 98, business_date: DATE },
+      { kind: "expense", amount_paisa: 20000, created_by: "counter1", till_counter_no: 1, business_date: DATE },
+    ],
+    [],
+    [],
+  );
+  assert.equal(a.counters.get(99)?.expenses_paisa, 150000);
+  assert.equal(a.counters.get(99)?.supplier_payments_paisa, 400000);
+  assert.equal(a.counters.get(98)?.customer_receipts_paisa, 300000);
+  assert.equal(a.counters.get(1)?.expenses_paisa, 20000);
+  assert.equal(a.unattributed.net_paisa, 0);
+});

@@ -41,6 +41,7 @@ export interface DrawerAttributionData {
     branch_id: string | null;
     business_date: string;
     created_by_role?: string | null;
+    till_counter_no?: number | null;
   }[];
 }
 
@@ -106,6 +107,7 @@ export async function fetchDrawerAttribution(
   const expRes = await client.query(
     `SELECT e.amount_paisa, e.created_by, e.created_at,
             e.expense_date::text AS business_date,
+            u.till_counter_no,
             lower(r.name) AS created_by_role
        FROM expenses e
        LEFT JOIN users u ON u.id = e.created_by
@@ -121,6 +123,7 @@ export async function fetchDrawerAttribution(
       amount_paisa: num(r.amount_paisa),
       created_by: (r.created_by as string | null) ?? null,
       created_by_role: (r.created_by_role as string | null) ?? null,
+      till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
       business_date: String(r.business_date).slice(0, 10),
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
     });
@@ -134,6 +137,7 @@ export async function fetchDrawerAttribution(
     const res = await client.query(
       `SELECT t.amount_paisa, t.created_by, t.created_at,
               ${shiftDateSql("t.created_at", shift)}::text AS business_date,
+              u.till_counter_no,
               lower(r.name) AS created_by_role
          FROM ${table} t
          LEFT JOIN users u ON u.id = t.created_by
@@ -150,6 +154,7 @@ export async function fetchDrawerAttribution(
         amount_paisa: Math.abs(num(r.amount_paisa)),
         created_by: (r.created_by as string | null) ?? null,
         created_by_role: (r.created_by_role as string | null) ?? null,
+        till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
         business_date: String(r.business_date).slice(0, 10),
         created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
       });
@@ -160,7 +165,7 @@ export async function fetchDrawerAttribution(
 
   // Manual (bill-less) returns: cash refund out of the drawer.
   const mrRes = await client.query(
-    `SELECT r.created_by, u.full_name AS cashier_name,
+    `SELECT r.created_by, u.full_name AS cashier_name, u.till_counter_no,
             lower(ro.name) AS created_by_role,
             r.total_paisa, r.refund_paisa, r.created_at,
             ${shiftDateSql("r.created_at", shift)}::text AS business_date
@@ -180,6 +185,7 @@ export async function fetchDrawerAttribution(
       amount_paisa: num(r.refund_paisa),
       created_by: (r.created_by as string | null) ?? null,
       created_by_role: (r.created_by_role as string | null) ?? null,
+      till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
       business_date: businessDate,
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
     };
@@ -217,6 +223,7 @@ export async function fetchDrawerAttribution(
       branch_id: branchId,
       business_date: businessDate,
       created_by_role: entry.created_by_role ?? null,
+      till_counter_no: entry.till_counter_no ?? null,
     });
   }
 
@@ -241,6 +248,7 @@ export async function fetchDrawerAttribution(
         amount_paisa: mr.refund_paisa,
         created_by: mr.cashier_user_id,
         created_by_role: mr.created_by_role ?? null,
+        till_counter_no: mr.till_counter_no ?? null,
         business_date: mr.business_date,
       },
       scopedSessions,

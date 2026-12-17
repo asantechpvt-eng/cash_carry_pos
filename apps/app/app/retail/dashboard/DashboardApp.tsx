@@ -236,6 +236,15 @@ interface DashboardResponse {
       variance_paisa: number | null;
       deposit_paisa: number;
       next_float_paisa: number | null;
+      expenses_paisa: number;
+      supplier_payments_paisa: number;
+      customer_receipts_paisa: number;
+      receiving_paisa: number;
+      head_office_out_paisa: number;
+      manual_return_refunds_paisa: number;
+      safe_drops_paisa: number;
+      bank_deposits_paisa: number;
+      drawer_expected_paisa: number;
     }[];
     counters: {
       branch_id: string | null;
@@ -247,6 +256,11 @@ interface DashboardResponse {
       net_sales_paisa: number;
       cash_sales_paisa: number;
       variance_paisa: number;
+      expenses_paisa: number;
+      supplier_payments_paisa: number;
+      customer_receipts_paisa: number;
+      receiving_paisa: number;
+      head_office_out_paisa: number;
       last_business_date: string | null;
     }[];
   };
@@ -668,6 +682,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   // session history alag, exact, no mix.
   const dashboardTab = mode;
   const [historyCounter, setHistoryCounter] = useState<string>("all");
+  const [historyPage, setHistoryPage] = useState(0);
   // (T9 3.6) Supplier payments due this week — its own fetch so
   // a failure never blanks the dashboard.
   const [paymentsDue, setPaymentsDue] = useState<{
@@ -889,143 +904,200 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           </div>
         </div>
       )}
-      {data && data.scope.cashier_scoped && (
+      {data && dashboardTab !== "counter_history" && data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing only your own sales at your branch — other branches and cashiers are hidden from this view. Stock value and credit outstanding below are your branch&apos;s.
         </p>
       )}
-      {data && data.scope.branch_locked && !data.scope.cashier_scoped && (
+      {data && dashboardTab !== "counter_history" && data.scope.branch_locked && !data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing your branch only — branch switching is the owner&apos;s right.
         </p>
       )}
-      {data && branch !== "all" && !data.scope.branch_locked && (
+      {data && dashboardTab !== "counter_history" && branch !== "all" && !data.scope.branch_locked && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing {data.branches.find((b) => b.id === branch)?.name ?? "one branch"} only — today&apos;s sales, profit estimate, recent sales and this month&apos;s figures are that branch&apos;s, as are the per-branch stock value and credit cards. Expenses are the whole chain&apos;s.
         </p>
       )}
       {loading && !data && <p className="mt-4 text-sm text-muted">Loading dashboard…</p>}
 
-      {data && dashboardTab === "counter_history" && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <label className="ml-auto flex items-center gap-2 text-sm text-muted">
-            Counter
-            <select className={selectCls} value={historyCounter} onChange={(e) => setHistoryCounter(e.target.value)} aria-label="Counter history filter">
-              <option value="all">All counters</option>
-              {(data.counter_history?.counters ?? []).map((c) => (
-                <option key={`${c.branch_id ?? ""}::${c.counter_no}`} value={`${c.branch_id ?? ""}::${c.counter_no}`}>
-                  {c.branch_name ? `${c.branch_name} · ` : ""}{tillLabel(c.counter_no)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      {data && dashboardTab === "counter_history" && (
-        <div className="retail-scroll mt-2 flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {(data.counter_history?.counters ?? [])
-              .filter(
-                (c) =>
-                  historyCounter === "all" ||
-                  historyCounter === `${c.branch_id ?? ""}::${c.counter_no}`,
-              )
-              .map((c) => (
-                <Card key={`${c.branch_id ?? ""}::${c.counter_no}`} title={`Counter ${c.counter_no}`}>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-faint">
-                    {c.branch_name ?? "Branch"}
-                  </p>
-                  <p className="mt-1 text-xl font-black text-ink">
-                    {tillLabel(c.counter_no)}
-                    <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-xs font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
-                      {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
-                    </span>
-                  </p>
-                  <p className="mt-2 text-sm text-muted">
-                    {c.sessions} session{c.sessions === 1 ? "" : "s"} · {c.bills} bills
-                    {c.last_business_date ? ` · last ${c.last_business_date}` : ""}
-                  </p>
-                  <p className="mt-2 text-sm">
-                    Net Sales{" "}
-                    <strong className="text-ink">{formatPaisa(c.net_sales_paisa)}</strong>
-                    {" · "}Cash{" "}
-                    <strong className="text-emerald-600">{formatPaisa(c.cash_sales_paisa)}</strong>
-                  </p>
-                  <p className={`mt-1 text-sm font-bold ${c.variance_paisa < 0 ? "text-red-600" : c.variance_paisa > 0 ? "text-emerald-600" : "text-muted"}`}>
-                    Difference {c.variance_paisa < 0 ? "−" : c.variance_paisa > 0 ? "+" : ""}
-                    {formatPaisa(Math.abs(c.variance_paisa))}
-                  </p>
-                </Card>
-              ))}
+      {data && dashboardTab === "counter_history" && (() => {
+        // One screen, no scroll (owner Dec 17): har till ka
+        // complete latest-session My Today record upar compact
+        // cards me, neeche Session History compact table
+        // pagination ke sath — expense / payment li-di sab yahin.
+        const allSessions = data.counter_history?.sessions ?? [];
+        const visibleCounters = (data.counter_history?.counters ?? []).filter(
+          (c) => historyCounter === "all" || historyCounter === `${c.branch_id ?? ""}::${c.counter_no}`,
+        );
+        const visibleSessions = allSessions.filter(
+          (x) => historyCounter === "all" || historyCounter === `${x.branch_id ?? ""}::${x.counter_no}`,
+        );
+        const PAGE = 8;
+        const pageCount = Math.max(1, Math.ceil(visibleSessions.length / PAGE));
+        const page = Math.min(historyPage, pageCount - 1);
+        const pageSessions = visibleSessions.slice(page * PAGE, page * PAGE + PAGE);
+        const stat = (label: string, value: string, tone = "text-ink") => (
+          <div key={label} className="min-w-0">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-faint">{label}</p>
+            <p className={`truncate text-xs font-extrabold tnum ${tone}`}>{value}</p>
           </div>
-          <Card title="Session History">
-            {(data.counter_history?.sessions ?? []).filter(
-              (s) =>
-                historyCounter === "all" ||
-                historyCounter === `${s.branch_id ?? ""}::${s.counter_no}`,
-            ).length === 0 ? (
-              <EmptyNote>No counter sessions in the last 30 days.</EmptyNote>
-            ) : (
-              <div className={tableWrapCls}>
-                <table className="w-full text-sm">
-                  <thead className={theadCls}>
-                    <tr>
-                      <th className={thCls}>Date</th>
-                      <th className={thCls}>Counter</th>
-                      <th className={thCls}>Opened By</th>
-                      <th className={thCls}>Status</th>
-                      <th className={thNumCls}>Opening</th>
-                      <th className={thNumCls}>Bills</th>
-                      <th className={thNumCls}>Net Sales</th>
-                      <th className={thNumCls}>Cash (Cash+)</th>
-                      <th className={thNumCls}>Expected</th>
-                      <th className={thNumCls}>Counted</th>
-                      <th className={thNumCls}>Difference</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data.counter_history?.sessions ?? [])
-                      .filter(
-                        (s) =>
-                          historyCounter === "all" ||
-                          historyCounter === `${s.branch_id ?? ""}::${s.counter_no}`,
-                      )
-                      .map((s) => (
-                        <tr key={s.id} className={trCls}>
-                          <td className={tdCls}>{s.business_date}</td>
-                          <td className={tdCls}>
-                            {s.branch_name ? `${s.branch_name} · ` : ""}{tillLabel(s.counter_no)}
+        );
+        const minus = (v: number) => (v > 0 ? `−${formatPaisa(v)}` : formatPaisa(0));
+        const diff = (v: number | null) =>
+          v === null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${formatPaisa(Math.abs(v))}`;
+        const th = "whitespace-nowrap px-1.5 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-faint";
+        const thN = `${th} text-right`;
+        const td = "whitespace-nowrap px-1.5 py-1.5 text-ink2";
+        const tdN = `${td} text-right tnum`;
+        return (
+          <div className="mt-2 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold text-muted">
+                Complete counter record · expense, payment, receipt, receiving, Head Office — same as My Today
+              </p>
+              <label className="ml-auto flex items-center gap-2 text-sm text-muted">
+                Counter
+                <select
+                  className={selectCls}
+                  value={historyCounter}
+                  onChange={(e) => { setHistoryCounter(e.target.value); setHistoryPage(0); }}
+                  aria-label="Counter history filter"
+                >
+                  <option value="all">All counters</option>
+                  {(data.counter_history?.counters ?? []).map((c) => (
+                    <option key={`${c.branch_id ?? ""}::${c.counter_no}`} value={`${c.branch_id ?? ""}::${c.counter_no}`}>
+                      {c.branch_name ? `${c.branch_name} · ` : ""}{tillLabel(c.counter_no)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
+              {visibleCounters.map((c) => {
+                const latest = allSessions.find(
+                  (x) => x.branch_id === c.branch_id && x.counter_no === c.counter_no,
+                );
+                return (
+                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-3 shadow-sm">
+                    <div className="flex items-center gap-2">
+                      <h2 className="truncate text-base font-black text-ink">{tillLabel(c.counter_no)}</h2>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
+                        {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
+                      </span>
+                      <span className="ml-auto truncate text-[11px] font-semibold text-muted">
+                        {latest ? `${latest.business_date === data.date ? "Today" : latest.business_date}${latest.opened_by_name ? ` · ${latest.opened_by_name}` : ""}` : c.branch_name ?? ""}
+                      </span>
+                    </div>
+                    {latest ? (
+                      <>
+                        <div className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1.5">
+                          {stat("Opening", formatPaisa(latest.opening_float_paisa))}
+                          {stat("Bills", String(latest.bills))}
+                          {stat("Net Sales", formatPaisa(latest.net_sales_paisa))}
+                          {stat("Cash Sale Cash+", formatPaisa(latest.cash_sales_paisa), "text-emerald-600")}
+                          {stat("Card", formatPaisa(latest.card_sales_paisa))}
+                          {stat("Credit", formatPaisa(latest.credit_sales_paisa))}
+                          {stat("Expense Cash-", minus(latest.expenses_paisa), "text-red-600")}
+                          {stat("Supplier Pay Cash-", minus(latest.supplier_payments_paisa), "text-red-600")}
+                          {stat("Customer Rcpt Cash+", formatPaisa(latest.customer_receipts_paisa), "text-emerald-600")}
+                          {stat("Receiving Cash+", formatPaisa(latest.receiving_paisa), "text-emerald-600")}
+                          {stat("Head Office Cash-", minus(latest.head_office_out_paisa), "text-red-600")}
+                          {stat("Return Refund Cash-", minus(latest.manual_return_refunds_paisa), "text-red-600")}
+                        </div>
+                        <div className="mt-2 flex items-end justify-between gap-2 border-t border-line pt-2">
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-faint">Expected in Drawer</p>
+                            <p className="text-lg font-black leading-tight text-ink tnum">{formatPaisa(latest.drawer_expected_paisa)}</p>
+                          </div>
+                          <div className="text-right text-[11px] font-semibold text-muted">
+                            <p>Counted {latest.counted_cash_paisa === null ? "—" : formatPaisa(latest.counted_cash_paisa)}</p>
+                            <p className={latest.variance_paisa !== null && latest.variance_paisa < 0 ? "font-extrabold text-red-600" : latest.variance_paisa !== null && latest.variance_paisa > 0 ? "font-extrabold text-emerald-600" : ""}>
+                              Difference {diff(latest.variance_paisa)}
+                            </p>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="mt-2 text-xs text-muted">No session in the last 30 days.</p>
+                    )}
+                    <p className="mt-1.5 truncate text-[11px] text-faint">
+                      30 days: {c.sessions} sessions · {c.bills} bills · Net {formatPaisa(c.net_sales_paisa)} · Expense −{formatPaisa(c.expenses_paisa)} · Supplier −{formatPaisa(c.supplier_payments_paisa)}
+                    </p>
+                  </section>
+                );
+              })}
+            </div>
+
+            <section className="rounded-2xl border border-line bg-panel p-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-black text-ink">Session History</h2>
+                <span className="text-[11px] font-semibold text-muted">
+                  {visibleSessions.length === 0 ? "0 sessions" : `${page * PAGE + 1}–${Math.min(visibleSessions.length, page * PAGE + PAGE)} of ${visibleSessions.length} sessions`}
+                </span>
+                <div className="ml-auto flex items-center gap-1">
+                  <button type="button" className={btnGhostCls} disabled={page <= 0} onClick={() => setHistoryPage(page - 1)}>← Prev</button>
+                  <span className="text-[11px] font-bold text-muted">{page + 1}/{pageCount}</span>
+                  <button type="button" className={btnGhostCls} disabled={page >= pageCount - 1} onClick={() => setHistoryPage(page + 1)}>Next →</button>
+                </div>
+              </div>
+              {visibleSessions.length === 0 ? (
+                <EmptyNote>No counter sessions in the last 30 days.</EmptyNote>
+              ) : (
+                <div className="mt-1.5 overflow-x-auto rounded-xl border border-line">
+                  <table className="w-full text-[11px]">
+                    <thead className={theadCls}>
+                      <tr>
+                        <th className={th}>Date</th>
+                        <th className={th}>Till</th>
+                        <th className={th}>Opened By</th>
+                        <th className={th}>Status</th>
+                        <th className={thN}>Opening</th>
+                        <th className={thN}>Bills</th>
+                        <th className={thN}>Net Sales</th>
+                        <th className={thN} title="Cash sale (Cash+)">Cash+</th>
+                        <th className={thN} title="Expense (Cash-)">Exp-</th>
+                        <th className={thN} title="Supplier payment (Cash-)">Supp-</th>
+                        <th className={thN} title="Customer receipt (Cash+)">Rcpt+</th>
+                        <th className={thN} title="Receiving (Cash+)">Recv+</th>
+                        <th className={thN} title="Head Office (Cash-)">HO-</th>
+                        <th className={thN}>Expected</th>
+                        <th className={thN}>Counted</th>
+                        <th className={thN}>Diff</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageSessions.map((x) => (
+                        <tr key={x.id} className={trCls}>
+                          <td className={td}>{x.business_date}</td>
+                          <td className={`${td} font-bold text-ink`}>{tillLabel(x.counter_no)}</td>
+                          <td className={td}>{x.opened_by_name ?? "—"}</td>
+                          <td className={td}>
+                            <Pill tone={x.status === "open" ? "green" : "neutral"}>{x.status === "open" ? "ON" : "Closed"}</Pill>
                           </td>
-                          <td className={tdCls}>{s.opened_by_name ?? "—"}</td>
-                          <td className={tdCls}>
-                            <Pill tone={s.status === "open" ? "green" : "neutral"}>
-                              {s.status === "open" ? "Session ON" : "Closed"}
-                            </Pill>
-                          </td>
-                          <td className={tdNumCls}>{formatPaisa(s.opening_float_paisa)}</td>
-                          <td className={tdNumCls}>{s.bills}</td>
-                          <td className={tdNumCls}>{formatPaisa(s.net_sales_paisa)}</td>
-                          <td className={`${tdNumCls} text-emerald-600`}>{formatPaisa(s.cash_sales_paisa)}</td>
-                          <td className={tdNumCls}>
-                            {s.expected_cash_paisa === null ? "—" : formatPaisa(s.expected_cash_paisa)}
-                          </td>
-                          <td className={tdNumCls}>
-                            {s.counted_cash_paisa === null ? "—" : formatPaisa(s.counted_cash_paisa)}
-                          </td>
-                          <td className={`${tdNumCls} font-bold ${s.variance_paisa !== null && s.variance_paisa < 0 ? "text-red-600" : s.variance_paisa !== null && s.variance_paisa > 0 ? "text-emerald-600" : ""}`}>
-                            {s.variance_paisa === null
-                              ? "—"
-                              : `${s.variance_paisa < 0 ? "−" : s.variance_paisa > 0 ? "+" : ""}${formatPaisa(Math.abs(s.variance_paisa))}`}
-                          </td>
+                          <td className={tdN}>{formatPaisa(x.opening_float_paisa)}</td>
+                          <td className={tdN}>{x.bills}</td>
+                          <td className={tdN}>{formatPaisa(x.net_sales_paisa)}</td>
+                          <td className={`${tdN} font-bold text-emerald-600`}>{formatPaisa(x.cash_sales_paisa)}</td>
+                          <td className={`${tdN} text-red-600`}>{minus(x.expenses_paisa)}</td>
+                          <td className={`${tdN} text-red-600`}>{minus(x.supplier_payments_paisa)}</td>
+                          <td className={`${tdN} text-emerald-600`}>{formatPaisa(x.customer_receipts_paisa)}</td>
+                          <td className={`${tdN} text-emerald-600`}>{formatPaisa(x.receiving_paisa)}</td>
+                          <td className={`${tdN} text-red-600`}>{minus(x.head_office_out_paisa)}</td>
+                          <td className={`${tdN} font-extrabold text-ink`}>{formatPaisa(x.drawer_expected_paisa)}</td>
+                          <td className={tdN}>{x.counted_cash_paisa === null ? "—" : formatPaisa(x.counted_cash_paisa)}</td>
+                          <td className={`${tdN} font-bold ${x.variance_paisa !== null && x.variance_paisa < 0 ? "text-red-600" : x.variance_paisa !== null && x.variance_paisa > 0 ? "text-emerald-600" : ""}`}>{diff(x.variance_paisa)}</td>
                         </tr>
                       ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
       {data && dashboardTab === "overview" && (
         <div className="retail-scroll mt-2 flex flex-col gap-4">
           {/* Business Overview (Xona §3a) — above the Xona month
