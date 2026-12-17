@@ -85,6 +85,7 @@ interface CloseRow {
   counted_by_name: string | null;
 }
 interface OwnerDayCloseData {
+  till_counter_no?: number | null;
   from: string;
   to: string;
   today: string;
@@ -1269,7 +1270,7 @@ export default function OwnerDayCloseApp() {
       {showClose && (
         <DayClosePopup
           mode="close"
-          counterNo={1}
+          counterNo={data?.till_counter_no ?? 99}
           manageCounter
           branchId={branch}
           onClose={() => {

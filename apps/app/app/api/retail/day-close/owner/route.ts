@@ -34,6 +34,7 @@ import {
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
 // — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
@@ -560,7 +561,10 @@ export async function GET(req: Request) {
     };
   });
 
+  const tillCounterNo = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId));
   return NextResponse.json({
+    till_counter_no: tillCounterNo,
     from,
     to,
     today,
