@@ -60,6 +60,7 @@ interface LedgerRow {
 async function fetchEntriesFor(
   client: PoolClient,
   customerIds: string[],
+  branchId: string | null = null,
 ): Promise<Map<string, LedgerRow[]>> {
   const byCustomer = new Map<string, LedgerRow[]>();
   if (customerIds.length === 0) return byCustomer;
@@ -73,8 +74,9 @@ async function fetchEntriesFor(
        LEFT JOIN retail_sales s ON s.id = ct.sale_id
        LEFT JOIN retail_banks b ON b.id = ct.bank_id
       WHERE ct.customer_id = ANY($1)
+        AND ($2::uuid IS NULL OR COALESCE(s.branch_id, ct.branch_id) = $2)
       ORDER BY ct.created_at, ct.id`,
-    [customerIds],
+    [customerIds, branchId],
   );
   for (const row of res.rows) {
     const entry: LedgerRow = {
@@ -150,11 +152,13 @@ const CUSTOMER_SELECT = `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, c.
  *  outstanding 0, so a limit can be set on anyone from here). */
 export async function fetchCreditCustomers(
   client: PoolClient,
+  branchId: string | null = null,
 ): Promise<CreditCustomerSummary[]> {
   const customers = await client.query(`${CUSTOMER_SELECT} ORDER BY name`);
   const entries = await fetchEntriesFor(
     client,
     customers.rows.map((r) => r.id as string),
+    branchId,
   );
   const now = new Date();
   return customers.rows
@@ -170,6 +174,7 @@ export async function fetchCreditCustomers(
 export async function fetchCustomerLedger(
   client: PoolClient,
   customerId: string,
+  branchId: string | null = null,
 ) {
   const res = await client.query(
     `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, c.customer_type, c.credit_limit_paisa,
@@ -181,7 +186,7 @@ export async function fetchCustomerLedger(
   );
   const customer = res.rows[0] as Record<string, unknown> | undefined;
   if (!customer) return null;
-  const entriesByCustomer = await fetchEntriesFor(client, [customerId]);
+  const entriesByCustomer = await fetchEntriesFor(client, [customerId], branchId);
   const entries = entriesByCustomer.get(customerId) ?? [];
   const summary = summarize(customer, entries, new Date());
   const withBalance: (LedgerRow & { balance_after_paisa: number })[] = [];

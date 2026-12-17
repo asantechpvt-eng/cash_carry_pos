@@ -10,6 +10,7 @@ import {
   fetchTenantName,
   parseReportRange,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +26,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "audit-trail");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const params = new URL(req.url).searchParams;
   const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);
@@ -41,6 +44,7 @@ export async function GET(req: Request) {
     ...(await fetchAuditTrail(client, session.tenantId, parsed.from, parsed.to, {
       action: action ?? null,
       actorId: actor ?? null,
+      branchId: branch.branchId,
     })),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });

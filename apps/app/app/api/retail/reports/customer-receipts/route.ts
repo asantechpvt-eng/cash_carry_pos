@@ -11,6 +11,7 @@ import {
   fetchTenantName,
   parseReportRange,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/customer-receipts?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "customer-receipts");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const parsed = parseReportRange(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);
   // Custom Report Builder "Receipts" (owner Dec 7, 2026): one
@@ -38,6 +41,7 @@ export async function GET(req: Request) {
       parsed.from,
       parsed.to,
       customerId ?? null,
+      branch.branchId,
     )),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });

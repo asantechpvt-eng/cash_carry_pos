@@ -44,6 +44,7 @@ export async function fetchCashierExceptions(
   fromDate: string,
   toDate: string,
   cashierId: string | null,
+  branchId: string | null = null,
 ): Promise<CashierExceptionRow[]> {
   const byKey = new Map<string, CashierExceptionRow>();
   const key = (userId: string, date: string) => `${userId}::${date}`;
@@ -70,7 +71,7 @@ export async function fetchCashierExceptions(
 
   // Voids.
   {
-    const params: unknown[] = [fromDate, toDate];
+    const params: unknown[] = [fromDate, toDate, branchId];
     let cashierFilter = "";
     if (cashierId) {
       params.push(cashierId);
@@ -85,6 +86,7 @@ export async function fetchCashierExceptions(
          LEFT JOIN users u ON u.id = s.cashier_user_id
         WHERE s.status = 'void'
           AND ${shiftDateSql("s.updated_at")} BETWEEN $1::date AND $2::date
+          AND ($3::uuid IS NULL OR s.branch_id = $3)
           ${cashierFilter}
         GROUP BY s.cashier_user_id, u.full_name, business_date`,
       params,
@@ -98,7 +100,7 @@ export async function fetchCashierExceptions(
 
   // Discounts on completed sales.
   {
-    const params: unknown[] = [fromDate, toDate];
+    const params: unknown[] = [fromDate, toDate, branchId];
     let cashierFilter = "";
     if (cashierId) {
       params.push(cashierId);
@@ -113,6 +115,7 @@ export async function fetchCashierExceptions(
          LEFT JOIN users u ON u.id = s.cashier_user_id
         WHERE s.status = 'completed' AND s.discount_paisa > 0
           AND ${shiftDateSql("s.created_at")} BETWEEN $1::date AND $2::date
+          AND ($3::uuid IS NULL OR s.branch_id = $3)
           ${cashierFilter}
         GROUP BY s.cashier_user_id, u.full_name, business_date`,
       params,
@@ -126,7 +129,7 @@ export async function fetchCashierExceptions(
 
   // Supervisor overrides (PIN voids, from the audit trail).
   {
-    const params: unknown[] = [fromDate, toDate];
+    const params: unknown[] = [fromDate, toDate, branchId];
     let approverFilter = "";
     if (cashierId) {
       params.push(cashierId);
@@ -141,6 +144,9 @@ export async function fetchCashierExceptions(
          LEFT JOIN users u ON u.id = (a.details->>'approved_by')::uuid
         WHERE a.action = 'retail.sale.void'
           AND ${shiftDateSql("a.created_at")} BETWEEN $1::date AND $2::date
+          AND ($3::uuid IS NULL OR a.branch_id = $3
+               OR (a.branch_id IS NULL AND EXISTS (
+                     SELECT 1 FROM users au WHERE au.id = a.actor_user_id AND au.branch_id = $3)))
           ${approverFilter}
         GROUP BY approver_id, u.full_name, business_date`,
       params,

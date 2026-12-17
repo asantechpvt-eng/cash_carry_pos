@@ -60,6 +60,11 @@ export interface CustomerCreditEntries {
 
 export async function fetchCustomerCreditEntries(
   client: PoolClient,
+  // (Mix audit Dec 17, B2) Branch lock: bound staff see only
+  // their branch's credit entries (sale branch, else the entry's
+  // own branch stamp; legacy unstamped entries stay owner-only
+  // chain figures, never counted in two branches). Null = all.
+  branchId: string | null = null,
 ): Promise<CustomerCreditEntries[]> {
   const customers = await client.query(
     `SELECT id, name, phone, customer_type, credit_limit_paisa, group_name
@@ -71,11 +76,14 @@ export async function fetchCustomerCreditEntries(
   const byCustomer = new Map<string, CustomerCreditEntries["entries"]>();
   if (ids.length > 0) {
     const res = await client.query(
-      `SELECT customer_id, kind, amount_paisa, created_at
-         FROM credit_transactions
-        WHERE customer_id = ANY($1)
-        ORDER BY created_at, id`,
-      [ids],
+      `SELECT t.customer_id, t.kind, t.amount_paisa, t.created_at
+         FROM credit_transactions t
+         LEFT JOIN retail_sales s ON s.id = t.sale_id
+        WHERE t.customer_id = ANY($1)
+          AND ($2::uuid IS NULL
+               OR COALESCE(s.branch_id, t.branch_id) = $2)
+        ORDER BY t.created_at, t.id`,
+      [ids, branchId],
     );
     for (const row of res.rows) {
       const list = byCustomer.get(row.customer_id as string) ?? [];
@@ -115,8 +123,9 @@ export interface CustomerAgeingRow {
 export async function fetchCustomerAgeing(
   client: PoolClient,
   asOf: Date,
+  branchId: string | null = null,
 ): Promise<{ rows: CustomerAgeingRow[]; totals: { outstanding_paisa: number; buckets: { key: string; label: string; amountPaisa: number }[] } }> {
-  const customers = await fetchCustomerCreditEntries(client);
+  const customers = await fetchCustomerCreditEntries(client, branchId);
   const rows: CustomerAgeingRow[] = [];
   const bucketTotals = new Map<string, { key: string; label: string; amountPaisa: number }>();
   let outstandingTotal = 0;
@@ -168,6 +177,7 @@ export async function fetchCardBankLegs(
   client: PoolClient,
   from: string,
   to: string,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof groupCardSalesByBank>> {
   const res = await client.query(
     `SELECT (${PKT_DATE})::text AS date,
@@ -185,6 +195,7 @@ export async function fetchCardBankLegs(
       WHERE s.status = 'completed'
         AND s.payment_method IN ('card', 'bank_transfer')
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       UNION ALL
      -- Split legs are stored as the sale store's SplitLeg JSON
      -- (camelCase: paymentBankId / amountPaisa — see retail-sale.ts).
@@ -208,8 +219,9 @@ export async function fetchCardBankLegs(
       WHERE s.status = 'completed'
         AND s.payment_method = 'split'
         AND leg->>'method' IN ('card', 'bank_transfer')
-        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date`,
-    [from, to],
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, to, branchId],
   );
   const rows: CardBankRow[] = res.rows.map((r) => ({
     date: r.date as string,
@@ -230,6 +242,7 @@ export async function fetchBankSummary(
   client: PoolClient,
   from: string,
   to: string,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof summarizeBankDays>> {
   const legs = await client.query(
     `SELECT (${PKT_DATE})::text AS date,
@@ -242,6 +255,7 @@ export async function fetchBankSummary(
       WHERE s.status = 'completed'
         AND s.payment_method = 'card'
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       UNION ALL
      SELECT (${PKT_DATE})::text AS date,
             s.payment_bank_id AS bank_id,
@@ -253,6 +267,7 @@ export async function fetchBankSummary(
       WHERE s.status = 'completed'
         AND s.payment_method = 'bank_transfer'
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       UNION ALL
      -- Split legs: camelCase keys, same note as fetchCardBankLegs
      -- above — paymentBankId / amountPaisa, never snake_case.
@@ -272,6 +287,7 @@ export async function fetchBankSummary(
         AND s.payment_method = 'split'
         AND leg->>'method' IN ('card', 'bank_transfer')
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       UNION ALL
      -- (Dec 12, owner: "receiving amount not count in report")
      -- Receiving by Bank Transfer: IN to the named bank. Was
@@ -286,6 +302,7 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = m.bank_id
       WHERE m.kind = 'receiving' AND m.payment_method = 'bank_transfer'
         AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)
       UNION ALL
      -- (Dec 12) Receiving by Card: IN to the Card Bank, same
      -- channel split as card sales — never merged into bank money.
@@ -298,6 +315,7 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = m.bank_id
       WHERE m.kind = 'receiving' AND m.payment_method = 'card'
         AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)
       UNION ALL
      SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
             m.bank_id AS bank_id,
@@ -308,6 +326,7 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = m.bank_id
       WHERE m.kind = 'bank_deposit'
         AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)
       UNION ALL
      -- (213) Supplier paid from bank: OUT (negative).
      SELECT ${shiftDateSql("t.created_at")}::text AS date,
@@ -319,6 +338,7 @@ export async function fetchBankSummary(
         AND t.payment_method IN ('bank_transfer','cheque')
         AND ${shiftDateSql("t.created_at")} >= $1::date
         AND ${shiftDateSql("t.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)
       UNION ALL
      -- (218) Supplier paid by card: OUT of the Card Bank, shown in
      -- the Card section — never merged into the bank figures.
@@ -332,6 +352,7 @@ export async function fetchBankSummary(
         AND t.payment_method = 'card'
         AND ${shiftDateSql("t.created_at")} >= $1::date
         AND ${shiftDateSql("t.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)
       UNION ALL
      -- (218) Customer khata receipt by card: IN to the Card Bank.
      SELECT ${shiftDateSql("t.created_at")}::text AS date,
@@ -344,6 +365,7 @@ export async function fetchBankSummary(
         AND t.payment_method = 'card'
         AND ${shiftDateSql("t.created_at")} >= $1::date
         AND ${shiftDateSql("t.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)
       UNION ALL
      -- (213) Customer khata receipt into bank: IN.
      SELECT ${shiftDateSql("t.created_at")}::text AS date,
@@ -355,6 +377,7 @@ export async function fetchBankSummary(
         AND t.payment_method IN ('bank_transfer','cheque')
         AND ${shiftDateSql("t.created_at")} >= $1::date
         AND ${shiftDateSql("t.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)
       UNION ALL
      -- (219) Expense paid from bank: OUT, clearly mentioned.
      SELECT e.expense_date::text AS date,
@@ -364,6 +387,7 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = e.bank_id
       WHERE e.status = 'active' AND e.paid_from = 'bank'
         AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+        AND ($3::uuid IS NULL OR e.branch_id = $3)
       UNION ALL
      -- (219) Expense paid by card: OUT of the Card Bank.
      SELECT e.expense_date::text AS date,
@@ -373,8 +397,9 @@ export async function fetchBankSummary(
        FROM expenses e
        LEFT JOIN retail_banks b ON b.id = e.bank_id
       WHERE e.status = 'active' AND e.paid_from = 'card'
-        AND e.expense_date >= $1::date AND e.expense_date <= $2::date`,
-    [from, to],
+        AND e.expense_date >= $1::date AND e.expense_date <= $2::date
+        AND ($3::uuid IS NULL OR e.branch_id = $3)`,
+    [from, to, branchId],
   );
   const rows: BankMovementRow[] = legs.rows.map((r) => ({
     date: r.date as string,
@@ -394,6 +419,7 @@ export async function fetchIncomeStatement(
   client: PoolClient,
   from: string,
   to: string,
+  branchId: string | null = null,
 ): Promise<{ figures: IncomeStatementFigures; statement: ReturnType<typeof buildIncomeStatement> }> {
   const sales = await client.query(
     `SELECT COUNT(*)::bigint AS bills,
@@ -406,8 +432,9 @@ export async function fetchIncomeStatement(
             COALESCE(SUM(receipt_adjustment_paisa), 0) AS adjustments_paisa
        FROM retail_sales s
       WHERE s.status = 'completed'
-        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date`,
-    [from, to],
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, to, branchId],
   );
   const cogs = await client.query(
     `SELECT COALESCE(ROUND(SUM(sb.qty * COALESCE(sb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_paisa
@@ -416,8 +443,9 @@ export async function fetchIncomeStatement(
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN stock_batches b ON b.id = sb.batch_id
       WHERE s.status = 'completed'
-        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date`,
-    [from, to],
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, to, branchId],
   );
   const cogsReturned = await client.query(
     `SELECT COALESCE(ROUND(SUM(rb.qty * COALESCE(rb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_returned_paisa
@@ -427,11 +455,12 @@ export async function fetchIncomeStatement(
        JOIN retail_sales s ON s.id = r.sale_id
        LEFT JOIN stock_batches b ON b.id = rb.batch_id
       WHERE s.status = 'completed'
-        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date`,
-    [from, to],
+        AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, to, branchId],
   );
-  const expenses = await fetchRetailExpenses(client, { from, to });
-  const manualProfits = await fetchManualProfits(client, { from, to });
+  const expenses = await fetchRetailExpenses(client, { from, to, branchId });
+  const manualProfits = await fetchManualProfits(client, { from, to }, branchId);
   // Stock audit variance (A-01): finalized stock counts only —
   // count_variance rows are written only at count finalize, and
   // audit_variance rows only when an Audit Stock line is applied
@@ -460,8 +489,11 @@ export async function fetchIncomeStatement(
        ) pb ON true
       WHERE a.reason_code IN ('count_variance', 'audit_variance')
         AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date >= $1::date
-        AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date`,
-    [from, to],
+        AND (a.created_at AT TIME ZONE 'Asia/Karachi')::date <= $2::date
+        AND ($3::uuid IS NULL OR EXISTS (
+              SELECT 1 FROM stock_locations l
+               WHERE l.id = b.location_id AND l.branch_id = $3))`,
+    [from, to, branchId],
   );
   // (Dec 12, owner: "receiving amount not count in report") Till
   // receiving credited to an INCOME head is income on A-01 — the
@@ -482,8 +514,9 @@ export async function fetchIncomeStatement(
       WHERE m.kind = 'receiving'
         AND m.source_cash_count_id IS NULL
         AND (a.id IS NULL OR (a.type = 'income' AND a.code NOT IN ('4000', '4030', '4020')))
-        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date`,
-    [from, to],
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)`,
+    [from, to, branchId],
   );
   const s = sales.rows[0];
   const figures: IncomeStatementFigures = {
@@ -533,7 +566,7 @@ export async function fetchIncomeStatement(
 // moves the total by exactly the audit adjustment value.
 export async function fetchInventoryWorth(
   client: PoolClient,
-  filter?: { q?: string; category?: string },
+  filter?: { q?: string; category?: string; branchId?: string | null },
 ): Promise<ReturnType<typeof summarizeInventoryWorth>> {
   const res = await client.query(
     `SELECT p.id AS product_id, p.sku, p.name, p.is_active,
@@ -544,12 +577,15 @@ export async function fetchInventoryWorth(
             COALESCE(p.retail_price_paisa, 0) AS retail_price_paisa
        FROM products p
        LEFT JOIN stock_batches b ON b.product_id = p.id
+        AND ($3::uuid IS NULL OR COALESCE(
+              (SELECT l.branch_id FROM stock_locations l WHERE l.id = b.location_id),
+              (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $3)
       GROUP BY p.id, p.sku, p.name, p.is_active, p.category, p.base_unit, p.retail_price_paisa
      HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
         AND ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
         AND ($2 = '' OR COALESCE(NULLIF(TRIM(p.category), ''), 'Uncategorized') = $2)
       ORDER BY p.name`,
-    [(filter?.q ?? "").trim(), (filter?.category ?? "").trim()],
+    [(filter?.q ?? "").trim(), (filter?.category ?? "").trim(), filter?.branchId ?? null],
   );
   return summarizeInventoryWorth(
     res.rows.map((r) => ({
@@ -578,7 +614,7 @@ export type InventoryWorthSort = "cost" | "retail" | "margin" | "qty" | "name";
  */
 export async function fetchInventoryWorthPage(
   client: PoolClient,
-  opts: { page: number; pageSize: number; q: string; sort: InventoryWorthSort; category?: string },
+  opts: { page: number; pageSize: number; q: string; sort: InventoryWorthSort; category?: string; branchId?: string | null },
 ): Promise<{
   lines: ReturnType<typeof summarizeInventoryWorth>["lines"];
   total_rows: number;
@@ -618,6 +654,9 @@ export async function fetchInventoryWorthPage(
              COALESCE(p.retail_price_paisa, 0) AS retail_price_paisa
         FROM products p
         LEFT JOIN stock_batches b ON b.product_id = p.id
+         AND ($3::uuid IS NULL OR COALESCE(
+               (SELECT l.branch_id FROM stock_locations l WHERE l.id = b.location_id),
+               (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $3)
        WHERE ($1 = '' OR p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%')
        GROUP BY p.id, p.sku, p.name, p.is_active, p.category, p.base_unit, p.retail_price_paisa
       HAVING COALESCE(SUM(b.qty_on_hand), 0) > 0
@@ -647,7 +686,7 @@ export async function fetchInventoryWorthPage(
             COALESCE(SUM(retail_value_paisa), 0) AS total_retail_paisa,
             COALESCE(SUM(margin_paisa), 0) AS total_margin_paisa
        FROM searched GROUP BY category ORDER BY total_cost_paisa DESC, category ASC`,
-    [q, category],
+    [q, category, opts.branchId ?? null],
   );
   const totalsRows =
     category === ""
@@ -674,8 +713,8 @@ export async function fetchInventoryWorthPage(
   const safePage = Math.min(page, totalPages);
   const res = await client.query(
     `${cte}
-     SELECT * FROM filtered ORDER BY ${orderBy} LIMIT $3 OFFSET $4`,
-    [q, category, pageSize, (safePage - 1) * pageSize],
+     SELECT * FROM filtered ORDER BY ${orderBy} LIMIT $4 OFFSET $5`,
+    [q, category, opts.branchId ?? null, pageSize, (safePage - 1) * pageSize],
   );
   const summary = summarizeInventoryWorth(
     res.rows.map((r) => ({
@@ -729,6 +768,7 @@ export async function fetchReceivablePayable(
   client: PoolClient,
   from: string,
   to: string,
+  branchId: string | null = null,
 ): Promise<{
   customers: ReceivablePayableRow[];
   suppliers: ReceivablePayableRow[];
@@ -745,7 +785,7 @@ export async function fetchReceivablePayable(
     from: new Date(`${from}T00:00:00Z`),
     to: new Date(Date.parse(`${to}T00:00:00Z`) + 86_400_000),
   };
-  const customers = await fetchCustomerCreditEntries(client);
+  const customers = await fetchCustomerCreditEntries(client, branchId);
   const customerRows: ReceivablePayableRow[] = [];
   let receivable = 0;
   for (const c of customers) {
@@ -765,7 +805,7 @@ export async function fetchReceivablePayable(
     });
   }
   customerRows.sort((a, b) => b.outstanding_paisa - a.outstanding_paisa || a.name.localeCompare(b.name));
-  const supplierRows = await fetchSupplierLedger(client, bounds);
+  const supplierRows = await fetchSupplierLedger(client, bounds, branchId ? { branchId } : undefined);
   const supplierOut: ReceivablePayableRow[] = [];
   let payable = 0;
   for (const s of supplierRows) {

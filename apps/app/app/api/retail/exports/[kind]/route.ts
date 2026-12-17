@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
+import { exportKindPermissions } from "@/lib/retail-export-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -349,6 +350,14 @@ export async function GET(req: Request, { params }: Ctx) {
   if (denied) return denied;
   const permDenied = await requirePermission(session, "export_data");
   if (permDenied) return permDenied;
+  // (Mix audit Dec 17, B1) The file carries the screen's rows, so
+  // it needs the screen's tick too — export_data alone let a
+  // counter user download every report. Builder downloads also
+  // need the Custom Reports tick.
+  for (const tick of exportKindPermissions(kind, isBuilderExport)) {
+    const kindDenied = await requirePermission(session, tick);
+    if (kindDenied) return kindDenied;
+  }
   if (
     kind === "bill-profit" || kind === "product-profit" ||
     kind === "manual-profits" || kind === "income-statement"
@@ -717,18 +726,25 @@ export async function GET(req: Request, { params }: Ctx) {
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
-  if (filterable) {
+  // (Mix audit Dec 17, B1) Branch lock on EVERY kind, not only
+  // the filterable ones: bound staff download only their own
+  // branch's rows (handlers below thread branchFilter into
+  // their stores); an explicit other branch / "all" is refused.
+  // Owner absent/"all" stays chain-wide (branchFilter null).
+  {
     const branchParam = url.searchParams.get("branch");
     const parsedBranch = parseRetailBranchParam(branchParam);
     if ("error" in parsedBranch) return badRequest(parsedBranch.error);
-const branchRole = await sessionRole(session);
-  const branchLock = await withTenant(session.tenantId, (client) =>
-    fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
-  );
-  const branchRefused = branchLockRefused(branchLock, branchParam);
-  if (branchRefused) return forbidden(branchRefused);
+    const branchRole = await sessionRole(session);
+    const branchLock = await withTenant(session.tenantId, (client) =>
+      fetchActorBranchLock(client, session.tenantId, session.userId, branchRole),
+    );
+    const branchRefused = branchLockRefused(branchLock, branchParam);
+    if (branchRefused) return forbidden(branchRefused);
     branchFilter = lockedBranchId(branchLock, branchParam);
     mainBranchId = branchLock.mainBranchId;
+  }
+  if (filterable) {
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
     if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "purchases") && deptFilter !== null) {
@@ -952,6 +968,7 @@ const branchRole = await sessionRole(session);
         supplierId: premiumSupplierId ?? null,
         departmentId: premiumDepartmentId,
         status: (premiumStatus as "all" | "in" | "low" | "out" | null) ?? null,
+        branchId: branchFilter,
       });
       return withShopName(allItemsExportTable(
         items.map((r) => ({
@@ -977,7 +994,7 @@ const branchRole = await sessionRole(session);
       ));
     }
     if (kind === "customers" && isBuilderExport) {
-      let customers = await fetchCreditCustomers(client);
+      let customers = await fetchCreditCustomers(client, branchFilter);
       if (premiumCustomerId) {
         customers = customers.filter((c) => c.id === premiumCustomerId);
       }
@@ -1002,7 +1019,7 @@ const branchRole = await sessionRole(session);
       ));
     }
     if (kind === "suppliers" && isBuilderExport) {
-      let suppliers = (await fetchSupplierLedger(client, null)).map((s) => ({
+      let suppliers = (await fetchSupplierLedger(client, null, { branchId: branchFilter })).map((s) => ({
         id: s.id,
         name: s.name,
         phone: s.phone,
@@ -1096,7 +1113,7 @@ const branchRole = await sessionRole(session);
       // (Phase B/D5) ?branch=<id> narrows to customers with a
       // credit sale at that branch — the only branch signal a
       // customer ledger carries (payments carry no branch).
-      const customers = await fetchCreditCustomers(client);
+      const customers = await fetchCreditCustomers(client, branchFilter);
       let kept = customers;
       if (branchFilter !== null) {
         const atBranch = await client.query<{ customer_id: string }>(
@@ -1131,8 +1148,8 @@ const branchRole = await sessionRole(session);
       // table as a file — same rows the screen shows for the same
       // range, so the download can never disagree with it.
       const [customers, activity] = await Promise.all([
-        fetchCreditCustomers(client),
-        fetchCustomerLedgerActivity(client, ledgerBounds),
+        fetchCreditCustomers(client, branchFilter),
+        fetchCustomerLedgerActivity(client, ledgerBounds, branchFilter),
       ]);
       return withShopName(
         customerLedgerListExportTable(
@@ -1161,7 +1178,7 @@ const branchRole = await sessionRole(session);
     if (kind === "supplier-ledger-list") {
       // (Dec 7, owner order) The Supplier Ledger screen's own
       // table as a file — same rows the screen shows for the range.
-      const rows = await fetchSupplierLedger(client, ledgerBounds);
+      const rows = await fetchSupplierLedger(client, ledgerBounds, { branchId: branchFilter });
       return withShopName(
         supplierLedgerListExportTable(
           rows.map((r) => ({
@@ -1183,7 +1200,7 @@ const branchRole = await sessionRole(session);
       // entries in the range with the running balance. The balance
       // is computed over every entry (all-time) before the range
       // filter, so it reconciles exactly with the Credit Ledger.
-      const detail = await fetchCustomerLedger(client, ledgerPartyId as string);
+      const detail = await fetchCustomerLedger(client, ledgerPartyId as string, branchFilter);
       if (!detail) {
         ledgerPartyMissing = true;
         return null;
@@ -1236,6 +1253,7 @@ const branchRole = await sessionRole(session);
         client,
         ledgerPartyId as string,
         ledgerBounds,
+        { branchId: branchFilter },
       );
       if (!detail) {
         ledgerPartyMissing = true;
@@ -1292,8 +1310,9 @@ const branchRole = await sessionRole(session);
            FROM retail_sales s
           WHERE s.status = 'completed' AND s.tax_paisa > 0
             AND to_char(s.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM') = $1
+            AND ($2::uuid IS NULL OR s.branch_id = $2)
           ORDER BY s.created_at`,
-        [month],
+        [month, branchFilter],
       );
       return taxExportTable(
         res.rows.map((r) => ({
@@ -1309,7 +1328,7 @@ const branchRole = await sessionRole(session);
       );
     }
     if (kind === "monthly") {
-      const months = await fetchMonthlySalesProfit(client, year);
+      const months = await fetchMonthlySalesProfit(client, year, branchFilter);
       return monthlyExportTable(months, year);
     }
     if (kind === "top-selling") {
@@ -1363,6 +1382,7 @@ const branchRole = await sessionRole(session);
       const { expenses: allExpenses } = await fetchRetailExpenses(client, {
         ...(range as { from: string; to: string }),
         manualOnly,
+        branchId: branchFilter,
       });
       // Builder category filter (owner Dec 14, 2026): one expense
       // category only, exact name — the preview filters the same.
@@ -1374,7 +1394,7 @@ const branchRole = await sessionRole(session);
       return expensesExportTable(expenses, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
     }
     if (kind === "manual-profits") {
-      const records = await fetchManualProfits(client, range as { from: string; to: string });
+      const records = await fetchManualProfits(client, range as { from: string; to: string }, branchFilter);
       return manualProfitsExportTable(records, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to);
     }
     if (kind === "sales-report") {
@@ -1558,7 +1578,7 @@ const branchRole = await sessionRole(session);
     // store functions the report routes use, so the file can never
     // disagree with the Reports screen.
     if (kind === "customer-ageing") {
-      const ageing = await fetchCustomerAgeing(client, new Date(`${asOf}T00:00:00Z`));
+      const ageing = await fetchCustomerAgeing(client, new Date(`${asOf}T00:00:00Z`), branchFilter);
       const bucket = (row: (typeof ageing.rows)[number], key: string) =>
         row.buckets.find((b) => b.key === key)?.amountPaisa ?? 0;
       return withShopName(customerAgeingExportTable(
@@ -1578,7 +1598,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "card-banks") {
       const { from, to } = range as { from: string; to: string };
-      const grouped = await fetchCardBankLegs(client, from, to);
+      const grouped = await fetchCardBankLegs(client, from, to, branchFilter);
       return withShopName(cardBanksExportTable(
         grouped.by_day.map((d) => ({
           date: d.date,
@@ -1591,7 +1611,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "bank-summary") {
       const { from, to } = range as { from: string; to: string };
-      const summary = await fetchBankSummary(client, from, to);
+      const summary = await fetchBankSummary(client, from, to, branchFilter);
       const rows = summary.by_day.flatMap((d) =>
         d.banks.map((b) => ({
           date: d.date,
@@ -1616,7 +1636,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "income-statement") {
       const { from, to } = range as { from: string; to: string };
-      const { statement } = await fetchIncomeStatement(client, from, to);
+      const { statement } = await fetchIncomeStatement(client, from, to, branchFilter);
       return withShopName(incomeStatementExportTable(statement.lines, from, to));
     }
     if (kind === "inventory-worth") {
@@ -1624,7 +1644,7 @@ const branchRole = await sessionRole(session);
       // no filter = the full report as before.
       const category = (url.searchParams.get("category") ?? "").trim();
       const q = (url.searchParams.get("q") ?? "").trim();
-      const worth = await fetchInventoryWorth(client, { q, category });
+      const worth = await fetchInventoryWorth(client, { q, category, branchId: branchFilter });
       const notes = [
         category !== "" ? `Category: ${category}.` : "",
         q !== "" ? `Search: ${q}.` : "",
@@ -1633,7 +1653,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "receivable-payable") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchReceivablePayable(client, from, to);
+      const report = await fetchReceivablePayable(client, from, to, branchFilter);
       return withShopName(receivablePayableExportTable(report.customers, report.suppliers, from, to));
     }
     if (kind === "bank-deposits") {
@@ -1682,7 +1702,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "customer-receipts") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchCustomerReceipts(client, from, to);
+      const report = await fetchCustomerReceipts(client, from, to, premiumCustomerId ?? null, branchFilter);
       // Custom Report Builder "Receipts" (owner Dec 7, 2026): one
       // customer and/or one entry kind — the rows are filtered the
       // same way the builder screen filters them. A customer filter
@@ -1695,11 +1715,13 @@ const branchRole = await sessionRole(session);
       if (premiumCustomerId) {
         rows = rows.filter((r) => r.customer_id === premiumCustomerId);
         const openingRes = await client.query(
-          `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
-             FROM credit_transactions
-            WHERE customer_id = $1
-              AND ${shiftDateSql("created_at")} < $2::date`,
-          [premiumCustomerId, from],
+          `SELECT COALESCE(SUM(t.amount_paisa), 0) AS balance_paisa
+             FROM credit_transactions t
+             LEFT JOIN retail_sales s ON s.id = t.sale_id
+            WHERE t.customer_id = $1
+              AND ${shiftDateSql("t.created_at")} < $2::date
+              AND ($3::uuid IS NULL OR COALESCE(s.branch_id, t.branch_id) = $3)`,
+          [premiumCustomerId, from, branchFilter],
         );
         opening = num(openingRes.rows[0]?.balance_paisa ?? 0);
       }
@@ -1733,6 +1755,7 @@ const branchRole = await sessionRole(session);
         from,
         to,
         premiumSupplierId ?? null,
+        branchFilter,
       );
       return withShopName(supplierPaymentsExportTable(
         report.rows.map((r) => ({
@@ -1748,7 +1771,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "cash-position") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchCashPosition(client, from, to);
+      const report = await fetchCashPosition(client, from, to, branchFilter);
       return withShopName(cashPositionExportTable(report.days, from, to));
     }
     if (kind === "bill-profit") {
@@ -1838,24 +1861,26 @@ const branchRole = await sessionRole(session);
         departmentId: premiumDepartmentId,
         customerId: premiumCustomerId ?? null,
         supplierId: premiumSupplierId ?? null,
+        branchId: branchFilter,
       });
       return withShopName(productProfitExportTable(report.lines, from, to));
     }
     if (kind === "customer-sales") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchCustomerSales(client, from, to, premiumCustomerId ?? null, premiumDepartmentId);
+      const report = await fetchCustomerSales(client, from, to, premiumCustomerId ?? null, premiumDepartmentId, branchFilter);
       return withShopName(customerSalesExportTable(report.customers, from, to));
     }
     if (kind === "salesperson-sales") {
       const { from, to } = range as { from: string; to: string };
       const report = await fetchSalespersonSales(client, from, to, {
         departmentId: premiumDepartmentId,
+        branchId: branchFilter,
       });
       return withShopName(salespersonSalesExportTable(report.salespersons, from, to));
     }
     if (kind === "discounted-items") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchDiscountedItems(client, from, to, premiumDepartmentId, premiumProductId ?? null);
+      const report = await fetchDiscountedItems(client, from, to, premiumDepartmentId, premiumProductId ?? null, branchFilter);
       return withShopName(discountedItemsExportTable(report.rows, from, to));
     }
     if (kind === "return-items") {
@@ -1866,6 +1891,7 @@ const branchRole = await sessionRole(session);
         to,
         url.searchParams.get("q"),
         premiumDepartmentId,
+        branchFilter,
       );
       return withShopName(returnItemsExportTable(report.rows, from, to));
     }
@@ -1897,7 +1923,7 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "account-ledger") {
       const { from, to } = range as { from: string; to: string };
-      const report = await fetchAccountLedger(client, from, to, premiumAccountId ?? null);
+      const report = await fetchAccountLedger(client, from, to, premiumAccountId ?? null, branchFilter);
       return withShopName(
         accountLedgerExportTable(report.accounts, report.lines, from, to),
       );
@@ -1909,6 +1935,7 @@ const branchRole = await sessionRole(session);
       const report = await fetchAuditTrail(client, session.tenantId, from, to, {
         action: action ?? null,
         actorId: actor ?? null,
+        branchId: branchFilter,
       });
       return withShopName(auditTrailExportTable(
         report.rows.map((r) => ({
@@ -1939,6 +1966,7 @@ const branchRole = await sessionRole(session);
           source === "product-form" || source === "bulk" || source === "batch-cost" || source === "markdown"
             ? source
             : null,
+        branchId: branchFilter,
       });
       const money = (paisa: number | null): string =>
         paisa === null ? "—" : `Rs ${paisaToRupeesText(paisa)}`;
@@ -2059,7 +2087,10 @@ const branchRole = await sessionRole(session);
         `SELECT c.id, COALESCE(SUM(t.amount_paisa), 0) AS outstanding_paisa
            FROM customers c
            JOIN credit_transactions t ON t.customer_id = c.id
+           LEFT JOIN retail_sales s ON s.id = t.sale_id
+          WHERE ($1::uuid IS NULL OR COALESCE(s.branch_id, t.branch_id) = $1)
           GROUP BY c.id`,
+        [branchFilter],
       );
       let customersToGet = 0;
       for (const r of creditRes.rows) {
@@ -2109,6 +2140,7 @@ const branchRole = await sessionRole(session);
       const monthExpense = await fetchManualExpenseTotalPaisa(client, {
         from: monthStart,
         to: date,
+        branchId: branchFilter,
       });
       const recentSales = [...salesRes.rows]
         .slice(-10)
@@ -2186,7 +2218,7 @@ const branchRole = await sessionRole(session);
           WHERE c.merged_into_id IS NULL AND c.is_active = true
           ORDER BY c.name`,
       );
-      const credit = await fetchCreditCustomers(client);
+      const credit = await fetchCreditCustomers(client, branchFilter);
       const rows = attachCustomerOutstanding(
         profiles.rows.map((p) => ({
           id: p.id as string,
@@ -2240,7 +2272,7 @@ const branchRole = await sessionRole(session);
         `SELECT id, name, contact_name, phone, email, address, notes, is_active, created_at, updated_at
            FROM suppliers WHERE is_active = true ORDER BY name`,
       );
-      const ledger = await fetchSupplierLedger(client, null);
+      const ledger = await fetchSupplierLedger(client, null, { branchId: branchFilter });
       const payableById = new Map(
         ledger.map((r) => [r.id, r.summary.remainingBalancePaisa]),
       );
@@ -2382,12 +2414,12 @@ const branchRole = await sessionRole(session);
     }
     if (kind === "exceptions") {
       const { from, to } = range as { from: string; to: string };
-      const rows = await fetchCashierExceptions(client, from, to, null);
+      const rows = await fetchCashierExceptions(client, from, to, null, branchFilter);
       return withShopName(exceptionsExportTable(rows, from, to));
     }
     if (kind === "missed-sales") {
       const { from, to } = range as { from: string; to: string };
-      const rows = await listMissedSales(client, { from, to, limit: 1000 });
+      const rows = await listMissedSales(client, { from, to, limit: 1000, branchId: branchFilter });
       return withShopName(missedSalesExportTable(rows, from, to));
     }
     // stock-health: reuse the Wave 1 report builder so the file can

@@ -18,13 +18,15 @@ function num(value: unknown): number {
 export async function fetchMonthlySalesProfit(
   client: PoolClient,
   year: number,
+  branchId: string | null = null,
 ): Promise<MonthlyRow[]> {
   const salesRes = await client.query(
     `SELECT ${shiftDateSql("created_at")}::text AS day,
             status, total_paisa
        FROM retail_sales
-      WHERE to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY') = $1`,
-    [String(year)],
+      WHERE to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY') = $1
+        AND ($2::uuid IS NULL OR branch_id = $2)`,
+    [String(year), branchId],
   );
   const sales: MonthlySaleRow[] = salesRes.rows.map((r) => ({
     date: String(r.day).slice(0, 10),
@@ -38,8 +40,9 @@ export async function fetchMonthlySalesProfit(
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
-        AND to_char(s.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY') = $1`,
-    [String(year)],
+        AND to_char(s.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY') = $1
+        AND ($2::uuid IS NULL OR s.branch_id = $2)`,
+    [String(year), branchId],
   );
   const items: MonthlyItemRow[] = itemsRes.rows.map((r) => ({
     date: String(r.day).slice(0, 10),

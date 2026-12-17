@@ -298,6 +298,7 @@ export async function fetchPriceChangeHistory(
     productId?: string | null;
     actorId?: string | null;
     source?: PriceHistorySourceSlug | null;
+    branchId?: string | null;
   },
 ): Promise<{
   rows: PriceHistoryRow[];
@@ -319,6 +320,14 @@ export async function fetchPriceChangeHistory(
     params.push(opts.actorId);
     where.push(`a.actor_user_id = $${params.length}`);
   }
+  // (Mix audit Dec 17, B2) Branch lock: bound staff see price
+  // changes stamped/acted in their branch, plus the owner's
+  // (catalog prices are chain-wide; another branch's staff
+  // changes stay out).
+  params.push(opts?.branchId ?? null);
+  where.push(
+    `($${params.length}::uuid IS NULL OR a.branch_id = $${params.length} OR EXISTS (SELECT 1 FROM users au LEFT JOIN roles ar ON ar.id = au.role_id WHERE au.id = a.actor_user_id AND (au.branch_id = $${params.length} OR lower(ar.name) = 'owner')))`,
+  );
   const whereSql = where.join(" AND ");
   // No date filter here on purpose: the backfill chain needs each
   // row's predecessor, which may sit before the range. The range

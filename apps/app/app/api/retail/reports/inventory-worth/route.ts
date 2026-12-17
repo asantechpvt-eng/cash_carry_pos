@@ -9,7 +9,8 @@ import {
   fetchInventoryWorthPage,
   type InventoryWorthSort,
 } from "@/lib/retail-reports-a-suite-store";
-import { fetchTenantName, requireReportAccess } from "@/lib/retail-report-route";
+import { fetchTenantName, requireReportAccess   resolveReportBranch,
+} from "@/lib/retail-report-route";
 
 const SORTS: InventoryWorthSort[] = ["cost", "retail", "margin", "qty", "name"];
 
@@ -22,6 +23,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "inventory-worth");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const params = new URL(req.url).searchParams;
   const pageRaw = params.get("page");
   const pageSizeRaw = params.get("page_size");
@@ -43,6 +46,7 @@ export async function GET(req: Request) {
       q: params.get("q") ?? "",
       category: params.get("category") ?? "",
       sort: sortRaw as InventoryWorthSort,
+      branchId: branch.branchId,
     })),
   }));
   return NextResponse.json({ ...worth });

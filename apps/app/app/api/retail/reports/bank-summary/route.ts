@@ -10,6 +10,7 @@ import {
   fetchTenantName,
   parseReportRange,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/bank-summary?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -23,11 +24,13 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "bank-summary");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const parsed = parseReportRange(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);
   const summary = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchBankSummary(client, parsed.from, parsed.to)),
+    ...(await fetchBankSummary(client, parsed.from, parsed.to, branch.branchId)),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...summary });
 }

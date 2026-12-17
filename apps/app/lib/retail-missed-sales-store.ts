@@ -67,7 +67,7 @@ export async function insertMissedSale(
  *  range is applied on the Karachi calendar day of created_at. */
 export async function listMissedSales(
   client: PoolClient,
-  args: { from: string; to: string; limit?: number },
+  args: { from: string; to: string; limit?: number; branchId?: string | null },
 ): Promise<MissedSaleRow[]> {
   const limit = Math.min(Math.max(args.limit ?? 500, 1), 1000);
   const res = await client.query(
@@ -76,9 +76,10 @@ export async function listMissedSales(
        FROM retail_missed_sales
       WHERE ${shiftDateSql("created_at")} >= $1::date
         AND ${shiftDateSql("created_at")} <= $2::date
+        AND ($4::uuid IS NULL OR branch_id = $4)
       ORDER BY created_at DESC
       LIMIT $3`,
-    [args.from, args.to, limit],
+    [args.from, args.to, limit, args.branchId ?? null],
   );
   return res.rows.map((r) => ({
     id: r.id as string,
@@ -96,7 +97,7 @@ export async function listMissedSales(
  *  (grouped by the typed name, case-insensitive). */
 export async function topMissedSales(
   client: PoolClient,
-  args: { from: string; to: string; limit?: number },
+  args: { from: string; to: string; limit?: number; branchId?: string | null },
 ): Promise<{ product_name: string; times: number; total_qty: string }[]> {
   const limit = Math.min(Math.max(args.limit ?? 10, 1), 50);
   const res = await client.query(
@@ -106,10 +107,11 @@ export async function topMissedSales(
        FROM retail_missed_sales
       WHERE ${shiftDateSql("created_at")} >= $1::date
         AND ${shiftDateSql("created_at")} <= $2::date
+        AND ($4::uuid IS NULL OR branch_id = $4)
       GROUP BY lower(product_name)
       ORDER BY times DESC, total_qty DESC
       LIMIT $3`,
-    [args.from, args.to, limit],
+    [args.from, args.to, limit, args.branchId ?? null],
   );
   return res.rows.map((r) => ({
     product_name: r.product_name as string,

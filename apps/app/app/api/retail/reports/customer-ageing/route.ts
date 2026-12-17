@@ -10,6 +10,7 @@ import {
   fetchTenantName,
   parseAsOfDate,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/customer-ageing?asOf=YYYY-MM-DD — A-25
@@ -23,11 +24,13 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "customer-ageing");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const parsed = parseAsOfDate(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);
   const ageing = await withTenant(session.tenantId, async (client) => ({
     business_name: await fetchTenantName(client, session.tenantId),
-    ...(await fetchCustomerAgeing(client, new Date(`${parsed.asOf}T00:00:00Z`))),
+    ...(await fetchCustomerAgeing(client, new Date(`${parsed.asOf}T00:00:00Z`), branch.branchId)),
   }));
   return NextResponse.json({ as_of: parsed.asOf, ...ageing });
 }

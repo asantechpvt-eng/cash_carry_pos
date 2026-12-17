@@ -36,6 +36,7 @@ export async function fetchReturnItems(
   // ("general" = lines carrying no department). Manual returns
   // carry no product, so they drop out of a department view.
   departmentId?: string | null,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof summarizeReturnItems>> {
   const records = await client.query(
     `SELECT ${shiftDateSql("r.created_at")}::text AS return_date,
@@ -70,8 +71,10 @@ export async function fetchReturnItems(
        ) c_manual ON true
       WHERE ${shiftDateSql("r.created_at")} >= $1::date
         AND ${shiftDateSql("r.created_at")} <= $2::date
+        AND ($3::uuid IS NULL
+             OR COALESCE(r.branch_id, s_orig.branch_id, s_new.branch_id) = $3)
       ORDER BY r.created_at, r.id, ri.created_at, ri.id`,
-    [from, to],
+    [from, to, branchId],
   );
 
   const billLines = await client.query(
@@ -94,8 +97,9 @@ export async function fetchReturnItems(
         AND s.status = 'completed'
         AND ${shiftDateSql("s.created_at")} >= $1::date
         AND ${shiftDateSql("s.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
-    [from, to],
+    [from, to, branchId],
   );
 
   const toInput = (row: Record<string, unknown>): ReturnItemLineInput => ({

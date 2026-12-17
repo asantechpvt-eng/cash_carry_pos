@@ -28,9 +28,10 @@ export async function fetchDiscountedItems(
   departmentId?: string | null,
   // Nimbus filter (owner Dec 7, 2026): narrow to one item.
   productId?: string | null,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof summarizeDiscountedItems>> {
   const dept = departmentId ?? null;
-  const values: unknown[] = [from, to];
+  const values: unknown[] = [from, to, branchId];
   let deptClause = "";
   if (dept === "general") {
     deptClause = " AND p.department_id IS NULL";
@@ -73,7 +74,8 @@ export async function fetchDiscountedItems(
              -- (Dec 9) A Buy X Get Y free line (Rs 0, scheme named)
              -- lists too, so free units are visible in the report.
              OR (i.unit_price_paisa = 0 AND i.scheme_name IS NOT NULL))
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptClause}${productClause}
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)${deptClause}${productClause}
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
     values,
   );

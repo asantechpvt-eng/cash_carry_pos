@@ -10,6 +10,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
+import { resolveReportBranch } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/monthly?year=YYYY — the monthly
 // sales/profit chart data (Phase 5, Xona parity). Owner/supervisor
@@ -41,6 +42,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const permDenied = await requirePermission(session, "report:sales-by-day");
   if (permDenied) return permDenied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
 
   const raw = new URL(req.url).searchParams.get("year");
   const year = raw === null ? yearInTenantTz() : Number(raw);
@@ -49,7 +52,7 @@ export async function GET(req: Request) {
   }
 
   const months = await withTenant(session.tenantId, (client) =>
-    fetchMonthlySalesProfit(client, year),
+    fetchMonthlySalesProfit(client, year, branch.branchId),
   );
 
   return NextResponse.json({ year, months });

@@ -11,6 +11,7 @@ function num(value: unknown): number {
 export async function fetchManualProfits(
   client: PoolClient,
   args: { from: string; to: string },
+  branchId: string | null = null,
 ): Promise<ManualProfitRecord[]> {
   const res = await client.query(
     `SELECT m.id, m.profit_date::text AS profit_date, m.source, m.note,
@@ -19,9 +20,10 @@ export async function fetchManualProfits(
        FROM retail_manual_profits m
        LEFT JOIN users u ON u.id = m.created_by
       WHERE m.profit_date >= $1::date AND m.profit_date <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)
       ORDER BY m.profit_date DESC, m.created_at DESC
       LIMIT 500`,
-    [args.from, args.to],
+    [args.from, args.to, branchId],
   );
   return res.rows.map((r) => ({
     id: r.id as string,

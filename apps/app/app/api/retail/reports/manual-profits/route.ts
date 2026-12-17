@@ -17,6 +17,7 @@ import {
   insertManualProfit,
 } from "@/lib/retail-manual-profits-store";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { resolveReportBranch } from "@/lib/retail-report-route";
 
 // /api/retail/reports/manual-profits (Phase 5, Xona parity):
 // hand-entered profit the till did not capture. Owner/supervisor
@@ -49,6 +50,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await gate(session);
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
 
   const params = new URL(req.url).searchParams;
   const today = currentShiftDate();
@@ -63,7 +66,7 @@ export async function GET(req: Request) {
   if (from > to) return badRequest("from must be on or before to");
 
   const records = await withTenant(session.tenantId, (client) =>
-    fetchManualProfits(client, { from, to }),
+    fetchManualProfits(client, { from, to }, branch.branchId),
   );
   return NextResponse.json({
     from,
@@ -82,6 +85,8 @@ export async function POST(req: Request) {
   const denied = await gate(session);
   if (denied) return denied;
 
+  const branch = await resolveReportBranch(session, null);
+  if ("denied" in branch) return branch.denied;
   const body = await readJson(req);
   const parsed = parseManualProfitInput(body);
   if ("error" in parsed) return badRequest(parsed.error);
@@ -90,7 +95,7 @@ export async function POST(req: Request) {
     const created = await insertManualProfit(client, {
       input: parsed.input,
       tenantId: session.tenantId,
-      branchId: null,
+      branchId: branch.branchId,
       userId: session.userId,
     });
     await audit(client, session, "retail.manual_profit.create", "retail_manual_profit", created.id, {

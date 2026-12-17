@@ -77,7 +77,12 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   // Reports
   { key: "reports_view", group: "reports", label: "See reports", meaning: "Open Reports and the dashboard figures.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: SENIOR },
   { key: "profit_view", group: "reports", label: "See profit", meaning: "Profit reports and bill margin (F8). Owner / Manager only.", roles: ["owner", "supervisor", "accountant"], legacyRoles: SENIOR },
-  { key: "export_data", group: "reports", label: "Export / download", meaning: "Download lists and reports as Excel / PDF / CSV.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
+  // (Mix audit Dec 17, B1) Counter legacy export access removed:
+  // a counter user with no report ticks could download every
+  // report file. The owner may still tick Export for a counter
+  // user in Users (roles ceiling unchanged), and each export kind
+  // also needs its own screen tick (retail-export-permissions).
+  { key: "export_data", group: "reports", label: "Export / download", meaning: "Download lists and reports as Excel / PDF / CSV.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor"] },
   // Money
   { key: "day_close", group: "money", label: "Day close & cash session", meaning: "Open / close the cash session, count cash and close the day.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "expenses", group: "money", label: "Expenses & Receiving", meaning: "See and add shop expenses, and add till Expense / Receiving at the counter (owner Dec 10: counter money in/out hits the drawer).", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier", "accountant"] },
