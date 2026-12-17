@@ -1657,6 +1657,8 @@ export async function GET(req: Request, { params }: Ctx) {
           card_expense_payment_paisa: b.card_expense_payment_paisa,
           receiving_bank_transfer_paisa: b.receiving_bank_transfer_paisa,
           receiving_card_paisa: b.receiving_card_paisa,
+          head_office_payment_paisa: b.head_office_payment_paisa,
+          card_head_office_payment_paisa: b.card_head_office_payment_paisa,
           card_total_paisa: b.card_total_paisa,
           bank_total_paisa: b.bank_total_paisa,
           total_paisa: b.total_paisa,
@@ -1719,7 +1721,11 @@ export async function GET(req: Request, { params }: Ctx) {
                                   ? "Receiving (in)"
                                   : e.source === "receiving_card"
                                     ? "Card — receiving (in)"
-                                    : "Drawer deposit",
+                                    : e.source === "head_office_bank_payment"
+                                      ? "Head Office (out)"
+                                      : e.source === "head_office_card_payment"
+                                        ? "Card — Head Office (out)"
+                                        : "Drawer deposit",
           customer_name: e.customer_name,
           branch_name: e.branch_name,
           note: e.note,

@@ -18,6 +18,7 @@ import {
   summarizeSupplierLedger,
 } from "@/lib/retail-ledgers";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { resolveBoundBranch } from "@/lib/retail-report-route";
 
 // GET /api/retail/ledgers/suppliers/[supplierId]/ageing — one supplier's
 // payable aged by period: payments pay off the OLDEST debt first
@@ -29,7 +30,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // module gate via requireRetailModule (roles OFF today = full access).
 type Ctx = { params: Promise<{ supplierId: string }> };
 
-export async function GET(_req: Request, { params }: Ctx) {
+export async function GET(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
@@ -40,9 +41,16 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (permDenied) return permDenied;
   const { supplierId } = await params;
   if (!isUuid(supplierId)) return badRequest("Invalid supplier id");
+  // (Mix4 B) Branch scope like the supplier ledger itself:
+  // ageing was consolidated for everyone, so a branch counter
+  // saw every branch's payable age.
+  const branch = await resolveBoundBranch(
+    session, new URL(req.url).searchParams.get("branch"),
+  );
+  if ("denied" in branch) return branch.denied;
   try {
     const data = await withTenant(session.tenantId, async (client) => {
-      const detail = await fetchSupplierDetail(client, supplierId, null);
+      const detail = await fetchSupplierDetail(client, supplierId, null, { branchId: branch.branchId });
       if (!detail) return null;
       // Detail entries carry the SIGNED amount (purchases positive,
       // payments/returns negative, openings/adjustments signed).

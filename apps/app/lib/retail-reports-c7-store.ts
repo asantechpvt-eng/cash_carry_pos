@@ -70,7 +70,9 @@ export type BankDepositSource =
   | "expense_bank_payment"
   | "expense_card_payment"
   | "receiving_bank"
-  | "receiving_card";
+  | "receiving_card"
+  | "head_office_bank_payment"
+  | "head_office_card_payment";
 
 export interface BankDepositDetail {
   date: string;
@@ -356,6 +358,44 @@ export async function fetchBankDeposits(
          LEFT JOIN accounts a ON a.id = m.account_head_id
          LEFT JOIN users u ON u.id = m.created_by
         WHERE m.kind = 'receiving' AND m.payment_method = 'card'
+          AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+          ${branchClause("m")}
+       UNION ALL
+       -- (Mix4 B) Head Office paid by Bank Transfer: OUT of the
+       -- named bank — fetchBankBalances deducted it, A-21 never
+       -- showed it, so the report never tied to the balance.
+       SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date, m.bank_id,
+              b.name AS bank_name, -m.amount_paisa AS amount_paisa,
+              'head_office_bank_payment' AS source, NULL::uuid AS sale_id,
+              COALESCE(h.name, 'Head Office') AS customer_name,
+              m.branch_id, br.name AS branch_name,
+              m.note, m.counter_no, u.full_name AS created_by_name,
+              m.created_at
+         FROM retail_cash_movements m
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN branches br ON br.id = m.branch_id
+         LEFT JOIN users u ON u.id = m.created_by
+         LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
+        WHERE m.kind = 'owner_cash_out' AND m.payment_method = 'bank_transfer'
+          AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+          ${branchClause("m")}
+       UNION ALL
+       -- (Mix4 B) Head Office paid by Card: OUT of the Card Bank.
+       SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
+              COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) AS bank_id,
+              COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+              -m.amount_paisa AS amount_paisa,
+              'head_office_card_payment' AS source, NULL::uuid AS sale_id,
+              COALESCE(h.name, 'Head Office') AS customer_name,
+              m.branch_id, br.name AS branch_name,
+              m.note, m.counter_no, u.full_name AS created_by_name,
+              m.created_at
+         FROM retail_cash_movements m
+         LEFT JOIN retail_banks b ON b.id = m.bank_id
+         LEFT JOIN branches br ON br.id = m.branch_id
+         LEFT JOIN users u ON u.id = m.created_by
+         LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
+        WHERE m.kind = 'owner_cash_out' AND m.payment_method = 'card'
           AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
           ${branchClause("m")}
      ) rows

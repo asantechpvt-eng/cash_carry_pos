@@ -19,6 +19,7 @@ import { ensureExpenseCategories } from "@/lib/expense-management";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 import { journalExpense } from "@/lib/expenses";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { closedDrawerBucketError } from "@/lib/retail-drawer-guard-store";
 import { fail } from "@/lib/till";
 import {
   EXPENSE_NAME_MAX,
@@ -408,6 +409,17 @@ export async function createRetailExpense(
     session.tenantId,
     session.userId,
   );
+  // (Mix4 B) A cash expense dated into an already-counted
+  // session rewrites that closed day's drawer — the same
+  // retro edit the edit/void guard refuses. Re-open first.
+  if (paidFrom === "cash") {
+    const closedError = await closedDrawerBucketError(client, {
+      businessDate: input.expenseDate,
+      counterNo: tillCounterNo,
+      branchId,
+    });
+    if (closedError) return fail(409, { error: closedError });
+  }
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {
     id,

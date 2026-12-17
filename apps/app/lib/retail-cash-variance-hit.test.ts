@@ -199,6 +199,10 @@ class FakeDb {
       this.extras = this.extras.filter((m) => m.id !== p[0]);
       return this.q([]);
     }
+    if (s.includes("pg_advisory_xact_lock")) {
+      // Reversal serialization lock (mix3 A) — no-op in the fake.
+      return this.q([]);
+    }
     if (s.includes("INSERT INTO audit_log")) {
       this.audits.push({ action: p[2], entity_id: p[4] });
       return this.q([]);

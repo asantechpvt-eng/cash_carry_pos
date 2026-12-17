@@ -114,12 +114,18 @@ export async function fetchHOfficeEntries(
         AND ($3::uuid IS NULL OR branch_id = $3)`,
     [accountId, from, branchId],
   );
+  // (Mix4 B) paid_from = 'h_office' on both expense reads,
+  // exactly like fetchHOfficeAccounts: an expense row that
+  // merely carries a stale h_office_account_id (paid from cash
+  // or bank) must not lower this ledger while the account list
+  // balance ignores it.
   // (Dec 11, owner ~11:07) Expenses paid from this Head Office
   // account before the range also lower the opening running total.
   const beforeExp = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS total
        FROM expenses
       WHERE h_office_account_id = $1 AND status = 'active'
+        AND paid_from = 'h_office'
         AND expense_date < $2::date
         AND ($3::uuid IS NULL OR branch_id = $3)`,
     [accountId, from, branchId],
@@ -152,6 +158,7 @@ export async function fetchHOfficeEntries(
          LEFT JOIN branches br ON br.id = e.branch_id
          LEFT JOIN users u ON u.id = e.created_by
         WHERE e.h_office_account_id = $1 AND e.status = 'active'
+          AND e.paid_from = 'h_office'
           AND e.expense_date >= $2::date AND e.expense_date <= $3::date
           AND ($4::uuid IS NULL OR e.branch_id = $4)
      ) rows

@@ -477,12 +477,42 @@ export async function reverseAccountTransaction(
     `SELECT
        EXISTS (SELECT 1 FROM retail_grns WHERE journal_entry_id = $1) AS grn,
        EXISTS (SELECT 1 FROM retail_purchase_returns WHERE journal_entry_id = $1) AS rtv,
+       EXISTS (SELECT 1 FROM supplier_transactions WHERE journal_entry_id = $1) AS supplier_payment,
+       EXISTS (SELECT 1 FROM credit_transactions WHERE journal_entry_id = $1) AS customer_receipt,
+       EXISTS (SELECT 1 FROM expenses WHERE journal_entry_id = $1) AS expense,
+       EXISTS (SELECT 1 FROM retail_manual_profits WHERE journal_entry_id = $1) AS manual_profit,
        (SELECT kind FROM retail_cash_movements WHERE journal_entry_id = $1 LIMIT 1) AS movement_kind`,
     [entryId],
   );
   if (linked.rows[0]?.grn || linked.rows[0]?.rtv) {
     return fail(400, {
       error: "This entry belongs to a purchase / purchase return — cancel the purchase return instead of reversing the journal here",
+    });
+  }
+  // (Mix4 B) A ledger payment/receipt, an expense and a Cash
+  // Extra income each own their journal: reversing it here left
+  // the ledger row, the bank balance and the drawer untouched
+  // while the journal netted to zero — Account Transactions and
+  // the ledger disagreed by the full amount. Each reverses
+  // through its own flow, which moves every surface together.
+  if (linked.rows[0]?.supplier_payment) {
+    return fail(400, {
+      error: "This entry belongs to a supplier payment — delete the payment from the Supplier Ledger instead of reversing the journal here",
+    });
+  }
+  if (linked.rows[0]?.customer_receipt) {
+    return fail(400, {
+      error: "This entry belongs to a customer receipt — delete the payment from the Customer Ledger instead of reversing the journal here",
+    });
+  }
+  if (linked.rows[0]?.expense) {
+    return fail(400, {
+      error: "This entry belongs to an expense — edit or delete the expense from Expenses instead of reversing the journal here",
+    });
+  }
+  if (linked.rows[0]?.manual_profit) {
+    return fail(400, {
+      error: "This entry belongs to a Cash Extra / other income record — re-open that session and close it again to change it",
     });
   }
   const movementKind = (linked.rows[0]?.movement_kind as string | null) ?? null;
