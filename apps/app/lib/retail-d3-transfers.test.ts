@@ -225,6 +225,14 @@ class FakeDb {
       const id = this.mainBranchId();
       return this.q(id ? [{ id }] : []);
     }
+    // fetchMainBranchId (branch-stock) — exact match, same reason.
+    if (
+      s ===
+      "SELECT id FROM branches WHERE tenant_id = $1 AND is_active = true ORDER BY (name = 'Branch 1') DESC, (code = 'MAIN') DESC, created_at, name LIMIT 1"
+    ) {
+      const id = this.mainBranchId();
+      return this.q(id ? [{ id }] : []);
+    }
     if (s.includes("SELECT id FROM branches WHERE id = $1")) {
       const b = this.branches.find((x) => x.id === p[0]);
       return this.q(b ? [{ id: b.id }] : []);

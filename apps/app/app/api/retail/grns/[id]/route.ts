@@ -21,6 +21,8 @@ import {
   updateGrnDraft,
 } from "@/lib/retail-stock-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { fetchReportScopeMeta } from "@/lib/retail-counter-session";
+import { isBranchScopedBusinessType } from "@/lib/branch-stock";
 
 // GET /api/retail/grns/[id] (172, Candela C4) — the full GRN detail:
 // header + lines (with the C4 depth), PO history, and per-line
@@ -56,12 +58,38 @@ export async function GET(_req: Request, { params }: Ctx) {
   const canViewMargin =
     (role === "owner" || role === "supervisor") &&
     (await hasPermission(session, "profit_view"));
+  // (Mix4 A) Branch lock: a bound reader sees only their own
+  // branch's GRN (NULL-branch = Main Branch) — anything else is
+  // a 404, matching the transfer / purchase-return detail. The
+  // list was locked; the detail by id was not, so Branch 1 staff
+  // could read Branch 2's supplier, costs and totals. History
+  // and line stock facts are scoped to the same branch.
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  const boundBranchId =
+    role !== "owner" &&
+    isBranchScopedBusinessType(meta.businessType) &&
+    meta.userBranchId !== null
+      ? meta.userBranchId
+      : null;
   const data = await withTenant(session.tenantId, async (client) => {
     const grn = await fetchGrnDetail(client, id);
     if (!grn) return null;
-    const poHistory = await fetchGrnPoHistory(client, id);
+    if (
+      boundBranchId !== null &&
+      ((grn.branch_id as string | null) ?? meta.mainBranchId) !== boundBranchId
+    ) {
+      return null;
+    }
+    const poHistory = await fetchGrnPoHistory(client, id, {
+      branchId: boundBranchId,
+    });
     const productIds = (grn.items as { product_id: string }[]).map((i) => i.product_id);
-    const lineInfo = await fetchGrnLineProductInfo(client, productIds);
+    const lineInfo = await fetchGrnLineProductInfo(client, productIds, {
+      branchId: boundBranchId,
+      tenantId: session.tenantId,
+    });
     return { grn, poHistory, lineInfo };
   });
   if (!data) return notFound("GRN not found");

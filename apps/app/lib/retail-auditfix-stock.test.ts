@@ -169,6 +169,10 @@ class FakeDb {
     if (s === "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1") {
       return this.q([{ id: B1 }]);
     }
+    // fetchMainBranchId (Mix4 A draft-edit lock also reads it).
+    if (s.includes("FROM branches WHERE tenant_id = $1 AND is_active = true")) {
+      return this.q([{ id: B1 }]);
+    }
     if (s.includes("SELECT u.branch_id, lower(r.name) AS role_name")) {
       return this.q([{ branch_id: null, role_name: "owner" }]);
     }

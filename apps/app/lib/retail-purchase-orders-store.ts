@@ -16,6 +16,7 @@ import {
   createGrn,
   postGrn,
   receiveGrn,
+  resolveDefaultGrnLocationId,
 } from "@/lib/retail-stock-store";
 import { shiftDateSql } from "@/lib/retail-shift-time";
 import {
@@ -318,6 +319,16 @@ export async function cancelPo(
   return { po: (await fetchPoDetail(client, poId)) as PoSummary };
 }
 
+/** A PO-receive step failure after writes began — thrown so the
+ *  caller's transaction rolls back whole; the route maps it to
+ *  a plain 400. */
+export class PoReceiveError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PoReceiveError";
+  }
+}
+
 export interface PoReceiveLine {
   lineId: string;
   qtyReceived: number;
@@ -351,7 +362,11 @@ export async function receivePo(
     return { error: "Choose what arrived before receiving" };
   }
   const byId = new Map(detail.lines.map((l) => [l.id, l]));
-  const received: { line: PoLine; qty: number }[] = [];
+  // (Mix4 A) Aggregate duplicate entries for one PO line before
+  // the outstanding check: [{10}, {10}] against 10 outstanding
+  // each passed alone and received 20 (Rs 10,000 of stock and
+  // payable against a Rs 5,000 order).
+  const wantedByLine = new Map<string, number>();
   for (const req of input.lines) {
     const line = byId.get(req.lineId);
     if (!line) return { error: "One of the received lines no longer exists" };
@@ -359,6 +374,11 @@ export async function receivePo(
     if (!Number.isFinite(qty) || qty <= 0) {
       return { error: `Line ${line.product_name}: received quantity must be above 0` };
     }
+    wantedByLine.set(req.lineId, round3((wantedByLine.get(req.lineId) ?? 0) + qty));
+  }
+  const received: { line: PoLine; qty: number }[] = [];
+  for (const [lineId, qty] of wantedByLine) {
+    const line = byId.get(lineId)!;
     const remaining = round3(line.qty - line.qty_received);
     if (qty > remaining) {
       return {
@@ -366,6 +386,27 @@ export async function receivePo(
       };
     }
     received.push({ line, qty });
+  }
+  // (Mix4 A) Default the receiving location to the PO branch's
+  // main store (the GRN Receive flow's rule). Without it a
+  // location-less receive failed at post AFTER create+receive,
+  // and withTenant committed that received-but-unposted GRN —
+  // a retry raised a second GRN and posting the orphan later
+  // doubled stock and payable.
+  let locationId = input.locationId ?? null;
+  if (!locationId) {
+    const resolved = await resolveDefaultGrnLocationId(
+      client,
+      session,
+      detail.branch_id,
+    );
+    locationId = resolved.locationId;
+    if (resolved.branchScoped && !locationId) {
+      return {
+        error:
+          "No main store location found for this branch — choose a receiving location before receiving",
+      };
+    }
   }
   // Raise the GRN through the existing machinery — same validation,
   // same batch merge, same audit trail as a manual GRN.
@@ -384,15 +425,18 @@ export async function receivePo(
       mfg_date: todayInKarachi(),
     })),
   });
-  if ("error" in grn) return { error: grn.error };
+  // Any step failure THROWS so withTenant rolls the whole
+  // receive back — returning the error would commit the GRN
+  // rows already written (see above).
+  if ("error" in grn) throw new PoReceiveError(grn.error);
   const receivedGrn = await receiveGrn(client, session, grn.grn.id);
-  if ("error" in receivedGrn) return { error: receivedGrn.error };
+  if ("error" in receivedGrn) throw new PoReceiveError(receivedGrn.error);
   // (180) Post in the same transaction — a PO receipt lands stock
   // at once, exactly as it did when receive posted stock itself.
   const postedGrn = await postGrn(client, session, grn.grn.id, {
-    locationId: input.locationId ?? null,
+    locationId,
   });
-  if ("error" in postedGrn) return { error: postedGrn.error };
+  if ("error" in postedGrn) throw new PoReceiveError(postedGrn.error);
   await client.query(
     `UPDATE retail_grns SET po_id = $1 WHERE id = $2`,
     [poId, grn.grn.id],

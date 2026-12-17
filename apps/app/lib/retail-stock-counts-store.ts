@@ -15,7 +15,12 @@ import type { SessionClaims } from "@/lib/api";
 import { audit } from "@/lib/api";
 import {
   branchBatchWhereClause,
+  branchOfLocation,
+  effectiveActorBranchId,
+  fetchMainBranchId,
   filterBatchesToBranch,
+  isBranchScopedBusinessType,
+  resolveBranchStockScope,
   type BranchStockScope,
 } from "@/lib/branch-stock";
 import { NO_BATCH } from "@/lib/retail-stock";
@@ -32,6 +37,41 @@ import { resolveRetailWave1Settings } from "@/lib/retail-wave1-settings";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
+}
+
+/**
+ * (Mix4 A) The branch this actor is bound to, or null for the
+ * owner / a non-branch-scoped tenant. Stock edits (adjustment,
+ * batch edit, count) had no branch lock at all: a Branch 1
+ * counter's pooled adjustment drained Branch 2's earlier-expiry
+ * batch, and a named Branch 2 batch could be adjusted or
+ * repriced from Branch 1.
+ */
+export async function actorBoundBranchId(
+  client: PoolClient,
+  session: SessionClaims,
+): Promise<string | null> {
+  const bt = await client.query<{ business_type: string | null }>(
+    "SELECT business_type FROM tenants WHERE id = $1",
+    [session.tenantId],
+  );
+  if (!isBranchScopedBusinessType(bt.rows[0]?.business_type ?? null)) {
+    return null;
+  }
+  const actor = await client.query<{
+    branch_id: string | null;
+    role_name: string | null;
+  }>(
+    `SELECT u.branch_id, lower(r.name) AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1`,
+    [session.userId],
+  );
+  return effectiveActorBranchId(
+    actor.rows[0]?.role_name ?? null,
+    actor.rows[0]?.branch_id ?? null,
+    await fetchMainBranchId(client, session.tenantId),
+  );
 }
 
 function qtyRow<T extends Record<string, unknown>>(row: T): T {
@@ -128,14 +168,26 @@ export async function applyStockDelta(
   const plan = planFefoDelta(batchRows, delta);
   if (plan === null) return { error: "Insufficient stock for this adjustment" };
   if (plan.length === 0) {
-    // Positive delta and no batches at all — create a NO-BATCH batch
-    // at the product's catalog cost so the stock has somewhere to sit.
+    // Positive delta and no batches in scope — create a NO-BATCH
+    // batch at the product's catalog cost so the stock has
+    // somewhere to sit. (Mix4 A) A branch-scoped addition must
+    // land in that branch: with no location named it takes the
+    // branch's first location, never the NULL pool (which is the
+    // Main Branch's — a Branch 2 surplus would have landed in
+    // Branch 1). A scoped branch with no location at all refuses.
+    let locationId = args.locationId;
+    if (scope?.scoped && !locationId) {
+      locationId = scope.locationIds[0] ?? null;
+      if (!locationId && !scope.includeNullPool) {
+        return { error: "This branch has no stock location yet — add one before adjusting stock" };
+      }
+    }
     const product = await client.query("SELECT cost_paisa FROM products WHERE id = $1", [args.productId]);
     if (product.rowCount === 0) return { error: "Product not found" };
     const inserted = await client.query(
       `INSERT INTO stock_batches (tenant_id, product_id, batch_no, qty_on_hand, cost_paisa, location_id)
        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [tenantId, args.productId, NO_BATCH, delta, num(product.rows[0].cost_paisa), args.locationId],
+      [tenantId, args.productId, NO_BATCH, delta, num(product.rows[0].cost_paisa), locationId],
     );
     return { appliedBatchIds: [inserted.rows[0].id as string] };
   }
@@ -198,6 +250,18 @@ export async function createCount(
     const loc = await client.query("SELECT id FROM stock_locations WHERE id = $1", [input.location_id]);
     if (loc.rowCount === 0) return { error: "Location not found" };
   }
+  // (Mix4 A) Branch lock: bound staff count only their own
+  // branch — a named location must be theirs, and a location-less
+  // count snapshots only their branch's batches (it used to
+  // snapshot every branch, so finalizing moved the other
+  // branch's stock too).
+  const boundBranchId = await actorBoundBranchId(client, session);
+  if (boundBranchId !== null && input.location_id) {
+    const locBranch = await branchOfLocation(client, session.tenantId, input.location_id);
+    if (locBranch !== boundBranchId) {
+      return { error: "The count location belongs to another branch — staff can only count their own branch" };
+    }
+  }
   const settingsRes = await client.query(
     "SELECT retail_blind_counts_enabled FROM tenant_settings LIMIT 1",
   );
@@ -211,6 +275,13 @@ export async function createCount(
   );
   const countId = head.rows[0].id as string;
 
+  const boundScope =
+    boundBranchId !== null && !input.location_id
+      ? await resolveBranchStockScope(client, session.tenantId, boundBranchId)
+      : null;
+  const boundClause = boundScope
+    ? branchBatchWhereClause(boundScope, 1)
+    : { sql: "", params: [] as unknown[] };
   const batches = input.location_id
     ? await client.query(
         `SELECT id, product_id, qty_on_hand FROM stock_batches
@@ -219,7 +290,9 @@ export async function createCount(
       )
     : await client.query(
         `SELECT id, product_id, qty_on_hand FROM stock_batches
+          WHERE 1 = 1${boundClause.sql}
           ORDER BY product_id, expiry_date NULLS LAST, received_at`,
+        boundClause.params,
       );
   const productsWithBatches = new Set<string>();
   for (const batch of batches.rows) {
@@ -262,18 +335,28 @@ export async function saveCountEntry(
   );
   if (head.rowCount === 0) return { error: "Stock count not found", missing: true };
   if (head.rows[0].status !== "draft") return { error: "This count has already been finalized" };
+  // (Mix4 A) Validate every line before writing any: withTenant
+  // commits a returned error, so updating line 1 then failing on
+  // line 2 would commit a half-saved count.
+  const validated: { line_id: string; counted_qty: number; variance: number }[] = [];
   for (const line of lines) {
     const existing = await client.query(
       "SELECT id, expected_qty FROM retail_stock_count_lines WHERE id = $1 AND count_id = $2",
       [line.line_id, countId],
     );
     if (existing.rowCount === 0) return { error: "One of the count lines was not found" };
-    const variance = computeVariance(num(existing.rows[0].expected_qty), line.counted_qty);
+    validated.push({
+      line_id: line.line_id,
+      counted_qty: line.counted_qty,
+      variance: computeVariance(num(existing.rows[0].expected_qty), line.counted_qty),
+    });
+  }
+  for (const line of validated) {
     await client.query(
       `UPDATE retail_stock_count_lines
           SET counted_qty = $1, variance_qty = $2, updated_at = now()
         WHERE id = $3`,
-      [line.counted_qty, variance, line.line_id],
+      [line.counted_qty, line.variance, line.line_id],
     );
   }
   await client.query("UPDATE retail_stock_counts SET updated_at = now() WHERE id = $1", [countId]);
@@ -300,22 +383,112 @@ export async function finalizeCount(
   if (uncounted.length > 0) {
     return { error: `${uncounted.length} line(s) have not been counted yet` };
   }
+  // (Mix4 A) Branch scope + preflight. The count's location (or
+  // the bound actor's branch) scopes every pooled variance, so a
+  // Branch 1 count never draws Branch 2 stock. Every removal is
+  // checked against current stock BEFORE any write: withTenant
+  // commits a returned error, so applying line 1 then failing
+  // line 2 used to commit line 1's variance with the count still
+  // draft — a retry applied it again.
+  const countLocationId = (head.rows[0].location_id as string | null) ?? null;
+  const boundBranchId = await actorBoundBranchId(client, session);
+  const countBranchId = countLocationId
+    ? await branchOfLocation(client, session.tenantId, countLocationId)
+    : boundBranchId;
+  if (
+    boundBranchId !== null &&
+    countBranchId !== null &&
+    countBranchId !== boundBranchId
+  ) {
+    return { error: "This count belongs to another branch — staff can only finalize their own branch's count" };
+  }
+  const scope = countBranchId
+    ? await resolveBranchStockScope(client, session.tenantId, countBranchId)
+    : undefined;
+  const pending = linesRes.rows
+    .map((raw) => qtyRow(raw))
+    .filter((line) => (line as Record<string, unknown>).adjusted_at == null)
+    .map((line) => ({
+      line,
+      variance: computeVariance(num(line.expected_qty), num(line.counted_qty)),
+    }))
+    .filter(({ variance }) => variance !== 0);
+  const batchDemand = new Map<string, { productId: string; qty: number }>();
+  const poolDemand = new Map<string, number>();
+  for (const { line, variance } of pending) {
+    if (variance >= 0) continue;
+    const batchId = (line.batch_id as string | null) ?? null;
+    if (batchId) {
+      const cur = batchDemand.get(batchId) ?? {
+        productId: line.product_id as string,
+        qty: 0,
+      };
+      cur.qty = roundQty3(cur.qty - variance);
+      batchDemand.set(batchId, cur);
+    } else {
+      poolDemand.set(
+        line.product_id as string,
+        roundQty3((poolDemand.get(line.product_id as string) ?? 0) - variance),
+      );
+    }
+  }
+  for (const [batchId, demand] of batchDemand) {
+    const batch = await client.query(
+      "SELECT id, qty_on_hand, location_id FROM stock_batches WHERE id = $1 AND product_id = $2 FOR UPDATE",
+      [batchId, demand.productId],
+    );
+    if (batch.rowCount === 0) {
+      return { error: "Count variance could not be applied: The selected batch was not found for this product" };
+    }
+    if (
+      scope?.scoped &&
+      filterBatchesToBranch(
+        [{
+          id: batchId,
+          qty_on_hand: num(batch.rows[0].qty_on_hand),
+          location_id: (batch.rows[0].location_id as string | null) ?? null,
+        }],
+        scope,
+      ).length === 0
+    ) {
+      return { error: "Count variance could not be applied: The selected batch is not in this branch's stock" };
+    }
+    if (num(batch.rows[0].qty_on_hand) < demand.qty - 1e-9) {
+      return { error: "Count variance could not be applied: Insufficient stock in the selected batch for this adjustment" };
+    }
+  }
+  for (const [productId, qty] of poolDemand) {
+    const clause = scope
+      ? branchBatchWhereClause(scope, 2)
+      : { sql: "", params: [] as unknown[] };
+    const batches = await client.query(
+      `SELECT id, qty_on_hand FROM stock_batches
+        WHERE product_id = $1${clause.sql}
+        ORDER BY expiry_date NULLS LAST, received_at, id FOR UPDATE`,
+      [productId, ...clause.params],
+    );
+    const available = batches.rows.reduce(
+      (sum, b) => sum + Math.max(0, num(b.qty_on_hand)),
+      0,
+    );
+    const namedQty = [...batchDemand.values()]
+      .filter((d) => d.productId === productId)
+      .reduce((sum, d) => sum + d.qty, 0);
+    if (available - namedQty < qty - 1e-9) {
+      return { error: "Count variance could not be applied: Insufficient stock for this adjustment" };
+    }
+  }
   let adjustments = 0;
-  for (const raw of linesRes.rows) {
-    const line = qtyRow(raw);
-    // (Audit Stock, owner Dec 8, 2026) A line already adjusted
-    // per-row (adjusted_at set) is skipped — finalizing must never
-    // apply the same variance twice. Full/cycle counts never set
-    // adjusted_at, so their behaviour is unchanged.
-    if ((line as Record<string, unknown>).adjusted_at != null) continue;
-    const variance = computeVariance(num(line.expected_qty), num(line.counted_qty));
-    if (variance === 0) continue;
+  const applyOrder = [...pending].sort(
+    (a, b) => Number(b.line.batch_id != null) - Number(a.line.batch_id != null),
+  );
+  for (const { line, variance } of applyOrder) {
     const applied = await applyStockDelta(client, session.tenantId, {
       productId: line.product_id as string,
       batchId: (line.batch_id as string | null) ?? null,
-      locationId: (head.rows[0].location_id as string | null) ?? null,
+      locationId: countLocationId,
       delta: variance,
-    });
+    }, { scope });
     if ("error" in applied) {
       return { error: `Count variance could not be applied: ${applied.error}` };
     }
@@ -334,6 +507,12 @@ export async function finalizeCount(
         session.userId,
         opts?.approvedBy ?? null,
       ],
+    );
+    // Mark the line applied in the same commit, so any retry
+    // after a later failure can never apply this variance twice.
+    await client.query(
+      "UPDATE retail_stock_count_lines SET adjusted_at = now(), adjusted_by = $1, updated_at = now() WHERE id = $2",
+      [session.userId, line.id],
     );
     adjustments += 1;
   }
@@ -432,12 +611,29 @@ export async function createAdjustment(
     const loc = await client.query("SELECT id FROM stock_locations WHERE id = $1", [input.location_id]);
     if (loc.rowCount === 0) return { error: "Location not found" };
   }
+  // (Mix4 A) Branch lock: bound staff adjust only their own
+  // branch's stock — pooled FEFO is scoped to it and a named
+  // batch/location outside it is refused. The owner naming a
+  // location scopes the pool to that location's branch; the
+  // owner naming neither keeps the pooled whole-shop adjustment.
+  const boundBranchId = await actorBoundBranchId(client, session);
+  let scopeBranchId = boundBranchId;
+  if (input.location_id) {
+    const locBranch = await branchOfLocation(client, session.tenantId, input.location_id);
+    if (boundBranchId !== null && locBranch !== boundBranchId) {
+      return { error: "The adjustment location belongs to another branch — staff can only adjust their own branch's stock" };
+    }
+    scopeBranchId = scopeBranchId ?? locBranch;
+  }
+  const scope = scopeBranchId
+    ? await resolveBranchStockScope(client, session.tenantId, scopeBranchId)
+    : undefined;
   const applied = await applyStockDelta(client, session.tenantId, {
     productId: input.product_id,
     batchId: input.batch_id,
     locationId: input.location_id,
     delta: input.qty_delta,
-  });
+  }, { scope });
   if ("error" in applied) return { error: applied.error };
   const res = await client.query(
     `INSERT INTO retail_stock_adjustments
@@ -463,6 +659,26 @@ export async function createAdjustment(
   return { adjustment };
 }
 
+/** (Mix4 A) Bound staff may only touch their own branch's
+ *  batches. Returns the refusal, or null when allowed/missing
+ *  (the caller's own not-found handling stays). */
+async function batchBranchRefusal(
+  client: PoolClient,
+  session: SessionClaims,
+  batchLocationId: string | null,
+): Promise<string | null> {
+  const boundBranchId = await actorBoundBranchId(client, session);
+  if (boundBranchId === null) return null;
+  const batchBranch = await branchOfLocation(
+    client,
+    session.tenantId,
+    batchLocationId,
+  );
+  return batchBranch !== boundBranchId
+    ? "This batch belongs to another branch — staff can only edit their own branch's stock"
+    : null;
+}
+
 /** Update one batch's bin code (058). */
 export async function updateBatchBinCode(
   client: PoolClient,
@@ -470,6 +686,17 @@ export async function updateBatchBinCode(
   batchId: string,
   binCode: string | null,
 ): Promise<{ batch: Record<string, unknown> } | { error: string; missing?: boolean }> {
+  const existing = await client.query(
+    "SELECT id, location_id FROM stock_batches WHERE id = $1 FOR UPDATE",
+    [batchId],
+  );
+  if (existing.rowCount === 0) return { error: "Batch not found", missing: true };
+  const refused = await batchBranchRefusal(
+    client,
+    session,
+    (existing.rows[0].location_id as string | null) ?? null,
+  );
+  if (refused) return { error: refused };
   const res = await client.query(
     `UPDATE stock_batches SET bin_code = $1, updated_at = now()
       WHERE id = $2
@@ -482,7 +709,7 @@ export async function updateBatchBinCode(
 }
 
 const BATCH_EDIT_COLS =
-  "id, product_id, batch_no, bin_code, qty_on_hand, cost_paisa, expiry_date::text AS expiry_date, mfg_date::text AS mfg_date";
+  "id, product_id, batch_no, bin_code, qty_on_hand, cost_paisa, expiry_date::text AS expiry_date, mfg_date::text AS mfg_date, location_id";
 
 /**
  * Edit one batch's cost / expiry / MFG / bin (Stock direct purchase,
@@ -505,6 +732,12 @@ export async function updateBatchDetails(
     [batchId],
   );
   if (before.rowCount === 0) return { error: "Batch not found", missing: true };
+  const refused = await batchBranchRefusal(
+    client,
+    session,
+    (before.rows[0].location_id as string | null) ?? null,
+  );
+  if (refused) return { error: refused };
   const sets: string[] = [];
   const values: unknown[] = [];
   const changes: Record<string, unknown> = {};

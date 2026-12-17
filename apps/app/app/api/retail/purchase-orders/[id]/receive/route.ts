@@ -11,8 +11,9 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
-import { receivePo } from "@/lib/retail-purchase-orders-store";
+import { PoReceiveError, receivePo } from "@/lib/retail-purchase-orders-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 
 // POST /api/retail/purchase-orders/[id]/receive — receive (part of)
 // an ordered PO:
@@ -81,6 +82,8 @@ export async function POST(req: Request, { params }: Ctx) {
       grn_no: outcome.grnNo,
     });
   } catch (err) {
+    if (err instanceof PoReceiveError) return badRequest(err.message);
+    if (err instanceof MoneyJournalError) return badRequest(err.message);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
     throw err;
