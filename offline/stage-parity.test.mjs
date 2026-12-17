@@ -63,6 +63,24 @@ test("linux package carries the same offline closure as windows", () => {
   }
 });
 
+test("linux AppImage staging carries the same offline closure as windows", () => {
+  // stage-linux.mjs (AppImage/.deb) shipped 1.1.85 without
+  // sale-payload/money-queue/money-payload — same dead sync as
+  // Windows. Pin it to the Windows list exactly.
+  const stage = readFileSync(join(HERE, "stage-linux.mjs"), "utf8");
+  const list = stage.match(/for \(const f of \[([\s\S]*?)\]\)/)[1];
+  const linux = new Set([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  for (const file of stagedFiles()) {
+    assert.ok(
+      linux.has(file),
+      `stage-linux.mjs is missing offline/${file} that Windows stages`,
+    );
+  }
+  assert.ok(linux.has("money-queue.mjs"));
+  assert.ok(linux.has("money-payload.mjs"));
+  assert.ok(linux.has("sale-payload.mjs"));
+});
+
 test("desktop package files cover every main.cjs local require", () => {
   const pkg = JSON.parse(
     readFileSync(join(HERE, "desktop", "package.json"), "utf8"),
