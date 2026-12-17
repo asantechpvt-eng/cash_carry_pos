@@ -6,6 +6,7 @@ import {
   requireSession,
   unauthorized,
 } from "@/lib/api";
+import { resolveBoundBranch } from "@/lib/retail-report-route";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requireAnyPermission } from "@/lib/retail-permissions";
 import { fetchCreditCustomers } from "@/lib/retail-credit-store";
@@ -18,7 +19,7 @@ import { fetchCreditCustomers } from "@/lib/retail-credit-store";
 // GET /api/retail/credit — every active customer with their credit
 // position: outstanding (= SUM of the signed ledger), limit, usage %,
 // FIFO aging buckets and last purchase / payment dates.
-export async function GET() {
+export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "udhaar");
@@ -30,8 +31,16 @@ export async function GET() {
   const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale"]);
   if (permDenied) return permDenied;
 
-  const customers = await withTenant(session.tenantId, (client) =>
-    fetchCreditCustomers(client),
+  const branch = await resolveBoundBranch(
+    session, new URL(req.url).searchParams.get("branch"),
   );
-  return NextResponse.json({ customers });
+  if ("denied" in branch) return branch.denied;
+  const customers = await withTenant(session.tenantId, (client) =>
+    fetchCreditCustomers(client, branch.branchId),
+  );
+  return NextResponse.json({
+    customers,
+    branch_filter: branch.branchId ?? "all",
+    all_branches: branch.branches,
+  });
 }

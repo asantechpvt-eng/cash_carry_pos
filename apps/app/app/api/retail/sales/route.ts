@@ -12,7 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requireAnyPermission, requirePermissions } from "@/lib/retail-permissions";
+import { fetchMyPermissions, requireAnyPermission, requirePermissions } from "@/lib/retail-permissions";
 import { salePermissionNeeds } from "@/lib/retail-permissions-core";
 import { parseRetailSaleBody } from "@/lib/retail-sale";
 import { parseBillReturns, parseMixedReturns } from "@/lib/retail-mixed-sale";
@@ -156,7 +156,8 @@ export async function GET(req: Request) {
   });
 
   if (summary) {
-    const sales = await withTenant(session.tenantId, (client) =>
+    const canSeeProfit = (await fetchMyPermissions(session)).includes("profit_view");
+    const rawSales = await withTenant(session.tenantId, (client) =>
       fetchRetailSaleSummaries(client, {
         from,
         to,
@@ -170,6 +171,10 @@ export async function GET(req: Request) {
         branchId,
       }),
     );
+    // (Mix3 B) Sell tick alone must not read every bill's profit.
+    const sales = canSeeProfit
+      ? rawSales
+      : rawSales.map((r) => ({ ...r, profit_paisa: null }));
     return NextResponse.json({
       sales,
       branch_filter: branchId ?? "all",

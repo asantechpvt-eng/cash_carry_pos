@@ -469,3 +469,90 @@ export function counterHistoryMoneyBySession(
   }
   return out;
 }
+
+export interface CounterHistoryMovementBucket {
+  receiving_paisa: number;
+  head_office_out_paisa: number;
+  safe_drops_paisa: number;
+  bank_deposits_paisa: number;
+}
+
+/**
+ * (Mix3 B residual) A till that sold / took drawer money on a
+ * day with NO session row (session never opened, or opened at
+ * another branch) vanished from Counter History: its sales and
+ * expenses were in Day Close but in no CH row, so CH totals
+ * never tied. Synthesize one row per missing
+ * (branch, counter, date) key from the sale/money/movement
+ * buckets — float 0, no counted cash, status closed (never
+ * Session ON: opened_at is null). Existing session rows are
+ * untouched; figures come from the same buckets.
+ */
+export function synthesizeMissingSessionRows(
+  rows: readonly CounterSessionHistoryRow[],
+  saleBuckets: ReadonlyMap<string, CounterHistorySaleBucket>,
+  moneyBuckets: ReadonlyMap<string, CounterHistoryMoneyBucket>,
+  movementBuckets: ReadonlyMap<string, CounterHistoryMovementBucket> = new Map(),
+  branchNames: ReadonlyMap<string, string | null> = new Map(),
+): CounterSessionHistoryRow[] {
+  const existing = new Set(
+    rows.map((r) => counterSessionKey(r.branch_id, r.counter_no, r.business_date)),
+  );
+  const keys = new Set<string>([
+    ...saleBuckets.keys(),
+    ...moneyBuckets.keys(),
+    ...movementBuckets.keys(),
+  ]);
+  const out: CounterSessionHistoryRow[] = [...rows];
+  for (const key of keys) {
+    if (existing.has(key)) continue;
+    const [branchIdRaw, counterRaw, businessDate] = key.split("::");
+    const branch_id = branchIdRaw === "" ? null : branchIdRaw;
+    const counter_no = Number(counterRaw);
+    const sales = saleBuckets.get(key);
+    const money = moneyBuckets.get(key);
+    const mv = movementBuckets.get(key);
+    const base: Omit<CounterSessionHistoryRow, "drawer_expected_paisa"> = {
+      id: `synthetic:${key}`,
+      branch_id,
+      branch_name: branchNames.get(branchIdRaw) ?? null,
+      counter_no,
+      business_date: businessDate,
+      status: "closed",
+      opened_by_name: null,
+      counted_by_name: null,
+      opened_at: null,
+      closed_at: null,
+      opening_float_paisa: 0,
+      bills: sales?.bills ?? 0,
+      net_sales_paisa: sales?.net_sales_paisa ?? 0,
+      cash_sales_paisa: sales?.cash_sales_paisa ?? 0,
+      card_sales_paisa: sales?.card_sales_paisa ?? 0,
+      credit_sales_paisa: sales?.credit_sales_paisa ?? 0,
+      jazzcash_sales_paisa: sales?.jazzcash_sales_paisa ?? 0,
+      easypaisa_sales_paisa: sales?.easypaisa_sales_paisa ?? 0,
+      bank_transfer_sales_paisa: sales?.bank_transfer_sales_paisa ?? 0,
+      cash_on_delivery_sales_paisa: sales?.cash_on_delivery_sales_paisa ?? 0,
+      expected_cash_paisa: null,
+      counted_cash_paisa: null,
+      variance_paisa: null,
+      deposit_paisa: 0,
+      next_float_paisa: null,
+      expenses_paisa: money?.expenses_paisa ?? 0,
+      supplier_payments_paisa: money?.supplier_payments_paisa ?? 0,
+      customer_receipts_paisa: money?.customer_receipts_paisa ?? 0,
+      receiving_paisa: mv?.receiving_paisa ?? 0,
+      head_office_out_paisa: mv?.head_office_out_paisa ?? 0,
+      manual_return_refunds_paisa: money?.manual_return_refunds_paisa ?? 0,
+      safe_drops_paisa: mv?.safe_drops_paisa ?? 0,
+      bank_deposits_paisa: mv?.bank_deposits_paisa ?? 0,
+    };
+    out.push({ ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) });
+  }
+  return out.sort(
+    (a, b) =>
+      b.business_date.localeCompare(a.business_date) ||
+      (a.branch_name ?? "").localeCompare(b.branch_name ?? "") ||
+      a.counter_no - b.counter_no,
+  );
+}

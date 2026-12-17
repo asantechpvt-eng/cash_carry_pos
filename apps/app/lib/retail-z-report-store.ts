@@ -28,6 +28,11 @@ import { fetchCounterCashSalesPaisa } from "@/lib/retail-cash-counts-store";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  fetchDrawerAttribution,
+  manualReturnRows,
+  returnedRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -91,7 +96,11 @@ export async function fetchZReport(
             u.full_name AS cashier_name,
             s.status, s.payment_method,
             s.subtotal_paisa, s.discount_paisa, s.total_paisa,
-            s.amount_received_paisa, s.split_legs
+            s.amount_received_paisa, s.split_legs,
+            s.returned_paisa, s.returned_refund_paisa,
+            s.returned_credit_paisa, s.returned_gross_paisa,
+            s.returned_discount_paisa, s.return_offset_paisa,
+            ${returnedRefundElsewhereSql(shift)}
        FROM retail_sales s
        LEFT JOIN branches b ON b.id = s.branch_id
        LEFT JOIN users u ON u.id = s.cashier_user_id
@@ -112,8 +121,23 @@ export async function fetchZReport(
     total_paisa: num(r.total_paisa),
     amount_received_paisa: num(r.amount_received_paisa),
     split_legs: splitLegsFromStored(r.split_legs),
+    returned_paisa: num(r.returned_paisa),
+    returned_refund_paisa: num(r.returned_refund_paisa),
+    returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+    returned_credit_paisa: num(r.returned_credit_paisa),
+    returned_gross_paisa: num(r.returned_gross_paisa),
+    returned_discount_paisa: num(r.returned_discount_paisa),
+    return_offset_paisa: num(r.return_offset_paisa),
   }));
-  const summary = summarizeDayClose(rows);
+  const attr = await fetchDrawerAttribution(
+    client, businessDate, businessDate, scope.branchId,
+  );
+  const manual = manualReturnRows(attr).filter(
+    (mr) =>
+      (scope.counterNo === null || mr.counter_no === scope.counterNo) &&
+      (scope.cashierUserId === null || mr.cashier_user_id === scope.cashierUserId),
+  );
+  const summary = summarizeDayClose(rows, manual);
 
   const counts = await fetchCashCounts(client, businessDate);
   const movements = await fetchCashMovements(client, businessDate, {

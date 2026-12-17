@@ -11,7 +11,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requirePermission } from "@/lib/retail-permissions";
+import { fetchMyPermissions, requirePermission } from "@/lib/retail-permissions";
 import { exportKindPermissions } from "@/lib/retail-export-permissions";
 import {
   branchLockRefused,
@@ -202,6 +202,13 @@ import { fetchTransferReport } from "@/lib/retail-transfer-store";
 import { transferLocationLabel } from "@/lib/retail-transfer";
 import { resolveRetailWave1Settings, type RetailWave1SettingsRow } from "@/lib/retail-wave1-settings";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  fetchDrawerAttribution,
+  manualReturnRows,
+  returnedRefundElsewhereExprSql,
+  voidRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 
 const CUSTOMER_LEDGER_KIND_LABELS: Record<string, string> = {
   credit_sale: "Credit Sale",
@@ -365,6 +372,7 @@ export async function GET(req: Request, { params }: Ctx) {
     const profitDenied = await requirePermission(session, "profit_view");
     if (profitDenied) return profitDenied;
   }
+  const canSeeProfit = (await fetchMyPermissions(session)).includes("profit_view");
 
   // Per-kind query params, validated before any DB work.
   let range: { from: string; to: string } | null = null;
@@ -785,6 +793,11 @@ export async function GET(req: Request, { params }: Ctx) {
   // that call withShopName below.
   let shopName: string | null = null;
   const table: ExportTable | null = await withTenant(session.tenantId, async (client) => {
+    if (ledgerRangeRaw !== null) {
+      ledgerBounds = resolveLedgerBounds(
+        ledgerRangeRaw, ledgerFrom, ledgerTo, await fetchShiftSettings(client),
+      );
+    }
     // (175, Candela C6) The formal A-suite files carry the shop
     // name in their header — same header as the screen.
     const businessName = await fetchTenantName(client, session.tenantId);
@@ -1329,7 +1342,10 @@ export async function GET(req: Request, { params }: Ctx) {
     }
     if (kind === "monthly") {
       const months = await fetchMonthlySalesProfit(client, year, branchFilter);
-      return monthlyExportTable(months, year);
+      return monthlyExportTable(
+        canSeeProfit ? months : months.map((m) => ({ ...m, cost_paisa: null, profit_paisa: null })),
+        year,
+      );
     }
     if (kind === "top-selling") {
       const report = await fetchTopSelling(client, {
@@ -1346,7 +1362,9 @@ export async function GET(req: Request, { params }: Ctx) {
       // the ranking by product name — the file shows the same rows.
       const qFilter = (url.searchParams.get("q") ?? "").slice(0, 120);
       return topSellingExportTable(
-        filterTopSelling(report.rows, qFilter),
+        filterTopSelling(report.rows, qFilter).map((r) =>
+          canSeeProfit ? r : { ...r, profit_paisa: null },
+        ),
         report.days,
         topSellingRange
           ? topSellingRange.from === topSellingRange.to
@@ -1501,6 +1519,8 @@ export async function GET(req: Request, { params }: Ctx) {
                 s.returned_paisa, s.returned_refund_paisa,
                 s.returned_credit_paisa, s.returned_gross_paisa,
                 s.returned_discount_paisa, s.return_offset_paisa,
+                ${returnedRefundElsewhereExprSql(await fetchShiftSettings(client))} AS returned_refund_elsewhere_paisa,
+                ${voidRefundElsewhereSql(await fetchShiftSettings(client))},
                 ${shiftDateSql("s.created_at")}::text AS sale_date,
                 (SELECT array_agg(DISTINCT i.department_id) FROM retail_sale_items i WHERE i.sale_id = s.id) AS department_ids
            FROM retail_sales s
@@ -1538,6 +1558,8 @@ export async function GET(req: Request, { params }: Ctx) {
         amount_received_paisa: num(r.amount_received_paisa),
         returned_paisa: num(r.returned_paisa),
         returned_refund_paisa: num(r.returned_refund_paisa),
+        returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+        void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
         returned_credit_paisa: num(r.returned_credit_paisa),
         returned_gross_paisa: num(r.returned_gross_paisa),
         returned_discount_paisa: num(r.returned_discount_paisa),
@@ -1558,7 +1580,15 @@ export async function GET(req: Request, { params }: Ctx) {
       }
       // Validated above, so the guard only narrows the type here.
       const groupBy = isRetailSalesGroupBy(groupByRaw) ? groupByRaw : "day";
-      const grouped = summarizeRetailSales(rows, groupBy);
+      const unfiltered =
+        deptFilter === null && premiumCustomerId === null &&
+        premiumProductId === null && premiumSupplierId === null;
+      const manual = unfiltered
+        ? manualReturnRows(
+            await fetchDrawerAttribution(client, from, to, branchFilter),
+          )
+        : [];
+      const grouped = summarizeRetailSales(rows, groupBy, manual);
       const totalsLabel = groupBy === "branch" ? "Store" : groupBy === "counter" ? "Counter" : "Day";
       return salesReportExportTable(
         { ...grouped, split_breakdown },
@@ -2026,6 +2056,12 @@ export async function GET(req: Request, { params }: Ctx) {
                 u.full_name AS cashier_name,
                 s.status, s.payment_method, s.split_legs,
                 s.subtotal_paisa, s.discount_paisa, s.total_paisa,
+                s.amount_received_paisa,
+                s.returned_paisa, s.returned_refund_paisa,
+                s.returned_credit_paisa, s.returned_gross_paisa,
+                s.returned_discount_paisa, s.return_offset_paisa,
+                ${returnedRefundElsewhereExprSql(await fetchShiftSettings(client))} AS returned_refund_elsewhere_paisa,
+                ${voidRefundElsewhereSql(await fetchShiftSettings(client))},
                 s.created_at
            FROM retail_sales s
            LEFT JOIN branches b ON b.id = s.branch_id
@@ -2047,6 +2083,8 @@ export async function GET(req: Request, { params }: Ctx) {
         amount_received_paisa: num(r.amount_received_paisa),
         returned_paisa: num(r.returned_paisa),
         returned_refund_paisa: num(r.returned_refund_paisa),
+        returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+        void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
         returned_credit_paisa: num(r.returned_credit_paisa),
         returned_gross_paisa: num(r.returned_gross_paisa),
         returned_discount_paisa: num(r.returned_discount_paisa),
@@ -2055,7 +2093,13 @@ export async function GET(req: Request, { params }: Ctx) {
         branch_name: (r.branch_name as string | null) ?? null,
         sale_date: date,
       }));
-      const byBranch = summarizeRetailSales(rows, "branch");
+      const byBranch = summarizeRetailSales(
+        rows,
+        "branch",
+        manualReturnRows(
+          await fetchDrawerAttribution(client, date, date, branchFilter),
+        ),
+      );
       const totals = byBranch.totals;
       const itemsParams: unknown[] = [date];
       const itemsBranchSql = branchSql(itemsParams);
@@ -2111,13 +2155,18 @@ export async function GET(req: Request, { params }: Ctx) {
       const monthParams: unknown[] = [monthStart, date];
       const monthBranchSql = branchSql(monthParams, "retail_sales");
       const monthSalesRes = await client.query(
-        `SELECT total_paisa FROM retail_sales
+        `SELECT total_paisa - returned_paisa AS total_paisa FROM retail_sales
           WHERE status = 'completed'
             AND ${shiftDateSql("created_at")} >= $1::date
             AND ${shiftDateSql("created_at")} <= $2::date${monthBranchSql}`,
         monthParams,
       );
-      const monthSale = monthSalesRes.rows.reduce((s, r) => s + num(r.total_paisa), 0);
+      const monthManual = manualReturnRows(
+        await fetchDrawerAttribution(client, monthStart, date, branchFilter),
+      ).filter((mr) => !mr.cash_only);
+      const monthSale =
+        monthSalesRes.rows.reduce((s, r) => s + num(r.total_paisa), 0) -
+        monthManual.reduce((s, mr) => s + mr.total_paisa, 0);
       const monthItemsParams: unknown[] = [monthStart, date];
       const monthItemsBranchSql = branchSql(monthItemsParams, "s");
       const monthItemsRes = await client.query(
@@ -2168,13 +2217,13 @@ export async function GET(req: Request, { params }: Ctx) {
           today_card_paisa: totals.card_paisa,
           today_credit_paisa: totals.credit_paisa,
           today_split_paisa: totals.split_paisa,
-          gross_profit_estimate_paisa: grossProfitEstimate,
+          gross_profit_estimate_paisa: canSeeProfit ? grossProfitEstimate : null,
           month_total_sale_paisa: monthSale,
-          month_total_profit_estimate_paisa: monthProfit,
+          month_total_profit_estimate_paisa: canSeeProfit ? monthProfit : null,
           month_total_expense_paisa: monthExpense,
           customers_to_get_paisa: customersToGet,
           suppliers_to_give_paisa: suppliersToGive,
-          stock_value_paisa: stockValue,
+          stock_value_paisa: canSeeProfit ? stockValue : null,
           credit_outstanding_paisa: creditOutstanding,
           by_branch: byBranch.rows.map((r) => ({
             branch_id: r.branch_id,

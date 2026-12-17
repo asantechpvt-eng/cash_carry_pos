@@ -57,7 +57,7 @@ export interface RetailSaleSummaryRow {
   /** Base units sold across the bill's lines. */
   units: number;
   /** total − Σ base_qty × current cost (0 when the sale is void). */
-  profit_paisa: number;
+  profit_paisa: number | null;
   /** (Bill Search, Nov 2026) Counter the bill was punched at.
    *  Optional: older payloads / test rows may lack it. */
   counter_no?: number;
@@ -158,7 +158,7 @@ export function saleMethodDisplay(
 export interface SalesPageTotals {
   bills: number;
   total_paisa: number;
-  profit_paisa: number;
+  profit_paisa: number | null;
   paid_paisa: number;
   pending_paisa: number;
   units: number;
@@ -175,7 +175,7 @@ export function summarizeSaleRows(
 ): SalesPageTotals {
   let bills = 0;
   let total = 0;
-  let profit = 0;
+  let profit: number | null = 0;
   let paid = 0;
   let pending = 0;
   let units = 0;
@@ -183,7 +183,7 @@ export function summarizeSaleRows(
     if (row.status === "void") continue;
     bills += 1;
     total += row.total_paisa;
-    profit += row.profit_paisa;
+    profit = profit === null || row.profit_paisa === null ? null : profit + row.profit_paisa;
     const split = salePaidPending(row);
     paid += split.paid_paisa;
     pending += split.pending_paisa;

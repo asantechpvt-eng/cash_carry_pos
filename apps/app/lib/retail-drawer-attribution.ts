@@ -164,10 +164,17 @@ export function attributeDrawerEntry(
   }
   if (!entry.created_by) return null;
   if ((entry.created_by_role ?? "").toLowerCase() === "owner") return null;
+  // Branch-qualified signals (mix3 B): a session/sale at another
+  // branch must never charge this branch's same-numbered counter
+  // in the all-branches view. Unknown branch on either side keeps
+  // the legacy match.
+  const sameBranch = (branchId: string | null | undefined) =>
+    !entry.branch_id || !branchId || branchId === entry.branch_id;
   const ownSessions = sessions.filter(
     (s) =>
       s.opened_by === entry.created_by &&
-      s.business_date === entry.business_date,
+      s.business_date === entry.business_date &&
+      sameBranch(s.branch_id),
   );
   if (ownSessions.length > 0) {
     const counters = [...new Set(ownSessions.map((s) => s.counter_no))];
@@ -190,7 +197,8 @@ export function attributeDrawerEntry(
         .filter(
           (s) =>
             s.cashier_user_id === entry.created_by &&
-            s.business_date === entry.business_date,
+            s.business_date === entry.business_date &&
+            sameBranch(s.branch_id),
         )
         .map((s) => s.counter_no),
     ),
@@ -243,11 +251,19 @@ export function actorCountersForDate(
   businessDate: string,
   sessions: readonly DrawerSession[],
   actorSaleCounters: readonly DrawerActorSaleCounter[],
+  branchId?: string | null,
 ): number[] {
+  const sameBranch = (b: string | null | undefined) =>
+    !branchId || !b || b === branchId;
   const fromSessions = [
     ...new Set(
       sessions
-        .filter((s) => s.opened_by === userId && s.business_date === businessDate)
+        .filter(
+          (s) =>
+            s.opened_by === userId &&
+            s.business_date === businessDate &&
+            sameBranch(s.branch_id),
+        )
         .map((s) => s.counter_no),
     ),
   ];
@@ -256,7 +272,10 @@ export function actorCountersForDate(
     ...new Set(
       actorSaleCounters
         .filter(
-          (s) => s.cashier_user_id === userId && s.business_date === businessDate,
+          (s) =>
+            s.cashier_user_id === userId &&
+            s.business_date === businessDate &&
+            sameBranch(s.branch_id),
         )
         .map((s) => s.counter_no),
     ),

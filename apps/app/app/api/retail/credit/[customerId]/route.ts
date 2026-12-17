@@ -14,6 +14,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { fetchCustomerLedger } from "@/lib/retail-credit-store";
+import { resolveBoundBranch } from "@/lib/retail-report-route";
 import {
   isCustomerType,
   parseCreditLimitPaisa,
@@ -29,7 +30,7 @@ const SETTINGS_ROLES = ["owner", "supervisor"] as const;
 // GET /api/retail/credit/[customerId] — the customer's full ledger:
 // header figures (outstanding, limit, usage, aging) + every entry
 // newest first, each with its running balance after the entry.
-export async function GET(_req: Request, { params }: Ctx) {
+export async function GET(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "udhaar");
@@ -43,8 +44,12 @@ export async function GET(_req: Request, { params }: Ctx) {
   const { customerId } = await params;
   if (!isUuid(customerId)) return notFound("Customer not found");
 
+  const branch = await resolveBoundBranch(
+    session, new URL(req.url).searchParams.get("branch"),
+  );
+  if ("denied" in branch) return branch.denied;
   const ledger = await withTenant(session.tenantId, (client) =>
-    fetchCustomerLedger(client, customerId),
+    fetchCustomerLedger(client, customerId, branch.branchId),
   );
   if (!ledger) return notFound("Customer not found");
   const { entries, ...customer } = ledger;

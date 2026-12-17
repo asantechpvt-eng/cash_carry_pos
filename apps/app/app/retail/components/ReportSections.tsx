@@ -293,8 +293,8 @@ interface MonthlyRow {
   month: string;
   label: string;
   revenue_paisa: number;
-  cost_paisa: number;
-  profit_paisa: number;
+  cost_paisa: number | null;
+  profit_paisa: number | null;
   bills: number;
 }
 
@@ -322,7 +322,7 @@ export function MonthlyChartSection() {
   const totals = months?.reduce(
     (t, m) => ({
       revenue: t.revenue + m.revenue_paisa,
-      profit: t.profit + m.profit_paisa,
+      profit: t.profit + (m.profit_paisa ?? 0),
       bills: t.bills + m.bills,
     }),
     { revenue: 0, profit: 0, bills: 0 },
@@ -340,7 +340,7 @@ export function MonthlyChartSection() {
   const BOTTOM = 30;
   const NEG_H = 24;
   const chartH = H - TOP - BOTTOM;
-  const maxVal = Math.max(1, ...(months ?? []).map((m) => Math.max(m.revenue_paisa, Math.abs(m.profit_paisa))));
+  const maxVal = Math.max(1, ...(months ?? []).map((m) => Math.max(m.revenue_paisa, Math.abs(m.profit_paisa ?? 0))));
   const scale = (chartH - NEG_H) / maxVal;
   const zeroY = TOP + (chartH - NEG_H);
   const slotW = (W - LEFT - 16) / 12;
@@ -371,7 +371,7 @@ export function MonthlyChartSection() {
         <>
           <div className="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-3">
             <StatCard label={`Sales ${year}`} value={formatPaisa(totals.revenue)} sub={`${totals.bills} completed bills`} icon={<span aria-hidden>Rs</span>} />
-            <StatCard label={`Profit (est.) ${year}`} value={formatPaisa(totals.profit)} sub="Revenue minus cost at current prices" icon={<span aria-hidden>◈</span>} />
+            <StatCard label={`Profit (est.) ${year}`} value={months?.some((m) => m.profit_paisa === null) ? "—" : formatPaisa(totals.profit)} sub="Revenue minus cost at current prices" icon={<span aria-hidden>◈</span>} />
             <StatCard label="Best month" value={months.reduce((b, m) => (m.revenue_paisa > b.revenue_paisa ? m : b), months[0]).label} sub={formatPaisa(Math.max(...months.map((m) => m.revenue_paisa)))} icon={<span aria-hidden>▤</span>} />
           </div>
           {totals.bills === 0 ? (
@@ -409,7 +409,7 @@ export function MonthlyChartSection() {
                 {months.map((m, i) => {
                   const x = LEFT + i * slotW + (slotW - barW * 2 - 4) / 2;
                   const revH = m.revenue_paisa * scale;
-                  const profH = Math.abs(m.profit_paisa) * scale;
+                  const profH = Math.abs(m.profit_paisa ?? 0) * scale;
                   const isPeak = m.revenue_paisa > 0 && m.revenue_paisa === Math.max(...months.map((mm) => mm.revenue_paisa));
                   return (
                     <g key={m.month}>
@@ -423,13 +423,13 @@ export function MonthlyChartSection() {
                       )}
                       <rect
                         x={x + barW + 4}
-                        y={m.profit_paisa >= 0 ? zeroY - profH : zeroY}
+                        y={(m.profit_paisa ?? 0) >= 0 ? zeroY - profH : zeroY}
                         width={barW}
                         height={Math.max(profH, 0)}
-                        fill={m.profit_paisa >= 0 ? "url(#retail-monthly-profit)" : "#dc2626"}
+                        fill={(m.profit_paisa ?? 0) >= 0 ? "url(#retail-monthly-profit)" : "#dc2626"}
                         rx="3"
                       >
-                        <title>{`${m.label}: Profit (est.) ${formatPaisa(m.profit_paisa)}`}</title>
+                        <title>{`${m.label}: Profit (est.) ${m.profit_paisa === null ? "—" : formatPaisa(m.profit_paisa)}`}</title>
                       </rect>
                       <text x={x + barW + 2} y={H - 10} textAnchor="middle" fontSize="10" fill="var(--color-faint, #8a93a6)">{m.label}</text>
                     </g>
@@ -712,8 +712,8 @@ interface TopSellingRow {
   bills: number;
   avg_price_paisa: number;
   revenue_paisa: number;
-  cost_paisa: number;
-  profit_paisa: number;
+  cost_paisa: number | null;
+  profit_paisa: number | null;
   stock_qty: number;
   daily_rate: number;
   days_cover: number | null;
@@ -782,7 +782,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
   // 14 days (Order now + Low stock), so the owner sees at a glance
   // what to buy before the shelf runs out.
   const [needsOrderOnly, setNeedsOrderOnly] = useState(false);
-  const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number }; branches: { id: string; name: string }[]; branch_filter: string } | null>(null);
+  const [report, setReport] = useState<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number | null; units_sold: number; bills: number }; branches: { id: string; name: string }[]; branch_filter: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
@@ -807,7 +807,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
         if (department !== "all") query.set("department", department);
         if (category !== "all") query.set("category", category);
         if (branch !== "all") query.set("branch", branch);
-        const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number; units_sold: number; bills: number }; branches: { id: string; name: string }[]; branch_filter: string }>(
+        const res = await apiGet<{ rows: TopSellingRow[]; totals: { revenue_paisa: number; profit_paisa: number | null; units_sold: number; bills: number }; branches: { id: string; name: string }[]; branch_filter: string }>(
           `/api/retail/reports/top-selling?${query.toString()}`,
         );
         if (live) {
@@ -961,7 +961,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
         ) : (
           <>
             <p className="mb-3 text-sm text-muted">
-              Top {rows.length} products: {formatPaisa(report.totals.revenue_paisa)} revenue · {formatPaisa(report.totals.profit_paisa)} profit (est.) · {report.totals.units_sold} units
+              Top {rows.length} products: {formatPaisa(report.totals.revenue_paisa)} revenue · {report.totals.profit_paisa === null ? "—" : formatPaisa(report.totals.profit_paisa)} profit (est.) · {report.totals.units_sold} units
               {query.trim() !== "" && ` · ${visible.length} shown`}
               {needsOrderCount > 0 && ` · ${needsOrderCount} need ordering`}
             </p>
@@ -991,7 +991,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
                       <td className={tdNumCls}>{r.bills}</td>
                       <td className={tdNumCls}>{formatPaisa(r.avg_price_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(r.revenue_paisa)}</td>
-                      <td className={tdNumCls}>{formatPaisa(r.profit_paisa)}</td>
+                      <td className={tdNumCls}>{r.profit_paisa === null ? "—" : formatPaisa(r.profit_paisa)}</td>
                       <td className={tdNumCls}>{r.stock_qty}</td>
                       <td className={tdNumCls}>{r.daily_rate}</td>
                       <td className={tdNumCls}>{r.days_cover === null ? "—" : r.days_cover}</td>

@@ -12,6 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { requireAnyPermission } from "@/lib/retail-permissions";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import {
@@ -59,7 +60,10 @@ export async function GET(req: Request, { params }: Ctx) {
   if (rangeRaw === "custom" && resolveLedgerBounds("custom", from, to) === null) {
     return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
-  const bounds = resolveLedgerBounds(rangeRaw, from, to);
+  const bounds = resolveLedgerBounds(
+    rangeRaw, from, to,
+    await withTenant(session.tenantId, (client) => fetchShiftSettings(client)),
+  );
 
   const branchParam = url.searchParams.get("branch");
   const parsedBranch = parseRetailBranchParam(branchParam);

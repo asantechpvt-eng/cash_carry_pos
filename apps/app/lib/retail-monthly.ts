@@ -28,7 +28,7 @@ export interface MonthlyItemRow {
   /** Quantity sold, in base units. */
   base_qty: number;
   /** The product's CURRENT cost per base unit, integer paisa. */
-  cost_paisa: number;
+  cost_paisa: number | null;
 }
 
 export interface MonthlyRow {
@@ -38,7 +38,7 @@ export interface MonthlyRow {
   revenue_paisa: number;
   cost_paisa: number;
   /** revenue − cost, at current cost: an ESTIMATE, see above. */
-  profit_paisa: number;
+  profit_paisa: number | null;
   bills: number;
 }
 

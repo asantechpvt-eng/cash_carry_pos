@@ -16,6 +16,13 @@ import { requirePermission } from "@/lib/retail-permissions";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchActorBranchLock } from "@/lib/branch-stock";
 import { reportBranchDecision } from "@/lib/retail-report-branch";
+import { parseRetailBranchParam } from "@/lib/retail-stock";
+import {
+  effectiveListBranchId,
+  fetchReportScopeMeta,
+  resolveReportScope,
+} from "@/lib/retail-counter-session";
+import { fetchMyPermissions } from "@/lib/retail-permissions";
 
 export { reportBranchDecision } from "@/lib/retail-report-branch";
 
@@ -118,4 +125,52 @@ export async function fetchTenantName(
 ): Promise<string | null> {
   const res = await client.query("SELECT name FROM tenants WHERE id = $1", [tenantId]);
   return res.rows[0]?.name ?? null;
+}
+
+/**
+ * Bound-branch resolution for ledger/list routes (mix3 B):
+ * staff are bound to their own branch (absent ?branch= = own
+ * branch, explicit other/"all" refused), owner / branch_switch
+ * tick keeps the picker (absent/"all" = chain, null). Same rule
+ * as report routes, via resolveReportScope so salesman /
+ * purchaser readers bind the same way.
+ */
+export async function resolveBoundBranch(
+  session: SessionClaims,
+  branchParam: string | null,
+): Promise<
+  | { branchId: string | null; branches: { id: string; name: string }[] }
+  | { denied: Response }
+> {
+  const parsed = parseRetailBranchParam(branchParam);
+  if ("error" in parsed) return { denied: badRequest(parsed.error) };
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  if (
+    parsed.branchId !== null &&
+    !meta.branches.some((b) => b.id === parsed.branchId)
+  ) {
+    return { denied: badRequest("Unknown branch") };
+  }
+  const scoped = resolveReportScope({
+    role: await sessionRole(session),
+    businessType: meta.businessType,
+    userBranchId: meta.userBranchId,
+    mainBranchId: meta.mainBranchId,
+    userId: session.userId,
+    requestedBranchId: parsed.branchId,
+    requestedAll: branchParam === "all",
+    permissions: await fetchMyPermissions(session),
+  });
+  if ("error" in scoped) return { denied: forbidden(scoped.error) };
+  return {
+    branchId: effectiveListBranchId({
+      businessType: meta.businessType,
+      scope: scoped.scope,
+    }),
+    branches: meta.branches
+      .filter((b) => b.is_active)
+      .map((b) => ({ id: b.id, name: b.name })),
+  };
 }

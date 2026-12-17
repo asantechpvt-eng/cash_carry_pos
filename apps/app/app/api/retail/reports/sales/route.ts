@@ -30,6 +30,13 @@ import {
   summarizeSplitLegs,
 } from "@/lib/retail-split-legs";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  fetchDrawerAttribution,
+  manualReturnRows,
+  returnedRefundElsewhereExprSql,
+  voidRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 
 // GET /api/retail/reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&
 //     groupBy=day|branch|counter|item&branch=<id|all>&department=<id|general|all>&
@@ -181,6 +188,7 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
   }
 
   const report = await withTenant(session.tenantId, async (client) => {
+    const shift = await fetchShiftSettings(client);
     const values: unknown[] = [from, to];
     let branchSql = "";
     if (requestedBranchId !== null) {
@@ -260,8 +268,8 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
            JOIN retail_sales s ON s.id = i.sale_id
            JOIN products p ON p.id = i.product_id
           WHERE s.status = 'completed'
-            AND ${shiftDateSql("s.created_at")} >= $1::date
-            AND ${shiftDateSql("s.created_at")} <= $2::date${itemBranchSql}${itemDeptSql}${itemNimbusSql}
+            AND ${shiftDateSql("s.created_at", shift)} >= $1::date
+            AND ${shiftDateSql("s.created_at", shift)} <= $2::date${itemBranchSql}${itemDeptSql}${itemNimbusSql}
           GROUP BY i.product_id, p.name, p.sku
           ORDER BY total_paisa DESC, p.name ASC`,
         itemValues,
@@ -297,12 +305,14 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
               s.returned_paisa, s.returned_refund_paisa,
               s.returned_credit_paisa, s.returned_gross_paisa,
               s.returned_discount_paisa, s.return_offset_paisa,
-              ${shiftDateSql("s.created_at")}::text AS sale_date
+              ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
+              ${voidRefundElsewhereSql(shift)},
+              ${shiftDateSql("s.created_at", shift)}::text AS sale_date
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
-        WHERE ${shiftDateSql("s.created_at")} >= $1::date
-          AND ${shiftDateSql("s.created_at")} <= $2::date${branchSql}${deptSql}${nimbusSql}
+        WHERE ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${branchSql}${deptSql}${nimbusSql}
         ORDER BY s.created_at ASC, s.id ASC`,
       values,
     );
@@ -319,6 +329,8 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
       amount_received_paisa: num(r.amount_received_paisa),
       returned_paisa: num(r.returned_paisa),
       returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
       returned_credit_paisa: num(r.returned_credit_paisa),
       returned_gross_paisa: num(r.returned_gross_paisa),
       returned_discount_paisa: num(r.returned_discount_paisa),
@@ -336,7 +348,18 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
         .filter((r) => r.status === "completed" && r.payment_method === "split")
         .map((r) => parseStoredSplitLegs(r.split_legs)),
     );
-    return { ...summarizeRetailSales(rows, groupBy), split_breakdown };
+    // Manual refunds tie to Day Close only on the unfiltered
+    // bill view — a department/customer/item/supplier filter has
+    // no manual-return attribution, so including them would mix.
+    const unfiltered =
+      requestedDeptId === null && customerId === null &&
+      productId === null && supplierId === null;
+    const manual = unfiltered
+      ? manualReturnRows(
+          await fetchDrawerAttribution(client, from, to, requestedBranchId),
+        )
+      : [];
+    return { ...summarizeRetailSales(rows, groupBy, manual), split_breakdown };
   });
 
   return NextResponse.json({

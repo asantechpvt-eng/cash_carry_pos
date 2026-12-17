@@ -17,7 +17,7 @@ interface DailySummary {
   date: string;
   business_name: string | null;
   sales_paisa: number;
-  profit_paisa: number;
+  profit_paisa: number | null;
   cash_paisa: number;
   bills: number;
   low_stock_count: number;

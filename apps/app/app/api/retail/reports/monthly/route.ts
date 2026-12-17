@@ -8,7 +8,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requirePermission } from "@/lib/retail-permissions";
+import { fetchMyPermissions, requirePermission } from "@/lib/retail-permissions";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 import { resolveReportBranch } from "@/lib/retail-report-route";
 
@@ -55,5 +55,11 @@ export async function GET(req: Request) {
     fetchMonthlySalesProfit(client, year, branch.branchId),
   );
 
-  return NextResponse.json({ year, months });
+  const canSeeProfit = (await fetchMyPermissions(session)).includes("profit_view");
+  return NextResponse.json({
+    year,
+    months: canSeeProfit
+      ? months
+      : months.map((m) => ({ ...m, cost_paisa: null, profit_paisa: null })),
+  });
 }
