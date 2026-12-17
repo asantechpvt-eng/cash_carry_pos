@@ -36,6 +36,7 @@ import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
 import {
   actorCountersForDate,
   attributeDrawerEntry,
+  drawerCounterKey,
 } from "@/lib/retail-drawer-attribution";
 
 // GET /api/retail/day-close?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
@@ -221,13 +222,18 @@ export async function GET(req: Request) {
         : drawerData.actorSaleCounters.filter(
             (x) => x.branch_id === scope.branchId || x.branch_id === null,
           );
+    // My Today is bound to the user's OWN till identity (mix
+    // audit Dec 17): a counter user who touched two counters
+    // must not see both drawers merged — their till is theirs.
     const myCounters = scope.cashierScoped
-      ? actorCountersForDate(
-          session.userId,
-          date,
-          scopedSessions,
-          scopedSaleCounters,
-        )
+      ? tillCounterNo !== null && tillCounterNo >= 1 && tillCounterNo <= 79
+        ? [tillCounterNo]
+        : actorCountersForDate(
+            session.userId,
+            date,
+            scopedSessions,
+            scopedSaleCounters,
+          )
       : [];
     // Counters whose drawer this view covers. Cashier: their own
     // counter(s), narrowed to the requested one when it is theirs
@@ -405,21 +411,21 @@ export async function GET(req: Request) {
     };
     const movQ = easyConditions();
     const movRes = await client.query(
-      `SELECT counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
+      `SELECT branch_id, counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
         WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
           AND source_cash_count_id IS NULL
           ${movQ.conds.length ? `AND ${movQ.conds.join(" AND ")}` : ""}
-        GROUP BY counter_no, kind, payment_method`,
+        GROUP BY branch_id, counter_no, kind, payment_method`,
       movQ.vals,
     );
     let safeDropsPaisa = 0;
     let bankDepositsPaisa = 0;
     let receivingPaisa = 0;
     let ownerCashOutPaisa = 0;
-    const movementsByCounter = new Map<number, { receiving: number; ownerOut: number; drops: number; deposits: number }>();
+    const movementsByCounter = new Map<string, { receiving: number; ownerOut: number; drops: number; deposits: number }>();
     for (const r of movRes.rows) {
-      const cn = num(r.counter_no);
+      const cn = drawerCounterKey((r.branch_id as string | null) ?? null, num(r.counter_no));
       const mc = movementsByCounter.get(cn) ?? { receiving: 0, ownerOut: 0, drops: 0, deposits: 0 };
       if (r.kind === "safe_drop") { safeDropsPaisa += num(r.total); mc.drops += num(r.total); }
       if (r.kind === "bank_deposit") { bankDepositsPaisa += num(r.total); mc.deposits += num(r.total); }
@@ -474,7 +480,7 @@ export async function GET(req: Request) {
                 a.name AS title, e.paid_to AS party, e.paid_by, e.note,
                 e.paid_from AS method, -e.amount_paisa AS amount_paisa,
                 h.name AS h_office_name, e.created_by, NULL::int AS counter_no,
-                lower(ro.name) AS created_by_role, uu.till_counter_no
+                lower(ro.name) AS created_by_role, COALESCE(e.till_counter_no, uu.till_counter_no) AS till_counter_no
            FROM expenses e JOIN accounts a ON a.id = e.account_id
            LEFT JOIN users uu ON uu.id = e.created_by
            LEFT JOIN roles ro ON ro.id = uu.role_id
@@ -500,7 +506,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT t.created_at, 'customer_receipt', c.name, t.capital_person, NULL, t.note,
                 COALESCE(t.payment_method, 'cash'), -t.amount_paisa, NULL AS h_office_name, t.created_by, NULL::int AS counter_no,
-                lower(ro.name) AS created_by_role, uu.till_counter_no
+                lower(ro.name) AS created_by_role, COALESCE(t.till_counter_no, uu.till_counter_no) AS till_counter_no
            FROM credit_transactions t JOIN customers c ON c.id = t.customer_id
            LEFT JOIN users uu ON uu.id = t.created_by
            LEFT JOIN roles ro ON ro.id = uu.role_id
@@ -509,7 +515,7 @@ export async function GET(req: Request) {
          UNION ALL
          SELECT t.created_at, 'supplier_payment', sup.name, t.capital_person, NULL, t.note,
                 COALESCE(t.payment_method, 'cash'), t.amount_paisa, NULL AS h_office_name, t.created_by, NULL::int AS counter_no,
-                lower(ro.name) AS created_by_role, uu.till_counter_no
+                lower(ro.name) AS created_by_role, COALESCE(t.till_counter_no, uu.till_counter_no) AS till_counter_no
            FROM supplier_transactions t JOIN suppliers sup ON sup.id = t.supplier_id
            LEFT JOIN users uu ON uu.id = t.created_by
            LEFT JOIN roles ro ON ro.id = uu.role_id
@@ -562,15 +568,21 @@ export async function GET(req: Request) {
       }));
     const floatQ = easyConditions();
     const floatRes = await client.query(
-      `SELECT counter_no, COALESCE(SUM(float_paisa), 0) AS total
-         FROM retail_cash_counts
-        WHERE business_date = $1::date
-          ${floatQ.conds.length ? `AND ${floatQ.conds.join(" AND ")}` : ""}
-        GROUP BY counter_no`,
+      `SELECT branch_id, counter_no, float_paisa AS total FROM (
+         SELECT DISTINCT ON (branch_id, counter_no)
+                branch_id, counter_no, float_paisa, created_at
+           FROM retail_cash_counts
+          WHERE business_date = $1::date
+            ${floatQ.conds.length ? `AND ${floatQ.conds.join(" AND ")}` : ""}
+          ORDER BY branch_id, counter_no, created_at DESC
+       ) latest`,
       floatQ.vals,
     );
-    const floatByCounter = new Map<number, number>(
-      floatRes.rows.map((r) => [num(r.counter_no), num(r.total)]),
+    const floatByCounter = new Map<string, number>(
+      floatRes.rows.map((r) => [
+        drawerCounterKey((r.branch_id as string | null) ?? null, num(r.counter_no)),
+        num(r.total),
+      ]),
     );
     const floatPaisa = [...floatByCounter.values()].reduce((a, b) => a + b, 0);
     // Purchase returns sent today — a payable figure, NOT drawer
@@ -580,17 +592,21 @@ export async function GET(req: Request) {
       scope.branchId !== null
         ? ` AND branch_id = $${prVals.push(scope.branchId)}`
         : "";
+    const prOwn =
+      scope.cashierScoped && scope.cashierUserId !== null
+        ? ` AND COALESCE(sent_by, created_by) = $${prVals.push(scope.cashierUserId)}`
+        : "";
     const prRes = await client.query(
       `SELECT COALESCE(SUM(total_claim_paisa), 0) AS total, count(*)::int AS n
          FROM retail_purchase_returns
         WHERE status = 'sent' AND sent_at IS NOT NULL
-          AND ${shiftDateSql("sent_at", shift)} = $1::date${prBranch}`,
+          AND ${shiftDateSql("sent_at", shift)} = $1::date${prBranch}${prOwn}`,
       prVals,
     );
     // The day's recorded closes (latest counted row per counter)
     // — the screen shows "Shift closed ✓" from these.
     const countsRes = await client.query(
-      `SELECT c.counter_no, c.counted_cash_paisa, c.expected_cash_paisa,
+      `SELECT c.branch_id, c.counter_no, c.counted_cash_paisa, c.expected_cash_paisa,
               c.variance_paisa, c.float_paisa, u.full_name AS counted_by_name,
               c.denominations_paisa, c.note, c.created_at,
               c.deposit_paisa, c.next_float_paisa, c.opened_at, c.closed_at,
@@ -604,13 +620,18 @@ export async function GET(req: Request) {
       scope.branchId !== null ? [date, scope.branchId] : [date],
     );
     const latestCounts: Record<string, unknown>[] = [];
-    const seenCounters = new Set<number>();
+    const seenCounters = new Set<string>();
     for (const r of countsRes.rows) {
       const cn = num(r.counter_no);
-      if (seenCounters.has(cn)) continue;
-      seenCounters.add(cn);
+      // Other counters' counted/expected/variance never leak
+      // into a cashier's My Today (mix audit Dec 17).
+      if (viewCounters !== null && !viewCounters.includes(cn)) continue;
+      const key = drawerCounterKey((r.branch_id as string | null) ?? null, cn);
+      if (seenCounters.has(key)) continue;
+      seenCounters.add(key);
       latestCounts.push({
         counter_no: cn,
+        branch_id: (r.branch_id as string | null) ?? null,
         counted_cash_paisa: num(r.counted_cash_paisa),
         expected_cash_paisa: r.expected_cash_paisa === null ? null : num(r.expected_cash_paisa),
         variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
@@ -668,23 +689,31 @@ export async function GET(req: Request) {
       // drops/deposits. Unattributed = entries whose actor
       // worked no counter (owner office entries, manual refunds).
       attribution: (() => {
-        const counterNos = new Set<number>([
-          ...summary.counters.map((c) => c.counter_no),
-          ...drawerData.attribution.counters.keys(),
+        // Branch-qualified drawers (mix audit Dec 17): same
+        // counter number in two branches = two drawers, never one.
+        const counterNos = new Set<string>([
+          ...summary.counters.map((c) => drawerCounterKey(c.branch_id, c.counter_no)),
+          ...drawerData.attribution.countersByBranch.keys(),
           ...movementsByCounter.keys(),
           ...floatByCounter.keys(),
         ]);
         const counters = [...counterNos]
-          .filter((cn) => viewCounters === null || viewCounters.includes(cn))
-          .sort((a, b) => a - b)
-          .map((cn) => {
+          .filter((key) => {
+            const cn = Number(key.slice(key.indexOf("::") + 2));
+            return viewCounters === null || viewCounters.includes(cn);
+          })
+          .sort()
+          .map((key) => {
+            const sep = key.indexOf("::");
+            const branchId = key.slice(0, sep) === "" ? null : key.slice(0, sep);
+            const cn = Number(key.slice(sep + 2));
             const cashSale = summary.counters
-              .filter((c) => c.counter_no === cn)
+              .filter((c) => c.counter_no === cn && (c.branch_id ?? null) === branchId)
               .reduce((sum, c) => sum + c.cash_paisa, 0);
-            const attr = drawerData.attribution.counters.get(cn);
-            const mc = movementsByCounter.get(cn);
+            const attr = drawerData.attribution.countersByBranch.get(key);
+            const mc = movementsByCounter.get(key);
             const drawerPaisa = cashYouShouldHavePaisa({
-              floatPaisa: floatByCounter.get(cn) ?? 0,
+              floatPaisa: floatByCounter.get(key) ?? 0,
               cashSalePaisa: cashSale,
               moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
               receivingPaisa: mc?.receiving ?? 0,
@@ -696,7 +725,10 @@ export async function GET(req: Request) {
             });
             return {
               counter_no: cn,
-              float_paisa: floatByCounter.get(cn) ?? 0,
+              branch_id: branchId,
+              branch_name:
+                meta.branches.find((b) => b.id === branchId)?.name ?? null,
+              float_paisa: floatByCounter.get(key) ?? 0,
               cash_sale_paisa: cashSale,
               money_received_paisa: attr?.customer_receipts_paisa ?? 0,
               receiving_paisa: mc?.receiving ?? 0,

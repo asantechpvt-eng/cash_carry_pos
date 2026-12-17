@@ -199,7 +199,12 @@ export async function POST(req: Request) {
           ? body.paidTo.trim().slice(0, 120)
           : null,
       amountPaisa,
-      expenseDate: body.expenseDate as string,
+      // Shift date, not calendar date (mix audit Dec 17): an
+      // expense at 01:30 AM belongs to yesterday's shift drawer,
+      // same as a supplier payment — never split across days.
+      // A deliberately back-dated expense keeps its date.
+      expenseDate:
+        body.expenseDate === today ? currentShiftDate() : (body.expenseDate as string),
       accountHeadId,
       paidFrom:
         body.paidFrom === "card" || body.paidFrom === "bank" || body.paidFrom === "h_office"

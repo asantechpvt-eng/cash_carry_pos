@@ -100,14 +100,31 @@ export function cashDifference(
 
 /** Session state for one counter/day (213): the cash-count row is
  *  the session — no row = not opened, float-only row = session ON,
- *  counted row = closed. */
+ *  counted row = closed.
+ *  (Mix audit Dec 17) Tomorrow's carried-float row pre-inserted
+ *  by Shift Close is NOT an open session: nobody opened it, no
+ *  opener is recorded, and Counter History already reads it OFF.
+ *  The sale gate read it open, so punching ran with no session
+ *  and the Open Session button dead-ended on "already ON". One
+ *  definition everywhere: carried row = not_open until opened. */
+export const CARRIED_FLOAT_NOTE = "Opening float carried from Shift Close";
+
 export type CashSessionState = "not_open" | "open" | "closed";
 
 export function cashSessionState(
-  row: { counted_cash_paisa: number | null } | null | undefined,
+  row:
+    | {
+        counted_cash_paisa: number | null;
+        opened_at?: string | null;
+        note?: string | null;
+      }
+    | null
+    | undefined,
 ): CashSessionState {
   if (!row) return "not_open";
-  return row.counted_cash_paisa === null ? "open" : "closed";
+  if (row.counted_cash_paisa !== null) return "closed";
+  if (!row.opened_at && row.note === CARRIED_FLOAT_NOTE) return "not_open";
+  return "open";
 }
 
 /** Close disposition: counted cash splits into the bank deposit

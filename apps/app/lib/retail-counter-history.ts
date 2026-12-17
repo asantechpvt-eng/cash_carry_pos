@@ -75,6 +75,26 @@ export function sessionDrawerExpectedPaisa(
   });
 }
 
+/** (Mix audit Dec 17) One session per (branch, counter, date).
+ *  Legacy duplicate rows for the same triple each carried the
+ *  full day's hisaab in the lateral sums, so Counter History
+ *  totals double-counted. Rows arrive newest-first; keep the
+ *  first (latest) row per triple, drop the rest. Figures of the
+ *  kept row are untouched. */
+export function dedupeCounterHistoryRows(
+  rows: CounterSessionHistoryRow[],
+): CounterSessionHistoryRow[] {
+  const seen = new Set<string>();
+  const out: CounterSessionHistoryRow[] = [];
+  for (const row of rows) {
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
+
 export interface CounterHistorySummary {
   branch_id: string | null;
   branch_name: string | null;

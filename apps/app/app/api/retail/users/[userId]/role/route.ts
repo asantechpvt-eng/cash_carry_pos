@@ -91,7 +91,7 @@ export async function PUT(
         [session.tenantId, newRole, newRole === "owner" ? { all: true } : {}],
       );
       await client.query(
-        "UPDATE users SET role_id = $1, updated_at = now() WHERE id = $2",
+        "UPDATE users SET role_id = $1, till_counter_no = NULL, updated_at = now() WHERE id = $2",
         [roleRes.rows[0].id, userId],
       );
       await audit(client, session, "staff.role_change", "user", userId, {

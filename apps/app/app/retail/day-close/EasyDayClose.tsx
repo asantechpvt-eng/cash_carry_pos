@@ -121,7 +121,7 @@ export interface EasyBlock {
   bank_deposits_paisa: number;
   cash_you_should_have_paisa: number;
   attribution?: {
-    counters: { counter_no: number; drawer_paisa: number }[];
+    counters: { counter_no: number; branch_id?: string | null; branch_name?: string | null; drawer_paisa: number }[];
     unattributed: { label: string; drawer_paisa: number };
   };
   blind_close_enabled: boolean;
@@ -322,8 +322,8 @@ export function EasySummary({
       {(easy.attribution?.counters.length ?? 0) > 1 &&
         easy.attribution?.counters.map((ct) => (
           <Row
-            key={ct.counter_no}
-            label={`${tillLabel(ct.counter_no)} drawer`}
+            key={`${ct.branch_id ?? ""}-${ct.counter_no}`}
+            label={`${ct.branch_name ? `${ct.branch_name} ` : ""}${tillLabel(ct.counter_no)} drawer`}
             value={formatPaisa(ct.drawer_paisa)}
             compact={compact}
           />

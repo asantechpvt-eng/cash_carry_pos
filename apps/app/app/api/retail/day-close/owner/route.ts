@@ -35,6 +35,7 @@ import {
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
 // — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
@@ -234,23 +235,29 @@ export async function GET(req: Request) {
     // bank deposits in range, latest counted close per counter.
     const floatVals: unknown[] = [from];
     const floatRes = await client.query(
-      `SELECT counter_no, COALESCE(SUM(float_paisa), 0) AS total
-         FROM retail_cash_counts
-        WHERE business_date = $1::date${branchCond("branch_id", floatVals)}
-        GROUP BY counter_no`,
+      `SELECT branch_id, counter_no, float_paisa AS total FROM (
+         SELECT DISTINCT ON (branch_id, counter_no)
+                branch_id, counter_no, float_paisa, created_at
+           FROM retail_cash_counts
+          WHERE business_date = $1::date${branchCond("branch_id", floatVals)}
+          ORDER BY branch_id, counter_no, created_at DESC
+       ) latest`,
       floatVals,
     );
-    const floatByCounter = new Map<number, number>(
-      floatRes.rows.map((r) => [num(r.counter_no), num(r.total)]),
+    const floatByCounter = new Map<string, number>(
+      floatRes.rows.map((r) => [
+        drawerCounterKey((r.branch_id as string | null) ?? null, num(r.counter_no)),
+        num(r.total),
+      ]),
     );
     const floatPaisa = [...floatByCounter.values()].reduce((a, b) => a + b, 0);
     const movVals: unknown[] = [from, to];
     const movRes = await client.query(
-      `SELECT counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
+      `SELECT branch_id, counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
         WHERE ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
           AND source_cash_count_id IS NULL${branchCond("branch_id", movVals)}
-        GROUP BY counter_no, kind, payment_method`,
+        GROUP BY branch_id, counter_no, kind, payment_method`,
       movVals,
     );
     let safeDropsPaisa = 0;
@@ -259,9 +266,9 @@ export async function GET(req: Request) {
     // shows it and the drawer adds it, same value as My Today.
     let receivingPaisa = 0;
     let ownerCashOutPaisa = 0;
-    const movementsByCounter = new Map<number, { receiving: number; ownerOut: number; drops: number; deposits: number }>();
+    const movementsByCounter = new Map<string, { receiving: number; ownerOut: number; drops: number; deposits: number }>();
     for (const r of movRes.rows) {
-      const cn = num(r.counter_no);
+      const cn = drawerCounterKey((r.branch_id as string | null) ?? null, num(r.counter_no));
       const mc = movementsByCounter.get(cn) ?? { receiving: 0, ownerOut: 0, drops: 0, deposits: 0 };
       if (r.kind === "safe_drop") { safeDropsPaisa += num(r.total); mc.drops += num(r.total); }
       if (r.kind === "bank_deposit") { bankDepositsPaisa += num(r.total); mc.deposits += num(r.total); }
@@ -436,23 +443,31 @@ export async function GET(req: Request) {
       // owner/unattributed = cash_you_should_have_paisa exact.
       // (Range view: float is the first day's, as above.)
       attribution: (() => {
-        const counterNos = new Set<number>([
-          ...summary.counters.map((c) => c.counter_no),
-          ...drawerData.attribution.counters.keys(),
+        // Branch-qualified drawers (mix audit Dec 17): same
+        // counter number in two branches = two drawers, never one.
+        const counterNos = new Set<string>([
+          ...summary.counters.map((c) => drawerCounterKey(c.branch_id, c.counter_no)),
+          ...drawerData.attribution.countersByBranch.keys(),
           ...movementsByCounter.keys(),
           ...floatByCounter.keys(),
         ]);
         const counters = [...counterNos]
-          .sort((a, b) => a - b)
-          .map((cn) => {
+          .sort()
+          .map((key) => {
+            const sep = key.indexOf("::");
+            const branchId = key.slice(0, sep) === "" ? null : key.slice(0, sep);
+            const cn = Number(key.slice(sep + 2));
             const cashSale = summary.counters
-              .filter((c) => c.counter_no === cn)
+              .filter((c) => c.counter_no === cn && (c.branch_id ?? null) === branchId)
               .reduce((sum, c) => sum + c.cash_paisa, 0);
-            const attr = drawerData.attribution.counters.get(cn);
-            const mc = movementsByCounter.get(cn);
+            const attr = drawerData.attribution.countersByBranch.get(key);
+            const mc = movementsByCounter.get(key);
             return {
               counter_no: cn,
-              float_paisa: floatByCounter.get(cn) ?? 0,
+              branch_id: branchId,
+              branch_name:
+                meta.branches.find((b) => b.id === branchId)?.name ?? null,
+              float_paisa: floatByCounter.get(key) ?? 0,
               cash_sale_paisa: cashSale,
               money_received_paisa: attr?.customer_receipts_paisa ?? 0,
               receiving_paisa: mc?.receiving ?? 0,
@@ -462,7 +477,7 @@ export async function GET(req: Request) {
               safe_drops_paisa: mc?.drops ?? 0,
               bank_deposits_paisa: mc?.deposits ?? 0,
               drawer_paisa: cashYouShouldHavePaisa({
-                floatPaisa: floatByCounter.get(cn) ?? 0,
+                floatPaisa: floatByCounter.get(key) ?? 0,
                 cashSalePaisa: cashSale,
                 moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
                 receivingPaisa: mc?.receiving ?? 0,

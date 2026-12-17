@@ -11,7 +11,6 @@ import {
   readDeviceCounterNo,
   writeDeviceCounterNo,
   OWNER_TILL_COUNTER_NO,
-  tillCounterNoForRole,
   tillLabel,
   pickTillCounterNo,
 } from "./retail-device-counter.ts";
@@ -94,11 +93,6 @@ test("a throwing storage never breaks the counter (session value stands)", () =>
 
 test("owner till alag session: owner=99 Owner, counter apna (Dec 17)", () => {
   assert.equal(OWNER_TILL_COUNTER_NO, 99);
-  assert.equal(tillCounterNoForRole("owner", 1), 99);
-  assert.equal(tillCounterNoForRole("owner", 2), 99);
-  assert.equal(tillCounterNoForRole("cashier", 1), 1);
-  assert.equal(tillCounterNoForRole("cashier", 2), 2);
-  assert.equal(tillCounterNoForRole(null, 1), 1);
   assert.equal(tillLabel(99), "Owner");
   assert.equal(tillLabel(1), "Counter 1");
   assert.equal(tillLabel(2), "Counter 2");

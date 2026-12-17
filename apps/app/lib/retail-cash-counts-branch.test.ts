@@ -153,6 +153,13 @@ class FakeDb {
       return this.q([{ split_cash_paisa: sum }]);
     }
     // (213) Drawer-expected queries inside submitCashCount.
+    // Drawer attribution entry fetches (Dec 17 stamp): no entries
+    // in this suite's fixtures.
+    if (s.includes("FROM expenses e")) return this.q([]);
+    if (s.includes("FROM supplier_transactions t")) return this.q([]);
+    if (s.includes("FROM credit_transactions t")) return this.q([]);
+    if (s.includes("opened_by IS NOT NULL")) return this.q([]);
+    if (s.includes("SELECT DISTINCT cashier_user_id")) return this.q([]);
     if (s.includes("FROM retail_sale_returns")) return this.q([]);
     if (s.includes("FROM credit_transactions")) return this.q([{ received: 0 }]);
     if (s.includes("FROM supplier_transactions")) return this.q([{ paid: 0 }]);

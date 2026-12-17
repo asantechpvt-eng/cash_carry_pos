@@ -22,6 +22,7 @@ import {
   fetchCounterDrawerExpected,
   openCashSession,
   reopenCashSession,
+  resolveCloseBranchId,
 } from "@/lib/retail-cash-counts-store";
 import {
   denominationsTotalPaisa,
@@ -103,7 +104,30 @@ async function resolveScope(
     requestedCounterNo: counterNo,
   });
   if ("error" in scoped) return { error: scoped.error, status: 403 } as const;
-  return { scope: scoped.scope } as const;
+  return { scope: scoped.scope, mainBranchId: meta.mainBranchId } as const;
+}
+
+/** (Mix audit Dec 17) An owner "all branches" scope resolves no
+ *  branch — but a session lives on ONE branch. Passing NULL
+ *  through made the Branch-1 session invisible, missed the
+ *  previous close's locked float, and a fresh open INSERTed a
+ *  second NULL-branch session row for the same counter/day
+ *  (two floats, split hisaab). Resolve like the close route:
+ *  the branch whose session row exists (main first), else the
+ *  main branch for a fresh open. Never NULL when a branch
+ *  exists. */
+async function resolveSessionBranchId(
+  session: { tenantId: string },
+  date: string,
+  counter: number,
+  scopeBranchId: string | null,
+  mainBranchId: string | null,
+): Promise<string | null> {
+  if (scopeBranchId) return scopeBranchId;
+  const existing = await withTenant(session.tenantId, (client) =>
+    resolveCloseBranchId(client, session.tenantId, date, counter),
+  );
+  return existing ?? mainBranchId;
 }
 
 export async function GET(req: Request) {
@@ -127,7 +151,6 @@ export async function GET(req: Request) {
       ? forbidden(resolved.error ?? "Not allowed")
       : badRequest(resolved.error ?? "Bad request");
   }
-  const branchId = resolved.scope.branchId;
   const manageCounter = params.get("manage") === "1";
   const role = await sessionRole(session);
   const identity = await withTenant(session.tenantId, (client) =>
@@ -139,6 +162,13 @@ export async function GET(req: Request) {
     role,
     manageCounter,
   });
+  const branchId = await resolveSessionBranchId(
+    session,
+    date,
+    counter,
+    resolved.scope.branchId,
+    resolved.mainBranchId,
+  );
   const data = await withTenant(session.tenantId, async (client) => {
     const cashSession = await fetchCashSession(client, date, counter, branchId);
     const drawer = await fetchCounterDrawerExpected(client, date, counter, branchId);
@@ -200,7 +230,6 @@ export async function POST(req: Request) {
       ? forbidden(resolved.error ?? "Not allowed")
       : badRequest(resolved.error ?? "Bad request");
   }
-  const branchId = resolved.scope.branchId;
   const role = await sessionRole(session);
   const identity = await withTenant(session.tenantId, (client) =>
     ensureTillCounterNo(client, session.tenantId, session.userId),
@@ -211,6 +240,13 @@ export async function POST(req: Request) {
     role,
     manageCounter: body.manageCounter === true,
   });
+  const branchId = await resolveSessionBranchId(
+    session,
+    date,
+    counter,
+    resolved.scope.branchId,
+    resolved.mainBranchId,
+  );
 
   if (action === "reopen") {
     // Cashier reopens their own closed shift from the gate (owner
@@ -329,6 +365,22 @@ export async function POST(req: Request) {
       }
       const reopened = await reopenCashSession(client, date, counter, branchId, reopenLocked !== null || reopenFloatProvided ? floatPaisa : undefined);
       if ("error" in reopened) return reopened;
+      // (Mix audit Dec 17) Reopening undoes the close, so
+      // tomorrow's untouched carried-float row from that close
+      // must go too — left behind, tomorrow opens with phantom
+      // float from a close that no longer stands. A row someone
+      // actually opened (opened_at set) is never touched.
+      const tomorrow = new Date(`${date}T12:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      await client.query(
+        `DELETE FROM retail_cash_counts
+          WHERE tenant_id = $1 AND business_date = $2::date
+            AND counter_no = $3::int
+            AND branch_id IS NOT DISTINCT FROM $4::uuid
+            AND counted_cash_paisa IS NULL AND opened_at IS NULL
+            AND note = 'Opening float carried from Shift Close'`,
+        [session.tenantId, tomorrow.toISOString().slice(0, 10), counter, branchId],
+      );
       await audit(client, session, "retail.session.reopen", "retail_cash_count", reopened.countId, {
         counter_no: counter,
         branch_id: branchId,

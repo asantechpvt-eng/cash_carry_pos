@@ -48,6 +48,10 @@ export interface DrawerMoneyEntry {
    *  owner expense / supplier payment charges the Owner till,
    *  never unattributed, never another counter. */
   till_counter_no?: number | null;
+  /** Branch the entry belongs to. A counter number is only
+   *  unique within its branch — Branch 1 Counter 1 and Branch 2
+   *  Counter 1 are different drawers (mix audit Dec 17). */
+  branch_id?: string | null;
   /** Shift/business date YYYY-MM-DD the entry belongs to. */
   business_date: string;
   created_at?: string | null;
@@ -78,9 +82,21 @@ export interface DrawerAttributionBucket {
   net_paisa: number;
 }
 
+/** Branch-qualified drawer key: `${branch_id}::${counter_no}`. */
+export function drawerCounterKey(
+  branchId: string | null | undefined,
+  counterNo: number,
+): string {
+  return `${branchId ?? ""}::${counterNo}`;
+}
+
 export interface DrawerAttribution {
-  /** Per counter_no, only counters with attributed entries. */
+  /** Per counter_no, only counters with attributed entries.
+   *  Branch-scoped views only — an all-branches view must use
+   *  countersByBranch or same-number counters merge. */
   counters: Map<number, DrawerAttributionBucket>;
+  /** Per (branch, counter) — the all-branches-safe buckets. */
+  countersByBranch: Map<string, DrawerAttributionBucket>;
   /** Owner / unattributed — charged to no counter. */
   unattributed: DrawerAttributionBucket;
   /** Every entry exactly once: Σ counters + unattributed. */
@@ -191,6 +207,7 @@ export function summarizeDrawerAttribution(
   actorSaleCounters: readonly DrawerActorSaleCounter[],
 ): DrawerAttribution {
   const counters = new Map<number, DrawerAttributionBucket>();
+  const countersByBranch = new Map<string, DrawerAttributionBucket>();
   const unattributed = emptyBucket();
   const branch = emptyBucket();
   for (const entry of entries) {
@@ -205,11 +222,18 @@ export function summarizeDrawerAttribution(
         counters.set(counterNo, existing);
       }
       bucket = existing;
+      const key = drawerCounterKey(entry.branch_id, counterNo);
+      let byBranch = countersByBranch.get(key);
+      if (!byBranch) {
+        byBranch = emptyBucket();
+        countersByBranch.set(key, byBranch);
+      }
+      addEntry(byBranch, entry);
     }
     addEntry(bucket, entry);
     addEntry(branch, entry);
   }
-  return { counters, unattributed, branch };
+  return { counters, countersByBranch, unattributed, branch };
 }
 
 /** The counters one actor was working on a date (opened session

@@ -68,6 +68,8 @@ interface DayAcc {
   bankDepositsPaisa: number;
   floatPaisa: number;
   activity: boolean;
+  /** (branch::counter) tills that sold that day. */
+  counters: Set<string>;
 }
 
 function emptyAcc(): DayAcc {
@@ -83,6 +85,7 @@ function emptyAcc(): DayAcc {
     bankDepositsPaisa: 0,
     floatPaisa: 0,
     activity: false,
+    counters: new Set(),
   };
 }
 
@@ -175,7 +178,7 @@ export async function GET(req: Request) {
       // A void-only day has no hisaab to settle (owner sense:
       // "Sale Rs 0" pending rows are confusion) — only a real
       // bill makes the day pending.
-      if (r.status !== "void") a.activity = true;
+      if (r.status !== "void") { a.activity = true; a.counters.add(`${(r.branch_id as string | null) ?? ""}::${num(r.counter_no)}`); }
       a.sales.push({
         branch_id: (r.branch_id as string | null) ?? null,
         branch_name: (r.branch_name as string | null) ?? null,
@@ -297,10 +300,13 @@ export async function GET(req: Request) {
     // have a counted close in scope.
     const floatVals: unknown[] = [from, yesterday];
     const floatRes = await client.query(
-      `SELECT business_date, COALESCE(SUM(float_paisa), 0) AS total
-         FROM retail_cash_counts
-        WHERE business_date >= $1::date AND business_date <= $2::date${branchCond("branch_id", floatVals)}
-        GROUP BY business_date`,
+      `SELECT business_date, COALESCE(SUM(float_paisa), 0) AS total FROM (
+         SELECT DISTINCT ON (business_date, branch_id, counter_no)
+                business_date, float_paisa, created_at
+           FROM retail_cash_counts
+          WHERE business_date >= $1::date AND business_date <= $2::date${branchCond("branch_id", floatVals)}
+          ORDER BY business_date, branch_id, counter_no, created_at DESC
+       ) latest GROUP BY business_date`,
       floatVals,
     );
     for (const r of floatRes.rows) {
@@ -308,12 +314,32 @@ export async function GET(req: Request) {
     }
     const closedVals: unknown[] = [from, yesterday];
     const closedRes = await client.query(
-      `SELECT DISTINCT business_date FROM retail_cash_counts
+      `SELECT DISTINCT business_date, branch_id, counter_no FROM retail_cash_counts
         WHERE business_date >= $1::date AND business_date <= $2::date
           AND counted_cash_paisa IS NOT NULL${branchId !== null ? ` AND (branch_id = $${closedVals.push(branchId)} OR branch_id IS NULL)` : ""}`,
       closedVals,
     );
-    const closedDates = closedRes.rows.map((r) => dateOf(r.business_date));
+    // A day is closed only when EVERY till that sold that day
+    // has counted (mix audit Dec 17): one counter's close must
+    // not hide another counter's pending day.
+    const countedByDate = new Map<string, Set<string>>();
+    for (const r of closedRes.rows) {
+      const d = dateOf(r.business_date);
+      let set = countedByDate.get(d);
+      if (!set) { set = new Set(); countedByDate.set(d, set); }
+      set.add(`${(r.branch_id as string | null) ?? ""}::${num(r.counter_no)}`);
+      // Legacy NULL-branch counted row covers its counter in
+      // the scoped branch view.
+      if (branchId !== null && !r.branch_id) set.add(`${branchId}::${num(r.counter_no)}`);
+    }
+    const closedDates: string[] = [];
+    for (const [date, a] of days) {
+      const counted = countedByDate.get(date);
+      if (!counted || counted.size === 0) continue;
+      if (a.counters.size === 0 || [...a.counters].every((k) => counted.has(k))) {
+        closedDates.push(date);
+      }
+    }
 
     const activity: PendingDayFigures[] = [];
     for (const [date, a] of days) {

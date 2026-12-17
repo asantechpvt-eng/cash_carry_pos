@@ -134,6 +134,7 @@ export async function DELETE(
       await client.query(
         `UPDATE users
             SET is_active = false,
+                till_counter_no = NULL,
                 email = CASE WHEN email IS NULL THEN NULL
                              ELSE 'deleted-' || $2 || '-' || email END,
                 updated_at = now()

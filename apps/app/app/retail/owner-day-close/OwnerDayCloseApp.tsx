@@ -138,7 +138,7 @@ interface OwnerDayCloseData {
     variance_paisa: number | null;
     closes: CloseRow[];
     attribution?: {
-      counters: { counter_no: number; drawer_paisa: number }[];
+      counters: { counter_no: number; branch_id?: string | null; branch_name?: string | null; drawer_paisa: number }[];
       unattributed: { label: string; drawer_paisa: number };
     };
   };
@@ -950,8 +950,8 @@ export default function OwnerDayCloseApp() {
               />
               {(data.drawer.attribution?.counters ?? []).map((ct) => (
                 <Line
-                  key={ct.counter_no}
-                  label={`Counter ${ct.counter_no} drawer`}
+                  key={`${ct.branch_id ?? ""}-${ct.counter_no}`}
+                  label={`${ct.branch_name ? `${ct.branch_name} ` : ""}Counter ${ct.counter_no} drawer`}
                   paisa={ct.drawer_paisa}
                   sub="own float + own cash sale + own receiving − own payments"
                 />

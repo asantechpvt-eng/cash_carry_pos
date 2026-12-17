@@ -105,9 +105,9 @@ export async function fetchDrawerAttribution(
 
   const expVals: unknown[] = [from, to];
   const expRes = await client.query(
-    `SELECT e.amount_paisa, e.created_by, e.created_at,
+    `SELECT e.amount_paisa, e.created_by, e.created_at, e.branch_id,
             e.expense_date::text AS business_date,
-            u.till_counter_no,
+            COALESCE(e.till_counter_no, u.till_counter_no) AS till_counter_no,
             lower(r.name) AS created_by_role
        FROM expenses e
        LEFT JOIN users u ON u.id = e.created_by
@@ -124,6 +124,7 @@ export async function fetchDrawerAttribution(
       created_by: (r.created_by as string | null) ?? null,
       created_by_role: (r.created_by_role as string | null) ?? null,
       till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
+      branch_id: (r.branch_id as string | null) ?? null,
       business_date: String(r.business_date).slice(0, 10),
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
     });
@@ -135,9 +136,9 @@ export async function fetchDrawerAttribution(
   ) => {
     const vals: unknown[] = [from, to];
     const res = await client.query(
-      `SELECT t.amount_paisa, t.created_by, t.created_at,
+      `SELECT t.amount_paisa, t.created_by, t.created_at, t.branch_id,
               ${shiftDateSql("t.created_at", shift)}::text AS business_date,
-              u.till_counter_no,
+              COALESCE(t.till_counter_no, u.till_counter_no) AS till_counter_no,
               lower(r.name) AS created_by_role
          FROM ${table} t
          LEFT JOIN users u ON u.id = t.created_by
@@ -155,6 +156,7 @@ export async function fetchDrawerAttribution(
         created_by: (r.created_by as string | null) ?? null,
         created_by_role: (r.created_by_role as string | null) ?? null,
         till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
+        branch_id: (r.branch_id as string | null) ?? null,
         business_date: String(r.business_date).slice(0, 10),
         created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
       });
@@ -165,7 +167,7 @@ export async function fetchDrawerAttribution(
 
   // Manual (bill-less) returns: cash refund out of the drawer.
   const mrRes = await client.query(
-    `SELECT r.created_by, u.full_name AS cashier_name, u.till_counter_no,
+    `SELECT r.created_by, r.branch_id, u.full_name AS cashier_name, COALESCE(r.till_counter_no, u.till_counter_no) AS till_counter_no,
             lower(ro.name) AS created_by_role,
             r.total_paisa, r.refund_paisa, r.created_at,
             ${shiftDateSql("r.created_at", shift)}::text AS business_date
@@ -186,6 +188,7 @@ export async function fetchDrawerAttribution(
       created_by: (r.created_by as string | null) ?? null,
       created_by_role: (r.created_by_role as string | null) ?? null,
       till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
+      branch_id: (r.branch_id as string | null) ?? null,
       business_date: businessDate,
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
     };
@@ -204,12 +207,19 @@ export async function fetchDrawerAttribution(
         }
       }
     }
+    if (entry.branch_id && branchId !== null && entry.branch_id !== branchId) {
+      continue; // stamped another branch's refund — never this drawer
+    }
     if (
+      !entry.branch_id &&
       branchId !== null &&
       actorBranches.size > 0 &&
       !actorBranches.has(branchId)
     ) {
       continue; // another branch's refund — not this branch's drawer
+    }
+    if (!entry.branch_id && actorBranches.size === 1) {
+      entry.branch_id = [...actorBranches][0];
     }
     const inBranch =
       branchId === null || actorBranches.size === 0 || actorBranches.has(branchId);
@@ -220,7 +230,7 @@ export async function fetchDrawerAttribution(
       total_paisa: num(r.total_paisa),
       refund_paisa: num(r.refund_paisa),
       counter_no: inBranch ? counterNo : null,
-      branch_id: branchId,
+      branch_id: entry.branch_id ?? branchId,
       business_date: businessDate,
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,

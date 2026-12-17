@@ -13,7 +13,10 @@ import {
   type DayCloseManualReturnRow,
   type DayCloseSaleRow,
 } from "@/lib/retail-day-close";
-import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
+import {
+  cashSessionState,
+  cashYouShouldHavePaisa,
+} from "@/lib/retail-day-close-easy";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { syncCashVarianceHit } from "@/lib/retail-cash-variance-hit-store";
 import {
@@ -22,6 +25,7 @@ import {
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
+import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -416,9 +420,19 @@ export async function fetchCounterDrawerExpected(
     businessDate,
     branchId ?? null,
   );
-  const attributed = drawerData.attribution.counters.get(counterNo);
+  // Branch-qualified bucket (mix audit Dec 17): Branch 1
+  // Counter 1 and Branch 2 Counter 1 never share a drawer.
+  const attributed = branchId
+    ? drawerData.attribution.countersByBranch.get(
+        drawerCounterKey(branchId, counterNo),
+      )
+    : drawerData.attribution.counters.get(counterNo);
   const manualReturns: DayCloseManualReturnRow[] = drawerData.manualReturns
-    .filter((mr) => mr.counter_no === counterNo)
+    .filter(
+      (mr) =>
+        mr.counter_no === counterNo &&
+        (!branchId || !mr.branch_id || mr.branch_id === branchId),
+    )
     .map((mr) => ({
       cashier_user_id: mr.cashier_user_id,
       cashier_name: mr.cashier_name,
@@ -596,8 +610,13 @@ export async function fetchCashSession(
   }
   const counted =
     row.counted_cash_paisa === null ? null : num(row.counted_cash_paisa);
+  const state = cashSessionState({
+    counted_cash_paisa: counted,
+    opened_at: row.opened_at ? String(row.opened_at) : null,
+    note: (row.note as string | null) ?? null,
+  });
   return {
-    state: counted === null ? "open" : "closed",
+    state,
     count_id: row.id as string,
     counter_no: counterNo,
     branch_id: (row.branch_id as string | null) ?? null,
@@ -615,7 +634,11 @@ export async function fetchCashSession(
     opened_by_name: (row.opened_by_name as string | null) ?? null,
     opened_at: row.opened_at ? String(row.opened_at) : null,
     closed_at: row.closed_at ? String(row.closed_at) : null,
-    suggested_float_paisa: suggested,
+    // A carried-float row waiting to be opened suggests its own
+    // carried amount (the locked opening float), never an older
+    // close's figure.
+    suggested_float_paisa:
+      state === "not_open" ? num(row.float_paisa) : suggested,
   };
 }
 
@@ -637,6 +660,12 @@ export async function openCashSession(
     denominations: Record<string, number> | null;
   },
 ): Promise<{ session: CashSession } | { error: string; status: number }> {
+  // One open per (tenant, date, counter, branch) even under two
+  // simultaneous clicks (mix audit Dec 17): serialize on an
+  // advisory lock for the caller's transaction.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+    `cash-session:${tenantId}:${args.businessDate}:${args.counterNo}:${args.branchId ?? ""}`,
+  ]);
   const existing = await fetchCashSession(
     client,
     args.businessDate,
@@ -653,6 +682,30 @@ export async function openCashSession(
     return {
       error: `Counter ${args.counterNo} session is already closed for today. Owner or supervisor can re-open it from Shift Close.`,
       status: 409,
+    };
+  }
+  if (existing.count_id) {
+    // Carried-float row from yesterday's Shift Close (mix audit
+    // Dec 17): open THAT row in place — inserting a second row
+    // would split the day into two floats/sessions. The float
+    // the opener confirmed wins; branch is stamped when the
+    // carried row was branch-less.
+    await client.query(
+      `UPDATE retail_cash_counts
+          SET float_paisa = $2, counted_by = $3, opened_by = $3,
+              opened_at = now(), opening_denominations_paisa = $4,
+              branch_id = COALESCE(branch_id, $5), note = NULL,
+              updated_at = now()
+        WHERE id = $1 AND counted_cash_paisa IS NULL AND opened_at IS NULL`,
+      [existing.count_id, args.floatPaisa, userId, args.denominations, args.branchId],
+    );
+    return {
+      session: await fetchCashSession(
+        client,
+        args.businessDate,
+        args.counterNo,
+        args.branchId,
+      ),
     };
   }
   await client.query(

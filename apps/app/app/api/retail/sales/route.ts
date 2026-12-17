@@ -352,7 +352,9 @@ export async function POST(req: Request) {
           "retail_sale",
           result.sale.id as string,
           {
-            counter_no: parsed.counterNo,
+            // Stored till identity, never the device counter the
+            // request carried (mix audit Dec 17).
+            counter_no: (result.sale.counter_no as number) ?? parsed.counterNo,
             // The STORED method: an UNPAID checkout stores 'credit'
             // whatever method the cashier had picked (145).
             payment_method: (result.sale.payment_method as string) ?? parsed.paymentMethod,

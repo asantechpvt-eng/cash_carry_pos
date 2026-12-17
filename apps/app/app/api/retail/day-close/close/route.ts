@@ -240,7 +240,11 @@ export async function POST(req: Request) {
             AND note = 'Opening float carried from Shift Close'`,
         [
           session.tenantId,
-          effectiveBranchId,
+          // The carried row was inserted under the resolved
+          // closed branch; binding the unscoped NULL here made a
+          // corrected all-branches re-close miss it and tomorrow
+          // opened at the stale float (mix audit Dec 17).
+          closedBranchId,
           counterNo,
           tomorrowDate,
           disposition.next_float_paisa,

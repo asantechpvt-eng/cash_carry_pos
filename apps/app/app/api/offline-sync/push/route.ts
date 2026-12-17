@@ -77,9 +77,33 @@ export async function POST(req: Request) {
   if ("error" in parsed) {
     return NextResponse.json({ ok: false, error: parsed.error }, { status: 422 });
   }
-  const outcome = await withTenant(tenantId, (client) =>
-    createRetailSale(client, tenantId, userId, parsed, { cashierRole: "owner" }),
-  );
+  // (Mix audit Dec 17) The bill belongs to the till that punched
+  // it, not the pinned sync user: resolve the cashier from the
+  // payload counter's till identity so cashier-wise reports and
+  // My Today never mix every offline bill into the owner. An
+  // unknown counter (user removed since) falls back to the
+  // pinned sync user — the bill is never lost. No live session
+  // gate: the bill was punched under the counter PC's own open
+  // session; stranding it here would lose a real sale.
+  const outcome = await withTenant(tenantId, async (client) => {
+    const tillUser = await client.query<{
+      id: string;
+      role_name: string | null;
+    }>(
+      `SELECT u.id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.tenant_id = $1 AND u.till_counter_no = $2
+        LIMIT 1`,
+      [tenantId, parsed.counterNo],
+    );
+    const cashierId = tillUser.rows[0]?.id ?? userId;
+    // Role gates stay ungated (null): the bill was already
+    // punched offline under that till's rules — a price edit or
+    // yesterday's date must not strand a real sale in the queue.
+    return createRetailSale(client, tenantId, cashierId, parsed, {
+      cashierRole: null,
+    });
+  });
   if ("error" in outcome) {
     return NextResponse.json({ ok: false, error: outcome.error }, { status: 422 });
   }

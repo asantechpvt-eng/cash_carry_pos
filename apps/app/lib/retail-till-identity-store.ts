@@ -27,7 +27,6 @@ export async function ensureTillCounterNo(
   );
   const row = me.rows[0];
   if (!row) return null;
-  if (row.till_counter_no !== null) return Number(row.till_counter_no);
 
   const role = row.role_name ?? "";
   const range =
@@ -36,6 +35,22 @@ export async function ensureTillCounterNo(
       : role === "supervisor"
         ? { min: 80, max: 89, descending: true }
         : { min: 1, max: 79, descending: false };
+
+  if (row.till_counter_no !== null) {
+    const current = Number(row.till_counter_no);
+    if (current >= range.min && current <= range.max) return current;
+    // Role changed since the identity was assigned (mix audit
+    // Dec 17): a promoted counter user kept till 1 and punched
+    // into the real Counter 1 hisaab; a demoted owner kept 99.
+    // Clear the out-of-range identity and assign a fresh one in
+    // the new role's range. Guarded on the old value so a
+    // concurrent reassignment is never clobbered.
+    await client.query(
+      `UPDATE users SET till_counter_no = NULL
+        WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
+      [userId, tenantId, current],
+    );
+  }
   const used = await client.query<{ till_counter_no: number }>(
     `SELECT till_counter_no FROM users
       WHERE tenant_id = $1 AND till_counter_no BETWEEN $2 AND $3`,

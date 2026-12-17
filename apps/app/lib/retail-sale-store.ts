@@ -641,8 +641,10 @@ export async function createRetailSale(
     if (input.saleDate >= shiftDate) {
       const sessionRow = await client.query<{
         counted_cash_paisa: string | number | null;
+        opened_at: string | null;
+        note: string | null;
       }>(
-        `SELECT counted_cash_paisa FROM retail_cash_counts
+        `SELECT counted_cash_paisa, opened_at, note FROM retail_cash_counts
           WHERE business_date = $1::date AND counter_no = $2
             AND (branch_id IS NOT DISTINCT FROM $3 OR branch_id IS NULL)
           ORDER BY (branch_id IS NOT DISTINCT FROM $3) DESC, created_at DESC
@@ -658,6 +660,8 @@ export async function createRetailSale(
                   row.counted_cash_paisa === null
                     ? null
                     : num(row.counted_cash_paisa),
+                opened_at: row.opened_at ? String(row.opened_at) : null,
+                note: row.note ?? null,
               }
             : null,
         ),

@@ -81,19 +81,6 @@ export function tillLabel(counterNo: number | null | undefined): string {
   return `Counter ${counterNo}`;
 }
 
-/** Is user ki till ka counter_no: owner hamesha apni Owner till
- *  (99), chahe device par Counter 1 save ho; baqi apna device
- *  counter. Counter user 99 mange to wo owner till hai — caller
- *  refuse kare (sale store). */
-export function tillCounterNoForRole(
-  role: string | null | undefined,
-  requestedCounterNo: number,
-): number {
-  return (role ?? "").toLowerCase() === "owner"
-    ? OWNER_TILL_COUNTER_NO
-    : requestedCounterNo;
-}
-
 /** (Owner Dec 17, 2026) Har surface par user ki till identity
  *  jeet-ti hai: main owner ka session/sale/My Today/expense kabhi
  *  Counter 1 me nahi jata, chahe device par Counter 1 save ho.
