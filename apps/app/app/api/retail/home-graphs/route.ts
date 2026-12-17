@@ -32,6 +32,13 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  fetchDrawerAttribution,
+  manualReturnRows,
+  returnedRefundElsewhereExprSql,
+  voidRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
+import { fetchMyPermissions } from "@/lib/retail-permissions";
 
 // GET /api/retail/home-graphs — the light aggregate behind the
 // Retail Home premium graphs (owner Dec 6 2026). Everything here
@@ -132,6 +139,8 @@ export async function GET() {
               s.amount_received_paisa,
               s.returned_paisa, s.returned_refund_paisa, s.returned_credit_paisa,
               s.returned_gross_paisa, s.returned_discount_paisa, s.return_offset_paisa,
+              ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
+              ${voidRefundElsewhereSql(shift)},
               s.branch_id, b.name AS branch_name
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
@@ -152,6 +161,8 @@ export async function GET() {
       amount_received_paisa: num(r.amount_received_paisa),
       returned_paisa: num(r.returned_paisa),
       returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
       returned_credit_paisa: num(r.returned_credit_paisa),
       returned_gross_paisa: num(r.returned_gross_paisa),
       returned_discount_paisa: num(r.returned_discount_paisa),
@@ -160,7 +171,11 @@ export async function GET() {
       branch_name: (r.branch_name as string | null) ?? null,
       sale_date: date,
     }));
-    const totals = summarizeRetailSales(rows, "branch").totals;
+    const todayAttr = await fetchDrawerAttribution(client, date, date, scope.branchId);
+    const todayManual = manualReturnRows(todayAttr).filter(
+      (mr) => scope.cashierUserId === null || mr.cashier_user_id === scope.cashierUserId,
+    );
+    const totals = summarizeRetailSales(rows, "branch", todayManual).totals;
 
     // The narrow range: previous month's 1st (for the month
     // comparison) or 29 days back (for the 30-day top products),
@@ -208,12 +223,19 @@ export async function GET() {
       cost_paisa: num(r.cost_paisa),
       line_total_paisa: num(r.line_total_paisa),
     }));
+    const rangeAttr = await fetchDrawerAttribution(client, rangeStart, date, scope.branchId);
     const dailySeries = buildXonaDailySeries({
       sales: rangeSales,
       items: rangeItems,
       from: rangeStart,
       to: date,
+      manualReturns: manualReturnRows(rangeAttr).filter(
+        (mr) => scope.cashierUserId === null || mr.cashier_user_id === scope.cashierUserId,
+      ),
     });
+    if (!(await fetchMyPermissions(session)).includes("profit_view")) {
+      for (const pt of dailySeries) (pt as { profit_paisa: number | null }).profit_paisa = null;
+    }
     const monthPrefix = date.slice(0, 7);
     const monthTotal = sumXonaMonth(dailySeries, monthPrefix);
     const prevMonthTotal = sumXonaMonth(

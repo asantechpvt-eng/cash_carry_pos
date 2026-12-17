@@ -9,6 +9,7 @@
 // is always RED (owner Dec 9: "ye minus ku aya or red ku ni aya").
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
@@ -383,7 +384,7 @@ export default function OwnerDayCloseApp() {
   const [preset, setPreset] = useState<OwnerDayClosePreset>("today");
   const [customFrom, setCustomFrom] = useState(currentShiftDate());
   const [customTo, setCustomTo] = useState(currentShiftDate());
-  const [branch, setBranch] = useState<string>("all");
+  const [branch, setBranch] = useState<string>(() => readStoredRetailBranch() ?? "all");
   const [data, setData] = useState<OwnerDayCloseData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

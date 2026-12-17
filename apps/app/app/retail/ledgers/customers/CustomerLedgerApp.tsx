@@ -13,6 +13,7 @@
 // shrunk — the rows link through to the full customer profile on
 // the Credit Ledger (credit limit, type, salesman, aging).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa } from "@/lib/money";
@@ -141,10 +142,11 @@ export default function CustomerLedgerApp() {
   const load = useCallback(async (r: LedgerRange, from?: string, to?: string) => {
     setLoading(true);
     try {
+      const branch = readStoredRetailBranch();
       const qs =
-        r === "custom" && from && to
+        (r === "custom" && from && to
           ? `?range=custom&from=${from}&to=${to}`
-          : `?range=${r}`;
+          : `?range=${r}`) + (branch ? `&branch=${branch}` : "");
       const data = await apiGet<{
         rows: CustomerLedgerRow[];
         totals: Totals;
@@ -180,7 +182,7 @@ export default function CustomerLedgerApp() {
     }
     let live = true;
     setDetailLoading(true);
-    apiGet<{ entries: CustomerEntry[] }>(`/api/retail/credit/${focusId}`)
+    apiGet<{ entries: CustomerEntry[] }>(`/api/retail/credit/${focusId}${readStoredRetailBranch() ? `?branch=${readStoredRetailBranch()}` : ""}`)
       .then((d) => {
         if (live) setEntries(d.entries ?? []);
       })

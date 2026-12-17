@@ -161,11 +161,21 @@ export function resolveReportScope(args: {
   // role, but this scope refused it, so an accountant with the
   // reports tick still got 403 everywhere. Own branch only,
   // never cashier-scoped, branch_switch tick still applies.
+  // (Mix3 B) Salesman / purchaser / stock keeper / karigar are
+  // branch-bound readers too: ledger + list routes admit them by
+  // role + tick, but this scope refused them, so a ticked
+  // purchaser could never open the Supplier Ledger. Route role /
+  // permission gates still decide access; this only binds branch.
   if (
     role !== "owner" &&
     role !== "supervisor" &&
     role !== "cashier" &&
-    role !== "accountant"
+    role !== "counter" &&
+    role !== "accountant" &&
+    role !== "salesman" &&
+    role !== "purchaser" &&
+    role !== "stock_keeper" &&
+    role !== "karigar"
   ) {
     return { error: "Not allowed for your role" };
   }
@@ -196,8 +206,8 @@ export function resolveReportScope(args: {
       scope: {
         branchId: boundBranchId,
         counterNo,
-        cashierUserId: role === "cashier" ? args.userId : null,
-        cashierScoped: role === "cashier",
+        cashierUserId: role === "cashier" || role === "counter" ? args.userId : null,
+        cashierScoped: role === "cashier" || role === "counter",
         branchLocked: true,
       },
     };

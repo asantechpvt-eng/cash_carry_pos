@@ -97,7 +97,7 @@ export function buildSupplierReminderMessage(args: {
 export interface DailySummaryFigures {
   date: string;
   salesPaisa: number;
-  profitPaisa: number;
+  profitPaisa: number | null;
   cashPaisa: number;
   bills: number;
   lowStockCount: number;
@@ -118,7 +118,7 @@ export function buildDailySummaryMessage(args: {
   return [
     `${args.shopName} — Daily Summary (${f.date})`,
     `Today's sale: ${formatPaisa(f.salesPaisa)} (${f.bills} bills)`,
-    `Profit (est.): ${formatPaisa(f.profitPaisa)}`,
+    ...(f.profitPaisa === null ? [] : [`Profit (est.): ${formatPaisa(f.profitPaisa)}`]),
     `Cash sale: ${formatPaisa(f.cashPaisa)}`,
     `Credit balance (total): ${formatPaisa(f.khataOutstandingPaisa)}`,
     `Low stock items: ${f.lowStockCount}`,

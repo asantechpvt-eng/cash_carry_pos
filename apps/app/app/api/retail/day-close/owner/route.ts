@@ -110,7 +110,7 @@ export async function GET(req: Request) {
     mainBranchId: meta.mainBranchId,
     userId: session.userId,
     requestedBranchId,
-    requestedAll: branchParam === "all" || branchParam === null,
+    requestedAll: branchParam === "all",
     requestedCounterNo: null,
   });
   if ("error" in scoped) return forbidden(scoped.error);

@@ -16,7 +16,8 @@ import {
   resolveLedgerBounds,
   ledgerRowStatus,
 } from "@/lib/retail-ledgers";
-import { fetchTenantName } from "@/lib/retail-report-route";
+import { fetchTenantName, resolveBoundBranch } from "@/lib/retail-report-route";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // Retail Customer Ledger API (Xona parity Phase 4). A VIEW over
 // the credit ledger (039) — it reads credit_transactions and never
@@ -51,12 +52,16 @@ export async function GET(req: Request) {
   if (rangeRaw === "custom" && resolveLedgerBounds("custom", from, to) === null) {
     return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
-  const bounds = resolveLedgerBounds(rangeRaw, from, to);
+  const branch = await resolveBoundBranch(session, url.searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
 
   const { customers, activity, businessName } = await withTenant(session.tenantId, async (client) => {
+    const bounds = resolveLedgerBounds(
+      rangeRaw, from, to, await fetchShiftSettings(client),
+    );
     const [list, act, name] = await Promise.all([
-      fetchCreditCustomers(client),
-      fetchCustomerLedgerActivity(client, bounds),
+      fetchCreditCustomers(client, branch.branchId),
+      fetchCustomerLedgerActivity(client, bounds, branch.branchId),
       // (T9 3.2) The shop name signs the WhatsApp khata reminder
       // each row can send — same helper the ageing report uses.
       fetchTenantName(client, session.tenantId),
@@ -101,5 +106,9 @@ export async function GET(req: Request) {
       remaining_balance_paisa: 0,
     },
   );
-  return NextResponse.json({ range: rangeRaw, rows, totals, business_name: businessName });
+  return NextResponse.json({
+    range: rangeRaw, rows, totals, business_name: businessName,
+    branch_filter: branch.branchId ?? "all",
+    all_branches: branch.branches,
+  });
 }

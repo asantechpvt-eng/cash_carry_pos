@@ -19,7 +19,7 @@ export interface TopSellingItemRow {
   base_qty: number;
   line_total_paisa: number;
   /** The product's CURRENT cost per base unit, integer paisa. */
-  cost_paisa: number;
+  cost_paisa: number | null;
   /** The product's category ("" = uncategorised). Optional: older
    *  callers pass sale lines without it. */
   category?: string;
@@ -39,7 +39,7 @@ export interface TopSellingRow {
   revenue_paisa: number;
   cost_paisa: number;
   /** revenue − cost, at current cost: an ESTIMATE, see above. */
-  profit_paisa: number;
+  profit_paisa: number | null;
   /** Units on hand across batches right now (0 when unknown). */
   stock_qty: number;
   /** Units sold per day over the window (units ÷ days). */

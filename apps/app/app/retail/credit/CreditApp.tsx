@@ -300,7 +300,7 @@ export default function CreditApp({
 
   const loadList = useCallback(async () => {
     try {
-      const data = await apiGet<{ customers: CreditCustomer[] }>("/api/retail/credit");
+      const data = await apiGet<{ customers: CreditCustomer[] }>(`/api/retail/credit${readStoredRetailBranch() ? `?branch=${readStoredRetailBranch()}` : ""}`);
       setCustomers(data.customers ?? []);
       setError(null);
     } catch (e) {
@@ -359,7 +359,7 @@ export default function CreditApp({
         customer: CreditCustomer;
         entries: LedgerEntry[];
         outstanding_bills?: { ref: string; date: string; total_paisa: number; paid_paisa: number; remaining_paisa: number }[];
-      }>(`/api/retail/credit/${id}`);
+      }>(`/api/retail/credit/${id}${readStoredRetailBranch() ? `?branch=${readStoredRetailBranch()}` : ""}`);
       setEntries(data.entries ?? []);
       setOutstandingBills(data.outstanding_bills ?? []);
       setCustomers((prev) =>

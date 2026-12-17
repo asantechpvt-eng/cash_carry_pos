@@ -41,6 +41,7 @@
 // saving (shared across devices) is a follow-up if the owner asks.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "@/lib/client";
+import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { formatPaisa } from "@/lib/money";
 import { saleBillRef, salePaidPending } from "@/lib/retail-sales-page";
 import {
@@ -1260,7 +1261,13 @@ export function CustomReportBuilder() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiGet<Row>(dataset.fetchUrl(filters));
+      const branch = readStoredRetailBranch();
+      const fetchPath = dataset.fetchUrl(filters);
+      const res = await apiGet<Row>(
+        branch
+          ? `${fetchPath}${fetchPath.includes("?") ? "&" : "?"}branch=${branch}`
+          : fetchPath,
+      );
       let list = dataset.mapRows(res);
       // 100/page APIs: keep fetching so preview totals cover the
       // whole filtered set and tie the source report exactly.
@@ -1572,6 +1579,8 @@ export function CustomReportBuilder() {
     }
     const serverSearched = ["purchase-returns", "dead-stock", "sales-returns", "transfers"].includes(dataset.id);
     if (search.trim() && !serverSearched) q.set("search", search.trim());
+    const branch = readStoredRetailBranch();
+    if (branch) q.set("branch", branch);
     return q.toString();
   };
 

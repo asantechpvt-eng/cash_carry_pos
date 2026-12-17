@@ -136,6 +136,8 @@ export interface DayCloseManualReturnRow {
   counter_no?: number | null;
   branch_id?: string | null;
   branch_name?: string | null;
+  /** Shift date the refund was paid (grouping by day). */
+  business_date?: string;
   /** The return's total (what came back). */
   total_paisa: number;
   /** The cash handed back at the counter (the khata-reversed part
@@ -613,6 +615,19 @@ export function summarizeDayClose(
         branch.counters.set(mr.counter_no, counter);
       }
       buckets.push(counter.bucket, branch.bucket);
+      // The counter's own cashier row too — else the counter
+      // bucket and the sum of its cashiers disagree by exactly
+      // this refund (mix3 B audit).
+      let counterCashier = counter.cashiers.get(mr.cashier_user_id);
+      if (!counterCashier) {
+        counterCashier = {
+          ...emptyBucket(),
+          user_id: mr.cashier_user_id,
+          name: mr.cashier_name,
+        };
+        counter.cashiers.set(mr.cashier_user_id, counterCashier);
+      }
+      buckets.push(counterCashier);
     }
     for (const bucket of buckets) {
       if (!mr.cash_only) {

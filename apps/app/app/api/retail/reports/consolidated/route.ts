@@ -10,7 +10,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requirePermission } from "@/lib/retail-permissions";
+import { fetchMyPermissions, requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -115,6 +115,20 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
     });
   });
   if ("error" in report) return badRequest(report.error);
+  if (!(await fetchMyPermissions(session)).includes("profit_view")) {
+    // See profit tick: sales figures stay, profit/cost go.
+    for (const row of report.per_branch) {
+      (row as { profit_estimate_paisa: number | null }).profit_estimate_paisa = null;
+    }
+    (report.chain as { profit_estimate_paisa: number | null }).profit_estimate_paisa = null;
+    for (const d of report.departments_cards) {
+      (d as { profit_estimate_paisa: number | null; cost_paisa: number | null }).profit_estimate_paisa = null;
+      (d as { cost_paisa: number | null }).cost_paisa = null;
+    }
+    for (const row of report.stock_by_branch) {
+      (row as { stock_value_paisa: number | null }).stock_value_paisa = null;
+    }
+  }
   if (!branchLock.isOwner) {
     // Branch-locked staff never see chain-wide credit totals.
     report.credit_total_outstanding_paisa = report.credit_by_branch.reduce(

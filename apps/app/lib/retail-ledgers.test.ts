@@ -53,15 +53,13 @@ test("ledger ranges parse and label exactly the seven Xona filters plus Custom R
   ]);
 });
 
-test("custom ledger bounds are inclusive local days; bad pairs are null", () => {
+test("custom ledger bounds are inclusive Karachi days; bad pairs are null", () => {
   const b = customLedgerBounds("2026-12-01", "2026-12-07")!;
-  assert.equal(b.from.getFullYear(), 2026);
-  assert.equal(b.from.getMonth(), 11);
-  assert.equal(b.from.getDate(), 1);
-  assert.equal(b.from.getHours(), 0);
-  assert.equal(b.to.getDate(), 8); // exclusive next day
-  assert.equal(inRangeBounds("2026-12-07T23:59:00", b), true);
-  assert.equal(inRangeBounds("2026-12-08T00:00:00", b), false);
+  // Karachi midnight = 19:00Z previous day.
+  assert.equal(b.from.toISOString(), "2026-11-30T19:00:00.000Z");
+  assert.equal(b.to.toISOString(), "2026-12-07T19:00:00.000Z");
+  assert.equal(inRangeBounds("2026-12-07T18:59:00.000Z", b), true);
+  assert.equal(inRangeBounds("2026-12-07T19:00:00.000Z", b), false);
   assert.equal(customLedgerBounds("2026-12-07", "2026-12-01"), null);
   assert.equal(customLedgerBounds("2026-02-30", "2026-03-01"), null);
   assert.equal(customLedgerBounds("01-12-2026", "2026-12-07"), null);
@@ -72,7 +70,8 @@ test("custom ledger bounds are inclusive local days; bad pairs are null", () => 
   // day — both read the current date, so compare the day, not the
   // object identity).
   const preset = resolveLedgerBounds("today")!;
-  assert.equal(preset.from.getHours(), 0);
+  // Shift bucket starts 03:00 Karachi = 22:00Z.
+  assert.equal(preset.from.getUTCHours(), 22);
   assert.equal(preset.to.getTime() - preset.from.getTime(), 86_400_000);
   assert.equal(resolveLedgerBounds("all-time"), null);
   assert.equal(resolveLedgerBounds("custom"), null); // no dates, no bounds
@@ -82,34 +81,33 @@ test("custom ledger bounds are inclusive local days; bad pairs are null", () => 
   assert.equal(ledgerReportFilename("suppliers", "today", "xlsx"), "retail-suppliers-ledger-today.xlsx");
 });
 
-test("range bounds are local-day [from, to) windows", () => {
+test("range bounds are Karachi shift-day [from, to) windows (mix3 B)", () => {
+  // NOW = 9 Nov 2026 12:00 local; shift date 2026-11-09 in
+  // Karachi either way. Bucket = [03:00 PKT, next 03:00 PKT).
   const today = ledgerRangeBounds("today", NOW)!;
-  assert.equal(today.from.getHours(), 0);
-  assert.equal(today.from.getDate(), 9);
-  assert.equal(today.to.getDate(), 10);
+  assert.equal(today.from.toISOString(), "2026-11-08T22:00:00.000Z");
+  assert.equal(today.to.toISOString(), "2026-11-09T22:00:00.000Z");
   const yesterday = ledgerRangeBounds("yesterday", NOW)!;
-  assert.equal(yesterday.from.getDate(), 8);
-  assert.equal(yesterday.to.getDate(), 9);
+  assert.equal(yesterday.from.toISOString(), "2026-11-07T22:00:00.000Z");
+  assert.equal(yesterday.to.toISOString(), "2026-11-08T22:00:00.000Z");
   const last7 = ledgerRangeBounds("last-7-days", NOW)!;
-  assert.equal(last7.from.getDate(), 3);
-  assert.equal(last7.to.getDate(), 10);
+  assert.equal(last7.from.toISOString(), "2026-11-02T22:00:00.000Z");
+  assert.equal(last7.to.toISOString(), "2026-11-09T22:00:00.000Z");
   const month = ledgerRangeBounds("this-month", NOW)!;
-  assert.equal(month.from.getDate(), 1);
-  assert.equal(month.to.getDate(), 1);
-  assert.equal(month.to.getMonth(), 11); // Dec 1
+  assert.equal(month.from.toISOString(), "2026-10-31T22:00:00.000Z");
+  assert.equal(month.to.toISOString(), "2026-11-09T22:00:00.000Z"); // month-to-date
   const year = ledgerRangeBounds("this-year", NOW)!;
-  assert.equal(year.from.getMonth(), 0);
-  assert.equal(year.from.getDate(), 1);
-  assert.equal(year.to.getFullYear(), 2027);
+  assert.equal(year.from.toISOString(), "2025-12-31T22:00:00.000Z");
+  assert.equal(year.to.toISOString(), "2026-11-09T22:00:00.000Z"); // year-to-date
   const lastYear = ledgerRangeBounds("last-year", NOW)!;
-  assert.equal(lastYear.from.getFullYear(), 2025);
-  assert.equal(lastYear.to.getFullYear(), 2026);
+  assert.equal(lastYear.from.toISOString(), "2024-12-31T22:00:00.000Z");
+  assert.equal(lastYear.to.toISOString(), "2025-12-31T22:00:00.000Z");
   assert.equal(ledgerRangeBounds("all-time", NOW), null);
-  // Bounds are half-open: midnight at the end is out, a minute
-  // before midnight is in.
-  assert.equal(inRangeBounds("2026-11-09T23:59:00", today), true);
-  assert.equal(inRangeBounds("2026-11-10T00:00:00", today), false);
-  assert.equal(inRangeBounds("2026-11-09T00:00:00", today), true);
+  // 01:30 PKT on 10 Nov (20:30Z 9 Nov) is still 9 Nov's shift —
+  // the drawer day — not calendar 10 Nov.
+  assert.equal(inRangeBounds("2026-11-09T20:30:00.000Z", today), true);
+  assert.equal(inRangeBounds("2026-11-09T22:00:00.000Z", today), false);
+  assert.equal(inRangeBounds("2026-11-08T21:59:00.000Z", today), false);
   assert.equal(inRangeBounds("2025-01-01T00:00:00", null), true);
 });
 

@@ -18,6 +18,7 @@
 import {
   summarizeDayClose,
   type DayCloseBucket,
+  type DayCloseManualReturnRow,
   type DayCloseSaleRow,
 } from "./retail-day-close.ts";
 
@@ -71,6 +72,15 @@ function groupKey(
 export function summarizeRetailSales(
   rows: readonly RetailReportSaleRow[],
   groupBy: RetailSalesGroupBy,
+  // (Mix3 B) Manual (bill-less) + cross-day/counter bill-return
+  // refunds paid in the range: Day Close counts them, so every
+  // surface on this core must too — otherwise dashboard / sales
+  // report / export net + cash are higher than Day Close by
+  // exactly the refund. Grouped like the sales: day by the
+  // refund's business_date, branch by its branch, counter by
+  // (branch, counter); unattributed refunds land on totals only
+  // (and on their day/branch group when those are known).
+  manualReturns: readonly DayCloseManualReturnRow[] = [],
 ): RetailSalesReport {
   const groups = new Map<string, RetailReportSaleRow[]>();
   for (const row of rows) {
@@ -79,11 +89,31 @@ export function summarizeRetailSales(
     list.push(row);
     groups.set(key, list);
   }
+  const manualKey = (mr: DayCloseManualReturnRow): string | null => {
+    if (groupBy === "day") return mr.business_date ?? null;
+    if (groupBy === "branch") return mr.branch_id ?? null;
+    return mr.counter_no !== null && mr.counter_no !== undefined
+      ? `${mr.branch_id ?? ""}::${mr.counter_no}`
+      : null;
+  };
+  const manualGroups = new Map<string, DayCloseManualReturnRow[]>();
+  for (const mr of manualReturns) {
+    const key = manualKey(mr);
+    if (key === null) continue;
+    const list = manualGroups.get(key) ?? [];
+    list.push(mr);
+    manualGroups.set(key, list);
+    if (!groups.has(key)) groups.set(key, []);
+  }
 
   const out: RetailSalesReportRow[] = [...groups.entries()].map(
     ([key, groupRows]) => {
-      const bucket = summarizeDayClose(groupRows).consolidated;
+      const bucket = summarizeDayClose(
+        groupRows,
+        manualGroups.get(key) ?? [],
+      ).consolidated;
       const first = groupRows[0];
+      const manualFirst = (manualGroups.get(key) ?? [])[0];
       return {
         // Whole bucket — returns + Gross/Net Sales included
         // (Dec 15 audit: rows dropped returns, so the report
@@ -91,9 +121,16 @@ export function summarizeRetailSales(
         ...bucket,
         key,
         date: groupBy === "day" ? key : null,
-        branch_id: groupBy === "day" ? null : first.branch_id,
-        branch_name: groupBy === "day" ? null : first.branch_name,
-        counter_no: groupBy === "counter" ? first.counter_no : null,
+        branch_id:
+          groupBy === "day"
+            ? null
+            : (first?.branch_id ?? manualFirst?.branch_id ?? null),
+        branch_name:
+          groupBy === "day" ? null : (first?.branch_name ?? null),
+        counter_no:
+          groupBy === "counter"
+            ? (first?.counter_no ?? manualFirst?.counter_no ?? null)
+            : null,
       };
     },
   );
@@ -110,7 +147,7 @@ export function summarizeRetailSales(
     return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   });
 
-  return { rows: out, totals: summarizeDayClose(rows).consolidated };
+  return { rows: out, totals: summarizeDayClose(rows, manualReturns).consolidated };
 }
 
 // ---------------------------------------------------------------------------
@@ -276,6 +313,10 @@ export function buildXonaDailySeries(args: {
   items: readonly XonaDailyItemRow[];
   from: string;
   to: string;
+  /** Manual returns paid in range (mix3 B): net sales drop on
+   *  the refund day, exactly like Day Close. Cash-only cross
+   *  refunds already netted on the sale day — excluded. */
+  manualReturns?: readonly DayCloseManualReturnRow[];
 }): XonaDailyPoint[] {
   const dates = xonaDateRange(args.from, args.to);
   const byDate = new Map<string, XonaDailyPoint>(
@@ -290,6 +331,11 @@ export function buildXonaDailySeries(args: {
     if (!p) continue;
     p.sales_paisa += sale.total_paisa - (sale.returned_paisa ?? 0);
     p.bills += 1;
+  }
+  for (const mr of args.manualReturns ?? []) {
+    if (mr.cash_only || !mr.business_date) continue;
+    const p = byDate.get(mr.business_date);
+    if (p) p.sales_paisa -= mr.total_paisa;
   }
   const costByDate = new Map<string, number>();
   for (const item of args.items) {

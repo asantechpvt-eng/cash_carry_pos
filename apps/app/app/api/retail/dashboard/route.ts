@@ -42,7 +42,7 @@ import {
   fetchTotalPayablePaisa,
 } from "@/lib/retail-supplier-ledger-store";
 import { resolveBranchStockScope } from "@/lib/branch-stock";
-import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
+import { fetchDrawerAttribution, manualReturnRows, voidRefundElsewhereSql } from "@/lib/retail-drawer-attribution-store";
 import {
   businessShiftDateSql,
   currentShiftDate,
@@ -63,6 +63,8 @@ import {
   normalizeSessionStatuses,
   sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
+  synthesizeMissingSessionRows,
+  type CounterHistoryMovementBucket,
   type CounterSessionHistoryRow,
 } from "@/lib/retail-counter-history";
 
@@ -221,6 +223,8 @@ export async function GET(req: Request) {
   }
 
   const role = await sessionRole(session);
+  const myPermissions = await fetchMyPermissions(session);
+  const canSeeProfit = myPermissions.includes("profit_view");
   const scoped = resolveReportScope({
     role,
     businessType: meta.businessType,
@@ -229,7 +233,7 @@ export async function GET(req: Request) {
     userId: session.userId,
     requestedBranchId,
     requestedAll: branchParam === "all",
-    permissions: await fetchMyPermissions(session),
+    permissions: myPermissions,
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
@@ -258,17 +262,36 @@ export async function GET(req: Request) {
     // view filters to the picked branch, or to nothing (all
     // branches) when none is picked. Appends to the caller's
     // values array and returns the AND-fragment to splice in.
+    // (Mix3 B) A counter's dashboard is their COUNTER's drawer
+    // (My Today definition), not only bills they personally
+    // punched: an owner-punched bill at Counter 1 is in Counter
+    // 1's drawer and must show here, or dashboard != My Today.
+    const ownTillCounterNo = scope.cashierScoped
+      ? await ensureTillCounterNo(client, session.tenantId, session.userId)
+      : null;
     const scopeWhere = (values: unknown[], alias = "s"): string => {
       let sql = "";
       if (scope.branchId !== null) {
         values.push(scope.branchId);
         sql += ` AND ${alias}.branch_id = $${values.length}`;
       }
-      if (scope.cashierUserId !== null) {
+      if (ownTillCounterNo !== null) {
+        values.push(ownTillCounterNo);
+        sql += ` AND ${alias}.counter_no = $${values.length}`;
+      } else if (scope.cashierUserId !== null) {
         values.push(scope.cashierUserId);
         sql += ` AND ${alias}.cashier_user_id = $${values.length}`;
       }
       return sql;
+    };
+    // Manual/cross refunds for a range, scoped like the sales:
+    // counter view = own till's refunds only.
+    const manualFor = async (from: string, to: string) => {
+      const attr = await fetchDrawerAttribution(client, from, to, scope.branchId);
+      const rows = manualReturnRows(attr);
+      return ownTillCounterNo === null
+        ? rows
+        : rows.filter((mr) => mr.counter_no === ownTillCounterNo);
     };
     const todayParams: unknown[] = [date];
     const todayScopeSql = scopeWhere(todayParams);
@@ -282,6 +305,8 @@ export async function GET(req: Request) {
               s.returned_paisa, s.returned_refund_paisa,
               s.returned_credit_paisa, s.returned_gross_paisa,
               s.returned_discount_paisa, s.return_offset_paisa,
+              ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
+              ${voidRefundElsewhereSql(shift)},
               s.created_at
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
@@ -303,6 +328,8 @@ export async function GET(req: Request) {
       amount_received_paisa: num(r.amount_received_paisa),
       returned_paisa: num(r.returned_paisa),
       returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
       returned_credit_paisa: num(r.returned_credit_paisa),
       returned_gross_paisa: num(r.returned_gross_paisa),
       returned_discount_paisa: num(r.returned_discount_paisa),
@@ -312,8 +339,9 @@ export async function GET(req: Request) {
       sale_date: date,
     }));
 
-    const byBranch = summarizeRetailSales(rows, "branch");
-    const byCounter = summarizeRetailSales(rows, "counter");
+    const todayManual = await manualFor(date, date);
+    const byBranch = summarizeRetailSales(rows, "branch", todayManual);
+    const byCounter = summarizeRetailSales(rows, "counter", todayManual);
     const totals = byBranch.totals;
 
     // Gross profit estimate inputs: today's COMPLETED sales' lines
@@ -351,7 +379,7 @@ export async function GET(req: Request) {
     );
     const stock = {
       total_products: stockSummary.total_products,
-      stock_value_paisa: stockSummary.stock_value_paisa,
+      stock_value_paisa: canSeeProfit ? stockSummary.stock_value_paisa : null,
       low_stock_count: stockSummary.low_stock_count,
       expiring_soon_count: stockSummary.expiring_soon_count,
       expired_count: stockSummary.expired_count,
@@ -396,10 +424,13 @@ export async function GET(req: Request) {
     // A scoped (cashier) view narrows both to their own branch.
     const stockByBranchAll = await fetchPerBranchStockValue(client, meta.branches);
     const creditByBranchAll = await fetchPerBranchCredit(client, meta.branches);
-    const stockByBranch =
+    const stockByBranch = (
       scope.branchId === null
         ? stockByBranchAll
-        : stockByBranchAll.filter((s) => s.branch_id === scope.branchId);
+        : stockByBranchAll.filter((s) => s.branch_id === scope.branchId)
+    ).map((row) =>
+      canSeeProfit ? row : { ...row, stock_value_paisa: null },
+    );
     const creditByBranch =
       scope.branchId === null
         ? creditByBranchAll.per_branch
@@ -460,6 +491,7 @@ export async function GET(req: Request) {
       items: rangeItems,
       from: rangeStart,
       to: date,
+      manualReturns: await manualFor(rangeStart, date),
     });
     const monthPrefix = date.slice(0, 7);
     const monthTotal = sumXonaMonth(dailySeries, monthPrefix);
@@ -532,9 +564,6 @@ export async function GET(req: Request) {
     // cashier, expenses / supplier payments / customer receipts
     // come from drawer attribution for THEIR till only (the My
     // Today definition), movements filter to their counter.
-    const ownTillCounterNo = scope.cashierScoped
-      ? await ensureTillCounterNo(client, session.tenantId, session.userId)
-      : null;
     const tillCounter = ownTillCounterNo !== null
       ? ` AND counter_no = $${tillVals.push(ownTillCounterNo)}`
       : "";
@@ -572,7 +601,7 @@ export async function GET(req: Request) {
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total FROM expenses
         WHERE expense_date = $1::date AND status = 'active'
           AND paid_from = 'cash' AND source_cash_count_id IS NULL${tillBranch}`,
-      tillVals,
+      tillVals.slice(0, scope.branchId !== null ? 2 : 1),
     );
     const tillRecRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total
@@ -597,14 +626,14 @@ export async function GET(req: Request) {
          FROM supplier_transactions
         WHERE kind = 'payment' AND payment_method = 'cash'
           AND ${shiftDateSql("created_at", shift)} = $1::date${tillBranch}`,
-      tillVals,
+      tillVals.slice(0, scope.branchId !== null ? 2 : 1),
     );
     const tillCustRes = await client.query(
       `SELECT COALESCE(SUM(-amount_paisa), 0) AS total
          FROM credit_transactions
         WHERE kind = 'payment' AND payment_method = 'cash'
           AND ${shiftDateSql("created_at", shift)} = $1::date${tillBranch}`,
-      tillVals,
+      tillVals.slice(0, scope.branchId !== null ? 2 : 1),
     );
     const todaySupplierCashPaisa =
       todayOwnMoney?.supplier_payments_paisa ?? num(tillSupRes.rows[0]?.total);
@@ -847,6 +876,58 @@ export async function GET(req: Request) {
       return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
     }));
 
+    // (Mix3 B) Tills with sales/money but no session row that
+    // day get a synthesized row, else their hisaab vanishes from
+    // Counter History totals while Day Close carries it.
+    const mvVals: unknown[] = [chRange.from, chRange.to];
+    const mvBranch = scope.branchId !== null
+      ? ` AND branch_id = $${mvVals.push(scope.branchId)}`
+      : "";
+    const mvRes = await client.query(
+      `SELECT branch_id, counter_no,
+              ${businessShiftDateSql("business_date", "created_at", shift)}::text AS business_date,
+              COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'receiving' AND payment_method = 'cash'), 0) AS receiving_paisa,
+              COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'owner_cash_out' AND payment_method = 'cash'), 0) AS head_office_out_paisa,
+              COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'safe_drop'), 0) AS safe_drops_paisa,
+              COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'bank_deposit'), 0) AS bank_deposits_paisa
+         FROM retail_cash_movements
+        WHERE source_cash_count_id IS NULL
+          AND ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date
+          AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date${mvBranch}
+        GROUP BY branch_id, counter_no, 3`,
+      mvVals,
+    );
+    const movementBuckets = new Map<string, CounterHistoryMovementBucket>(
+      mvRes.rows.map((r) => [
+        counterSessionKey(
+          (r.branch_id as string | null) ?? null,
+          num(r.counter_no),
+          String(r.business_date).slice(0, 10),
+        ),
+        {
+          receiving_paisa: num(r.receiving_paisa ?? 0),
+          head_office_out_paisa: num(r.head_office_out_paisa ?? 0),
+          safe_drops_paisa: num(r.safe_drops_paisa ?? 0),
+          bank_deposits_paisa: num(r.bank_deposits_paisa ?? 0),
+        },
+      ]),
+    );
+    const ownKeyOnly = <T,>(map: Map<string, T>): Map<string, T> =>
+      ownTillCounterNo === null
+        ? map
+        : new Map(
+            [...map].filter(
+              ([key]) => Number(key.split("::")[1]) === ownTillCounterNo,
+            ),
+          );
+    const counterHistoryFull = synthesizeMissingSessionRows(
+      counterHistory,
+      ownKeyOnly(saleBuckets),
+      ownKeyOnly(moneyBuckets),
+      ownKeyOnly(movementBuckets),
+      new Map(meta.branches.map((b) => [b.id, b.name])),
+    );
+
     // (Mix audit Dec 17, B10) Current session state, separate
     // from the filtered range: today's sessions in branch scope
     // (whoever opened them) decide Session ON/OFF + Open button.
@@ -914,7 +995,8 @@ export async function GET(req: Request) {
               s.discount_paisa, s.total_paisa, s.amount_received_paisa,
               s.returned_paisa, s.returned_refund_paisa,
               s.returned_credit_paisa, s.returned_gross_paisa,
-              s.returned_discount_paisa, s.return_offset_paisa
+              s.returned_discount_paisa, s.return_offset_paisa,
+              ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
@@ -935,6 +1017,8 @@ export async function GET(req: Request) {
       amount_received_paisa: num(r.amount_received_paisa),
       returned_paisa: num(r.returned_paisa),
       returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
       returned_credit_paisa: num(r.returned_credit_paisa),
       returned_gross_paisa: num(r.returned_gross_paisa),
       returned_discount_paisa: num(r.returned_discount_paisa),
@@ -943,7 +1027,11 @@ export async function GET(req: Request) {
       branch_name: (r.branch_name as string | null) ?? null,
       sale_date: selRange.from,
     }));
-    const selTotals = summarizeRetailSales(selRows, "branch").totals;
+    const selTotals = summarizeRetailSales(
+      selRows,
+      "branch",
+      await manualFor(selRange.from, selRange.to),
+    ).totals;
     const selItemsParams: unknown[] = [selRange.from, selRange.to];
     const selItemsRes = await client.query(
       `SELECT i.base_qty, p.cost_paisa
@@ -966,12 +1054,12 @@ export async function GET(req: Request) {
       `SELECT COALESCE(SUM(amount_paisa),0) AS total FROM expenses
         WHERE expense_date >= $1::date AND expense_date <= $2::date
           AND status='active' AND paid_from='cash' AND source_cash_count_id IS NULL${selBranch}`,
-      selMoneyParams,
+      selMoneyParams.slice(0, scope.branchId !== null ? 3 : 2),
     );
     const selAllExpRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa),0) AS total FROM expenses
         WHERE expense_date >= $1::date AND expense_date <= $2::date AND status='active'${selBranch}`,
-      selMoneyParams,
+      selMoneyParams.slice(0, scope.branchId !== null ? 3 : 2),
     );
     const selMovRes = await client.query(
       `SELECT kind, COALESCE(SUM(amount_paisa),0) AS total FROM retail_cash_movements
@@ -986,14 +1074,14 @@ export async function GET(req: Request) {
         WHERE kind='payment' AND payment_method='cash'
           AND ${shiftDateSql("created_at", shift)} >= $1::date
           AND ${shiftDateSql("created_at", shift)} <= $2::date${selBranch}`,
-      selMoneyParams,
+      selMoneyParams.slice(0, scope.branchId !== null ? 3 : 2),
     );
     const selCustRes = await client.query(
       `SELECT COALESCE(SUM(-amount_paisa),0) AS total FROM credit_transactions
         WHERE kind='payment' AND payment_method='cash'
           AND ${shiftDateSql("created_at", shift)} >= $1::date
           AND ${shiftDateSql("created_at", shift)} <= $2::date${selBranch}`,
-      selMoneyParams,
+      selMoneyParams.slice(0, scope.branchId !== null ? 3 : 2),
     );
     const selected = {
       from: selRange.from,
@@ -1008,7 +1096,7 @@ export async function GET(req: Request) {
       card_paisa: selTotals.card_paisa,
       credit_paisa: selTotals.credit_paisa,
       split_paisa: selTotals.split_paisa,
-      profit_estimate_paisa: grossProfitEstimatePaisa(selTotals.total_paisa, selItems),
+      profit_estimate_paisa: canSeeProfit ? grossProfitEstimatePaisa(selTotals.total_paisa, selItems) : null,
       items_sold: selItems.reduce((sum, i) => sum + i.base_qty, 0),
       cash_expenses_paisa:
         selOwnMoney?.expenses_paisa ?? num(selExpRes.rows[0]?.total),
@@ -1044,6 +1132,12 @@ export async function GET(req: Request) {
           t.branch_id === null ||
           t.branch_id === scope.branchId,
       );
+    // (Mix3 B) See profit tick: a ticked counter gets sales /
+    // drawer figures, never profit or cost-value figures.
+    if (!canSeeProfit) {
+      for (const pt of dailySeries) (pt as { profit_paisa: number | null }).profit_paisa = null;
+      for (const per of businessPeriods) (per as { profit_paisa: number | null }).profit_paisa = null;
+    }
     const viewerTillCounterNo =
       ownTillCounterNo ??
       (await ensureTillCounterNo(client, session.tenantId, session.userId));
@@ -1056,8 +1150,8 @@ export async function GET(req: Request) {
       counter_history: {
         // Purani unclosed rows ON nahi, Closed (owner Dec 17):
         // ON sirf aaj ki latest khuli session, card aur table dono.
-        sessions: normalizeSessionStatuses(counterHistory, date, currentSessions),
-        counters: summarizeCounterHistory(counterHistory, tills, date, currentSessions),
+        sessions: normalizeSessionStatuses(counterHistoryFull, date, currentSessions),
+        counters: summarizeCounterHistory(counterHistoryFull, tills, date, currentSessions),
         truncated: counterHistoryTruncated,
         limit: HIST_LIMIT,
       },
@@ -1073,7 +1167,7 @@ export async function GET(req: Request) {
         periods: businessPeriods,
         today: {
           sales_paisa: totals.total_paisa,
-          profit_paisa: grossProfitEstimate,
+          profit_paisa: canSeeProfit ? grossProfitEstimate : null,
           items_sold: itemsSoldToday,
           bills: totals.bills,
         },
@@ -1081,14 +1175,15 @@ export async function GET(req: Request) {
           customers_to_get_paisa: customersToGet,
           suppliers_to_give_paisa: suppliersToGive,
           total_expense_paisa: totalExpenseAllTimePaisa,
-          stock_value_paisa: stock.stock_value_paisa,
+          stock_value_paisa: canSeeProfit ? stock.stock_value_paisa : null,
         },
         stock: {
-          value_with_profit_paisa: stockValues.value_with_profit_paisa,
-          wholesale_profit_paisa: stockValues.wholesale_profit_paisa,
-          profit_after_sale_paisa: stockValues.profit_after_sale_paisa,
-          profit_after_sale_wholesale_paisa:
-            stockValues.profit_after_sale_wholesale_paisa,
+          value_with_profit_paisa: canSeeProfit ? stockValues.value_with_profit_paisa : null,
+          wholesale_profit_paisa: canSeeProfit ? stockValues.wholesale_profit_paisa : null,
+          profit_after_sale_paisa: canSeeProfit ? stockValues.profit_after_sale_paisa : null,
+          profit_after_sale_wholesale_paisa: canSeeProfit
+            ? stockValues.profit_after_sale_wholesale_paisa
+            : null,
         },
       },
       today: {
@@ -1112,7 +1207,7 @@ export async function GET(req: Request) {
         credit_paisa: totals.credit_paisa,
         split_paisa: totals.split_paisa,
       },
-      gross_profit_estimate_paisa: grossProfitEstimate,
+      gross_profit_estimate_paisa: canSeeProfit ? grossProfitEstimate : null,
       stock,
       stock_by_branch: stockByBranch,
       credit: {
@@ -1125,7 +1220,7 @@ export async function GET(req: Request) {
       xona: {
         month: monthPrefix,
         total_sale_paisa: monthTotal.sales_paisa,
-        total_profit_estimate_paisa: monthTotal.profit_paisa,
+        total_profit_estimate_paisa: canSeeProfit ? monthTotal.profit_paisa : null,
         pending_payment_paisa: totalOutstanding,
         total_expense_paisa: totalExpensePaisa,
         monthly: {

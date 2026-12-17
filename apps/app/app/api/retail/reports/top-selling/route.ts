@@ -11,7 +11,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requirePermission } from "@/lib/retail-permissions";
+import { fetchMyPermissions, requirePermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -119,8 +119,15 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
   });
   if (report === null) return badRequest("Unknown branch");
 
+  const canSeeProfit = (await fetchMyPermissions(session)).includes("profit_view");
   return NextResponse.json({
     ...report,
+    rows: canSeeProfit
+      ? report.rows
+      : report.rows.map((r) => ({ ...r, profit_paisa: null, cost_paisa: null })),
+    totals: canSeeProfit
+      ? report.totals
+      : { ...report.totals, profit_paisa: null },
     branches,
     branch_filter: requestedBranchId ?? "all",
   });

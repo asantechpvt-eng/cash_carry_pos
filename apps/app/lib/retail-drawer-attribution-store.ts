@@ -20,6 +20,24 @@ import {
 } from "@/lib/retail-drawer-attribution";
 import { shiftDateSql, type ShiftSettings } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import type { DayCloseManualReturnRow } from "@/lib/retail-day-close";
+
+/** Manual/cross refunds as summarizeDayClose rows (one mapping
+ *  for Day Close, dashboard, sales report, exports, Z slip). */
+export function manualReturnRows(
+  data: Pick<DrawerAttributionData, "manualReturns">,
+): DayCloseManualReturnRow[] {
+  return data.manualReturns.map((mr) => ({
+    cashier_user_id: mr.cashier_user_id,
+    cashier_name: mr.cashier_name,
+    total_paisa: mr.total_paisa,
+    refund_paisa: mr.refund_paisa,
+    counter_no: mr.counter_no,
+    branch_id: mr.branch_id,
+    business_date: mr.business_date,
+    cash_only: mr.cash_only === true,
+  }));
+}
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);

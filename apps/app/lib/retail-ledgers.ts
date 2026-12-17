@@ -24,6 +24,13 @@
 // Money is integer paisa everywhere.
 
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
+import {
+  addDaysIso,
+  currentShiftDate,
+  karachiInstant,
+  shiftBucketRange,
+  type ShiftSettings,
+} from "./retail-shift-time.ts";
 
 // ---------------------------------------------------------------------------
 // Date ranges
@@ -69,61 +76,53 @@ export interface RangeBounds {
   to: Date;
 }
 
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
-function startOfMonth(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), 1);
-}
-
-function startOfYear(d: Date): Date {
-  return new Date(d.getFullYear(), 0, 1);
-}
-
-const DAY_MS = 86_400_000;
-
 /**
- * Day bounds for a range against `now`, in the server's local day
- * (PKT on the VPS — the same day the till and the day-close use).
- * Returns null for "all-time": no bounds, every row counts.
+ * Bounds for a range against `now` (mix3 B): presets are SHIFT
+ * dates (owner Dec 10, 07:00-03:00 Karachi) — the same "today"
+ * as My Today / Day Close / drawer, so a 01:30 AM payment is in
+ * Yesterday's ledger activity and yesterday's drawer, never
+ * split across two definitions. Server-local calendar days also
+ * broke in the UTC container (05:00 PKT boundary). Custom
+ * From/To stay Karachi calendar days (explicit statement dates).
  */
 export function ledgerRangeBounds(
   range: LedgerRange,
   now: Date = new Date(),
+  settings?: ShiftSettings,
 ): RangeBounds | null {
+  if (range === "all-time" || range === "custom") return null;
+  const today = currentShiftDate(now, settings);
+  const bucket = (date: string): RangeBounds => {
+    const b = shiftBucketRange(date, settings);
+    return { from: b.start, to: b.end };
+  };
   switch (range) {
-    case "all-time":
-      return null;
-    case "today": {
-      const from = startOfDay(now);
-      return { from, to: new Date(from.getTime() + DAY_MS) };
-    }
-    case "yesterday": {
-      const from = new Date(startOfDay(now).getTime() - DAY_MS);
-      return { from, to: new Date(from.getTime() + DAY_MS) };
-    }
-    case "last-7-days": {
-      const to = new Date(startOfDay(now).getTime() + DAY_MS);
-      return { from: new Date(to.getTime() - 7 * DAY_MS), to };
-    }
-    case "this-month": {
-      const from = startOfMonth(now);
-      const to = new Date(from.getFullYear(), from.getMonth() + 1, 1);
-      return { from, to };
-    }
-    case "this-year": {
-      const from = startOfYear(now);
-      return { from, to: new Date(from.getFullYear() + 1, 0, 1) };
-    }
+    case "today":
+      return bucket(today);
+    case "yesterday":
+      return bucket(addDaysIso(today, -1));
+    case "last-7-days":
+      return {
+        from: bucket(addDaysIso(today, -6)).from,
+        to: bucket(today).to,
+      };
+    case "this-month":
+      return {
+        from: bucket(`${today.slice(0, 8)}01`).from,
+        to: bucket(today).to,
+      };
+    case "this-year":
+      return {
+        from: bucket(`${today.slice(0, 4)}-01-01`).from,
+        to: bucket(today).to,
+      };
     case "last-year": {
-      const from = new Date(now.getFullYear() - 1, 0, 1);
-      return { from, to: new Date(now.getFullYear(), 0, 1) };
+      const y = Number(today.slice(0, 4)) - 1;
+      return {
+        from: bucket(`${y}-01-01`).from,
+        to: bucket(`${y}-12-31`).to,
+      };
     }
-    case "custom":
-      // Custom has no preset bounds — resolveLedgerBounds routes it
-      // to customLedgerBounds(from, to). Unreachable in practice.
-      return null;
   }
 }
 
@@ -158,11 +157,9 @@ export function customLedgerBounds(
 ): RangeBounds | null {
   if (!isRealLedgerDate(from) || !isRealLedgerDate(to)) return null;
   if (from > to) return null;
-  const [fy, fm, fd] = from.split("-").map(Number);
-  const [ty, tm, td] = to.split("-").map(Number);
   return {
-    from: new Date(fy, fm - 1, fd),
-    to: new Date(ty, tm - 1, td + 1),
+    from: karachiInstant(from, "00:00"),
+    to: karachiInstant(addDaysIso(to, 1), "00:00"),
   };
 }
 
@@ -176,9 +173,10 @@ export function resolveLedgerBounds(
   range: LedgerRange,
   from?: string,
   to?: string,
+  settings?: ShiftSettings,
 ): RangeBounds | null {
   if (range === "custom") return customLedgerBounds(from ?? "", to ?? "");
-  return ledgerRangeBounds(range);
+  return ledgerRangeBounds(range, new Date(), settings);
 }
 
 /** Display label for a range — custom shows the chosen dates. */

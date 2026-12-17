@@ -34,6 +34,10 @@ import {
   writeRetailBranchSelection,
 } from "@/lib/retail-branch-selection";
 import { formatPaisa } from "@/lib/money";
+
+/** Profit/cost figures are null without the See profit tick. */
+const fmtProfit = (v: number | null | undefined) =>
+  v === null || v === undefined ? "—" : formatPaisa(v);
 import { saleMethodDisplay } from "@/lib/retail-sales-page";
 import {
   IconAccounting,
@@ -88,7 +92,7 @@ interface GroupRow {
 interface XonaDailyPoint {
   date: string;
   sales_paisa: number;
-  profit_paisa: number;
+  profit_paisa: number | null;
   bills: number;
 }
 interface XonaWeekBar {
@@ -107,7 +111,7 @@ interface XonaTopProduct {
 interface XonaBlock {
   month: string;
   total_sale_paisa: number;
-  total_profit_estimate_paisa: number;
+  total_profit_estimate_paisa: number | null;
   pending_payment_paisa: number;
   total_expense_paisa: number;
   monthly: {
@@ -123,7 +127,7 @@ interface XonaBlock {
 }
 interface BusinessPeriod {
   sales_paisa: number;
-  profit_paisa: number;
+  profit_paisa: number | null;
   bills: number;
 }
 interface BusinessBlock {
@@ -135,7 +139,7 @@ interface BusinessBlock {
   };
   today: {
     sales_paisa: number;
-    profit_paisa: number;
+    profit_paisa: number | null;
     items_sold: number;
     bills: number;
   };
@@ -143,13 +147,13 @@ interface BusinessBlock {
     customers_to_get_paisa: number;
     suppliers_to_give_paisa: number;
     total_expense_paisa: number;
-    stock_value_paisa: number;
+    stock_value_paisa: number | null;
   };
   stock: {
-    value_with_profit_paisa: number;
-    wholesale_profit_paisa: number;
-    profit_after_sale_paisa: number;
-    profit_after_sale_wholesale_paisa: number;
+    value_with_profit_paisa: number | null;
+    wholesale_profit_paisa: number | null;
+    profit_after_sale_paisa: number | null;
+    profit_after_sale_wholesale_paisa: number | null;
   };
 }
 interface DashboardResponse {
@@ -159,7 +163,7 @@ interface DashboardResponse {
     gross_sales_paisa: number; returns_paisa: number; net_sales_paisa: number;
     discount_paisa: number; total_paisa: number; cash_paisa: number;
     card_paisa: number; credit_paisa: number; split_paisa: number;
-    profit_estimate_paisa: number; items_sold: number;
+    profit_estimate_paisa: number | null; items_sold: number;
     cash_expenses_paisa: number; total_expenses_paisa: number;
     receiving_paisa: number; head_office_out_paisa: number;
     supplier_payments_paisa: number; customer_receipts_paisa: number;
@@ -194,10 +198,10 @@ interface DashboardResponse {
     credit_paisa: number;
     split_paisa: number;
   };
-  gross_profit_estimate_paisa: number;
+  gross_profit_estimate_paisa: number | null;
   stock: {
     total_products: number;
-    stock_value_paisa: number;
+    stock_value_paisa: number | null;
     low_stock_count: number;
     expiring_soon_count: number;
     expired_count: number;
@@ -298,7 +302,7 @@ interface DashboardResponse {
   stock_by_branch?: {
     branch_id: string | null;
     branch_name: string | null;
-    stock_value_paisa: number;
+    stock_value_paisa: number | null;
     batch_count: number;
   }[];
   credit_by_branch?: {
@@ -522,7 +526,7 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
   const PR = 22;
   const PT = 18;
   const PB = 26;
-  const minProfit = Math.min(0, ...points.map((p) => p.profit_paisa));
+  const minProfit = Math.min(0, ...points.map((p) => p.profit_paisa ?? 0));
   const range = maxSales - minProfit || 1;
   const x = (i: number) =>
     points.length <= 1
@@ -530,7 +534,7 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
       : PL + (i * (W - PL - PR)) / (points.length - 1);
   const y = (v: number) => PT + (1 - (v - minProfit) / range) * (H - PT - PB);
   const salesPts = points.map((p, i) => ({ x: x(i), y: y(p.sales_paisa) }));
-  const profitPts = points.map((p, i) => ({ x: x(i), y: y(p.profit_paisa) }));
+  const profitPts = points.map((p, i) => ({ x: x(i), y: y(p.profit_paisa ?? 0) }));
   const salesPath = smoothPath(salesPts);
   const profitPath = smoothPath(profitPts);
   const last = points.length - 1;
@@ -608,21 +612,21 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
         </text>
         <text
           x={x(last) - 6}
-          y={Math.min(H - PB - 2, y(points[last].profit_paisa) + 14)}
+          y={Math.min(H - PB - 2, y(points[last].profit_paisa ?? 0) + 14)}
           textAnchor="end"
           fontSize={10}
           fontWeight={700}
           fill="#fbbf24"
         >
-          {formatPaisa(points[last].profit_paisa)}
+          {fmtProfit(points[last].profit_paisa)}
         </text>
         {points.map((p, i) => (
           <g key={p.date}>
-            <circle cx={x(i)} cy={y(p.profit_paisa)} r={3} fill="#fbbf24">
-              <title>{`${p.date} profit (estimate): ${formatPaisa(p.profit_paisa)}`}</title>
+            <circle cx={x(i)} cy={y(p.profit_paisa ?? 0)} r={3} fill="#fbbf24">
+              <title>{`${p.date} profit (estimate): ${fmtProfit(p.profit_paisa)}`}</title>
             </circle>
             <circle cx={x(i)} cy={y(p.sales_paisa)} r={3.5} fill="#34d399">
-              <title>{`${p.date}: sales ${formatPaisa(p.sales_paisa)} · profit (estimate) ${formatPaisa(p.profit_paisa)} · ${p.bills} bills`}</title>
+              <title>{`${p.date}: sales ${formatPaisa(p.sales_paisa)} · profit (estimate) ${fmtProfit(p.profit_paisa)} · ${p.bills} bills`}</title>
             </circle>
             {i % 2 === 0 && (
               <text x={x(i)} y={H - 8} textAnchor="middle" fontSize={10} fill="var(--color-faint, #8a93a6)">
@@ -1638,7 +1642,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 key={label}
                 label={label}
                 value={formatPaisa(period.sales_paisa)}
-                sub={`Total Profit (estimate) ${formatPaisa(period.profit_paisa)} · ${period.bills} bill${period.bills === 1 ? "" : "s"}`}
+                sub={`Total Profit (estimate) ${fmtProfit(period.profit_paisa)} · ${period.bills} bill${period.bills === 1 ? "" : "s"}`}
                 icon={<IconBanknote className="h-[18px] w-[18px]" />}
               />
             ))}
@@ -1654,7 +1658,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
             return (
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <StatCard label="Net Sales" value={formatPaisa(sel?.net_sales_paisa ?? data.business.today.sales_paisa)} sub={`${bills} bill${bills === 1 ? "" : "s"} · Gross ${formatPaisa(sel?.gross_sales_paisa ?? 0)} − Returns ${formatPaisa(sel?.returns_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
-                <StatCard label="Total Profit (Estimate)" value={formatPaisa(sel?.profit_estimate_paisa ?? data.business.today.profit_paisa)} sub="Sales minus sold lines at current product cost" icon={<IconReports className="h-[18px] w-[18px]" />} />
+                <StatCard label="Total Profit (Estimate)" value={fmtProfit(sel ? sel.profit_estimate_paisa : data.business.today.profit_paisa)} sub="Sales minus sold lines at current product cost" icon={<IconReports className="h-[18px] w-[18px]" />} />
                 <StatCard label="Items Sold" value={fmtUnits(sel?.items_sold ?? data.business.today.items_sold)} sub={`${bills} bill${bills === 1 ? "" : "s"} · quantity sold`} icon={<IconOrders className="h-[18px] w-[18px]" />} />
                 <StatCard label="Expenses" value={minus(sel?.total_expenses_paisa ?? 0)} sub={`Cash expense ${minus(sel?.cash_expenses_paisa ?? 0)}`} icon={<IconAccounting className="h-[18px] w-[18px]" />} />
                 <StatCard label="Cash Sale (Cash+)" value={formatPaisa(sel?.cash_paisa ?? 0)} sub={`Customer receipts +${formatPaisa(sel?.customer_receipts_paisa ?? 0)} · Receiving +${formatPaisa(sel?.receiving_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
@@ -1686,7 +1690,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
             />
             <StatCard
               label="Total Stock Value (No Profit)"
-              value={formatPaisa(data.business.balances.stock_value_paisa)}
+              value={fmtProfit(data.business.balances.stock_value_paisa)}
               sub="On-hand stock at batch cost"
               icon={<IconInventory className="h-[18px] w-[18px]" />}
             />
@@ -1695,25 +1699,25 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
               label="Total Stock Value With Profit"
-              value={formatPaisa(data.business.stock.value_with_profit_paisa)}
+              value={fmtProfit(data.business.stock.value_with_profit_paisa)}
               sub="On-hand stock at sale prices"
               icon={<IconInventory className="h-[18px] w-[18px]" />}
             />
             <StatCard
               label="Total Stock Value Wholesale Profit"
-              value={formatPaisa(data.business.stock.wholesale_profit_paisa)}
+              value={fmtProfit(data.business.stock.wholesale_profit_paisa)}
               sub="On-hand stock at wholesale prices"
               icon={<IconInventory className="h-[18px] w-[18px]" />}
             />
             <StatCard
               label="Profit After Sale (Sale Price)"
-              value={formatPaisa(data.business.stock.profit_after_sale_paisa)}
+              value={fmtProfit(data.business.stock.profit_after_sale_paisa)}
               sub="Sale-price stock value minus batch cost"
               icon={<IconReports className="h-[18px] w-[18px]" />}
             />
             <StatCard
               label="Profit After Sale (Wholesale)"
-              value={formatPaisa(data.business.stock.profit_after_sale_wholesale_paisa)}
+              value={fmtProfit(data.business.stock.profit_after_sale_wholesale_paisa)}
               sub="Wholesale stock value minus batch cost"
               icon={<IconReports className="h-[18px] w-[18px]" />}
             />
@@ -1871,7 +1875,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
             />
             <StatCard
               label="Total Profit (Estimate)"
-              value={formatPaisa(data.xona.total_profit_estimate_paisa)}
+              value={fmtProfit(data.xona.total_profit_estimate_paisa)}
               sub="This month's sales minus sold lines at current product cost"
               icon={<IconReports className="h-[18px] w-[18px]" />}
             />
@@ -1954,13 +1958,13 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
             />
             <StatCard
               label="Gross Profit (Estimate)"
-              value={formatPaisa(data.gross_profit_estimate_paisa)}
+              value={fmtProfit(data.gross_profit_estimate_paisa)}
               sub="Today's total minus sold lines at current product cost"
               icon={<IconReports className="h-[18px] w-[18px]" />}
             />
             <StatCard
               label="Stock Value"
-              value={formatPaisa(data.stock.stock_value_paisa)}
+              value={fmtProfit(data.stock.stock_value_paisa)}
               sub={`${data.stock.total_products} products · at batch cost`}
               icon={<IconInventory className="h-[18px] w-[18px]" />}
             />
@@ -2037,7 +2041,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   <StatCard
                     key={row.branch_id ?? "branch"}
                     label={row.branch_name ?? "Unknown branch"}
-                    value={formatPaisa(row.stock_value_paisa)}
+                    value={fmtProfit(row.stock_value_paisa)}
                     sub={`${row.batch_count} batch${row.batch_count === 1 ? "" : "es"} in stock`}
                     icon={<IconInventory className="h-[18px] w-[18px]" />}
                   />

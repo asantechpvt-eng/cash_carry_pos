@@ -229,7 +229,7 @@ export default function SalesApp() {
       <ReportPrintShell title="Sales">
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-5">
         <StatCard label="Total Sales" value={formatPaisa(totals.total_paisa)} sub={`${totals.bills} completed bills`} icon={<span aria-hidden>Rs</span>} />
-        <StatCard label="Profit (est.)" value={formatPaisa(totals.profit_paisa)} sub="Total minus lines at current cost" icon={<span aria-hidden>◈</span>} />
+        <StatCard label="Profit (est.)" value={totals.profit_paisa === null ? "—" : formatPaisa(totals.profit_paisa)} sub="Total minus lines at current cost" icon={<span aria-hidden>◈</span>} />
         <StatCard label="Paid" value={formatPaisa(totals.paid_paisa)} sub="Received on these bills" icon={<span aria-hidden>✓</span>} />
         <StatCard label="Pending" value={formatPaisa(totals.pending_paisa)} sub="Still owed on these bills" icon={<span aria-hidden>◷</span>} />
         <StatCard label="Units Sold" value={String(totals.units)} sub="Base units across all bills" icon={<span aria-hidden>▦</span>} />
@@ -339,7 +339,7 @@ export default function SalesApp() {
                       </td>
                       <td className={tdNumCls}>{formatPaisa(split.paid_paisa)}</td>
                       <td className={tdNumCls}>{formatPaisa(split.pending_paisa)}</td>
-                      <td className={tdNumCls}>{voided ? "—" : formatPaisa(r.profit_paisa)}</td>
+                      <td className={tdNumCls}>{voided || r.profit_paisa === null ? "—" : formatPaisa(r.profit_paisa)}</td>
                       <td className={tdCls}>
                         {saleTypeLabel(r.rate_type)}
                         <span className="block text-xs text-faint">{saleMethodDisplay(r.payment_method, r.split_legs, formatPaisa)}</span>

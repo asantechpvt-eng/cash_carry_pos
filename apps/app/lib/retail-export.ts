@@ -1749,8 +1749,8 @@ export function monthlyExportTable(months: readonly MonthlyRow[], year: number):
   const totals = months.reduce(
     (t, m) => ({
       revenue: t.revenue + m.revenue_paisa,
-      cost: t.cost + m.cost_paisa,
-      profit: t.profit + m.profit_paisa,
+      cost: t.cost + (m.cost_paisa ?? 0),
+      profit: t.profit + (m.profit_paisa ?? 0),
       bills: t.bills + m.bills,
     }),
     { revenue: 0, cost: 0, profit: 0, bills: 0 },
@@ -1765,8 +1765,8 @@ export function monthlyExportTable(months: readonly MonthlyRow[], year: number):
       { key: "profit_paisa", header: "Profit (est.) (Rs)", format: "money" },
       { key: "bills", header: "Bills", format: "int" },
     ],
-    rows: months.map((m) => [m.label, m.revenue_paisa, m.cost_paisa, m.profit_paisa, m.bills]),
-    totals: ["Total", totals.revenue, totals.cost, totals.profit, totals.bills],
+    rows: months.map((m) => [m.label, m.revenue_paisa, m.cost_paisa ?? "", m.profit_paisa ?? "", m.bills]),
+    totals: ["Total", totals.revenue, months.some((m) => m.cost_paisa === null) ? "" : totals.cost, months.some((m) => m.profit_paisa === null) ? "" : totals.profit, totals.bills],
   };
 }
 
@@ -1798,7 +1798,7 @@ export function topSellingExportTable(
     ],
     rows: rows.map((r) => [
       r.rank, r.product_name, r.units_sold, r.bills,
-      r.avg_price_paisa, r.revenue_paisa, r.profit_paisa,
+      r.avg_price_paisa, r.revenue_paisa, r.profit_paisa ?? "",
       r.stock_qty ?? 0, r.daily_rate ?? 0, r.days_cover ?? "",
       reorderStatusLabel(r.reorder_status),
     ]),
@@ -3193,13 +3193,13 @@ export interface DashboardExportInput {
   today_card_paisa: number;
   today_credit_paisa: number;
   today_split_paisa: number;
-  gross_profit_estimate_paisa: number;
+  gross_profit_estimate_paisa: number | null;
   month_total_sale_paisa: number;
-  month_total_profit_estimate_paisa: number;
+  month_total_profit_estimate_paisa: number | null;
   month_total_expense_paisa: number;
   customers_to_get_paisa: number;
   suppliers_to_give_paisa: number;
-  stock_value_paisa: number;
+  stock_value_paisa: number | null;
   credit_outstanding_paisa: number;
   by_branch: readonly DashboardExportBranchRow[];
   recent_sales: readonly DashboardExportRecentSale[];
@@ -3216,7 +3216,7 @@ export interface DashboardExportInput {
 export function dashboardExportTable(input: DashboardExportInput): ExportTable {
   const rows: unknown[][] = [
     ["Today's summary", "Total sales", input.today_bills, input.today_total_paisa],
-    ["Today's summary", "Gross profit (estimate)", "", input.gross_profit_estimate_paisa],
+    ["Today's summary", "Gross profit (estimate)", "", input.gross_profit_estimate_paisa ?? ""],
     ["Today's summary", "Gross sales", "", input.today_gross_paisa],
     ["Today's summary", "Discount", "", input.today_discount_paisa],
     ["Today's summary", "Cash", "", input.today_cash_paisa],
@@ -3224,11 +3224,11 @@ export function dashboardExportTable(input: DashboardExportInput): ExportTable {
     ["Today's summary", "Credit", "", input.today_credit_paisa],
     ["Today's summary", "Split bills (in Cash/Card/Credit above)", "", input.today_split_paisa],
     ["This month", "Total sale", "", input.month_total_sale_paisa],
-    ["This month", "Total profit (estimate)", "", input.month_total_profit_estimate_paisa],
+    ["This month", "Total profit (estimate)", "", input.month_total_profit_estimate_paisa ?? ""],
     ["This month", "Total expense", "", input.month_total_expense_paisa],
     ["Balances", "Customers to get", "", input.customers_to_get_paisa],
     ["Balances", "Payable", "", input.suppliers_to_give_paisa],
-    ["Balances", "Stock value (at cost)", "", input.stock_value_paisa],
+    ["Balances", "Stock value (at cost)", "", input.stock_value_paisa ?? ""],
     ["Balances", "Credit outstanding", "", input.credit_outstanding_paisa],
   ];
   for (const b of input.by_branch) {
