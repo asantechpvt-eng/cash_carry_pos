@@ -250,3 +250,53 @@ test("disconnected counter is refused the LAN update package", async (t) => {
   const res = await fetch(`http://127.0.0.1:${port}/package.exe`);
   assert.equal(res.status, 403);
 });
+
+// Owner Dec 17 Linux app: mixed Windows/Linux shop mein galat
+// platform ka package kabhi counter par nahi jana chahye.
+test("linux package is separate: linux counter never gets the .exe", async () => {
+  const { buildUpdateHelperSh, manifestFileName, feedFileName } = require("./lan-update.cjs");
+  assert.equal(packageFileName("1.1.83", "linux"), "CashCarry-Offline-POS-1.1.83.AppImage");
+  assert.equal(packageFileName("1.1.83"), "CashCarry-Offline-POS-Setup-1.1.83.exe");
+  assert.equal(manifestFileName("linux"), "manifest-linux.json");
+  assert.equal(feedFileName("linux"), "latest-linux.yml");
+  const mainDir = tempDir();
+  const winSrc = join(mainDir, "src.exe");
+  const linuxSrc = join(mainDir, "src.AppImage");
+  writeFileSync(winSrc, randomBytes(50_000));
+  writeFileSync(linuxSrc, randomBytes(60_000));
+  await storeUpdatePackage({ sourceFile: winSrc, version: "1.1.84", dir: mainDir });
+  const linuxManifest = await storeUpdatePackage({
+    sourceFile: linuxSrc, version: "1.1.84", dir: mainDir, platform: "linux",
+  });
+  assert.equal(linuxManifest.platform, "linux");
+  assert.equal(servablePackage(mainDir, "1.1.84", "linux").file, "CashCarry-Offline-POS-1.1.84.AppImage");
+  assert.equal(servablePackage(mainDir, "1.1.84").file, "CashCarry-Offline-POS-Setup-1.1.84.exe");
+  const server = createLanUpdateServer({ dir: mainDir, version: "1.1.84" });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  try {
+    const forLinux = await checkLanUpdate({
+      host: "127.0.0.1", port, currentVersion: "1.1.83", platform: "linux",
+    });
+    assert.equal(forLinux.file, "CashCarry-Offline-POS-1.1.84.AppImage");
+    const forWin = await checkLanUpdate({
+      host: "127.0.0.1", port, currentVersion: "1.1.83", platform: "win32",
+    });
+    assert.equal(forWin.file, "CashCarry-Offline-POS-Setup-1.1.84.exe");
+    const dest = await downloadLanUpdate({
+      host: "127.0.0.1", port, manifest: forLinux, destDir: tempDir(),
+    });
+    assert.equal(readFileSync(dest).length, 60_000);
+  } finally {
+    server.close();
+  }
+  const sh = buildUpdateHelperSh({
+    pid: 4242,
+    installer: "/home/owner/.config/CashCarryOfflinePOS/updates-download/CashCarry-Offline-POS-1.1.84.AppImage",
+    appImagePath: "/home/owner/POS.AppImage",
+  });
+  assert.match(sh, /kill -0 "\$PID"/);
+  assert.match(sh, /chmod \+x '\/home\/owner\/POS\.AppImage\.new'/);
+  assert.match(sh, /mv '\/home\/owner\/POS\.AppImage\.new' '\/home\/owner\/POS\.AppImage'/);
+  assert.match(sh, /nohup '\/home\/owner\/POS\.AppImage'/);
+});

@@ -5,15 +5,6 @@
     "directories": {
       "output": "dist"
     },
-    "extraResources": [
-      {
-        "filter": [
-          "**/*"
-        ],
-        "from": "../dist/win-stage/resources",
-        "to": "."
-      }
-    ],
     "files": [
       "main.cjs",
       "preload.cjs",
@@ -53,16 +44,75 @@
           "target": "nsis"
         }
       ],
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "extraResources": [
+        {
+          "filter": [
+            "**/*"
+          ],
+          "from": "../dist/win-stage/resources",
+          "to": "."
+        }
+      ]
     },
     "publish": [
       {
         "provider": "generic",
         "url": "https://cashcarry.asanaipos.com/offline-updates/"
       }
-    ]
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "executableName": "cash-carry-offline-pos",
+      "artifactName": "CashCarry-Offline-POS-${version}.${ext}",
+      "extraResources": [
+        {
+          "filter": [
+            "**/*"
+          ],
+          "from": "../dist/linux-stage/resources",
+          "to": "."
+        }
+      ],
+      "synopsis": "Cash & Carry Offline POS - counter, local database and POS-80 printer in one app",
+      "description": "Cash & Carry Offline POS: one app starts the POS, its local database and the POS-80 printer service. Main computer or counter, no internet needed to sell. Shop data stays in ~/.config/CashCarryOfflinePOS and is never deleted by update or uninstall.",
+      "maintainer": "AsanTech (Pvt) Ltd <info@asanaipos.com>",
+      "vendor": "AsanTech (Pvt) Ltd"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2t64 | libasound2",
+        "cups-client"
+      ],
+      "priority": "optional",
+      "compression": "gz"
+    }
   },
-  "description": "Cash & Carry Offline POS \u2014 counter, local database and POS-80 printer in one Windows app. No internet needed to sell.",
+  "description": "Cash & Carry Offline POS \u2014 counter, local database and POS-80 printer in one app (Windows and Linux). No internet needed to sell.",
   "devDependencies": {
     "electron": "33.2.1",
     "electron-builder": "25.1.8"
@@ -72,10 +122,12 @@
   "name": "cash-carry-offline-pos",
   "private": true,
   "scripts": {
-    "dist": "electron-builder --win nsis --x64"
+    "dist": "electron-builder --win nsis --x64",
+    "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
   "version": "1.1.85",
   "dependencies": {
     "electron-updater": "6.3.9"
-  }
+  },
+  "homepage": "https://cashcarry.asanaipos.com"
 }
