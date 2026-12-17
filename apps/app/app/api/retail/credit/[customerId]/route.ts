@@ -23,7 +23,7 @@ import { outstandingPurchases } from "@/lib/retail-payment-allocation";
 
 type Ctx = { params: Promise<{ customerId: string }> };
 
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "accountant"] as const;
 const SETTINGS_ROLES = ["owner", "supervisor"] as const;
 
 // GET /api/retail/credit/[customerId] — the customer's full ledger:

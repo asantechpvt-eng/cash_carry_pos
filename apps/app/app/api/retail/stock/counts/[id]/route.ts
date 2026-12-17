@@ -20,7 +20,7 @@ import { fetchCountDetail, saveCountEntry } from "@/lib/retail-stock-counts-stor
 // (057, Wave 1 c4). Owner + supervisor only. Blind counts hide the
 // expected quantities in the detail response until finalization
 // (handled in the store's view shaping).
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

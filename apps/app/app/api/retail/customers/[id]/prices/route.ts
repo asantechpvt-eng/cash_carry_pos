@@ -74,7 +74,7 @@ export async function PUT(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "prices");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"]);
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman"]);
   if (denied) return denied;
   const permDenied = await requirePermission(session, "price_change");
   if (permDenied) return permDenied;

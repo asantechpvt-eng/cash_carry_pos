@@ -27,7 +27,7 @@ import { isBranchScopedBusinessType } from "@/lib/branch-stock";
 // their branch (fetchReturnDetail.branch_id); anything else —
 // another branch, or a mixed / unattributed return — is a 404.
 // Only the owner sees all.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman", "accountant", "karigar"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

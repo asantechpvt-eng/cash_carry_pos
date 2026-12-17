@@ -31,7 +31,7 @@ import { createPurchaseReturn, fetchReturns } from "@/lib/retail-returns-store";
 // their branch when no line names a batch); head office sees all.
 // Retail is branch-scoped since Dec 8, 2026 (owner order: two
 // branches), so the list narrows per branch there too.
-const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier", "salesman", "accountant", "karigar"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();

@@ -19,7 +19,7 @@ import { scanAuditLine } from "@/lib/retail-audit-store";
 // already in this audit is returned as-is (no duplicate row); a
 // new product gets a fresh line. An unknown barcode is a plain
 // 404 ("Item not found") — the audit list is untouched.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

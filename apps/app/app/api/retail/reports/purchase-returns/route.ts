@@ -28,7 +28,7 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 // ?supplier_id, ?status=draft|sent|cancelled, ?q, ?branch and
 // ?page (100/page) narrow it. Owner/supervisor only, same gates
 // as the purchases report.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isRealDate(s: string): boolean {

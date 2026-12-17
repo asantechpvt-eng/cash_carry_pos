@@ -22,7 +22,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // recorded in stock_transfer_batches. Insufficient stock at the
 // source is a 409 and nothing is written — planning finishes before
 // any deduction is applied (see lib/retail-transfer-store.ts).
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

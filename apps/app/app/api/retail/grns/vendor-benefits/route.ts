@@ -20,8 +20,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // Behind retail_catalog (035 gate first). Reads owner/supervisor/
 // cashier; writes owner/supervisor (the GRN roles).
 
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman", "accountant", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 export async function GET() {
   const session = await requireSession();

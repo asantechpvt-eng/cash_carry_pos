@@ -251,3 +251,21 @@ test("till identity: Owner expense/payment Owner till par, Owner 2 alag, counter
   assert.equal(a.counters.get(1)?.expenses_paisa, 20000);
   assert.equal(a.unattributed.net_paisa, 0);
 });
+
+test("stale owner till 1: rent Rs2,222 Counter 1 drawer mein nahi (Dec 17)", () => {
+  const a = summarizeDrawerAttribution(
+    [
+      { kind: "expense", amount_paisa: 222200, created_by: "owner", created_by_role: "owner", till_counter_no: 1, business_date: DATE },
+    ],
+    [],
+    [],
+  );
+  assert.equal(a.counters.get(1), undefined);
+  assert.equal(a.unattributed.expenses_paisa, 222200);
+  // Counter 1 float Rs1,770 with no sale/expense stays Rs1,770,
+  // never -Rs452 from somebody else's rent.
+  assert.equal(
+    cashYouShouldHavePaisa({ floatPaisa: 177000, cashSalePaisa: 0, moneyReceivedPaisa: 0, expensesPaisa: 0, supplierPaymentsPaisa: 0, safeDropsPaisa: 0 }),
+    177000,
+  );
+});

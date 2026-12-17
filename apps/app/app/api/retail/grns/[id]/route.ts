@@ -34,8 +34,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // false the retail prices are withheld server-side, so a cashier
 // client cannot render a margin from them. The line purchase cost
 // itself was never hidden (the pre-C4 detail already returned it).
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman", "accountant", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

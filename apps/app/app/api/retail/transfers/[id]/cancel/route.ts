@@ -20,7 +20,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // flips. From in_transit, every dispatch allocation is returned to
 // its exact source batch in the same transaction. Received and
 // already-cancelled transfers cannot be cancelled (409).
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

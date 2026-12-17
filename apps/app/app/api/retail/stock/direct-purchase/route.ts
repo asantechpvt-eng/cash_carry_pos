@@ -43,7 +43,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 // on every line (owner Dec 7, 2026): a blank line saves with no
 // expiry; a given date must be today or later. Owner +
 // supervisor only, like every other GRN write.
-const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 /** A step failure inside the transaction: thrown so withTenant
  *  rolls everything back; the outer catch turns it into a 400. */

@@ -42,7 +42,7 @@ import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 //     no tenant_settings column for it), wa.me-normalised, or
 //     null when unset — the button then hides. One-tap only:
 //     nothing here sends anything.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);

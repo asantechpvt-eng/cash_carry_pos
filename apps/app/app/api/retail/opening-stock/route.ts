@@ -26,8 +26,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //           expiryDate? }], note?, locationId? } creates the entry
 //           AND applies it to stock_batches in one transaction
 //           (GRN merge rule: same product + batch + expiry sums).
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 export async function GET() {
   const session = await requireSession();

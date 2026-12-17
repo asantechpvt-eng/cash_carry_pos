@@ -50,7 +50,7 @@ export async function GET() {
   if (!session) return unauthorized();
   const denied = await gate(session);
   if (denied) return denied;
-  const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman", "accountant"]);
   if (roleDenied) return roleDenied;
   const permDenied = await requirePermission(session, "customer_receipt");
   if (permDenied) return permDenied;
@@ -71,7 +71,7 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const denied = await gate(session);
   if (denied) return denied;
-  const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman", "accountant"]);
   if (roleDenied) return roleDenied;
   const permDenied = await requirePermission(session, "customer_receipt");
   if (permDenied) return permDenied;
@@ -115,7 +115,7 @@ export async function PATCH(req: Request) {
   if (!session) return unauthorized();
   const denied = await gate(session);
   if (denied) return denied;
-  const roleDenied = await requireRole(session, ["owner", "supervisor"]);
+  const roleDenied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman", "accountant"]);
   if (roleDenied) return roleDenied;
   const permDenied = await requirePermission(session, "customer_receipt");
   if (permDenied) return permDenied;

@@ -74,7 +74,7 @@ import {
 // `stock_value_paisa` is kept as the batch-cost total (its old
 // meaning) for existing readers; `purchase_price_paisa` is the same
 // figure under the Xona card name.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();

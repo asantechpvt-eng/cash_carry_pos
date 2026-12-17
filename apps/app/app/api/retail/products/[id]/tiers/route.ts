@@ -23,7 +23,7 @@ import { fetchProductTiers, replaceProductTiers } from "@/lib/retail-tiers-store
 // 035 business-type gate first.
 
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

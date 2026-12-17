@@ -24,7 +24,7 @@ import { isBranchScopedBusinessType } from "@/lib/branch-stock";
 // (Phase B/D3) A branch-bound reader sees only transfers touching
 // their branch — anything else is a 404, so the transfer's
 // existence does not leak across branches. Only the owner sees all.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

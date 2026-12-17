@@ -79,7 +79,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "ledgers");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "accountant", "purchaser"]);
   if (denied) return denied;
   const permDenied = await requirePermission(session, "supplier_payment");
   if (permDenied) return permDenied;

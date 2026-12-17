@@ -33,7 +33,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "customers");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"]);
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman", "accountant"]);
   if (denied) return denied;
   const permDenied = await requirePermission(session, "customers_manage");
   if (permDenied) return permDenied;

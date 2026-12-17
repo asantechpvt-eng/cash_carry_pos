@@ -435,14 +435,14 @@ function splashWindow() {
     resizable: false,
     autoHideMenuBar: true,
     show: true,
-    backgroundColor: "#0f3d1e",
+    backgroundColor: "#3d0f0f",
     title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
   win.loadURL(
     "data:text/html;charset=utf-8," +
       encodeURIComponent(
-        `<body style="font-family:Segoe UI,Arial,sans-serif;background:#0f3d1e;color:#fff;
+        `<body style="font-family:Segoe UI,Arial,sans-serif;background:#3d0f0f;color:#fff;
           display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
           <h1 style="margin:0 0 8px">Cash &amp; Carry Offline POS</h1><p style="opacity:.7;margin:0 0 6px">Version ${VERSION}</p>
           <p id="status" style="opacity:.85;margin:0">Starting database, printer and counter…</p>
@@ -1193,9 +1193,9 @@ ipcMain.handle("offline:set-manual-main", async (_event, ip) => {
 function setupHtml() {
   return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  *{box-sizing:border-box} body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;
+  *{box-sizing:border-box} body{font-family:"Segoe UI",Arial,sans-serif;background:#3d0f0f;color:#fff;
   margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px}
-  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#3d0f0f;font-weight:800;
   font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:14px}
   h1{margin:0 0 6px;font-size:30px} .sub{opacity:.75;margin:0 0 28px;font-size:15px}
   .cards{display:flex;gap:18px;flex-wrap:wrap;justify-content:center}
@@ -1375,9 +1375,9 @@ function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true, exactHost = null
 function mainServerLoadingHtml() {
   return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#3d0f0f;color:#fff;display:flex;
   flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}
-  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#3d0f0f;font-weight:800;
   font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
   h1{margin:0 0 10px;font-size:30px} p{opacity:.85;margin:0;font-size:16px}
   .spin{width:34px;height:34px;border-radius:50%;border:4px solid rgba(255,255,255,.25);
@@ -1394,16 +1394,16 @@ function mainServerLoadingHtml() {
 function mainServerOffHtml(savedIp = "") {
   return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#3d0f0f;color:#fff;display:flex;
   flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;
   text-align:center;padding:24px}
-  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#3d0f0f;font-weight:800;
   font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
   h1{margin:0 0 10px;font-size:34px} p{opacity:.85;margin:0 0 8px;font-size:16px}
   .wait{opacity:.6;font-size:13px}
   .row{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;justify-content:center}
   button{border-radius:999px;padding:12px 28px;font-size:15px;cursor:pointer;border:0}
-  .retry{background:#f5b301;color:#0f3d1e;font-weight:800}
+  .retry{background:#f5b301;color:#3d0f0f;font-weight:800}
   .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5)}
   .manual{margin-top:30px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);
   border-radius:16px;padding:18px 20px;max-width:520px;width:100%}

@@ -15,7 +15,7 @@ import { fetchAuditDetail } from "@/lib/retail-audit-store";
 // GET /api/retail/stock/audit/[id]?page=&page_size=&q=&category=
 // — one audit session with its lines, paged server-side (100 per
 // page) so a 46,822-product catalog never ships to the browser.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

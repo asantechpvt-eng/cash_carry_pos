@@ -310,3 +310,24 @@ test("branch_switch default owner only, tick grants counter", () => {
   const tab = PERMISSION_TABS.find((t) => t.key === "branch-change")!;
   assert.deepEqual([...tab.inner], ["branch_switch"]);
 });
+
+// Owner Dec 17: Counter 1 supplier tick ON tha phir "Not allowed"
+// — suppliers API role list mein cashier seat hi nahi thi, tick
+// check hota hi nahi tha. Guard: tick jis seat ko mil sakta hai,
+// us page ki API us seat ko role se nahi rokegi.
+test("supplier tick: counter seat suppliers API se role-block nahi", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const rel of [
+    "../app/api/retail/suppliers/route.ts",
+    "../app/api/retail/suppliers/payments-due/route.ts",
+  ]) {
+    const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+    const roles = src.match(/const ROLES = \[([^\]]*)\]/)?.[1] ?? "";
+    assert.ok(roles.includes('"cashier"'), `${rel} ROLES mein cashier seat`);
+  }
+  assert.ok(
+    effectivePermissions("counter", [
+      { permission: "supplier_payment", allowed: true },
+    ]).includes("supplier_payment"),
+  );
+});

@@ -17,7 +17,7 @@ import { saveAuditEntries } from "@/lib/retail-audit-store";
 // POST /api/retail/stock/audit/[id]/entries — save physical
 // counts on audit lines. Only the count itself is required;
 // remarks are optional and never block a save.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

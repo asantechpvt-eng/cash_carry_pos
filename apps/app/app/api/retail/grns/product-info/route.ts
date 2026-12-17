@@ -23,7 +23,7 @@ import {
 // per product (180: the cost from when stock landed, not from a
 // merely received GRN). One call for all lines; the wizard caches it.
 // At most 100 ids; unknown ids are simply absent from the reply.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman", "accountant", "karigar"] as const;
 const MAX_IDS = 100;
 
 export async function GET(req: Request) {

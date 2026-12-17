@@ -25,7 +25,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 // branch on their user row). The store resolves the branch
 // (named batches → their branch, else the requested branch, else
 // the sender's branch) and deducts only from that branch's stock.
-const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

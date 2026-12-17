@@ -64,7 +64,7 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "day_close");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "accountant"]);
   if (denied) return denied;
   // (225, owner Dec 10) Receiving type options for the counter
   // popup — governed by the Expenses & Receiving tick, like the

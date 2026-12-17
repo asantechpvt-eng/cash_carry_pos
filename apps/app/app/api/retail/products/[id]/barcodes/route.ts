@@ -31,7 +31,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //   DELETE -> { id } removes one (the barcode string is never
 //             referenced by a sale, so deletion is always safe)
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

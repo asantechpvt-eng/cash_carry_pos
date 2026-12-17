@@ -28,8 +28,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // catalog/inventory side of the retail pack, so retail_catalog is the
 // one gate used consistently across all GRN and stock routes.
 
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman", "accountant", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 // GET /api/retail/grns?branch=<id|all> — most recent notes first
 // (max 100), each with its item count. Full lines: GET the receive

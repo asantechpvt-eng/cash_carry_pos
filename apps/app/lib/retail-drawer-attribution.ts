@@ -135,7 +135,16 @@ export function attributeDrawerEntry(
     return entry.counter_no;
   }
   if (entry.till_counter_no !== null && entry.till_counter_no !== undefined) {
-    return entry.till_counter_no;
+    // A stale till identity outside the creator's role range must
+    // never charge another drawer (owner Dec 17: rent expense on
+    // the counter screen). Owner tills are 90-99, supervisor
+    // 80-89, counter seats 1-79; out-of-range = unattributed.
+    const role = (entry.created_by_role ?? "").toLowerCase();
+    const till = entry.till_counter_no;
+    if (role === "owner" && till < 90) return null;
+    if (role === "supervisor" && (till < 80 || till > 89)) return null;
+    if ((role === "counter" || role === "cashier") && till >= 80) return null;
+    return till;
   }
   if (!entry.created_by) return null;
   if ((entry.created_by_role ?? "").toLowerCase() === "owner") return null;

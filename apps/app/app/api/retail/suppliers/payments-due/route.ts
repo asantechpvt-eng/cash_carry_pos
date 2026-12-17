@@ -18,7 +18,7 @@ import { fetchTenantName } from "@/lib/retail-report-route";
 // (lib/retail-payments-due.ts). Owner/supervisor only, gated on
 // retail_catalog like the suppliers directory it sits beside.
 // Read-only — the WhatsApp reminder is a client-side wa.me link.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "accountant", "purchaser", "stock_keeper"] as const;
 
 function todayInTenantTz(): string {
   return new Intl.DateTimeFormat("en-CA", {

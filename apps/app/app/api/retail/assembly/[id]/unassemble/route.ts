@@ -20,7 +20,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // it had before the assembly. Refused (400) when the assembly was
 // already reversed, or when part of the produced stock has been
 // sold since.
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

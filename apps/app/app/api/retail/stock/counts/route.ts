@@ -16,7 +16,7 @@ import { createCount, fetchCounts } from "@/lib/retail-stock-counts-store";
 
 // /api/retail/stock/counts — stock counts (057, Wave 1 c4).
 // Owner + supervisor only (create and read), behind retail_catalog.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 export async function GET() {
   const session = await requireSession();

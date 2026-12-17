@@ -21,7 +21,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 // is marked cancelled; a sent return brings stock + supplier
 // payable back and reverses its journal. Body may carry
 // { reason }. Branch-bound staff only their own branch (store).
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman", "accountant", "karigar"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

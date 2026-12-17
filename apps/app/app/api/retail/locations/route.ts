@@ -20,8 +20,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // runs first, so a restaurant tenant always gets 403 here.
 // GET also returns the main-store pool summary (batches whose
 // location_id IS NULL) alongside the named locations.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 export async function GET() {
   const session = await requireSession();

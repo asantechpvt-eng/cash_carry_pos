@@ -42,7 +42,7 @@ export async function GET(req: Request, { params }: Ctx) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "ledgers");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "accountant", "purchaser", "stock_keeper"]);
   if (denied) return denied;
   const permDenied = await requireAnyPermission(session, ["supplier_payment", "purchase", "reports_view"]);
   if (permDenied) return permDenied;

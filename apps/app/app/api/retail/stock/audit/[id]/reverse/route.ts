@@ -22,7 +22,7 @@ import { reverseAuditLine } from "@/lib/retail-audit-store";
 // 2026), same as any other apply. Works on draft AND finalized
 // audits; the audit itself stays in its status, only the line
 // reopens. Reversing a line that is not applied is an error.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

@@ -26,7 +26,7 @@ import { updateBatchBinCode, updateBatchDetails } from "@/lib/retail-stock-count
 // the quantity on hand is a stock movement and goes through the
 // adjustment ledger (POST /api/retail/stock/adjustments) with a
 // reason, so it is never a silent rewrite.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 export async function PATCH(req: Request) {
   const session = await requireSession();

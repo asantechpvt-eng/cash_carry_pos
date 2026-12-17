@@ -20,7 +20,7 @@ import { fetchGrnReturnable } from "@/lib/retail-returns-store";
 // purchase return. Only a posted GRN has stock to return; the
 // popup hides the button unless the GRN is posted, and creation
 // refuses anything else.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

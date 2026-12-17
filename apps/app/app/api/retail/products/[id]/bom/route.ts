@@ -26,7 +26,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //           whole BOM (empty array clears it). The product must be
 //           an active assembly product (400 otherwise).
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

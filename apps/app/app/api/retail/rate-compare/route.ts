@@ -16,7 +16,7 @@ import { fetchRateCompare } from "@/lib/retail-rate-compare";
 // purchase rates from every supplier it was bought from, cheapest
 // first. Costs are owner/supervisor-only (the same gate as the
 // Product List Cost column): a cashier never sees purchase rates.
-const READ_ROLES = ["owner", "supervisor"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();

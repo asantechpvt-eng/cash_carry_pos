@@ -29,7 +29,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 // bakery / department_store tenants — the location of the receiving
 // branch, into which the batches land. Retail requires it too
 // since Dec 8, 2026 (Branch Switcher — retail is branch-scoped).
-const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

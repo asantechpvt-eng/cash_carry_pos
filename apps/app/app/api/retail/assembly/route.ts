@@ -27,8 +27,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //           batch: components are consumed FEFO, the finished
 //           product is produced at the rolled-up cost. A short
 //           component refuses the whole assembly (400).
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 export async function GET() {
   const session = await requireSession();

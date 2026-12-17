@@ -37,7 +37,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //           returns (newest first, capped) with their lines —
 //           the display surface for bill-less returns (they
 //           have no sale to hang off the per-sale GET).
-const ROLES = ["owner", "supervisor", "cashier"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "salesman"] as const;
 
 export async function GET() {
   const session = await requireSession();

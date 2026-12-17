@@ -21,7 +21,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // — same product + batch_no + expiry + destination location merges
 // into one batch; otherwise a new batch is inserted at the
 // destination location.
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

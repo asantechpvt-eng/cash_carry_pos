@@ -59,7 +59,7 @@ export async function POST(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "day_close");
   if (moduleDenied) return moduleDenied;
-  const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
+  const denied = await requireRole(session, ["owner", "supervisor", "cashier", "accountant"]);
   if (denied) return denied;
   const permDenied = await requirePermission(session, "day_close");
   if (permDenied) return permDenied;

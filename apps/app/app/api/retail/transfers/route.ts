@@ -31,8 +31,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // (038 note): the business-type gate (035) runs first inside it.
 // Creating a transfer makes a DRAFT only — no stock moves until
 // POST /api/retail/transfers/[id]/dispatch.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 // GET /api/retail/transfers?branch=<id|all> — most recent first
 // (max 100), each with item count and total quantity. Full detail:

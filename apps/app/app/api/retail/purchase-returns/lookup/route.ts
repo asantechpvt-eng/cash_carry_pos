@@ -20,7 +20,7 @@ import { lookupReturnProducts } from "@/lib/retail-returns-store";
 // return. code = exact barcode/SKU/alt/unit barcode; q = manual
 // name/code search; id = pre-selected product. Unknown code is a
 // plain 404 "Product not found".
-const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();

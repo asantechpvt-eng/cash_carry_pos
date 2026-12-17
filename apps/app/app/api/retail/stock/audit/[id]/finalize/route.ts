@@ -19,7 +19,7 @@ import { finalizeAudit } from "@/lib/retail-audit-store";
 // stay uncounted (they were not audited — no adjustment is
 // invented for them). A reason is required (owner Dec 12, 2026),
 // same as any other apply.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

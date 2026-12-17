@@ -34,7 +34,7 @@ import { requirePermission } from "@/lib/retail-permissions";
 // maxVariancePaisa, lines } and NOTHING is applied; with a valid
 // PIN the count finalizes and the approver is recorded on the
 // adjustment rows (approved_by) and in the audit trail.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

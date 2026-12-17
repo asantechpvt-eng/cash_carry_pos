@@ -21,7 +21,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // barcodes for one product and save them so printed labels scan
 // immediately. Body { mode: "same" | "unique", count }.
 // Owner/supervisor only, same gate as adding an alternate barcode.
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser", "salesman"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

@@ -20,7 +20,7 @@ import { applyAuditLine, applyAuditRemaining } from "@/lib/retail-audit-store";
 // no-op (alreadyApplied), never a double count. A reason is
 // required for every apply (owner Dec 12, 2026) — it is stored on
 // the adjustment note.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

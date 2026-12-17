@@ -25,7 +25,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 // main store. A legacy received-but-unposted GRN is posted by the
 // same call. A posted GRN is a 400 and changes nothing; any post
 // failure rolls the whole flow back, so the GRN stays a draft.
-const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "cashier"] as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 

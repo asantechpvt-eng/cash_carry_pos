@@ -24,7 +24,7 @@ import { todayInTenantTz } from "@/lib/retail-report-route";
 
 // /api/retail/stock/audit — Audit Stock sessions (owner Dec 8,
 // 2026). Owner + supervisor only, behind retail_catalog.
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();

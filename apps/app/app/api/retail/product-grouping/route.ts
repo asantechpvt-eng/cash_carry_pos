@@ -38,7 +38,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 //   DELETE -> { kind, id } removes one row — refused with 409 while
 //             any product still carries it (clear the products first)
 const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const WRITE_ROLES = ["owner", "supervisor"] as const;
+const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"] as const;
 
 const TABLES = GROUPING_TABLES;
 

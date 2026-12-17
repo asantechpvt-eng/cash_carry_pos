@@ -37,7 +37,7 @@ import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
 // lists to one branch's batches, so the alerts always agree with
 // the Stock screen's per-branch table. A branch cashier sees only
 // their own branch; head office sees all or one branch by request.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
 
 export async function GET(req: Request) {
   const session = await requireSession();

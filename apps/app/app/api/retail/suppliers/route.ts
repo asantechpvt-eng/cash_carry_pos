@@ -33,7 +33,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // never add a supplier through it. This route is its retail twin:
 // same table, same columns, same audit shape, owner/supervisor
 // only (matching the inventory read gate for retail).
-const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "accountant"] as const;
+const ROLES = ["owner", "supervisor", "purchaser", "stock_keeper", "accountant", "cashier"] as const;
 
 const COLS =
   "id, name, contact_name, phone, whatsapp, email, address, city, ntn, notes, is_active, created_at, updated_at";
