@@ -20,7 +20,7 @@ import {
   weightedComponentUnitCost,
   type BomLineInput,
 } from "@/lib/retail-candela-c3";
-import { parseExpiryDate, parseQty } from "@/lib/retail-stock";
+import { parseExpiryDate, parseQty, weightedAverageCostPaisa } from "@/lib/retail-stock";
 import {
   BARCODE_GENERATE_MAX,
   mintBarcodeCandidate,
@@ -768,8 +768,10 @@ export interface CreateOpeningStockInput {
 /**
  * Create an opening-stock entry AND apply it to stock_batches in one
  * transaction — the record is the audit trail. Batch merge follows
- * the GRN rule (same product + batch_no + expiry sums qty, takes
- * the latest cost; otherwise insert).
+ * the GRN rule (same product + batch_no + expiry sums qty at the
+ * WEIGHTED-AVERAGE cost; otherwise insert). (Mix4 A: it took the
+ * latest cost, repricing the whole pile — 10 @ Rs 100 + 10 @
+ * Rs 120 showed Rs 2,400 of stock instead of Rs 2,200.)
  */
 export async function createOpeningStock(
   client: PoolClient,
@@ -849,24 +851,31 @@ export async function createOpeningStock(
     // GRN merge rule, within the location when branch-scoped.
     const existing = location.value
       ? await client.query(
-          `SELECT id FROM stock_batches
+          `SELECT id, qty_on_hand, cost_paisa FROM stock_batches
             WHERE product_id = $1 AND batch_no = $2 AND expiry_date IS NOT DISTINCT FROM $3::date
               AND location_id = $4
             FOR UPDATE`,
           [line.productId, line.batchNo, line.expiryDate, location.value],
         )
       : await client.query(
-          `SELECT id FROM stock_batches
+          `SELECT id, qty_on_hand, cost_paisa FROM stock_batches
             WHERE product_id = $1 AND batch_no = $2 AND expiry_date IS NOT DISTINCT FROM $3::date
+              AND location_id IS NULL
             FOR UPDATE`,
           [line.productId, line.batchNo, line.expiryDate],
         );
     if (existing.rowCount) {
+      const mergedCost = weightedAverageCostPaisa(
+        Number(existing.rows[0].qty_on_hand),
+        Number(existing.rows[0].cost_paisa),
+        line.qty,
+        line.costPaisa,
+      );
       await client.query(
         `UPDATE stock_batches
             SET qty_on_hand = qty_on_hand + $1, cost_paisa = $2, updated_at = now()
           WHERE id = $3`,
-        [line.qty, line.costPaisa, existing.rows[0].id],
+        [line.qty, mergedCost, existing.rows[0].id],
       );
     } else {
       await client.query(

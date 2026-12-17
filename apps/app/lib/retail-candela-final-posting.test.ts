@@ -208,6 +208,10 @@ class FakeDb {
     if (s === "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at, name LIMIT 1") {
       return this.q([{ id: MAIN }]);
     }
+    // fetchMainBranchId (branch-stock).
+    if (s.includes("FROM branches WHERE tenant_id = $1 AND is_active = true")) {
+      return this.q([{ id: MAIN }]);
+    }
     if (s.includes("SELECT branch_id FROM users WHERE id = $1")) {
       const u = this.users.find((x) => x.id === p[0]);
       return this.q(u ? [{ branch_id: u.branch_id }] : []);

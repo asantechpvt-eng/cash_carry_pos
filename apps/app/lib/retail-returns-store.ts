@@ -22,6 +22,7 @@ import {
   branchOfLocation,
   effectiveActorBranchId,
   fetchMainBranchId,
+  filterBatchesToBranch,
   isBranchScopedBusinessType,
   resolveBranchStockScope,
   type BranchStockScope,
@@ -326,11 +327,23 @@ export async function createPurchaseReturn(
   );
   let creatorBranchId: string | null = null;
   if (scopedCreate) {
-    const creator = await client.query<{ branch_id: string | null }>(
-      "SELECT branch_id FROM users WHERE id = $1",
+    // (Mix4 A) Effective binding, not the raw row: the owner row
+    // carries a branch_id yet may return any branch's batch, and
+    // a non-owner with no row branch is bound to Branch 1.
+    const creator = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
       [session.userId],
     );
-    creatorBranchId = creator.rows[0]?.branch_id ?? null;
+    creatorBranchId = effectiveActorBranchId(
+      creator.rows[0]?.role_name ?? null,
+      creator.rows[0]?.branch_id ?? null,
+      await fetchMainBranchId(client, session.tenantId),
+    );
   }
   // (211) Branch lock: a branch-bound creator may only return
   // against their own branch's GRN — another branch's GRN is
@@ -646,31 +659,116 @@ export async function sendPurchaseReturn(
   }
   const effectiveBranchId =
     scope?.branchId ?? grnBranchId ?? ((head.rows[0].branch_id as string | null) ?? null);
-  for (const raw of lines.rows) {
-    const line = moneyRow(raw);
-    // (211) GRN-linked lines are re-capped at send time: another
-    // return may have been sent since this draft was created, and
-    // the draft must not push the GRN past what it received.
-    // (Already-sold stock is refused just below by
-    // applyStockDelta — on-hand below the return qty fails the
-    // whole send.)
+  // (Mix4 A) Preflight EVERY line before deducting any.
+  // withTenant commits a returned error, so deducting line 1
+  // then failing line 2 used to commit line 1's deduction with
+  // the return still draft — a retry deducted line 1 again and
+  // the claim still moved only once. Demand is aggregated, so
+  // duplicate lines (same batch, same product, same GRN line)
+  // cannot each pass a cap their sum breaks.
+  const parsedLines = lines.rows.map((raw) => moneyRow(raw));
+  const grnDemand = new Map<string, { productId: string; qty: number }>();
+  const batchDemand = new Map<string, { productId: string; qty: number }>();
+  const poolDemand = new Map<string, number>();
+  for (const line of parsedLines) {
+    const qty = num(line.qty);
     const grnItemId = (line.grn_item_id as string | null) ?? null;
     if (grnItemId !== null) {
-      const gi = await client.query(
-        `SELECT i.qty, p.name AS product_name
-           FROM retail_grn_items i JOIN products p ON p.id = i.product_id
-          WHERE i.id = $1`,
-        [grnItemId],
-      );
-      if (gi.rowCount === 0) return { error: "One of the returned GRN lines no longer exists" };
-      const capError = await grnLineCapError(client, {
-        id: grnItemId,
-        qty: num(gi.rows[0].qty),
-        product_id: line.product_id as string,
-        product_name: gi.rows[0].product_name as string,
-      }, num(line.qty));
-      if (capError) return { error: capError };
+      const cur = grnDemand.get(grnItemId) ?? {
+        productId: line.product_id as string,
+        qty: 0,
+      };
+      cur.qty = Math.round((cur.qty + qty) * 1000) / 1000;
+      grnDemand.set(grnItemId, cur);
     }
+    const batchId = (line.batch_id as string | null) ?? null;
+    if (batchId) {
+      const cur = batchDemand.get(batchId) ?? {
+        productId: line.product_id as string,
+        qty: 0,
+      };
+      cur.qty = Math.round((cur.qty + qty) * 1000) / 1000;
+      batchDemand.set(batchId, cur);
+    } else {
+      poolDemand.set(
+        line.product_id as string,
+        Math.round(((poolDemand.get(line.product_id as string) ?? 0) + qty) * 1000) / 1000,
+      );
+    }
+  }
+  // (211) GRN-linked lines are re-capped at send time: another
+  // return may have been sent since this draft was created, and
+  // the draft must not push the GRN past what it received. The
+  // GRN line row is locked so a concurrent send cannot slip
+  // past the same cap.
+  for (const [grnItemId, demand] of grnDemand) {
+    const gi = await client.query(
+      `SELECT i.qty, p.name AS product_name
+         FROM retail_grn_items i JOIN products p ON p.id = i.product_id
+        WHERE i.id = $1 FOR UPDATE OF i`,
+      [grnItemId],
+    );
+    if (gi.rowCount === 0) return { error: "One of the returned GRN lines no longer exists" };
+    const capError = await grnLineCapError(client, {
+      id: grnItemId,
+      qty: num(gi.rows[0].qty),
+      product_id: demand.productId,
+      product_name: gi.rows[0].product_name as string,
+    }, demand.qty);
+    if (capError) return { error: capError };
+  }
+  for (const [batchId, demand] of batchDemand) {
+    const batch = await client.query(
+      "SELECT id, qty_on_hand, location_id FROM stock_batches WHERE id = $1 AND product_id = $2 FOR UPDATE",
+      [batchId, demand.productId],
+    );
+    if (batch.rowCount === 0) {
+      return { error: "Stock could not be deducted for this return: The selected batch was not found for this product" };
+    }
+    if (
+      scope?.scoped &&
+      filterBatchesToBranch(
+        [{
+          id: batchId,
+          qty_on_hand: num(batch.rows[0].qty_on_hand),
+          location_id: (batch.rows[0].location_id as string | null) ?? null,
+        }],
+        scope,
+      ).length === 0
+    ) {
+      return { error: "Stock could not be deducted for this return: The selected batch is not in this branch's stock" };
+    }
+    if (num(batch.rows[0].qty_on_hand) < demand.qty - 1e-9) {
+      return { error: "Stock could not be deducted for this return: Insufficient stock in the selected batch for this adjustment" };
+    }
+  }
+  for (const [productId, qty] of poolDemand) {
+    const clause = scope
+      ? branchBatchWhereClause(scope, 2)
+      : { sql: "", params: [] as unknown[] };
+    const batches = await client.query(
+      `SELECT id, qty_on_hand FROM stock_batches
+        WHERE product_id = $1${clause.sql}
+        ORDER BY expiry_date NULLS LAST, received_at, id FOR UPDATE`,
+      [productId, ...clause.params],
+    );
+    const available = batches.rows.reduce(
+      (sum, b) => sum + Math.max(0, num(b.qty_on_hand)),
+      0,
+    );
+    // Named lines of the same product draw first (apply order
+    // below), so the pool only has what they leave behind.
+    const namedQty = [...batchDemand.values()]
+      .filter((d) => d.productId === productId)
+      .reduce((sum, d) => sum + d.qty, 0);
+    if (available - namedQty < qty - 1e-9) {
+      return { error: "Stock could not be deducted for this return: Insufficient stock for this adjustment" };
+    }
+  }
+  const applyOrder = [...parsedLines].sort(
+    (a, b) => Number(b.batch_id != null) - Number(a.batch_id != null),
+  );
+  for (const line of applyOrder) {
     const applied = await applyStockDelta(client, session.tenantId, {
       productId: line.product_id as string,
       batchId: (line.batch_id as string | null) ?? null,
@@ -780,6 +878,35 @@ export async function cancelPurchaseReturn(
     const scope = branchId
       ? await resolveBranchStockScope(client, session.tenantId, branchId)
       : undefined;
+    // (Mix4 A) Preflight named batches before restoring any
+    // line — a missing batch on line 2 must not commit line 1's
+    // restoration with the return still sent (retry would
+    // restore line 1 again).
+    for (const raw of lines.rows) {
+      const line = moneyRow(raw);
+      const batchId = (line.batch_id as string | null) ?? null;
+      if (!batchId) continue;
+      const batch = await client.query(
+        "SELECT id, qty_on_hand, location_id FROM stock_batches WHERE id = $1 AND product_id = $2 FOR UPDATE",
+        [batchId, line.product_id],
+      );
+      if (batch.rowCount === 0) {
+        return { error: "Stock could not be restored for this return: The selected batch was not found for this product" };
+      }
+      if (
+        scope?.scoped &&
+        filterBatchesToBranch(
+          [{
+            id: batchId,
+            qty_on_hand: num(batch.rows[0].qty_on_hand),
+            location_id: (batch.rows[0].location_id as string | null) ?? null,
+          }],
+          scope,
+        ).length === 0
+      ) {
+        return { error: "Stock could not be restored for this return: The selected batch is not in this branch's stock" };
+      }
+    }
     for (const raw of lines.rows) {
       const line = moneyRow(raw);
       const applied = await applyStockDelta(client, session.tenantId, {

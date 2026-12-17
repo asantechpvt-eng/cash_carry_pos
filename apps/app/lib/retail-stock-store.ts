@@ -18,6 +18,7 @@ import {
   effectiveActorBranchId,
   fetchMainBranchId,
   isBranchScopedBusinessType,
+  resolveBranchStockScope,
   type BranchStockScope,
 } from "@/lib/branch-stock";
 import {
@@ -180,7 +181,12 @@ export interface GrnPoHistory {
 export async function fetchGrnPoHistory(
   client: PoolClient,
   grnId: string,
+  opts?: { branchId?: string | null },
 ): Promise<GrnPoHistory | null> {
+  // (Mix4 A) A branch-bound reader's history stays in their
+  // branch: prior supplier GRNs and last costs from the other
+  // branch never leak into this GRN's detail.
+  const branchId = opts?.branchId ?? null;
   const head = await client.query(
     `SELECT id, supplier_id, supplier_name, po_id FROM retail_grns WHERE id = $1`,
     [grnId],
@@ -214,20 +220,26 @@ export async function fetchGrnPoHistory(
                 created_at::text AS created_at
            FROM retail_grns
           WHERE supplier_id = $1 AND id <> $2
+            AND ($3::uuid IS NULL OR branch_id = $3
+              OR (branch_id IS NULL
+                  AND $3 = (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)))
           ORDER BY created_at DESC LIMIT 5`
       : `SELECT id, grn_no, status, total_cost_paisa, grand_total_paisa,
                 created_at::text AS created_at
            FROM retail_grns
           WHERE supplier_id IS NULL AND supplier_name = $1 AND id <> $2
+            AND ($3::uuid IS NULL OR branch_id = $3
+              OR (branch_id IS NULL
+                  AND $3 = (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)))
           ORDER BY created_at DESC LIMIT 5`,
-    supplier_id ? [supplier_id, grnId] : [supplier_name, grnId],
+    supplier_id ? [supplier_id, grnId, branchId] : [supplier_name, grnId, branchId],
   );
   const products = await client.query<{ product_id: string }>(
     `SELECT DISTINCT product_id FROM retail_grn_items WHERE grn_id = $1`,
     [grnId],
   );
   const productIds = products.rows.map((r) => r.product_id);
-  const last_costs = await fetchGrnLastCosts(client, productIds, grnId);
+  const last_costs = await fetchGrnLastCosts(client, productIds, grnId, { branchId });
   return {
     linked_po,
     prior_supplier_grns: prior.rows.map((r) => moneyRow(r)),
@@ -257,8 +269,10 @@ export async function fetchGrnLastCosts(
   client: PoolClient,
   productIds: string[],
   excludeGrnId?: string,
+  opts?: { branchId?: string | null },
 ): Promise<GrnLastCost[]> {
   if (productIds.length === 0) return [];
+  const branchId = opts?.branchId ?? null;
   const last = await client.query(
     `SELECT DISTINCT ON (i.product_id)
             i.product_id, i.cost_paisa, g.grn_no,
@@ -266,9 +280,12 @@ export async function fetchGrnLastCosts(
        FROM retail_grn_items i
        JOIN retail_grns g ON g.id = i.grn_id
       WHERE i.product_id = ANY($1) AND g.status = 'posted'
-        ${excludeGrnId ? "AND g.id <> $2" : ""}
+        AND ($2::uuid IS NULL OR g.id <> $2)
+        AND ($3::uuid IS NULL OR g.branch_id = $3
+          OR (g.branch_id IS NULL
+              AND $3 = (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)))
       ORDER BY i.product_id, g.posted_at DESC NULLS LAST, g.created_at DESC`,
-    excludeGrnId ? [productIds, excludeGrnId] : [productIds],
+    [productIds, excludeGrnId ?? null, branchId],
   );
   return last.rows.map((r) => ({
     product_id: r.product_id as string,
@@ -292,7 +309,7 @@ export interface GrnLineProductInfo {
     | { type: "flat_off"; amount_paisa: number }
     | { type: "percent_off"; percent: number }
     | null;
-  /** Current on-hand quantity across all batches. */
+  /** Current on-hand quantity (the reader's branch when scoped). */
   on_hand_qty: number;
   /** Weighted average batch cost, or null when nothing is on hand. */
   avg_cost_paisa: number | null;
@@ -309,19 +326,33 @@ export interface GrnLineProductInfo {
 export async function fetchGrnLineProductInfo(
   client: PoolClient,
   productIds: string[],
+  opts?: { branchId?: string | null; tenantId?: string },
 ): Promise<Map<string, GrnLineProductInfo>> {
   const out = new Map<string, GrnLineProductInfo>();
   if (productIds.length === 0) return out;
+  // (Mix4 A) On-hand / average cost for a branch-bound reader
+  // count only their branch's batches — the pooled figure told
+  // Branch 1 staff Branch 2's stock and cost.
+  let clauseSql = "";
+  let clauseParams: unknown[] = [];
+  if (opts?.branchId && opts.tenantId) {
+    const scope = await resolveBranchStockScope(client, opts.tenantId, opts.branchId);
+    if (scope.scoped) {
+      const clause = branchBatchWhereClause(scope, 2);
+      clauseSql = clause.sql.replaceAll("location_id", "b.location_id");
+      clauseParams = clause.params;
+    }
+  }
   const products = await client.query(
     `SELECT p.id, p.name, p.sku, p.base_unit, p.retail_price_paisa,
             p.not_for_discount,
-            COALESCE((SELECT SUM(qty_on_hand) FROM stock_batches b WHERE b.product_id = p.id), 0) AS on_hand_qty,
+            COALESCE((SELECT SUM(qty_on_hand) FROM stock_batches b WHERE b.product_id = p.id${clauseSql}), 0) AS on_hand_qty,
             (SELECT CASE WHEN SUM(qty_on_hand) > 0
                     THEN ROUND(SUM(qty_on_hand * cost_paisa) / SUM(qty_on_hand))
                     ELSE NULL END
-               FROM stock_batches b WHERE b.product_id = p.id AND qty_on_hand > 0) AS avg_cost_paisa
+               FROM stock_batches b WHERE b.product_id = p.id AND qty_on_hand > 0${clauseSql}) AS avg_cost_paisa
        FROM products p WHERE p.id = ANY($1)`,
-    [productIds],
+    [productIds, ...clauseParams],
   );
   // (owner Dec 6) Standing Default Discounts from the SAME active
   // schemes the sale evaluates (only while schemes are enabled).
@@ -400,6 +431,35 @@ export async function updateGrnDraft(
   const row = head.rows[0] as Record<string, unknown>;
   if (row.status !== "draft") {
     return { error: `GRN ${row.grn_no} has already been received and cannot be changed` };
+  }
+  // (Mix4 A) Branch lock: bound staff edit only their own
+  // branch's draft (a NULL-branch draft is the Main Branch's).
+  // Create/post already locked; the draft edit did not, so
+  // Branch 1 staff could rewrite Branch 2's quantities/costs.
+  const btDraft = await client.query<{ business_type: string | null }>(
+    "SELECT business_type FROM tenants WHERE id = $1",
+    [session.tenantId],
+  );
+  if (isBranchScopedBusinessType(btDraft.rows[0]?.business_type ?? null)) {
+    const actor = await client.query<{
+      branch_id: string | null;
+      role_name: string | null;
+    }>(
+      `SELECT u.branch_id, lower(r.name) AS role_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1`,
+      [session.userId],
+    );
+    const mainBranchId = await fetchMainBranchId(client, session.tenantId);
+    const actorBranchId = effectiveActorBranchId(
+      actor.rows[0]?.role_name ?? null,
+      actor.rows[0]?.branch_id ?? null,
+      mainBranchId,
+    );
+    const grnBranchId = (row.branch_id as string | null) ?? mainBranchId;
+    if (actorBranchId !== null && grnBranchId !== actorBranchId) {
+      return { error: "This GRN belongs to another branch — branch staff can only edit their own branch's GRNs" };
+    }
   }
   // Current stored values, so absent fields keep their value and a
   // recompute always starts from the full stored picture.

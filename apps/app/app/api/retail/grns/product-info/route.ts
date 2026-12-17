@@ -6,6 +6,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -14,6 +15,8 @@ import {
   fetchGrnLastCosts,
   fetchGrnLineProductInfo,
 } from "@/lib/retail-stock-store";
+import { fetchReportScopeMeta } from "@/lib/retail-counter-session";
+import { isBranchScopedBusinessType } from "@/lib/branch-stock";
 
 // GET /api/retail/grns/product-info?ids=<uuid>,<uuid>,…
 // (DOE audit sweep, Nov 24 2026 — GRN #21 product detail): per-line
@@ -43,9 +46,26 @@ export async function GET(req: Request) {
   if (ids.length === 0) return badRequest("ids is required");
   if (ids.length > MAX_IDS) return badRequest(`At most ${MAX_IDS} product ids`);
   if (ids.some((id) => !isUuid(id))) return badRequest("ids must be UUIDs");
+  // (Mix4 A) Bound staff see only their branch's on-hand, cost
+  // and last purchase cost.
+  const meta = await withTenant(session.tenantId, (client) =>
+    fetchReportScopeMeta(client, session.tenantId, session.userId),
+  );
+  const role = await sessionRole(session);
+  const boundBranchId =
+    role !== "owner" &&
+    isBranchScopedBusinessType(meta.businessType) &&
+    meta.userBranchId !== null
+      ? meta.userBranchId
+      : null;
   const data = await withTenant(session.tenantId, async (client) => ({
-    lineInfo: await fetchGrnLineProductInfo(client, ids),
-    lastCosts: await fetchGrnLastCosts(client, ids),
+    lineInfo: await fetchGrnLineProductInfo(client, ids, {
+      branchId: boundBranchId,
+      tenantId: session.tenantId,
+    }),
+    lastCosts: await fetchGrnLastCosts(client, ids, undefined, {
+      branchId: boundBranchId,
+    }),
   }));
   const line_info: Record<string, unknown> = {};
   for (const [productId, info] of data.lineInfo.entries()) {
