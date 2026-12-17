@@ -21,7 +21,9 @@ import {
   branchLockRefused,
   fetchActorBranchLock,
   lockedBranchId,
+  resolveEntryBranchId,
 } from "@/lib/branch-stock";
+import { resolveCloseBranchId } from "@/lib/retail-cash-counts-store";
 import {
   fetchSupplierDetail,
   fetchSupplierPayable,
@@ -146,14 +148,42 @@ export async function POST(req: Request, { params }: Ctx) {
         typeof rawBranch === "string" ? rawBranch : null,
       );
       if (refused) return { error: refused, status: 403 } as const;
-      const branch = await resolveSupplierEntryBranchId(
-        client,
-        lockedBranchId(lock, typeof rawBranch === "string" ? rawBranch : null) ??
-          undefined,
+      const lockedId = lockedBranchId(
+        lock,
+        typeof rawBranch === "string" ? rawBranch : null,
       );
-      if ("error" in branch) {
-        return { error: branch.error, status: 400 } as const;
+      const validated = await resolveSupplierEntryBranchId(
+        client,
+        lockedId ?? undefined,
+      );
+      if ("error" in validated) {
+        return { error: validated.error, status: 400 } as const;
       }
+      // (Mixfix A2/A4, Dec 17) Ensure the till identity BEFORE
+      // the insert, and never stamp a NULL branch while a branch
+      // exists — an owner page payment vanished from every
+      // branch drawer. Session -> user -> main, like movements.
+      const tillCounterNo = await ensureTillCounterNo(
+        client,
+        session.tenantId,
+        session.userId,
+      );
+      const branch = {
+        branchId: resolveEntryBranchId({
+          lockedBranchId: validated.branchId,
+          sessionBranchId:
+            validated.branchId === null && tillCounterNo !== null
+              ? await resolveCloseBranchId(
+                  client,
+                  session.tenantId,
+                  entryDate,
+                  tillCounterNo,
+                )
+              : null,
+          userBranchId: lock.userBranchId,
+          mainBranchId: lock.mainBranchId,
+        }),
+      };
       const bank = await resolvePaymentBankId(
         client,
         method,
@@ -194,6 +224,7 @@ export async function POST(req: Request, { params }: Ctx) {
         paymentMethod: method,
         capitalPerson: null,
         bankId: bank.bankId,
+        tillCounterNo,
       });
       const journal = await journalSupplierPayment(client, session, {
         txId: next.id,
@@ -217,7 +248,7 @@ export async function POST(req: Request, { params }: Ctx) {
         bank_id: bank.bankId,
         bank_name: bank.bankName,
         branch_id: branch.branchId,
-        till_counter_no: await ensureTillCounterNo(client, session.tenantId, session.userId),
+        till_counter_no: tillCounterNo,
         ...(parsedDate.date ? { payment_date: parsedDate.date } : {}),
       });
       const bankBalances = await fetchBankBalances(client);

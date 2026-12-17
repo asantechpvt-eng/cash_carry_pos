@@ -52,7 +52,11 @@ import {
   effectiveActorBranchId,
   fetchMainBranchId,
   resolveBranchStockScope,
+  resolveEntryBranchId,
 } from "./branch-stock.ts";
+import { ensureTillCounterNo } from "./retail-till-identity-store.ts";
+import { currentShiftDate } from "./retail-shift-time.ts";
+import { fetchShiftSettings } from "./retail-shift-settings-store.ts";
 import { resolveUnitPricePaisa } from "./retail-sale.ts";
 import { canRoleEditPrice } from "./retail-counter-settings.ts";
 import { fetchRetailCounterSettings } from "./retail-counter-settings-store.ts";
@@ -62,6 +66,60 @@ import {
   netUnitPriceAfterDefaultDiscount,
   resolveDefaultDiscountByProduct,
 } from "./retail-schemes.ts";
+
+/**
+ * (Mixfix A4/A8, Dec 17) The stamp a return refund carries: the
+ * actor's till identity ensured BEFORE the insert (a first entry
+ * stamped NULL and retro-moved), and the branch of the actor's
+ * open till session today — not the user-row branch, which sent
+ * an owner's Branch-1 refund into Branch 2's Counter History.
+ * Explicit branch (the carrying bill / picked branch) wins, then
+ * session, then user row, then the fallback (original sale
+ * branch), then main. Never NULL while a branch exists.
+ */
+async function resolveReturnStamp(
+  client: PoolClient,
+  input: {
+    tenantId: string;
+    createdBy: string;
+    explicitBranchId?: string | null;
+    fallbackBranchId?: string | null;
+  },
+): Promise<{ tillCounterNo: number | null; branchId: string | null }> {
+  const tillCounterNo = await ensureTillCounterNo(
+    client,
+    input.tenantId,
+    input.createdBy,
+  );
+  let sessionBranchId: string | null = null;
+  if (!input.explicitBranchId && tillCounterNo !== null) {
+    const shift = await fetchShiftSettings(client);
+    const date = currentShiftDate(new Date(), shift);
+    const res = await client.query<{ branch_id: string | null }>(
+      `SELECT branch_id FROM retail_cash_counts
+        WHERE tenant_id = $1 AND business_date = $2::date AND counter_no = $3
+        ORDER BY (counted_cash_paisa IS NULL) DESC, created_at DESC
+        LIMIT 1`,
+      [input.tenantId, date, tillCounterNo],
+    );
+    sessionBranchId = res.rows[0]?.branch_id ?? null;
+  }
+  const user = await client.query<{ branch_id: string | null }>(
+    "SELECT branch_id FROM users WHERE id = $1",
+    [input.createdBy],
+  );
+  return {
+    tillCounterNo,
+    branchId: resolveEntryBranchId({
+      lockedBranchId: input.explicitBranchId ?? null,
+      sessionBranchId,
+      userBranchId: user.rows[0]?.branch_id ?? null,
+      mainBranchId:
+        input.fallbackBranchId ??
+        (await fetchMainBranchId(client, input.tenantId)),
+    }),
+  };
+}
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -153,7 +211,7 @@ export async function createSaleReturn(
   const saleRes = await client.query(
     `SELECT id, tenant_id, customer_id, status, payment_method,
             subtotal_paisa, discount_paisa, total_paisa, tax_paisa,
-            tax_inclusive, loyalty_redeem_paisa
+            tax_inclusive, loyalty_redeem_paisa, branch_id
        FROM retail_sales WHERE id = $1 FOR UPDATE`,
     [input.saleId],
   );
@@ -278,12 +336,18 @@ export async function createSaleReturn(
   );
   const returnNo = `RET-${num(noRes.rows[0]?.next_no)}`;
 
+  const stamp = await resolveReturnStamp(client, {
+    tenantId: sale.tenant_id as string,
+    createdBy: input.createdBy,
+    fallbackBranchId: (sale.branch_id as string | null) ?? null,
+  });
   const returnRes = await client.query(
     `INSERT INTO retail_sale_returns
        (tenant_id, sale_id, return_no, reason, total_paisa,
         refund_paisa, credit_reversed_paisa, gross_paisa,
-        discount_paisa, created_by, new_sale_id, netted_paisa)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        discount_paisa, created_by, new_sale_id, netted_paisa,
+        till_counter_no, branch_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      RETURNING id, created_at`,
     [
       sale.tenant_id,
@@ -301,6 +365,8 @@ export async function createSaleReturn(
       // against its payable.
       input.newSaleId ?? null,
       nettedPaisa,
+      stamp.tillCounterNo,
+      stamp.branchId,
     ],
   );
   const returnId = returnRes.rows[0].id as string;
@@ -1082,12 +1148,18 @@ export async function createManualReturn(
   );
   const returnNo = `RET-${num(noRes.rows[0]?.next_no)}`;
 
+  const stamp = await resolveReturnStamp(client, {
+    tenantId: input.tenantId,
+    createdBy: input.createdBy,
+    explicitBranchId: input.branchId ?? null,
+  });
   const returnRes = await client.query(
     `INSERT INTO retail_sale_returns
        (tenant_id, sale_id, return_no, reason, total_paisa,
         refund_paisa, credit_reversed_paisa, gross_paisa,
-        discount_paisa, created_by, new_sale_id, netted_paisa)
-     VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        discount_paisa, created_by, new_sale_id, netted_paisa,
+        till_counter_no, branch_id)
+     VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id, created_at`,
     [
       input.tenantId,
@@ -1103,6 +1175,8 @@ export async function createManualReturn(
       // a standalone manual return, exactly as before.
       input.newSaleId ?? null,
       nettedPaisa,
+      stamp.tillCounterNo,
+      stamp.branchId,
     ],
   );
   const returnId = returnRes.rows[0].id as string;

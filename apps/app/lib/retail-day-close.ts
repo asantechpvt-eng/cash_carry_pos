@@ -82,6 +82,14 @@ export interface DayCloseSaleRow {
    *  callers, unit tests) read as no return. */
   returned_paisa?: number;
   returned_refund_paisa?: number;
+  /** (Mixfix A1, Dec 17) The part of returned_refund_paisa that
+   *  was handed back on a DIFFERENT shift day / counter / branch
+   *  than this sale (retail_sale_returns rows). That cash left
+   *  the PAYING drawer, so this sale-day bucket must not subtract
+   *  it again — the paying day/counter subtracts it as a
+   *  cash-only return row. Absent = 0, figures exactly as
+   *  before (same-day same-counter refunds unchanged). */
+  returned_refund_elsewhere_paisa?: number;
   returned_credit_paisa?: number;
   returned_gross_paisa?: number;
   returned_discount_paisa?: number;
@@ -121,6 +129,11 @@ export interface DayCloseManualReturnRow {
    *  never touched the drawer, so only this leaves expected
    *  cash). */
   refund_paisa: number;
+  /** (Mixfix A1) A bill return refund paid by THIS drawer for a
+   *  sale of another day/counter: only the cash leaves — the
+   *  returns/net-sales figures already counted on the sale day,
+   *  so they must not count again here. */
+  cash_only?: boolean;
 }
 
 /** The money/count bucket every level of the report shares. */
@@ -285,8 +298,15 @@ function addSale(bucket: DayCloseBucket, row: DayCloseSaleRow): void {
   // The cash refund is cash OUT of the drawer whatever method the
   // sale was paid by — a card sale's refund is handed back in cash,
   // so the cash bucket carries the outflow for every method.
-  if (returnedRefund > 0) {
-    bucket.cash_paisa -= returnedRefund;
+  // (Mixfix A1) Only the part actually handed back from THIS
+  // day/counter/branch leaves this bucket; a cross-day/cross-
+  // counter refund leaves the paying drawer instead.
+  const refundHere = Math.max(
+    returnedRefund - (row.returned_refund_elsewhere_paisa ?? 0),
+    0,
+  );
+  if (refundHere > 0) {
+    bucket.cash_paisa -= refundHere;
   }
   // (189) A mixed bill settled only its NET payable by the
   // chosen method — the carried returns covered the rest (the
@@ -546,11 +566,13 @@ export function summarizeDayClose(
       buckets.push(counter.bucket, branch.bucket);
     }
     for (const bucket of buckets) {
-      bucket.returns_count += 1;
-      bucket.returns_paisa += mr.total_paisa;
-      // Manual return: Gross Sales unchanged, Net Sales drops —
-      // Gross − Returns = Net stays exact.
-      bucket.net_sales_paisa -= mr.total_paisa;
+      if (!mr.cash_only) {
+        bucket.returns_count += 1;
+        bucket.returns_paisa += mr.total_paisa;
+        // Manual return: Gross Sales unchanged, Net Sales drops —
+        // Gross − Returns = Net stays exact.
+        bucket.net_sales_paisa -= mr.total_paisa;
+      }
       bucket.cash_paisa -= mr.refund_paisa;
     }
   }

@@ -6,6 +6,7 @@
 import type { PoolClient } from "pg";
 import {
   computeCashVariancePaisa,
+  resolveSubmitFloatPaisa,
   type CashCountInput,
 } from "@/lib/retail-cash-counts";
 import {
@@ -24,7 +25,10 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
-import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
+import {
+  fetchDrawerAttribution,
+  returnedRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
 
 function num(value: unknown): number {
@@ -41,6 +45,28 @@ function shape(row: Record<string, unknown>): Record<string, unknown> {
       ? out.business_date.toISOString().slice(0, 10)
       : String(out.business_date).slice(0, 10);
   return out;
+}
+
+/**
+ * (Mixfix A7, Dec 17) Serialize every writer of one drawer
+ * bucket (tenant/date/counter/branch) for the caller's
+ * transaction: session open, close, blind count, reopen and
+ * cash movements all take this same advisory lock, so a double
+ * close cannot double-deposit and two safe drops cannot both
+ * pass the drawer cap against the same cash. Re-entrant within
+ * one transaction (close -> linked deposit). Same key
+ * openCashSession already used.
+ */
+export async function lockCashSessionBucket(
+  client: PoolClient,
+  tenantId: string,
+  businessDate: string,
+  counterNo: number,
+  branchId: string | null,
+): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+    `cash-session:${tenantId}:${businessDate}:${counterNo}:${branchId ?? ""}`,
+  ]);
 }
 
 export async function fetchCashCounts(
@@ -220,6 +246,10 @@ export async function submitCashCount(
     depositBankId: string | null;
     nextFloatPaisa: number;
   } | null,
+  // (Mixfix A5) Float guard: only an owner/supervisor correction
+  // may rewrite the session float at close; a blind submit never
+  // touches an open session's float. Defaults preserve.
+  opts?: { floatCorrectionAllowed?: boolean; preserveOpenFloat?: boolean },
 ): Promise<Record<string, unknown>> {
   // (Dec 12) A branch-less close (owner Day Close, "All
   // branches") lands on the branch whose session is actually
@@ -233,6 +263,15 @@ export async function submitCashCount(
     input.counted_cash_paisa !== null && input.branch_id === null
       ? await resolveCloseBranchId(client, tenantId, input.business_date, input.counter_no)
       : input.branch_id;
+  // (Mixfix A7) One writer per drawer bucket per transaction —
+  // duplicate close/deposit races serialize here.
+  await lockCashSessionBucket(
+    client,
+    tenantId,
+    input.business_date,
+    input.counter_no,
+    branchId,
+  );
   // (213) The session row is updated in place — float-only (open)
   // or already counted (re-close). Inserting a second counted row
   // on re-close double-counted the close deposit.
@@ -243,11 +282,18 @@ export async function submitCashCount(
       ORDER BY created_at DESC LIMIT 1`,
     [input.business_date, input.counter_no, branchId],
   );
-  const floatPaisa = input.float_paisa > 0
-    ? input.float_paisa
-    : existing.rowCount
+  const floatPaisa = resolveSubmitFloatPaisa({
+    submittedFloatPaisa: input.float_paisa,
+    existingFloatPaisa: existing.rowCount
       ? num(existing.rows[0].float_paisa)
-      : 0;
+      : null,
+    existingOpenedAt: existing.rowCount
+      ? ((existing.rows[0].opened_at as string | null) ?? null)
+      : null,
+    countedCashPaisa: input.counted_cash_paisa,
+    floatCorrectionAllowed: opts?.floatCorrectionAllowed,
+    preserveOpenFloat: opts?.preserveOpenFloat,
+  });
   let expected: number | null = null;
   let variance: number | null = null;
   if (input.counted_cash_paisa !== null) {
@@ -329,6 +375,9 @@ export async function submitCashCount(
 
 export interface CounterDrawerExpected {
   float_paisa: number;
+  /** A session/count row exists for this bucket (float is a
+   *  recorded fact, even when it is 0). */
+  session_exists: boolean;
   cash_sale_paisa: number;
   money_received_paisa: number;
   /** (223) Till receiving today (cash in, no bill/khata). */
@@ -389,7 +438,8 @@ export async function fetchCounterDrawerExpected(
             s.returned_paisa, s.returned_refund_paisa,
             s.returned_credit_paisa, s.returned_gross_paisa,
             s.returned_discount_paisa, s.return_offset_paisa,
-            s.split_legs
+            s.split_legs,
+            ${returnedRefundElsewhereSql(shift)}
        FROM retail_sales s
       WHERE ${conditions.join(" AND ")}`,
     values,
@@ -408,6 +458,7 @@ export async function fetchCounterDrawerExpected(
     amount_received_paisa: num(r.amount_received_paisa),
     returned_paisa: num(r.returned_paisa),
     returned_refund_paisa: num(r.returned_refund_paisa),
+    returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
     returned_credit_paisa: num(r.returned_credit_paisa),
     returned_gross_paisa: num(r.returned_gross_paisa),
     returned_discount_paisa: num(r.returned_discount_paisa),
@@ -440,6 +491,7 @@ export async function fetchCounterDrawerExpected(
       refund_paisa: mr.refund_paisa,
       counter_no: mr.counter_no,
       branch_id: mr.branch_id,
+      cash_only: mr.cash_only === true,
     }));
   const cashSalePaisa = summarizeDayClose(rows, manualReturns).consolidated.cash_paisa;
 
@@ -500,6 +552,7 @@ export async function fetchCounterDrawerExpected(
 
   return {
     float_paisa: floatPaisa,
+    session_exists: floatRes.rowCount > 0,
     cash_sale_paisa: cashSalePaisa,
     money_received_paisa: moneyReceivedPaisa,
     receiving_paisa: receivingPaisa,
@@ -663,9 +716,13 @@ export async function openCashSession(
   // One open per (tenant, date, counter, branch) even under two
   // simultaneous clicks (mix audit Dec 17): serialize on an
   // advisory lock for the caller's transaction.
-  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-    `cash-session:${tenantId}:${args.businessDate}:${args.counterNo}:${args.branchId ?? ""}`,
-  ]);
+  await lockCashSessionBucket(
+    client,
+    tenantId,
+    args.businessDate,
+    args.counterNo,
+    args.branchId,
+  );
   const existing = await fetchCashSession(
     client,
     args.businessDate,
@@ -744,7 +801,11 @@ export async function reopenCashSession(
   counterNo: number,
   branchId: string | null,
   floatPaisa?: number,
+  tenantId?: string,
 ): Promise<{ session: CashSession; countId: string } | { error: string; status: number }> {
+  // (Mixfix A7) Same bucket lock as close/open/movements: a
+  // reopen racing a close serializes instead of interleaving.
+  await lockCashSessionBucket(client, tenantId ?? "", businessDate, counterNo, branchId);
   const existing = await fetchCashSession(client, businessDate, counterNo, branchId);
   if (existing.state !== "closed" || !existing.count_id) {
     return { error: "This session is not closed.", status: 409 };

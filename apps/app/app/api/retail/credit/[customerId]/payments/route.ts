@@ -21,7 +21,9 @@ import {
   branchLockRefused,
   fetchActorBranchLock,
   lockedBranchId,
+  resolveEntryBranchId,
 } from "@/lib/branch-stock";
+import { resolveCloseBranchId } from "@/lib/retail-cash-counts-store";
 import {
   customerExists,
   fetchCustomerLedger,
@@ -156,7 +158,33 @@ export async function POST(req: Request, { params }: Ctx) {
         );
         if (!br.rowCount) return { error: "Unknown branch", status: 400 } as const;
       }
-      const branch = { branchId: lockedId };
+      // (Mixfix A2/A4, Dec 17) Ensure the till identity BEFORE
+      // the insert (first entry stamped NULL and retro-moved),
+      // and never stamp a NULL branch while a branch exists: an
+      // owner page payment with no branch picked vanished from
+      // every branch drawer. Session branch -> user branch ->
+      // main branch, like the cash-movements fix.
+      const tillCounterNo = await ensureTillCounterNo(
+        client,
+        session.tenantId,
+        session.userId,
+      );
+      const branch = {
+        branchId: resolveEntryBranchId({
+          lockedBranchId: lockedId,
+          sessionBranchId:
+            lockedId === null && tillCounterNo !== null
+              ? await resolveCloseBranchId(
+                  client,
+                  session.tenantId,
+                  entryDate,
+                  tillCounterNo,
+                )
+              : null,
+          userBranchId: lock.userBranchId,
+          mainBranchId: lock.mainBranchId,
+        }),
+      };
       const bank = await resolvePaymentBankId(
         client,
         method,
@@ -198,6 +226,7 @@ export async function POST(req: Request, { params }: Ctx) {
         paymentMethod: method,
         capitalPerson: null,
         bankId: bank.bankId,
+        tillCounterNo,
       });
       const journal = await journalCustomerReceipt(client, session, {
         txId: next.id,
@@ -221,7 +250,7 @@ export async function POST(req: Request, { params }: Ctx) {
         bank_id: bank.bankId,
         bank_name: bank.bankName,
         branch_id: branch.branchId,
-        till_counter_no: await ensureTillCounterNo(client, session.tenantId, session.userId),
+        till_counter_no: tillCounterNo,
         ...(parsedDate.date ? { payment_date: parsedDate.date } : {}),
       });
       const bankBalances = await fetchBankBalances(client);

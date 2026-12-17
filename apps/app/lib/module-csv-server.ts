@@ -1374,7 +1374,12 @@ async function planStaff(
              phone = CASE WHEN $4 = '' THEN phone ELSE $4 END,
              branch_id = CASE WHEN $5::boolean THEN $6 ELSE branch_id END,
              section_id = CASE WHEN $7::boolean THEN $8 ELSE section_id END,
-             is_active = COALESCE($9, is_active)
+             is_active = COALESCE($9, is_active),
+             -- (Mixfix A6, Dec 17) A role change clears the till
+             -- identity, like the Users screen: a promoted counter
+             -- user kept till 1 and punched into Counter 1's
+             -- hisaab. ensureTillCounterNo assigns the new range.
+             till_counter_no = CASE WHEN $10::boolean THEN NULL ELSE till_counter_no END
            WHERE id = $1`,
           [
             userId,
@@ -1386,6 +1391,7 @@ async function planStaff(
             op.sectionId !== undefined,
             op.sectionId ?? null,
             op.applyActive,
+            op.existingRole.toLowerCase() !== d.role.toLowerCase(),
           ],
         );
       } else {

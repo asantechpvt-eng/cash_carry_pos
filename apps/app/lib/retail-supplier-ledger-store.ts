@@ -39,6 +39,7 @@ import {
   type SupplierLedgerActivityLike,
   type SupplierLedgerSummary,
 } from "@/lib/retail-ledgers";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -591,13 +592,21 @@ export async function insertSupplierEntry(
     paymentMethod?: string | null;
     capitalPerson?: string | null;
     bankId?: string | null;
+    /** (Mixfix A4) Actor till stamp; ensured here when absent. */
+    tillCounterNo?: number | null;
   },
 ): Promise<{ id: string; payable_paisa: number }> {
+  // (Mixfix A4, Dec 17) Ensure BEFORE insert + explicit stamp —
+  // see insertCreditEntry.
+  const tillCounterNo =
+    args.tillCounterNo !== undefined
+      ? args.tillCounterNo
+      : await ensureTillCounterNo(client, args.tenantId, args.createdBy);
   const res = await client.query<{ id: string }>(
     `INSERT INTO supplier_transactions
        (tenant_id, supplier_id, kind, amount_paisa, note, created_by, branch_id,
-        payment_method, bank_id, capital_person${args.createdAt ? ", created_at" : ""})
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10${args.createdAt ? ", $11::timestamptz" : ""})
+        payment_method, bank_id, capital_person, till_counter_no${args.createdAt ? ", created_at" : ""})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${args.createdAt ? ", $12::timestamptz" : ""})
      RETURNING id`,
     [
       args.tenantId,
@@ -610,6 +619,7 @@ export async function insertSupplierEntry(
       args.paymentMethod ?? null,
       args.bankId ?? null,
       args.capitalPerson ?? null,
+      tillCounterNo,
       ...(args.createdAt ? [args.createdAt] : []),
     ],
   );

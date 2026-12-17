@@ -172,11 +172,22 @@ export async function POST(req: Request) {
         role,
         manageCounter: body.manageCounter === true,
       });
-      const count = await submitCashCount(client, session.tenantId, session.userId, {
-        ...parsed.input,
-        counter_no: counterNo,
-        branch_id: effectiveBranchId,
-      });
+      const count = await submitCashCount(
+        client,
+        session.tenantId,
+        session.userId,
+        {
+          ...parsed.input,
+          counter_no: counterNo,
+          branch_id: effectiveBranchId,
+        },
+        null,
+        null,
+        // (Mixfix A5) Blind submit never rewrites the float:
+        // counted submit keeps the session float, float-only
+        // submit leaves an open session's float untouched.
+        { floatCorrectionAllowed: false, preserveOpenFloat: true },
+      );
       await audit(client, session, "retail.cash_count.submit", "retail_cash_count", count.id as string, {
         counter_no: counterNo,
         business_date: parsed.input.business_date,

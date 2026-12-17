@@ -118,8 +118,21 @@ test("identity all surfaces: owner device Counter 1 par bhi Owner till, manage s
   assert.equal(pickTillCounterNo({ identityCounterNo: 99, requestedCounterNo: 1, role: "owner", manageCounter: true }), 1);
   // Counter user manage flag se bhi doosri till nahi le sakta.
   assert.equal(pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 99, role: "cashier", manageCounter: true }), 1);
-  // Identity na ho to requested, warna 1.
-  assert.equal(pickTillCounterNo({ identityCounterNo: null, requestedCounterNo: 3, role: "cashier" }), 3);
+  // (Mixfix A10) Till role identity na ho (range exhausted) to
+  // device counter par fallback NAHI — fail loud, warna doosre
+  // counter ke hisaab me punch ho jata tha.
+  assert.throws(
+    () => pickTillCounterNo({ identityCounterNo: null, requestedCounterNo: 3, role: "cashier" }),
+    /No free till number/,
+  );
+  assert.throws(
+    () => pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 1, role: "owner" }),
+    /does not belong to the owner role/,
+  );
+  // Non-till role (accountant) ka apna drawer nahi: requested
+  // counter explicit target hai, stale identity ignore hoti hai.
+  assert.equal(pickTillCounterNo({ identityCounterNo: null, requestedCounterNo: 3, role: "accountant" }), 3);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 3, role: "accountant" }), 3);
   assert.equal(pickTillCounterNo({ identityCounterNo: null, requestedCounterNo: null, role: null }), 1);
 });
 

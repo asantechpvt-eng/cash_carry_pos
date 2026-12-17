@@ -18,7 +18,7 @@ import {
   type DrawerMoneyEntry,
   type DrawerSession,
 } from "@/lib/retail-drawer-attribution";
-import { shiftDateSql } from "@/lib/retail-shift-time";
+import { shiftDateSql, type ShiftSettings } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 function num(value: unknown): number {
@@ -42,7 +42,37 @@ export interface DrawerAttributionData {
     business_date: string;
     created_by_role?: string | null;
     till_counter_no?: number | null;
+    /** (Mixfix A1) Bill-return refund paid by this drawer for
+     *  another day/counter's sale — cash only, no returns/net. */
+    cash_only?: boolean;
   }[];
+}
+
+
+/**
+ * (Mixfix A1, Dec 17) SQL for the part of a sale's cash refund
+ * that was handed back on a different shift day / counter /
+ * branch than the sale — the paying drawer carries it, the
+ * sale-day bucket must not subtract it again. Sale alias must be
+ * `s`. The cross definition here and in fetchDrawerAttribution's
+ * bill-return query are the same partition, so every refund
+ * rupee is subtracted exactly once, from the drawer that paid.
+ */
+export function returnedRefundElsewhereExprSql(
+  shift: ShiftSettings,
+  saleAlias = "s",
+): string {
+  return `(SELECT COALESCE(SUM(rr.refund_paisa), 0)
+             FROM retail_sale_returns rr
+             LEFT JOIN users ru ON ru.id = rr.created_by
+            WHERE rr.sale_id = ${saleAlias}.id
+              AND (${shiftDateSql("rr.created_at", shift)} <> ${shiftDateSql(`${saleAlias}.created_at`, shift)}
+                   OR COALESCE(rr.till_counter_no, ru.till_counter_no) IS DISTINCT FROM ${saleAlias}.counter_no
+                   OR rr.branch_id IS DISTINCT FROM ${saleAlias}.branch_id))`;
+}
+
+export function returnedRefundElsewhereSql(shift: ShiftSettings): string {
+  return `${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa`;
 }
 
 /**
@@ -166,17 +196,31 @@ export async function fetchDrawerAttribution(
   await ledgerEntries("credit_transactions", "customer_receipt");
 
   // Manual (bill-less) returns: cash refund out of the drawer.
+  // (Mixfix A1, Dec 17) Plus bill returns whose refund was paid
+  // on a different shift day / counter / branch than the sale:
+  // that cash left THIS drawer on the return date, while the
+  // sale-day bucket excludes it via returned_refund_elsewhere
+  // (same cross definition — each rupee subtracted once, from
+  // the paying drawer). Same-day same-counter bill refunds stay
+  // netted in the sale bucket, exactly as before. Cash-only:
+  // returns/net-sales already counted on the sale day.
   const mrRes = await client.query(
     `SELECT r.created_by, r.branch_id, u.full_name AS cashier_name, COALESCE(r.till_counter_no, u.till_counter_no) AS till_counter_no,
             lower(ro.name) AS created_by_role,
             r.total_paisa, r.refund_paisa, r.created_at,
+            (r.sale_id IS NOT NULL) AS cash_only,
             ${shiftDateSql("r.created_at", shift)}::text AS business_date
        FROM retail_sale_returns r
        LEFT JOIN users u ON u.id = r.created_by
        LEFT JOIN roles ro ON ro.id = u.role_id
-      WHERE r.sale_id IS NULL
-        AND ${shiftDateSql("r.created_at", shift)} >= $1::date
-        AND ${shiftDateSql("r.created_at", shift)} <= $2::date`,
+       LEFT JOIN retail_sales s ON s.id = r.sale_id
+      WHERE ${shiftDateSql("r.created_at", shift)} >= $1::date
+        AND ${shiftDateSql("r.created_at", shift)} <= $2::date
+        AND (r.sale_id IS NULL
+             OR (r.refund_paisa > 0
+                 AND (${shiftDateSql("r.created_at", shift)} <> ${shiftDateSql("s.created_at", shift)}
+                      OR COALESCE(r.till_counter_no, u.till_counter_no) IS DISTINCT FROM s.counter_no
+                      OR r.branch_id IS DISTINCT FROM s.branch_id)))`,
     [from, to],
   );
   const manualReturns: DrawerAttributionData["manualReturns"] = [];
@@ -239,6 +283,7 @@ export async function fetchDrawerAttribution(
       business_date: businessDate,
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,
+      cash_only: r.cash_only === true,
     });
   }
 

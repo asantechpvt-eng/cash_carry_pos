@@ -33,7 +33,10 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
-import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
+import {
+  fetchDrawerAttribution,
+  returnedRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
 
@@ -129,7 +132,8 @@ export async function GET(req: Request) {
               s.returned_paisa, s.returned_refund_paisa,
               s.returned_credit_paisa, s.returned_gross_paisa,
               s.returned_discount_paisa, s.return_offset_paisa,
-              s.split_legs
+              s.split_legs,
+              ${returnedRefundElsewhereSql(shift)}
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
@@ -152,6 +156,7 @@ export async function GET(req: Request) {
       amount_received_paisa: num(r.amount_received_paisa),
       returned_paisa: num(r.returned_paisa),
       returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
       returned_credit_paisa: num(r.returned_credit_paisa),
       returned_gross_paisa: num(r.returned_gross_paisa),
       returned_discount_paisa: num(r.returned_discount_paisa),
@@ -171,6 +176,7 @@ export async function GET(req: Request) {
         refund_paisa: mr.refund_paisa,
         counter_no: mr.counter_no,
         branch_id: mr.branch_id,
+        cash_only: mr.cash_only === true,
       }),
     );
     const summary = summarizeDayClose(rows, manualReturns);

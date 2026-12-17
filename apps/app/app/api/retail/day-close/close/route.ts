@@ -129,8 +129,19 @@ export async function POST(req: Request) {
         counterNo,
         branchId,
       );
+      // (Mixfix A5, Dec 17) The close float must equal the
+      // session float — a cashier rewriting it at close made any
+      // shortage vanish. Only owner/supervisor may correct it;
+      // with no session row the submitted float is the opening
+      // declaration.
+      const floatCorrectionAllowed =
+        role === "owner" || role === "supervisor";
       const floatPaisa =
-        parsed.input.float_paisa > 0 ? parsed.input.float_paisa : drawer.float_paisa;
+        drawer.session_exists && !floatCorrectionAllowed
+          ? drawer.float_paisa
+          : parsed.input.float_paisa > 0
+            ? parsed.input.float_paisa
+            : drawer.float_paisa;
       const expected = drawer.expected_paisa + (floatPaisa - drawer.float_paisa);
 
       let depositBankId: string | null = null;
@@ -159,6 +170,7 @@ export async function POST(req: Request) {
           depositBankId,
           nextFloatPaisa: disposition.next_float_paisa,
         },
+        { floatCorrectionAllowed },
       );
       const countId = count.id as string;
       // (Dec 12) The close lands on the branch whose session was

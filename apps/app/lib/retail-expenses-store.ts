@@ -399,6 +399,14 @@ export async function createRetailExpense(
           ? `Head Office — ${hOfficeName}`
           : "Cash";
 
+  // (Mixfix A4, Dec 17) Ensure the till identity BEFORE the
+  // insert and stamp it explicitly — a first-ever expense used
+  // to stamp NULL and retro-move with later identity changes.
+  const tillCounterNo = await ensureTillCounterNo(
+    client,
+    session.tenantId,
+    session.userId,
+  );
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {
     id,
@@ -416,8 +424,8 @@ export async function createRetailExpense(
     `INSERT INTO expenses
        (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
         expense_date, note, paid_from, bank_id, journal_entry_id, created_by, paid_to, paid_by,
-        h_office_account_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        h_office_account_id, till_counter_no)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
     [
       id,
       session.tenantId,
@@ -434,11 +442,12 @@ export async function createRetailExpense(
       input.paidTo?.trim() || null,
       null,
       hOfficeId,
+      tillCounterNo,
     ],
   );
   await audit(client, session, "retail.expense.create", "expense", id, {
     branch_id: branchId,
-    till_counter_no: await ensureTillCounterNo(client, session.tenantId, session.userId),
+    till_counter_no: tillCounterNo,
     category_id: cat.rows[0].id,
     account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,

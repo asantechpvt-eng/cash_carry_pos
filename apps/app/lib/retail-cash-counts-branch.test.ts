@@ -58,6 +58,8 @@ class FakeDb {
   async query(text: string, params?: unknown[]) {
     const s = String(text);
     const p = (params ?? []) as unknown[];
+    // (Mixfix A7) Bucket advisory lock: no-op in the fake.
+    if (s.includes("pg_advisory_xact_lock")) return this.q([]);
     if (s.includes("UPDATE retail_cash_counts")) {
       const row = this.counts.find((c) => c.id === p[0]);
       assert.ok(row, "updated row exists");

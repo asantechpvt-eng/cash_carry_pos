@@ -137,6 +137,30 @@ export function lockedBranchId(
   return requested;
 }
 
+/**
+ * The branch a money ENTRY (supplier payment, customer receipt,
+ * manual return) is stamped with (mixfix A2, Dec 17): an explicit
+ * / bound branch wins; else the branch of the actor's open till
+ * session that day; else the actor's user-row branch; else the
+ * main branch. Never NULL while a branch exists — an owner page
+ * payment stamped NULL vanished from every branch drawer (the
+ * cash-movements fix, applied to the ledger pages). Pure.
+ */
+export function resolveEntryBranchId(input: {
+  lockedBranchId?: string | null;
+  sessionBranchId?: string | null;
+  userBranchId?: string | null;
+  mainBranchId?: string | null;
+}): string | null {
+  return (
+    input.lockedBranchId ??
+    input.sessionBranchId ??
+    input.userBranchId ??
+    input.mainBranchId ??
+    null
+  );
+}
+
 /** A batch row as the FEFO queries return it. */
 export interface BranchBatchRow {
   id: string;

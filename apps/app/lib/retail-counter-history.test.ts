@@ -140,7 +140,7 @@ test("one screen complete record: no scroll, pagination, li-di labels, till iden
   assert.ok(block.includes("const CARD_PAGE = 4"));
   assert.ok(block.includes("pageCounters.map"));
   const route = readFileSync(new URL("../app/api/retail/dashboard/route.ts", import.meta.url), "utf8");
-  for (const marker of ["expenses_paisa", "supplier_payments_paisa", "customer_receipts_paisa", "receiving_paisa", "head_office_out_paisa", "COALESCE(e.till_counter_no, actor.till_counter_no) = c.counter_no", "sessionDrawerExpectedPaisa", "dedupeCounterHistoryRows"]) {
+  for (const marker of ["expenses_paisa", "supplier_payments_paisa", "customer_receipts_paisa", "receiving_paisa", "head_office_out_paisa", "COALESCE(e.till_counter_no, CASE WHEN (lower(arole.name) = 'owner'", "sessionDrawerExpectedPaisa", "dedupeCounterHistoryRows"]) {
     assert.ok(route.includes(marker), marker);
   }
   const attr = readFileSync(new URL("./retail-drawer-attribution.ts", import.meta.url), "utf8");

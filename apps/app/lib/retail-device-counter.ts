@@ -87,6 +87,25 @@ export function tillLabel(counterNo: number | null | undefined): string {
  *  Sirf explicit management action (owner/supervisor doosre
  *  counter ko select kar ke close/settle kare) requested counter
  *  use karta hai — manage flag ke baghair kabhi nahi. */
+/** The till identity range a role may own (mixfix A3/A10):
+ *  owner 90-99, supervisor 80-89, counter/cashier 1-79. Any
+ *  other role owns NO till — its entries are unattributed. */
+export function tillRangeForRole(
+  role: string | null | undefined,
+): { min: number; max: number } | null {
+  switch ((role ?? "").toLowerCase()) {
+    case "owner":
+      return { min: 90, max: 99 };
+    case "supervisor":
+      return { min: 80, max: 89 };
+    case "counter":
+    case "cashier":
+      return { min: 1, max: 79 };
+    default:
+      return null;
+  }
+}
+
 export function pickTillCounterNo(input: {
   identityCounterNo: number | null | undefined;
   requestedCounterNo: number | null | undefined;
@@ -102,9 +121,40 @@ export function pickTillCounterNo(input: {
   ) {
     return input.requestedCounterNo;
   }
-  if (input.identityCounterNo != null && input.identityCounterNo >= 1) {
+  const range = tillRangeForRole(role);
+  if (
+    input.identityCounterNo != null &&
+    input.identityCounterNo >= 1 &&
+    // A known non-till role owns no drawer (mixfix A3): a stale
+    // identity stamp is ignored, never punched into.
+    !(range === null && role !== "")
+  ) {
+    // (Mixfix A10) An identity outside the role's range is a
+    // stale stamp from a previous role — never punch into that
+    // drawer. Fail loud so the identity gets reassigned instead
+    // of silently mixing hisaab.
+    if (
+      range !== null &&
+      (input.identityCounterNo < range.min ||
+        input.identityCounterNo > range.max)
+    ) {
+      throw new Error(
+        `Till identity ${input.identityCounterNo} does not belong to the ${role} role — sign in again so a correct till is assigned.`,
+      );
+    }
     return input.identityCounterNo;
   }
+  if (range !== null) {
+    // (Mixfix A10) A till role with NO identity means its range
+    // is exhausted. Falling back to the device/requested counter
+    // silently punched this user into another counter's drawer —
+    // fail loud instead.
+    throw new Error(
+      `No free till number is left for the ${role} role — ask the owner to free a till identity in Users.`,
+    );
+  }
+  // Non-till role (accountant etc.): no own drawer; the
+  // requested counter is the explicit target being managed.
   return input.requestedCounterNo != null && input.requestedCounterNo >= 1
     ? input.requestedCounterNo
     : 1;

@@ -363,7 +363,7 @@ export async function POST(req: Request) {
           await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [d.id]);
         }
       }
-      const reopened = await reopenCashSession(client, date, counter, branchId, reopenLocked !== null || reopenFloatProvided ? floatPaisa : undefined);
+      const reopened = await reopenCashSession(client, date, counter, branchId, reopenLocked !== null || reopenFloatProvided ? floatPaisa : undefined, session.tenantId);
       if ("error" in reopened) return reopened;
       // (Mix audit Dec 17) Reopening undoes the close, so
       // tomorrow's untouched carried-float row from that close

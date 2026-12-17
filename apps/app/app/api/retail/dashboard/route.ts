@@ -46,6 +46,7 @@ import {
 import { parseDateRange, shiftIsoDays } from "@/lib/retail-date-filter";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { returnedRefundElsewhereExprSql } from "@/lib/retail-drawer-attribution-store";
 import {
   dedupeCounterHistoryRows,
   normalizeSessionStatuses,
@@ -626,8 +627,15 @@ export async function GET(req: Request) {
          LEFT JOIN LATERAL (
            SELECT count(*)::int AS bills,
                   COALESCE(SUM(s.total_paisa - s.returned_paisa), 0) AS net_sales_paisa,
+                  -- (Mixfix A1/A9, Dec 17) Cash sales net only the
+                  -- refund handed back from THIS session's drawer:
+                  -- a cross-day/cross-counter refund leaves the
+                  -- paying session (manual_return_refunds below),
+                  -- and a split bill's cash leg nets its refund
+                  -- too (it was gross before).
                   COALESCE(SUM(CASE WHEN s.payment_method = 'cash'
-                    THEN LEAST(COALESCE(s.amount_received_paisa, s.total_paisa), s.total_paisa) - s.returned_refund_paisa
+                    THEN LEAST(COALESCE(s.amount_received_paisa, s.total_paisa), s.total_paisa)
+                         - (s.returned_refund_paisa - ${returnedRefundElsewhereExprSql(shift)})
                     ELSE 0 END), 0)
                   + COALESCE((SELECT SUM((leg->>'amountPaisa')::bigint)
                                 FROM retail_sales ss
@@ -636,6 +644,12 @@ export async function GET(req: Request) {
                                 ) AS leg
                                WHERE ss.status = 'completed' AND ss.payment_method = 'split'
                                  AND leg->>'method' = 'cash'
+                                 AND ss.branch_id IS NOT DISTINCT FROM c.branch_id
+                                 AND ss.counter_no = c.counter_no
+                                 AND ${shiftDateSql("ss.created_at", shift)} = c.business_date), 0)
+                  - COALESCE((SELECT SUM(ss.returned_refund_paisa - ${returnedRefundElsewhereExprSql(shift, "ss")})
+                                FROM retail_sales ss
+                               WHERE ss.status = 'completed' AND ss.payment_method = 'split'
                                  AND ss.branch_id IS NOT DISTINCT FROM c.branch_id
                                  AND ss.counter_no = c.counter_no
                                  AND ${shiftDateSql("ss.created_at", shift)} = c.business_date), 0)
@@ -656,38 +670,71 @@ export async function GET(req: Request) {
            SELECT
              COALESCE((SELECT SUM(e.amount_paisa) FROM expenses e
                         JOIN users actor ON actor.id = e.created_by
+                        LEFT JOIN roles arole ON arole.id = actor.role_id
                        WHERE e.expense_date = c.business_date
                          AND e.status = 'active' AND e.paid_from = 'cash'
                          AND e.source_cash_count_id IS NULL
                          AND e.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND (COALESCE(e.till_counter_no, actor.till_counter_no) = c.counter_no
-                              OR (COALESCE(e.till_counter_no, actor.till_counter_no) IS NULL AND c.opened_by = e.created_by))), 0)
+                         AND (COALESCE(e.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) = c.counter_no
+                              OR (COALESCE(e.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = e.created_by))), 0)
                AS expenses_paisa,
              COALESCE((SELECT SUM(ABS(t.amount_paisa)) FROM supplier_transactions t
                         JOIN users actor ON actor.id = t.created_by
+                        LEFT JOIN roles arole ON arole.id = actor.role_id
                        WHERE t.kind = 'payment'
                          AND COALESCE(t.payment_method, 'cash') = 'cash'
                          AND ${shiftDateSql("t.created_at", shift)} = c.business_date
                          AND t.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND (COALESCE(t.till_counter_no, actor.till_counter_no) = c.counter_no
-                              OR (COALESCE(t.till_counter_no, actor.till_counter_no) IS NULL AND c.opened_by = t.created_by))), 0)
+                         AND (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) = c.counter_no
+                              OR (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = t.created_by))), 0)
                AS supplier_payments_paisa,
              COALESCE((SELECT SUM(ABS(t.amount_paisa)) FROM credit_transactions t
                         JOIN users actor ON actor.id = t.created_by
+                        LEFT JOIN roles arole ON arole.id = actor.role_id
                        WHERE t.kind = 'payment'
                          AND COALESCE(t.payment_method, 'cash') = 'cash'
                          AND ${shiftDateSql("t.created_at", shift)} = c.business_date
                          AND t.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND (COALESCE(t.till_counter_no, actor.till_counter_no) = c.counter_no
-                              OR (COALESCE(t.till_counter_no, actor.till_counter_no) IS NULL AND c.opened_by = t.created_by))), 0)
+                         AND (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) = c.counter_no
+                              OR (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = t.created_by))), 0)
                AS customer_receipts_paisa,
              COALESCE((SELECT SUM(r.refund_paisa) FROM retail_sale_returns r
                         JOIN users actor ON actor.id = r.created_by
-                       WHERE r.sale_id IS NULL
+                        LEFT JOIN roles arole ON arole.id = actor.role_id
+                        LEFT JOIN retail_sales bs ON bs.id = r.sale_id
+                       WHERE (r.sale_id IS NULL
+                              OR (r.refund_paisa > 0
+                                  AND (${shiftDateSql("r.created_at", shift)} <> ${shiftDateSql("bs.created_at", shift)}
+                                       OR COALESCE(r.till_counter_no, actor.till_counter_no) IS DISTINCT FROM bs.counter_no
+                                       OR r.branch_id IS DISTINCT FROM bs.branch_id)))
                          AND r.branch_id IS NOT DISTINCT FROM c.branch_id
                          AND ${shiftDateSql("r.created_at", shift)} = c.business_date
-                         AND (COALESCE(r.till_counter_no, actor.till_counter_no) = c.counter_no
-                              OR (COALESCE(r.till_counter_no, actor.till_counter_no) IS NULL AND c.opened_by = r.created_by))), 0)
+                         AND (COALESCE(r.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) = c.counter_no
+                              OR (COALESCE(r.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
+                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
+                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
+                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = r.created_by))), 0)
                AS manual_return_refunds_paisa
          ) li ON true
          LEFT JOIN LATERAL (

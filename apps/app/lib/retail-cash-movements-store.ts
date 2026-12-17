@@ -15,7 +15,10 @@ import {
   movementWithinDrawerPaisa,
   type CashMovementInput,
 } from "@/lib/retail-cash-movements";
-import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
+import {
+  fetchCounterDrawerExpected,
+  lockCashSessionBucket,
+} from "@/lib/retail-cash-counts-store";
 import { fetchActiveBankIds } from "@/lib/retail-banks";
 import type { SessionClaims } from "@/lib/api";
 import {
@@ -206,6 +209,17 @@ export async function recordCashMovement(
   // journals Dr Bank / Cr Cash so bank cash actually moves.
   opts?: { session?: SessionClaims; sourceCashCountId?: string | null },
 ): Promise<RecordCashMovementOutcome> {
+  // (Mixfix A7, Dec 17) Serialize against close/reopen/other
+  // movements of the same drawer bucket BEFORE the cap read:
+  // two safe drops could otherwise both pass the cap against
+  // the same cash (double-spend). Re-entrant in the close tx.
+  await lockCashSessionBucket(
+    client,
+    tenantId,
+    input.business_date,
+    input.counter_no,
+    input.branch_id,
+  );
   const count = await fetchLatestCashCount(client, input.business_date, input.counter_no, input.branch_id);
   // Bank capture (175, Candela C6): a deposit's bank must name an
   // ACTIVE bank in this tenant. A missing bank is fine (the deposit

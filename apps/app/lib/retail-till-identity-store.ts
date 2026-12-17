@@ -29,12 +29,31 @@ export async function ensureTillCounterNo(
   if (!row) return null;
 
   const role = row.role_name ?? "";
+  // (Mixfix A3, Dec 17) Only till roles own a till identity:
+  // owner 90-99, supervisor 80-89, counter/cashier 1-79. Every
+  // other role (accountant, purchaser, salesman, ...) is
+  // UNATTRIBUTED — before this they were handed a counter seat
+  // 1-79, so an accountant's supplier payment charged Counter
+  // 1's drawer. A stale identity left from a previous till role
+  // is cleared so no read can attribute through it.
   const range =
     role === "owner"
       ? { min: 90, max: 99, descending: true }
       : role === "supervisor"
         ? { min: 80, max: 89, descending: true }
-        : { min: 1, max: 79, descending: false };
+        : role === "counter" || role === "cashier"
+          ? { min: 1, max: 79, descending: false }
+          : null;
+  if (range === null) {
+    if (row.till_counter_no !== null) {
+      await client.query(
+        `UPDATE users SET till_counter_no = NULL
+          WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
+        [userId, tenantId, Number(row.till_counter_no)],
+      );
+    }
+    return null;
+  }
 
   if (row.till_counter_no !== null) {
     const current = Number(row.till_counter_no);
@@ -104,7 +123,23 @@ export async function ensureTillCounterNo(
       [userId, tenantId],
     );
     const current = again.rows[0]?.till_counter_no;
-    if (current !== null && current !== undefined) return Number(current);
+    if (current !== null && current !== undefined) {
+      // (Mixfix A10) Revalidate the race winner's identity
+      // against THIS role's range — a concurrent role change /
+      // reassignment could have stamped an out-of-range till,
+      // and returning it unchecked punches into another drawer.
+      const n = Number(current);
+      if (n >= range.min && n <= range.max) return n;
+      await client.query(
+        `UPDATE users SET till_counter_no = NULL
+          WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
+        [userId, tenantId, n],
+      );
+      // Cleared: keep trying the remaining candidates.
+    }
   }
+  // Range exhausted (or every candidate raced away): null, and
+  // pickTillCounterNo fails loud for till roles instead of
+  // falling back to the device counter (mixfix A10).
   return null;
 }

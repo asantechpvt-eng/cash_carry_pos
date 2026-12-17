@@ -161,6 +161,11 @@ class FakeDb {
           .map((x) => ({ ...x })),
       );
     }
+    if (s.includes("SELECT u.till_counter_no")) {
+      // (Mixfix A4) insertSupplierEntry ensures the actor till
+      // before insert: owner already owns 99.
+      return this.q([{ till_counter_no: 99, role_name: "owner", email: null, full_name: "Owner" }]);
+    }
     throw new Error(`FakeDb: unexpected query: ${s.slice(0, 120)}`);
   }
 }

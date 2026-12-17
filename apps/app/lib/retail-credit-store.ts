@@ -12,6 +12,7 @@ import {
 } from "@/lib/retail-credit";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import type { SplitLeg } from "@/lib/retail-sale";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -243,13 +244,24 @@ export async function insertCreditEntry(
     capitalPerson?: string | null;
     bankId?: string | null;
     branchId?: string | null;
+    /** (Mixfix A4) Actor till stamp; ensured here when absent. */
+    tillCounterNo?: number | null;
   },
 ): Promise<{ id: string; outstanding_paisa: number }> {
+  // (Mixfix A4, Dec 17) Ensure the actor's till identity BEFORE
+  // the insert and stamp it explicitly: a first-ever entry used
+  // to insert before ensure ran, the 247 trigger stamped NULL,
+  // and reads COALESCE(stamp, current till) then retro-moved the
+  // entry whenever the identity later changed.
+  const tillCounterNo =
+    args.tillCounterNo !== undefined
+      ? args.tillCounterNo
+      : await ensureTillCounterNo(client, args.tenantId, args.createdBy);
   const res = await client.query<{ id: string }>(
     `INSERT INTO credit_transactions
        (tenant_id, customer_id, kind, amount_paisa, note, created_by,
-        payment_method, bank_id, branch_id, capital_person${args.createdAt ? ", created_at" : ""})
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10${args.createdAt ? ", $11::timestamptz" : ""})
+        payment_method, bank_id, branch_id, capital_person, till_counter_no${args.createdAt ? ", created_at" : ""})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${args.createdAt ? ", $12::timestamptz" : ""})
      RETURNING id`,
     [
       args.tenantId,
@@ -262,6 +274,7 @@ export async function insertCreditEntry(
       args.bankId ?? null,
       args.branchId ?? null,
       args.capitalPerson ?? null,
+      tillCounterNo,
       ...(args.createdAt ? [args.createdAt] : []),
     ],
   );

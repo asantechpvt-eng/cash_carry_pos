@@ -14,6 +14,37 @@ export function computeCashVariancePaisa(countedPaisa: number, expectedPaisa: nu
   return countedPaisa - expectedPaisa;
 }
 
+/**
+ * (Mixfix A5, Dec 17) Which opening float a cash-count submit
+ * records. The session float is an opening fact: a close (or a
+ * blind count) must not rewrite it to make the variance vanish —
+ * only an owner/supervisor correction may. A blind float-only
+ * submit must not touch an already-open session's float either
+ * (it bypassed the last-close float lock); declaring the float
+ * on a not-yet-opened carried row stays allowed. No existing row
+ * = the submitted float is the opening declaration. Pure.
+ */
+export function resolveSubmitFloatPaisa(input: {
+  submittedFloatPaisa: number;
+  existingFloatPaisa: number | null;
+  existingOpenedAt: string | null;
+  countedCashPaisa: number | null;
+  floatCorrectionAllowed?: boolean;
+  preserveOpenFloat?: boolean;
+}): number {
+  const submitted = input.submittedFloatPaisa > 0 ? input.submittedFloatPaisa : 0;
+  if (input.existingFloatPaisa === null) return submitted;
+  if (input.countedCashPaisa !== null) {
+    return input.floatCorrectionAllowed && submitted > 0
+      ? submitted
+      : input.existingFloatPaisa;
+  }
+  if (input.preserveOpenFloat && input.existingOpenedAt) {
+    return input.existingFloatPaisa;
+  }
+  return submitted > 0 ? submitted : input.existingFloatPaisa;
+}
+
 export function isVarianceFlagged(variancePaisa: number | null | undefined): boolean {
   return variancePaisa !== null && variancePaisa !== undefined && variancePaisa !== 0;
 }

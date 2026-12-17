@@ -21,6 +21,7 @@ import {
 import { isPaidFrom, journalExpense, type PaidFrom } from "@/lib/expenses";
 import { priceToPaisa } from "@/lib/money";
 import { fail } from "@/lib/till";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 const LIST_COLS = `e.id, e.tenant_id, e.branch_id, e.category_id, e.account_id,
   e.amount_paisa, e.expense_date::text AS expense_date, e.note, e.status,
@@ -128,6 +129,13 @@ export async function POST(req: Request) {
     if (!cat.rows[0].is_active) {
       return fail(400, { error: "That expense category is inactive" });
     }
+    // (Mixfix A4, Dec 17) Ensure + explicit till stamp before
+    // insert, like the retail expense path.
+    const tillCounterNo = await ensureTillCounterNo(
+      client,
+      session.tenantId,
+      session.userId,
+    );
     const id = crypto.randomUUID();
     const entry = await journalExpense(client, session, {
       id,
@@ -141,12 +149,12 @@ export async function POST(req: Request) {
     const res = await client.query(
       `INSERT INTO expenses
          (id, tenant_id, branch_id, category_id, account_id, amount_paisa,
-          expense_date, note, paid_from, journal_entry_id, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, tenant_id, branch_id, category_id, account_id, amount_paisa, expense_date::text AS expense_date, note, status, paid_from, journal_entry_id, created_by, created_at, updated_at`,
+          expense_date, note, paid_from, journal_entry_id, created_by, till_counter_no)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, tenant_id, branch_id, category_id, account_id, amount_paisa, expense_date::text AS expense_date, note, status, paid_from, journal_entry_id, created_by, created_at, updated_at`,
       [
         id, session.tenantId, body.branchId, body.categoryId,
         cat.rows[0].account_id, amount, body.expenseDate, note, paidFrom,
-        entry.id, session.userId,
+        entry.id, session.userId, tillCounterNo,
       ],
     );
     await audit(client, session, "accounting.expense.create", "expense", id, {
