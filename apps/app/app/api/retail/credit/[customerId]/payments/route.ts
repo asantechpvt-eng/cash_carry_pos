@@ -14,6 +14,7 @@ import {
   sessionRole,
   unauthorized,
 } from "@/lib/api";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import {
@@ -220,6 +221,7 @@ export async function POST(req: Request, { params }: Ctx) {
         bank_id: bank.bankId,
         bank_name: bank.bankName,
         branch_id: branch.branchId,
+        till_counter_no: await ensureTillCounterNo(client, session.tenantId, session.userId),
         ...(parsedDate.date ? { payment_date: parsedDate.date } : {}),
       });
       const bankBalances = await fetchBankBalances(client);

@@ -221,6 +221,11 @@ export async function fetchDrawerAttribution(
     if (!entry.branch_id && actorBranches.size === 1) {
       entry.branch_id = [...actorBranches][0];
     }
+    // No stamp and no actor branch: consolidated view only —
+    // never every single-branch drawer (mix audit Dec 17).
+    if (!entry.branch_id && branchId !== null && actorBranches.size === 0) {
+      continue;
+    }
     const inBranch =
       branchId === null || actorBranches.size === 0 || actorBranches.has(branchId);
     entries.push(entry);

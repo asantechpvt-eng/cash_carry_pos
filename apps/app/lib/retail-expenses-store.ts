@@ -18,6 +18,7 @@ import {
 import { ensureExpenseCategories } from "@/lib/expense-management";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 import { journalExpense } from "@/lib/expenses";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fail } from "@/lib/till";
 import {
   EXPENSE_NAME_MAX,
@@ -437,6 +438,7 @@ export async function createRetailExpense(
   );
   await audit(client, session, "retail.expense.create", "expense", id, {
     branch_id: branchId,
+    till_counter_no: await ensureTillCounterNo(client, session.tenantId, session.userId),
     category_id: cat.rows[0].id,
     account_id: cat.rows[0].account_id,
     amount_paisa: input.amountPaisa,

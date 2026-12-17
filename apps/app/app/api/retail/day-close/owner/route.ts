@@ -358,7 +358,7 @@ export async function GET(req: Request) {
     }));
     const countVals: unknown[] = [from, to];
     const countsRes = await client.query(
-      `SELECT c.counter_no, c.business_date, c.counted_cash_paisa,
+      `SELECT c.branch_id, c.counter_no, c.business_date, c.counted_cash_paisa,
               c.expected_cash_paisa, c.variance_paisa, c.float_paisa,
               c.deposit_paisa, c.next_float_paisa,
               u.full_name AS counted_by_name, b.name AS branch_name
@@ -375,7 +375,7 @@ export async function GET(req: Request) {
     let countedTotal: number | null = null;
     let varianceTotal: number | null = null;
     for (const r of countsRes.rows) {
-      const key = `${r.branch_name ?? ""}::${num(r.counter_no)}`;
+      const key = `${(r.branch_id as string | null) ?? ""}::${num(r.counter_no)}::${String(r.business_date).slice(0, 10)}`;
       if (seen.has(key)) continue;
       seen.add(key);
       const counted = num(r.counted_cash_paisa);
@@ -384,6 +384,7 @@ export async function GET(req: Request) {
       countedTotal = (countedTotal ?? 0) + counted;
       if (variance !== null) varianceTotal = (varianceTotal ?? 0) + variance;
       closes.push({
+        branch_id: (r.branch_id as string | null) ?? null,
         branch_name: (r.branch_name as string | null) ?? null,
         counter_no: num(r.counter_no),
         business_date: String(r.business_date).slice(0, 10),

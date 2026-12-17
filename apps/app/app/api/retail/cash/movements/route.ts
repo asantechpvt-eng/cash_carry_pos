@@ -21,7 +21,10 @@ import {
   fetchReceivingHeads,
   recordCashMovement,
 } from "@/lib/retail-cash-movements-store";
-import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
+import {
+  fetchCounterDrawerExpected,
+  resolveCloseBranchId,
+} from "@/lib/retail-cash-counts-store";
 import {
   MoneyJournalError,
   journalOwnerCashOutReversal,
@@ -200,9 +203,6 @@ export async function POST(req: Request) {
     // drawer hisaab) — fall back like an expense: the user's own
     // branch, else the first active branch.
     let branchId = scope.branchId ?? input.branch_id;
-    if (!branchId && (input.kind === "receiving" || input.kind === "owner_cash_out")) {
-      branchId = meta.userBranchId ?? meta.mainBranchId ?? null;
-    }
     // (231) A movement stamped with the calendar today belongs to
     // the current SHIFT date (01:30 AM = yesterday's shift).
     const shift = await fetchShiftSettings(client);
@@ -217,6 +217,17 @@ export async function POST(req: Request) {
       role,
       manageCounter: body.manageCounter === true,
     });
+    // Every movement carries its branch (mix audit Dec 17): a
+    // branch-less safe drop / bank deposit capped against both
+    // branches merged. Resolve the session's branch, else the
+    // user's branch, else main — never NULL when a branch exists.
+    if (!branchId) {
+      branchId =
+        (await resolveCloseBranchId(client, session.tenantId, businessDate, counterNo)) ??
+        meta.userBranchId ??
+        meta.mainBranchId ??
+        null;
+    }
     const result = await recordCashMovement(
       client,
       session.tenantId,
