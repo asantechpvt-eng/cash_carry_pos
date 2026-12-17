@@ -398,7 +398,7 @@ export async function DELETE(req: Request) {
   });
   if (!result) return error(404, "That receiving was not found");
   if ("guardError" in result) {
-    return error(result.status, result.guardError);
+    return error(result.status ?? 409, result.guardError ?? "That entry cannot be changed");
   }
   if ("journalError" in result) {
     return error(result.journalError.status, result.journalError.message);

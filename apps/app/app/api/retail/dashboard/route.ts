@@ -42,7 +42,7 @@ import {
   fetchTotalPayablePaisa,
 } from "@/lib/retail-supplier-ledger-store";
 import { resolveBranchStockScope } from "@/lib/branch-stock";
-import { fetchDrawerAttribution, manualReturnRows, voidRefundElsewhereSql } from "@/lib/retail-drawer-attribution-store";
+import { fetchDrawerAttribution, manualReturnRows } from "@/lib/retail-drawer-attribution-store";
 import {
   businessShiftDateSql,
   currentShiftDate,
@@ -1136,7 +1136,7 @@ export async function GET(req: Request) {
     // drawer figures, never profit or cost-value figures.
     if (!canSeeProfit) {
       for (const pt of dailySeries) (pt as { profit_paisa: number | null }).profit_paisa = null;
-      for (const per of businessPeriods) (per as { profit_paisa: number | null }).profit_paisa = null;
+      for (const per of Object.values(businessPeriods)) (per as { profit_paisa: number | null }).profit_paisa = null;
     }
     const viewerTillCounterNo =
       ownTillCounterNo ??

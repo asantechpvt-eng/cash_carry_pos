@@ -36,7 +36,7 @@ export interface MonthlyRow {
   month: string;
   label: string;
   revenue_paisa: number;
-  cost_paisa: number;
+  cost_paisa: number | null;
   /** revenue − cost, at current cost: an ESTIMATE, see above. */
   profit_paisa: number | null;
   bills: number;
@@ -79,11 +79,11 @@ export function computeMonthlySalesProfit(args: {
     if (!completedByDate.has(item.date)) continue;
     const monthIdx = Number(item.date.slice(5, 7)) - 1;
     if (monthIdx < 0 || monthIdx > 11) continue;
-    rows[monthIdx].cost_paisa += roundPaisa(
+    rows[monthIdx].cost_paisa = (rows[monthIdx].cost_paisa ?? 0) + roundPaisa(
       Number(item.base_qty) * Number(item.cost_paisa),
     );
   }
-  for (const row of rows) row.profit_paisa = row.revenue_paisa - row.cost_paisa;
+  for (const row of rows) row.profit_paisa = row.revenue_paisa - (row.cost_paisa ?? 0);
   return rows;
 }
 
@@ -97,8 +97,8 @@ export function monthlyTotals(months: readonly MonthlyRow[]): {
   return months.reduce(
     (t, m) => ({
       revenue_paisa: t.revenue_paisa + m.revenue_paisa,
-      cost_paisa: t.cost_paisa + m.cost_paisa,
-      profit_paisa: t.profit_paisa + m.profit_paisa,
+      cost_paisa: t.cost_paisa + (m.cost_paisa ?? 0),
+      profit_paisa: t.profit_paisa + (m.profit_paisa ?? 0),
       bills: t.bills + m.bills,
     }),
     { revenue_paisa: 0, cost_paisa: 0, profit_paisa: 0, bills: 0 },

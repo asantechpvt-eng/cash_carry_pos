@@ -37,7 +37,7 @@ export interface TopSellingRow {
   /** revenue ÷ units, integer paisa (0 when nothing sold). */
   avg_price_paisa: number;
   revenue_paisa: number;
-  cost_paisa: number;
+  cost_paisa: number | null;
   /** revenue − cost, at current cost: an ESTIMATE, see above. */
   profit_paisa: number | null;
   /** Units on hand across batches right now (0 when unknown). */
@@ -193,7 +193,7 @@ export function topSellingTotals(rows: readonly TopSellingRow[]): {
 } {  return rows.reduce(
     (t, r) => ({
       revenue_paisa: t.revenue_paisa + r.revenue_paisa,
-      profit_paisa: t.profit_paisa + r.profit_paisa,
+      profit_paisa: t.profit_paisa + (r.profit_paisa ?? 0),
       units_sold: round3(t.units_sold + r.units_sold),
       bills: t.bills + r.bills,
     }),
