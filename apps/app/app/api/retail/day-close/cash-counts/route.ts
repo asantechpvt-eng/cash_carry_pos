@@ -91,6 +91,16 @@ export async function GET(req: Request) {
   const branchRefused = branchLockRefused(branchLock, branchParam);
   if (branchRefused) return forbidden(branchRefused);
 const requestedBranchId = lockedBranchId(branchLock, branchParam);
+  // (Mix audit Dec 17, B5) A cashier reads only their own till's
+  // counts; owner/supervisor/accountant keep the branch list.
+  const isCashier =
+    (branchRole ?? "").toLowerCase() === "cashier" ||
+    (branchRole ?? "").toLowerCase() === "counter";
+  const ownCounterNo = isCashier
+    ? await withTenant(session.tenantId, (client) =>
+        ensureTillCounterNo(client, session.tenantId, session.userId),
+      )
+    : null;
   const data: GetOutcome = await withTenant(session.tenantId, async (client) => {
     if (requestedBranchId !== null) {
       const br = await client.query<{ id: string }>(
@@ -100,7 +110,7 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
       if (br.rowCount === 0) return { error: "Unknown branch" } as const;
     }
     return {
-      counts: await fetchCashCounts(client, date, requestedBranchId),
+      counts: await fetchCashCounts(client, date, requestedBranchId, ownCounterNo),
       settings: await fetchRetailWave2Settings(client),
       // Phase 2 (165): the default opening float the Shift Close form
       // prefills — the owner's configured float for the shop.

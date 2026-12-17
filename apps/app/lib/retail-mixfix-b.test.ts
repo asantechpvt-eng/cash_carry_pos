@@ -15,6 +15,7 @@ import {
 } from "./retail-permissions-core.ts";
 import { reportBranchDecision } from "./retail-report-branch.ts";
 import { allReports } from "./retail-reports-hub.ts";
+import { pickTillCounterNo } from "./retail-device-counter.ts";
 
 const read = (rel: string) =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -124,4 +125,25 @@ test("B2: every report route resolves the branch lock", () => {
       `${name} has no branch lock`,
     );
   }
+});
+
+test("B5: cashier ?counter= override never opens another till", () => {
+  // Counter 1 user asking for Counter 2 / Owner 99, manage or not.
+  assert.equal(pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 2, role: "cashier" }), 1);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 99, role: "cashier", manageCounter: true }), 1);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 2, requestedCounterNo: 1, role: "counter", manageCounter: true }), 2);
+  // Owner/supervisor manage another counter only explicitly.
+  assert.equal(pickTillCounterNo({ identityCounterNo: 99, requestedCounterNo: 2, role: "owner", manageCounter: true }), 2);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 99, requestedCounterNo: 2, role: "owner" }), 99);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 89, requestedCounterNo: 1, role: "supervisor", manageCounter: true }), 1);
+  // Route wiring guards.
+  const movements = read("../app/api/retail/cash/movements/route.ts");
+  assert.ok(movements.includes("effectiveCounterNo"));
+  assert.ok(movements.includes('params.get("manage") === "1"'));
+  const z = read("../app/api/retail/day-close/z-report/route.ts");
+  assert.ok(z.includes("effectiveCounterNo"));
+  assert.ok(z.includes("pickTillCounterNo"));
+  const counts = read("../app/api/retail/day-close/cash-counts/route.ts");
+  assert.ok(counts.includes("ownCounterNo"));
+  assert.ok(counts.includes("fetchCashCounts(client, date, requestedBranchId, ownCounterNo)"));
 });

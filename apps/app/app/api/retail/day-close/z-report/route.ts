@@ -19,6 +19,8 @@ import {
 } from "@/lib/retail-counter-session";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // GET /api/retail/day-close/z-report?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
 // — the printed Z slip (165, Phase 2): the day-close summary plus
@@ -74,6 +76,24 @@ export async function GET(req: Request) {
   }
 
   const role = await sessionRole(session);
+  const identity = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  // (Mix audit Dec 17, B5) Raw ?counter= opened any till's Z
+  // slip. Cashier: own till only (identity wins). Owner /
+  // supervisor: another counter only with explicit manage=1.
+  const isCashier = (role ?? "").toLowerCase() === "cashier" || (role ?? "").toLowerCase() === "counter";
+  const effectiveCounterNo =
+    requestedCounterNo === null
+      ? isCashier
+        ? identity
+        : null
+      : pickTillCounterNo({
+          identityCounterNo: identity,
+          requestedCounterNo,
+          role,
+          manageCounter: params.get("manage") === "1",
+        });
   const scoped = resolveReportScope({
     role,
     businessType: meta.businessType,
@@ -82,7 +102,7 @@ export async function GET(req: Request) {
     userId: session.userId,
     requestedBranchId,
     requestedAll: branchParam === "all",
-    requestedCounterNo,
+    requestedCounterNo: effectiveCounterNo,
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;

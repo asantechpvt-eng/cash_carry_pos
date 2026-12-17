@@ -50,15 +50,19 @@ export async function fetchCashCounts(
   // that branch's counts; null/omitted lists the whole chain (the
   // old behaviour — a single-branch shop sees the same rows).
   branchId?: string | null,
+  // (Mix audit Dec 17, B5) One till only (cashier reads own
+  // counts, never every counter's expected/variance).
+  counterNo?: number | null,
 ): Promise<Record<string, unknown>[]> {
   const res = await client.query(
     `SELECT c.*, u.full_name AS counted_by_name
        FROM retail_cash_counts c
        LEFT JOIN users u ON u.id = c.counted_by
       WHERE c.business_date = $1::date
-        ${branchId ? `AND c.branch_id = $2` : ""}
+        AND ($2::uuid IS NULL OR c.branch_id = $2)
+        AND ($3::int IS NULL OR c.counter_no = $3)
       ORDER BY c.counter_no, c.created_at`,
-    branchId ? [businessDate, branchId] : [businessDate],
+    [businessDate, branchId ?? null, counterNo ?? null],
   );
   return res.rows.map((r) => shape(r));
 }
