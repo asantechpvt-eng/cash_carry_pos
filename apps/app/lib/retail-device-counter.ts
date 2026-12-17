@@ -70,8 +70,10 @@ export function isOwnerTillCounterNo(counterNo: number): boolean {
 }
 
 /** Till ka screen naam: 99 = Owner, baqi Counter N. */
-export function tillLabel(counterNo: number): string {
-  return isOwnerTillCounterNo(counterNo) ? "Owner" : `Counter ${counterNo}`;
+export function tillLabel(counterNo: number | null | undefined): string {
+  return counterNo != null && isOwnerTillCounterNo(counterNo)
+    ? "Owner"
+    : `Counter ${counterNo ?? ""}`.trim();
 }
 
 /** Is user ki till ka counter_no: owner hamesha apni Owner till
