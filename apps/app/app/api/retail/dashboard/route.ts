@@ -499,7 +499,7 @@ export async function GET(req: Request) {
       scope.branchId === null
         ? await fetchTotalPayablePaisa(client)
         : (await fetchSupplierLedger(client, null, { branchId: scope.branchId }))
-            .reduce((sum, r) => sum + r.remaining_paisa, 0);
+            .reduce((sum, r) => sum + r.summary.remainingBalancePaisa, 0);
 
     // Total expenses, ALL TIME: every active expense, every
     // category (no AUTO exclusion here — this is the all-time total,
