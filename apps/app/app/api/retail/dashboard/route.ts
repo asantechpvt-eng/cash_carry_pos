@@ -43,6 +43,7 @@ import {
   currentShiftDate,
   shiftDateSql,
 } from "@/lib/retail-shift-time";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
   sessionDrawerExpectedPaisa,
@@ -739,8 +740,10 @@ export async function GET(req: Request) {
           t.branch_id === null ||
           t.branch_id === scope.branchId,
       );
+    const ownTillCounterNo = await ensureTillCounterNo(client, session.tenantId, session.userId);
     return {
       date,
+      till_counter_no: ownTillCounterNo,
       branches: meta.branches,
       counter_history: {
         sessions: counterHistory,

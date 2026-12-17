@@ -12,7 +12,9 @@ import { createRetailSale } from "@/lib/retail-sale-store";
 // never in app files, never a user password. The tenant/user the
 // device writes as are pinned server-side by env, so a device can
 // never write into another shop. Sales replay through the exact
-// counter sale path and dedupe on clientRef: re-syncing the same
+// counter sale path and dedupe on clientRef. The payload counterNo
+// is preserved exactly (Counter 1/2/Owner never mix into the pinned
+// sync user till); re-syncing the same
 // bill returns duplicate:true and changes nothing.
 
 export async function deviceAuthorized(req: Request): Promise<boolean> {
@@ -76,7 +78,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: parsed.error }, { status: 422 });
   }
   const outcome = await withTenant(tenantId, (client) =>
-    createRetailSale(client, tenantId, userId, parsed, { cashierRole: "owner", forceTillIdentity: true }),
+    createRetailSale(client, tenantId, userId, parsed, { cashierRole: "owner" }),
   );
   if ("error" in outcome) {
     return NextResponse.json({ ok: false, error: outcome.error }, { status: 422 });

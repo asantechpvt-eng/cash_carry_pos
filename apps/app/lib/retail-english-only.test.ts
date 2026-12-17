@@ -99,7 +99,7 @@ test("all retail screens and offline launcher screens are English only", () => {
   const main = readFileSync(join(here, "../../../offline/desktop/main.cjs"), "utf8");
   assert.ok(main.includes("Connecting to the main computer"));
   assert.ok(main.includes("Main computer not found automatically?"));
-  assert.ok(main.includes("owner is logged in — connecting"));
+  assert.ok(main.includes("Connected to main computer"));
 });
 
 test("the English replacements are in place", () => {
@@ -107,4 +107,10 @@ test("the English replacements are in place", () => {
   assert.ok(read("../app/retail/transfers/TransfersApp.tsx").includes('godown: "Warehouse"'));
   assert.ok(read("./retail-transfer.ts").includes("Store or Warehouse"));
   assert.ok(read("./retail-stock.ts").includes("Production output"));
+});
+
+test("retail Asan answers English only", () => {
+  assert.ok(read("./ai/retail-facts.ts").includes('lang = "en";'));
+  assert.ok(read("./ai/retail-guidance.ts").includes('const lang: GuideLang = "en";'));
+  assert.ok(read("./ai/provider.ts").includes("Always answer in simple English only"));
 });

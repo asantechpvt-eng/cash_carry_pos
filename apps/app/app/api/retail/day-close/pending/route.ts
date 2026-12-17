@@ -35,6 +35,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 // GET /api/retail/day-close/pending?branch=<id|all>
 // — Pending Shift Closes (owner Dec 10 ~14:00: kal day close miss ho
@@ -100,9 +101,10 @@ export async function GET(req: Request) {
   const branchParam = new URL(req.url).searchParams.get("branch");
 
   // (231, owner Dec 10) Pending shifts are SHIFT dates, oldest first.
-  const { meta, shift } = await withTenant(session.tenantId, async (client) => ({
+  const { meta, shift, tillCounterNo } = await withTenant(session.tenantId, async (client) => ({
     meta: await fetchReportScopeMeta(client, session.tenantId, session.userId),
     shift: await fetchShiftSettings(client),
+    tillCounterNo: await ensureTillCounterNo(client, session.tenantId, session.userId),
   }));
   const today = currentShiftDate(new Date(), shift);
   const yesterday = addDaysIso(today, -1);
@@ -344,6 +346,7 @@ export async function GET(req: Request) {
     today,
     pending_count: pending.length,
     pending,
+    till_counter_no: tillCounterNo,
     branch_filter: branchId ?? "all",
   });
 }

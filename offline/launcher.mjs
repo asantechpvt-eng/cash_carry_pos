@@ -277,6 +277,25 @@ export function prepareMigrationSql(sql, dbPassword) {
     .replaceAll(":'pos_app_password'", `'${dbPassword}'`);
 }
 
+async function databaseAnswersQuery() {
+  let client = null;
+  try {
+    client = await Promise.race([
+      pgClient("postgres"),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("database query probe timed out")), 5_000)),
+    ]);
+    await Promise.race([
+      client.query("SELECT 1"),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("database query probe timed out")), 5_000)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (client) await client.end().catch(() => {});
+  }
+}
+
 async function pgClient(db) {
   const { default: pg } = await import("pg");
   const client = new pg.Client({
@@ -493,6 +512,17 @@ export async function setupDatabase() {
       }
     }
   }
+  if (status.status === 0 && await portOpen(PG_PORT) && !(await databaseAnswersQuery())) {
+    log("Database port is open but queries do not answer; healing with a clean database restart. Shop data is safe.");
+    runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
+      { allowFail: true, timeout: 25_000 });
+    status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+    if (status.status === 0) {
+      runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "immediate", "stop"],
+        { allowFail: true, timeout: 15_000 });
+      status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+    }
+  }
   if (status.status !== 0 && await portOpen(PG_PORT)) {
     // Port par koi aur (purani) database chal rahi hai — us se
     // connect karne par password auth fail hota tha. Apni database
@@ -527,6 +557,7 @@ export async function setupDatabase() {
     await waitForDatabase();
     log("Local database is ready.");
   }
+  try { writeFileSync(join(HOME_DIR, "pg-port.txt"), String(PG_PORT)); } catch { /* best effort */ }
   log("Checking database files...");
   await applyMigrations(env);
   log("Database check complete.");

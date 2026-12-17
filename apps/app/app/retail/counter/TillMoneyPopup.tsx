@@ -875,7 +875,7 @@ function TillSupplierPaymentPopup({
       (q.replace(/\D/g, "") !== "" && (x.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, "")));
   });
 
-  const shown = visible.slice(0, 30);
+  const shown = visible.slice(0, 200);
   const selectSupplier = (x: PopupSupplier) => {
     setSupplier(x);
     setQuery("");

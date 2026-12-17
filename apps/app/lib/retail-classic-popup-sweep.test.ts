@@ -18,7 +18,6 @@ const classic = read("../app/retail/counter/ClassicCounterView.tsx");
 const addCustomerPopup = read("../app/retail/counter/AddCustomerPopup.tsx");
 const billSearch = read("../app/retail/counter/BillSearchScreen.tsx");
 const recentBills = read("../app/retail/counter/RecentBillsScreen.tsx");
-const checkout = read("../app/retail/counter/CheckoutModal.tsx");
 const returnModal = read("../app/retail/counter/ReturnModal.tsx");
 const counterApp = read("../app/retail/counter/CounterApp.tsx");
 
@@ -175,11 +174,8 @@ test("recent bills: today's list from the summary API + F9 entry", () => {
 });
 
 // The already-centred modals stay centred.
-test("popup sweep: checkout + return modals stay centred", () => {
-  assert.ok(
-    checkout.includes("fixed inset-0") && checkout.includes("items-center justify-center"),
-    "CheckoutModal must stay a centred modal",
-  );
+test("popup sweep: checkout popup band, return modal stays centred", () => {
+  assert.ok(!counterApp.includes("<CheckoutModal"), "checkout popup must never render on counter");
   assert.ok(
     returnModal.includes("fixed inset-0") && returnModal.includes("items-center justify-center"),
     "ReturnModal must stay a centred modal",

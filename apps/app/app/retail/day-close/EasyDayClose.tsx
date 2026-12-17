@@ -485,7 +485,7 @@ export function DayCloseSteps({
   const isPastDay =
     date !==
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
-  const [counterNo, setCounterNo] = useState<number>(counters[0] ?? 1);
+  const [counterNo, setCounterNo] = useState<number>(ownCounterNo ?? counters[0] ?? 1);
   const [countedRs, setCountedRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -526,10 +526,11 @@ export function DayCloseSteps({
   }, []);
 
   useEffect(() => {
+    if (ownCounterNo != null && !counters.includes(ownCounterNo)) return;
     if (counters.length > 0 && !counters.includes(counterNo)) {
-      setCounterNo(counters[0]);
+      setCounterNo(ownCounterNo ?? counters[0]);
     }
-  }, [counters, counterNo]);
+  }, [counters, counterNo, ownCounterNo]);
 
   const existingClose = useMemo(
     () => easy.counts.find((c) => c.counter_no === counterNo) ?? null,
@@ -1026,9 +1027,11 @@ export function CashDrawerNote({
   branchId,
   counters,
   onSaved,
+  ownCounterNo,
   manageAll = false,
 }: {
   date: string;
+  ownCounterNo?: number | null;
   manageAll?: boolean;
   /** Branch id or "all" (page picker value). */
   branchId: string;
@@ -1036,7 +1039,7 @@ export function CashDrawerNote({
   counters: number[];
   onSaved?: () => void;
 }) {
-  const [counterNo, setCounterNo] = useState<number>(counters[0] ?? 1);
+  const [counterNo, setCounterNo] = useState<number>(ownCounterNo ?? counters[0] ?? 1);
   const [data, setData] = useState<DrawerNoteData | null>(null);
   const [floatRs, setFloatRs] = useState("");
   const [denomCounts, setDenomCounts] = useState<Record<number, string>>({});
@@ -1050,7 +1053,7 @@ export function CashDrawerNote({
     try {
       const query = new URLSearchParams({ date, counter: String(counterNo) });
       if (branchId !== "all") query.set("branch", branchId);
-      if (manageAll) query.set("manage", "1");
+      if (manageAll || (ownCounterNo != null && counterNo !== ownCounterNo)) query.set("manage", "1");
       const res = await apiGet<DrawerNoteData>(
         `/api/retail/day-close/drawer-note?${query.toString()}`,
       );
@@ -1061,16 +1064,17 @@ export function CashDrawerNote({
     } catch {
       setData(null);
     }
-  }, [date, counterNo, branchId, manageAll]);
+  }, [date, counterNo, branchId, manageAll, ownCounterNo]);
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
+    if (ownCounterNo != null && !counters.includes(ownCounterNo)) return;
     if (counters.length > 0 && !counters.includes(counterNo)) {
-      setCounterNo(counters[0]);
+      setCounterNo(ownCounterNo ?? counters[0]);
     }
-  }, [counters, counterNo]);
+  }, [counters, counterNo, ownCounterNo]);
 
   // Header refresh button: re-fetch this section in place.
   useRetailRefresh(() => load());
@@ -1151,7 +1155,7 @@ export function CashDrawerNote({
       const body = {
         businessDate: date,
         counterNo,
-        manageCounter: manageAll,
+        manageCounter: manageAll || (ownCounterNo != null && counterNo !== ownCounterNo),
         ...(branchId !== "all" ? { branchId } : {}),
         floatPaisa,
         ...(counted

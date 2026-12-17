@@ -83,7 +83,8 @@ test("LAN package-ready retry + reconnect/login trigger (owner Dec 16)", () => {
   // ready na ho; login screen bhi trigger hai.
   assert.match(main, /const reconnected = reachable && !wasReachable && everConnected/);
   assert.match(main, /pendingLanUpdate = true/);
-  assert.match(main, /pendingLanUpdate \|\|\s+url\.startsWith\("data:"\) \|\| url\.includes\("\/login"\)/);
+  assert.doesNotMatch(main, /pendingLanUpdate \|\|/, "pending update mid-bill kabhi nahi");
+  assert.match(main, /url\.startsWith\("data:"\) \|\| url\.includes\("\/login"\)/);
   // Package-not-ready par cooldown reset: agla check phir koshish.
   assert.match(main, /lastLanAttemptAt = 0; \/\/ package may appear any moment/);
 });

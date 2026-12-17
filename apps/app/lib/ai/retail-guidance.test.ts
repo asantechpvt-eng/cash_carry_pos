@@ -105,11 +105,11 @@ test("unknown asks get an honest menu hint, never invented steps", () => {
   assert.equal(findRetailMenuHint("zzqxwv no such feature"), null);
 });
 
-test("composer renders all three languages with numbered steps", () => {
+test("composer always answers English with numbered steps", () => {
   const topic = RETAIL_GUIDE_TOPICS.find((t) => t.id === "counter.make_sale")!;
   for (const lang of LANGS) {
     const out = retailGuidanceText(topic, lang);
-    assert.ok(out.includes(topic.what[lang]));
+    assert.ok(out.includes(topic.what.en));
     assert.ok(out.includes("1."));
   }
 });

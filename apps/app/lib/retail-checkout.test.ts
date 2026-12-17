@@ -228,47 +228,9 @@ test("parseReceiptAdjustmentPaisa (173, Candela C5): empty is 0, signed rupees p
   assert.equal(parseReceiptAdjustmentPaisa("1,000"), null);
 });
 
-// Checkout modal fit (owner report, Nov 22 2026): the modal ran
-// past 768px and Complete sat below the fold. The panel is a
-// capped flex column — header + footer pinned, ONLY the middle
-// scrolls — so Complete is always visible at 1366×768 with no
-// page scroll. No field or step may be hidden to achieve it.
 import { readFileSync as __readFileSync } from "node:fs";
-test("checkout modal fit: capped flex column, pinned footer, all fields present", () => {
-  const modal = __readFileSync(
-    new URL("../app/retail/counter/CheckoutModal.tsx", import.meta.url),
-    "utf8",
-  );
-  // The panel caps its own height and lays out as a column.
-  assert.match(modal, /max-h-\[calc\(100vh-2rem\)\]/);
-  assert.match(modal, /flex max-h-\[calc\(100vh-2rem\)\] w-\[min\(950px,94vw\)\] flex-col overflow-hidden/);
-  // The overlay never scrolls; only the middle section does.
-  assert.ok(!modal.includes("overflow-y-auto bg-black/60"), "overlay must not scroll");
-  assert.match(modal, /min-h-0 flex-1 overflow-y-auto/);
-  // Header + footer are pinned (shrink-0); the footer carries a
-  // top border so it reads as a footer, not more content.
-  assert.match(modal, /Header — pinned/);
-  assert.match(modal, /Footer — pinned/);
-  assert.match(modal, /mt-3 flex shrink-0 gap-3 border-t border-line pt-3/);
-  // Complete is the footer's primary action.
-  assert.match(modal, /Complete Sale - F8/);
-  assert.match(modal, /Complete Split Payment - F8/);
-  // Every field/step stays present and usable.
-  for (const label of [
-    "Customer",
-    "Payment Method",
-    "Sale Date",
-    "Sales Person",
-    "Total Amount",
-    "Overall Discount",
-    "Receipt Adjustment (Rs)",
-    "Cash",
-    "Change",
-    "Note",
-    "Show Profit",
-  ]) {
-    assert.ok(modal.includes(label), `checkout must still show ${label}`);
-  }
+test("checkout popup band: dead modal file removed", () => {
+  assert.throws(() => __readFileSync(new URL("../app/retail/counter/CheckoutModal.tsx", import.meta.url), "utf8"));
 });
 
 // ---------------------------------------------------------------------------

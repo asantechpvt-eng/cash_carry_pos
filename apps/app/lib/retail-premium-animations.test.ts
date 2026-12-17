@@ -32,7 +32,6 @@ const retailFiles = [
   "app/retail/counter/AddCustomerPopup.tsx",
   "app/retail/counter/BatchDetailsPopup.tsx",
   "app/retail/counter/BillSearchScreen.tsx",
-  "app/retail/counter/CheckoutModal.tsx",
   "app/retail/counter/ClassicCounterView.tsx",
   "app/retail/counter/CounterApp.tsx",
   "app/retail/counter/CreditInfoPopup.tsx",

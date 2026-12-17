@@ -28,7 +28,7 @@ import {
   type CounterTender,
 } from "@/lib/retail-counter-payments";
 import { BankPicker, type BankOption } from "./BankPicker";
-import { BANKED_TENDERS } from "./CheckoutModal";
+import { BANKED_TENDERS } from "@/lib/retail-counter-payments";
 
 export interface SplitRailSectionProps {
   /** Tenders the shop offers (settings-gated), display order. */

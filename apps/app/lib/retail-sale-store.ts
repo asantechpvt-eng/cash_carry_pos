@@ -449,8 +449,6 @@ export async function createRetailSale(
      *  current-shift bill while the counter session is not open.
      *  Internal system callers (advance-order delivery) omit it. */
     requireOpenSession?: boolean;
-    /** Offline sync replay: identity force, session gate nahi. */
-    forceTillIdentity?: boolean;
   },
 ): Promise<CreateSaleOutcome> {
   // Idempotency (066, Wave 3 j1): a client_ref this tenant already
@@ -600,7 +598,7 @@ export async function createRetailSale(
   // Owner 2 98, Counter 1 user 1, Counter 2 user 2 — device par
   // jo counter save ho, user ki apni till jeet-ti hai. Ek ka
   // shift close doosre ko nahi rokta.
-  if (opts?.requireOpenSession || opts?.forceTillIdentity) {
+  if (opts?.requireOpenSession) {
     const tillNo = await ensureTillCounterNo(client, tenantId, cashierUserId);
     if (tillNo !== null) input.counterNo = tillNo;
   }

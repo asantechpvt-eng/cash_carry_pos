@@ -36,6 +36,7 @@ interface PendingDay {
 
 interface PendingData {
   today: string;
+  till_counter_no?: number | null;
   pending_count: number;
   pending: PendingDay[];
 }
@@ -211,7 +212,7 @@ export function PendingDayCloses({
       {settleDate ? (
         <DayClosePopup
           mode="close"
-          counterNo={1}
+          counterNo={data.till_counter_no ?? 1}
           manageCounter
           branchId={branch}
           date={settleDate}

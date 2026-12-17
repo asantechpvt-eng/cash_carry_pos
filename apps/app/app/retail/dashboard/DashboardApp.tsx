@@ -65,6 +65,7 @@ import {
 import { ExportButtons } from "../components/ReportSections";
 import DailySummaryButton from "../components/DailySummaryButton";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { SessionCard } from "../day-close/EasyDayClose";
 
 interface GroupRow {
   branch_id: string | null;
@@ -153,6 +154,7 @@ interface DashboardResponse {
   date: string;
   branches: { id: string; name: string }[];
   branch_filter: string;
+  till_counter_no?: number | null;
   scope: {
     role: string;
     branch_id: string | null;
@@ -684,6 +686,21 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   const [historyCounter, setHistoryCounter] = useState<string>("all");
   const [historyPage, setHistoryPage] = useState(0);
   const [historyCardPage, setHistoryCardPage] = useState(0);
+  const [sessionOpenFor, setSessionOpenFor] = useState<{ counterNo: number; branchId: string | null } | null>(null);
+  const [counterLink, setCounterLink] = useState<{ role: string; connectedHost: string | null; savedMainIp: string | null } | null>(null);
+  const [manualMainIp, setManualMainIp] = useState("");
+  const [manualConnectStatus, setManualConnectStatus] = useState("");
+  const [manualConnecting, setManualConnecting] = useState(false);
+  useEffect(() => {
+    if (mode !== "counter_history") return;
+    const bridge = (window as unknown as { offlineSetup?: { counterStatus?: () => Promise<{ role: string; connectedHost: string | null; savedMainIp: string | null }> } }).offlineSetup;
+    if (!bridge?.counterStatus) return;
+    let live = true;
+    const read = () => { void bridge.counterStatus?.().then((v) => { if (live) setCounterLink(v); }).catch(() => {}); };
+    read();
+    const timer = window.setInterval(read, 5000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [mode]);
   // (T9 3.6) Supplier payments due this week — its own fetch so
   // a failure never blanks the dashboard.
   const [paymentsDue, setPaymentsDue] = useState<{
@@ -963,6 +980,60 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
               <p className="text-xs font-bold text-muted">
                 Complete counter record · expense, payment, receipt, receiving, Head Office — same as My Today
               </p>
+              {counterLink && (
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="Counter connection">
+                  <span className={`rounded-full px-2 py-1 text-[11px] font-extrabold ${counterLink.role === "main" || counterLink.connectedHost ? "bg-emerald-500/15 text-emerald-700" : "bg-red-500/15 text-red-700"}`}>
+                    {counterLink.role === "main" ? "Main computer · Connected" : counterLink.connectedHost ? `Connected to main ${counterLink.connectedHost}` : "Not connected to main"}
+                  </span>
+                  {counterLink.role === "counter" && (
+                    <>
+                      <input
+                        className="h-8 w-32 rounded-lg border border-line bg-panel px-2 text-xs font-bold text-ink"
+                        value={manualMainIp}
+                        onChange={(e) => setManualMainIp(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget.nextElementSibling as HTMLButtonElement | null)?.click(); }}
+                        placeholder={counterLink.savedMainIp || "Main IP"}
+                        aria-label="Main computer IP"
+                      />
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        disabled={manualConnecting}
+                        onClick={async () => {
+                          const ip = manualMainIp.trim() || counterLink.savedMainIp || "";
+                          if (!ip) { setManualConnectStatus("Enter the main computer IP."); return; }
+                          setManualConnecting(true);
+                          try {
+                            const bridge = (window as unknown as { offlineSetup?: { setManualMain?: (ip: string) => Promise<{ ok: boolean; status: string }>; counterStatus?: () => Promise<{ role: string; connectedHost: string | null; savedMainIp: string | null }> } }).offlineSetup;
+                            const result = await bridge?.setManualMain?.(ip);
+                            setManualConnectStatus(result?.status || "Connection check complete.");
+                            const next = await bridge?.counterStatus?.();
+                            if (next) setCounterLink(next);
+                          } catch {
+                            setManualConnectStatus("Connection check failed. Automatic checking is still ON.");
+                          } finally { setManualConnecting(false); }
+                        }}
+                      >
+                        {manualConnecting ? "Connecting…" : "Connect"}
+                      </button>
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        onClick={async () => {
+                          const bridge = (window as unknown as { offlineSetup?: { counterRetry?: () => Promise<boolean>; counterStatus?: () => Promise<{ role: string; connectedHost: string | null; savedMainIp: string | null }> } }).offlineSetup;
+                          await bridge?.counterRetry?.().catch(() => false);
+                          const next = await bridge?.counterStatus?.().catch(() => null);
+                          if (next) setCounterLink(next);
+                          setManualConnectStatus("Connection check complete. Automatic checking is still ON.");
+                        }}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  )}
+                  {manualConnectStatus && <span className="text-[11px] font-bold text-muted">{manualConnectStatus}</span>}
+                </div>
+              )}
               <label className="ml-auto flex items-center gap-2 text-sm text-muted">
                 Counter
                 <select
@@ -1003,6 +1074,15 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                       <span className="ml-auto min-w-0 truncate text-[11px] font-semibold text-muted">
                         {latest ? `${latest.business_date === data.date ? "Today" : latest.business_date}${latest.opened_by_name ? ` · ${latest.opened_by_name}` : ""}` : c.branch_name ?? ""}
                       </span>
+                      {c.open_sessions === 0 && (data.scope.role === "owner" || data.scope.role === "supervisor" || data.till_counter_no === c.counter_no) && (
+                        <button
+                          type="button"
+                          className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
+                          onClick={() => setSessionOpenFor({ counterNo: c.counter_no, branchId: c.branch_id })}
+                        >
+                          Open Session
+                        </button>
+                      )}
                     </div>
                     {latest ? (
                       <>
@@ -1037,7 +1117,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                       <p className="mt-2 text-xs text-muted">No session in the last 30 days.</p>
                     )}
                     <p className="mt-1.5 text-[10px] leading-tight text-faint">
-                      30 days: {c.sessions} sessions · {c.bills} bills · Net {formatPaisa(c.net_sales_paisa)} · Expense −{formatPaisa(c.expenses_paisa)} · Supplier −{formatPaisa(c.supplier_payments_paisa)}
+                      {latest ? `Safe Drop −${formatPaisa(latest.safe_drops_paisa)} · Bank Deposit −${formatPaisa(latest.bank_deposits_paisa)} · ` : ""}30 days: {c.sessions} sessions · {c.bills} bills · Net {formatPaisa(c.net_sales_paisa)} · Expense −{formatPaisa(c.expenses_paisa)} · Supplier −{formatPaisa(c.supplier_payments_paisa)}
                     </p>
                   </section>
                 );
@@ -1079,6 +1159,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         <th className={thN} title="Receiving (Cash+)">Recv+</th>
                         <th className={thN} title="Head Office (Cash-)">HO-</th>
                         <th className={thN} title="Return refund (Cash-)">Refund-</th>
+                        <th className={thN} title="Safe drop (Cash-)">Safe-</th>
+                        <th className={thN} title="Bank deposit (Cash-)">Bank-</th>
                         <th className={thN}>Expected</th>
                         <th className={thN}>Counted</th>
                         <th className={thN}>Diff</th>
@@ -1105,6 +1187,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <td className={`${tdN} text-emerald-600`}>{formatPaisa(x.receiving_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.head_office_out_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.manual_return_refunds_paisa)}</td>
+                          <td className={`${tdN} text-red-600`}>{minus(x.safe_drops_paisa)}</td>
+                          <td className={`${tdN} text-red-600`}>{minus(x.bank_deposits_paisa)}</td>
                           <td className={`${tdN} font-extrabold text-ink`}>{formatPaisa(x.drawer_expected_paisa)}</td>
                           <td className={tdN}>{x.counted_cash_paisa === null ? "—" : formatPaisa(x.counted_cash_paisa)}</td>
                           <td className={`${tdN} font-bold ${x.variance_paisa !== null && x.variance_paisa < 0 ? "text-red-600" : x.variance_paisa !== null && x.variance_paisa > 0 ? "text-emerald-600" : ""}`}>{diff(x.variance_paisa)}</td>
@@ -1118,6 +1202,23 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           </div>
         );
       })()}
+      {sessionOpenFor && data && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 am-overlay" role="dialog" aria-modal="true" aria-label={`Open session ${tillLabel(sessionOpenFor.counterNo)}`}>
+          <div className="w-full max-w-xl">
+            <div className="mb-2 flex justify-end">
+              <button type="button" className={btnGhostCls} onClick={() => setSessionOpenFor(null)}>Close</button>
+            </div>
+            <SessionCard
+              date={data.date}
+              counterNo={sessionOpenFor.counterNo}
+              manageCounter
+              branchId={sessionOpenFor.branchId ?? "all"}
+              compact
+              onChanged={() => { setSessionOpenFor(null); setReloadKey((k) => k + 1); }}
+            />
+          </div>
+        </div>
+      )}
       {data && dashboardTab === "overview" && (
         <div className="retail-scroll mt-2 flex flex-col gap-4">
           {/* Business Overview (Xona §3a) — above the Xona month

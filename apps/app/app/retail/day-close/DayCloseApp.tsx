@@ -432,14 +432,13 @@ export default function DayCloseApp() {
           <DayCloseSteps
             date={date}
             branchId={branch}
-            counters={
-              data.counters.length > 0
-                ? data.counters.map((ct) => ct.counter_no)
-                : [counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1]
-            }
+            counters={(() => {
+              const own = counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1;
+              const all = data.counters.map((ct) => ct.counter_no);
+              return [own, ...all.filter((n) => n !== own)];
+            })()}
             easy={data.easy}
-            ownCounterNo={data.till_counter_no ?? null}
-            manageAll
+            ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
             onClosed={() => setReloadKey((k) => k + 1)}
           />
           <Card title="Today's Summary">
@@ -453,12 +452,12 @@ export default function DayCloseApp() {
           <CashDrawerNote
             date={date}
             branchId={branch}
-            counters={
-              data.counters.length > 0
-                ? data.counters.map((ct) => ct.counter_no)
-                : [counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1]
-            }
-            manageAll
+            counters={(() => {
+              const own = counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1;
+              const all = data.counters.map((ct) => ct.counter_no);
+              return [own, ...all.filter((n) => n !== own)];
+            })()}
+            ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
             onSaved={() => setReloadKey((k) => k + 1)}
           />
         </div>

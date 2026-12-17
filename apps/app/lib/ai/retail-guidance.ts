@@ -44,8 +44,11 @@ const INTRO: Record<GuideLang, string> = {
 
 export function retailGuidanceText(
   topic: RetailGuideTopic,
-  lang: GuideLang,
+  _lang: GuideLang,
 ): string {
+  // Cash & Carry English only: Roman Urdu/Urdu questions are
+  // understood for matching, the answer is always simple English.
+  const lang: GuideLang = "en";
   const steps = topic.steps[lang]
     .map((s, i) => `${i + 1}. ${s}`)
     .join("\n");

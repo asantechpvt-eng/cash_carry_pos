@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   return NextResponse.json(
-    { ok: true },
+    { ok: true, version: process.env.OFFLINE_VERSION || null },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

@@ -143,7 +143,7 @@ test("identity all surfaces: har route pickTillCounterNo, hardcoded Counter 1 ka
     assert.ok(read(rel).includes("ensureTillCounterNo"), rel);
   }
   assert.ok(read("../app/api/retail/counter/holds/route.ts").includes("parsed.bill.counterNo = identity"));
-  assert.ok(read("../app/api/offline-sync/push/route.ts").includes("forceTillIdentity: true"));
+  assert.ok(!read("../app/api/offline-sync/push/route.ts").includes("forceTillIdentity"), "offline sync payload counter preserved, Owner mix nahi");
   assert.ok(!read("../app/retail/h-office/HOfficeApp.tsx").includes("counterNo: 1"));
   const counter = read("../app/retail/counter/CounterApp.tsx");
   assert.ok(counter.includes("branchResolved && myTillCounterNo !== null"), "session gate identity ke baad");

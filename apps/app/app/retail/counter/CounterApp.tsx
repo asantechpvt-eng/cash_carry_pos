@@ -206,7 +206,7 @@ import {
   retailStickersHtml,
 } from "@/lib/retail-stickers";
 import { RetailProductCard } from "../components/RetailProductCard";
-import { BANKED_TENDERS } from "./CheckoutModal";
+import { BANKED_TENDERS } from "@/lib/retail-counter-payments";
 import { SplitRailSection } from "./SplitRailSection";
 import ClassicCounterView from "./ClassicCounterView";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
@@ -11381,7 +11381,7 @@ export default function CounterApp() {
           popup never opens on the counter, on any path. */}
       {creditApprovalNeeded && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Supervisor PIN"
@@ -11492,7 +11492,7 @@ export default function CounterApp() {
       )}
 
       {belowCostPopup && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-label="Discount blocked">
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4 am-overlay" role="alertdialog" aria-modal="true" aria-label="Discount blocked">
           <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
             <p className="text-base font-bold text-red-400">{belowCostPopup.title}</p>
             {belowCostPopup.message ? <p className="mt-2 text-sm text-ink">{belowCostPopup.message}</p> : null}

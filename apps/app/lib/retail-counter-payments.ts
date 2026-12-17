@@ -53,6 +53,10 @@ export const COUNTER_TENDERS: readonly CounterTender[] = [
   "udhaar",
 ];
 
+/** Tenders that land in a bank account. Cash, COD, wallets and
+ *  credit never touch a bank. */
+export const BANKED_TENDERS: CounterTender[] = ["card", "bank_transfer"];
+
 export const COUNTER_TENDER_LABELS: Record<CounterTender, string> = {
   cash: "Cash",
   bank_transfer: "Bank Transfer",

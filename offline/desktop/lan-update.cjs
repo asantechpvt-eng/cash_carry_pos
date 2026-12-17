@@ -341,7 +341,7 @@ function updateMarkerAction({ marker, version, now = Date.now(), cooldownMs = 30
   if (compareVersions(version, marker.version) >= 0) return "complete";
   // Do nakam koshishon ke baad isi version par kabhi loop nahi —
   // app normal khulegi, nayi version aane par hi update hoga.
-  if (Number(marker.attempts || 1) >= 2) return "wait";
+  if (Number(marker.attempts || 1) >= 2 && now - Number(marker.at || 0) < 24 * 60 * 60_000) return "wait";
   if (now - Number(marker.at || 0) < cooldownMs) return "wait";
   return "none";
 }

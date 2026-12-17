@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("offlineSetup", {
   chooseRole: (role) => ipcRenderer.invoke("offline:choose-role", role),
   resetRole: () => ipcRenderer.invoke("offline:reset-role"),
   counterRetry: () => ipcRenderer.invoke("offline:counter-retry"),
+  counterStatus: () => ipcRenderer.invoke("offline:counter-status"),
   setManualMain: (ip) => ipcRenderer.invoke("offline:set-manual-main", ip),
   checkUpdate: () => ipcRenderer.invoke("offline:check-updates"),
   retry: () => ipcRenderer.invoke("offline:retry"),

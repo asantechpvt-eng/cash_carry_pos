@@ -82,7 +82,6 @@ const WIRED: Array<[string, number]> = [
   ["../app/retail/users/UsersApp.tsx", 1], // owner user management (landed Dec 4)
   ["../app/payroll/PayrollApp.tsx", 9], // Payroll & HR forms (employee/advance/adjustment + add staff member, Dec 5)
   // (Dec 6) Counter entry groups + forms the Dec 4 train missed:
-  ["../app/retail/counter/CheckoutModal.tsx", 1], // checkout fields; last field no-op (F8 completes)
   ["../app/retail/counter/ReturnModal.tsx", 2], // bill return + manual return pop-ups
   ["../app/retail/counter/ProductListPopup.tsx", 1], // missed-sale mini form
   ["../app/retail/stock/purchase-counter/PurchaseCounterApp.tsx", 2], // header fields + line cells (search opted out)

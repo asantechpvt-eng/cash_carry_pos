@@ -35,6 +35,7 @@ const http = require("node:http");
 
 const APP_PORT = 3100;
 const PG_PORT = 55432;
+function activePgPort() { try { const n = Number(readFileSync(join(DATA_DIR, "pg-port.txt"), "utf8").trim()); return Number.isInteger(n) && n > 0 ? n : PG_PORT; } catch { return PG_PORT; } }
 const PRINTER_PORT = 8080;
 const APP_ICON = join(__dirname, "build", "icon.png");
 
@@ -58,6 +59,8 @@ let transitioning = false; // window closing for retry/role change, not quit
 let syncRunning = false;
 let counterRetryNow = null; // set while the counter screen is up
 let counterSetManualMain = null;
+let counterConnectedHost = null;
+let counterSavedMainIp = null;
 let bootingMain = false; // startup watchdog owns launcher exits
 let healingStartup = false;
 
@@ -93,6 +96,17 @@ function installRendererRecovery(win, label, recover) {
     if (recovering || win.isDestroyed() || quitting) return;
     if (recoveries >= 5) {
       log(`${label} renderer recovery limit reached (${reason}); showing recovery screen.`);
+      recovering = true;
+      try {
+        win.setBackgroundColor("#2b0a0a");
+        if (!win.isVisible()) win.show();
+        await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
+          "<body style='font-family:Segoe UI,Arial,sans-serif;background:#2b0a0a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center'>" +
+          "<h1>Cash &amp; Carry Offline POS</h1><p>The screen could not reopen automatically. Your shop data is safe.</p>" +
+          "<button onclick='window.offlineSetup.retry()' style='border:0;border-radius:999px;padding:12px 30px;background:#f5b301;color:#2b0a0a;font-weight:800;cursor:pointer'>Retry</button></body>"));
+      } catch { /* recovery screen best effort */ }
+      setTimeout(() => { recoveries = 0; recovering = false; }, 60_000);
+      return;
     }
     recovering = true;
     recoveries += 1;
@@ -120,21 +134,30 @@ function installRendererRecovery(win, label, recover) {
     unresponsiveTimer = setTimeout(() => void doRecover("window stayed unresponsive"), 10_000);
   });
   win.on("responsive", () => clearTimeout(unresponsiveTimer));
+  const paintedNow = async () => Promise.race([
+    win.webContents.executeJavaScript(
+      "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();const visible=[...b.querySelectorAll('*')].some((el)=>{const r=el.getBoundingClientRect();const cs=getComputedStyle(el);return r.width>8&&r.height>8&&cs.visibility!=='hidden'&&cs.display!=='none'&&Number(cs.opacity||1)>0});return text.length>0&&visible})()",
+      true,
+    ).catch(() => false),
+    new Promise((resolve) => setTimeout(() => resolve(false), 3_000)),
+  ]);
   win.webContents.on("did-finish-load", () => {
     const url = win.webContents.getURL();
     setTimeout(async () => {
       if (win.isDestroyed() || recovering || win.webContents.getURL() !== url) return;
-      const painted = await Promise.race([
-        win.webContents.executeJavaScript(
-          "(()=>{const b=document.body;return !!b&&((b.innerText||'').trim().length>0||b.children.length>0)})()",
-          true,
-        ).catch(() => true),
-        new Promise((resolve) => setTimeout(() => resolve(true), 3_000)),
-      ]);
+      const painted = await paintedNow();
       if (!painted) void doRecover(`blank/black page at ${url}`);
       else recoveries = 0;
     }, 1_500);
   });
+  const paintTimer = setInterval(async () => {
+    if (win.isDestroyed() || recovering || quitting) return;
+    const url = win.webContents.getURL();
+    if (!url.startsWith("http")) return;
+    if (!(await paintedNow())) void doRecover(`blank/black page during use at ${url}`);
+  }, 15_000);
+  if (paintTimer.unref) paintTimer.unref();
+  win.once("closed", () => clearInterval(paintTimer));
 }
 
 const LAUNCHER_PID_FILE = join(DATA_DIR, "launcher.pid");
@@ -179,6 +202,17 @@ function killStaleLauncher() {
   try { pid = Number(readFileSync(LAUNCHER_PID_FILE, "utf8").trim()); } catch { return; }
   if (!pid || pid === process.pid) return;
   try { process.kill(pid, 0); } catch { return; } // not alive
+  if (process.platform === "win32") {
+    const check = spawnSync("powershell.exe", ["-NoProfile", "-Command",
+      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`],
+      { windowsHide: true, timeout: 10_000, encoding: "utf8" });
+    const cmd = String(check.stdout || "");
+    if (!/launcher\.mjs|CashCarry|Offline POS|electron/i.test(cmd)) {
+      log(`Stale launcher pid ${pid} now belongs to another program; not stopping it.`);
+      try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
+      return;
+    }
+  }
   log(`Stopping stale POS process tree from a previous run (pid ${pid}).`);
   spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 15_000 });
   try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
@@ -253,7 +287,7 @@ function runCommand(cmd, args, timeoutMs = 20_000) {
 async function healStartupProcesses(reason) {
   healingStartup = true;
   const [appPortOpen, dbPortOpen, printerPortOpen] = await Promise.all([
-    portOpen(APP_PORT), portOpen(PG_PORT), portOpen(PRINTER_PORT),
+    portOpen(APP_PORT), portOpen(activePgPort()), portOpen(PRINTER_PORT),
   ]);
   log(startupReason({
     attempt: reason.attempt,
@@ -276,6 +310,10 @@ async function healStartupProcesses(reason) {
   const pgData = join(DATA_DIR, "data", "pgdata");
   if (existsSync(pgCtl) && existsSync(join(pgData, "PG_VERSION"))) {
     await runCommand(pgCtl, ["-D", pgData, "-m", "fast", "-w", "-t", "20", "stop"], 25_000);
+    if (await portOpen(activePgPort())) {
+      log("Database still answering after fast stop; using immediate stop. Shop data is safe.");
+      await runCommand(pgCtl, ["-D", pgData, "-m", "immediate", "stop"], 15_000);
+    }
   }
   if (launcher && launcher.pid) {
     await runCommand("taskkill", ["/PID", String(launcher.pid), "/T", "/F"], 15_000);
@@ -283,7 +321,7 @@ async function healStartupProcesses(reason) {
   }
   killStaleLauncher();
   for (let i = 0; i < 30; i++) {
-    if (!(await portOpen(APP_PORT)) && !(await portOpen(PG_PORT))) break;
+    if (!(await portOpen(APP_PORT)) && !(await portOpen(activePgPort()))) break;
     await new Promise((r) => setTimeout(r, 500));
   }
   healingStartup = false;
@@ -305,6 +343,7 @@ function startLauncher() {
     OFFLINE_APP_PORT: String(APP_PORT),
     OFFLINE_PG_PORT: String(PG_PORT),
     OFFLINE_PRINTER_PORT: String(PRINTER_PORT),
+    OFFLINE_VERSION: VERSION,
   };
   log(`Starting offline POS (resources: ${RES})`);
   launcher = spawn(process.execPath, [launcherPath], {
@@ -670,7 +709,22 @@ function installUpdateSilently() {
   log(`Installing update ${updateState.version} silently; app will reopen.`);
   writeUpdateMarker(updateState.version);
   stopAll();
-  autoUpdater.quitAndInstall(true, true);
+  try {
+    autoUpdater.quitAndInstall(true, true);
+  } catch (e) {
+    log(`Silent update install failed (${e.message}); reopening POS.`);
+    quitting = false;
+    updateState = { status: "error", percent: null, version: updateState.version };
+    app.relaunch();
+    app.exit(0);
+  }
+  setTimeout(() => {
+    if (!quitting) return;
+    log("Update installer did not close the app; reopening POS.");
+    quitting = false;
+    app.relaunch();
+    app.exit(0);
+  }, 30_000).unref?.();
 }
 ipcMain.handle("offline:update-status", () => updateState);
 function checkForUpdates(manual) {
@@ -919,7 +973,7 @@ function syncNow(manual) {
     cwd: RES, windowsHide: true,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1",
       OFFLINE_DATA_HOME: DATA_DIR,
-      OFFLINE_ADMIN_URL: `postgres://postgres@127.0.0.1:${PG_PORT}/cash_carry_offline` },
+      OFFLINE_ADMIN_URL: `postgres://postgres@127.0.0.1:${activePgPort()}/cash_carry_offline` },
   });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
@@ -999,7 +1053,7 @@ function backupNow() {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1",
       OFFLINE_HOME_DIR: DATA_DIR,
       OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
-      OFFLINE_PG_PORT: String(PG_PORT) },
+      OFFLINE_PG_PORT: String(activePgPort()) },
   });
   let out = "";
   child.stdout.on("data", (d) => { out += d; log(String(d).trimEnd()); });
@@ -1136,6 +1190,11 @@ ipcMain.handle("offline:counter-retry", async () => {
 // connect, screen se set manual main select/IP, test connection,
 // clear status, khapta na"). Auto discovery pehle; na mile to
 // owner main computer ka IP likh kar test kare — status saaf.
+ipcMain.handle("offline:counter-status", () => ({
+  role: currentRole,
+  connectedHost: counterConnectedHost,
+  savedMainIp: counterSavedMainIp,
+}));
 ipcMain.handle("offline:set-manual-main", async (_event, ip) => {
   const clean = String(ip || "").trim();
   if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(clean) ||
@@ -1275,7 +1334,7 @@ function startDiscoveryResponder() {
 // clients (owner Dec 16: same Wi-Fi, counter never found main),
 // also ask every address in the counter's own subnet directly and
 // the last known main address. Resolves null when no main answers.
-function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true) {
+function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true, exactHost = null) {
   return new Promise((resolve) => {
     const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
     let done = false;
@@ -1289,8 +1348,9 @@ function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true) {
     };
     sock.on("error", () => finish(null));
     sock.on("message", (msg, rinfo) => {
+      if (exactHost && rinfo.address !== exactHost) return;
       const found = decodeMainReply(msg, rinfo.address);
-      if (found) finish(found);
+      if (found && (!exactHost || found.host === exactHost)) finish(found);
     });
     sock.bind(0, () => {
       try { sock.setBroadcast(true); } catch { /* best effort */ }
@@ -1300,6 +1360,7 @@ function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true) {
       const send = (target) => {
         if (!done) sock.send(packet, DISCOVERY_PORT, target, () => {});
       };
+      if (exactHost) { send(exactHost); return; }
       const interfaces = os.networkInterfaces();
       for (const target of broadcastTargets(interfaces)) send(target);
       if (cfg.mainHost) send(cfg.mainHost);
@@ -1450,8 +1511,11 @@ async function bootCounter(cfg) {
     },
   });
   installMenu();
+  counterSavedMainIp = cfg.mainHost || null;
+  counterConnectedHost = null;
   installRendererRecovery(mainWindow, "Counter", async () => {
     connectedHost = null;
+    counterConnectedHost = null;
     everConnected = false;
     await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
     if (counterRetryNow) await counterRetryNow();
@@ -1481,6 +1545,7 @@ async function bootCounter(cfg) {
     }
     if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
       connectedHost = null;
+      counterConnectedHost = null;
       await loadUrlTimeout(mainWindow, mainServerOffHtml(cfg.mainHost || ""), 5_000).catch(() => {});
     }
   };
@@ -1515,7 +1580,6 @@ async function bootCounter(cfg) {
       if (found && compareVersions(found.version, VERSION) > 0) {
         const url = mainWindow.webContents.getURL();
         const safeMoment = connectedHost === null || reconnected ||
-          pendingLanUpdate ||
           url.startsWith("data:") || url.includes("/login");
         if (generation !== checkGeneration) return;
         if (safeMoment && (await lanUpdateFromMain(found))) return;
@@ -1535,10 +1599,12 @@ async function bootCounter(cfg) {
       const ready = reachable;
       if (ready) {
         everConnected = true;
+        counterConnectedHost = host;
         if (connectedHost !== host) {
           connectedHost = host;
           if (cfg.mainHost !== host || (found.counterName && cfg.counterName !== found.counterName)) {
             cfg.mainHost = host;
+            counterSavedMainIp = host;
             if (found.counterName) cfg.counterName = found.counterName;
             saveRoleConfig(cfg);
             if (found.counterName) {
@@ -1580,6 +1646,7 @@ async function bootCounter(cfg) {
       log(`Counter reconnect watchdog: ${e.message}`);
       if (generation === checkGeneration) {
         connectedHost = null;
+        counterConnectedHost = null;
         await showOff();
       }
     } finally {
@@ -1588,10 +1655,8 @@ async function bootCounter(cfg) {
   };
   counterRetryNow = () => check(true);
   counterSetManualMain = async (ip) => {
-    cfg.mainHost = ip;
-    saveRoleConfig(cfg);
-    log(`Manual main IP set from counter screen: ${ip}; testing.`);
-    const found = await discoverMain(cfg, 4000, false);
+    log(`Manual main IP set from counter screen: ${ip}; testing exact address.`);
+    const found = await discoverMain({ ...cfg, mainHost: ip }, 4000, false, ip);
     if (!found) {
       return { ok: false, status: `Main computer was not found at this IP (${ip}). Check that the main computer is ON and on the same Wi-Fi or wired network.` };
     }
@@ -1602,8 +1667,13 @@ async function bootCounter(cfg) {
     if (!reachable) {
       return { ok: false, status: `Main computer found (${found.host}), but the POS page did not open. Press Yes in Windows Firewall on the main computer.` };
     }
-    void check();
-    return { ok: true, status: `Main computer found (${found.host}), owner is logged in — connecting…` };
+    cfg.mainHost = ip;
+    counterSavedMainIp = ip;
+    saveRoleConfig(cfg);
+    await check(true);
+    return counterConnectedHost === ip
+      ? { ok: true, status: `Connected to main computer (${ip}).` }
+      : { ok: false, status: `Main computer found (${ip}), but connection did not complete. Automatic checking is still ON.` };
   };
   await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
   checkForUpdates(false);
@@ -1619,15 +1689,22 @@ async function bootCounter(cfg) {
 // Windows Firewall allows the shop-network ports (see firewall.cjs).
 // Check quietly; ask once (one UAC Yes) only when a rule is
 // missing. Never blocks the POS from opening.
-function ensureMainFirewall() {
+function firewallRuleMissing(rule) {
+  return new Promise((resolveCheck) => {
+    const child = spawn("netsh", firewall.showRuleArgs(rule), { windowsHide: true, stdio: "ignore" });
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolveCheck(true); }, 10_000);
+    child.on("error", () => { clearTimeout(timer); resolveCheck(true); });
+    child.on("exit", (code) => { clearTimeout(timer); resolveCheck(code !== 0); });
+  });
+}
+async function missingFirewallRules() {
+  const checks = await Promise.all(firewall.RULES.map(async (rule) => ({ rule, missing: await firewallRuleMissing(rule) })));
+  return checks.filter((x) => x.missing).map((x) => x.rule);
+}
+async function ensureMainFirewall() {
   if (process.platform !== "win32" || !app.isPackaged) return;
   try {
-    const missing = firewall.RULES.filter((rule) => {
-      const r = spawnSync("netsh", firewall.showRuleArgs(rule), {
-        windowsHide: true, timeout: 10_000, encoding: "utf8",
-      });
-      return r.status !== 0;
-    });
+    const missing = await missingFirewallRules();
     if (missing.length === 0) {
       log("Windows Firewall already allows counters on the shop network.");
       return;
@@ -1646,13 +1723,8 @@ function ensureMainFirewall() {
       "-NoProfile", "-WindowStyle", "Hidden", "-Command",
       `Start-Process cmd -ArgumentList '/c ${inner}' -Verb RunAs -Wait`,
     ], { windowsHide: true, stdio: "ignore" });
-    ps.on("exit", () => {
-      const still = firewall.RULES.filter((rule) => {
-        const r = spawnSync("netsh", firewall.showRuleArgs(rule), {
-          windowsHide: true, timeout: 10_000, encoding: "utf8",
-        });
-        return r.status !== 0;
-      });
+    ps.on("exit", async () => {
+      const still = await missingFirewallRules();
       log(still.length === 0
         ? "Windows Firewall now allows counters on the shop network."
         : "Windows Firewall still blocks counters; owner pressed No or Windows refused. Will ask again tomorrow.");
@@ -1686,7 +1758,7 @@ async function boot() {
   // Firewall netsh checks synchronous hain; splash/launcher ko
   // rok kar fast open slow na karein. POS start ke saath peeche
   // check ho jayega, counters ke liye rule phir bhi ensure hoga.
-  setImmediate(ensureMainFirewall);
+  setImmediate(() => { void ensureMainFirewall(); });
   // A previous POS may still be serving (crash/restart overlap):
   // reuse it instead of starting a second copy that dies on the
   // busy port and takes the database down with it.
@@ -1703,7 +1775,23 @@ async function boot() {
   for (let attempt = 0; attempt < STARTUP_ATTEMPTS.length; attempt++) {
     const plan = STARTUP_ATTEMPTS[attempt];
     try {
-      const alreadyRunning = attempt === 0 && await probeMain("127.0.0.1", APP_PORT);
+      let alreadyRunning = attempt === 0 && await probeMain("127.0.0.1", APP_PORT);
+      if (alreadyRunning) {
+        const runningVersion = await new Promise((resolveVersion) => {
+          const req = http.get({ host: "127.0.0.1", port: APP_PORT, path: "/api/health", timeout: 3000 }, (res) => {
+            let raw = "";
+            res.on("data", (d) => { raw += d; });
+            res.on("end", () => { try { resolveVersion(JSON.parse(raw)?.version || null); } catch { resolveVersion(null); } });
+          });
+          req.on("error", () => resolveVersion(null));
+          req.on("timeout", () => { req.destroy(); resolveVersion(null); });
+        });
+        if (runningVersion && runningVersion !== VERSION) {
+          log(`Old POS v${runningVersion} still running after update to v${VERSION}; healing before opening.`);
+          alreadyRunning = false;
+          await healStartupProcesses({ attempt, label: plan.label, message: "old POS version still running", lastStatus: 200 });
+        }
+      }
       if (alreadyRunning) log("POS already running on this computer; opening it.");
       else { killStaleLauncher(); startLauncher(); }
       await waitForApp(plan.waitMs, (seconds) => {
@@ -1807,7 +1895,13 @@ async function boot() {
   setInterval(() => { void refreshOwnerReady(); }, 5_000);
   mainWindow.webContents.on("did-navigate", trackOwnerLogin);
   mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
-  await mainWindow.loadURL(`http://127.0.0.1:${APP_PORT}/`);
+  try {
+    await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000);
+  } catch (e) {
+    splash.close();
+    showStartupError(`The POS page did not open. Your shop data is safe. Reason: ${e.message}. Please press Retry.`);
+    return;
+  }
   checkForUpdates(false);
   syncNow(false);
   scheduleSync();
