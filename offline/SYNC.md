@@ -135,8 +135,8 @@ na ho."
   cleared on arrival so a live lockout cannot lock offline.
 - Known remainder: hard-deleted master rows (product/customer
   deleted outright on live, not deactivated) do not yet travel
-  as tombstones; deactivation does. Expense/receiving/Head
-  Office/day-close push receivers are still the next slice.
+  as tombstones; deactivation does. Non-sale money receivers
+  landed in slice C below.
 
 ## Header Sync popup + token-free registration (owner Dec 16, 2026)
 
@@ -151,3 +151,43 @@ computer over HTTPS. The owner never sees or pastes a token.
 First sync is the full live-data snapshot above; later syncs are
 delta only, background, and never slow punching. Cash+ stays
 green and Cash- stays red with minus everywhere hisaab is shown.
+
+## Non-sale money sync (mix audit Dec 18, 2026, slice C)
+
+Offline expense, supplier payment/opening/adjustment, customer
+receipt/opening/adjustment, till Receiving / Head Office pay /
+safe drop / bank deposit, posted GRN, session close, sale void
+(of an already-synced bill) and cancel-after-sync deletes now
+queue in the same outbox (`offline/money-queue.mjs` scan +
+`offline/money-payload.mjs` exact stored payloads) and replay
+through `lib/offline-money-sync.ts` receivers behind the device
+token. Rules: same offline UUID dedupes (re-push changes
+nothing, delta pull upserts by the same id — khata/drawer/
+stock never double); amount, date, branch, till stamp, cashier,
+method and bank land exact; the journal leg re-posts through
+the same helpers the live routes use; offline-created Head
+Office accounts, expense heads/categories, suppliers and
+customers ride as snapshots and are created or mapped by
+identity (account code, category name, customer phone).
+Creation gates are not re-run on replay (the money already
+moved); a closed live period parks the row with its reason.
+Session close lands on the live bucket row with variance hit,
+linked deposit and carried float; a conflicting live close
+parks with both figures, a re-close of our own synced close
+updates exact. GRN stock merges at weighted-average effective
+cost like postGrn; a GRN-number clash renumbers on live.
+Pull now also carries accounts, expense categories, Head
+Office accounts, session closes, expenses and till movements
+(same-id upsert, close-linked mirrors dropped), and the khata
+ledgers re-snapshot every sync so backdated entries cannot
+fall behind a created_at delta.
+
+Known residuals (not faked): purchase returns, stock
+adjustments/transfers, manual profit, product/price master
+creation and session-open-only rows do not push yet; journal
+entries themselves do not pull, so offline journal-based
+P&L / Account Transactions misses live-origin journal legs
+(the money rows themselves tie on drawer/khata/bank/expense
+surfaces); live-side hard deletes (cancelled receiving,
+deleted payment) do not travel down as tombstones; a bill
+voided before its first sync correctly never exists on live.

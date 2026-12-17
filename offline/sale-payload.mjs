@@ -168,6 +168,19 @@ export function buildSaleSyncPayload(sale, items, returns = []) {
     // till identity server-side).
     cashierUserId: sale.cashier_user_id ?? null,
     customerId: sale.customer_id ?? null,
+    // Customer snapshot (slice C): a customer created offline
+    // rides the bill so the receiver can create-or-map them by
+    // phone instead of parking a credit bill whole.
+    customer: sale.customer_id
+      ? {
+          id: sale.customer_id,
+          name: sale.cus_name ?? null,
+          phone: sale.cus_phone ?? null,
+          phoneNormalized: sale.cus_phone_normalized ?? null,
+          email: sale.cus_email ?? null,
+          address: sale.cus_address ?? null,
+        }
+      : null,
     rateType: sale.rate_type || "retail",
     saleDate: dateOnly(sale.sale_date_text ?? sale.sale_date),
     items: payloadItems,

@@ -44,14 +44,28 @@ export const IMPORT_TABLES = [
   // gone from live are reconciled away locally.
   { table: "stock_batches", pk: ["id"], fullSnapshot: true },
   { table: "retail_banks", pk: ["id"] },
-  { table: "credit_transactions", pk: ["id"], nullFields: ["sale_id", "journal_entry_id"] },
+  // Money tables (slice C): same order as the server allowlist.
+  // Accounts first (expense heads / receiving types), then
+  // categories, Head Office accounts, session closes, expenses
+  // and till movements — every FK target lands before its rows.
+  { table: "accounts", pk: ["id"] },
+  { table: "expense_categories", pk: ["id"] },
+  { table: "h_office_accounts", pk: ["id"] },
+  { table: "retail_cash_counts", pk: ["id"] },
+  { table: "expenses", pk: ["id"], nullFields: ["journal_entry_id"] },
+  { table: "retail_cash_movements", pk: ["id"], nullFields: ["journal_entry_id"] },
+  // Ledger rows pull in full every sync (slice C): a payment
+  // recorded on live with a BACKDATED business date carries a
+  // past created_at, so a created_at delta would miss it forever
+  // and khata would farq. Upsert by id + khata-mirror drop keep
+  // it single; ledger row counts are small next to products.
+  { table: "credit_transactions", pk: ["id"], fullSnapshot: true, nullFields: ["sale_id", "journal_entry_id"] },
   { table: "retail_grns", pk: ["id"], nullFields: ["po_id", "journal_entry_id"] },
   { table: "retail_grn_items", pk: ["id"] },
   { table: "retail_purchase_returns", pk: ["id"], nullFields: ["journal_entry_id"] },
   { table: "retail_purchase_return_lines", pk: ["id"] },
-  { table: "supplier_transactions", pk: ["id"], nullFields: ["journal_entry_id"] },
+  { table: "supplier_transactions", pk: ["id"], fullSnapshot: true, nullFields: ["journal_entry_id"] },
   { table: "retail_schemes", pk: ["id"] },
-  { table: "expense_categories", pk: ["id"], nullFields: ["account_id"] },
   { table: "payment_methods", pk: ["id"] },
   { table: "tax_profiles", pk: ["id"] },
   { table: "retail_label_templates", pk: ["id"] },
@@ -79,6 +93,8 @@ const UNIQUE_FIELDS = {
   stock_locations: ["name"],
   departments: ["name"],
   expense_categories: ["name"],
+  accounts: ["code"],
+  h_office_accounts: ["name"],
   payment_methods: ["name"],
   retail_banks: ["name"],
   retail_customer_types: ["name"],
@@ -257,11 +273,87 @@ async function dropLocalKhataMirrors(client, rows) {
   );
 }
 
-async function upsertBatch(client, spec, tenantId, rows) {
+/** Session-close mirrors (slice C): the same drawer close can
+ *  exist under two UUIDs — the offline close row and the live
+ *  bucket row the receiver updated. Pulling the live copy beside
+ *  the local one would double the counted row, its Cash
+ *  Shortage expense and its close deposit. So a pulled count
+ *  whose bucket (branch + counter + date) already exists locally
+ *  under another id merges INTO that local row (figures exact),
+ *  the id map rewrites source_cash_count_id on the expense /
+ *  movement rows that follow, and a pulled shortage expense or
+ *  close deposit whose local linked row already exists is the
+ *  mirror — dropped, the local row stays the single record. */
+async function mergeCashCountMirrors(client, tenantId, rows, idMaps) {
+  const out = [];
+  for (const row of rows) {
+    const date = String(row.business_date ?? "").slice(0, 10);
+    if (!date || row.counter_no == null) {
+      out.push(row);
+      continue;
+    }
+    const local = await client
+      .query(
+        `SELECT id FROM retail_cash_counts
+          WHERE tenant_id = $1 AND counter_no = $2
+            AND business_date = $3::date
+            AND branch_id IS NOT DISTINCT FROM $4
+            AND id::text <> $5
+          ORDER BY created_at DESC LIMIT 1`,
+        [tenantId, row.counter_no, date, row.branch_id ?? null, String(row.id)],
+      )
+      .catch(() => ({ rows: [] }));
+    if (local.rows[0]) {
+      idMaps.retail_cash_counts.set(String(row.id), String(local.rows[0].id));
+      out.push({ ...row, id: local.rows[0].id });
+    } else {
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+async function dropCloseLinkedMirrors(client, spec, rows, idMaps) {
+  const out = [];
+  for (const row of rows) {
+    let next = row;
+    const sourceId = row.source_cash_count_id
+      ? idMaps.retail_cash_counts.get(String(row.source_cash_count_id)) ??
+        String(row.source_cash_count_id)
+      : null;
+    if (sourceId && sourceId !== String(row.source_cash_count_id)) {
+      next = { ...row, source_cash_count_id: sourceId };
+    }
+    if (sourceId) {
+      const local = await client
+        .query(
+          `SELECT id FROM ${spec.table}
+            WHERE source_cash_count_id = $1 AND id::text <> $2 LIMIT 1`,
+          [sourceId, String(row.id)],
+        )
+        .catch(() => ({ rows: [] }));
+      if (local.rows[0]) continue;
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+async function upsertBatch(client, spec, tenantId, rows, idMaps) {
   if (!rows.length) return 0;
   const columns = await localColumns(client, spec.table);
   if (!columns.size) throw new Error(`local table missing: ${spec.table}`);
   let incoming = rows;
+  if (spec.table === "retail_cash_counts" && idMaps) {
+    incoming = await mergeCashCountMirrors(client, tenantId, incoming, idMaps);
+  }
+  if (
+    (spec.table === "expenses" || spec.table === "retail_cash_movements") &&
+    idMaps
+  ) {
+    incoming = await dropCloseLinkedMirrors(client, spec, incoming, idMaps);
+    if (!incoming.length) return 0;
+  }
   if (spec.table === "credit_transactions") {
     incoming = await dropLocalKhataMirrors(client, incoming);
     if (!incoming.length) return 0;
@@ -282,7 +374,7 @@ async function upsertBatch(client, spec, tenantId, rows) {
     return `(${marks.join(", ")})`;
   });
   const updates = cols
-    .filter((c) => !spec.pk.includes(c))
+    .filter((c) => !spec.pk.includes(c) && !(spec.nullFields ?? []).includes(c))
     .map((c) => `${c} = EXCLUDED.${c}`)
     .join(", ");
   await client.query(
@@ -329,6 +421,7 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
   let snapshotAt = progress.snapshotAt ?? null;
   let sourceTenantId = state.source_tenant_id ?? null;
   const counts = {};
+  const idMaps = { retail_cash_counts: new Map() };
 
   if (mode === "full" && !Object.keys(progress.tables).length) {
     await archiveDemoSeed(client, localTenantId);
@@ -369,7 +462,7 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
       }
       await client.query("BEGIN");
       try {
-        count += await upsertBatch(client, spec, localTenantId, page.rows ?? []);
+        count += await upsertBatch(client, spec, localTenantId, page.rows ?? [], idMaps);
         if (spec.fullSnapshot && done && spec.table === "stock_batches") {
           await client.query(
             `DELETE FROM stock_batches

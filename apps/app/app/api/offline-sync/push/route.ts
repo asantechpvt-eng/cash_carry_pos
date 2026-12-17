@@ -9,6 +9,26 @@ import {
   createBillReturnSale,
   createMixedSale,
 } from "@/lib/retail-mixed-sale-store";
+import { audit } from "@/lib/api";
+import { reverseJournalEntry } from "@/lib/accounting";
+import { journalExpense } from "@/lib/expenses";
+import {
+  journalBankDeposit,
+  journalCustomerReceipt,
+  journalGrnPost,
+  journalOwnerCashOut,
+  journalReceiving,
+  journalSupplierPayment,
+} from "@/lib/retail-money-movement-store";
+import { syncCashVarianceHit } from "@/lib/retail-cash-variance-hit-store";
+import { resolveDefaultGrnLocationId } from "@/lib/retail-stock-store";
+import { voidRetailSale } from "@/lib/retail-sale-void";
+import {
+  MONEY_SYNC_ENTITIES,
+  MoneySyncParkError,
+  ensureSyncCustomer,
+  receiveOfflineMoney,
+} from "@/lib/offline-money-sync";
 
 // Offline POS sync receiver (owner Dec 15, 2026: "or sync wala b").
 // A counter PC pushes queued offline bills here when internet is
@@ -88,13 +108,76 @@ export async function POST(req: Request) {
   if (!body) return NextResponse.json({ ok: false, error: "bad-json" }, { status: 400 });
 
   if (body.entity !== "sale") {
-    // Expenses / receiving / day close ride the same outbox; their
-    // receivers land with the next sync slice. Answering ok:false
-    // keeps the row queued on the counter PC — nothing is lost.
-    return NextResponse.json(
-      { ok: false, error: `entity-not-yet-supported:${String(body.entity)}` },
-      { status: 422 },
-    );
+    // Non-sale money (mix audit Dec 18, slice C): expense,
+    // supplier/customer ledger, till Receiving / Head Office /
+    // safe drop / bank deposit, posted GRN, session close, sale
+    // void and cancel-after-sync deletes replay exact through
+    // lib/offline-money-sync — same UUID dedupe, journal leg
+    // re-posted, till/branch/cashier stamps preserved. A park
+    // error rolls the entry back whole and answers 422, so the
+    // outbox row parks with its reason, visible, never lost.
+    if (
+      !(MONEY_SYNC_ENTITIES as readonly string[]).includes(
+        String(body.entity),
+      )
+    ) {
+      return NextResponse.json(
+        { ok: false, error: `entity-not-yet-supported:${String(body.entity)}` },
+        { status: 422 },
+      );
+    }
+    try {
+      const outcome = await withTenant(tenantId, (client) =>
+        receiveOfflineMoney(client as never, {
+          tenantId,
+          syncUserId: userId,
+          entity: String(body.entity),
+          action: typeof body.action === "string" ? body.action : "upsert",
+          payload: (body.payload ?? {}) as Record<string, unknown>,
+          deps: {
+            journalExpense: journalExpense as never,
+            journalSupplierPayment: journalSupplierPayment as never,
+            journalCustomerReceipt: journalCustomerReceipt as never,
+            journalReceiving: journalReceiving as never,
+            journalOwnerCashOut: journalOwnerCashOut as never,
+            journalBankDeposit: journalBankDeposit as never,
+            journalGrnPost: journalGrnPost as never,
+            reverseJournalEntry: reverseJournalEntry as never,
+            syncCashVarianceHit: syncCashVarianceHit as never,
+            voidRetailSale: voidRetailSale as never,
+            resolveDefaultGrnLocationId: resolveDefaultGrnLocationId as never,
+            audit: audit as never,
+          },
+        }),
+      );
+      if ("error" in outcome) {
+        return NextResponse.json(
+          { ok: false, error: outcome.error },
+          { status: outcome.status },
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        duplicate: outcome.duplicate,
+        id: outcome.id,
+        ...(outcome.note ? { note: outcome.note } : {}),
+      });
+    } catch (err) {
+      if (err instanceof MoneySyncParkError) {
+        return NextResponse.json(
+          { ok: false, error: err.message },
+          { status: 422 },
+        );
+      }
+      // Variance-hit closed-period and other entry-level refusals
+      // park with their plain reason; anything else is a server
+      // fault the counter retries (never parked as poison).
+      const message = err instanceof Error ? err.message : "";
+      if (/closed|period|month/i.test(message)) {
+        return NextResponse.json({ ok: false, error: message }, { status: 422 });
+      }
+      throw err;
+    }
   }
 
   const payload = (body.payload ?? {}) as Record<string, unknown>;
@@ -142,6 +225,20 @@ export async function POST(req: Request) {
   // gate: the bill was punched under the counter PC's own open
   // session; stranding it here would lose a real sale.
   const outcome = await withTenant(tenantId, async (client) => {
+    // Customer created offline (slice C): create-or-map by phone
+    // before replay so a credit bill never parks whole. A mapped
+    // id replaces the payload id everywhere the replay reads it.
+    if (parsed.customerId && payload.customer) {
+      const ensured = await ensureSyncCustomer(
+        client as never,
+        tenantId,
+        payload.customer as Record<string, unknown>,
+      );
+      if (ensured && ensured !== parsed.customerId) {
+        parsed.customerId = ensured;
+        payload.customerId = ensured;
+      }
+    }
     let cashierId = userId;
     let cashierResolved = false;
     const stampedCashier =
