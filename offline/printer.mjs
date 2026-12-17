@@ -29,7 +29,12 @@ export const PRINTER_VERSION = "1.1.0-offline";
 
 function run(cmd, args) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 10_000 }, (err, stdout) => {
+    // LC_ALL=C: localized CUPS output ("Drucker ...") par lpstat
+    // parse fail na ho, printer list hamesha mile.
+    execFile(cmd, args, {
+      timeout: 10_000,
+      env: { ...process.env, LC_ALL: "C", LANG: "C" },
+    }, (err, stdout) => {
       resolve({ ok: !err, stdout: String(stdout ?? "") });
     });
   });
@@ -47,7 +52,7 @@ function powershell(script) {
  *  the disk. They are hidden from the printer list and refused
  *  as a print target / default fallback. */
 const VIRTUAL_PRINTER_RE =
-  /print to pdf|microsoft xps|xps document|onenote|send to onenote|\bfax\b|pdfcreator|cutepdf|dopdf|adobe pdf|foxit.*pdf|pdf24|bullzip|primopdf|nitro pdf/i;
+  /print to pdf|microsoft xps|xps document|onenote|send to onenote|\bfax\b|pdfcreator|cutepdf|dopdf|adobe pdf|foxit.*pdf|pdf24|bullzip|primopdf|nitro pdf|cups-pdf|^pdf$/i;
 
 export function isVirtualPrinter(name) {
   return VIRTUAL_PRINTER_RE.test(String(name || ""));
@@ -178,7 +183,10 @@ async function printTextOnce(printer, text, cut, env, opts) {
   const result = IS_WINDOWS && !env.OFFLINE_LP
     ? await printRawWindows(used, job, env)
     : await new Promise((resolve) => {
-        const child = spawn(env.OFFLINE_LP || "lp", ["-d", used, "-o", "raw"], { stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn(env.OFFLINE_LP || "lp", ["-d", used, "-o", "raw"], {
+          stdio: ["pipe", "pipe", "pipe"],
+          env: { ...process.env, LC_ALL: "C", LANG: "C" },
+        });
         let errText = "";
         child.stderr.on("data", (d) => (errText += d));
         child.on("error", (e) => resolve({ ok: false, error: String(e.message || e) }));

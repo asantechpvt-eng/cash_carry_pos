@@ -22,6 +22,7 @@ import {
 import { connect } from "node:net";
 import http from "node:http";
 import { dirname, join, resolve } from "node:path";
+import { hostname } from "node:os";
 import { fileURLToPath } from "node:url";
 import { startPrinter } from "./printer.mjs";
 import {
@@ -77,7 +78,7 @@ function pgBinDir() {
   if (IS_WINDOWS) return null;
   const base = "/usr/lib/postgresql";
   if (existsSync(base)) {
-    const versions = readdirSync(base).sort().reverse();
+    const versions = readdirSync(base).sort((a, b) => (parseFloat(b) || 0) - (parseFloat(a) || 0));
     for (const v of versions) {
       if (existsSync(join(base, v, "bin", "initdb"))) return join(base, v, "bin");
     }
@@ -687,7 +688,7 @@ async function main() {
   await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
   logPhase("shop-check", seedPhaseAt);
   log("Shop check complete.");
-  recordMainStatus(HOME_DIR, { hostname: process.env.COMPUTERNAME || null, ownerReady: false });
+  recordMainStatus(HOME_DIR, { hostname: hostname() || null, ownerReady: false });
   if (mode === "setup") {
     await dailyBackup(binDir);
     log("Setup complete. Database is running on this PC.");

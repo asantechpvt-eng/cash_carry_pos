@@ -45,6 +45,9 @@ const BANNED = [
 function collect(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
+    // Build output / installed packages are not source screens
+    // (Linux build leaves offline/desktop/dist + node_modules).
+    if (name === "dist" || name === "node_modules" || name === ".next") continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) out.push(...collect(path));
     else if (/\.(tsx?|jsx?|cjs|mjs)$/.test(name) && !name.includes(".test.")) out.push(path);

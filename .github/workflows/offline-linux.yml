@@ -1,0 +1,224 @@
+name: Cash & Carry Offline POS (Linux AppImage + deb)
+
+# Owner Dec 17, 2026: "linux mn agr krni ho ye app install to kya
+# koi tarika h ? okk bna k do" — Linux build of the same offline
+# POS: Electron AppImage (silent self-update + LAN counter update,
+# like Windows) and .deb, with PostgreSQL 16 and the POS-80 printer
+# service bundled inside. Shop data lives in
+# ~/.config/CashCarryOfflinePOS and is never deleted by
+# install/update/uninstall. Every step has its own timeout so a
+# hang fails fast with the exact step named.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, retail-linux-app-dec17]
+    paths:
+      - "offline/**"
+      - "apps/app/app/login/**"
+      - "apps/app/app/retail/counter/**"
+      - "apps/app/app/components/AppShell.tsx"
+      - "apps/app/lib/tenant-branding*"
+      - "apps/app/lib/auth.ts"
+      - "apps/app/app/api/auth/**"
+      - "apps/app/public/branding/**"
+      - ".github/workflows/offline-linux.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: offline-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        id: npmci
+        timeout-minutes: 15
+        run: npm ci --no-audit --no-fund
+
+      - name: Build POS app (Next standalone)
+        id: nextbuild
+        timeout-minutes: 25
+        working-directory: apps/app
+        env:
+          NODE_ENV: production
+          NEXT_TELEMETRY_DISABLED: "1"
+          CI: "true"
+        run: ../../node_modules/.bin/next build
+
+      - name: Test offline desktop + launcher (Linux paths included)
+        id: offlinetest
+        timeout-minutes: 5
+        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs offline/desktop/connected-systems.test.cjs offline/launcher.test.mjs offline/branch-repair.test.cjs offline/backup.test.mjs offline/live-import.test.cjs offline/sync.test.cjs offline/sync-config.test.cjs offline/printer.test.cjs
+
+      - name: Test English-only retail screens
+        id: englishtest
+        timeout-minutes: 3
+        working-directory: apps/app
+        run: node --test --import ./test-loader.mjs lib/retail-english-only.test.ts
+
+      - name: Stage app resources + bundle PostgreSQL 16 (Linux)
+        id: stage
+        timeout-minutes: 10
+        run: |
+          node offline/stage-linux.mjs
+          node offline/bundle-pg-linux.mjs
+
+      - name: Smoke test — first-run setup with bundled database
+        id: smokesetup
+        timeout-minutes: 10
+        env:
+          OFFLINE_PG_BIN: ${{ github.workspace }}/offline/dist/linux-stage/resources/pgsql/bin
+          OFFLINE_DATA_DIR: ${{ runner.temp }}/offline smoke/data
+          OFFLINE_ENV_FILE: ${{ runner.temp }}/offline smoke/.env.local
+          OFFLINE_SEED_DIR: ${{ runner.temp }}/offline smoke
+          OFFLINE_HOME_DIR: ${{ runner.temp }}/offline smoke
+        run: |
+          mkdir -p "$RUNNER_TEMP/offline smoke"
+          start=$(date +%s)
+          node offline/dist/linux-stage/resources/offline/launcher.mjs setup > "$RUNNER_TEMP/smoke-setup.log" 2>&1
+          cat "$RUNNER_TEMP/smoke-setup.log"
+          echo "BENCHMARK cold first setup: $(( $(date +%s) - start ))s"
+          test -f "$RUNNER_TEMP/offline smoke/login.txt"
+          start=$(date +%s)
+          node offline/dist/linux-stage/resources/offline/launcher.mjs setup > "$RUNNER_TEMP/smoke-setup2.log" 2>&1
+          cat "$RUNNER_TEMP/smoke-setup2.log"
+          warm=$(( $(date +%s) - start ))
+          echo "BENCHMARK warm restart setup: ${warm}s"
+          test "$warm" -le 30
+          grep -q "fast start" "$RUNNER_TEMP/smoke-setup2.log"
+          shop=$("$OFFLINE_PG_BIN/psql" -h 127.0.0.1 -p 55432 -U postgres -d cash_carry_offline -t -A -c "SELECT slug || '|' || name FROM tenants WHERE slug='cashcarry'")
+          echo "Offline shop: $shop"
+          test "$shop" = "cashcarry|Alkareem Cash and Carry"
+          test -d "$RUNNER_TEMP/offline smoke/Backup/Main Computer/Daily"
+          node offline/import-smoke.mjs
+
+      - name: Smoke test — POS app + printer service start
+        id: smokeapp
+        timeout-minutes: 8
+        env:
+          OFFLINE_PG_BIN: ${{ github.workspace }}/offline/dist/linux-stage/resources/pgsql/bin
+          OFFLINE_DATA_DIR: ${{ runner.temp }}/offline smoke/data
+          OFFLINE_ENV_FILE: ${{ runner.temp }}/offline smoke/.env.local
+          OFFLINE_SEED_DIR: ${{ runner.temp }}/offline smoke
+          OFFLINE_HOME_DIR: ${{ runner.temp }}/offline smoke
+          OFFLINE_APP_SERVER: ${{ github.workspace }}/offline/dist/linux-stage/resources/app/apps/app/server.js
+        run: |
+          node offline/dist/linux-stage/resources/offline/launcher.mjs > "$RUNNER_TEMP/smoke-app.log" 2>&1 &
+          launcher_pid=$!
+          trap '"$OFFLINE_PG_BIN/pg_ctl" -D "$OFFLINE_DATA_DIR/pgdata" -m fast stop || true; kill $launcher_pid || true' EXIT
+          ok=""
+          for i in $(seq 1 60); do
+            if curl -sf -m 3 http://127.0.0.1:3100/api/health; then ok=1; break; fi
+            sleep 1
+          done
+          test -n "$ok"
+          curl -sf -m 5 http://127.0.0.1:8080/status
+          curl -sf -o /dev/null -w "login %{http_code}\n" http://127.0.0.1:3100/login
+          echo "POS app + embedded printer service OK"
+
+      - name: Build AppImage + deb (Electron)
+        id: electron
+        timeout-minutes: 25
+        working-directory: offline/desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --linux AppImage deb --x64
+          ls -lh dist/
+
+      - name: Generate latest-linux.yml update feed file
+        id: feedfile
+        run: |
+          node - <<'NODE'
+          const { createHash } = require("node:crypto");
+          const { readFileSync, writeFileSync, readdirSync, statSync } = require("node:fs");
+          const version = JSON.parse(readFileSync("offline/desktop/package.json", "utf8")).version;
+          const file = readdirSync("offline/desktop/dist").find((n) => n.endsWith(".AppImage"));
+          if (!file) throw new Error("AppImage not built");
+          const bytes = readFileSync(`offline/desktop/dist/${file}`);
+          const sha512 = createHash("sha512").update(bytes).digest("base64");
+          const sha256 = createHash("sha256").update(bytes).digest("hex");
+          const yml = [
+            `version: ${version}`,
+            "files:",
+            `  - url: ${file}`,
+            `    sha512: ${sha512}`,
+            `    size: ${bytes.length}`,
+            `path: ${file}`,
+            `sha512: ${sha512}`,
+            `releaseDate: '${new Date().toISOString()}'`,
+            "",
+          ].join("\n");
+          writeFileSync("offline/desktop/dist/latest-linux.yml", yml);
+          console.log(yml);
+          console.log(`AppImage sha256 ${sha256} size ${bytes.length}`);
+          NODE
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: CashCarry-Offline-POS-Linux
+          path: |
+            offline/desktop/dist/*.AppImage
+            offline/desktop/dist/*.deb
+            offline/desktop/dist/latest-linux.yml
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Same feed-branch pattern as the Windows workflow: payload on
+      # its own branch in <100 MB chunks so the ship step can fetch
+      # with plain git and publish to
+      # cashcarry.asanaipos.com/offline-updates/ beside the .exe.
+      - name: Publish Linux feed branch
+        id: feedbranch
+        run: |
+          version=$(node -p "require('./offline/desktop/package.json').version")
+          dir="$RUNNER_TEMP/feed-branch-linux"
+          mkdir -p "$dir"
+          cp offline/desktop/dist/latest-linux.yml "$dir/latest-linux.yml"
+          node - "$dir" "$version" <<'NODE'
+          const { createHash } = require("node:crypto");
+          const { readFileSync, writeFileSync, readdirSync } = require("node:fs");
+          const { join } = require("node:path");
+          const [dir, version] = process.argv.slice(2);
+          const files = readdirSync("offline/desktop/dist")
+            .filter((n) => n.endsWith(".AppImage") || n.endsWith(".deb"));
+          const manifest = { version, platform: "linux", run: Number(process.env.GITHUB_RUN_NUMBER), commit: process.env.GITHUB_SHA, files: [] };
+          for (const file of files) {
+            const bytes = readFileSync(join("offline/desktop/dist", file));
+            const chunks = [];
+            const size = 45 * 1024 * 1024;
+            for (let i = 0, n = 0; i < bytes.length; i += size, n += 1) {
+              const name = `${file}.chunk-${String(n).padStart(3, "0")}`;
+              writeFileSync(join(dir, name), bytes.subarray(i, i + size));
+              chunks.push(name);
+            }
+            manifest.files.push({
+              file, size: bytes.length,
+              sha256: createHash("sha256").update(bytes).digest("hex"),
+              chunks,
+            });
+          }
+          writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
+          console.log(JSON.stringify(manifest, null, 2));
+          NODE
+          cd "$dir"
+          git init -q -b offline-linux-feed
+          git config user.email "actions@github.com"
+          git config user.name "GitHub Actions"
+          git add -A
+          git commit -qm "offline linux feed v$version build ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" offline-linux-feed
+          echo "Linux feed branch published: v$version"

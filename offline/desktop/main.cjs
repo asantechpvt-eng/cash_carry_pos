@@ -1,10 +1,14 @@
-// Cash & Carry Offline POS — Windows desktop app (owner Dec 15, 2026:
-// ".exe wali file bnni thi action mn"). One installed app starts
-// everything on the counter PC: the local PostgreSQL database
-// (bundled, data in %APPDATA%\CashCarryOfflinePOS — updates never
+// Cash & Carry Offline POS — Windows .exe (owner Dec 15, 2026) and
+// Linux AppImage/.deb (owner Dec 17, 2026: "linux mn agr krni ho ye
+// app install to kya koi tarika h ? okk bna k do"). One installed
+// app starts everything on the counter PC: the local PostgreSQL
+// database (bundled, data in %APPDATA%\CashCarryOfflinePOS on
+// Windows / ~/.config/CashCarryOfflinePOS on Linux — updates never
 // delete it), the embedded printer service (POS-80 raw printing
 // inside this app, no separate printer app) and the POS itself.
-// No internet is needed to sell.
+// No internet is needed to sell. Main/counter, discovery, sync and
+// connected-systems are the same on both platforms; a Windows main
+// and Linux counters (or the reverse) work in one shop.
 
 const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage } = require("electron");
 const dgram = require("node:dgram");
@@ -25,8 +29,22 @@ const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./licens
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
-  ensureMainUpdatePackage, buildUpdateHelperCmd, updateMarkerAction,
+  ensureMainUpdatePackage, buildUpdateHelperCmd, buildUpdateHelperSh,
+  updateMarkerAction,
 } = require("./lan-update.cjs");
+const IS_LINUX = process.platform === "linux";
+const IS_WINDOWS = process.platform === "win32";
+// AppImage asal file $APPIMAGE hai; .deb install mein ye nahi hota
+// aur silent self-update mumkin nahi (dpkg ko admin chahye) — deb
+// par Update naya package download link se hoga, AppImage par
+// Windows ki tarah khud silent update + reopen.
+const APPIMAGE_PATH = IS_LINUX ? (process.env.APPIMAGE || null) : null;
+if (IS_LINUX) {
+  // Ubuntu 24.04 AppImage par Chromium sandbox aksar start hi nahi
+  // honay deta (user-namespace restriction) — POS local app hai,
+  // page sirf apne hi server se aati hai.
+  app.commandLine.appendSwitch("no-sandbox");
+}
 const { pathToFileURL } = require("node:url");
 let autoUpdater = null;
 try { ({ autoUpdater } = require("electron-updater")); } catch { /* dev run */ }
@@ -42,10 +60,65 @@ function activePgPort() { try { const n = Number(readFileSync(join(DATA_DIR, "pg
 const PRINTER_PORT = 8080;
 const APP_ICON = join(__dirname, "build", "icon.png");
 
-// resources/ in the installed app; offline/desktop/../../ in the repo.
+// resources/ in the installed app; offline/dist/<platform>-stage
+// in the repo (dev run).
 const RES = app.isPackaged
   ? process.resourcesPath
-  : join(__dirname, "..", "..", "offline", "dist", "win-stage", "resources");
+  : join(__dirname, "..", "..", "offline", "dist",
+      IS_LINUX ? "linux-stage" : "win-stage", "resources");
+// Bundled database programs; Linux par bundle na ho to launcher
+// system PostgreSQL (/usr/lib/postgresql) khud dhoondh leta hai,
+// is liye OFFLINE_PG_BIN sirf tab do jab bundle asal mein mojood ho.
+function pgBinDir() {
+  const bundled = join(RES, "pgsql", "bin");
+  const probe = join(bundled, IS_WINDOWS ? "initdb.exe" : "initdb");
+  return existsSync(probe) ? bundled : null;
+}
+function pgCtlPath() {
+  const suffix = IS_WINDOWS ? ".exe" : "";
+  const runtime = join(DATA_DIR, "runtime", "pgsql", "bin", `pg_ctl${suffix}`);
+  if (existsSync(runtime)) return runtime;
+  const bundled = join(RES, "pgsql", "bin", `pg_ctl${suffix}`);
+  return existsSync(bundled) ? bundled : null;
+}
+// Process tree band karna: Windows taskkill /T; Linux launcher apne
+// process group mein chalta hai (detached), poora group SIGTERM phir
+// SIGKILL — warna stale Next/database port pakde rehte hain aur heal
+// loop banta hai. PID reuse par doosra program kabhi band nahi:
+// pehle /proc cmdline se pehchan.
+function linuxPidIsOurs(pid) {
+  try {
+    const cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    return /launcher\.mjs|CashCarry|Cash & Carry|offline-pos/i.test(cmd);
+  } catch { return false; }
+}
+function killProcessTree(pid, { verifyIdentity = false } = {}) {
+  if (!pid || pid === process.pid) return false;
+  if (IS_WINDOWS) {
+    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
+      windowsHide: true, timeout: 15_000,
+    });
+    return true;
+  }
+  try { process.kill(pid, 0); } catch { return false; }
+  if (verifyIdentity && !linuxPidIsOurs(pid)) {
+    log(`Stale launcher pid ${pid} now belongs to another program; not stopping it.`);
+    return false;
+  }
+  for (const signal of ["SIGTERM", "SIGKILL"]) {
+    try { process.kill(-pid, signal); } catch {
+      try { process.kill(pid, signal); } catch { /* already gone */ }
+    }
+    if (signal === "SIGTERM") {
+      const until = Date.now() + 3_000;
+      while (Date.now() < until) {
+        try { process.kill(pid, 0); } catch { return true; }
+        spawnSync("sleep", ["0.2"], { timeout: 1_000 });
+      }
+    }
+  }
+  return true;
+}
 
 const DATA_DIR = join(app.getPath("appData"), "CashCarryOfflinePOS");
 const LOG_FILE = join(DATA_DIR, "offline-pos.log");
@@ -122,7 +195,7 @@ function showMainWindow() {
   return true;
 }
 function installTray() {
-  if (tray) return;
+  if (tray) return true;
   try {
     const icon = nativeImage.createFromPath(APP_ICON);
     tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon.resize({ width: 16, height: 16 }));
@@ -133,16 +206,28 @@ function installTray() {
       { label: "Exit", click: () => { quitting = true; app.quit(); } },
     ]));
     tray.on("click", () => showMainWindow());
+    return true;
   } catch (e) {
+    // Linux GNOME par tray na ho to window hide karna POS ko gaib
+    // kar deta hai — phir close asal close/minimize hoga.
     log(`Tray setup: ${e.message}`);
+    tray = null;
+    return false;
   }
 }
 function keepWarmOnClose(win) {
   win.on("close", (event) => {
     if (quitting || transitioning) return;
+    if (!installTray()) {
+      // Tray nahi bana (Linux desktop): window chhupana nahi, sirf
+      // minimize — server warm rahega aur window wapas mil jayegi.
+      event.preventDefault();
+      win.minimize();
+      log("POS window minimized (no system tray on this desktop); shop server stays warm. POS > Exit stops it fully.");
+      return;
+    }
     event.preventDefault();
     win.hide();
-    installTray();
     log("POS window closed; shop server stays warm in the tray for instant reopen. POS > Exit stops it fully.");
   });
 }
@@ -284,7 +369,7 @@ function killStaleLauncher() {
     }
   }
   log(`Stopping stale POS process tree from a previous run (pid ${pid}).`);
-  spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 15_000 });
+  killProcessTree(pid, { verifyIdentity: IS_LINUX });
   try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
 }
 
@@ -398,12 +483,9 @@ async function healStartupProcesses(reason) {
   } catch { /* no log yet */ }
   // Database saaf band (fast), phir sirf recorded launcher tree.
   // pgdata/data kabhi delete nahi — heal sirf process/port ka hai.
-  const runtimePgCtl = join(DATA_DIR, "runtime", "pgsql", "bin", "pg_ctl.exe");
-  const pgCtl = existsSync(runtimePgCtl)
-    ? runtimePgCtl
-    : join(RES, "pgsql", "bin", "pg_ctl.exe");
+  const pgCtl = pgCtlPath();
   const pgData = join(DATA_DIR, "data", "pgdata");
-  if (existsSync(pgCtl) && existsSync(join(pgData, "PG_VERSION"))) {
+  if (pgCtl && existsSync(join(pgData, "PG_VERSION"))) {
     await runCommand(pgCtl, ["-D", pgData, "-m", "fast", "-w", "-t", "20", "stop"], 25_000);
     if (await portOpen(activePgPort())) {
       log("Database still answering after fast stop; using immediate stop. Shop data is safe.");
@@ -411,7 +493,7 @@ async function healStartupProcesses(reason) {
     }
   }
   if (launcher && launcher.pid) {
-    await runCommand("taskkill", ["/PID", String(launcher.pid), "/T", "/F"], 15_000);
+    killProcessTree(launcher.pid);
     launcher = null;
   }
   killStaleLauncher();
@@ -465,7 +547,7 @@ function startLauncher() {
     OFFLINE_HOME_DIR: DATA_DIR,
     OFFLINE_ENV_FILE: join(DATA_DIR, ".env.local"),
     OFFLINE_SEED_DIR: DATA_DIR,
-    OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
+    ...(pgBinDir() ? { OFFLINE_PG_BIN: pgBinDir() } : {}),
     OFFLINE_APP_SERVER: join(RES, "app", "apps", "app", "server.js"),
     OFFLINE_APP_PORT: String(APP_PORT),
     OFFLINE_PG_PORT: String(activePgPort()),
@@ -473,11 +555,17 @@ function startLauncher() {
     OFFLINE_VERSION: VERSION,
   };
   log(`Starting offline POS (resources: ${RES})`);
+  mkdirSync(DATA_DIR, { recursive: true });
   launcher = spawn(process.execPath, [launcherPath], {
-    cwd: RES,
+    // Install folder Linux par read-only hota hai (AppImage mount /
+    // /opt) — kaam ki jagah hamesha data folder.
+    cwd: DATA_DIR,
     env,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
+    // Linux: apna process group, taake heal/quit poora tree
+    // (launcher + Next + database) ek saath band kar sake.
+    detached: IS_LINUX,
   });
   try { writeFileSync(LAUNCHER_PID_FILE, String(launcher.pid)); } catch { /* best effort */ }
   launcher.stdout.on("data", (d) => log(String(d).trimEnd()));
@@ -499,21 +587,16 @@ function stopAll() {
   // Stop the database cleanly first, then the launcher tree.
   // Database tools may run from the app-data runtime copy (install
   // path contains "&", which breaks initdb shell commands).
-  const runtimePgCtl = join(DATA_DIR, "runtime", "pgsql", "bin", "pg_ctl.exe");
-  const pgCtl = existsSync(runtimePgCtl)
-    ? runtimePgCtl
-    : join(RES, "pgsql", "bin", "pg_ctl.exe");
+  const pgCtl = pgCtlPath();
   const pgData = join(DATA_DIR, "data", "pgdata");
-  if (existsSync(pgCtl) && existsSync(join(pgData, "PG_VERSION"))) {
+  if (pgCtl && existsSync(join(pgData, "PG_VERSION"))) {
     spawnSync(pgCtl, ["-D", pgData, "-m", "fast", "-w", "stop"], {
       timeout: 30_000,
       windowsHide: true,
     });
   }
   if (launcher && launcher.pid) {
-    spawnSync("taskkill", ["/PID", String(launcher.pid), "/T", "/F"], {
-      windowsHide: true,
-    });
+    killProcessTree(launcher.pid);
     launcher = null;
   }
 }
@@ -586,10 +669,20 @@ function localAppSenderOk(event) {
       /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
   } catch { return false; }
 }
+function savedLoginEncryptionOk() {
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  // Linux par secret service (gnome-keyring/kwallet) na ho to
+  // Electron basic_text par girta hai jo asal encryption nahi —
+  // password waisay save nahi karna.
+  try {
+    if (IS_LINUX && safeStorage.getSelectedStorageBackend?.() === "basic_text") return false;
+  } catch { /* older Electron */ }
+  return true;
+}
 ipcMain.handle("offline:saved-login-get", (event) => {
   if (!savedLoginSenderOk(event)) return null;
   try {
-    if (!safeStorage.isEncryptionAvailable()) return null;
+    if (!savedLoginEncryptionOk()) return null;
     const plain = safeStorage.decryptString(readFileSync(SAVED_LOGIN_FILE()));
     const saved = JSON.parse(plain);
     if (typeof saved.username === "string" && typeof saved.password === "string") {
@@ -603,7 +696,7 @@ ipcMain.handle("offline:saved-login-save", (event, username, password) => {
   if (typeof username !== "string" || typeof password !== "string") return false;
   if (!username || !password || username.length > 200 || password.length > 200) return false;
   try {
-    if (!safeStorage.isEncryptionAvailable()) return false;
+    if (!savedLoginEncryptionOk()) return false;
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(
       SAVED_LOGIN_FILE(),
@@ -788,12 +881,26 @@ let lanUpdateServer = null;
 // A background check never restarts the app on its own.
 let updateInstallArmed = false;
 function installUpdateSilently() {
+  if (IS_LINUX && !APPIMAGE_PATH) {
+    // .deb install: silent update mumkin nahi (admin password
+    // chahye). App band nahi hogi; naya .deb download karke
+    // install karne ka saaf message.
+    updateState = { status: "ready", percent: 100, version: updateState.version };
+    log("Linux .deb install cannot update itself silently; download the new .deb from cashcarry.asanaipos.com/offline-updates/ and install it. Shop data is safe.");
+    dialog.showMessageBox({
+      message: `Update ${updateState.version || ""} is ready. This Linux install (.deb) cannot update itself — please download the new file from cashcarry.asanaipos.com/offline-updates/ and install it. Your shop data is safe.`,
+    });
+    return;
+  }
   updateState = { status: "installing", percent: 100, version: updateState.version };
   log(`Installing update ${updateState.version} silently; app will reopen.`);
   writeUpdateMarker(updateState.version);
   stopAll();
   try {
-    autoUpdater.quitAndInstall(true, true);
+    // Windows silent NSIS args; Linux AppImage par quitAndInstall
+    // AppImage file replace karke khud reopen karta hai.
+    if (IS_WINDOWS) autoUpdater.quitAndInstall(true, true);
+    else autoUpdater.quitAndInstall();
   } catch (e) {
     log(`Silent update install failed (${e.message}); reopening POS.`);
     quitting = false;
@@ -857,7 +964,7 @@ function checkForUpdates(manual) {
       const store = currentRole === "main" && downloadedFile && existsSync(downloadedFile)
         ? storeUpdatePackage({
             sourceFile: downloadedFile, version: info.version,
-            dir: join(DATA_DIR, "updates"),
+            dir: join(DATA_DIR, "updates"), platform: process.platform,
           }).then(() => log(`Update package v${info.version} kept on the main computer for counters.`))
             .catch((e) => log(`Keeping update package for counters: ${e.message}`))
         : Promise.resolve();
@@ -898,29 +1005,46 @@ function startLanUpdateServer() {
     log(`Main computer serves update v${VERSION} to counters on the shop network (port ${LAN_UPDATE_PORT}).`);
   });
   const localAppData = join(app.getPath("appData"), "..", "Local");
+  const linuxCache = join(app.getPath("home"), ".cache");
   // Package-ready retry (owner Dec 16: main update ke baad counter
   // auto nahi hota): pehli koshish par feed abhi purani version par
   // ho ya download fail ho jaye to package kabhi ready nahi hota
   // tha aur counter hamesha wait karta tha. Ab jab tak package
   // servable na ho, har minute dobara koshish — ready hote hi
   // counter apne agle reconnect/login check par khud update hoga.
-  const ensurePackage = async () => {
-    if (servablePackage(dir, VERSION)) return true;
+  // Mixed shop: main Windows ho ya Linux, counters dono platform
+  // ke ho sakte hain — dono package ready rakho (apna updater cache
+  // se, doosra feed se ek dafa download). Counter sirf apna
+  // platform maangta hai, galat package kabhi nahi jata.
+  const ensureOnePackage = async (platform) => {
+    if (servablePackage(dir, VERSION, platform)) return true;
     const manifest = await ensureMainUpdatePackage({
       version: VERSION,
       dir,
-      updaterCacheDirs: [
-        join(localAppData, "cash-carry-offline-pos-updater", "pending"),
-        join(localAppData, "Cash & Carry Offline POS-updater", "pending"),
-      ],
+      platform,
+      updaterCacheDirs: platform === "linux"
+        ? [
+            join(linuxCache, "cash-carry-offline-pos-updater", "pending"),
+            join(linuxCache, "Cash & Carry Offline POS-updater", "pending"),
+          ]
+        : [
+            join(localAppData, "cash-carry-offline-pos-updater", "pending"),
+            join(localAppData, "Cash & Carry Offline POS-updater", "pending"),
+          ],
       feedUrl: "https://cashcarry.asanaipos.com/offline-updates/",
       log,
     });
     if (manifest) {
-      log(`Update package v${VERSION} ready for counters on the shop network.`);
+      log(`Update package v${VERSION} (${platform}) ready for counters on the shop network.`);
       return true;
     }
     return false;
+  };
+  const ensurePackage = async () => {
+    const results = await Promise.all([
+      ensureOnePackage("win32"), ensureOnePackage("linux"),
+    ]);
+    return results.every(Boolean);
   };
   void ensurePackage().then((ready) => {
     if (ready) return;
@@ -961,6 +1085,12 @@ function lanUpdatingHtml(version) {
 // retries on the next reconnect (5-minute cooldown).
 async function lanUpdateFromMain(found) {
   if (lanUpdating || !found?.host) return false;
+  if (IS_LINUX && !APPIMAGE_PATH) {
+    // .deb counter khud silent update nahi kar sakta; purani
+    // version par selling jaari, naya .deb download se lagega.
+    log("Counter is a Linux .deb install; LAN silent update skipped (download the new .deb to update).");
+    return false;
+  }
   if (compareVersions(found.version, VERSION) <= 0) return false;
   if (updateMarkerAction({ marker: readUpdateMarker(), version: VERSION }) === "wait"
       && readUpdateMarker()?.version === found.version) {
@@ -976,7 +1106,7 @@ async function lanUpdateFromMain(found) {
   try {
     const manifest = await checkLanUpdate({
       host: found.host, port: found.updatePort || LAN_UPDATE_PORT,
-      currentVersion: VERSION,
+      currentVersion: VERSION, platform: process.platform,
     });
     if (!manifest) {
       lastLanAttemptAt = 0; // package may appear any moment; retry next check
@@ -1010,14 +1140,27 @@ async function lanUpdateFromMain(found) {
     // Silent oneClick install after this app closes (no wizard, no
     // admin prompt, data folder untouched, runAfterFinish reopens).
     writeUpdateMarker(manifest.version);
-    const helperFile = join(DATA_DIR, "update-helper.cmd");
-    writeFileSync(helperFile, buildUpdateHelperCmd({
-      pid: process.pid, installer, exePath: process.execPath,
-    }));
-    const helper = spawn("cmd.exe", ["/c", helperFile], {
-      detached: true, stdio: "ignore", windowsHide: true,
-    });
-    helper.unref();
+    if (IS_LINUX) {
+      const helperFile = join(DATA_DIR, "update-helper.sh");
+      writeFileSync(helperFile, buildUpdateHelperSh({
+        pid: process.pid, installer, appImagePath: APPIMAGE_PATH,
+      }), { mode: 0o755 });
+      const helper = spawn("/bin/sh", [helperFile], {
+        detached: true, stdio: "ignore",
+      });
+      helper.on("error", (e) => log(`Counter update helper: ${e.message}`));
+      helper.unref();
+    } else {
+      const helperFile = join(DATA_DIR, "update-helper.cmd");
+      writeFileSync(helperFile, buildUpdateHelperCmd({
+        pid: process.pid, installer, exePath: process.execPath,
+      }));
+      const helper = spawn("cmd.exe", ["/c", helperFile], {
+        detached: true, stdio: "ignore", windowsHide: true,
+      });
+      helper.on("error", (e) => log(`Counter update helper: ${e.message}`));
+      helper.unref();
+    }
     quitting = true;
     app.quit();
     return true;
@@ -1048,12 +1191,12 @@ function syncNow(manual) {
   if (!manual && !existsSync(join(DATA_DIR, "sync-config.json"))) return;
   syncRunning = true;
   const worker = join(RES, "offline", "sync-worker.mjs");
-  const script = `import(${JSON.stringify("file:///" + worker.replace(/\\/g, "/"))}).then(async (m) => {
+  const script = `import(${JSON.stringify(pathToFileURL(worker).href)}).then(async (m) => {
     const r = await m.runSync({ adminUrl: process.env.OFFLINE_ADMIN_URL, dataDir: process.env.OFFLINE_DATA_HOME });
     console.log(JSON.stringify(r));
   }).catch((e) => { console.error(e.message); process.exit(1); });`;
   const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
-    cwd: RES, windowsHide: true,
+    cwd: DATA_DIR, windowsHide: true,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1",
       OFFLINE_DATA_HOME: DATA_DIR,
       OFFLINE_ADMIN_URL: `postgres://postgres@127.0.0.1:${activePgPort()}/cash_carry_offline` },
@@ -1132,10 +1275,10 @@ function lastBackupLabel() {
 function backupNow() {
   const script = join(RES, "offline", "backup.mjs");
   const child = spawn(process.execPath, [script], {
-    cwd: RES, windowsHide: true,
+    cwd: DATA_DIR, windowsHide: true,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1",
       OFFLINE_HOME_DIR: DATA_DIR,
-      OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
+      ...(pgBinDir() ? { OFFLINE_PG_BIN: pgBinDir() } : {}),
       OFFLINE_PG_PORT: String(activePgPort()) },
   });
   let out = "";
@@ -1832,7 +1975,7 @@ async function bootCounter(cfg) {
     }
     const reachable = await probeMain(found.host, found.port);
     if (!reachable) {
-      return { ok: false, status: `Main computer found (${found.host}), but the POS page did not open. Press Yes in Windows Firewall on the main computer.` };
+      return { ok: false, status: `Main computer found (${found.host}), but the POS page did not open. Allow the POS in the firewall on the main computer.` };
     }
     cfg.mainHost = ip;
     counterSavedMainIp = ip;
@@ -1868,8 +2011,42 @@ async function missingFirewallRules() {
   const checks = await Promise.all(firewall.RULES.map(async (rule) => ({ rule, missing: await firewallRuleMissing(rule) })));
   return checks.filter((x) => x.missing).map((x) => x.rule);
 }
+async function ensureLinuxFirewall() {
+  // Ubuntu ufw default band hota hai; agar ON hai aur shop ports
+  // band hain to ek dafa admin password se allow karo (roz nahi).
+  try {
+    const status = spawnSync("ufw", ["status"], { encoding: "utf8", timeout: 10_000 });
+    if (status.error || !/Status:\s*active/i.test(status.stdout || "")) {
+      log("Linux firewall (ufw) is not blocking counters.");
+      return;
+    }
+    const ports = ["3100/tcp", "3101/udp", "3102/tcp", "8080/tcp"];
+    const missing = ports.filter((p) => !(status.stdout || "").includes(p.split("/")[0]));
+    if (missing.length === 0) {
+      log("Linux firewall already allows counters on the shop network.");
+      return;
+    }
+    const marker = join(DATA_DIR, "firewall-asked.json");
+    try {
+      const asked = JSON.parse(readFileSync(marker, "utf8"));
+      if (Date.now() - Number(asked.at || 0) < 24 * 60 * 60 * 1000) return;
+    } catch { /* first ask */ }
+    writeFileSync(marker, JSON.stringify({ at: Date.now() }));
+    log(`Linux firewall rules missing for counters (${missing.join(", ")}); asking for admin permission.`);
+    const rules = missing.map((p) => `ufw allow from 192.168.0.0/16 to any port ${p.split("/")[0]} proto ${p.split("/")[1]}; ufw allow from 10.0.0.0/8 to any port ${p.split("/")[0]} proto ${p.split("/")[1]}; ufw allow from 172.16.0.0/12 to any port ${p.split("/")[0]} proto ${p.split("/")[1]}`).join("; ");
+    const child = spawn("pkexec", ["/bin/sh", "-c", rules], { stdio: "ignore" });
+    child.on("error", (e) => log(`Linux firewall: ${e.message}`));
+    child.on("exit", (code) => log(code === 0
+      ? "Linux firewall now allows counters on the shop network."
+      : "Linux firewall still blocks counters; will ask again tomorrow."));
+  } catch (e) {
+    log(`Linux firewall check: ${e.message}`);
+  }
+}
 async function ensureMainFirewall() {
-  if (process.platform !== "win32" || !app.isPackaged) return;
+  if (!app.isPackaged) return;
+  if (IS_LINUX) return ensureLinuxFirewall();
+  if (process.platform !== "win32") return;
   try {
     const missing = await missingFirewallRules();
     if (missing.length === 0) {
@@ -1912,7 +2089,9 @@ async function boot() {
   // ek dafa verify ho jaye to marker, agli dafa skip (audit timing).
   const autoLaunchMarker = join(DATA_DIR, `.autolaunch-${VERSION}`);
   if (!existsSync(autoLaunchMarker)) {
-    const result = ensureAutoLaunch(app, { log });
+    const result = ensureAutoLaunch(app, {
+      log, execPath: APPIMAGE_PATH || process.execPath,
+    });
     if (result.ok || result.skipped) {
       try { writeFileSync(autoLaunchMarker, new Date().toISOString()); } catch { /* best effort */ }
     }

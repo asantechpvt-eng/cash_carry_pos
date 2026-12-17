@@ -76,9 +76,9 @@ test("uninstall resets role only, fresh install asks Main/Counter, data safe (ow
 
 test("LAN package-ready retry + reconnect/login trigger (owner Dec 16)", () => {
   // Main: package ready na ho to har minute retry, ready par stop.
-  assert.match(main, /servablePackage\(dir, VERSION\)/);
+  assert.match(main, /servablePackage\(dir, VERSION, platform\)/);
   assert.match(main, /setInterval\(\(\) => \{\s+void ensurePackage\(\)\.then\(\(done\) => \{ if \(done\) clearInterval\(retry\); \}\);/);
-  assert.match(main, /Update package v\$\{VERSION\} ready for counters/);
+  assert.match(main, /Update package v\$\{VERSION\} \(\$\{platform\}\) ready for counters/);
   // Counter: reconnect trigger yaad rehta hai jab tak package
   // ready na ho; login screen bhi trigger hai.
   assert.match(main, /const reconnected = reachable && !wasReachable && everConnected/);

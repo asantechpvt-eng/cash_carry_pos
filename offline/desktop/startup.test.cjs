@@ -39,7 +39,7 @@ test("every boot self-heals the startup path without touching role", () => {
   assert.equal(calls[0].path, "D:\\POS\\Cash & Carry Offline POS.exe");
 
   const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
-  assert.match(main, /ensureAutoLaunch\(app, \{ log \}\);/);
+  assert.match(main, /ensureAutoLaunch\(app, \{/);
   assert.match(main, /const roleCfg = readRoleConfig\(\);/);
   assert.doesNotMatch(main, /ensureAutoLaunch\([\s\S]{0,300}offline-role\.json/);
 });
@@ -149,4 +149,33 @@ test("Reload/server error screen par atakna nahi, khud reopen", () => {
   assert.doesNotMatch(errPage, />Reload</);
   const globalErr = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "global-error.tsx"), "utf8");
   assert.match(globalErr, /Opening again automatically/);
+});
+
+// Owner Dec 17 Linux app: computer on honay par POS khud khulay,
+// AppImage path ke saath (temp mount path kabhi nahi).
+test("Linux packaged app writes XDG autostart entry with AppImage path", () => {
+  const { mkdtempSync, existsSync } = require("node:fs");
+  const { tmpdir } = require("node:os");
+  const { linuxDesktopEntry, linuxAutostartFile } = require("./startup.cjs");
+  const home = mkdtempSync(join(tmpdir(), "linux-autostart-"));
+  const app = { isPackaged: true };
+  const result = ensureAutoLaunch(app, {
+    platform: "linux",
+    execPath: "/home/owner/CashCarry-Offline-POS-1.1.83.AppImage",
+    home,
+  });
+  assert.equal(result.ok, true);
+  const file = linuxAutostartFile(home);
+  assert.equal(existsSync(file), true);
+  const entry = readFileSync(file, "utf8");
+  assert.match(entry, /Exec="\/home\/owner\/CashCarry-Offline-POS-1\.1\.83\.AppImage" --startup/);
+  assert.match(entry, /X-GNOME-Autostart-enabled=true/);
+  assert.equal(entry, linuxDesktopEntry({
+    execPath: "/home/owner/CashCarry-Offline-POS-1.1.83.AppImage",
+  }));
+  // Dev run kuch nahi likhta.
+  const dev = ensureAutoLaunch({ isPackaged: false }, {
+    platform: "linux", execPath: "/tmp/app", home,
+  });
+  assert.equal(dev.skipped, true);
 });

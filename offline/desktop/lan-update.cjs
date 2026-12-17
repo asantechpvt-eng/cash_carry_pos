@@ -34,8 +34,20 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function packageFileName(version) {
-  return `CashCarry-Offline-POS-Setup-${version}.exe`;
+// Mixed Windows/Linux shop (owner Dec 17 Linux app): har platform
+// ka package alag naam + alag manifest. Windows counter ko Linux
+// AppImage aur Linux counter ko .exe kabhi nahi milega — platform
+// manifest mein likha hai aur counter apna platform maangta hai.
+function packageFileName(version, platform = "win32") {
+  return platform === "linux"
+    ? `CashCarry-Offline-POS-${version}.AppImage`
+    : `CashCarry-Offline-POS-Setup-${version}.exe`;
+}
+function manifestFileName(platform = "win32") {
+  return platform === "linux" ? "manifest-linux.json" : "manifest.json";
+}
+function feedFileName(platform = "win32") {
+  return platform === "linux" ? "latest-linux.yml" : "latest.yml";
 }
 
 function sha256File(file) {
@@ -48,9 +60,9 @@ function sha256File(file) {
   });
 }
 
-function readManifest(dir) {
+function readManifest(dir, platform = "win32") {
   try {
-    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    const m = JSON.parse(readFileSync(join(dir, manifestFileName(platform)), "utf8"));
     if (m && m.app === APP_ID && typeof m.version === "string" &&
         typeof m.file === "string" && basename(m.file) === m.file &&
         Number(m.size) > 0 && /^[0-9a-f]{64}$/.test(m.sha256 || "")) {
@@ -63,8 +75,9 @@ function readManifest(dir) {
 // The package this computer can serve: manifest + file present with
 // the exact recorded size. (Hash is verified when the package is
 // stored and again by the counter after download.)
-function servablePackage(dir, version) {
-  const m = readManifest(dir);
+function servablePackage(dir, version, platform = "win32") {
+  const m = readManifest(dir, platform);
+  if (m && m.platform && m.platform !== platform) return null;
   if (!m || m.version !== version) return null;
   try {
     if (statSync(join(dir, m.file)).size !== m.size) return null;
@@ -76,11 +89,11 @@ function servablePackage(dir, version) {
 // size + SHA-256. Written via temp + rename so a counter never
 // downloads a half-copied package. Older packages are pruned,
 // keeping the newest two.
-async function storeUpdatePackage({ sourceFile, version, dir }) {
+async function storeUpdatePackage({ sourceFile, version, dir, platform = "win32" }) {
   mkdirSync(dir, { recursive: true });
-  const file = packageFileName(version);
+  const file = packageFileName(version, platform);
   const dest = join(dir, file);
-  const existing = servablePackage(dir, version);
+  const existing = servablePackage(dir, version, platform);
   if (!existing || existing.file !== file) {
     const tmp = `${dest}.part-${process.pid}`;
     copyFileSync(sourceFile, tmp);
@@ -88,19 +101,23 @@ async function storeUpdatePackage({ sourceFile, version, dir }) {
   }
   const manifest = {
     app: APP_ID,
+    platform,
+    arch: "x64",
     version,
     file,
     size: statSync(dest).size,
     sha256: await sha256File(dest),
     storedAt: new Date().toISOString(),
   };
-  const manifestTmp = join(dir, `manifest.json.part-${process.pid}`);
+  const manifestTmp = join(dir, `${manifestFileName(platform)}.part-${process.pid}`);
   writeFileSync(manifestTmp, JSON.stringify(manifest, null, 2));
-  renameSync(manifestTmp, join(dir, "manifest.json"));
+  renameSync(manifestTmp, join(dir, manifestFileName(platform)));
   try {
     const packages = readdirSync(dir)
-      .filter((n) => /^CashCarry-Offline-POS-Setup-.+\.exe$/.test(n) && n !== file)
-      .map((n) => ({ n, v: n.replace(/^CashCarry-Offline-POS-Setup-|\.exe$/g, "") }))
+      .filter((n) => (platform === "linux"
+        ? /^CashCarry-Offline-POS-.+\.AppImage$/.test(n)
+        : /^CashCarry-Offline-POS-Setup-.+\.exe$/.test(n)) && n !== file)
+      .map((n) => ({ n, v: n.replace(/^CashCarry-Offline-POS-(Setup-)?|\.(exe|AppImage)$/g, "") }))
       .sort((a, b) => compareVersions(b.v, a.v));
     for (const old of packages.slice(1)) rmSync(join(dir, old.n), { force: true });
   } catch { /* prune is best-effort */ }
@@ -108,12 +125,16 @@ async function storeUpdatePackage({ sourceFile, version, dir }) {
 }
 
 // Main computer: serve the stored package for the running version.
-//   GET /version.json  -> manifest (404 when no package yet)
-//   GET /package.exe   -> the installer bytes
+//   GET /version.json?platform=linux -> manifest (404 when none yet)
+//   GET /package?platform=linux      -> the package bytes
+//   GET /package.exe                 -> Windows package (old counters)
 function createLanUpdateServer({ dir, version, log = () => {} }) {
   const server = http.createServer((req, res) => {
-    const manifest = servablePackage(dir, version);
-    if (req.url === "/version.json") {
+    let url;
+    try { url = new URL(req.url, "http://127.0.0.1"); } catch { url = { pathname: req.url, searchParams: new URLSearchParams() }; }
+    const platform = url.searchParams.get("platform") === "linux" ? "linux" : "win32";
+    const manifest = servablePackage(dir, version, platform);
+    if (url.pathname === "/version.json") {
       if (!manifest) {
         res.writeHead(404, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ app: APP_ID, version, package: null }));
@@ -121,7 +142,7 @@ function createLanUpdateServer({ dir, version, log = () => {} }) {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return res.end(JSON.stringify(manifest));
     }
-    if (req.url === "/package.exe" && manifest) {
+    if ((url.pathname === "/package" || url.pathname === "/package.exe") && manifest) {
       const file = join(dir, manifest.file);
       res.writeHead(200, {
         "Content-Type": "application/octet-stream",
@@ -156,9 +177,14 @@ function getJson({ host, port, path, timeoutMs = 10_000 }) {
 
 // Counter: ask the main computer what package it serves. Resolves
 // the manifest only when it is strictly newer than this counter.
-async function checkLanUpdate({ host, port = LAN_UPDATE_PORT, currentVersion }) {
-  const { status, body } = await getJson({ host, port, path: "/version.json" });
+async function checkLanUpdate({ host, port = LAN_UPDATE_PORT, currentVersion, platform = "win32" }) {
+  const { status, body } = await getJson({
+    host, port, path: `/version.json?platform=${encodeURIComponent(platform)}`,
+  });
   if (status !== 200 || !body || body.app !== APP_ID) return null;
+  // Purana main (platform field nahi) sirf Windows package deta hai;
+  // Linux counter usay kabhi install nahi karega.
+  if ((body.platform || "win32") !== platform) return null;
   if (compareVersions(body.version, currentVersion) <= 0) return null;
   // Main naya hai lekin package abhi ready nahi (feed/main package
   // mismatch): error loop nahi, counter normal chale, retry baad me.
@@ -192,7 +218,7 @@ async function downloadLanUpdate({
     const fail = (e) => { if (!settled) { settled = true; reject(e); } };
     const done = () => { if (!settled) { settled = true; resolve(); } };
     const req = http.get(
-      { host, port, path: "/package.exe", timeout: inactivityTimeoutMs },
+      { host, port, path: `/package?platform=${encodeURIComponent(manifest.platform || "win32")}`, timeout: inactivityTimeoutMs },
       (res) => {
         if (res.statusCode !== 200) {
           res.resume();
@@ -269,16 +295,17 @@ function httpsGetBuffer(url, timeoutMs = 30_000) {
 // counters simply wait until a package is available.
 async function ensureMainUpdatePackage({
   version, dir, updaterCacheDirs = [], feedUrl = null, log = () => {},
+  platform = "win32",
 }) {
-  const existing = servablePackage(dir, version);
+  const existing = servablePackage(dir, version, platform);
   if (existing) return existing;
   for (const cacheDir of updaterCacheDirs) {
     try {
       const names = readdirSync(cacheDir)
-        .filter((n) => n === packageFileName(version));
+        .filter((n) => n === packageFileName(version, platform));
       for (const name of names) {
         const manifest = await storeUpdatePackage({
-          sourceFile: join(cacheDir, name), version, dir,
+          sourceFile: join(cacheDir, name), version, dir, platform,
         });
         log(`Update package v${version} stored from the updater cache for counters.`);
         return manifest;
@@ -287,7 +314,7 @@ async function ensureMainUpdatePackage({
   }
   if (!feedUrl) return null;
   try {
-    const yml = (await httpsGetBuffer(`${feedUrl}latest.yml`)).toString("utf8");
+    const yml = (await httpsGetBuffer(`${feedUrl}${feedFileName(platform)}`)).toString("utf8");
     const feed = parseLatestYml(yml);
     if (!feed || feed.version !== version) return null;
     const bytes = await httpsGetBuffer(`${feedUrl}${feed.file}`, 10 * 60_000);
@@ -297,7 +324,7 @@ async function ensureMainUpdatePackage({
     mkdirSync(dir, { recursive: true });
     const tmp = join(dir, `${feed.file}.feed-part`);
     writeFileSync(tmp, bytes);
-    const manifest = await storeUpdatePackage({ sourceFile: tmp, version, dir });
+    const manifest = await storeUpdatePackage({ sourceFile: tmp, version, dir, platform });
     rmSync(tmp, { force: true });
     log(`Update package v${version} downloaded once on the main computer for counters.`);
     return manifest;
@@ -332,6 +359,22 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
     "",
   ].join("\r\n");
 }
+// Linux AppImage counter update helper: app band honay ka wait,
+// phir nayi AppImage purani jagah par (tmp + mv, aadhi file kabhi
+// nahi), executable bit, aur app khud dobara khulay. Data folder
+// (~/.config/CashCarryOfflinePOS) bilkul nahi chhedta.
+function buildUpdateHelperSh({ pid, installer, appImagePath }) {
+  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  return [
+    "#!/bin/sh",
+    `PID=${Number(pid) || 0}`,
+    "TRIES=0",
+    'while kill -0 "$PID" 2>/dev/null && [ "$TRIES" -lt 60 ]; do TRIES=$((TRIES+1)); sleep 1; done',
+    `cp ${q(installer)} ${q(`${appImagePath}.new`)} && chmod +x ${q(`${appImagePath}.new`)} && mv ${q(`${appImagePath}.new`)} ${q(appImagePath)}`,
+    `nohup ${q(appImagePath)} >/dev/null 2>&1 &`,
+    "",
+  ].join("\n");
+}
 // Marker decision on boot / before a LAN update attempt:
 // complete = running version marker tak pohanch gayi (marker saaf);
 // wait = isi version ki koshish abhi haal mein hui, loop mat karo,
@@ -348,6 +391,9 @@ function updateMarkerAction({ marker, version, now = Date.now(), cooldownMs = 30
 
 module.exports = {
   buildUpdateHelperCmd,
+  buildUpdateHelperSh,
+  manifestFileName,
+  feedFileName,
   updateMarkerAction,
   LAN_UPDATE_PORT,
   compareVersions,
