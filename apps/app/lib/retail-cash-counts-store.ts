@@ -556,7 +556,7 @@ export async function fetchCounterDrawerExpected(
 
   return {
     float_paisa: floatPaisa,
-    session_exists: floatRes.rowCount > 0,
+    session_exists: (floatRes.rowCount ?? 0) > 0,
     cash_sale_paisa: cashSalePaisa,
     money_received_paisa: moneyReceivedPaisa,
     receiving_paisa: receivingPaisa,

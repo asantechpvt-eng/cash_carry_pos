@@ -499,7 +499,7 @@ export async function GET(req: Request) {
       scope.branchId === null
         ? await fetchTotalPayablePaisa(client)
         : (await fetchSupplierLedger(client, null, { branchId: scope.branchId }))
-            .rows.reduce((sum, r) => sum + r.remaining_paisa, 0);
+            .reduce((sum, r) => sum + r.remaining_paisa, 0);
 
     // Total expenses, ALL TIME: every active expense, every
     // category (no AUTO exclusion here — this is the all-time total,
@@ -539,7 +539,7 @@ export async function GET(req: Request) {
       if (ownTillCounterNo === null) return null;
       const attr = await fetchDrawerAttribution(client, from, to, scope.branchId);
       const triples = attr.sessions.map((x) => ({
-        branch_id: x.branch_id,
+        branch_id: x.branch_id ?? null,
         counter_no: x.counter_no,
         business_date: x.business_date,
       }));
