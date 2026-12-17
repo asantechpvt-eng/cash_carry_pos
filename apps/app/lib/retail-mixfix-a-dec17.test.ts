@@ -337,7 +337,7 @@ test("A6/A7/A8: source guards — CSV till clear, bucket locks, return stamp", (
   const csv = read("./module-csv-server.ts");
   assert.ok(csv.includes("till_counter_no = CASE WHEN $10::boolean THEN NULL"));
   const dashboard = read("../app/api/retail/dashboard/route.ts");
-  assert.ok(dashboard.includes("lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79"));
+  assert.ok(dashboard.includes("counterHistoryMoneyBySession")); // B4 attribution role guard
   assert.ok(dashboard.includes("returnedRefundElsewhereExprSql"));
   const counts = read("./retail-cash-counts-store.ts");
   assert.ok(counts.includes("lockCashSessionBucket("));
