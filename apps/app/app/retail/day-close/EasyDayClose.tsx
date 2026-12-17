@@ -893,7 +893,7 @@ export function DayClosePopup({
         ) : (
           // Owner Dec 10 ~21:56: Shift Close popup wide one-screen
           // like My Today — left Close the Shift, right summary.
-          <div className="grid items-start gap-4 lg:grid-cols-[360px_1fr] [&>div>section]:p-4 [&_.card-body]:mt-2">
+          <div className="grid items-start gap-4 lg:grid-cols-[360px_1fr] [&>div>section]:p-3 [&_.card-body]:mt-1">
             <div>
               <DayCloseSteps
                 date={date}
@@ -914,11 +914,12 @@ export function DayClosePopup({
                 }}
               />
               {closedSession && !isPastDay && (
-                <div className="mt-4">
-                  <p className="mb-2 rounded-xl border border-line bg-raised px-3 py-2 text-sm font-extrabold text-ink">
+                <div className="mt-2 [&>section]:p-3 [&_.card-body]:mt-1">
+                  <p className="mb-1.5 rounded-xl border border-line bg-raised px-3 py-1.5 text-sm font-extrabold text-ink">
                     Session OFF — open the next session with opening float
                   </p>
                   <SessionCard
+                    compact
                     date={date}
                     counterNo={closedSession.counterNo}
                     manageCounter={manageCounter || closedSession.counterNo !== counterNo}
@@ -1489,12 +1490,16 @@ export function SessionCard({
   branchId,
   onChanged,
   manageCounter = false,
+  compact = false,
 }: {
   date: string;
   counterNo: number;
   branchId: string;
   onChanged?: () => void;
   manageCounter?: boolean;
+  /** Same-screen after Shift Close: Open Session button must be
+   *  visible at 1366x768 without popup scroll. */
+  compact?: boolean;
 }) {
   const [session, setSession] = useState<CashSessionState | null>(null);
   const [suggested, setSuggested] = useState(0);
@@ -1588,6 +1593,7 @@ export function SessionCard({
       )}
       {session.state === "closed" && (
         <div>
+          {!compact && (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-base font-bold text-ink">
             Session closed · Counted{" "}
             {session.counted_cash_paisa !== null
@@ -1600,12 +1606,12 @@ export function SessionCard({
               ? ` · Tomorrow float ${formatPaisa(session.next_float_paisa)}`
               : ""}
           </p>
-          <p className="mt-3 text-base text-ink">
-            <strong>Open the next session</strong> — write the opening float
-            (cash already in the drawer), then punching starts.
+          )}
+          <p className={compact ? "text-sm font-bold text-ink" : "mt-3 text-base text-ink"}>
+            <strong>Open the next session</strong>{compact ? " — opening float" : " — write the opening float (cash already in the drawer), then punching starts."}
           </p>
           <div
-            className="mt-3 flex flex-wrap items-end gap-3"
+            className={`${compact ? "mt-1.5" : "mt-3"} flex flex-wrap items-end gap-2`}
             onKeyDown={(e) =>
               handleEnterToNextField(e, () => {
                 // (235) Locked: Enter opens with the kept amount.
