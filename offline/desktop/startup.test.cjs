@@ -109,6 +109,6 @@ test("session close clears Session ON and opening float button stays same screen
   assert.match(easy, /Session OFF — open the next session with opening float/);
   assert.match(easy, /closedSession && !isPastDay/);
   const counter = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "counter", "CounterApp.tsx"), "utf8");
-  assert.match(counter, /Session OFF · Open Session/);
+  assert.match(counter, /Session OFF · \$\{tillLabel\(tillCounterNo\)\} · Open Session/);
   assert.match(counter, /onSessionOpened/);
 });

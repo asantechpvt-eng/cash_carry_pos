@@ -58,7 +58,7 @@ test("counter waiting screen always has Retry, Back/reset role, Update (owner De
   assert.match(off, /Check for update/);
   assert.match(main, /ipcMain\.handle\("offline:reset-role"/);
   assert.match(main, /ipcMain\.handle\("offline:counter-retry"/);
-  assert.match(main, /counterRetryNow = check/);
+  assert.match(main, /counterRetryNow = \(\) => check\(true\)/);
 });
 
 test("uninstall resets role only, fresh install asks Main/Counter, data safe (owner Dec 16)", () => {
@@ -86,6 +86,12 @@ test("LAN package-ready retry + reconnect/login trigger (owner Dec 16)", () => {
   assert.match(main, /pendingLanUpdate \|\|\s+url\.startsWith\("data:"\) \|\| url\.includes\("\/login"\)/);
   // Package-not-ready par cooldown reset: agla check phir koshish.
   assert.match(main, /lastLanAttemptAt = 0; \/\/ package may appear any moment/);
+});
+
+test("offline build queue keeps only newest run and stale runs cannot publish", () => {
+  const workflow = readFileSync(join(__dirname, "..", "..", ".github", "workflows", "offline-exe.yml"), "utf8");
+  assert.match(workflow, /concurrency:\s+group: offline-exe-\$\{\{ github\.ref \}\}\s+cancel-in-progress: true/);
+  assert.equal((workflow.match(/Superseded by \$mainSha; skipping/g) || []).length, 3);
 });
 
 test("update screen phanse to counter wapas khulta hai (owner Dec 16)", () => {

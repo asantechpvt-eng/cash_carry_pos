@@ -30,6 +30,14 @@ on:
 permissions:
   contents: write
 
+# Rapid version-bump pushes must never queue a dozen obsolete
+# Windows builds or let an old run finish last and force-push the
+# feed/status branches backwards. Only the newest run for a ref
+# survives; superseded runs are cancelled.
+concurrency:
+  group: offline-exe-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-exe:
     runs-on: windows-latest
@@ -336,6 +344,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $mainSha = (git ls-remote "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" refs/heads/main).Split()[0]
+          if ("${{ github.ref }}" -eq "refs/heads/main" -and $mainSha -ne "${{ github.sha }}") { Write-Host "Superseded by $mainSha; skipping release."; exit 0 }
           $tag = "offline-pos-v1.0.0-build${{ github.run_number }}"
           $notes = @"
           Cash & Carry Offline POS for Windows — one app: counter, local database and POS-80 printer inside. No internet needed to sell.
@@ -359,6 +369,8 @@ jobs:
         id: feedbranch
         shell: pwsh
         run: |
+          $mainSha = (git ls-remote "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" refs/heads/main).Split()[0]
+          if ("${{ github.ref }}" -eq "refs/heads/main" -and $mainSha -ne "${{ github.sha }}") { Write-Host "Superseded by $mainSha; skipping feed branch."; exit 0 }
           $exe = Get-Item "${{ steps.facts.outputs.exe_path }}"
           $dir = "$env:RUNNER_TEMP\feed-branch"
           New-Item -ItemType Directory -Force $dir | Out-Null
@@ -403,6 +415,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          $mainSha = (git ls-remote "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" refs/heads/main).Split()[0]
+          if ("${{ github.ref }}" -eq "refs/heads/main" -and $mainSha -ne "${{ github.sha }}") { Write-Host "Superseded by $mainSha; skipping status branch."; exit 0 }
           $status = "${{ job.status }}"
           $lines = @(
             "status=$status",
