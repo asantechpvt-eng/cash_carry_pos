@@ -342,8 +342,8 @@ export async function GET(req: Request, { params }: Ctx) {
     kind === "salesperson-sales" || kind === "discounted-items" || kind === "return-items" ||
     kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "account-ledger" || kind === "all-items" || kind === "suppliers" || kind === "customer-ledger" || kind === "supplier-ledger" ||
     kind === "customer-ledger-list" || kind === "supplier-ledger-list" || kind === "audit" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "exceptions" || kind === "missed-sales"
-      ? ["owner", "supervisor"]
-      : ["owner", "supervisor", "cashier"];
+      ? ["owner", "supervisor", "cashier", "accountant"]
+      : ["owner", "supervisor", "cashier", "accountant"];
   const denied = await requireRole(session, roles);
   if (denied) return denied;
   const permDenied = await requirePermission(session, "export_data");

@@ -23,7 +23,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // they survive device changes and show beside the built-in
 // catalog. Read: any retail role (cashier prints too). Write:
 // owner/supervisor, same gate as generating barcodes.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "purchaser"] as const;
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 
 async function gate(roles: readonly string[]) {

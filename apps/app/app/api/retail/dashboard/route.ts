@@ -149,7 +149,7 @@ import {
 // Day boundary: the Asia/Karachi calendar day, with the exact
 // expression the day-close API uses, so this dashboard and the day
 // close always agree on which sales are "today".
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
 // (D2) Bakery / department-store cashiers may read the dashboard
 // scoped to their own branch; retail keeps owner/supervisor-only.
 const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;

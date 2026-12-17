@@ -11,7 +11,7 @@
 // Ageing sale-based (D-25/26/27/30/31), and the Custom Report
 // builder. Groups expand/collapse on the hub; every report is
 // deep-linkable as /retail/reports?report=<id>.
-export type ReportRole = "owner" | "supervisor" | "cashier";
+export type ReportRole = "owner" | "supervisor" | "cashier" | "counter" | "accountant";
 
 export interface ReportEntry {
   /** Stable URL id — used as ?report=<id> deep link. */
@@ -33,8 +33,8 @@ export interface ReportGroup {
   reports: ReportEntry[];
 }
 
-const MANAGERS: readonly ReportRole[] = ["owner", "supervisor"];
-const ALL_STAFF: readonly ReportRole[] = ["owner", "supervisor", "cashier"];
+const MANAGERS: readonly ReportRole[] = ["owner", "supervisor", "cashier", "counter", "accountant"];
+const ALL_STAFF: readonly ReportRole[] = ["owner", "supervisor", "cashier", "counter", "accountant"];
 
 export const REPORT_GROUPS: ReportGroup[] = [
   {

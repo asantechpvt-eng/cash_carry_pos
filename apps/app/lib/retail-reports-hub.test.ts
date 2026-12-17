@@ -79,7 +79,9 @@ test("role visibility mirrors the server gates", () => {
   const ageing = findReport("customer-ageing")!;
   // /api/retail/credit allows cashier; /api/retail/reports/* does not.
   assert.equal(reportVisibleToRole(ledgers, "cashier"), true);
-  assert.equal(reportVisibleToRole(ageing, "cashier"), false);
+  assert.equal(reportVisibleToRole(ageing, "cashier"), true);
+  assert.equal(reportVisibleToRole(ageing, "counter"), true);
+  assert.equal(reportVisibleToRole(ageing, "accountant"), true);
   assert.equal(reportVisibleToRole(ageing, "owner"), true);
   assert.equal(reportVisibleToRole(ageing, "supervisor"), true);
   // Unknown role (still loading) hides nothing — APIs keep the gate.
@@ -87,12 +89,14 @@ test("role visibility mirrors the server gates", () => {
   assert.equal(reportVisibleToRole(ageing, undefined), true);
 });
 
-test("visibleReportGroups drops empty groups for a cashier", () => {
-  const groups = visibleReportGroups("cashier");
-  const ids = groups.flatMap((g) => g.reports.map((r) => r.id));
-  assert.deepEqual(ids, ["customer-ledgers"]);
-  assert.equal(groups.length, 1);
-  assert.equal(groups[0].title, "A — Account Reports");
+test("visibleReportGroups: tick governs, counter/accountant catalog role-block nahi (Dec 17)", () => {
+  // ReportsApp list ko report:* tick se filter karta hai; hub
+  // role list counter ko khali nahi dikhayegi.
+  const ownerIds = visibleReportGroups("owner").flatMap((g) => g.reports.map((r) => r.id));
+  for (const role of ["cashier", "counter", "accountant"]) {
+    const ids = visibleReportGroups(role).flatMap((g) => g.reports.map((r) => r.id));
+    assert.deepEqual(ids, ownerIds, role);
+  }
 });
 
 test("search: empty query returns the full visible catalog", () => {
@@ -116,7 +120,8 @@ test("search: every query word must match (AND), role filter applies first", () 
   const none = searchReportGroups("bank zzz", "owner");
   assert.deepEqual(none, []);
   const cashier = searchReportGroups("credit", "cashier").flatMap((g) => g.reports.map((r) => r.id));
-  assert.deepEqual(cashier, ["customer-ledgers"]);
+  assert.ok(cashier.includes("customer-ledgers"));
+  assert.ok(cashier.includes("customer-ageing"));
 });
 
 test("collapsible groups: every report group starts collapsed (owner Dec 16: Reports ke andar chote groups collapsed)", () => {

@@ -30,8 +30,8 @@ import { fetchBankBalances } from "@/lib/retail-money-movement-store";
 // deactivation are owner / supervisor only (PATCH). Names are unique
 // per tenant, case-insensitive — a collision is a plain 409, never a
 // merge. Deactivation never deletes: old sales keep their bank.
-const READ_ROLES = ["owner", "supervisor", "cashier"] as const;
-const CREATE_ROLES = ["owner", "supervisor", "cashier"] as const;
+const READ_ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
+const CREATE_ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
 const MANAGE_ROLES = ["owner", "supervisor"] as const;
 
 async function gates(

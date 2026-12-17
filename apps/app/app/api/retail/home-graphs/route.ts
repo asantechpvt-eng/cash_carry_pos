@@ -56,7 +56,7 @@ import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 // scoped to their own branch + sales), so Home never shows a
 // figure the role could not see on the Retail Dashboard. No
 // branch param: Home is the chain view (scoped for cashiers).
-const ROLES = ["owner", "supervisor"] as const;
+const ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
 const CHAIN_ROLES = ["owner", "supervisor", "cashier"] as const;
 
 function num(value: unknown): number {

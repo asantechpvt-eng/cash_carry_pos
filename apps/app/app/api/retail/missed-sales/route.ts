@@ -28,8 +28,8 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 // Product List popup (POST, any counter role) and purchasing reads
 // the demand back in Reports (GET, owner/supervisor — the reports
 // module gate, like the exceptions report).
-const RECORD_ROLES = ["owner", "supervisor", "cashier"] as const;
-const REPORT_ROLES = ["owner", "supervisor"] as const;
+const RECORD_ROLES = ["owner", "supervisor", "cashier", "salesman"] as const;
+const REPORT_ROLES = ["owner", "supervisor", "cashier", "accountant"] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 93;
 
