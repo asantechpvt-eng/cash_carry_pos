@@ -117,6 +117,27 @@ export async function GET(req: Request) {
     return badRequest("Unknown branch");
   }
   const role = await sessionRole(session);
+  const identity = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  // (Mix audit Dec 17, B5) ?counter= must never open another
+  // till's drawer: a cashier always reads their OWN till
+  // (identity wins, manage flag ignored); owner/supervisor may
+  // manage another counter only with explicit manage=1, exactly
+  // like day-close. No counter param: cashier = own till,
+  // owner/supervisor = all counters list (drawer = own till).
+  const isCashier = (role ?? "").toLowerCase() === "cashier" || (role ?? "").toLowerCase() === "counter";
+  const effectiveCounterNo =
+    requestedCounterNo === null
+      ? isCashier
+        ? identity
+        : null
+      : pickTillCounterNo({
+          identityCounterNo: identity,
+          requestedCounterNo,
+          role,
+          manageCounter: params.get("manage") === "1",
+        });
   const scoped = resolveReportScope({
     role,
     businessType: meta.businessType,
@@ -125,14 +146,11 @@ export async function GET(req: Request) {
     userId: session.userId,
     requestedBranchId,
     requestedAll: branchParam === "all",
-    requestedCounterNo,
+    requestedCounterNo: effectiveCounterNo,
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
   const listBranchId = effectiveListBranchId({ businessType: meta.businessType, scope });
-  const identity = await withTenant(session.tenantId, (client) =>
-    ensureTillCounterNo(client, session.tenantId, session.userId),
-  );
   const counterNo = scope.counterNo ?? identity ?? 1;
 
   const result = await withTenant(session.tenantId, async (client) => {

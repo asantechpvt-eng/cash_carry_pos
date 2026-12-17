@@ -27,6 +27,10 @@ const row = (
   cash_sales_paisa: 200000,
   card_sales_paisa: 100000,
   credit_sales_paisa: 0,
+  jazzcash_sales_paisa: 0,
+  easypaisa_sales_paisa: 0,
+  bank_transfer_sales_paisa: 0,
+  cash_on_delivery_sales_paisa: 0,
   expected_cash_paisa: 250000,
   counted_cash_paisa: 249000,
   variance_paisa: -1000,
@@ -140,7 +144,7 @@ test("one screen complete record: no scroll, pagination, li-di labels, till iden
   assert.ok(block.includes("const CARD_PAGE = 4"));
   assert.ok(block.includes("pageCounters.map"));
   const route = readFileSync(new URL("../app/api/retail/dashboard/route.ts", import.meta.url), "utf8");
-  for (const marker of ["expenses_paisa", "supplier_payments_paisa", "customer_receipts_paisa", "receiving_paisa", "head_office_out_paisa", "COALESCE(e.till_counter_no, CASE WHEN (lower(arole.name) = 'owner'", "sessionDrawerExpectedPaisa", "dedupeCounterHistoryRows"]) {
+  for (const marker of ["expenses_paisa", "supplier_payments_paisa", "customer_receipts_paisa", "receiving_paisa", "head_office_out_paisa", "counterHistoryMoneyBySession", "counterHistorySaleBuckets", "sessionDrawerExpectedPaisa", "dedupeCounterHistoryRows"]) {
     assert.ok(route.includes(marker), marker);
   }
   const attr = readFileSync(new URL("./retail-drawer-attribution.ts", import.meta.url), "utf8");

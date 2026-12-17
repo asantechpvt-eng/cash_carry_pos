@@ -11,6 +11,7 @@ import {
   fetchTenantName,
   parseReportRange,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/salesperson-sales?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -30,6 +31,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "salesperson-sales");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const parsed = parseReportRange(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);
   const department = new URL(req.url).searchParams.get("department");
@@ -40,6 +43,7 @@ export async function GET(req: Request) {
     business_name: await fetchTenantName(client, session.tenantId),
     ...(await fetchSalespersonSales(client, parsed.from, parsed.to, {
       departmentId: department ?? null,
+      branchId: branch.branchId,
     })),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });

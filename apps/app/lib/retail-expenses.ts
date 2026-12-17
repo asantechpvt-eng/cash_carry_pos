@@ -161,7 +161,10 @@ export function buildRetailExpensesListQuery(args: {
   from: string;
   to: string;
   manualOnly?: boolean;
-}): { text: string; values: string[] } {
+  // (Mix audit Dec 17, B2) Branch lock: bound staff list only
+  // their branch's expenses. Null/absent = all branches.
+  branchId?: string | null;
+}): { text: string; values: (string | null)[] } {
   const manualClause = args.manualOnly
     ? ` AND ${MANUAL_EXPENSE_CATEGORY_SQL}`
     : "";
@@ -175,9 +178,10 @@ export function buildRetailExpensesListQuery(args: {
        LEFT JOIN retail_banks rb ON rb.id = e.bank_id
        LEFT JOIN h_office_accounts h ON h.id = e.h_office_account_id
       WHERE e.expense_date >= $1::date AND e.expense_date <= $2::date${manualClause}
+        AND ($3::uuid IS NULL OR e.branch_id = $3)
       ORDER BY e.expense_date DESC, e.created_at DESC
       LIMIT 500`,
-    values: [args.from, args.to],
+    values: [args.from, args.to, args.branchId ?? null],
   };
 }
 
@@ -185,7 +189,8 @@ export function buildRetailExpensesListQuery(args: {
 export function buildManualExpenseTotalQuery(args: {
   from: string;
   to: string;
-}): { text: string; values: string[] } {
+  branchId?: string | null;
+}): { text: string; values: (string | null)[] } {
   return {
     text: `SELECT COALESCE(SUM(e.amount_paisa), 0) AS total_paisa
        FROM expenses e
@@ -193,8 +198,9 @@ export function buildManualExpenseTotalQuery(args: {
       WHERE e.status = 'active'
         AND e.expense_date >= $1::date
         AND e.expense_date <= $2::date
-        AND ${MANUAL_EXPENSE_CATEGORY_SQL}`,
-    values: [args.from, args.to],
+        AND ${MANUAL_EXPENSE_CATEGORY_SQL}
+        AND ($3::uuid IS NULL OR e.branch_id = $3)`,
+    values: [args.from, args.to, args.branchId ?? null],
   };
 }
 

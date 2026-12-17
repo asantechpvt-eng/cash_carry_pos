@@ -37,7 +37,12 @@ import {
   fetchPerBranchCredit,
   fetchPerBranchStockValue,
 } from "@/lib/retail-consolidated-store";
-import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+import {
+  fetchSupplierLedger,
+  fetchTotalPayablePaisa,
+} from "@/lib/retail-supplier-ledger-store";
+import { resolveBranchStockScope } from "@/lib/branch-stock";
+import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
 import {
   businessShiftDateSql,
   currentShiftDate,
@@ -48,6 +53,9 @@ import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { returnedRefundElsewhereExprSql } from "@/lib/retail-drawer-attribution-store";
 import {
+  counterHistoryMoneyBySession,
+  counterHistorySaleBuckets,
+  counterSessionKey,
   dedupeCounterHistoryRows,
   normalizeSessionStatuses,
   sessionDrawerExpectedPaisa,
@@ -326,7 +334,18 @@ export async function GET(req: Request) {
     );
 
     // (speed round 2) Stock figures in SQL — no full-catalog read.
-    const stockSummary = await fetchStockSummary(client);
+    // (Mix audit Dec 17, B6) A branch-bound viewer (cashier /
+    // supervisor / accountant, or owner picked a branch) sees
+    // that branch's stock value and counts, not the chain's.
+    const stockScope = scope.branchId
+      ? await resolveBranchStockScope(client, session.tenantId, scope.branchId)
+      : null;
+    const stockSummary = await fetchStockSummary(
+      client,
+      undefined,
+      undefined,
+      stockScope,
+    );
     const stock = {
       total_products: stockSummary.total_products,
       stock_value_paisa: stockSummary.stock_value_paisa,
@@ -342,12 +361,17 @@ export async function GET(req: Request) {
     // customers_to_get sums only POSITIVE balances: a customer who
     // overpaid holds our money the other way and never reduces what
     // other customers owe us.
+    // (Mix audit Dec 17, B6) Branch-bound viewer: only credit
+    // stamped to their branch (sale branch, else entry branch).
     const creditRes = await client.query(
       `SELECT c.id, c.credit_limit_paisa,
               COALESCE(SUM(t.amount_paisa), 0) AS outstanding_paisa
          FROM customers c
          JOIN credit_transactions t ON t.customer_id = c.id
+         LEFT JOIN retail_sales s ON s.id = t.sale_id
+        WHERE ($1::uuid IS NULL OR COALESCE(s.branch_id, t.branch_id) = $1)
         GROUP BY c.id, c.credit_limit_paisa`,
+      [scope.branchId],
     );
     let totalOutstanding = 0;
     let customersToGet = 0;
@@ -451,6 +475,7 @@ export async function GET(req: Request) {
     const totalExpensePaisa = await fetchManualExpenseTotalPaisa(client, {
       from: bounds.monthStart,
       to: date,
+      branchId: scope.branchId,
     });
     const thirtyDaysAgo = dailySeries[Math.max(0, dailySeries.length - 30)]?.date ?? date;
 
@@ -470,7 +495,11 @@ export async function GET(req: Request) {
     // its own positives-only sum (a negative per-supplier balance
     // is money that supplier owes us and nets here, exactly as
     // A-05 does).
-    const suppliersToGive = await fetchTotalPayablePaisa(client);
+    const suppliersToGive =
+      scope.branchId === null
+        ? await fetchTotalPayablePaisa(client)
+        : (await fetchSupplierLedger(client, null, { branchId: scope.branchId }))
+            .rows.reduce((sum, r) => sum + r.remaining_paisa, 0);
 
     // Total expenses, ALL TIME: every active expense, every
     // category (no AUTO exclusion here — this is the all-time total,
@@ -478,7 +507,9 @@ export async function GET(req: Request) {
     const allTimeExpenseRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total_paisa
          FROM expenses
-        WHERE status = 'active'`,
+        WHERE status = 'active'
+          AND ($1::uuid IS NULL OR branch_id = $1)`,
+      [scope.branchId],
     );
     const totalExpenseAllTimePaisa = num(
       allTimeExpenseRes.rows[0]?.total_paisa ?? 0,
@@ -492,6 +523,48 @@ export async function GET(req: Request) {
     const tillBranch = scope.branchId !== null
       ? ` AND branch_id = $${tillVals.push(scope.branchId)}`
       : "";
+    // (Mix audit Dec 17, B6) A cashier's sales are own-sales
+    // scoped, but till money was whole-branch: own sales minus
+    // every counter's expenses never tied to their drawer. For a
+    // cashier, expenses / supplier payments / customer receipts
+    // come from drawer attribution for THEIR till only (the My
+    // Today definition), movements filter to their counter.
+    const ownTillCounterNo = scope.cashierScoped
+      ? await ensureTillCounterNo(client, session.tenantId, session.userId)
+      : null;
+    const tillCounter = ownTillCounterNo !== null
+      ? ` AND counter_no = $${tillVals.push(ownTillCounterNo)}`
+      : "";
+    const ownTillMoney = async (from: string, to: string) => {
+      if (ownTillCounterNo === null) return null;
+      const attr = await fetchDrawerAttribution(client, from, to, scope.branchId);
+      const triples = attr.sessions.map((x) => ({
+        branch_id: x.branch_id,
+        counter_no: x.counter_no,
+        business_date: x.business_date,
+      }));
+      const buckets = counterHistoryMoneyBySession(
+        attr.entries,
+        attr.sessions,
+        attr.actorSaleCounters,
+        triples,
+      );
+      const total = {
+        expenses_paisa: 0,
+        supplier_payments_paisa: 0,
+        customer_receipts_paisa: 0,
+      };
+      for (const [key, bucket] of buckets) {
+        const [branchId, counterNo] = key.split("::");
+        if (Number(counterNo) !== ownTillCounterNo) continue;
+        if (scope.branchId !== null && branchId !== scope.branchId) continue;
+        total.expenses_paisa += bucket.expenses_paisa;
+        total.supplier_payments_paisa += bucket.supplier_payments_paisa;
+        total.customer_receipts_paisa += bucket.customer_receipts_paisa;
+      }
+      return total;
+    };
+    const todayOwnMoney = await ownTillMoney(date, date);
     const tillExpRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total FROM expenses
         WHERE expense_date = $1::date AND status = 'active'
@@ -501,15 +574,16 @@ export async function GET(req: Request) {
     const tillRecRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'receiving' AND payment_method = 'cash'${tillBranch}`,
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'receiving' AND payment_method = 'cash'${tillBranch}${tillCounter}`,
       tillVals,
     );
-    const todayCashExpensesPaisa = num(tillExpRes.rows[0]?.total);
+    const todayCashExpensesPaisa =
+      todayOwnMoney?.expenses_paisa ?? num(tillExpRes.rows[0]?.total);
     const todayReceivingPaisa = num(tillRecRes.rows[0]?.total);
     const tillOwnerOutRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements
-        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'owner_cash_out' AND payment_method = 'cash'${tillBranch}`,
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date AND kind = 'owner_cash_out' AND payment_method = 'cash'${tillBranch}${tillCounter}`,
       tillVals,
     );
     const todayOwnerCashOutPaisa = num(tillOwnerOutRes.rows[0]?.total);
@@ -529,8 +603,10 @@ export async function GET(req: Request) {
           AND ${shiftDateSql("created_at", shift)} = $1::date${tillBranch}`,
       tillVals,
     );
-    const todaySupplierCashPaisa = num(tillSupRes.rows[0]?.total);
-    const todayCustomerCashPaisa = num(tillCustRes.rows[0]?.total);
+    const todaySupplierCashPaisa =
+      todayOwnMoney?.supplier_payments_paisa ?? num(tillSupRes.rows[0]?.total);
+    const todayCustomerCashPaisa =
+      todayOwnMoney?.customer_receipts_paisa ?? num(tillCustRes.rows[0]?.total);
 
     // Stock values: same per-product rounding as
     // summarizeStockValues, aggregated in SQL (fetchStockSummary).
@@ -599,6 +675,9 @@ export async function GET(req: Request) {
       histVals.push(scope.cashierUserId);
       histWhere += ` AND c.opened_by = $${histVals.length}`;
     }
+    // (Mix audit Dec 17, B10) Fetch one past the cap so a
+    // truncated history is flagged, never silent.
+    const HIST_LIMIT = 300;
     const histRes = await client.query(
       `SELECT c.id, c.branch_id, b.name AS branch_name, c.counter_no,
               c.business_date::text AS business_date,
@@ -607,15 +686,6 @@ export async function GET(req: Request) {
               c.opened_at, c.closed_at,
               ou.full_name AS opened_by_name,
               cu.full_name AS counted_by_name,
-              COALESCE(sa.bills, 0) AS bills,
-              COALESCE(sa.net_sales_paisa, 0) AS net_sales_paisa,
-              COALESCE(sa.cash_sales_paisa, 0) AS cash_sales_paisa,
-              COALESCE(sa.card_sales_paisa, 0) AS card_sales_paisa,
-              COALESCE(sa.credit_sales_paisa, 0) AS credit_sales_paisa,
-              COALESCE(li.expenses_paisa, 0) AS expenses_paisa,
-              COALESCE(li.supplier_payments_paisa, 0) AS supplier_payments_paisa,
-              COALESCE(li.customer_receipts_paisa, 0) AS customer_receipts_paisa,
-              COALESCE(li.manual_return_refunds_paisa, 0) AS manual_return_refunds_paisa,
               COALESCE(mv.receiving_paisa, 0) AS receiving_paisa,
               COALESCE(mv.head_office_out_paisa, 0) AS head_office_out_paisa,
               COALESCE(mv.safe_drops_paisa, 0) AS safe_drops_paisa,
@@ -624,119 +694,6 @@ export async function GET(req: Request) {
          LEFT JOIN branches b ON b.id = c.branch_id
          LEFT JOIN users ou ON ou.id = c.opened_by
          LEFT JOIN users cu ON cu.id = c.counted_by
-         LEFT JOIN LATERAL (
-           SELECT count(*)::int AS bills,
-                  COALESCE(SUM(s.total_paisa - s.returned_paisa), 0) AS net_sales_paisa,
-                  -- (Mixfix A1/A9, Dec 17) Cash sales net only the
-                  -- refund handed back from THIS session's drawer:
-                  -- a cross-day/cross-counter refund leaves the
-                  -- paying session (manual_return_refunds below),
-                  -- and a split bill's cash leg nets its refund
-                  -- too (it was gross before).
-                  COALESCE(SUM(CASE WHEN s.payment_method = 'cash'
-                    THEN LEAST(COALESCE(s.amount_received_paisa, s.total_paisa), s.total_paisa)
-                         - (s.returned_refund_paisa - ${returnedRefundElsewhereExprSql(shift)})
-                    ELSE 0 END), 0)
-                  + COALESCE((SELECT SUM((leg->>'amountPaisa')::bigint)
-                                FROM retail_sales ss
-                                CROSS JOIN LATERAL jsonb_array_elements(
-                                  CASE WHEN jsonb_typeof(ss.split_legs) = 'array' THEN ss.split_legs ELSE '[]'::jsonb END
-                                ) AS leg
-                               WHERE ss.status = 'completed' AND ss.payment_method = 'split'
-                                 AND leg->>'method' = 'cash'
-                                 AND ss.branch_id IS NOT DISTINCT FROM c.branch_id
-                                 AND ss.counter_no = c.counter_no
-                                 AND ${shiftDateSql("ss.created_at", shift)} = c.business_date), 0)
-                  - COALESCE((SELECT SUM(ss.returned_refund_paisa - ${returnedRefundElsewhereExprSql(shift, "ss")})
-                                FROM retail_sales ss
-                               WHERE ss.status = 'completed' AND ss.payment_method = 'split'
-                                 AND ss.branch_id IS NOT DISTINCT FROM c.branch_id
-                                 AND ss.counter_no = c.counter_no
-                                 AND ${shiftDateSql("ss.created_at", shift)} = c.business_date), 0)
-                    AS cash_sales_paisa,
-                  COALESCE(SUM(CASE WHEN s.payment_method = 'card' THEN s.total_paisa - s.returned_paisa ELSE 0 END), 0) AS card_sales_paisa,
-                  COALESCE(SUM(CASE WHEN s.payment_method = 'credit' THEN s.total_paisa - s.returned_paisa ELSE 0 END), 0) AS credit_sales_paisa
-             FROM retail_sales s
-            WHERE s.status = 'completed'
-              AND s.branch_id IS NOT DISTINCT FROM c.branch_id
-              AND s.counter_no = c.counter_no
-              AND ${shiftDateSql("s.created_at", shift)} = c.business_date
-         ) sa ON true
-         LEFT JOIN LATERAL (
-           -- Complete My Today li-di for THIS session (Dec 17):
-           -- actor's permanent till identity owns the entry
-           -- (Owner 99 / Owner 2 98 / Counter user 1-2), legacy
-           -- no-identity actor falls back to the session opener.
-           SELECT
-             COALESCE((SELECT SUM(e.amount_paisa) FROM expenses e
-                        JOIN users actor ON actor.id = e.created_by
-                        LEFT JOIN roles arole ON arole.id = actor.role_id
-                       WHERE e.expense_date = c.business_date
-                         AND e.status = 'active' AND e.paid_from = 'cash'
-                         AND e.source_cash_count_id IS NULL
-                         AND e.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND (COALESCE(e.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) = c.counter_no
-                              OR (COALESCE(e.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = e.created_by))), 0)
-               AS expenses_paisa,
-             COALESCE((SELECT SUM(ABS(t.amount_paisa)) FROM supplier_transactions t
-                        JOIN users actor ON actor.id = t.created_by
-                        LEFT JOIN roles arole ON arole.id = actor.role_id
-                       WHERE t.kind = 'payment'
-                         AND COALESCE(t.payment_method, 'cash') = 'cash'
-                         AND ${shiftDateSql("t.created_at", shift)} = c.business_date
-                         AND t.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) = c.counter_no
-                              OR (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = t.created_by))), 0)
-               AS supplier_payments_paisa,
-             COALESCE((SELECT SUM(ABS(t.amount_paisa)) FROM credit_transactions t
-                        JOIN users actor ON actor.id = t.created_by
-                        LEFT JOIN roles arole ON arole.id = actor.role_id
-                       WHERE t.kind = 'payment'
-                         AND COALESCE(t.payment_method, 'cash') = 'cash'
-                         AND ${shiftDateSql("t.created_at", shift)} = c.business_date
-                         AND t.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) = c.counter_no
-                              OR (COALESCE(t.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = t.created_by))), 0)
-               AS customer_receipts_paisa,
-             COALESCE((SELECT SUM(r.refund_paisa) FROM retail_sale_returns r
-                        JOIN users actor ON actor.id = r.created_by
-                        LEFT JOIN roles arole ON arole.id = actor.role_id
-                        LEFT JOIN retail_sales bs ON bs.id = r.sale_id
-                       WHERE (r.sale_id IS NULL
-                              OR (r.refund_paisa > 0
-                                  AND (${shiftDateSql("r.created_at", shift)} <> ${shiftDateSql("bs.created_at", shift)}
-                                       OR COALESCE(r.till_counter_no, actor.till_counter_no) IS DISTINCT FROM bs.counter_no
-                                       OR r.branch_id IS DISTINCT FROM bs.branch_id)))
-                         AND r.branch_id IS NOT DISTINCT FROM c.branch_id
-                         AND ${shiftDateSql("r.created_at", shift)} = c.business_date
-                         AND (COALESCE(r.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) = c.counter_no
-                              OR (COALESCE(r.till_counter_no, CASE WHEN (lower(arole.name) = 'owner' AND actor.till_counter_no BETWEEN 90 AND 99)
-                                OR (lower(arole.name) = 'supervisor' AND actor.till_counter_no BETWEEN 80 AND 89)
-                                OR (lower(arole.name) IN ('counter', 'cashier') AND actor.till_counter_no BETWEEN 1 AND 79)
-                           THEN actor.till_counter_no END) IS NULL AND c.opened_by = r.created_by))), 0)
-               AS manual_return_refunds_paisa
-         ) li ON true
          LEFT JOIN LATERAL (
            SELECT
              COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'receiving' AND m.payment_method = 'cash'), 0) AS receiving_paisa,
@@ -751,43 +708,190 @@ export async function GET(req: Request) {
          ) mv ON true
         WHERE ${histWhere}
         ORDER BY c.business_date DESC, b.name, c.counter_no, c.created_at DESC
-        LIMIT 300`,
+        LIMIT ${HIST_LIMIT + 1}`,
       histVals,
     );
-    const counterHistory: CounterSessionHistoryRow[] = dedupeCounterHistoryRows(histRes.rows.map((r) => {
+    const counterHistoryTruncated = histRes.rows.length > HIST_LIMIT;
+    const histRows = histRes.rows.slice(0, HIST_LIMIT);
+
+    // (Mix audit Dec 17, B3+B4) Sale buckets and drawer money
+    // come from the SAME aggregations as the drawer
+    // (summarizeDayClose + attributeDrawerEntry), not parallel
+    // SQL: partial/split/JazzCash/bank legs, refund direction,
+    // role-range guard, legacy single-session attribution and
+    // null-actor entries all tie with My Today / Shift Close.
+    const histSalesParams: unknown[] = [chRange.from, chRange.to];
+    const histSalesBranch =
+      scope.branchId !== null
+        ? ` AND s.branch_id = $${histSalesParams.push(scope.branchId)}`
+        : "";
+    const histSalesRes = await client.query(
+      `SELECT s.branch_id, s.counter_no, s.cashier_user_id,
+              u.full_name AS cashier_name, s.status, s.payment_method,
+              s.split_legs, s.subtotal_paisa, s.discount_paisa,
+              s.total_paisa, s.amount_received_paisa, s.returned_paisa,
+              s.returned_refund_paisa, s.returned_credit_paisa,
+              s.returned_gross_paisa, s.returned_discount_paisa,
+              s.return_offset_paisa,
+              ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
+              ${shiftDateSql("s.created_at", shift)}::text AS business_date
+         FROM retail_sales s
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE s.status = 'completed'
+          AND ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${histSalesBranch}`,
+      histSalesParams,
+    );
+    const saleBuckets = counterHistorySaleBuckets(
+      histSalesRes.rows.map((r) => ({
+        branch_id: (r.branch_id as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        business_date: String(r.business_date).slice(0, 10),
+        cashier_user_id: r.cashier_user_id as string,
+        cashier_name: (r.cashier_name as string | null) ?? null,
+        status: r.status as string,
+        payment_method: r.payment_method as string,
+        split_legs: splitLegsFromStored(r.split_legs),
+        subtotal_paisa: num(r.subtotal_paisa),
+        discount_paisa: num(r.discount_paisa),
+        total_paisa: num(r.total_paisa),
+        amount_received_paisa: num(r.amount_received_paisa),
+        returned_paisa: num(r.returned_paisa),
+        returned_refund_paisa: num(r.returned_refund_paisa),
+        returned_credit_paisa: num(r.returned_credit_paisa),
+        returned_gross_paisa: num(r.returned_gross_paisa),
+        returned_discount_paisa: num(r.returned_discount_paisa),
+        return_offset_paisa: num(r.return_offset_paisa),
+        returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa),
+      })),
+    );
+    const histAttr = await fetchDrawerAttribution(
+      client,
+      chRange.from,
+      chRange.to,
+      scope.branchId,
+    );
+    const moneyBuckets = counterHistoryMoneyBySession(
+      histAttr.entries,
+      histAttr.sessions,
+      histAttr.actorSaleCounters,
+      histRows.map((r) => ({
+        branch_id: (r.branch_id as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        business_date: String(r.business_date).slice(0, 10),
+      })),
+    );
+    const emptySaleBucket = {
+      bills: 0, net_sales_paisa: 0, cash_sales_paisa: 0,
+      card_sales_paisa: 0, credit_sales_paisa: 0,
+      jazzcash_sales_paisa: 0, easypaisa_sales_paisa: 0,
+      bank_transfer_sales_paisa: 0, cash_on_delivery_sales_paisa: 0,
+    };
+    const emptyMoneyBucket = {
+      expenses_paisa: 0, supplier_payments_paisa: 0,
+      customer_receipts_paisa: 0, manual_return_refunds_paisa: 0,
+    };
+    const counterHistory: CounterSessionHistoryRow[] = dedupeCounterHistoryRows(histRows.map((r) => {
+      const businessDate = String(r.business_date).slice(0, 10);
+      const key = counterSessionKey(
+        (r.branch_id as string | null) ?? null,
+        num(r.counter_no),
+        businessDate,
+      );
+      const sales = saleBuckets.get(key) ?? emptySaleBucket;
+      const money = moneyBuckets.get(key) ?? emptyMoneyBucket;
       const base = {
       id: r.id as string,
       branch_id: (r.branch_id as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       counter_no: num(r.counter_no),
-      business_date: String(r.business_date).slice(0, 10),
+      business_date: businessDate,
       status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
       opened_by_name: (r.opened_by_name as string | null) ?? null,
       counted_by_name: (r.counted_by_name as string | null) ?? null,
       opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
       closed_at: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
       opening_float_paisa: num(r.float_paisa),
-      bills: num(r.bills),
-      net_sales_paisa: num(r.net_sales_paisa),
-      cash_sales_paisa: num(r.cash_sales_paisa),
-      card_sales_paisa: num(r.card_sales_paisa),
-      credit_sales_paisa: num(r.credit_sales_paisa),
+      bills: sales.bills,
+      net_sales_paisa: sales.net_sales_paisa,
+      cash_sales_paisa: sales.cash_sales_paisa,
+      card_sales_paisa: sales.card_sales_paisa,
+      credit_sales_paisa: sales.credit_sales_paisa,
+      jazzcash_sales_paisa: sales.jazzcash_sales_paisa,
+      easypaisa_sales_paisa: sales.easypaisa_sales_paisa,
+      bank_transfer_sales_paisa: sales.bank_transfer_sales_paisa,
+      cash_on_delivery_sales_paisa: sales.cash_on_delivery_sales_paisa,
       expected_cash_paisa: r.expected_cash_paisa === null ? null : num(r.expected_cash_paisa),
       counted_cash_paisa: r.counted_cash_paisa === null ? null : num(r.counted_cash_paisa),
       variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
       deposit_paisa: num(r.deposit_paisa ?? 0),
       next_float_paisa: r.next_float_paisa === null ? null : num(r.next_float_paisa),
-      expenses_paisa: num(r.expenses_paisa ?? 0),
-      supplier_payments_paisa: num(r.supplier_payments_paisa ?? 0),
-      customer_receipts_paisa: num(r.customer_receipts_paisa ?? 0),
+      expenses_paisa: money.expenses_paisa,
+      supplier_payments_paisa: money.supplier_payments_paisa,
+      customer_receipts_paisa: money.customer_receipts_paisa,
       receiving_paisa: num(r.receiving_paisa ?? 0),
       head_office_out_paisa: num(r.head_office_out_paisa ?? 0),
-      manual_return_refunds_paisa: num(r.manual_return_refunds_paisa ?? 0),
+      manual_return_refunds_paisa: money.manual_return_refunds_paisa,
       safe_drops_paisa: num(r.safe_drops_paisa ?? 0),
       bank_deposits_paisa: num(r.bank_deposits_paisa ?? 0),
       };
       return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
     }));
+
+    // (Mix audit Dec 17, B10) Current session state, separate
+    // from the filtered range: today's sessions in branch scope
+    // (whoever opened them) decide Session ON/OFF + Open button.
+    const currentVals: unknown[] = [date];
+    let currentWhere = "c.business_date = $1::date";
+    if (scope.branchId !== null) {
+      currentVals.push(scope.branchId);
+      currentWhere += ` AND c.branch_id = $${currentVals.length}`;
+    }
+    const currentRes = await client.query(
+      `SELECT c.id, c.branch_id, b.name AS branch_name, c.counter_no,
+              c.business_date::text AS business_date,
+              c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
+              c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
+              c.opened_at, c.closed_at,
+              ou.full_name AS opened_by_name,
+              cu.full_name AS counted_by_name
+         FROM retail_cash_counts c
+         LEFT JOIN branches b ON b.id = c.branch_id
+         LEFT JOIN users ou ON ou.id = c.opened_by
+         LEFT JOIN users cu ON cu.id = c.counted_by
+        WHERE ${currentWhere}
+        ORDER BY c.created_at DESC`,
+      currentVals,
+    );
+    const currentSessions: CounterSessionHistoryRow[] = currentRes.rows.map((r) => {
+      const base = {
+        id: r.id as string,
+        branch_id: (r.branch_id as string | null) ?? null,
+        branch_name: (r.branch_name as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        business_date: String(r.business_date).slice(0, 10),
+        status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
+        opened_by_name: (r.opened_by_name as string | null) ?? null,
+        counted_by_name: (r.counted_by_name as string | null) ?? null,
+        opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
+        closed_at: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
+        opening_float_paisa: num(r.float_paisa),
+        bills: 0, net_sales_paisa: 0, cash_sales_paisa: 0,
+        card_sales_paisa: 0, credit_sales_paisa: 0,
+        jazzcash_sales_paisa: 0, easypaisa_sales_paisa: 0,
+        bank_transfer_sales_paisa: 0, cash_on_delivery_sales_paisa: 0,
+        expected_cash_paisa: r.expected_cash_paisa === null ? null : num(r.expected_cash_paisa),
+        counted_cash_paisa: r.counted_cash_paisa === null ? null : num(r.counted_cash_paisa),
+        variance_paisa: r.variance_paisa === null ? null : num(r.variance_paisa),
+        deposit_paisa: num(r.deposit_paisa ?? 0),
+        next_float_paisa: r.next_float_paisa === null ? null : num(r.next_float_paisa),
+        expenses_paisa: 0, supplier_payments_paisa: 0,
+        customer_receipts_paisa: 0, receiving_paisa: 0,
+        head_office_out_paisa: 0, manual_return_refunds_paisa: 0,
+        safe_drops_paisa: 0, bank_deposits_paisa: 0,
+      };
+      return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
+    });
 
     // Selected date-range figures (owner Dec 17): same definitions
     // as today.* — completed sales, profit estimate at current
@@ -845,6 +949,10 @@ export async function GET(req: Request) {
     const selItems = selItemsRes.rows.map((r) => ({ base_qty: num(r.base_qty), cost_paisa: num(r.cost_paisa) }));
     const selMoneyParams: unknown[] = [selRange.from, selRange.to];
     const selBranch = scope.branchId !== null ? ` AND branch_id = $${selMoneyParams.push(scope.branchId)}` : "";
+    const selCounter = ownTillCounterNo !== null
+      ? ` AND counter_no = $${selMoneyParams.push(ownTillCounterNo)}`
+      : "";
+    const selOwnMoney = await ownTillMoney(selRange.from, selRange.to);
     const selExpRes = await client.query(
       `SELECT COALESCE(SUM(amount_paisa),0) AS total FROM expenses
         WHERE expense_date >= $1::date AND expense_date <= $2::date
@@ -860,7 +968,7 @@ export async function GET(req: Request) {
       `SELECT kind, COALESCE(SUM(amount_paisa),0) AS total FROM retail_cash_movements
         WHERE ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date
           AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
-          AND payment_method='cash'${selBranch} GROUP BY kind`,
+          AND payment_method='cash'${selBranch}${selCounter} GROUP BY kind`,
       selMoneyParams,
     );
     const selMov = Object.fromEntries(selMovRes.rows.map((r) => [r.kind as string, num(r.total)]));
@@ -893,12 +1001,16 @@ export async function GET(req: Request) {
       split_paisa: selTotals.split_paisa,
       profit_estimate_paisa: grossProfitEstimatePaisa(selTotals.total_paisa, selItems),
       items_sold: selItems.reduce((sum, i) => sum + i.base_qty, 0),
-      cash_expenses_paisa: num(selExpRes.rows[0]?.total),
-      total_expenses_paisa: num(selAllExpRes.rows[0]?.total),
+      cash_expenses_paisa:
+        selOwnMoney?.expenses_paisa ?? num(selExpRes.rows[0]?.total),
+      total_expenses_paisa:
+        selOwnMoney?.expenses_paisa ?? num(selAllExpRes.rows[0]?.total),
       receiving_paisa: selMov["receiving"] ?? 0,
       head_office_out_paisa: selMov["owner_cash_out"] ?? 0,
-      supplier_payments_paisa: num(selSupRes.rows[0]?.total),
-      customer_receipts_paisa: num(selCustRes.rows[0]?.total),
+      supplier_payments_paisa:
+        selOwnMoney?.supplier_payments_paisa ?? num(selSupRes.rows[0]?.total),
+      customer_receipts_paisa:
+        selOwnMoney?.customer_receipts_paisa ?? num(selCustRes.rows[0]?.total),
     };
 
     const tillRows = await client.query(
@@ -923,18 +1035,22 @@ export async function GET(req: Request) {
           t.branch_id === null ||
           t.branch_id === scope.branchId,
       );
-    const ownTillCounterNo = await ensureTillCounterNo(client, session.tenantId, session.userId);
+    const viewerTillCounterNo =
+      ownTillCounterNo ??
+      (await ensureTillCounterNo(client, session.tenantId, session.userId));
     return {
       date,
       selected,
       counter_history_range: chRange,
-      till_counter_no: ownTillCounterNo,
+      till_counter_no: viewerTillCounterNo,
       branches: meta.branches,
       counter_history: {
         // Purani unclosed rows ON nahi, Closed (owner Dec 17):
         // ON sirf aaj ki latest khuli session, card aur table dono.
-        sessions: normalizeSessionStatuses(counterHistory, date),
-        counters: summarizeCounterHistory(counterHistory, tills, date),
+        sessions: normalizeSessionStatuses(counterHistory, date, currentSessions),
+        counters: summarizeCounterHistory(counterHistory, tills, date, currentSessions),
+        truncated: counterHistoryTruncated,
+        limit: HIST_LIMIT,
       },
       branch_filter: scope.branchId ?? "all",
       scope: {

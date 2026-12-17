@@ -12,6 +12,7 @@ import { requirePermission } from "@/lib/retail-permissions";
 import { summarizeTaxReport } from "@/lib/retail-tax";
 import { FBR_NOT_ACTIVE_MESSAGE } from "@/lib/retail-fbr";
 import { fetchRetailWave3Settings } from "@/lib/retail-wave3-settings-store";
+import { resolveReportBranch } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/tax?month=YYYY-MM — the sales-tax report
 // (Wave 3 i3): per tax rate, the period's taxable sales and the tax
@@ -48,6 +49,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const permDenied = await requirePermission(session, "report:sales-tax");
   if (permDenied) return permDenied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
 
   const month = new URL(req.url).searchParams.get("month") ?? currentMonth();
   if (!MONTH_RE.test(month)) {
@@ -67,8 +70,9 @@ export async function GET(req: Request) {
          FROM retail_sales
         WHERE status = 'completed'
           AND tax_paisa > 0
-          AND to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM') = $1`,
-      [month],
+          AND to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM') = $1
+          AND ($2::uuid IS NULL OR branch_id = $2)`,
+      [month, branch.branchId],
     );
     const rows = res.rows.map((r) => ({
       tax_rate_percent: num(r.tax_rate_percent),

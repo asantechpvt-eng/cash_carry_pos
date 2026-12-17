@@ -11,6 +11,7 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { fetchRetailExpenses } from "@/lib/retail-expenses-store";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { resolveReportBranch } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/expenses?from=YYYY-MM-DD&to=YYYY-MM-DD —
 // the retail Expenses report (Phase 5, Xona parity): the shop's
@@ -42,6 +43,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const permDenied = await requirePermission(session, "report:expenses");
   if (permDenied) return permDenied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
 
   const params = new URL(req.url).searchParams;
   const today = currentShiftDate();
@@ -63,7 +66,7 @@ export async function GET(req: Request) {
   const manualOnly = params.get("manual") === "1";
 
   const result = await withTenant(session.tenantId, async (client) => {
-    const list = await fetchRetailExpenses(client, { from, to, manualOnly });
+    const list = await fetchRetailExpenses(client, { from, to, manualOnly, branchId: branch.branchId });
     // (223, owner Dec 10) Till Receiving in the same report: cash
     // in at the counter without a bill/khata, same rows the drawer
     // and My Today read — one value everywhere.
@@ -84,8 +87,9 @@ export async function GET(req: Request) {
          LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
         WHERE m.kind IN ('receiving', 'owner_cash_out')
           AND m.business_date >= $1::date AND m.business_date <= $2::date
+          AND ($3::uuid IS NULL OR m.branch_id = $3)
         ORDER BY m.business_date DESC, m.created_at DESC`,
-      [from, to],
+      [from, to, branch.branchId],
     );
     const receiving = recRes.rows.map((r) => ({
       id: r.id as string,

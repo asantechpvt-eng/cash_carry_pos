@@ -28,19 +28,21 @@ export interface CustomerLedgerActivity {
 export async function fetchCustomerLedgerActivity(
   client: PoolClient,
   bounds: RangeBounds | null,
+  branchId: string | null = null,
 ): Promise<Map<string, CustomerLedgerActivity>> {
   const byCustomer = new Map<string, CustomerLedgerActivity>();
-  const params: unknown[] = [];
+  const params: unknown[] = [branchId];
   let where = "";
   if (bounds) {
     params.push(bounds.from.toISOString(), bounds.to.toISOString());
-    where = "AND created_at >= $1 AND created_at < $2";
+    where = "AND t.created_at >= $2 AND t.created_at < $3";
   }
   const res = await client.query(
-    `SELECT customer_id, kind, SUM(amount_paisa) AS total
-       FROM credit_transactions
-      WHERE 1 = 1 ${where}
-      GROUP BY customer_id, kind`,
+    `SELECT t.customer_id, t.kind, SUM(t.amount_paisa) AS total
+       FROM credit_transactions t
+       LEFT JOIN retail_sales s ON s.id = t.sale_id
+      WHERE ($1::uuid IS NULL OR COALESCE(s.branch_id, t.branch_id) = $1) ${where}
+      GROUP BY t.customer_id, t.kind`,
     params,
   );
   for (const row of res.rows) {

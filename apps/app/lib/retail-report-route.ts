@@ -2,14 +2,22 @@
 // API routes (Candela C6). The A-reports are owner/supervisor only,
 // gated on retail_counter (035 business-type gate first) and the
 // "reports" module — the same gates as the consolidated report.
+import { withTenant } from "@asantech/db";
 import {
+  badRequest,
+  forbidden,
   requireFeature,
   requireRole,
+  sessionRole,
   type SessionClaims,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { fetchActorBranchLock } from "@/lib/branch-stock";
+import { reportBranchDecision } from "@/lib/retail-report-branch";
+
+export { reportBranchDecision } from "@/lib/retail-report-branch";
 
 const REPORT_ROLES = ["owner", "supervisor"] as const;
 
@@ -21,6 +29,27 @@ export async function requireReportAccess(session: SessionClaims, reportId?: str
   const permDenied = await requirePermission(session, reportId ? `report:${reportId}` : "reports_view");
   if (permDenied) return permDenied;
   return null;
+}
+
+/** Resolve the report branch for one request (DB lock read). */
+export async function resolveReportBranch(
+  session: SessionClaims,
+  requestedRaw: string | null | undefined,
+): Promise<{ branchId: string | null } | { denied: Response }> {
+  const role = await sessionRole(session);
+  const lock = await withTenant(session.tenantId, (client) =>
+    fetchActorBranchLock(client, session.tenantId, session.userId, role),
+  );
+  const decision = reportBranchDecision(lock, requestedRaw);
+  if ("error" in decision) {
+    return {
+      denied:
+        decision.status === 400
+          ? badRequest(decision.error)
+          : forbidden(decision.error),
+    };
+  }
+  return { branchId: decision.branchId };
 }
 
 export function todayInTenantTz(): string {

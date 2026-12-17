@@ -24,13 +24,13 @@ export async function fetchSalespersonSales(
   to: string,
   // Nimbus filter (owner Dec 7, 2026): narrow to lines in one
   // department ("general" = lines carrying no department).
-  opts?: { departmentId?: string | null },
+  opts?: { departmentId?: string | null; branchId?: string | null },
 ): Promise<ReturnType<typeof summarizeSalespersonSales>> {
   const deptSql =
     opts?.departmentId === "general"
       ? ` AND i.department_id IS NULL`
       : opts?.departmentId
-        ? ` AND i.department_id = $3`
+        ? ` AND i.department_id = $4`
         : "";
   const res = await client.query(
     `SELECT s.id AS sale_id,
@@ -51,11 +51,10 @@ export async function fetchSalespersonSales(
        LEFT JOIN retail_salespersons lsp ON lsp.id = i.salesperson_id
        LEFT JOIN retail_salespersons bsp ON bsp.id = s.salesperson_id
       WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date${deptSql}
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)${deptSql}
       ORDER BY s.created_at, s.id, i.created_at, i.id`,
-    opts?.departmentId && opts.departmentId !== "general"
-      ? [from, to, opts.departmentId]
-      : [from, to],
+    [from, to, opts?.branchId ?? null, opts?.departmentId && opts.departmentId !== "general" ? opts.departmentId : null],
   );
   const inputs: SalespersonSaleLineInput[] = res.rows.map((row) => ({
     sale_id: row.sale_id as string,

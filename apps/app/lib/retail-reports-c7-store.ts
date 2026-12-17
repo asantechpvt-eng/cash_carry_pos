@@ -392,6 +392,7 @@ export async function fetchCustomerReceipts(
   // customer only — the opening balance and the rows are both
   // narrowed to that customer, so the running balance stays true.
   customerId?: string | null,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof summarizeCustomerReceipts>> {
   // The opening query has NO table alias (FROM credit_transactions,
   // unaliased), so it must NOT use PKT_DATE_T — that constant
@@ -401,11 +402,13 @@ export async function fetchCustomerReceipts(
   // FakeDb never validates SQL, so only the real-browser drive
   // proves these queries — same lesson as C5/174.
   const opening = await client.query(
-    `SELECT COALESCE(SUM(amount_paisa), 0) AS balance_paisa
-       FROM credit_transactions
-      WHERE ${shiftDateSql("created_at")} < $1::date
-        ${customerId ? "AND customer_id = $2" : ""}`,
-    customerId ? [from, customerId] : [from],
+    `SELECT COALESCE(SUM(t.amount_paisa), 0) AS balance_paisa
+       FROM credit_transactions t
+       LEFT JOIN retail_sales s ON s.id = t.sale_id
+      WHERE ${shiftDateSql("t.created_at")} < $1::date
+        AND ($2::uuid IS NULL OR t.customer_id = $2)
+        AND ($3::uuid IS NULL OR COALESCE(s.branch_id, t.branch_id) = $3)`,
+    [from, customerId ?? null, branchId],
   );
   const res = await client.query(
     `SELECT (${PKT_DATE_T})::text AS date,
@@ -414,10 +417,12 @@ export async function fetchCustomerReceipts(
        FROM credit_transactions t
        JOIN customers c ON c.id = t.customer_id
        LEFT JOIN users u ON u.id = t.created_by
+       LEFT JOIN retail_sales s ON s.id = t.sale_id
       WHERE (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
-        ${customerId ? "AND t.customer_id = $3" : ""}
+        AND ($3::uuid IS NULL OR t.customer_id = $3)
+        AND ($4::uuid IS NULL OR COALESCE(s.branch_id, t.branch_id) = $4)
       ORDER BY t.created_at, t.id`,
-    customerId ? [from, to, customerId] : [from, to],
+    [from, to, customerId ?? null, branchId],
   );
   const entries: CustomerReceiptEntry[] = res.rows.map((r) => ({
     date: r.date as string,
@@ -445,8 +450,9 @@ export async function fetchSupplierPayments(
   // the same filter the builder screen applies, so the export file
   // matches the filtered screen.
   supplierId?: string | null,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof summarizeSupplierPayments>> {
-  const values: unknown[] = [from, to];
+  const values: unknown[] = [from, to, branchId];
   let supplierWhere = "";
   if (supplierId) {
     values.push(supplierId);
@@ -460,7 +466,8 @@ export async function fetchSupplierPayments(
        JOIN suppliers s ON s.id = t.supplier_id
        LEFT JOIN users u ON u.id = t.created_by
       WHERE t.kind = 'payment'
-        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date${supplierWhere}
+        AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)${supplierWhere}
       ORDER BY t.created_at, t.id`,
     values,
   );
@@ -501,6 +508,7 @@ export async function fetchCashPosition(
   client: PoolClient,
   from: string,
   to: string,
+  branchId: string | null = null,
 ): Promise<{ days: CashPositionDayRow[]; totals: ReturnType<typeof buildCashPosition>["totals"] }> {
   // Sales buckets for completed sales, day-close definitions:
   // cash in hand (received capped at total), per-method totals
@@ -524,7 +532,7 @@ export async function fetchCashPosition(
        FROM retail_sales s
       WHERE ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
       GROUP BY (${PKT_DATE})`,
-    [from, to],
+    [from, to, branchId],
   );
   // Split cash legs (camelCase keys — same note as C6: never
   // snake_case, or the legs silently vanish).
@@ -536,8 +544,9 @@ export async function fetchCashPosition(
       WHERE s.status = 'completed' AND s.payment_method = 'split'
         AND leg->>'method' = 'cash'
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY (${PKT_DATE})`,
-    [from, to],
+    [from, to, branchId],
   );
   // (Dec 3, split clarity) The NON-cash legs of split bills
   // belong in their own method buckets too — before this, a
@@ -552,8 +561,9 @@ export async function fetchCashPosition(
       WHERE s.status = 'completed' AND s.payment_method = 'split'
         AND leg->>'method' <> 'cash'
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY (${PKT_DATE}), leg->>'method'`,
-    [from, to],
+    [from, to, branchId],
   );
   const splitCreditReversals = await client.query(
     `SELECT (${PKT_DATE})::text AS date,
@@ -565,8 +575,9 @@ export async function fetchCashPosition(
            WHERE leg->>'method' = 'credit'
         )
         AND ${PKT_DATE} >= $1::date AND ${PKT_DATE} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY (${PKT_DATE})`,
-    [from, to],
+    [from, to, branchId],
   );
   const receipts = await client.query(
     `SELECT (${PKT_DATE_T})::text AS date,
@@ -575,8 +586,9 @@ export async function fetchCashPosition(
       WHERE t.kind = 'payment'
         AND COALESCE(t.payment_method, 'cash') = 'cash'
         AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)
       GROUP BY (${PKT_DATE_T})`,
-    [from, to],
+    [from, to, branchId],
   );
   const supplierPaid = await client.query(
     `SELECT (${PKT_DATE_T})::text AS date,
@@ -585,8 +597,9 @@ export async function fetchCashPosition(
       WHERE t.kind = 'payment'
         AND COALESCE(t.payment_method, 'cash') = 'cash'
         AND (${PKT_DATE_T}) >= $1::date AND (${PKT_DATE_T}) <= $2::date
+        AND ($3::uuid IS NULL OR t.branch_id = $3)
       GROUP BY (${PKT_DATE_T})`,
-    [from, to],
+    [from, to, branchId],
   );
   // (207) Cash Shortage hits excluded from the cash-position
   // expenses: the shortage expense is the variance, so including
@@ -599,16 +612,18 @@ export async function fetchCashPosition(
        FROM expenses
       WHERE status = 'active' AND source_cash_count_id IS NULL AND paid_from = 'cash'
         AND expense_date >= $1::date AND expense_date <= $2::date
+        AND ($3::uuid IS NULL OR branch_id = $3)
       GROUP BY expense_date`,
-    [from, to],
+    [from, to, branchId],
   );
   const movements = await client.query(
     `SELECT ${businessShiftDateSql("business_date", "created_at")}::text AS date, kind, payment_method,
             COALESCE(SUM(amount_paisa), 0) AS amount_paisa
        FROM retail_cash_movements
       WHERE ${businessShiftDateSql("business_date", "created_at")} >= $1::date AND ${businessShiftDateSql("business_date", "created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR branch_id = $3)
       GROUP BY 1, kind, payment_method`,
-    [from, to],
+    [from, to, branchId],
   );
   // Latest cash count per counter per day (float + counted).
   const counts = await client.query(
@@ -616,8 +631,9 @@ export async function fetchCashPosition(
             business_date::text AS date, float_paisa, counted_cash_paisa
        FROM retail_cash_counts
       WHERE ${businessShiftDateSql("business_date", "created_at")} >= $1::date AND ${businessShiftDateSql("business_date", "created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR branch_id = $3)
       ORDER BY counter_no, business_date, created_at DESC`,
-    [from, to],
+    [from, to, branchId],
   );
 
   const byDate = new Map<string, CashPositionDayInput & { counters_count: number; counted_counters: number }>();
@@ -752,6 +768,7 @@ export async function fetchProductProfit(
     departmentId?: string | null;
     customerId?: string | null;
     supplierId?: string | null;
+    branchId?: string | null;
   },
 ): Promise<ReturnType<typeof summarizeProductProfit>> {
   // Sale lines of completed sales in the range, with the sale's
@@ -769,8 +786,9 @@ export async function fetchProductProfit(
        JOIN retail_sales s ON s.id = i.sale_id
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date`,
-    [from, to],
+        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, to, opts?.branchId ?? null],
   );
   // Returns net the SALE's range (the C5 denormalized definition —
   // the same one A-01 uses — so G ties to the income statement).
@@ -783,8 +801,9 @@ export async function fetchProductProfit(
        JOIN retail_sales s ON s.id = r.sale_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY ri.sale_item_id`,
-    [from, to],
+    [from, to, opts?.branchId ?? null],
   );
   const returnBatches = await client.query(
     `SELECT ri.sale_item_id,
@@ -797,8 +816,9 @@ export async function fetchProductProfit(
        LEFT JOIN stock_batches b ON b.id = rb.batch_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY ri.sale_item_id`,
-    [from, to],
+    [from, to, opts?.branchId ?? null],
   );
   const cogs = await client.query(
     `SELECT sb.sale_item_id,
@@ -809,8 +829,9 @@ export async function fetchProductProfit(
        JOIN retail_sales s ON s.id = i.sale_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY sb.sale_item_id`,
-    [from, to],
+    [from, to, opts?.branchId ?? null],
   );
   const returnsByItem = new Map<string, number>();
   for (const r of returns.rows) returnsByItem.set(r.sale_item_id as string, num(r.returns_paisa));
@@ -931,6 +952,7 @@ export async function fetchCustomerSales(
   // a line in one department ("general" = lines with no
   // department). Same per-sale narrowing, so totals still tie.
   departmentId?: string | null,
+  branchId: string | null = null,
 ): Promise<ReturnType<typeof summarizeCustomerSales>> {
   // Completed bills in the range, by PKT business date — the same
   // range rule as G. A bill with no customer attached aggregates
@@ -943,8 +965,9 @@ export async function fetchCustomerSales(
        LEFT JOIN customers c ON c.id = s.customer_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       ORDER BY s.created_at, s.id`,
-    [from, to],
+    [from, to, branchId],
   );
   // Returns net the SALE's range (the C5 denormalized definition —
   // the same one A-01 and G use — so H ties to the income
@@ -958,8 +981,9 @@ export async function fetchCustomerSales(
        JOIN retail_sales s ON s.id = r.sale_id
       WHERE s.status = 'completed'
         AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
       GROUP BY r.sale_id`,
-    [from, to],
+    [from, to, branchId],
   );
   const returnsBySale = new Map<string, number>();
   for (const r of returns.rows) returnsBySale.set(r.sale_id as string, num(r.returns_paisa));
@@ -1032,6 +1056,7 @@ export async function fetchAccountLedger(
   from: string,
   to: string,
   accountId?: string | null,
+  branchId: string | null = null,
 ): Promise<{
   accounts: AccountLedgerRow[];
   lines: AccountLedgerLine[];
@@ -1051,9 +1076,10 @@ export async function fetchAccountLedger(
        FROM accounts a
        LEFT JOIN journal_lines l ON l.account_id = a.id
        LEFT JOIN journal_entries e ON e.id = l.entry_id
+        AND ($3::uuid IS NULL OR e.branch_id = $3)
       GROUP BY a.id, a.code, a.name, a.type
       ORDER BY a.code`,
-    [from, to],
+    [from, to, branchId],
   );
   const accounts: AccountLedgerRow[] = res.rows.map((r) => {
     const type = r.type as string;
@@ -1083,8 +1109,9 @@ export async function fetchAccountLedger(
          JOIN journal_entries e ON e.id = l.entry_id
         WHERE l.account_id = $1
           AND e.entry_date >= $2::date AND e.entry_date <= $3::date
+          AND ($4::uuid IS NULL OR e.branch_id = $4)
         ORDER BY e.entry_date, e.created_at, e.id`,
-      [accountId, from, to],
+      [accountId, from, to, branchId],
     );
     let running = picked?.opening_paisa ?? 0;
     const type = picked?.type ?? "asset";
@@ -1137,7 +1164,7 @@ export async function fetchAuditTrail(
   tenantId: string,
   from: string,
   to: string,
-  opts?: { action?: string | null; actorId?: string | null },
+  opts?: { action?: string | null; actorId?: string | null; branchId?: string | null },
 ): Promise<{
   rows: AuditTrailRow[];
   total: number;
@@ -1161,6 +1188,13 @@ export async function fetchAuditTrail(
     params.push(opts.actorId);
     where.push(`a.actor_user_id = $${params.length}`);
   }
+  // (Mix audit Dec 17, B2) Branch lock: bound staff see their
+  // branch's audit rows — the row's branch stamp, else the
+  // actor's own branch for legacy unstamped rows.
+  const branchCond = (n: number) =>
+    `($${n}::uuid IS NULL OR a.branch_id = $${n} OR (a.branch_id IS NULL AND EXISTS (SELECT 1 FROM users au WHERE au.id = a.actor_user_id AND au.branch_id = $${n})))`;
+  params.push(opts?.branchId ?? null);
+  where.push(branchCond(params.length));
   const whereSql = where.join(" AND ");
   const totalRes = await client.query(
     `SELECT COUNT(*)::bigint AS n FROM audit_log a WHERE ${whereSql}`,
@@ -1180,8 +1214,9 @@ export async function fetchAuditTrail(
     `SELECT DISTINCT a.action FROM audit_log a
       WHERE a.tenant_id = $1
         AND (${PKT_DATE_A}) >= $2::date AND (${PKT_DATE_A}) <= $3::date
+        AND ${branchCond(4)}
       ORDER BY a.action`,
-    [tenantId, from, to],
+    [tenantId, from, to, opts?.branchId ?? null],
   );
   const actorsRes = await client.query(
     `SELECT DISTINCT ON (u.id) u.id, u.full_name AS name
@@ -1189,8 +1224,9 @@ export async function fetchAuditTrail(
        JOIN users u ON u.id = a.actor_user_id
       WHERE a.tenant_id = $1
         AND (${PKT_DATE_A}) >= $2::date AND (${PKT_DATE_A}) <= $3::date
+        AND ${branchCond(4)}
       ORDER BY u.id, u.full_name`,
-    [tenantId, from, to],
+    [tenantId, from, to, opts?.branchId ?? null],
   );
   return {
     rows: res.rows.map((r) => ({

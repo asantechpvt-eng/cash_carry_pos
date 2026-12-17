@@ -1366,9 +1366,13 @@ export async function fetchStockSummary(
   client: PoolClient,
   today = todayIso(),
   threshold = LOW_STOCK_THRESHOLD,
+  // (Mix audit Dec 17, B6) Branch-scoped dashboard: stock value /
+  // low / expiring counts for the bound branch only (null pool =
+  // main branch, same rule as every stock read).
+  scope?: BranchStockScope | null,
 ) {
   const params: unknown[] = [];
-  const agg = stockAggSql(params, today, null);
+  const agg = stockAggSql(params, today, scope ?? null);
   params.push(threshold, today, EXPIRING_SOON_DAYS);
   const tParam = `$${params.length - 2}`;
   const todayParam = `$${params.length - 1}`;

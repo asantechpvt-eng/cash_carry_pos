@@ -11,6 +11,7 @@ import {
   fetchTenantName,
   parseReportRange,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 import { requirePermission } from "@/lib/retail-permissions";
 
@@ -31,6 +32,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "product-profit");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const profitDenied = await requirePermission(session, "profit_view");
   if (profitDenied) return profitDenied;
   const params = new URL(req.url).searchParams;
@@ -61,6 +64,7 @@ export async function GET(req: Request) {
       departmentId: department ?? null,
       customerId: customerId ?? null,
       supplierId: supplierId ?? null,
+      branchId: branch.branchId,
     })),
   }));
   return NextResponse.json({ from: parsed.from, to: parsed.to, ...report });

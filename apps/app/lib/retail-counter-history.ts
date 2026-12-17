@@ -11,6 +11,16 @@
 // refund, safe drop and bank deposit — so Counter History, My
 // Today and Shift Close read the same record, no scroll hunting.
 import { cashYouShouldHavePaisa } from "./retail-day-close-easy.ts";
+import {
+  summarizeDayClose,
+  type DayCloseSaleRow,
+} from "./retail-day-close.ts";
+import {
+  attributeDrawerEntry,
+  type DrawerActorSaleCounter,
+  type DrawerMoneyEntry,
+  type DrawerSession,
+} from "./retail-drawer-attribution.ts";
 
 export interface CounterSessionHistoryRow {
   id: string;
@@ -29,6 +39,13 @@ export interface CounterSessionHistoryRow {
   cash_sales_paisa: number;
   card_sales_paisa: number;
   credit_sales_paisa: number;
+  /** Other tender buckets (mix audit Dec 17, B3): JazzCash /
+   *  EasyPaisa / bank transfer / COD legs were counted nowhere
+   *  in Counter History, so buckets never tied to net sales. */
+  jazzcash_sales_paisa: number;
+  easypaisa_sales_paisa: number;
+  bank_transfer_sales_paisa: number;
+  cash_on_delivery_sales_paisa: number;
   expected_cash_paisa: number | null;
   counted_cash_paisa: number | null;
   variance_paisa: number | null;
@@ -104,6 +121,12 @@ export interface CounterHistorySummary {
   bills: number;
   net_sales_paisa: number;
   cash_sales_paisa: number;
+  card_sales_paisa: number;
+  credit_sales_paisa: number;
+  jazzcash_sales_paisa: number;
+  easypaisa_sales_paisa: number;
+  bank_transfer_sales_paisa: number;
+  cash_on_delivery_sales_paisa: number;
   variance_paisa: number;
   expenses_paisa: number;
   supplier_payments_paisa: number;
@@ -118,6 +141,12 @@ export function summarizeCounterHistory(
   rows: CounterSessionHistoryRow[],
   tills: { branch_id: string | null; branch_name: string | null; counter_no: number }[] = [],
   today?: string,
+  // (Mix audit Dec 17, B10) Current session state is separate
+  // from the filtered history rows: filtering Yesterday must
+  // not show Session OFF + Open while today is ON. When given,
+  // open_sessions (and cards for counters with no filtered
+  // rows) come from today's sessions, figures stay filtered.
+  currentRows?: CounterSessionHistoryRow[],
 ): CounterHistorySummary[] {
   const byCounter = new Map<string, CounterHistorySummary>();
   // Session ON sirf aaj ki khuli session par (owner Dec 17:
@@ -125,7 +154,7 @@ export function summarizeCounterHistory(
   // Purani unclosed rows aur carried-float row (opened_at null)
   // ON nahi dikhayengi, warna Open Session button bhi gayab.
   const latestByCounter = new Map<string, CounterSessionHistoryRow>();
-  for (const row of rows) {
+  for (const row of currentRows ?? rows) {
     const key = `${row.branch_id ?? ""}::${row.counter_no}`;
     const prev = latestByCounter.get(key);
     if (
@@ -150,6 +179,12 @@ export function summarizeCounterHistory(
         bills: 0,
         net_sales_paisa: 0,
         cash_sales_paisa: 0,
+        card_sales_paisa: 0,
+        credit_sales_paisa: 0,
+        jazzcash_sales_paisa: 0,
+        easypaisa_sales_paisa: 0,
+        bank_transfer_sales_paisa: 0,
+        cash_on_delivery_sales_paisa: 0,
         variance_paisa: 0,
         expenses_paisa: 0,
         supplier_payments_paisa: 0,
@@ -164,6 +199,12 @@ export function summarizeCounterHistory(
     summary.bills += row.bills;
     summary.net_sales_paisa += row.net_sales_paisa;
     summary.cash_sales_paisa += row.cash_sales_paisa;
+    summary.card_sales_paisa += row.card_sales_paisa;
+    summary.credit_sales_paisa += row.credit_sales_paisa;
+    summary.jazzcash_sales_paisa += row.jazzcash_sales_paisa;
+    summary.easypaisa_sales_paisa += row.easypaisa_sales_paisa;
+    summary.bank_transfer_sales_paisa += row.bank_transfer_sales_paisa;
+    summary.cash_on_delivery_sales_paisa += row.cash_on_delivery_sales_paisa;
     summary.variance_paisa += row.variance_paisa ?? 0;
     summary.expenses_paisa += row.expenses_paisa;
     summary.supplier_payments_paisa += row.supplier_payments_paisa;
@@ -193,6 +234,12 @@ export function summarizeCounterHistory(
         bills: 0,
         net_sales_paisa: 0,
         cash_sales_paisa: 0,
+        card_sales_paisa: 0,
+        credit_sales_paisa: 0,
+        jazzcash_sales_paisa: 0,
+        easypaisa_sales_paisa: 0,
+        bank_transfer_sales_paisa: 0,
+        cash_on_delivery_sales_paisa: 0,
         variance_paisa: 0,
         expenses_paisa: 0,
         supplier_payments_paisa: 0,
@@ -204,7 +251,33 @@ export function summarizeCounterHistory(
     }
   }
   for (const [key, latest] of latestByCounter) {
-    const summary = byCounter.get(key);
+    let summary = byCounter.get(key);
+    if (!summary && currentRows) {
+      summary = {
+        branch_id: latest.branch_id,
+        branch_name: latest.branch_name,
+        counter_no: latest.counter_no,
+        sessions: 0,
+        open_sessions: 0,
+        bills: 0,
+        net_sales_paisa: 0,
+        cash_sales_paisa: 0,
+        card_sales_paisa: 0,
+        credit_sales_paisa: 0,
+        jazzcash_sales_paisa: 0,
+        easypaisa_sales_paisa: 0,
+        bank_transfer_sales_paisa: 0,
+        cash_on_delivery_sales_paisa: 0,
+        variance_paisa: 0,
+        expenses_paisa: 0,
+        supplier_payments_paisa: 0,
+        customer_receipts_paisa: 0,
+        receiving_paisa: 0,
+        head_office_out_paisa: 0,
+        last_business_date: null,
+      };
+      byCounter.set(key, summary);
+    }
     if (!summary) continue;
     summary.open_sessions =
       latest.status === "open" &&
@@ -235,9 +308,10 @@ export function summarizeCounterHistory(
 export function normalizeSessionStatuses(
   rows: CounterSessionHistoryRow[],
   today: string,
+  currentRows?: CounterSessionHistoryRow[],
 ): CounterSessionHistoryRow[] {
   const latestByCounter = new Map<string, CounterSessionHistoryRow>();
-  for (const row of rows) {
+  for (const row of currentRows ?? rows) {
     const key = `${row.branch_id ?? ""}::${row.counter_no}`;
     const prev = latestByCounter.get(key);
     if (
@@ -252,11 +326,146 @@ export function normalizeSessionStatuses(
   return rows.map((row) => {
     const key = `${row.branch_id ?? ""}::${row.counter_no}`;
     const isCurrentOpen =
-      latestByCounter.get(key) === row &&
+      (currentRows
+        ? latestByCounter.get(key)?.id === row.id
+        : latestByCounter.get(key) === row) &&
       row.status === "open" &&
       row.opened_at !== null &&
       row.business_date === today;
     const status = isCurrentOpen ? "open" : "closed";
     return status === row.status ? row : { ...row, status };
   });
+}
+
+/** Session key: branch + counter + business date. */
+export function counterSessionKey(
+  branchId: string | null | undefined,
+  counterNo: number,
+  businessDate: string,
+): string {
+  return `${branchId ?? ""}::${counterNo}::${businessDate}`;
+}
+
+export interface CounterHistorySaleBucket {
+  bills: number;
+  net_sales_paisa: number;
+  cash_sales_paisa: number;
+  card_sales_paisa: number;
+  credit_sales_paisa: number;
+  jazzcash_sales_paisa: number;
+  easypaisa_sales_paisa: number;
+  bank_transfer_sales_paisa: number;
+  cash_on_delivery_sales_paisa: number;
+}
+
+/**
+ * (Mix audit Dec 17, B3) Sale buckets per session, computed by
+ * summarizeDayClose itself — the drawer definition. The old SQL
+ * lateral missed partial-sale credit remainders, split card /
+ * credit / JazzCash legs, JazzCash/EasyPaisa/bank bills and
+ * refund direction, so Counter History never tied to the
+ * drawer. Grouping by (branch, counter, date) and running the
+ * one aggregation keeps every surface on the same figures.
+ */
+export function counterHistorySaleBuckets(
+  sales: readonly (DayCloseSaleRow & { business_date: string })[],
+): Map<string, CounterHistorySaleBucket> {
+  const groups = new Map<string, DayCloseSaleRow[]>();
+  for (const sale of sales) {
+    const key = counterSessionKey(
+      sale.branch_id,
+      sale.counter_no,
+      sale.business_date,
+    );
+    const list = groups.get(key) ?? [];
+    list.push(sale);
+    groups.set(key, list);
+  }
+  const out = new Map<string, CounterHistorySaleBucket>();
+  for (const [key, rows] of groups) {
+    const bucket = summarizeDayClose(rows).consolidated;
+    out.set(key, {
+      bills: bucket.bills,
+      net_sales_paisa: bucket.net_sales_paisa,
+      cash_sales_paisa: bucket.cash_paisa,
+      card_sales_paisa: bucket.card_paisa,
+      credit_sales_paisa: bucket.credit_paisa,
+      jazzcash_sales_paisa: bucket.jazzcash_paisa,
+      easypaisa_sales_paisa: bucket.easypaisa_paisa,
+      bank_transfer_sales_paisa: bucket.bank_transfer_paisa,
+      cash_on_delivery_sales_paisa: bucket.cash_on_delivery_paisa,
+    });
+  }
+  return out;
+}
+
+export interface CounterHistoryMoneyBucket {
+  expenses_paisa: number;
+  supplier_payments_paisa: number;
+  customer_receipts_paisa: number;
+  manual_return_refunds_paisa: number;
+}
+
+/**
+ * (Mix audit Dec 17, B4) Drawer money per session via
+ * attributeDrawerEntry — the same attribution My Today / Shift
+ * Close use. The old SQL lateral joined the actor (null-actor
+ * entries dropped), had no role-range guard (a stale owner till
+ * stamp charged Counter 1) and matched legacy entries to every
+ * session the actor opened that day (double-count). Here each
+ * entry lands exactly once: recorded till identity inside the
+ * actor's role range, else the actor's single/live session,
+ * else unattributed (no counter — never guessed, never twice).
+ * A legacy entry with no branch stamp joins the session only
+ * when that (date, counter) exists in exactly one branch.
+ */
+export function counterHistoryMoneyBySession(
+  entries: readonly DrawerMoneyEntry[],
+  sessions: readonly DrawerSession[],
+  actorSaleCounters: readonly DrawerActorSaleCounter[],
+  sessionTriples: readonly {
+    branch_id: string | null;
+    counter_no: number;
+    business_date: string;
+  }[],
+): Map<string, CounterHistoryMoneyBucket> {
+  const branchesByDateCounter = new Map<string, Set<string>>();
+  for (const t of sessionTriples) {
+    const k = `${t.business_date}::${t.counter_no}`;
+    const set = branchesByDateCounter.get(k) ?? new Set<string>();
+    set.add(t.branch_id ?? "");
+    branchesByDateCounter.set(k, set);
+  }
+  const out = new Map<string, CounterHistoryMoneyBucket>();
+  for (const entry of entries) {
+    const counterNo = attributeDrawerEntry(entry, sessions, actorSaleCounters);
+    if (counterNo === null) continue;
+    let branchId = entry.branch_id ?? null;
+    if (branchId === null) {
+      const branches = branchesByDateCounter.get(
+        `${entry.business_date}::${counterNo}`,
+      );
+      if (!branches || branches.size !== 1) continue;
+      branchId = [...branches][0] || null;
+    }
+    const key = counterSessionKey(branchId, counterNo, entry.business_date);
+    let bucket = out.get(key);
+    if (!bucket) {
+      bucket = {
+        expenses_paisa: 0,
+        supplier_payments_paisa: 0,
+        customer_receipts_paisa: 0,
+        manual_return_refunds_paisa: 0,
+      };
+      out.set(key, bucket);
+    }
+    const amount = Math.abs(entry.amount_paisa);
+    if (entry.kind === "expense") bucket.expenses_paisa += amount;
+    else if (entry.kind === "supplier_payment")
+      bucket.supplier_payments_paisa += amount;
+    else if (entry.kind === "customer_receipt")
+      bucket.customer_receipts_paisa += amount;
+    else bucket.manual_return_refunds_paisa += amount;
+  }
+  return out;
 }

@@ -29,6 +29,7 @@ function todayInTenantTz(): string {
 export async function fetchSalesInsights(
   client: PoolClient,
   days: number,
+  branchId: string | null = null,
 ): Promise<SalesInsights> {
   const endDate = todayInTenantTz();
   const dates = dateWindow(endDate, days);
@@ -38,8 +39,9 @@ export async function fetchSalesInsights(
             counter_no, status, total_paisa
        FROM retail_sales
       WHERE ${shiftDateSql("created_at")} >= $1::date
-        AND ${shiftDateSql("created_at")} <= $2::date`,
-    [from, endDate],
+        AND ${shiftDateSql("created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR branch_id = $3)`,
+    [from, endDate, branchId],
   );
   const sales: InsightSaleRow[] = salesRes.rows.map((r) => ({
     date: String(r.day).slice(0, 10),
@@ -56,8 +58,9 @@ export async function fetchSalesInsights(
        LEFT JOIN products p ON p.id = i.product_id
       WHERE s.status = 'completed'
         AND ${shiftDateSql("s.created_at")} >= $1::date
-        AND ${shiftDateSql("s.created_at")} <= $2::date`,
-    [from, endDate],
+        AND ${shiftDateSql("s.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, endDate, branchId],
   );
   const items: InsightItemRow[] = itemsRes.rows.map((r) => ({
     product_id: r.product_id as string,

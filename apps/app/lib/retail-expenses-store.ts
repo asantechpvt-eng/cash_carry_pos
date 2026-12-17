@@ -82,7 +82,7 @@ const LIST_JOINS = `
 
 export async function fetchRetailExpenses(
   client: PoolClient,
-  args: { from: string; to: string; manualOnly?: boolean },
+  args: { from: string; to: string; manualOnly?: boolean; branchId?: string | null },
 ): Promise<{
   expenses: RetailExpenseRow[];
   by_category: ExpenseCategoryTotal[];
@@ -101,6 +101,7 @@ export async function fetchRetailExpenses(
     from: args.from,
     to: args.to,
     manualOnly: args.manualOnly,
+    branchId: args.branchId ?? null,
   });
   const res = await client.query(text, values);
   const expenses: RetailExpenseRow[] = res.rows.map((r) => ({
@@ -135,7 +136,7 @@ export async function fetchRetailExpenses(
  */
 export async function fetchManualExpenseTotalPaisa(
   client: PoolClient,
-  args: { from: string; to: string },
+  args: { from: string; to: string; branchId?: string | null },
 ): Promise<number> {
   const { text, values } = buildManualExpenseTotalQuery(args);
   const res = await client.query(text, values);

@@ -112,7 +112,7 @@ export function CashMovementsCard({
     try {
       const query = new URLSearchParams({ date });
       if (branch !== "all") query.set("branch", branch);
-      if (counter.trim() !== "") query.set("counter", counter.trim());
+      if (counter.trim() !== "") { query.set("counter", counter.trim()); query.set("manage", "1"); }
       const res = await apiGet<MovementsResponse>(`/api/retail/cash/movements?${query.toString()}`);
       setData(res);
     } catch {
@@ -353,7 +353,7 @@ export function ZReportButton({
     try {
       const query = new URLSearchParams({ date });
       if (branch !== "all") query.set("branch", branch);
-      if (counter.trim() !== "") query.set("counter", counter.trim());
+      if (counter.trim() !== "") { query.set("counter", counter.trim()); query.set("manage", "1"); }
       const res = await apiGet<ZReportResponse>(`/api/retail/day-close/z-report?${query.toString()}`);
       setReport(res);
     } catch (e) {

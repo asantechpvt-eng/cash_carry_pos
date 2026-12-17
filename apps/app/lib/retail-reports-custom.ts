@@ -38,6 +38,9 @@ export interface AllItemsFilters {
   /** uuid, or "general" for products with no department. */
   departmentId?: string | null;
   status?: AllItemsStatus | "all" | null;
+  /** (Mix audit Dec 17, B2) Branch lock: qty/value from that
+   *  branch's stock locations only (NULL pool = main branch). */
+  branchId?: string | null;
 }
 
 function num(value: unknown): number {
@@ -122,6 +125,8 @@ export async function fetchAllItemsReport(
         `COALESCE(b.total_qty, 0) > COALESCE(p.low_stock_alert, ${tParam})`,
       );
   }
+  values.push(filters.branchId ?? null);
+  const branchParam = values.length;
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
   const res = await client.query(
     `SELECT p.id, p.sku, p.barcode, p.name, p.brand, p.category, p.base_unit,
@@ -141,7 +146,11 @@ export async function fetchAllItemsReport(
                 CASE WHEN SUM(qty_on_hand) > 0
                      THEN ROUND(SUM(qty_on_hand * cost_paisa) / SUM(qty_on_hand))
                      ELSE NULL END AS average_cost_paisa
-           FROM stock_batches GROUP BY product_id
+           FROM stock_batches sb
+           WHERE ($${branchParam}::uuid IS NULL OR COALESCE(
+                   (SELECT l.branch_id FROM stock_locations l WHERE l.id = sb.location_id),
+                   (SELECT id FROM branches ORDER BY created_at, name LIMIT 1)) = $${branchParam})
+           GROUP BY product_id
        ) b ON b.product_id = p.id
       ${where}
       ORDER BY p.name`,

@@ -10,6 +10,7 @@ import { fetchAllItemsReport } from "@/lib/retail-reports-custom";
 import {
   fetchTenantName,
   requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/all-items?item_id=&supplier_id=&department=&status=
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await requireReportAccess(session, "inventory-snapshot");
   if (denied) return denied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const params = new URL(req.url).searchParams;
   const itemId = params.get("item_id");
   if (itemId !== null && !isUuid(itemId)) {
@@ -57,6 +60,7 @@ export async function GET(req: Request) {
       supplierId: supplierId ?? null,
       departmentId: department ?? null,
       status: (status as "all" | "in" | "low" | "out" | null) ?? null,
+      branchId: branch.branchId,
     }),
   }));
   return NextResponse.json(report);

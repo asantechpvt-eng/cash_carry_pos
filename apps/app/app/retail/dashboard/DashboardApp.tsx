@@ -246,6 +246,10 @@ interface DashboardResponse {
       cash_sales_paisa: number;
       card_sales_paisa: number;
       credit_sales_paisa: number;
+      jazzcash_sales_paisa: number;
+      easypaisa_sales_paisa: number;
+      bank_transfer_sales_paisa: number;
+      cash_on_delivery_sales_paisa: number;
       expected_cash_paisa: number | null;
       counted_cash_paisa: number | null;
       variance_paisa: number | null;
@@ -270,6 +274,12 @@ interface DashboardResponse {
       bills: number;
       net_sales_paisa: number;
       cash_sales_paisa: number;
+      card_sales_paisa: number;
+      credit_sales_paisa: number;
+      jazzcash_sales_paisa: number;
+      easypaisa_sales_paisa: number;
+      bank_transfer_sales_paisa: number;
+      cash_on_delivery_sales_paisa: number;
       variance_paisa: number;
       expenses_paisa: number;
       supplier_payments_paisa: number;
@@ -278,6 +288,8 @@ interface DashboardResponse {
       head_office_out_paisa: number;
       last_business_date: string | null;
     }[];
+    truncated?: boolean;
+    limit?: number;
   };
   // (Phase B/D5) Per-branch stock value + credit outstanding (the
   // D2 gap): stock valued at batch cost, credit attributed FIFO
@@ -1107,10 +1119,10 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const exportCsv = () => {
           const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
           const rs = (paisa: number) => (paisa / 100).toFixed(2);
-          const head = ["Date","Till","Opened By","Status","Opening","Bills","Net Sales","Cash+","Card","Credit","Expense-","Supplier-","Customer+","Receiving+","Head Office-","Refund-","Safe Drop-","Bank Deposit-","Expected Drawer","Counted","Difference"];
-          const lines = visibleSessions.map((x) => [x.business_date, tillLabel(x.counter_no), x.opened_by_name ?? "", x.status, rs(x.opening_float_paisa), x.bills, rs(x.net_sales_paisa), rs(x.cash_sales_paisa), rs(x.card_sales_paisa), rs(x.credit_sales_paisa), rs(-x.expenses_paisa), rs(-x.supplier_payments_paisa), rs(x.customer_receipts_paisa), rs(x.receiving_paisa), rs(-x.head_office_out_paisa), rs(-x.manual_return_refunds_paisa), rs(-x.safe_drops_paisa), rs(-x.bank_deposits_paisa), rs(x.drawer_expected_paisa), x.counted_cash_paisa === null ? "" : rs(x.counted_cash_paisa), x.variance_paisa === null ? "" : rs(x.variance_paisa)].map(esc).join(","));
+          const head = ["Date","Branch","Till","Opened By","Status","Opening","Bills","Net Sales","Cash+","Card","Credit","JazzCash","EasyPaisa","Bank Transfer","COD","Expense-","Supplier-","Customer+","Receiving+","Head Office-","Refund-","Safe Drop-","Bank Deposit-","Expected Drawer","Counted","Difference"];
+          const lines = visibleSessions.map((x) => [x.business_date, x.branch_name ?? "", tillLabel(x.counter_no), x.opened_by_name ?? "", x.status, rs(x.opening_float_paisa), x.bills, rs(x.net_sales_paisa), rs(x.cash_sales_paisa), rs(x.card_sales_paisa), rs(x.credit_sales_paisa), rs(x.jazzcash_sales_paisa), rs(x.easypaisa_sales_paisa), rs(x.bank_transfer_sales_paisa), rs(x.cash_on_delivery_sales_paisa), rs(-x.expenses_paisa), rs(-x.supplier_payments_paisa), rs(x.customer_receipts_paisa), rs(x.receiving_paisa), rs(-x.head_office_out_paisa), rs(-x.manual_return_refunds_paisa), rs(-x.safe_drops_paisa), rs(-x.bank_deposits_paisa), rs(x.drawer_expected_paisa), x.counted_cash_paisa === null ? "" : rs(x.counted_cash_paisa), x.variance_paisa === null ? "" : rs(x.variance_paisa)].map(esc).join(","));
           const tot = (f: (x: typeof visibleSessions[number]) => number) => visibleSessions.reduce((sum, x) => sum + f(x), 0);
-          lines.push(["Total","","","",rs(tot((x)=>x.opening_float_paisa)),tot((x)=>x.bills),rs(tot((x)=>x.net_sales_paisa)),rs(tot((x)=>x.cash_sales_paisa)),rs(tot((x)=>x.card_sales_paisa)),rs(tot((x)=>x.credit_sales_paisa)),rs(-tot((x)=>x.expenses_paisa)),rs(-tot((x)=>x.supplier_payments_paisa)),rs(tot((x)=>x.customer_receipts_paisa)),rs(tot((x)=>x.receiving_paisa)),rs(-tot((x)=>x.head_office_out_paisa)),rs(-tot((x)=>x.manual_return_refunds_paisa)),rs(-tot((x)=>x.safe_drops_paisa)),rs(-tot((x)=>x.bank_deposits_paisa)),rs(tot((x)=>x.drawer_expected_paisa)),"",""].map(esc).join(","));
+          lines.push(["Total","","","","",rs(tot((x)=>x.opening_float_paisa)),tot((x)=>x.bills),rs(tot((x)=>x.net_sales_paisa)),rs(tot((x)=>x.cash_sales_paisa)),rs(tot((x)=>x.card_sales_paisa)),rs(tot((x)=>x.credit_sales_paisa)),rs(tot((x)=>x.jazzcash_sales_paisa)),rs(tot((x)=>x.easypaisa_sales_paisa)),rs(tot((x)=>x.bank_transfer_sales_paisa)),rs(tot((x)=>x.cash_on_delivery_sales_paisa)),rs(-tot((x)=>x.expenses_paisa)),rs(-tot((x)=>x.supplier_payments_paisa)),rs(tot((x)=>x.customer_receipts_paisa)),rs(tot((x)=>x.receiving_paisa)),rs(-tot((x)=>x.head_office_out_paisa)),rs(-tot((x)=>x.manual_return_refunds_paisa)),rs(-tot((x)=>x.safe_drops_paisa)),rs(-tot((x)=>x.bank_deposits_paisa)),rs(tot((x)=>x.drawer_expected_paisa)),"",""].map(esc).join(","));
           const blob = new Blob([[head.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
@@ -1423,6 +1435,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           {stat("Cash Sale +", formatPaisa(latest.cash_sales_paisa), "text-emerald-600")}
                           {stat("Card", formatPaisa(latest.card_sales_paisa))}
                           {stat("Credit", formatPaisa(latest.credit_sales_paisa))}
+                          {stat("JazzCash", formatPaisa(latest.jazzcash_sales_paisa))}
+                          {stat("EasyPaisa/Bank/COD", formatPaisa(latest.easypaisa_sales_paisa + latest.bank_transfer_sales_paisa + latest.cash_on_delivery_sales_paisa))}
                           {stat("Expense -", minus(latest.expenses_paisa), "text-red-600")}
                           {stat("Supplier -", minus(latest.supplier_payments_paisa), "text-red-600")}
                           {stat("Customer +", formatPaisa(latest.customer_receipts_paisa), "text-emerald-600")}
@@ -1462,6 +1476,11 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 <span className="text-[11px] font-semibold text-muted">
                   {visibleSessions.length === 0 ? "0 sessions" : `${page * PAGE + 1}–${Math.min(visibleSessions.length, page * PAGE + PAGE)} of ${visibleSessions.length} sessions`}
                 </span>
+                {data.counter_history?.truncated && (
+                  <span className="text-[11px] font-bold text-red-600">
+                    Showing latest {data.counter_history.limit ?? 300} sessions — narrow the date range for older sessions.
+                  </span>
+                )}
                 <div className="ml-auto flex items-center gap-1">
                   <button type="button" className={btnGhostCls} disabled={page <= 0} onClick={() => setHistoryPage(page - 1)}>← Prev</button>
                   <span className="text-[11px] font-bold text-muted">{page + 1}/{pageCount}</span>
@@ -1476,6 +1495,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                     <thead className={theadCls}>
                       <tr>
                         <th className={th}>Date</th>
+                        <th className={th}>Branch</th>
                         <th className={th}>Till</th>
                         <th className={th}>Opened By</th>
                         <th className={th}>Status</th>
@@ -1485,6 +1505,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         <th className={thN} title="Cash sale (Cash+)">Cash+</th>
                         <th className={thN}>Card</th>
                         <th className={thN}>Credit</th>
+                        <th className={thN} title="JazzCash + EasyPaisa + Bank Transfer + COD">Other</th>
                         <th className={thN} title="Expense (Cash-)">Exp-</th>
                         <th className={thN} title="Supplier payment (Cash-)">Supp-</th>
                         <th className={thN} title="Customer receipt (Cash+)">Rcpt+</th>
@@ -1502,6 +1523,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                       {pageSessions.map((x) => (
                         <tr key={x.id} className={trCls}>
                           <td className={td}>{x.business_date}</td>
+                          <td className={td}>{x.branch_name ?? "—"}</td>
                           <td className={`${td} font-bold text-ink`}>{tillLabel(x.counter_no)}</td>
                           <td className={td}>{x.opened_by_name ?? "—"}</td>
                           <td className={td}>
@@ -1513,6 +1535,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <td className={`${tdN} font-bold text-emerald-600`}>{formatPaisa(x.cash_sales_paisa)}</td>
                           <td className={tdN}>{formatPaisa(x.card_sales_paisa)}</td>
                           <td className={tdN}>{formatPaisa(x.credit_sales_paisa)}</td>
+                          <td className={tdN}>{formatPaisa(x.jazzcash_sales_paisa + x.easypaisa_sales_paisa + x.bank_transfer_sales_paisa + x.cash_on_delivery_sales_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.expenses_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.supplier_payments_paisa)}</td>
                           <td className={`${tdN} text-emerald-600`}>{formatPaisa(x.customer_receipts_paisa)}</td>
@@ -1532,13 +1555,14 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         const tot = (f: (x: typeof visibleSessions[number]) => number) => visibleSessions.reduce((sum, x) => sum + f(x), 0);
                         return (
                           <tr className="border-t border-line2 font-extrabold text-ink">
-                            <td className={td} colSpan={4}>Total · {visibleSessions.length} sessions</td>
+                            <td className={td} colSpan={5}>Total · {visibleSessions.length} sessions</td>
                             <td className={tdN}>{formatPaisa(tot((x) => x.opening_float_paisa))}</td>
                             <td className={tdN}>{tot((x) => x.bills)}</td>
                             <td className={tdN}>{formatPaisa(tot((x) => x.net_sales_paisa))}</td>
                             <td className={`${tdN} text-emerald-600`}>{formatPaisa(tot((x) => x.cash_sales_paisa))}</td>
                             <td className={tdN}>{formatPaisa(tot((x) => x.card_sales_paisa))}</td>
                             <td className={tdN}>{formatPaisa(tot((x) => x.credit_sales_paisa))}</td>
+                            <td className={tdN}>{formatPaisa(tot((x) => x.jazzcash_sales_paisa + x.easypaisa_sales_paisa + x.bank_transfer_sales_paisa + x.cash_on_delivery_sales_paisa))}</td>
                             <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.expenses_paisa))}</td>
                             <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.supplier_payments_paisa))}</td>
                             <td className={`${tdN} text-emerald-600`}>{formatPaisa(tot((x) => x.customer_receipts_paisa))}</td>

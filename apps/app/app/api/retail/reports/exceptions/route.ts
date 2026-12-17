@@ -11,6 +11,7 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { fetchCashierExceptions } from "@/lib/retail-exceptions-store";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { resolveReportBranch } from "@/lib/retail-report-route";
 
 // GET /api/retail/reports/exceptions?from=YYYY-MM-DD&to=YYYY-MM-DD&cashier=<id>
 // — the cashier exception report (165, Phase 2): per cashier per
@@ -31,6 +32,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const permDenied = await requirePermission(session, "report:cashier-exceptions");
   if (permDenied) return permDenied;
+  const branch = await resolveReportBranch(session, new URL(req.url).searchParams.get("branch"));
+  if ("denied" in branch) return branch.denied;
 
   const params = new URL(req.url).searchParams;
   const to = params.get("to") ?? currentShiftDate();
@@ -54,7 +57,7 @@ export async function GET(req: Request) {
   }
 
   const rows = await withTenant(session.tenantId, (client) =>
-    fetchCashierExceptions(client, from, to, cashierId),
+    fetchCashierExceptions(client, from, to, cashierId, branch.branchId),
   );
   return NextResponse.json({ from, to, rows });
 }

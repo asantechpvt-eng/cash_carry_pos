@@ -222,7 +222,7 @@ test("the manual-only list query carries the manual predicate", () => {
   });
   assert.ok(q.text.includes(MANUAL_EXPENSE_CATEGORY_SQL));
   assert.match(q.text, /salaries.*stock purchases/s);
-  assert.deepEqual(q.values, ["2026-11-01", "2026-11-09"]);
+  assert.deepEqual(q.values, ["2026-11-01", "2026-11-09", null]);
   assert.match(q.text, /ORDER BY e\.expense_date DESC, e\.created_at DESC/);
 });
 
@@ -233,7 +233,7 @@ test("the default list query has no manual predicate (Reports unchanged)", () =>
     to: "2026-11-09",
   });
   assert.equal(q.text.includes("salaries"), false);
-  assert.deepEqual(q.values, ["2026-11-01", "2026-11-09"]);
+  assert.deepEqual(q.values, ["2026-11-01", "2026-11-09", null]);
 });
 
 test("the manual month-total query is the dashboard KPI definition", () => {
@@ -244,7 +244,7 @@ test("the manual month-total query is the dashboard KPI definition", () => {
   assert.ok(q.text.includes(MANUAL_EXPENSE_CATEGORY_SQL));
   assert.match(q.text, /e\.status = 'active'/);
   assert.match(q.text, /COALESCE\(SUM\(e\.amount_paisa\), 0\)/);
-  assert.deepEqual(q.values, ["2026-11-01", "2026-11-09"]);
+  assert.deepEqual(q.values, ["2026-11-01", "2026-11-09", null]);
 });
 
 test("dashboard month total equals the Expenses page This Month total", () => {
