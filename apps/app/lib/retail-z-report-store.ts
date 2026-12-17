@@ -35,7 +35,6 @@ import { shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
   fetchDrawerAttribution,
-  manualReturnRows,
   returnedRefundElsewhereSql,
 } from "@/lib/retail-drawer-attribution-store";
 

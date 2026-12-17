@@ -19,7 +19,7 @@
 
 import { createServer } from "node:http";
 import { execFile, spawn } from "node:child_process";
-import { writeFileSync, unlinkSync } from "node:fs";
+import { writeFileSync, unlinkSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -322,7 +322,36 @@ export function isPrivateClient(address) {
   );
 }
 
-export function startPrinter({ port = 8080, env = process.env } = {}) {
+// Owner-disconnected counter (slice D): the main computer's
+// printer refuses it too — only /status (heartbeat) answers.
+// Reads the same counter-access.json the gate uses, per request,
+// so Connect/Disconnect applies immediately.
+export function printerAddressBlocked(address, { accessFile, registryFile } = {}) {
+  const normalize = (a) => {
+    if (typeof a !== "string") return null;
+    let v = a.trim().toLowerCase();
+    if (v.startsWith("::ffff:")) v = v.slice(7);
+    if (v === "::1") v = "127.0.0.1";
+    return v || null;
+  };
+  const me = normalize(address);
+  if (!me || me === "127.0.0.1" || !accessFile) return false;
+  try {
+    const store = JSON.parse(readFileSync(accessFile, "utf8"));
+    let registry = { counters: {} };
+    try { registry = JSON.parse(readFileSync(registryFile, "utf8")); } catch { /* none */ }
+    for (const [key, entry] of Object.entries(store?.blocked || {})) {
+      const addresses = [
+        ...(Array.isArray(entry?.addresses) ? entry.addresses : []),
+        registry?.counters?.[key]?.address,
+      ];
+      if (addresses.some((a) => normalize(a) === me)) return true;
+    }
+  } catch { /* no access file yet: nobody is disconnected */ }
+  return false;
+}
+
+export function startPrinter({ port = 8080, env = process.env, accessFile = null, registryFile = null } = {}) {
   const server = createServer(async (req, res) => {
     if (!isPrivateClient(req.socket?.remoteAddress)) {
       res.writeHead(403, { "Content-Type": "application/json" });
@@ -353,6 +382,10 @@ export function startPrinter({ port = 8080, env = process.env } = {}) {
       res.end(JSON.stringify(obj));
     };
     const url = new URL(req.url || "/", "http://127.0.0.1");
+    if (url.pathname !== "/status" &&
+        printerAddressBlocked(req.socket?.remoteAddress, { accessFile, registryFile })) {
+      return json(403, { ok: false, error: "Main server disconnected.", disconnected: true });
+    }
     try {
       if (req.method === "GET" && url.pathname === "/status") {
         return json(200, { ok: true, version: PRINTER_VERSION, platform: process.platform });

@@ -290,3 +290,26 @@ test("C3 bill-referenced return carries original client_ref and line identity", 
   });
   assert.equal(payload.syncSnapshot.returnTotalPaisa, 9000);
 });
+
+// Slice D (249): the printed invoice number rides the payload so
+// live can keep it or renumber with the printed reference kept.
+test("printed invoice number is carried exactly; missing stays null", () => {
+  const base = {
+    client_ref: "bill-inv", branch_id: "branch-1", counter_no: 2,
+    payment_method: "cash", payment_status: "paid", sale_date: "2026-12-17",
+    subtotal_paisa: 10000, discount_paisa: 0, total_paisa: 10000,
+    given_paisa: 10000,
+  };
+  const items = [{
+    product_id: "prod-1", unit_id: null, qty: 1,
+    unit_price_paisa: 10000, discount_paisa: 0, line_total_paisa: 10000,
+  }];
+  assert.equal(
+    buildSaleSyncPayload({ ...base, invoice_no: "105" }, items).printedInvoiceNo,
+    105,
+  );
+  assert.equal(
+    buildSaleSyncPayload({ ...base, invoice_no: null }, items).printedInvoiceNo,
+    null,
+  );
+});

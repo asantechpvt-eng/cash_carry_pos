@@ -1137,6 +1137,9 @@ export interface SyncSnapshot {
   taxInclusive: boolean;
   returnTotalPaisa: number;
   returnCreditReversedPaisa: number;
+  /** Invoice number as printed offline (249). Null for payloads
+   *  from older app versions that did not carry it. */
+  printedInvoiceNo: number | null;
   lines: SyncSnapshotLine[];
 }
 
@@ -1251,9 +1254,21 @@ export function parseSyncSnapshot(
       notForDiscount: l.notForDiscount === true,
     });
   }
+  let printedInvoiceNo: number | null = null;
+  if (s.printedInvoiceNo !== undefined && s.printedInvoiceNo !== null) {
+    if (
+      typeof s.printedInvoiceNo !== "number" ||
+      !Number.isInteger(s.printedInvoiceNo) ||
+      s.printedInvoiceNo <= 0
+    ) {
+      return { error: "syncSnapshot.printedInvoiceNo must be a positive whole number" };
+    }
+    printedInvoiceNo = s.printedInvoiceNo;
+  }
   const snapshot: SyncSnapshot = {
     version: 1,
     ...nums,
+    printedInvoiceNo,
     couponId,
     taxRatePercent: s.taxRatePercent,
     taxInclusive: s.taxInclusive,

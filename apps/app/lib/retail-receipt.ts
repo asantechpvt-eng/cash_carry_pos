@@ -244,6 +244,11 @@ export interface RetailReceipt {
   branchAddress: string | null;
   branchPhone: string | null;
   billRef: string;
+  /** (249) Invoice number as printed offline, present only when
+   *  sync renumbered the bill on live (printed != live). The slip
+   *  design is frozen, so this rides the receipt data for the
+   *  bill view / audit; the printed reference is never lost. */
+  printedInvoiceRef?: string | null;
   createdAt: string;
   counterNo: number;
   cashierName: string | null;
@@ -345,6 +350,18 @@ export function billRefForSale(saleId: string, invoiceNo?: number | string | nul
   return saleId.replace(/-/g, "").slice(0, 8).toUpperCase();
 }
 
+/** (249) The printed offline reference, only when it differs
+ *  from the live invoice number (sync renumbered the bill). */
+export function printedInvoiceRefForSale(
+  sale: { invoice_no?: number | string | null; printed_invoice_no?: number | string | null },
+): string | null {
+  const printed = Number(sale.printed_invoice_no);
+  const live = Number(sale.invoice_no);
+  if (!Number.isFinite(printed) || printed <= 0) return null;
+  if (Number.isFinite(live) && Math.trunc(live) === Math.trunc(printed)) return null;
+  return String(Math.trunc(printed));
+}
+
 /** Quantities are numeric(14,3): whole numbers print plain, fractions
  *  print trimmed (2.500 -> "2.5", 0.250 -> "0.25"). */
 export function formatReceiptQty(qty: number): string {
@@ -433,6 +450,7 @@ export function shapeRetailReceipt(
     branchAddress: name(sale.branch_address) ?? name(context.branchAddress),
     branchPhone: name(sale.branch_phone) ?? name(context.branchPhone),
     billRef: billRefForSale(sale.id, (sale as { invoice_no?: number | string | null }).invoice_no),
+    printedInvoiceRef: printedInvoiceRefForSale(sale as { invoice_no?: number | string | null; printed_invoice_no?: number | string | null }),
     createdAt: sale.created_at,
     counterNo: Math.trunc(num(sale.counter_no)) || 1,
     cashierName: name(sale.cashier_name) ?? name(context.cashierName),
@@ -704,6 +722,7 @@ export function shapeReturnReceipt(
     branchAddress: name(sale.branch_address) ?? name(context.branchAddress),
     branchPhone: name(sale.branch_phone) ?? name(context.branchPhone),
     billRef: billRefForSale(sale.id, (sale as { invoice_no?: number | string | null }).invoice_no),
+    printedInvoiceRef: printedInvoiceRefForSale(sale as { invoice_no?: number | string | null; printed_invoice_no?: number | string | null }),
     createdAt: ret.created_at,
     counterNo: Math.trunc(num(sale.counter_no)) || 1,
     cashierName: name(sale.cashier_name) ?? name(context.cashierName),

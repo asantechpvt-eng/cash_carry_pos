@@ -184,3 +184,69 @@ test("download hang par timeout, counter phansta nahi (owner Dec 16)", async () 
     await new Promise((r) => server.close(r));
   }
 });
+
+// Integrity audit Dec 18: hash alone travels the same channel as
+// the package. A signed manifest verifies against the owner
+// public key; tampered signature/identity refuses; unsigned is
+// rollout-only and refuses once signatures are required. A
+// disconnected counter gets no update from the main computer.
+test("signed manifest verifies; tamper refuses; unsigned gated by required flag", async () => {
+  const { generateKeyPairSync, sign } = require("node:crypto");
+  const {
+    updateSignaturePayload, verifyUpdateSignature, assertUpdateSignature,
+  } = require("./lan-update.cjs");
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
+  const manifest = {
+    app: "cash-carry-offline-pos", version: "1.1.82",
+    file: packageFileName("1.1.82"), size: 12345, sha256: "a".repeat(64),
+  };
+  manifest.signature = sign(null, updateSignaturePayload(manifest), privateKey)
+    .toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  assert.equal(verifyUpdateSignature(manifest, publicKeyPem), true);
+  assert.equal(assertUpdateSignature(manifest, { publicKeyPem }), "signed");
+  // Same signature, different package identity: refuses.
+  assert.equal(verifyUpdateSignature({ ...manifest, sha256: "b".repeat(64) }, publicKeyPem), false);
+  assert.throws(
+    () => assertUpdateSignature({ ...manifest, version: "1.1.83" }, { publicKeyPem }),
+    /signature did not verify/,
+  );
+  // Attacker key: refuses.
+  const attacker = generateKeyPairSync("ed25519");
+  const forged = {
+    ...manifest,
+    signature: sign(null, updateSignaturePayload(manifest), attacker.privateKey)
+      .toString("base64url"),
+  };
+  assert.equal(verifyUpdateSignature(forged, publicKeyPem), false);
+  // Unsigned: rollout passes, required refuses.
+  const unsigned = { ...manifest, signature: undefined };
+  assert.equal(assertUpdateSignature(unsigned, { publicKeyPem }), "unsigned");
+  assert.throws(
+    () => assertUpdateSignature(unsigned, { required: true, publicKeyPem }),
+    /not signed/,
+  );
+});
+
+test("disconnected counter is refused the LAN update package", async (t) => {
+  const dir = tempDir();
+  const src = join(dir, "src.exe");
+  writeFileSync(src, randomBytes(10_000));
+  await storeUpdatePackage({ sourceFile: src, version: "1.1.82", dir });
+  const server = createLanUpdateServer({
+    dir, version: "1.1.82", isBlockedAddress: () => true,
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const port = server.address().port;
+  // No manifest is handed to a disconnected counter.
+  assert.equal(
+    await checkLanUpdate({ host: "127.0.0.1", port, currentVersion: "1.1.81" }),
+    null,
+  );
+  const versionRes = await fetch(`http://127.0.0.1:${port}/version.json`);
+  assert.equal(versionRes.status, 403);
+  assert.equal((await versionRes.json()).disconnected, true);
+  const res = await fetch(`http://127.0.0.1:${port}/package.exe`);
+  assert.equal(res.status, 403);
+});

@@ -18,7 +18,9 @@ const firewall = require("./firewall.cjs");
 const { ensureAutoLaunch } = require("./startup.cjs");
 const {
   parseAccessStore, isBlocked, setAccess, buildSystemsList,
+  recordBlockedAddress, isAddressBlocked,
 } = require("./connected-systems.cjs");
+const { createCounterGate, INTERNAL_APP_PORT } = require("./counter-gate.cjs");
 const {
   parseRoleConfig, roleConfigFor, resetRoleConfig,
 } = require("./role-config.cjs");
@@ -102,6 +104,51 @@ function connectedSystemsNow() {
       registry, seen: seenCounters, access: readCounterAccess(),
     }),
   };
+}
+
+// Server-side disconnect enforcement: the POS app listens on
+// loopback only (INTERNAL_APP_PORT); counters reach it through
+// the gate on APP_PORT, which refuses a disconnected counter on
+// every request except heartbeat. The access file is re-read
+// when it changes, so Connect/Disconnect applies immediately
+// and survives restarts of both computers.
+let counterGate = null;
+let accessCache = { mtimeMs: -1, store: parseAccessStore(null), registry: { counters: {} } };
+function counterAddressBlocked(address) {
+  try {
+    const accessFile = COUNTER_ACCESS_FILE();
+    const registryFile = join(DATA_DIR, "Counters", "registry.json");
+    const mtimeMs = Math.max(
+      statSync(accessFile).mtimeMs,
+      (() => { try { return statSync(registryFile).mtimeMs; } catch { return 0; } })(),
+    );
+    if (mtimeMs !== accessCache.mtimeMs) {
+      let registry = { counters: {} };
+      try { registry = JSON.parse(readFileSync(registryFile, "utf8")); } catch { /* none yet */ }
+      accessCache = { mtimeMs, store: readCounterAccess(), registry };
+    }
+  } catch {
+    accessCache = { mtimeMs: -1, store: readCounterAccess(), registry: { counters: {} } };
+  }
+  return isAddressBlocked(accessCache.store, accessCache.registry, address);
+}
+function startCounterGate() {
+  if (counterGate) return;
+  counterGate = createCounterGate({
+    targetPort: INTERNAL_APP_PORT,
+    isBlockedAddress: counterAddressBlocked,
+    log,
+  });
+  counterGate.on("error", () => {
+    // Port held by a previous version still serving directly:
+    // keep retrying so enforcement starts the moment it exits
+    // (the startup heal removes it on version mismatch).
+    counterGate = null;
+    setTimeout(startCounterGate, 5_000).unref?.();
+  });
+  counterGate.listen(APP_PORT, "0.0.0.0", () => {
+    log(`Counter gate open on port ${APP_PORT}; disconnected counters are refused by the main computer.`);
+  });
 }
 
 function log(msg) {
@@ -340,7 +387,7 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
         return fail(`POS app did not open within ${Math.round(timeoutMs / 1000)} seconds.`);
       }
       const req = http.get(
-        { host: "127.0.0.1", port: APP_PORT, path: "/api/health", timeout: 3000 },
+        { host: "127.0.0.1", port: INTERNAL_APP_PORT, path: "/api/health", timeout: 3000 },
         (res) => {
           lastStatus = res.statusCode;
           res.resume();
@@ -385,7 +432,7 @@ function runCommand(cmd, args, timeoutMs = 20_000) {
 async function healStartupProcesses(reason) {
   healingStartup = true;
   const [appPortOpen, dbPortOpen, printerPortOpen] = await Promise.all([
-    portOpen(APP_PORT), portOpen(activePgPort()), portOpen(PRINTER_PORT),
+    portOpen(INTERNAL_APP_PORT), portOpen(activePgPort()), portOpen(PRINTER_PORT),
   ]);
   log(startupReason({
     attempt: reason.attempt,
@@ -419,7 +466,7 @@ async function healStartupProcesses(reason) {
   }
   killStaleLauncher();
   for (let i = 0; i < 30; i++) {
-    if (!(await portOpen(APP_PORT)) && !(await portOpen(activePgPort()))) break;
+    if (!(await portOpen(INTERNAL_APP_PORT)) && !(await portOpen(activePgPort()))) break;
     await new Promise((r) => setTimeout(r, 500));
   }
   healingStartup = false;
@@ -470,7 +517,8 @@ function startLauncher() {
     OFFLINE_SEED_DIR: DATA_DIR,
     OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
     OFFLINE_APP_SERVER: join(RES, "app", "apps", "app", "server.js"),
-    OFFLINE_APP_PORT: String(APP_PORT),
+    OFFLINE_APP_PORT: String(INTERNAL_APP_PORT),
+    OFFLINE_APP_HOST: "127.0.0.1",
     OFFLINE_PG_PORT: String(activePgPort()),
     OFFLINE_PRINTER_PORT: String(PRINTER_PORT),
     OFFLINE_VERSION: VERSION,
@@ -896,7 +944,9 @@ function checkForUpdates(manual) {
 function startLanUpdateServer() {
   if (lanUpdateServer) return;
   const dir = join(DATA_DIR, "updates");
-  lanUpdateServer = createLanUpdateServer({ dir, version: VERSION, log });
+  lanUpdateServer = createLanUpdateServer({
+    dir, version: VERSION, log, isBlockedAddress: counterAddressBlocked,
+  });
   lanUpdateServer.listen(LAN_UPDATE_PORT, () => {
     log(`Main computer serves update v${VERSION} to counters on the shop network (port ${LAN_UPDATE_PORT}).`);
   });
@@ -1289,7 +1339,10 @@ ipcMain.handle("offline:set-counter-access", (event, key, allowed) => {
   const cleanKey = String(key || "").trim();
   if (!cleanKey) return { ok: false, error: "Counter not found. Please refresh the list." };
   const before = connectedSystemsNow().systems.find((x) => x.key === cleanKey);
-  const store = setAccess(readCounterAccess(), cleanKey, allowed === true, before?.name);
+  const store = setAccess(
+    readCounterAccess(), cleanKey, allowed === true, before?.name,
+    new Date(), before?.address || null,
+  );
   writeCounterAccess(store);
   log(allowed === true
     ? `Counter connected from main computer: ${before?.name || cleanKey}.`
@@ -1375,7 +1428,15 @@ function startDiscoveryResponder() {
       hostname: request.hostname, address: rinfo.address,
       version: request.version, lastSeenAt: Date.now(),
     });
-    const disconnected = isBlocked(readCounterAccess(), seenKey);
+    let accessStore = readCounterAccess();
+    const disconnected = isBlocked(accessStore, seenKey);
+    if (disconnected) {
+      const updated = recordBlockedAddress(accessStore, seenKey, rinfo.address);
+      if (updated !== accessStore) {
+        accessStore = updated;
+        try { writeCounterAccess(updated); } catch { /* gate also reads registry */ }
+      }
+    }
     let counterName = null;
     try {
       const backup = await backupModule();
@@ -1927,6 +1988,7 @@ async function boot() {
   }
   currentRole = roleCfg.role;
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
+  startCounterGate();
   startDiscoveryResponder();
   startLanUpdateServer();
   const splash = splashWindow();
@@ -1951,10 +2013,10 @@ async function boot() {
   for (let attempt = 0; attempt < STARTUP_ATTEMPTS.length; attempt++) {
     const plan = STARTUP_ATTEMPTS[attempt];
     try {
-      let alreadyRunning = attempt === 0 && await probeMain("127.0.0.1", APP_PORT);
+      let alreadyRunning = attempt === 0 && await probeMain("127.0.0.1", INTERNAL_APP_PORT);
       if (alreadyRunning) {
         const runningVersion = await new Promise((resolveVersion) => {
-          const req = http.get({ host: "127.0.0.1", port: APP_PORT, path: "/api/health", timeout: 3000 }, (res) => {
+          const req = http.get({ host: "127.0.0.1", port: INTERNAL_APP_PORT, path: "/api/health", timeout: 3000 }, (res) => {
             let raw = "";
             res.on("data", (d) => { raw += d; });
             res.on("end", () => { try { resolveVersion(JSON.parse(raw)?.version || null); } catch { resolveVersion(null); } });
@@ -1967,6 +2029,15 @@ async function boot() {
           alreadyRunning = false;
           await healStartupProcesses({ attempt, label: plan.label, message: "old POS version still running", lastStatus: 200 });
         }
+      }
+      if (!alreadyRunning && attempt === 0 &&
+          await probeMain("127.0.0.1", APP_PORT)) {
+        // Something answers on the LAN port while the internal
+        // app is down: a previous version serving counters
+        // directly, with no disconnect gate. Heal it away so the
+        // gate can take the port; shop data is never touched.
+        log("Previous POS still serving the counter port directly; healing so the counter gate can open.");
+        await healStartupProcesses({ attempt, label: plan.label, message: "previous POS on counter port", lastStatus: 200 });
       }
       if (alreadyRunning) log("POS already running on this computer; opening it.");
       else { killStaleLauncher(); startLauncher(); }

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   billRefForSale,
+  printedInvoiceRefForSale,
   formatReceiptQty,
   shapeManualReturnReceipt,
   shapeRetailReceipt,
@@ -764,4 +765,13 @@ test("per-line discount (194): DISC = manual + scheme, TOTAL fully net, item-lev
   );
   assert.equal(r4.lines[0].discountPaisa, 1000);
   assert.equal(r4.lines[0].lineTotalPaisa, 44000);
+});
+
+// Slice D (249): printed reference shows only when sync
+// renumbered the bill; same number stays silent.
+test("printedInvoiceRefForSale: renumbered only", () => {
+  assert.equal(printedInvoiceRefForSale({ invoice_no: 140, printed_invoice_no: 105 }), "105");
+  assert.equal(printedInvoiceRefForSale({ invoice_no: 105, printed_invoice_no: 105 }), null);
+  assert.equal(printedInvoiceRefForSale({ invoice_no: 105, printed_invoice_no: null }), null);
+  assert.equal(printedInvoiceRefForSale({ invoice_no: "140", printed_invoice_no: "105" }), "105");
 });

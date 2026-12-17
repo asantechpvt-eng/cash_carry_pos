@@ -246,6 +246,23 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
           ).catch(() => {});
         }
       }
+      // Invoice mapping (249): when live renumbered the bill
+      // (printed number already used on live), keep the mapping
+      // on the outbox row so the local printed number and the
+      // live number can always be tied together. The local sale
+      // keeps its printed number; nothing is rewritten.
+      if (body.renumbered && body.invoiceNo) {
+        await client.query(
+          `UPDATE offline_outbox
+              SET payload = payload || $2::jsonb
+            WHERE entity = $1 AND entity_id = $3`,
+          [row.entity, JSON.stringify({
+            liveInvoiceNo: body.invoiceNo,
+            printedInvoiceNo: body.printedInvoiceNo ?? null,
+          }), row.entity_id],
+        ).catch(() => {});
+        log(`[sync] invoice renumbered on live: printed ${body.printedInvoiceNo} -> live ${body.invoiceNo} (printed reference kept)`);
+      }
       return { ok: true, duplicate: body.duplicate === true };
     };
 
