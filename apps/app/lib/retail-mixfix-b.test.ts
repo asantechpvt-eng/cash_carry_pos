@@ -16,6 +16,14 @@ import {
 import { reportBranchDecision } from "./retail-report-branch.ts";
 import { allReports } from "./retail-reports-hub.ts";
 import { pickTillCounterNo } from "./retail-device-counter.ts";
+import {
+  counterHistoryMoneyBySession,
+  counterHistorySaleBuckets,
+  counterSessionKey,
+  normalizeSessionStatuses,
+  summarizeCounterHistory,
+  type CounterSessionHistoryRow,
+} from "./retail-counter-history.ts";
 
 const read = (rel: string) =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -146,4 +154,122 @@ test("B5: cashier ?counter= override never opens another till", () => {
   const counts = read("../app/api/retail/day-close/cash-counts/route.ts");
   assert.ok(counts.includes("ownCounterNo"));
   assert.ok(counts.includes("fetchCashCounts(client, date, requestedBranchId, ownCounterNo)"));
+});
+
+test("B3: Counter History buckets tie to drawer exact figures", () => {
+  // Rupees x100 = paisa. Card 1000 refund 200 + partial cash
+  // 1000 received 400 + JazzCash 1000 + split 1000 (cash 300 /
+  // credit 700) => net 3800, cash 500, card 1000, credit 1300.
+  const base = {
+    branch_id: "b1",
+    counter_no: 1,
+    business_date: "2026-12-17",
+    cashier_user_id: "u1",
+    cashier_name: "Counter 1",
+    status: "completed",
+    subtotal_paisa: 100000,
+    discount_paisa: 0,
+    total_paisa: 100000,
+  };
+  const buckets = counterHistorySaleBuckets([
+    { ...base, payment_method: "card", amount_received_paisa: 100000, returned_paisa: 20000, returned_refund_paisa: 20000 },
+    { ...base, payment_method: "cash", amount_received_paisa: 40000 },
+    { ...base, payment_method: "jazzcash", amount_received_paisa: 100000 },
+    {
+      ...base,
+      payment_method: "split",
+      amount_received_paisa: 30000,
+      split_legs: [
+        { method: "cash", amountPaisa: 30000 },
+        { method: "credit", amountPaisa: 70000 },
+      ],
+    },
+  ]);
+  const b = buckets.get(counterSessionKey("b1", 1, "2026-12-17"))!;
+  assert.equal(b.bills, 4);
+  assert.equal(b.net_sales_paisa, 380000);
+  assert.equal(b.cash_sales_paisa, 50000);
+  assert.equal(b.card_sales_paisa, 100000);
+  assert.equal(b.credit_sales_paisa, 130000);
+  assert.equal(b.jazzcash_sales_paisa, 100000);
+  assert.equal(
+    b.cash_sales_paisa + b.card_sales_paisa + b.credit_sales_paisa + b.jazzcash_sales_paisa,
+    b.net_sales_paisa,
+  );
+});
+
+test("B4: attribution role guard, legacy dedupe, null actor", () => {
+  const date = "2026-12-17";
+  const sessions = [
+    { counter_no: 1, opened_by: "legacy", business_date: date, opened_at: "2026-12-17T08:00:00Z", branch_id: "b1" },
+    { counter_no: 2, opened_by: "legacy", business_date: date, opened_at: "2026-12-17T09:00:00Z", branch_id: "b1" },
+  ];
+  const triples = sessions.map((x) => ({ branch_id: "b1", counter_no: x.counter_no, business_date: date }));
+  const entry = (p: Record<string, unknown>) => ({
+    kind: "expense" as const,
+    amount_paisa: 10000,
+    created_by: "x",
+    business_date: date,
+    branch_id: "b1",
+    ...p,
+  });
+  const buckets = counterHistoryMoneyBySession(
+    [
+      // Owner with stale Counter 1 till stamp: never Counter 1.
+      entry({ created_by: "owner", created_by_role: "owner", till_counter_no: 1 }),
+      // Legacy actor opened both counters, no timestamp proof:
+      // exactly once or not at all — never both sessions.
+      entry({ created_by: "legacy", created_by_role: "cashier", amount_paisa: 20000 }),
+      // Null actor with recorded till stamp: attributed.
+      entry({ created_by: null, till_counter_no: 2, amount_paisa: 30000 }),
+      // Null actor, no stamp: unattributed, not dropped onto a till.
+      entry({ created_by: null, amount_paisa: 40000 }),
+    ],
+    sessions,
+    [],
+    triples,
+  );
+  const total = [...buckets.values()].reduce((sum, b) => sum + b.expenses_paisa, 0);
+  assert.ok(total <= 50000, `no double-count, got ${total}`);
+  assert.equal(buckets.get(counterSessionKey("b1", 1, date))?.expenses_paisa ?? 0, 0);
+  assert.ok((buckets.get(counterSessionKey("b1", 2, date))?.expenses_paisa ?? 0) >= 30000);
+});
+
+test("B10: Session ON comes from current sessions, not filtered rows", () => {
+  const row = (p: Partial<CounterSessionHistoryRow>): CounterSessionHistoryRow => ({
+    id: "r1", branch_id: "b1", branch_name: "Branch 1", counter_no: 1,
+    business_date: "2026-12-16", status: "closed", opened_by_name: "Counter 1",
+    counted_by_name: null, opened_at: "2026-12-16T08:00:00Z", closed_at: null,
+    opening_float_paisa: 0, bills: 0, net_sales_paisa: 0, cash_sales_paisa: 0,
+    card_sales_paisa: 0, credit_sales_paisa: 0, jazzcash_sales_paisa: 0,
+    easypaisa_sales_paisa: 0, bank_transfer_sales_paisa: 0,
+    cash_on_delivery_sales_paisa: 0, expected_cash_paisa: null,
+    counted_cash_paisa: 0, variance_paisa: 0, deposit_paisa: 0,
+    next_float_paisa: null, expenses_paisa: 0, supplier_payments_paisa: 0,
+    customer_receipts_paisa: 0, receiving_paisa: 0, head_office_out_paisa: 0,
+    manual_return_refunds_paisa: 0, safe_drops_paisa: 0, bank_deposits_paisa: 0,
+    drawer_expected_paisa: 0, ...p,
+  });
+  const yesterday = [row({})];
+  const todayOpen = [row({
+    id: "r2", business_date: "2026-12-17", status: "open",
+    counted_cash_paisa: null, opened_at: "2026-12-17T08:00:00Z",
+  })];
+  const counters = summarizeCounterHistory(yesterday, [], "2026-12-17", todayOpen);
+  assert.equal(counters[0].open_sessions, 1);
+  assert.equal(counters[0].sessions, 1);
+  // Filtered yesterday row itself stays Closed.
+  assert.equal(normalizeSessionStatuses(yesterday, "2026-12-17", todayOpen)[0].status, "closed");
+  // Today filtered + today open = ON.
+  assert.equal(normalizeSessionStatuses(todayOpen, "2026-12-17", todayOpen)[0].status, "open");
+  // Branch column + truncated flag wiring.
+  const ui = read("../app/retail/dashboard/DashboardApp.tsx");
+  assert.ok(ui.includes("<th className={th}>Branch</th>"));
+  assert.ok(ui.includes('"Date","Branch","Till"'));
+  assert.ok(ui.includes("narrow the date range for older sessions"));
+  const route = read("../app/api/retail/dashboard/route.ts");
+  assert.ok(route.includes("counterHistoryTruncated"));
+  assert.ok(route.includes("counterHistorySaleBuckets"));
+  assert.ok(route.includes("counterHistoryMoneyBySession"));
+  assert.ok(!route.includes("JOIN users actor ON actor.id = e.created_by"));
 });

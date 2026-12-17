@@ -187,7 +187,7 @@ test("report scope: the owner may narrow to one branch or counter", () => {
 
 test("report scope: other roles are refused, and a bad counter is an error", () => {
   const r = resolveReportScope({
-    role: "accountant",
+    role: "waiter",
     businessType: "department_store",
     userBranchId: null,
     userId: ALI,
@@ -214,4 +214,28 @@ test("report scope: a branch-less cashier is scoped by their own sales only", ()
   assert.equal(r.scope.branchId, null);
   assert.equal(r.scope.cashierUserId, ALI);
   assert.equal(r.scope.cashierScoped, true);
+});
+
+test("report scope: accountant is branch-bound like supervisor (B6)", () => {
+  const r = resolveReportScope({
+    role: "accountant",
+    businessType: "retail",
+    userBranchId: NORTH,
+    mainBranchId: NORTH,
+    userId: ALI,
+  });
+  assert.ok("scope" in r);
+  assert.equal(r.scope.branchId, NORTH);
+  assert.equal(r.scope.cashierUserId, null);
+  assert.equal(r.scope.cashierScoped, false);
+  assert.equal(r.scope.branchLocked, true);
+  const all = resolveReportScope({
+    role: "accountant",
+    businessType: "retail",
+    userBranchId: NORTH,
+    mainBranchId: NORTH,
+    userId: ALI,
+    requestedAll: true,
+  });
+  assert.ok("error" in all);
 });

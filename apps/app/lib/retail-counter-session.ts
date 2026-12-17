@@ -156,7 +156,17 @@ export function resolveReportScope(args: {
   permissions?: ReadonlySet<string> | readonly string[] | null;
 }): ScopeResult {
   const role = (args.role ?? "").toLowerCase();
-  if (role !== "owner" && role !== "supervisor" && role !== "cashier") {
+  // (Mix audit Dec 17, B6) Accountant is a branch-bound reader
+  // like supervisor: dashboard/reports routes already list the
+  // role, but this scope refused it, so an accountant with the
+  // reports tick still got 403 everywhere. Own branch only,
+  // never cashier-scoped, branch_switch tick still applies.
+  if (
+    role !== "owner" &&
+    role !== "supervisor" &&
+    role !== "cashier" &&
+    role !== "accountant"
+  ) {
     return { error: "Not allowed for your role" };
   }
   const requestedCounter = args.requestedCounterNo ?? null;
