@@ -35,6 +35,8 @@ import {
 } from "@/lib/retail-counter-session";
 import { currentShiftDate, karachiParts } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // GET /api/retail/cash/movements?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
 // POST /api/retail/cash/movements { kind, businessDate, counterNo?, branchId?, amountPaisa, note? }
@@ -125,7 +127,10 @@ export async function GET(req: Request) {
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
   const listBranchId = effectiveListBranchId({ businessType: meta.businessType, scope });
-  const counterNo = scope.counterNo ?? 1;
+  const identity = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  const counterNo = scope.counterNo ?? identity ?? 1;
 
   const result = await withTenant(session.tenantId, async (client) => {
     const movements = await fetchCashMovements(client, date, {
@@ -205,6 +210,13 @@ export async function POST(req: Request) {
       input.business_date === karachiParts(new Date()).date
         ? currentShiftDate(new Date(), shift)
         : input.business_date;
+    const identity = await ensureTillCounterNo(client, session.tenantId, session.userId);
+    const counterNo = pickTillCounterNo({
+      identityCounterNo: identity,
+      requestedCounterNo: input.counter_no,
+      role,
+      manageCounter: body.manageCounter === true,
+    });
     const result = await recordCashMovement(
       client,
       session.tenantId,
@@ -213,7 +225,7 @@ export async function POST(req: Request) {
         ...input,
         business_date: businessDate,
         branch_id: branchId,
-        counter_no: scope.counterNo ?? input.counter_no,
+        counter_no: counterNo,
       },
       { session },
     );
@@ -222,7 +234,7 @@ export async function POST(req: Request) {
       kind: input.kind,
       amount_paisa: input.amount_paisa,
       business_date: input.business_date,
-      counter_no: scope.counterNo ?? input.counter_no,
+      counter_no: counterNo,
     });
     return result;
     });

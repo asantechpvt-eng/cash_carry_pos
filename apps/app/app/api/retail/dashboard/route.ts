@@ -717,12 +717,34 @@ export async function GET(req: Request) {
       return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
     });
 
+    const tillRows = await client.query(
+      `SELECT u.branch_id, b.name AS branch_name, u.till_counter_no
+         FROM users u LEFT JOIN branches b ON b.id = u.branch_id
+        WHERE u.tenant_id = $1 AND u.till_counter_no IS NOT NULL
+        ORDER BY u.till_counter_no`,
+      [session.tenantId],
+    );
+    const tills = tillRows.rows
+      .map((r) => ({
+        branch_id: (r.branch_id as string | null) ?? scope.branchId,
+        branch_name:
+          (r.branch_name as string | null) ??
+          meta.branches.find((b) => b.id === scope.branchId)?.name ??
+          null,
+        counter_no: num(r.till_counter_no),
+      }))
+      .filter(
+        (t) =>
+          scope.branchId === null ||
+          t.branch_id === null ||
+          t.branch_id === scope.branchId,
+      );
     return {
       date,
       branches: meta.branches,
       counter_history: {
         sessions: counterHistory,
-        counters: summarizeCounterHistory(counterHistory),
+        counters: summarizeCounterHistory(counterHistory, tills),
       },
       branch_filter: scope.branchId ?? "all",
       scope: {

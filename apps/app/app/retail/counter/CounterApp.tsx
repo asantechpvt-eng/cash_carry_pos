@@ -2318,7 +2318,12 @@ export default function CounterApp() {
   // never pops up — the header pill is enough.
   const [scopedSession, setScopedSession] =
     useState<ScopedCashSession | null>(null);
-  const sessionScope = sessionScopeKey(branchId, counterNo, branchResolved);
+  const tillCounterNo = myTillCounterNo ?? counterNo;
+  const sessionScope = sessionScopeKey(
+    branchId,
+    tillCounterNo,
+    branchResolved && myTillCounterNo !== null,
+  );
   const sessionState = effectiveSessionState(scopedSession, sessionScope);
   const sessionFloatPaisa =
     scopedSession && sessionScope && scopedSession.scope === sessionScope
@@ -2355,7 +2360,7 @@ export default function CounterApp() {
     const scope = sessionScope;
     const req = ++sessionReqRef.current;
     try {
-      const query = new URLSearchParams({ counter: String(counterNo) });
+      const query = new URLSearchParams({ counter: String(tillCounterNo) });
       if (branchId) query.set("branch", branchId);
       const res = await apiGet<{
         session: { state: "not_open" | "open" | "closed"; float_paisa: number };
@@ -2381,7 +2386,7 @@ export default function CounterApp() {
         }, 5000);
       }
     }
-  }, [counterNo, branchId, sessionScope]);
+  }, [tillCounterNo, branchId, sessionScope]);
   loadSessionRef.current = loadSession;
   useEffect(() => {
     void loadSession();
@@ -5778,7 +5783,7 @@ export default function CounterApp() {
         : {}),
       discountInput,
       discountMode,
-      counterNo,
+      counterNo: tillCounterNo,
       customer: selectedCustomer,
       walkInName,
       rateMode,
@@ -6242,7 +6247,7 @@ export default function CounterApp() {
       : {}),
     payment,
     discountPaisa,
-    counterNo,
+    counterNo: tillCounterNo,
     ...(branchId ? { branchId } : {}),
     ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
     // (182) Typed walk-in name — sent only for a no-customer bill;
@@ -6614,7 +6619,7 @@ export default function CounterApp() {
         givenPaisa: given,
         changePaisa: paymentMethod === "cash" ? Math.max(given - netPayable, 0) : 0,
         customerName: selectedCustomer?.name ?? (walkInName.trim() || null),
-        counterNo,
+        counterNo: tillCounterNo,
         lines: [...previewLines, ...returnPreviewLines, ...negPreviewLines],
       },
     };
@@ -6628,7 +6633,7 @@ export default function CounterApp() {
     const receipt = shapeRetailReceipt(
       {
         id: clientRef,
-        counter_no: counterNo,
+        counter_no: tillCounterNo,
         payment_method: paymentMethod,
         subtotal_paisa: subtotal,
         discount_paisa: op.preview.discountPaisa,
@@ -8452,10 +8457,10 @@ export default function CounterApp() {
           }
         >
           {sessionState === "open"
-            ? `Session ON · ${tillLabel(counterNo)} · Float ${formatPaisa(sessionFloatPaisa)}`
+            ? `Session ON · ${tillLabel(tillCounterNo)} · Float ${formatPaisa(sessionFloatPaisa)}`
             : sessionState === "closed"
-              ? `Session OFF · ${tillLabel(counterNo)} · Open Session`
-              : `Open Session · ${tillLabel(counterNo)}`}
+              ? `Session OFF · ${tillLabel(tillCounterNo)} · Open Session`
+              : `Open Session · ${tillLabel(tillCounterNo)}`}
         </button>
         {!isClassic && (
           <>
@@ -8882,7 +8887,7 @@ export default function CounterApp() {
           onToggleSerialScale={() => void toggleSerialScale()}
           onApplyLiveWeight={applyLiveWeight}
           cashierName={cashierName}
-          counterNo={counterNo}
+          counterNo={tillCounterNo}
           branchId={branchId}
           branches={branches}
           onBranchIdChange={(id) => { if (canSwitchBranch) setBranchId(id); }}
@@ -10675,7 +10680,7 @@ export default function CounterApp() {
               </div>
               <SessionCard
                 date={sessionBusinessDate()}
-                counterNo={counterNo}
+                counterNo={tillCounterNo}
                 branchId={branchId || "all"}
                 onChanged={() => {
                   // Session opened / re-opened — punching
@@ -10700,7 +10705,7 @@ export default function CounterApp() {
       {dayClosePopup && (
         <DayClosePopup
           mode={dayClosePopup}
-          counterNo={counterNo}
+          counterNo={tillCounterNo}
           branchId={branchId}
           onClose={() => {
             setDayClosePopup(null);
@@ -10730,7 +10735,7 @@ export default function CounterApp() {
           mode={tillMoneyPopup}
           branchId={branchId}
           branchName={branches.find((b) => b.id === branchId)?.name ?? "Branch"}
-          counterNo={counterNo}
+          counterNo={tillCounterNo}
           onClose={() => setTillMoneyPopup(null)}
           onSaved={(message) => setNotice(message)}
         />

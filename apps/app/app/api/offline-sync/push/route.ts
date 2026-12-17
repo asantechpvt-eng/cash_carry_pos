@@ -76,7 +76,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: parsed.error }, { status: 422 });
   }
   const outcome = await withTenant(tenantId, (client) =>
-    createRetailSale(client, tenantId, userId, parsed, { cashierRole: "owner" }),
+    createRetailSale(client, tenantId, userId, parsed, { cashierRole: "owner", forceTillIdentity: true }),
   );
   if ("error" in outcome) {
     return NextResponse.json({ ok: false, error: outcome.error }, { status: 422 });

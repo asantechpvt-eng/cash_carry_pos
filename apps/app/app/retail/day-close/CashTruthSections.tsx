@@ -10,6 +10,7 @@ import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { tillLabel } from "@/lib/retail-device-counter";
 import { BankPicker, type BankOption } from "../counter/BankPicker";
 import {
   Card,
@@ -140,6 +141,7 @@ export function CashMovementsCard({
         kind,
         businessDate: date,
         counterNo: counter.trim() === "" ? undefined : Number(counter.trim()) || 1,
+        manageCounter: counter.trim() !== "",
         branchId: branch === "all" ? undefined : branch,
         amountPaisa,
         note: note.trim() || undefined,
@@ -171,7 +173,7 @@ export function CashMovementsCard({
       </p>
       {data && (
         <p className="mt-3 text-sm text-ink2">
-          Counter {data.counterNo} · Opening float <strong>{formatPaisa(data.floatPaisa)}</strong>{" "}
+          {tillLabel(data.counterNo)} · Opening float <strong>{formatPaisa(data.floatPaisa)}</strong>{" "}
           + Cash sales (Cash+) <strong className={data.cashSalesPaisa<0?"text-red-500":""}>{formatPaisa(data.cashSalesPaisa)}</strong> − Safe drops (Cash-){" "}
           <strong>{formatPaisa(data.safeDropsPaisa)}</strong> = Cash in drawer{" "}
           <strong className={data.expectedDrawerPaisa<0?"text-red-500":""}>{formatPaisa(data.expectedDrawerPaisa)}</strong>
@@ -429,7 +431,7 @@ export function ZReportButton({
             <div key={`${ctr.branch_id ?? ""}::${ctr.counter_no}`}>
               <hr className="my-2 border-dashed border-line" />
               <div className="py-0.5 text-sm font-bold">
-                Counter {ctr.counter_no}
+                {tillLabel(ctr.counter_no)}
                 {ctr.branch_name ? ` · ${ctr.branch_name}` : ""}
               </div>
               {ctr.float_paisa > 0 && (

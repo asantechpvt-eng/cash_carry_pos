@@ -33,6 +33,8 @@ import {
 import { recordCashMovement } from "@/lib/retail-cash-movements-store";
 import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // POST /api/retail/day-close/close — close the counter's session
 // (owner Dec 3 easy close; Dec 9 proper manage + session scene).
@@ -99,7 +101,15 @@ export async function POST(req: Request) {
     if ("error" in scoped) return forbidden(scoped.error);
     const effectiveBranchId = scoped.scope.branchId;
     const date = parsed.input.business_date;
-    const counterNo = parsed.input.counter_no;
+    const identity = await withTenant(session.tenantId, (client) =>
+      ensureTillCounterNo(client, session.tenantId, session.userId),
+    );
+    const counterNo = pickTillCounterNo({
+      identityCounterNo: identity,
+      requestedCounterNo: parsed.input.counter_no,
+      role,
+      manageCounter: body.manageCounter === true,
+    });
 
     const outcome = await withTenant(session.tenantId, async (client) => {
       // (Dec 12) Resolve the branch FIRST — before the drawer
@@ -142,7 +152,7 @@ export async function POST(req: Request) {
         client,
         session.tenantId,
         session.userId,
-        { ...parsed.input, branch_id: branchId, float_paisa: floatPaisa },
+        { ...parsed.input, counter_no: counterNo, branch_id: branchId, float_paisa: floatPaisa },
         expected,
         {
           depositPaisa: disposition.deposit_paisa,

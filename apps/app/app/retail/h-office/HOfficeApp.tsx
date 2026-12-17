@@ -622,7 +622,6 @@ function MoneyModal({
         // below already said this; the kinds were backwards.
         kind: mode === "receive" ? "owner_cash_out" : "receiving",
         businessDate: date,
-        counterNo: 1,
         branchId: branchId || undefined,
         amountPaisa,
         note: note.trim() || undefined,

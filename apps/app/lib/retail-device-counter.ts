@@ -93,3 +93,32 @@ export function tillCounterNoForRole(
     ? OWNER_TILL_COUNTER_NO
     : requestedCounterNo;
 }
+
+/** (Owner Dec 17, 2026) Har surface par user ki till identity
+ *  jeet-ti hai: main owner ka session/sale/My Today/expense kabhi
+ *  Counter 1 me nahi jata, chahe device par Counter 1 save ho.
+ *  Sirf explicit management action (owner/supervisor doosre
+ *  counter ko select kar ke close/settle kare) requested counter
+ *  use karta hai — manage flag ke baghair kabhi nahi. */
+export function pickTillCounterNo(input: {
+  identityCounterNo: number | null | undefined;
+  requestedCounterNo: number | null | undefined;
+  role: string | null | undefined;
+  manageCounter?: boolean;
+}): number {
+  const role = (input.role ?? "").toLowerCase();
+  if (
+    input.manageCounter === true &&
+    (role === "owner" || role === "supervisor") &&
+    input.requestedCounterNo != null &&
+    input.requestedCounterNo >= 1
+  ) {
+    return input.requestedCounterNo;
+  }
+  if (input.identityCounterNo != null && input.identityCounterNo >= 1) {
+    return input.identityCounterNo;
+  }
+  return input.requestedCounterNo != null && input.requestedCounterNo >= 1
+    ? input.requestedCounterNo
+    : 1;
+}

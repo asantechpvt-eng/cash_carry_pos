@@ -969,7 +969,7 @@ function TillSupplierPaymentPopup({
           <DialogCloseButton onClose={onClose} />
         </div>
         <p className="mb-3 text-xs text-muted">
-          Branch: {branchName} · Counter {counterNo}
+          Branch: {branchName} · {tillLabel(counterNo)}
         </p>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         {savedMsg ? (

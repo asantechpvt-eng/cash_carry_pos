@@ -567,6 +567,7 @@ export default function OwnerDayCloseApp() {
           <SessionCard
             date={sessionGate.date}
             counterNo={sessionGate.counterNo}
+            manageCounter
             branchId={sessionGate.branchId ?? "all"}
             onChanged={() => void load()}
           />
@@ -1269,6 +1270,7 @@ export default function OwnerDayCloseApp() {
         <DayClosePopup
           mode="close"
           counterNo={1}
+          manageCounter
           branchId={branch}
           onClose={() => {
             setShowClose(false);

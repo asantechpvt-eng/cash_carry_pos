@@ -43,6 +43,7 @@ import {
   useEscapeClose,
 } from "../../components/ui";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { tillLabel } from "@/lib/retail-device-counter";
 
 interface Bucket {
   bills: number;
@@ -108,6 +109,7 @@ interface DemandIssuedRow {
 
 interface DayCloseResponse {
   date: string;
+  till_counter_no?: number | null;
   branches: BranchRow[];
   counters: CounterRow[];
   cashiers: CashierRow[];
@@ -285,7 +287,10 @@ export default function DayCloseApp() {
     try {
       const query = new URLSearchParams({ date });
       if (branch !== "all") query.set("branch", branch);
-      if (counter.trim() !== "") query.set("counter", counter.trim());
+      if (counter.trim() !== "") {
+        query.set("counter", counter.trim());
+        query.set("manage", "1");
+      }
       if (debouncedQuery.trim() !== "") query.set("q", debouncedQuery.trim());
       const res = await apiGet<DayCloseResponse>(
         `/api/retail/day-close?${query.toString()}`,
@@ -419,7 +424,8 @@ export default function DayCloseApp() {
         <div className="mb-4 flex flex-col gap-4">
           <SessionCard
             date={date}
-            counterNo={counter.trim() === "" ? 1 : Number(counter) || 1}
+            counterNo={counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1}
+            manageCounter={counter.trim() !== ""}
             branchId={branch}
             onChanged={() => void load()}
           />
@@ -429,9 +435,11 @@ export default function DayCloseApp() {
             counters={
               data.counters.length > 0
                 ? data.counters.map((ct) => ct.counter_no)
-                : [counter.trim() === "" ? 1 : Number(counter) || 1]
+                : [counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1]
             }
             easy={data.easy}
+            ownCounterNo={data.till_counter_no ?? null}
+            manageAll
             onClosed={() => setReloadKey((k) => k + 1)}
           />
           <Card title="Today's Summary">
@@ -448,8 +456,9 @@ export default function DayCloseApp() {
             counters={
               data.counters.length > 0
                 ? data.counters.map((ct) => ct.counter_no)
-                : [counter.trim() === "" ? 1 : Number(counter) || 1]
+                : [counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1]
             }
+            manageAll
             onSaved={() => setReloadKey((k) => k + 1)}
           />
         </div>
@@ -684,7 +693,7 @@ export default function DayCloseApp() {
                       <tr key={sale.id} className={trCls}>
                         <td className={tdCls}>{fmtTime(sale.created_at)}</td>
                         <td className={tdCls}>{sale.branch_name ?? "—"}</td>
-                        <td className={tdCls}>Counter {sale.counter_no}</td>
+                        <td className={tdCls}>{tillLabel(sale.counter_no)}</td>
                         <td className={tdCls}>{sale.cashier_name ?? "Unknown cashier"}</td>
                         <td className={tdCls}>{PAYMENT_LABELS[sale.payment_method] ?? sale.payment_method}</td>
                         <td className={tdNumCls}>{sale.item_count}</td>
@@ -744,7 +753,7 @@ export default function DayCloseApp() {
               />
             </div>
             <p className="mt-2 text-sm text-muted">
-              Void the sale of {formatPaisa(voidSale.total_paisa)} from Counter {voidSale.counter_no}
+              Void the sale of {formatPaisa(voidSale.total_paisa)} from {tillLabel(voidSale.counter_no)}
               {voidSale.cashier_name ? ` by ${voidSale.cashier_name}` : ""}? The sold items return to
               stock, and the sale is removed from all totals. This cannot be undone.
             </p>

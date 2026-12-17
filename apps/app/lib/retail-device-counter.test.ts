@@ -3,6 +3,7 @@
 // system 2 shows Counter 2).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   DEFAULT_DEVICE_COUNTER_NO,
   RETAIL_DEVICE_COUNTER_KEY,
@@ -12,6 +13,7 @@ import {
   OWNER_TILL_COUNTER_NO,
   tillCounterNoForRole,
   tillLabel,
+  pickTillCounterNo,
 } from "./retail-device-counter.ts";
 
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -110,4 +112,42 @@ test("till identity labels: Owner, Owner 2, Supervisor, Counter (Dec 17)", () =>
   assert.equal(tillLabel(88), "Supervisor 2");
   assert.equal(tillLabel(1), "Counter 1");
   assert.equal(tillLabel(2), "Counter 2");
+});
+
+test("identity all surfaces: owner device Counter 1 par bhi Owner till, manage sirf explicit", () => {
+  // Main owner, device par Counter 1 save — session/sale/MyToday Owner.
+  assert.equal(pickTillCounterNo({ identityCounterNo: 99, requestedCounterNo: 1, role: "owner" }), 99);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 98, requestedCounterNo: 1, role: "owner" }), 98);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 99, role: "cashier" }), 1);
+  assert.equal(pickTillCounterNo({ identityCounterNo: 2, requestedCounterNo: 1, role: "cashier" }), 2);
+  // Explicit management: owner Counter 1 select kar ke close kare.
+  assert.equal(pickTillCounterNo({ identityCounterNo: 99, requestedCounterNo: 1, role: "owner", manageCounter: true }), 1);
+  // Counter user manage flag se bhi doosri till nahi le sakta.
+  assert.equal(pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 99, role: "cashier", manageCounter: true }), 1);
+  // Identity na ho to requested, warna 1.
+  assert.equal(pickTillCounterNo({ identityCounterNo: null, requestedCounterNo: 3, role: "cashier" }), 3);
+  assert.equal(pickTillCounterNo({ identityCounterNo: null, requestedCounterNo: null, role: null }), 1);
+});
+
+test("identity all surfaces: har route pickTillCounterNo, hardcoded Counter 1 kahin nahi", () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  for (const rel of [
+    "../app/api/retail/day-close/session/route.ts",
+    "../app/api/retail/day-close/close/route.ts",
+    "../app/api/retail/day-close/cash-counts/route.ts",
+    "../app/api/retail/day-close/route.ts",
+    "../app/api/retail/day-close/drawer-note/route.ts",
+    "../app/api/retail/cash/movements/route.ts",
+  ]) {
+    assert.ok(read(rel).includes("pickTillCounterNo"), rel);
+    assert.ok(read(rel).includes("ensureTillCounterNo"), rel);
+  }
+  assert.ok(read("../app/api/retail/counter/holds/route.ts").includes("parsed.bill.counterNo = identity"));
+  assert.ok(read("../app/api/offline-sync/push/route.ts").includes("forceTillIdentity: true"));
+  assert.ok(!read("../app/retail/h-office/HOfficeApp.tsx").includes("counterNo: 1"));
+  const counter = read("../app/retail/counter/CounterApp.tsx");
+  assert.ok(counter.includes("branchResolved && myTillCounterNo !== null"), "session gate identity ke baad");
+  assert.ok(counter.includes("counterNo={tillCounterNo}"));
+  const easy = read("../app/retail/day-close/EasyDayClose.tsx");
+  assert.ok(easy.includes("manageCounter: manageAll ||"));
 });

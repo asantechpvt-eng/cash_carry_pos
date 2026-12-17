@@ -20,6 +20,7 @@ import {
   parseHeldBill,
 } from "@/lib/retail-held-receipts";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 // /api/retail/counter/holds (Candela final, 179) — the SHARED half
 // of receipt holding. A hold made on counter A is retrievable on
@@ -90,14 +91,17 @@ export async function POST(req: Request) {
       | { error: string; status: number };
     const outcome: Created = await withTenant(
       session.tenantId,
-      async (client) =>
-        createHeldReceipt(client, {
+      async (client) => {
+        const identity = await ensureTillCounterNo(client, session.tenantId, session.userId);
+        if (identity !== null) parsed.bill.counterNo = identity;
+        return createHeldReceipt(client, {
           tenantId: session.tenantId,
           branchId,
           heldBy: session.userId,
           deviceKey,
           bill: parsed.bill,
-        }),
+        });
+      },
     );
     if ("error" in outcome) return error(outcome.status, outcome.error);
     // (181) A retry of a hold whose first POST response was lost

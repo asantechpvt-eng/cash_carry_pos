@@ -30,6 +30,8 @@ import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // Blind cash counts (062, Wave 2 k3). Behind retail_counter (035
 // gate first). The feature only exists when the tenant's
@@ -163,12 +165,20 @@ export async function POST(req: Request) {
       if (!settings.retail_blind_close_enabled) {
         return { error: "Blind cash handling is not enabled for this shop. Enable it in Retail Settings." };
       }
+      const identity = await ensureTillCounterNo(client, session.tenantId, session.userId);
+      const counterNo = pickTillCounterNo({
+        identityCounterNo: identity,
+        requestedCounterNo: parsed.input.counter_no,
+        role,
+        manageCounter: body.manageCounter === true,
+      });
       const count = await submitCashCount(client, session.tenantId, session.userId, {
         ...parsed.input,
+        counter_no: counterNo,
         branch_id: effectiveBranchId,
       });
       await audit(client, session, "retail.cash_count.submit", "retail_cash_count", count.id as string, {
-        counter_no: parsed.input.counter_no,
+        counter_no: counterNo,
         business_date: parsed.input.business_date,
         // (Dec 12) The close lands on the branch whose session was
         // open — audit the row's branch, not the unscoped NULL.

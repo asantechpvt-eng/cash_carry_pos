@@ -34,6 +34,8 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
@@ -126,7 +128,17 @@ export async function GET(req: Request) {
       : badRequest(resolved.error ?? "Bad request");
   }
   const branchId = resolved.scope.branchId;
-  const counter = resolved.scope.counterNo ?? counterNo;
+  const manageCounter = params.get("manage") === "1";
+  const role = await sessionRole(session);
+  const identity = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  const counter = pickTillCounterNo({
+    identityCounterNo: identity,
+    requestedCounterNo: counterNo,
+    role,
+    manageCounter,
+  });
   const data = await withTenant(session.tenantId, async (client) => {
     const cashSession = await fetchCashSession(client, date, counter, branchId);
     const drawer = await fetchCounterDrawerExpected(client, date, counter, branchId);
@@ -189,7 +201,16 @@ export async function POST(req: Request) {
       : badRequest(resolved.error ?? "Bad request");
   }
   const branchId = resolved.scope.branchId;
-  const counter = resolved.scope.counterNo ?? counterNo;
+  const role = await sessionRole(session);
+  const identity = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  const counter = pickTillCounterNo({
+    identityCounterNo: identity,
+    requestedCounterNo: counterNo,
+    role,
+    manageCounter: body.manageCounter === true,
+  });
 
   if (action === "reopen") {
     // Cashier reopens their own closed shift from the gate (owner

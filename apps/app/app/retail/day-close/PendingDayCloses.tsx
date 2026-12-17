@@ -212,6 +212,7 @@ export function PendingDayCloses({
         <DayClosePopup
           mode="close"
           counterNo={1}
+          manageCounter
           branchId={branch}
           date={settleDate}
           onClose={() => {

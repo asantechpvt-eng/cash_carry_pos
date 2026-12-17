@@ -463,8 +463,14 @@ export function DayCloseSteps({
   counters,
   easy,
   onClosed,
+  ownCounterNo,
+  manageAll = false,
 }: {
   date: string;
+  /** Apni till identity — is se alag counter select ho to
+   *  explicit management close (server manage flag). */
+  ownCounterNo?: number | null;
+  manageAll?: boolean;
   /** Branch id or "all" (page picker value). */
   branchId: string;
   /** Counter numbers with activity today (for the selector). */
@@ -557,6 +563,7 @@ export function DayCloseSteps({
       const body = {
         businessDate: date,
         counterNo,
+        manageCounter: manageAll || (ownCounterNo != null && counterNo !== ownCounterNo),
         ...(closeBranchId ? { branchId: closeBranchId } : {}),
         countedCashPaisa: countedPaisa,
         depositPaisa,
@@ -772,9 +779,14 @@ export function DayClosePopup({
   onShiftClosed,
   onSessionOpened,
   date: dateProp,
+  manageCounter = false,
 }: {
   mode: "close" | "today";
   counterNo: number;
+  /** Management surface (pending settle / owner page): selected
+   *  counter hi close ho, identity force na ho. Till popup me
+   *  false — apni till identity jeet-ti hai. */
+  manageCounter?: boolean;
   branchId: string;
   onClose: () => void;
   /** Today shift closed: counter shows the blocking opening-float
@@ -822,13 +834,14 @@ export function DayClosePopup({
       // branch-level entries to this counter while the drawer
       // did not — three different "Cash you should have").
       if (branchId && branchId !== "all") query.set("branch", branchId);
+      if (manageCounter) query.set("manage", "1");
       const res = await apiGet<DayCloseFetch>(`/api/retail/day-close?${query.toString()}`);
       setData(res);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load today's figures.");
     }
-  }, [date, counterNo, branchId]);
+  }, [date, counterNo, branchId, manageCounter]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -887,6 +900,8 @@ export function DayClosePopup({
                 branchId={branchId || "all"}
                 counters={counters}
                 easy={data.easy}
+                ownCounterNo={counterNo}
+                manageAll={manageCounter}
                 onClosed={(closed) => {
                   void load();
                   if (!isPastDay) {
@@ -906,6 +921,7 @@ export function DayClosePopup({
                   <SessionCard
                     date={date}
                     counterNo={closedSession.counterNo}
+                    manageCounter={manageCounter || closedSession.counterNo !== counterNo}
                     branchId={closedSession.branchId ?? branchId ?? "all"}
                     onChanged={() => {
                       setClosedSession(null);
@@ -1009,8 +1025,10 @@ export function CashDrawerNote({
   branchId,
   counters,
   onSaved,
+  manageAll = false,
 }: {
   date: string;
+  manageAll?: boolean;
   /** Branch id or "all" (page picker value). */
   branchId: string;
   /** Counter numbers with activity today (for the selector). */
@@ -1031,6 +1049,7 @@ export function CashDrawerNote({
     try {
       const query = new URLSearchParams({ date, counter: String(counterNo) });
       if (branchId !== "all") query.set("branch", branchId);
+      if (manageAll) query.set("manage", "1");
       const res = await apiGet<DrawerNoteData>(
         `/api/retail/day-close/drawer-note?${query.toString()}`,
       );
@@ -1041,7 +1060,7 @@ export function CashDrawerNote({
     } catch {
       setData(null);
     }
-  }, [date, counterNo, branchId]);
+  }, [date, counterNo, branchId, manageAll]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -1131,6 +1150,7 @@ export function CashDrawerNote({
       const body = {
         businessDate: date,
         counterNo,
+        manageCounter: manageAll,
         ...(branchId !== "all" ? { branchId } : {}),
         floatPaisa,
         ...(counted
@@ -1468,11 +1488,13 @@ export function SessionCard({
   counterNo,
   branchId,
   onChanged,
+  manageCounter = false,
 }: {
   date: string;
   counterNo: number;
   branchId: string;
   onChanged?: () => void;
+  manageCounter?: boolean;
 }) {
   const [session, setSession] = useState<CashSessionState | null>(null);
   const [suggested, setSuggested] = useState(0);
@@ -1485,6 +1507,7 @@ export function SessionCard({
     try {
       const query = new URLSearchParams({ date, counter: String(counterNo) });
       if (branchId !== "all") query.set("branch", branchId);
+      if (manageCounter) query.set("manage", "1");
       const res = await apiGet<{
         session: CashSessionState;
         suggested_float_paisa: number;
@@ -1499,7 +1522,7 @@ export function SessionCard({
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Session could not be loaded.");
     }
-  }, [date, counterNo, branchId]);
+  }, [date, counterNo, branchId, manageCounter]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -1512,6 +1535,7 @@ export function SessionCard({
         action: "open",
         businessDate: date,
         counterNo,
+        manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         floatPaisa,
       });
@@ -1533,6 +1557,7 @@ export function SessionCard({
         action: "reopen",
         businessDate: date,
         counterNo,
+        manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         ...(floatPaisa !== undefined ? { floatPaisa } : {}),
       });

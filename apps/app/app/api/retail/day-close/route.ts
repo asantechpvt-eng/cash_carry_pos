@@ -30,6 +30,8 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 import { fetchDrawerAttribution } from "@/lib/retail-drawer-attribution-store";
 import {
   actorCountersForDate,
@@ -158,6 +160,23 @@ export async function GET(req: Request) {
   }
 
   const role = await sessionRole(session);
+  const tillCounterNo = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  // My Today identity (owner Dec 17): counter param device ka ho
+  // sakta hai (Counter 1 save) — user ki apni till jeet-ti hai.
+  // Sirf explicit manage=1 (Day Close page par counter select)
+  // requested counter dikhata hai. Counter param hi na ho to
+  // owner/supervisor ka all-counters view waisa hi rehta hai.
+  const effectiveCounterNo =
+    requestedCounterNo === null
+      ? null
+      : pickTillCounterNo({
+          identityCounterNo: tillCounterNo,
+          requestedCounterNo,
+          role,
+          manageCounter: params.get("manage") === "1",
+        });
   const scoped = resolveReportScope({
     role,
     businessType: meta.businessType,
@@ -166,7 +185,7 @@ export async function GET(req: Request) {
     userId: session.userId,
     requestedBranchId,
     requestedAll: branchParam === "all",
-    requestedCounterNo,
+    requestedCounterNo: effectiveCounterNo,
   });
   if ("error" in scoped) return forbidden(scoped.error);
   const scope = scoped.scope;
@@ -737,6 +756,7 @@ export async function GET(req: Request) {
     sales_truncated: result.salesTruncated,
     branch_filter: scope.branchId ?? "all",
     counter_filter: scope.counterNo,
+    till_counter_no: tillCounterNo,
     scope: {
       role: (role ?? "").toLowerCase(),
       branch_id: scope.branchId,

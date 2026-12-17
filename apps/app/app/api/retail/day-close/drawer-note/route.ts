@@ -25,6 +25,8 @@ import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // GET /api/retail/day-close/drawer-note?date=YYYY-MM-DD&counter=<n>&branch=<id|all>
 // — the Cash Drawer Note (owner Dec 8 ~05:17: "din ke end par kitna
@@ -67,10 +69,20 @@ export async function GET(req: Request) {
   if (counterParam !== null && !/^\d+$/.test(counterParam)) {
     return badRequest("counter must be a whole number of 1 or more");
   }
-  const counterNo = counterParam === null ? 1 : Number(counterParam);
-  if (counterNo < 1 || counterNo > 999) {
+  const requestedCounterNo = counterParam === null ? null : Number(counterParam);
+  if (requestedCounterNo !== null && (requestedCounterNo < 1 || requestedCounterNo > 999)) {
     return badRequest("counter must be a whole number between 1 and 999");
   }
+  const role = await sessionRole(session);
+  const identity = await withTenant(session.tenantId, (client) =>
+    ensureTillCounterNo(client, session.tenantId, session.userId),
+  );
+  const counterNo = pickTillCounterNo({
+    identityCounterNo: identity,
+    requestedCounterNo,
+    role,
+    manageCounter: params.get("manage") === "1",
+  });
   const parsedBranch = parseCashCountsBranchParam(params.get("branch"));
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const branchRole = await sessionRole(session);

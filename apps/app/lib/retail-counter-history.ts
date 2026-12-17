@@ -96,6 +96,7 @@ export interface CounterHistorySummary {
 /** Group session rows per (branch, counter) — exact sums, no mix. */
 export function summarizeCounterHistory(
   rows: CounterSessionHistoryRow[],
+  tills: { branch_id: string | null; branch_name: string | null; counter_no: number }[] = [],
 ): CounterHistorySummary[] {
   const byCounter = new Map<string, CounterHistorySummary>();
   for (const row of rows) {
@@ -139,9 +140,39 @@ export function summarizeCounterHistory(
       summary.last_business_date = row.business_date;
     }
   }
+  // Har till identity ka card hamesha (owner Dec 17): Owner /
+  // Owner 2 ka session abhi na khula ho to bhi card dikhe —
+  // warna screen par sirf Counter 1 nazar aata hai aur lagta hai
+  // owner ka kaam Counter 1 me ja raha hai.
+  for (const till of tills) {
+    const key = `${till.branch_id ?? ""}::${till.counter_no}`;
+    if (!byCounter.has(key)) {
+      byCounter.set(key, {
+        branch_id: till.branch_id,
+        branch_name: till.branch_name,
+        counter_no: till.counter_no,
+        sessions: 0,
+        open_sessions: 0,
+        bills: 0,
+        net_sales_paisa: 0,
+        cash_sales_paisa: 0,
+        variance_paisa: 0,
+        expenses_paisa: 0,
+        supplier_payments_paisa: 0,
+        customer_receipts_paisa: 0,
+        receiving_paisa: 0,
+        head_office_out_paisa: 0,
+        last_business_date: null,
+      });
+    }
+  }
+  const rank = (n: number) => (n >= 90 ? 0 : n >= 80 ? 1 : 2);
   return [...byCounter.values()].sort(
     (a, b) =>
       (a.branch_name ?? "").localeCompare(b.branch_name ?? "") ||
-      a.counter_no - b.counter_no,
+      rank(a.counter_no) - rank(b.counter_no) ||
+      (rank(a.counter_no) < 2
+        ? b.counter_no - a.counter_no
+        : a.counter_no - b.counter_no),
   );
 }
