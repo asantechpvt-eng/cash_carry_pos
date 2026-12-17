@@ -61,6 +61,7 @@ import {
   defaultDiscountValueFromPayload,
   evaluateSchemes,
   netUnitPriceAfterDefaultDiscount,
+  netUnitPriceAfterManualAndDefaultDiscount,
   type RetailScheme,
 } from "@/lib/retail-schemes";
 import { maxRedeemablePoints } from "@/lib/retail-loyalty";
@@ -85,7 +86,11 @@ import {
   isWebSerialAvailable,
   type ScaleConnection,
 } from "@/lib/retail-scale-serial";
-import { computeRetailTax } from "@/lib/retail-tax";
+import {
+  allocateBillLevelDiscountPaisa,
+  billLevelDiscountPaisa,
+  computeRetailTax,
+} from "@/lib/retail-tax";
 import { belowCostViolation } from "@/lib/retail-below-cost";
 import {
   belowCostViolations,
@@ -3466,11 +3471,12 @@ export default function CounterApp() {
           (pricePaisa * (100 - Math.min(Math.max(discountPercent, 0), 100))) / 100,
         );
         if (mode === "wholesale" || product.not_for_discount) return afterManual;
-        return netUnitPriceAfterDefaultDiscount(
-          afterManual,
-          defaultDiscountValueFromPayload(product.default_discount),
-          unit ? Number(unit.factor_to_base) : 1,
-        );
+        return netUnitPriceAfterManualAndDefaultDiscount({
+          unitPricePaisa: pricePaisa,
+          manualDiscountPercent: discountPercent,
+          value: defaultDiscountValueFromPayload(product.default_discount),
+          factorToBase: unit ? Number(unit.factor_to_base) : 1,
+        });
       };
       const incomingDiscountPercent = product.not_for_discount
         ? 0
@@ -4627,7 +4633,8 @@ export default function CounterApp() {
   // runs in the sale transaction when GST-on-bills is on. Exclusive
   // GST raises the payable total; inclusive GST is already inside.
   // Lines enter at their NET totals (after their own Dis%); the
-  // discount is every discount the sale carries.
+  // discount is only the bill-level discount still to come off
+  // those nets, so a line discount is never taken twice.
   // (170, Candela C2) A line's own sales-tax rate / fixed value
   // replaces the tenant rate for that line; 'inherit' keeps it.
   const lineTaxSpec = (productId: string) =>
@@ -4642,16 +4649,38 @@ export default function CounterApp() {
         };
       })(),
     );
+  const taxLineTotalsPaisa = lines.map((l, i) =>
+    l.qty < 0
+      ? 0
+      : (lineMoney[i]?.totalPaisa ??
+        computeLineTotalPaisa(l.unitPricePaisa, l.qty)),
+  );
   const taxPreview = computeRetailTax({
     // (Dec 3) Return lines carry no tax — the sale the server
     // stores has positive lines only, so a negative line enters
     // the preview as a zero line with no fixed tax.
-    lineTotalsPaisa: lines.map((l, i) =>
-      l.qty < 0
-        ? 0
-        : (lineMoney[i]?.totalPaisa ?? computeLineTotalPaisa(l.unitPricePaisa, l.qty)),
-    ),
-    discountPaisa: totalDiscountPaisa + schemeDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + redeemPaisa,
+    lineTotalsPaisa: taxLineTotalsPaisa,
+    discountPaisa: billLevelDiscountPaisa({
+      billDiscountPaisa: discountPaisa,
+      schemeDiscountPaisa,
+      customerDiscountPaisa,
+      couponDiscountPaisa,
+      loyaltyRedeemPaisa: redeemPaisa,
+    }),
+    discountAllocationsPaisa: allocateBillLevelDiscountPaisa({
+      lineTotalsPaisa: taxLineTotalsPaisa,
+      discountable: lines.map(
+        (l) =>
+          l.qty > 0 &&
+          productById.get(l.productId)?.not_for_discount !== true,
+      ),
+      exactLineDiscountsPaisa: lines.map((l, i) =>
+        l.qty < 0 ? 0 : (lineSchemeDiscountsPaisa[i] ?? 0),
+      ),
+      restrictedDiscountPaisa:
+        discountPaisa + customerDiscountPaisa + couponDiscountPaisa,
+      wholeBillDiscountPaisa: redeemPaisa,
+    }),
     ratePercent: gst.ratePercent,
     inclusive: gst.inclusive,
     enabled: gst.enabled,
@@ -4719,7 +4748,8 @@ export default function CounterApp() {
           lineDiscountPaisa: money.discountPaisa,
           schemeDiscountPaisa: lineSchemeDiscountsPaisa[i] ?? 0,
           costPaisa: product?.cost_paisa ?? 0,
-          freeSchemeLine: price === 0 && money.grossPaisa === 0,
+          freeSchemeLine: false,
+          notForDiscount: product?.not_for_discount === true,
         };
       }),
       (opts.billDiscountPaisa ?? discountPaisa) +
@@ -6313,7 +6343,7 @@ export default function CounterApp() {
     // (Dec 3, rail split) The rail's legs, exactly as validated
     // — they sum to the NET payable on a mixed bill (189). Sent
     // only with no override (an override is never a split).
-    ...(splitOpen && !overrides && railSplit.ok
+    ...(splitOpen && bodyStatus === "paid" && railSplit.ok
       ? {
           splitLegs: railSplit.legs.map((leg) => ({
             method: leg.method,
@@ -6545,10 +6575,11 @@ export default function CounterApp() {
     // lines only — the negative-qty lines ride as return lines
     // below (the queued body already carries billReturns; the
     // server re-derives the exact figures at sync).
-    const previewLines = lines
+    const previewLinesWithIndex = lines
       .map((l, i) => ({ l, i }))
       .filter(({ l }) => l.qty > 0)
       .map(({ l, i }) => ({
+        sourceIndex: i,
         name: l.name,
         unitName: l.unitName,
         qty: l.qty,
@@ -6562,6 +6593,9 @@ export default function CounterApp() {
             null)
           : null,
       }));
+    const previewLines = previewLinesWithIndex.map(
+      ({ sourceIndex: _sourceIndex, ...line }) => line,
+    );
     // (Dec 3) The typed negative-qty lines on the offline slip —
     // negative lines, the return slip's convention, at the
     // line's own figures (lineMoney already nets the Dis%).
@@ -6606,7 +6640,29 @@ export default function CounterApp() {
     // payment's givenPaisa) — cash only; exact-charge methods and
     // credit take nothing in hand.
     const bodyPayment = (body.payment ?? {}) as { givenPaisa?: number };
-    const given = paymentMethod === "cash" ? (bodyPayment.givenPaisa ?? 0) : 0;
+    const bodySplitLegs = Array.isArray(body.splitLegs)
+      ? (body.splitLegs as { method: string; amountPaisa: number }[])
+      : [];
+    const splitGivenPaisa = bodySplitLegs
+      .filter((leg) => leg.method !== "credit")
+      .reduce((sum, leg) => sum + leg.amountPaisa, 0);
+    const splitCreditPaisa = bodySplitLegs
+      .filter((leg) => leg.method === "credit")
+      .reduce((sum, leg) => sum + leg.amountPaisa, 0);
+    const given =
+      paymentMethod === "split"
+        ? splitGivenPaisa
+        : paymentMethod === "cash"
+          ? (bodyPayment.givenPaisa ?? 0)
+          : paymentMethod === "credit"
+            ? 0
+            : netPayable;
+    const offlineCreditPaisa =
+      body.paymentStatus === "unpaid" || paymentMethod === "credit"
+        ? netPayable
+        : body.paymentStatus === "partial"
+          ? Math.max(netPayable - given, 0)
+          : splitCreditPaisa;
     const op: RetailOfflineSaleOp = {
       clientRef,
       kind: "retail_offline_sale",
@@ -6648,6 +6704,22 @@ export default function CounterApp() {
         total_paisa: total,
         given_paisa: given,
         change_paisa: op.preview.changePaisa,
+        payment_status:
+          typeof body.paymentStatus === "string"
+            ? body.paymentStatus
+            : "paid",
+        amount_received_paisa: given,
+        ...(selectedCustomer &&
+        (offlineCreditPaisa > 0 || creditReversedEstimate > 0)
+          ? {
+              credit_outstanding_paisa: Math.max(
+                (selectedCustomer.khata_balance_paisa ?? 0) -
+                  creditReversedEstimate +
+                  offlineCreditPaisa,
+                0,
+              ),
+            }
+          : {}),
         created_at: op.soldAt,
         tax_paisa: gst.enabled ? taxPreview.tax_paisa : 0,
         tax_rate_percent: gst.enabled ? gst.ratePercent : 0,
@@ -6766,7 +6838,7 @@ export default function CounterApp() {
         ...((body as { splitLegs?: unknown }).splitLegs
           ? { split_legs: (body as { splitLegs?: unknown }).splitLegs }
           : {}),
-        items: previewLines.map((l, i) => ({
+        items: previewLinesWithIndex.map((l) => ({
           product_name: l.name,
           unit_name: l.unitName,
           qty: l.qty,
@@ -6774,9 +6846,12 @@ export default function CounterApp() {
           line_total_paisa: l.lineTotalPaisa,
           // (194, owner Dec 3) The offline slip's DISC. column:
           // the counter's own manual + scheme figures — the
-          // same ones the server stores on sync.
-          discount_paisa: lineMoney[i]?.discountPaisa ?? 0,
-          scheme_discount_paisa: lineSchemeDiscountsPaisa[i] ?? 0,
+          // same ones the server stores on sync. The source index
+          // keeps them on their own line when a return line sits
+          // before it in the bill.
+          discount_paisa: lineMoney[l.sourceIndex]?.discountPaisa ?? 0,
+          scheme_discount_paisa:
+            lineSchemeDiscountsPaisa[l.sourceIndex] ?? 0,
           // (188) The line's own SP Code on the offline slip.
           salesperson_code: l.salespersonCode ?? null,
         })).concat(
@@ -6930,8 +7005,9 @@ export default function CounterApp() {
     // on credit) is never a split: it settles the whole bill on
     // credit in one method.
     const inSplitMode = splitOpen && !overrides;
-    const effStatus: CheckoutPaymentStatus =
-      overrides?.paymentStatus ?? effectiveCheckoutStatus;
+    const effStatus: CheckoutPaymentStatus = inSplitMode
+      ? "paid"
+      : (overrides?.paymentStatus ?? effectiveCheckoutStatus);
     const effMethod: CounterTender = overrides?.method ?? checkoutMethod;
     const effReceivedPaisa = overrides?.receivedPaisa ?? receivedPaisa;
     // (Dec 3, Candela per-bill ticks) The final credit gate: an
@@ -7173,13 +7249,15 @@ export default function CounterApp() {
       },
       approvalPin,
       clientRef,
-      overrides
-        ? {
-            method: effMethod,
-            paymentStatus: effStatus,
-            saleDate: overrides.saleDate,
-          }
-        : undefined,
+      inSplitMode
+        ? { method: effMethod, paymentStatus: "paid" as const }
+        : overrides
+          ? {
+              method: effMethod,
+              paymentStatus: effStatus,
+              saleDate: overrides.saleDate,
+            }
+          : undefined,
     );
     // (187, Candela completion T4) The one-shot warn confirmation
     // rides the body (and the offline queue, whose replay the
@@ -7722,6 +7800,9 @@ export default function CounterApp() {
         headerTaxPaisa: Number(detail.sale.tax_paisa ?? 0),
         taxInclusive: detail.sale.tax_inclusive === true,
         loyaltyRedeemPaisa: Number(detail.sale.loyalty_redeem_paisa ?? 0),
+        receiptAdjustmentPaisa: Number(
+          detail.sale.receipt_adjustment_paisa ?? 0,
+        ),
         lines: detailItems.map((it) => ({
           id: it.id,
           qty: Number(it.qty ?? 0),

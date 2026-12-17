@@ -217,7 +217,7 @@ export async function createSaleReturn(
   const saleRes = await client.query(
     `SELECT id, tenant_id, customer_id, status, payment_method,
             subtotal_paisa, discount_paisa, total_paisa, tax_paisa,
-            tax_inclusive, loyalty_redeem_paisa, branch_id
+            tax_inclusive, loyalty_redeem_paisa, receipt_adjustment_paisa, branch_id
        FROM retail_sales WHERE id = $1 FOR UPDATE`,
     [input.saleId],
   );
@@ -263,6 +263,7 @@ export async function createSaleReturn(
       headerTaxPaisa: num(sale.tax_paisa),
       taxInclusive: sale.tax_inclusive === true,
       loyaltyRedeemPaisa: num(sale.loyalty_redeem_paisa ?? 0),
+      receiptAdjustmentPaisa: num(sale.receipt_adjustment_paisa ?? 0),
       lines,
     },
     input.lines,
@@ -275,6 +276,7 @@ export async function createSaleReturn(
       headerTaxPaisa: num(sale.tax_paisa),
       taxInclusive: sale.tax_inclusive === true,
       loyaltyRedeemPaisa: num(sale.loyalty_redeem_paisa ?? 0),
+      receiptAdjustmentPaisa: num(sale.receipt_adjustment_paisa ?? 0),
       lines,
     },
     input.lines,
@@ -557,7 +559,7 @@ export async function planMixedReturn(
   const saleRes = await client.query(
     `SELECT id, tenant_id, customer_id, status,
             subtotal_paisa, discount_paisa, total_paisa, tax_paisa,
-            tax_inclusive, loyalty_redeem_paisa
+            tax_inclusive, loyalty_redeem_paisa, receipt_adjustment_paisa
        FROM retail_sales WHERE id = $1 FOR UPDATE`,
     [input.saleId],
   );
@@ -606,6 +608,7 @@ export async function planMixedReturn(
     headerTaxPaisa: num(sale.tax_paisa),
     taxInclusive: sale.tax_inclusive === true,
     loyaltyRedeemPaisa: num(sale.loyalty_redeem_paisa ?? 0),
+    receiptAdjustmentPaisa: num(sale.receipt_adjustment_paisa ?? 0),
     lines,
   };
   const validationError = validateReturnRequest(saleInput, input.lines);

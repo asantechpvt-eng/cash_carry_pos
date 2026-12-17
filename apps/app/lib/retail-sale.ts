@@ -946,6 +946,14 @@ export function parseRetailSaleBody(
   if (paymentMethod !== "split" && splitLegs !== null) {
     return { error: "splitLegs are only valid for a split payment" };
   }
+  // Split legs already settle the bill between them (a Credit leg
+  // is the khata part). An unpaid/partial status on top would book
+  // the same money on credit a second time.
+  if (splitLegs !== null && paymentStatus !== "paid") {
+    return {
+      error: "A split payment cannot also be unpaid or partial — use a Credit leg for the credit part",
+    };
+  }
 
   let approvalPin: string | null = null;
   if (body.approvalPin !== undefined && body.approvalPin !== null) {

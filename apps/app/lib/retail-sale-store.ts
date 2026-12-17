@@ -94,7 +94,11 @@ import {
   resolveBranchStockScope,
   type BranchStockScope,
 } from "@/lib/branch-stock";
-import { computeRetailTax } from "@/lib/retail-tax";
+import {
+  allocateBillLevelDiscountPaisa,
+  billLevelDiscountPaisa,
+  computeRetailTax,
+} from "@/lib/retail-tax";
 import {
   clampBillDiscountPaisa,
   PRICE_BELOW_COST_ERROR,
@@ -1304,7 +1308,13 @@ export async function createRetailSale(
           percent: input.billDiscountPercent,
           percentAllowed: input.applyCustomerDiscount !== false,
         })
-      : clampBillDiscountPaisa(input.discountPaisa, discountableGrossPaisa);
+      : clampBillDiscountPaisa(
+          input.discountPaisa,
+          receiptPercentBasePaisa({
+            discountableNetPaisa,
+            schemeDiscountPaisa,
+          }),
+        );
 
   // The bill discount is checked against the GROSS subtotal (the
   // sum of the lines before their own Dis% — the 037 identity is
@@ -1460,7 +1470,9 @@ export async function createRetailSale(
   // truth is derived here, never trusted.
   const storedPaymentStatus = hasSplitCredit
     ? "partial"
-    : input.paymentStatus;
+    : isCreditSale
+      ? "unpaid"
+      : input.paymentStatus;
 
   const lineDiscountTotalPaisa = lines.reduce(
     (a, l) => a + l.lineDiscountPaisa,
@@ -1540,9 +1552,27 @@ export async function createRetailSale(
       });
       return spec.mode === "value" ? spec.fixedPaisaPerLine : null;
     });
+    const taxLineTotalsPaisa = lines.map((l) => l.lineTotalPaisa);
     const tax = computeRetailTax({
-      lineTotalsPaisa: lines.map((l) => l.lineTotalPaisa),
-      discountPaisa: combinedDiscountPaisa,
+      lineTotalsPaisa: taxLineTotalsPaisa,
+      // Lines enter net of their manual discount, so only the
+      // bill-level discounts come off here (never the line
+      // discounts a second time).
+      discountPaisa: billLevelDiscountPaisa({
+        billDiscountPaisa,
+        schemeDiscountPaisa,
+        customerDiscountPaisa,
+        couponDiscountPaisa,
+        loyaltyRedeemPaisa,
+      }),
+      discountAllocationsPaisa: allocateBillLevelDiscountPaisa({
+        lineTotalsPaisa: taxLineTotalsPaisa,
+        discountable: lines.map((l) => l.notForDiscount !== true),
+        exactLineDiscountsPaisa: lineSchemeDiscountsPaisa,
+        restrictedDiscountPaisa:
+          billDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa,
+        wholeBillDiscountPaisa: loyaltyRedeemPaisa,
+      }),
       ratePercent: taxRatePercent,
       inclusive: taxInclusive,
       enabled: true,
@@ -1583,7 +1613,8 @@ export async function createRetailSale(
       lineDiscountPaisa: l.lineDiscountPaisa,
       schemeDiscountPaisa: lineSchemeDiscountsPaisa[i] ?? 0,
       costPaisa: l.costPaisa,
-      freeSchemeLine: l.unitPricePaisa === 0 && l.grossLineTotalPaisa === 0,
+      freeSchemeLine: l.freeSchemeName != null,
+      notForDiscount: l.notForDiscount,
     })),
     billDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + loyaltyRedeemPaisa,
     receiptAdjustmentPaisa,
@@ -1724,7 +1755,7 @@ export async function createRetailSale(
   if (
     !isPartial &&
     !input.splitLegs &&
-    effectiveMethod === "cash" &&
+    (effectiveMethod === "cash" || effectiveMethod === "split") &&
     totals.given_paisa - netPayablePaisa > MAX_CASH_OVER_PAISA
   ) {
     return {
@@ -1734,6 +1765,22 @@ export async function createRetailSale(
       overPaisa: totals.given_paisa - netPayablePaisa,
       totalPaisa: netPayablePaisa,
       receivedPaisa: totals.given_paisa,
+    };
+  }
+
+  // An exact-charge method charges exactly the net payable. An
+  // explicit given amount that disagrees (short or over) is a
+  // broken bill: storing it would leave amount_received, change
+  // and the method bucket telling three different stories.
+  if (
+    !replay &&
+    (EXACT_CHARGE_METHODS as readonly string[]).includes(effectiveMethod) &&
+    input.givenPaisa !== null &&
+    input.givenPaisa !== netPayablePaisa
+  ) {
+    return {
+      error: "This payment method charges exactly the bill total",
+      status: 400,
     };
   }
 

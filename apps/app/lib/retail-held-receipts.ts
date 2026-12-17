@@ -5,7 +5,7 @@
 // recorded server-shared holding as owed. This module is the owed
 // part: the API stores the FULL HeldBill payload as JSON in
 // retail_held_receipts, the cap is enforced SERVER-side
-// (count-then-insert, 409 when already 2 — the client is never
+// (advisory-locked count-then-insert — the client is never
 // trusted on the cap), and the counter merges server holds with
 // its pending local holds in one strip.
 //
@@ -99,7 +99,11 @@ export function parseHeldBill(
   if (typeof body.id !== "string" || body.id.length === 0) {
     return { error: "bill id is required" };
   }
-  if (!Array.isArray(body.lines) || body.lines.length === 0) {
+  if (
+    !Array.isArray(body.lines) ||
+    body.lines.length === 0 ||
+    body.lines.length > 200
+  ) {
     return { error: "A held bill needs at least one line" };
   }
   const lines: Record<string, unknown>[] = [];
@@ -108,8 +112,17 @@ export function parseHeldBill(
     if (typeof raw.productId !== "string" || raw.productId.length === 0) {
       return { error: "Each held line needs a product" };
     }
-    if (typeof raw.qty !== "number" || !(raw.qty > 0)) {
-      return { error: "Each held line needs a quantity above 0" };
+    // A negative quantity is a typed return line riding the bill;
+    // it must survive the server round-trip like any other line.
+    if (
+      typeof raw.qty !== "number" ||
+      !Number.isFinite(raw.qty) ||
+      raw.qty === 0 ||
+      Math.abs(raw.qty) > 1_000_000 ||
+      Math.abs(Math.abs(raw.qty) * 1000 - Math.round(Math.abs(raw.qty) * 1000)) >
+        1e-6
+    ) {
+      return { error: "Each held line needs a quantity other than 0" };
     }
     if (
       typeof raw.unitPricePaisa !== "number" ||
@@ -171,6 +184,19 @@ export function parseHeldBill(
         ? body.paymentStatus
         : "paid",
     givenRupees: typeof body.givenRupees === "string" ? body.givenRupees : "",
+    // The walk-in label and the two per-bill ticks are part of the
+    // bill: dropping them on the server round-trip resumed the
+    // bill with percentage discounts and credit choices the
+    // cashier had switched off.
+    ...(typeof body.walkInName === "string"
+      ? { walkInName: body.walkInName.slice(0, 200) }
+      : {}),
+    ...(typeof body.customerDiscountAllowed === "boolean"
+      ? { customerDiscountAllowed: body.customerDiscountAllowed }
+      : {}),
+    ...(typeof body.creditAllowed === "boolean"
+      ? { creditAllowed: body.creditAllowed }
+      : {}),
   };
   const salespersonId = optString(body.salespersonId, 64);
   if (salespersonId !== undefined) bill.salespersonId = salespersonId;
@@ -294,6 +320,11 @@ function parseHeldReturnContext(
     const lineDiscountPaisa = optInt(raw.lineDiscountPaisa, 0, 100_000_000_000);
     const taxPaisa = optInt(raw.taxPaisa, 0, 100_000_000_000);
     const alreadyReturnedQty = optNum(raw.alreadyReturnedQty, 0, 1_000_000);
+    const schemeDiscountPaisa = optInt(
+      raw.schemeDiscountPaisa,
+      0,
+      100_000_000_000,
+    );
     if (
       !id ||
       qty === undefined ||
@@ -309,6 +340,7 @@ function parseHeldReturnContext(
       qty,
       lineTotalPaisa,
       lineDiscountPaisa,
+      ...(schemeDiscountPaisa !== undefined ? { schemeDiscountPaisa } : {}),
       taxPaisa,
       alreadyReturnedQty,
       ...(typeof raw.discountable === "boolean"
@@ -317,11 +349,20 @@ function parseHeldReturnContext(
     });
   }
   const loyaltyRedeemPaisa = optInt(v.loyaltyRedeemPaisa, 0, 100_000_000_000);
+  const receiptAdjustmentPaisa =
+    typeof v.receiptAdjustmentPaisa === "number" &&
+    Number.isInteger(v.receiptAdjustmentPaisa) &&
+    Math.abs(v.receiptAdjustmentPaisa) <= 100_000_000_000
+      ? v.receiptAdjustmentPaisa
+      : undefined;
   return {
     headerDiscountPaisa,
     headerTaxPaisa,
     taxInclusive: v.taxInclusive === true,
     ...(loyaltyRedeemPaisa !== undefined ? { loyaltyRedeemPaisa } : {}),
+    ...(receiptAdjustmentPaisa !== undefined
+      ? { receiptAdjustmentPaisa }
+      : {}),
     lines,
   };
 }
@@ -392,6 +433,13 @@ export async function createHeldReceipt(
 ): Promise<CreateHeldReceiptOutcome> {
   const billId =
     typeof input.bill.id === "string" ? (input.bill.id as string) : "";
+  // Serialize this tenant's hold creation inside the caller's
+  // transaction. Without it, two counters can both count four
+  // holds and both insert, leaving six despite the cap of five.
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    [`retail-held-receipts:${input.tenantId}`],
+  );
   if (billId) {
     const dup = await findHeldReceiptByBill(client, input.tenantId, billId);
     if (dup) return { hold: dup, existing: true };

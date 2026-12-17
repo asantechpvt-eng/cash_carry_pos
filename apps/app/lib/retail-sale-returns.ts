@@ -101,6 +101,10 @@ export interface ReturnSaleInput {
    *  due on ALL lines, so it is a whole-bill discount and allocates
    *  across ALL lines pro-rata by line net. Absent = 0. */
   loyaltyRedeemPaisa?: number;
+  /** The sale's signed receipt adjustment. It was part of what the
+   *  customer paid, so a return refunds its share too; absent = 0
+   *  (sales before the adjustment existed). */
+  receiptAdjustmentPaisa?: number;
   lines: readonly ReturnableSaleLine[];
 }
 
@@ -208,26 +212,54 @@ export function computeSaleReturn(
     billPool,
   );
   const loyaltyAllocations = allocateDiscountPaisa(lineNets, loyaltyPaisa);
+  const adjustmentPaisa = Math.trunc(input.receiptAdjustmentPaisa ?? 0);
+  const adjustmentAllocations = allocateDiscountPaisa(
+    lineNets,
+    Math.abs(adjustmentPaisa),
+  ).map((share) => (adjustmentPaisa < 0 ? -share : share));
+  // Cumulative rounding: each return takes the rounded share up
+  // to its quantity minus the rounded share already returned, so
+  // returning a line in pieces reconciles to the paisa with
+  // returning it whole (three returns of a 101-paisa, 3-unit line
+  // refund 34 + 33 + 34, never 34 three times).
+  const cumulativeShare = (
+    totalPaisa: number,
+    alreadyQty: number,
+    reqQty: number,
+    lineQty: number,
+  ): number => {
+    if (!(lineQty > 0)) return 0;
+    return (
+      Math.round((totalPaisa * (alreadyQty + reqQty)) / lineQty) -
+      Math.round((totalPaisa * alreadyQty) / lineQty)
+    );
+  };
 
   const results: ReturnLineResult[] = requests.map((req) => {
     const idx = input.lines.findIndex((l) => l.id === req.saleItemId);
     const line = input.lines[idx];
-    const fraction = line.qty > 0 ? req.qty / line.qty : 0;
-    const gross = line.lineTotalPaisa + line.lineDiscountPaisa;
-    const grossShare = Math.round(gross * fraction);
-    const lineDiscShare = Math.round(line.lineDiscountPaisa * fraction);
-    // (194, owner Dec 6) This line's own scheme saving share.
-    const schemeDiscShare = Math.round(
-      Math.max(Math.trunc(line.schemeDiscountPaisa ?? 0), 0) * fraction,
+    const alreadyQty = Math.min(
+      Math.max(line.alreadyReturnedQty, 0),
+      Math.max(line.qty, 0),
     );
-    const billDiscShare = Math.round(billAllocations[idx] * fraction);
-    const loyaltyShare = Math.round(loyaltyAllocations[idx] * fraction);
+    const share = (totalPaisa: number) =>
+      cumulativeShare(totalPaisa, alreadyQty, req.qty, line.qty);
+    const gross = line.lineTotalPaisa + line.lineDiscountPaisa;
+    // The adjustment share rides in the gross figure so the stored
+    // return identity (total = gross - discount + tax) and the
+    // return slip keep reconciling without a new column.
+    const grossShare = share(gross) + share(adjustmentAllocations[idx]);
+    const lineDiscShare = share(line.lineDiscountPaisa);
+    // (194, owner Dec 6) This line's own scheme saving share.
+    const schemeDiscShare = share(
+      Math.max(Math.trunc(line.schemeDiscountPaisa ?? 0), 0),
+    );
+    const billDiscShare = share(billAllocations[idx]);
+    const loyaltyShare = share(loyaltyAllocations[idx]);
     // Inclusive GST lives inside the price: the refund is the
     // inclusive amount, so no tax is added back. Exclusive GST was
     // charged on top, so its share comes back too.
-    const taxShare = input.taxInclusive
-      ? 0
-      : Math.round(line.taxPaisa * fraction);
+    const taxShare = input.taxInclusive ? 0 : share(line.taxPaisa);
     return {
       saleItemId: req.saleItemId,
       qty: req.qty,
