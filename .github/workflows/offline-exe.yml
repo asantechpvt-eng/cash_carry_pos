@@ -130,9 +130,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\offline smoke" | Out-Null
           Write-Host "[$(Get-Date -Format o)] first-run setup start"
+          $coldWatch = [System.Diagnostics.Stopwatch]::StartNew()
           cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup.log 2>&1"
           $code = $LASTEXITCODE
+          $coldWatch.Stop()
           Get-Content "$env:RUNNER_TEMP\smoke-setup.log"
+          Write-Host "BENCHMARK cold first setup: $([math]::Round($coldWatch.Elapsed.TotalSeconds,1))s"
           Write-Host "[$(Get-Date -Format o)] first-run setup exit=$code"
           if ($code -ne 0) { throw "launcher setup failed" }
           if (-not (Test-Path "$env:RUNNER_TEMP\offline smoke\login.txt")) {
@@ -150,8 +153,8 @@ jobs:
           if ($code2 -ne 0) { throw "second setup (restart) failed" }
           # Owner: "Starting database" 5 minute. Roz ka restart
           # (DB running, migrations applied) fast hona chahye.
-          Write-Host "Restart setup took $($restartWatch.Elapsed.TotalSeconds)s"
-          if ($restartWatch.Elapsed.TotalSeconds -gt 60) { throw "restart setup too slow: $($restartWatch.Elapsed.TotalSeconds)s" }
+          Write-Host "BENCHMARK warm restart setup: $([math]::Round($restartWatch.Elapsed.TotalSeconds,1))s"
+          if ($restartWatch.Elapsed.TotalSeconds -gt 30) { throw "warm restart setup too slow: $($restartWatch.Elapsed.TotalSeconds)s" }
           if (-not (Select-String -Path "$env:RUNNER_TEMP\smoke-setup2.log" -Pattern "fast start" -Quiet)) { throw "restart did not take the database fast path" }
           Write-Host "Restart setup OK (idempotent, fast)"
           # Owner v1.1.25 password-auth proof: existing data, pg_hba
@@ -220,17 +223,21 @@ jobs:
           OFFLINE_SEED_DIR: ${{ runner.temp }}\offline smoke
           OFFLINE_APP_SERVER: ${{ github.workspace }}\offline\dist\win-stage\resources\app\apps\app\server.js
         run: |
+          $appWatch = [System.Diagnostics.Stopwatch]::StartNew()
           $proc = Start-Process node -ArgumentList "offline/dist/win-stage/resources/offline/launcher.mjs" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\smoke-app.log" -RedirectStandardError "$env:RUNNER_TEMP\smoke-app.err.log"
           try {
             $ok = $false
             foreach ($i in 1..60) {
-              Start-Sleep -Seconds 2
+              Start-Sleep -Seconds 1
               try {
-                $r = Invoke-WebRequest "http://127.0.0.1:3100/login" -UseBasicParsing -TimeoutSec 3
-                Write-Host "login poll $i status=$($r.StatusCode)"
+                $r = Invoke-WebRequest "http://127.0.0.1:3100/api/health" -UseBasicParsing -TimeoutSec 3
+                Write-Host "health poll $i status=$($r.StatusCode)"
                 if ($r.StatusCode -eq 200) { $ok = $true; break }
-              } catch { if ($i % 10 -eq 0) { Write-Host "login poll $i error: $($_.Exception.Message)" } }
+              } catch { if ($i % 10 -eq 0) { Write-Host "health poll $i error: $($_.Exception.Message)" } }
             }
+            $appWatch.Stop()
+            Write-Host "BENCHMARK app start to health: $([math]::Round($appWatch.Elapsed.TotalSeconds,1))s"
+            if ($appWatch.Elapsed.TotalSeconds -gt 45) { throw "app start too slow: $($appWatch.Elapsed.TotalSeconds)s" }
             if (-not $ok) {
               Get-Content "$env:RUNNER_TEMP\smoke-app.log" -Tail 60 -ErrorAction SilentlyContinue
               Get-Content "$env:RUNNER_TEMP\smoke-app.err.log" -Tail 60 -ErrorAction SilentlyContinue

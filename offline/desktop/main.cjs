@@ -6,7 +6,7 @@
 // inside this app, no separate printer app) and the POS itself.
 // No internet is needed to sell.
 
-const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage } = require("electron");
+const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
@@ -66,6 +66,8 @@ let counterConnectedHost = null;
 let counterSavedMainIp = null;
 let bootingMain = false; // startup watchdog owns launcher exits
 let healingStartup = false;
+let tray = null;
+const BOOT_STARTED_AT = Date.now();
 // Connected systems (owner Dec 17): har counter ki live sighting
 // (discovery check har chand second) + owner ka disconnect faisla
 // main computer par saved, taake dono restart ke baad bhi rahe.
@@ -106,6 +108,43 @@ function log(msg) {
     appendFileSync(LOG_FILE, line);
   } catch { /* log is best-effort */ }
   console.log(msg);
+}
+
+// Instant open (owner Dec 17: KKR app foran open hoti thi, ye
+// nahi): window band karne par POS/database peeche warm rehte
+// hain (tray), dobara icon click par window foran khulti hai —
+// 70s Starting database dobara nahi. Asal band POS > Exit se.
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  return true;
+}
+function installTray() {
+  if (tray) return;
+  try {
+    const icon = nativeImage.createFromPath(APP_ICON);
+    tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon.resize({ width: 16, height: 16 }));
+    tray.setToolTip("Cash & Carry Offline POS — running. Click to open.");
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "Open POS", click: () => showMainWindow() },
+      { type: "separator" },
+      { label: "Exit", click: () => { quitting = true; app.quit(); } },
+    ]));
+    tray.on("click", () => showMainWindow());
+  } catch (e) {
+    log(`Tray setup: ${e.message}`);
+  }
+}
+function keepWarmOnClose(win) {
+  win.on("close", (event) => {
+    if (quitting || transitioning) return;
+    event.preventDefault();
+    win.hide();
+    installTray();
+    log("POS window closed; shop server stays warm in the tray for instant reopen. POS > Exit stops it fully.");
+  });
 }
 
 // Renderer recovery (owner Dec 17: counter update ke baad black
@@ -480,24 +519,32 @@ function stopAll() {
 }
 
 function splashWindow() {
+  // Click karte hi poori window foran (KKR jaisi): choti splash
+  // phir doosri window swap wala jhatka/delay nahi — yehi window
+  // POS ban jati hai, database peeche start hota rehta hai.
   const win = new BrowserWindow({
-    width: 520,
-    height: 320,
-    resizable: false,
+    width: 1400,
+    height: 900,
     autoHideMenuBar: true,
     show: true,
     backgroundColor: "#3d0f0f",
     title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON,
-    webPreferences: { nodeIntegration: false, contextIsolation: true },
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+    },
   });
+  win.maximize();
+  keepWarmOnClose(win);
   win.loadURL(
     "data:text/html;charset=utf-8," +
       encodeURIComponent(
         `<body style="font-family:Segoe UI,Arial,sans-serif;background:#3d0f0f;color:#fff;
           display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
+          <div style="width:64px;height:64px;border-radius:16px;background:#f5b301;color:#3d0f0f;font-weight:800;font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px">AK</div>
           <h1 style="margin:0 0 8px">Cash &amp; Carry Offline POS</h1><p style="opacity:.7;margin:0 0 6px">Version ${VERSION}</p>
-          <p id="status" style="opacity:.85;margin:0">Starting database, printer and counter…</p>
-          <p style="opacity:.6;font-size:13px">First start takes a little longer.</p>
+          <p id="status" style="opacity:.85;margin:0">Opening…</p>
+          <p style="opacity:.6;font-size:13px">Your shop data is safe. After the first open, closing and reopening is instant.</p>
         </body>`,
       ),
   );
@@ -1141,7 +1188,7 @@ function installMenu() {
           click: () => changeRole("counter") },
       ]},
       { type: "separator" },
-      { label: "Exit", click: () => app.quit() },
+      { label: "Exit", click: () => { quitting = true; app.quit(); } },
     ]},
   ]));
 }
@@ -1604,6 +1651,7 @@ async function bootCounter(cfg) {
     },
   });
   installMenu();
+  keepWarmOnClose(mainWindow);
   counterSavedMainIp = cfg.mainHost || null;
   counterConnectedHost = null;
   installRendererRecovery(mainWindow, "Counter", async () => {
@@ -1946,20 +1994,12 @@ async function boot() {
   }
   bootingMain = false;
   if (!opened) {
-    splash.close();
     scheduleAutoHeal(lastError?.message || "startup attempts exhausted");
     return;
   }
-  mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
-    webPreferences: {
-      nodeIntegration: false, contextIsolation: true,
-      preload: join(__dirname, "preload.cjs"),
-    },
-  });
+  // Yehi instant window POS hai — doosri window banane ka delay nahi.
+  mainWindow = splash;
+  log(`Startup benchmark: POS ready in ${Date.now() - BOOT_STARTED_AT}ms from app launch.`);
   installRendererRecovery(mainWindow, "Main", async () => {
     await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000).catch(() => {});
   });
@@ -2026,7 +2066,6 @@ async function boot() {
   try {
     await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000);
   } catch (e) {
-    splash.close();
     scheduleAutoHeal(`POS page did not open: ${e.message}`);
     return;
   }
@@ -2035,7 +2074,7 @@ async function boot() {
   // update check CPU kha kar pehla login slow kar dete thay.
   setTimeout(() => syncNow(false), 45_000).unref?.();
   scheduleSync();
-  splash.close();
+  installTray();
   autoHealCycle = 0;
   log("POS counter open.");
 }
@@ -2045,11 +2084,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    // Dobara icon click = warm window foran, naya start nahi.
+    if (!showMainWindow()) boot().catch((e) => log(`Reopen: ${e.message}`));
   });
   app.whenReady().then(() => boot()).catch((e) => {
     log(`Boot failed: ${e.message}`);
@@ -2057,6 +2093,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on("window-all-closed", () => {
     if (transitioning) return;
+    // Warm tray mode: window band = server warm, quit sirf Exit se.
+    if (!quitting && tray) return;
     stopAll();
     app.quit();
   });
