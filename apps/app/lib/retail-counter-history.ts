@@ -97,8 +97,26 @@ export interface CounterHistorySummary {
 export function summarizeCounterHistory(
   rows: CounterSessionHistoryRow[],
   tills: { branch_id: string | null; branch_name: string | null; counter_no: number }[] = [],
+  today?: string,
 ): CounterHistorySummary[] {
   const byCounter = new Map<string, CounterHistorySummary>();
+  // Session ON sirf aaj ki khuli session par (owner Dec 17:
+  // Counter 1 session close kiya phir bhi Session ON dikha).
+  // Purani unclosed rows aur carried-float row (opened_at null)
+  // ON nahi dikhayengi, warna Open Session button bhi gayab.
+  const latestByCounter = new Map<string, CounterSessionHistoryRow>();
+  for (const row of rows) {
+    const key = `${row.branch_id ?? ""}::${row.counter_no}`;
+    const prev = latestByCounter.get(key);
+    if (
+      !prev ||
+      row.business_date > prev.business_date ||
+      (row.business_date === prev.business_date &&
+        (row.opened_at ?? "") > (prev.opened_at ?? ""))
+    ) {
+      latestByCounter.set(key, row);
+    }
+  }
   for (const row of rows) {
     const key = `${row.branch_id ?? ""}::${row.counter_no}`;
     let summary = byCounter.get(key);
@@ -123,7 +141,6 @@ export function summarizeCounterHistory(
       byCounter.set(key, summary);
     }
     summary.sessions += 1;
-    if (row.status === "open") summary.open_sessions += 1;
     summary.bills += row.bills;
     summary.net_sales_paisa += row.net_sales_paisa;
     summary.cash_sales_paisa += row.cash_sales_paisa;
@@ -165,6 +182,16 @@ export function summarizeCounterHistory(
         last_business_date: null,
       });
     }
+  }
+  for (const [key, latest] of latestByCounter) {
+    const summary = byCounter.get(key);
+    if (!summary) continue;
+    summary.open_sessions =
+      latest.status === "open" &&
+      latest.opened_at !== null &&
+      (today === undefined || latest.business_date === today)
+        ? 1
+        : 0;
   }
   const rank = (n: number) => (n >= 90 ? 0 : n >= 80 ? 1 : 2);
   return [...byCounter.values()].sort(

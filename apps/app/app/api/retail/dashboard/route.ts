@@ -747,7 +747,7 @@ export async function GET(req: Request) {
       branches: meta.branches,
       counter_history: {
         sessions: counterHistory,
-        counters: summarizeCounterHistory(counterHistory, tills),
+        counters: summarizeCounterHistory(counterHistory, tills, date),
       },
       branch_filter: scope.branchId ?? "all",
       scope: {

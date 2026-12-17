@@ -63,6 +63,7 @@ test("har counter alag — Counter 1, Counter 2 aur doosri branch ka Counter 1 m
       cash_sales_paisa: 700000,
       variance_paisa: 500,
       status: "open",
+      opened_at: "2026-12-16T04:00:00Z",
     }),
     row({
       id: "s4",
@@ -134,7 +135,7 @@ test("one screen complete record: no scroll, pagination, li-di labels, till iden
   for (const label of ["Cash Sale +", "Card", "Credit", "Expense -", "Supplier -", "Customer +", "Receiving +", "Head Office -", "Return -", "Expected Drawer", "Session History", "Prev", "Next", "Refund-"]) {
     assert.ok(block.includes(label), label);
   }
-  assert.ok(block.includes("const PAGE = 6"));
+  assert.ok(block.includes("const PAGE = 5"));
   assert.ok(block.includes("const CARD_PAGE = 4"));
   assert.ok(block.includes("pageCounters.map"));
   const route = readFileSync(new URL("../app/api/retail/dashboard/route.ts", import.meta.url), "utf8");
@@ -143,4 +144,25 @@ test("one screen complete record: no scroll, pagination, li-di labels, till iden
   }
   const attr = readFileSync(new URL("./retail-drawer-attribution.ts", import.meta.url), "utf8");
   assert.ok(attr.includes("entry.till_counter_no"));
+});
+
+test("Session ON sirf aaj khuli session: close ke baad purani open row ON nahi (Dec 17)", () => {
+  const summary = summarizeCounterHistory(
+    [
+      // Aaj Counter 1 session close ho gayi.
+      row({ id: "today-closed", business_date: "2026-12-17", status: "closed", opened_at: "2026-12-17T04:00:00Z", counted_cash_paisa: 700000 }),
+      // Purani unclosed rows (live par aisi kai hain).
+      row({ id: "old-open", business_date: "2026-12-16", status: "open", opened_at: "2026-12-16T06:14:00Z", counted_cash_paisa: null }),
+      row({ id: "older-open", business_date: "2026-12-15", status: "open", opened_at: "2026-12-15T03:34:00Z", counted_cash_paisa: null }),
+      // Counter 2 aaj waqai khuli hai.
+      row({ id: "c2-open", counter_no: 2, business_date: "2026-12-17", status: "open", opened_at: "2026-12-17T04:05:00Z", counted_cash_paisa: null }),
+      // Owner carried-float row aaj, session khuli hi nahi.
+      row({ id: "owner-carried", counter_no: 99, business_date: "2026-12-17", status: "open", opened_at: null, counted_cash_paisa: null }),
+    ],
+    [],
+    "2026-12-17",
+  );
+  assert.equal(summary.find((s) => s.counter_no === 1)!.open_sessions, 0);
+  assert.equal(summary.find((s) => s.counter_no === 2)!.open_sessions, 1);
+  assert.equal(summary.find((s) => s.counter_no === 99)!.open_sessions, 0);
 });
