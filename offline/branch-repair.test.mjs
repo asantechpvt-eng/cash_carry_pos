@@ -102,3 +102,13 @@ test("data preserve: counts before/after equal, demo branch removed, Branch 1/2 
     for (const row of rows) assert.ok([B1.id, B2.id].includes(row.branch_id));
   }
 });
+
+test("fast start: all branches active = no table UPDATE scans", async () => {
+  const client = fakeClient([B1, B2]);
+  const result = await repairBranchMapping(client, "tenant-1");
+  assert.equal(result.branchId, B1.id);
+  const tableUpdates = client.calls.filter(
+    (c) => /UPDATE \w+ SET branch_id = \$1/.test(c.sql) && !/IS NULL/.test(c.sql),
+  );
+  assert.equal(tableUpdates.length, 0);
+});

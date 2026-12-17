@@ -80,8 +80,16 @@ export async function repairBranchMapping(client, tenantId) {
     );
     def = { ...branch1, is_active: true };
   }
+  // Fast path (roz ka start): sab branches active hain, demo
+  // branch nahi, to koi row stale branch par ho hi nahi sakti
+  // (branch_id FK hai, missing branch delete nahi hota). 15
+  // tables par UPDATE scan har start par slow tha — skip karo.
+  // Sirf null-branch users fill karna baqi rehta hai (neeche).
+  const hasStaleBranch = branches.rows.some(
+    (b) => b.is_active === false || b.name === "Offline Demo Branch",
+  );
   let remapped = 0;
-  for (const table of [...new Set(BRANCH_REPAIR_TABLES)]) {
+  for (const table of hasStaleBranch ? [...new Set(BRANCH_REPAIR_TABLES)] : []) {
     // Savepoint per table: a unique clash (e.g. seed printer row
     // remapping onto Branch 1 where the imported printer row
     // already sits) must never abort the import transaction.

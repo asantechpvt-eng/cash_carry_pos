@@ -14,7 +14,7 @@
 //   OFFLINE_PG_BIN     PostgreSQL bin dir (auto-detected otherwise)
 
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync,
   rmSync, writeFileSync, chmodSync,
@@ -43,12 +43,34 @@ const DB_NAME = "cash_carry_offline";
 // Per-system folders live beside the database folder on the main
 // computer: Backup/<system>/Daily/... and Counters/<system>/...
 const HOME_DIR = resolve(process.env.OFFLINE_HOME_DIR || dirname(DATA));
+// Agar pichli dafa default port busy tha aur database agle free
+// port par chali thi, wohi port yaad rakho. Warna har start par
+// launcher purane (kisi aur program ke) port ko probe kar ke
+// heal/restart loop mein 5 minute laga deta tha.
+try {
+  const savedPort = Number(readFileSync(join(HOME_DIR, "pg-port.txt"), "utf8").trim());
+  if (Number.isInteger(savedPort) && savedPort > 0) PG_PORT = savedPort;
+} catch { /* first run: default port */ }
 const PG_LIMITS =
   "-c shared_buffers=64MB -c work_mem=4MB -c maintenance_work_mem=32MB " +
   "-c effective_cache_size=256MB -c max_connections=30 " +
   "-c checkpoint_timeout=15min -c wal_compression=on";
 
-function log(msg) { console.log(`[offline-pos] ${msg}`); }
+const STARTED_AT = Date.now();
+function log(msg) {
+  console.log(`[offline-pos] ${msg}`);
+  // Desktop watchdog is file ko dekh kar samajhta hai ke launcher
+  // progress kar raha hai (migrations chal rahi hain) — progress
+  // wale launcher ko beech mein kill karna hi 5-minute loop tha:
+  // heal database band karta, migration rollback, dobara shuru.
+  try {
+    writeFileSync(join(HOME_DIR, "startup-status.json"),
+      JSON.stringify({ at: Date.now(), elapsedMs: Date.now() - STARTED_AT, msg }));
+  } catch { /* status is best-effort */ }
+}
+function logPhase(name, since) {
+  log(`Startup phase ${name}: ${Date.now() - since}ms (total ${Date.now() - STARTED_AT}ms)`);
+}
 
 function pgBinDir() {
   if (process.env.OFFLINE_PG_BIN) return process.env.OFFLINE_PG_BIN;
@@ -89,7 +111,7 @@ export function initdbArgs(pgData) {
   return ["-D", pgData, "-U", "postgres", "--auth=trust",
     "-E", "UTF8", "--locale=C"];
 }
-function ensurePgBinDir(binDir) {
+function ensurePgBinDir(binDir, { probeInitdb = true } = {}) {
   for (const name of ["initdb", "pg_ctl", "postgres"]) {
     if (!existsSync(join(binDir, name + EXE))) {
       throw new Error(
@@ -99,6 +121,10 @@ function ensurePgBinDir(binDir) {
   }
   if (!IS_WINDOWS) return binDir;
   if (!pgBinNeedsRuntimeCopy(binDir)) {
+    // Existing database = binaries already proven on this PC.
+    // Har start par initdb.exe spawn karna antivirus scan ke
+    // saath slow tha; probe sirf first run par.
+    if (!probeInitdb) return binDir;
     // Even a clean path can fail on a fresh laptop (missing VC++
     // runtime DLL, antivirus). Prove initdb actually runs; if not,
     // fall through to the app-data runtime copy and try there.
@@ -278,30 +304,36 @@ export function prepareMigrationSql(sql, dbPassword) {
 }
 
 async function databaseAnswersQuery() {
+  // Short, hard-bounded probe: purana 5s race + client.end() hang
+  // ho sakta tha (connection attempt 10s tak), aur slow-but-healthy
+  // database ko "not answering" samajh kar heal restart kar deta
+  // tha. Ab connect+query dono 2s bounded, socket destroy on fail.
   let client = null;
   try {
-    client = await Promise.race([
-      pgClient("postgres"),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("database query probe timed out")), 5_000)),
-    ]);
-    await Promise.race([
-      client.query("SELECT 1"),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("database query probe timed out")), 5_000)),
-    ]);
+    client = await pgClient("postgres", {
+      connectionTimeoutMillis: 2_000, query_timeout: 2_000,
+      statement_timeout: 2_000, lock_timeout: 2_000,
+    });
+    await client.query("SELECT 1");
     return true;
   } catch {
+    try { client?.connection?.stream?.destroy(); } catch { /* gone */ }
     return false;
   } finally {
-    if (client) await client.end().catch(() => {});
+    if (client) await Promise.race([
+      client.end().catch(() => {}),
+      new Promise((r) => setTimeout(r, 500)),
+    ]);
   }
 }
 
-async function pgClient(db) {
+async function pgClient(db, opts = {}) {
   const { default: pg } = await import("pg");
   const client = new pg.Client({
     host: "127.0.0.1", port: PG_PORT, user: "postgres", database: db,
     connectionTimeoutMillis: 10_000, query_timeout: 45_000,
     statement_timeout: 45_000, lock_timeout: 10_000,
+    ...opts,
   });
   await client.connect();
   return client;
@@ -377,10 +409,18 @@ async function applyMigrations(env, attempt = 0) {
   }
   const client = await pgClient(DB_NAME);
   try {
-    await client.query(
-      "CREATE TABLE IF NOT EXISTS _offline_applied (file text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
-    const applied = new Set(
-      (await client.query("SELECT file FROM _offline_applied")).rows.map((r) => r.file));
+    // Fast path: CREATE TABLE IF NOT EXISTS har start par DDL
+    // write/lock leta tha. Pehle SELECT; table na ho tabhi banao.
+    let appliedRows;
+    try {
+      appliedRows = (await client.query("SELECT file FROM _offline_applied")).rows;
+    } catch (e) {
+      if (e.code !== "42P01") throw e;
+      await client.query(
+        "CREATE TABLE IF NOT EXISTS _offline_applied (file text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
+      appliedRows = [];
+    }
+    const applied = new Set(appliedRows.map((r) => r.file));
     const jobs = [];
     const migDir = join(ROOT, "infra", "db", "init");
     for (const file of readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort()) {
@@ -419,9 +459,19 @@ async function applyMigrations(env, attempt = 0) {
     // login while setup looked fine. Trust auth locally, so sync
     // it on every start — cheap and self-healing.
     if (/^[A-Za-z0-9_-]+$/.test(env.OFFLINE_DB_PASSWORD)) {
-      const role = await client.query("SELECT 1 FROM pg_roles WHERE rolname='pos_app'");
-      if (role.rowCount) {
-        await client.query(`ALTER ROLE pos_app PASSWORD '${env.OFFLINE_DB_PASSWORD}'`);
+      // ALTER ROLE har start par catalog write + WAL tha. Sirf
+      // tab karo jab password badla ho ya nayi migration lagi ho;
+      // marker mein password nahi, sirf uska hash hai.
+      const markerFile = join(DATA, ".pos-app-password-synced");
+      const markerValue = createHash("sha256").update(env.OFFLINE_DB_PASSWORD).digest("hex");
+      let markerMatches = false;
+      try { markerMatches = readFileSync(markerFile, "utf8").trim() === markerValue; } catch { /* first sync */ }
+      if (!markerMatches || count > 0) {
+        const role = await client.query("SELECT 1 FROM pg_roles WHERE rolname='pos_app'");
+        if (role.rowCount) {
+          await client.query(`ALTER ROLE pos_app PASSWORD '${env.OFFLINE_DB_PASSWORD}'`);
+          try { writeFileSync(markerFile, markerValue, { mode: 0o600 }); } catch { /* best effort */ }
+        }
       }
     }
   } catch (e) {
@@ -457,7 +507,7 @@ export async function setupDatabase() {
       `The POS data folder ${DATA} is not writable (${e.code || e.message}). ` +
       "Please restart the computer and try again; your shop data is safe.");
   }
-  const binDir = ensurePgBinDir(foundBinDir);
+  const binDir = ensurePgBinDir(foundBinDir, { probeInitdb: !existsSync(join(PGDATA, "PG_VERSION")) });
   if (process.getuid && process.getuid() === 0) {
     spawnSync("chown", ["-R", "postgres:postgres", DATA]);
   }
@@ -490,76 +540,92 @@ export async function setupDatabase() {
   } catch (e) {
     log(`pg_hba heal skipped: ${e.message}`);
   }
-  let status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
-  if (status.status === 0 && hbaChanged) {
-    runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true, timeout: 30_000 });
-    status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
-  }
-  if (status.status === 0 && !(await portOpen(PG_PORT))) {
-    // Stale postmaster / recovery hang: pg_ctl says running lekin
-    // port band hai, app "Starting database" par atka rehta tha.
-    // Thoda wait, phir saaf stop + fresh start. Data safe.
-    log("Database process exists but its port is closed; waiting briefly before heal restart.");
-    try { await waitForDatabase(15_000); } catch {
-      log("Database port still closed; healing with a clean database restart. Shop data is safe.");
+  const dbPhaseAt = Date.now();
+  // Fast path (normal roz ka start): database pehle se chal rahi
+  // hai aur query ka jawab de rahi hai to pg_ctl status spawn,
+  // port scan aur heal checks sab skip — seedha migrations check.
+  // Yehi checks har start par seconds se minutes tak le jate thay.
+  const dbAlreadyReady = !hbaChanged
+    && existsSync(join(PGDATA, "PG_VERSION"))
+    && await portOpen(PG_PORT)
+    && await databaseAnswersQuery();
+  if (dbAlreadyReady) {
+    log(`Local database already running on port ${PG_PORT}; fast start.`);
+  } else {
+    let status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+    if (status.status === 0 && hbaChanged) {
+      runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true, timeout: 30_000 });
+      status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+    }
+    if (status.status === 0 && !(await portOpen(PG_PORT))) {
+      // Stale postmaster / recovery hang: pg_ctl says running lekin
+      // port band hai, app "Starting database" par atka rehta tha.
+      // Thoda wait, phir saaf stop + fresh start. Data safe.
+      log("Database process exists but its port is closed; waiting briefly before heal restart.");
+      try { await waitForDatabase(15_000); } catch {
+        log("Database port still closed; healing with a clean database restart. Shop data is safe.");
+        runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
+          { allowFail: true, timeout: 25_000 });
+        status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+        if (status.status === 0 && !(await portOpen(PG_PORT))) {
+          runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "immediate", "stop"],
+            { allowFail: true, timeout: 15_000 });
+          status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
+        }
+      }
+    }
+    if (status.status === 0 && await portOpen(PG_PORT) && !(await databaseAnswersQuery())) {
+      log("Database port is open but queries do not answer; healing with a clean database restart. Shop data is safe.");
       runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
         { allowFail: true, timeout: 25_000 });
       status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
-      if (status.status === 0 && !(await portOpen(PG_PORT))) {
+      if (status.status === 0) {
         runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "immediate", "stop"],
           { allowFail: true, timeout: 15_000 });
         status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
       }
     }
-  }
-  if (status.status === 0 && await portOpen(PG_PORT) && !(await databaseAnswersQuery())) {
-    log("Database port is open but queries do not answer; healing with a clean database restart. Shop data is safe.");
-    runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
-      { allowFail: true, timeout: 25_000 });
-    status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
-    if (status.status === 0) {
-      runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "immediate", "stop"],
-        { allowFail: true, timeout: 15_000 });
-      status = runPg(binDir, "pg_ctl", ["-D", PGDATA, "status"], { allowFail: true, timeout: 15_000 });
-    }
-  }
-  if (status.status !== 0 && await portOpen(PG_PORT)) {
-    // Port par koi aur (purani) database chal rahi hai — us se
-    // connect karne par password auth fail hota tha. Apni database
-    // agle free port par chalao, data wahi apna pgdata.
-    for (let candidate = PG_PORT + 1; candidate <= PG_PORT + 10; candidate++) {
-      if (!(await portOpen(candidate))) {
-        log(`Database port ${PG_PORT} is busy with another program; using ${candidate} for this POS.`);
-        PG_PORT = candidate;
-        break;
+    if (status.status !== 0 && await portOpen(PG_PORT)) {
+      // Port par koi aur (purani) database chal rahi hai — us se
+      // connect karne par password auth fail hota tha. Apni database
+      // agle free port par chalao, data wahi apna pgdata.
+      for (let candidate = PG_PORT + 1; candidate <= PG_PORT + 10; candidate++) {
+        if (!(await portOpen(candidate))) {
+          log(`Database port ${PG_PORT} is busy with another program; using ${candidate} for this POS.`);
+          PG_PORT = candidate;
+          break;
+        }
       }
     }
+    if (status.status !== 0) {
+      log("Starting local database...");
+      // Windows hang fix (Actions runs 1-4, cancelled at the 60-min job
+      // timeout inside this step): spawnSync with piped stdout/stderr
+      // waits for EOF on those pipes, and the long-lived postgres
+      // server inherits the pipe handles on Windows, so EOF never
+      // comes even though the database started. Start detached with
+      // stdio ignored and no -w, then poll the TCP port ourselves
+      // with a hard timeout and log tail on failure.
+      runPg(binDir, "pg_ctl", [
+        "-D", PGDATA, "-l", join(DATA, "postgres.log"),
+        // Small fixed footprint: a counter PC is not a database
+        // server, and default shared_buffers/work_mem let postgres
+        // sit on RAM the till needs (owner Dec 15: system slow).
+        "-o", IS_WINDOWS
+          ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`
+          : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`,
+        "start",
+      ], { stdio: "ignore", timeout: 30_000, allowFail: true });
+      await waitForDatabase();
+      log("Local database is ready.");
+    }
   }
-  if (status.status !== 0) {
-    log("Starting local database...");
-    // Windows hang fix (Actions runs 1-4, cancelled at the 60-min job
-    // timeout inside this step): spawnSync with piped stdout/stderr
-    // waits for EOF on those pipes, and the long-lived postgres
-    // server inherits the pipe handles on Windows, so EOF never
-    // comes even though the database started. Start detached with
-    // stdio ignored and no -w, then poll the TCP port ourselves
-    // with a hard timeout and log tail on failure.
-    runPg(binDir, "pg_ctl", [
-      "-D", PGDATA, "-l", join(DATA, "postgres.log"),
-      // Small fixed footprint: a counter PC is not a database
-      // server, and default shared_buffers/work_mem let postgres
-      // sit on RAM the till needs (owner Dec 15: system slow).
-      "-o", IS_WINDOWS
-        ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`
-        : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`,
-      "start",
-    ], { stdio: "ignore", timeout: 30_000, allowFail: true });
-    await waitForDatabase();
-    log("Local database is ready.");
-  }
+  logPhase("database", dbPhaseAt);
   try { writeFileSync(join(HOME_DIR, "pg-port.txt"), String(PG_PORT)); } catch { /* best effort */ }
   log("Checking database files...");
+  const migPhaseAt = Date.now();
   await applyMigrations(env);
+  logPhase("migrations", migPhaseAt);
   log("Database check complete.");
   return { binDir, env };
 }
@@ -599,7 +665,9 @@ async function main() {
   const urls = databaseUrls(env);
   const { seedShop } = await import("./seed.mjs");
   log("Checking shop account and settings...");
+  const seedPhaseAt = Date.now();
   await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
+  logPhase("shop-check", seedPhaseAt);
   log("Shop check complete.");
   recordMainStatus(HOME_DIR, { hostname: process.env.COMPUTERNAME || null, ownerReady: false });
   if (mode === "setup") {

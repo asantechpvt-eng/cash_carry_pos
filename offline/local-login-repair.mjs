@@ -63,7 +63,7 @@ export async function healLocalLogins(client, tenantId, loginFileText = null) {
   for (const login of LOCAL_LOGINS) {
     const archivedEmail = login.email.replace("@", "+offline-demo@");
     const found = await client.query(
-      `SELECT id, email, is_active FROM users
+      `SELECT id, email, is_active, full_name, role_id FROM users
         WHERE tenant_id = $1 AND lower(email) IN ($2, $3)
         ORDER BY (lower(email) = $2) DESC LIMIT 1`,
       [tenantId, login.email, archivedEmail],
@@ -72,12 +72,16 @@ export async function healLocalLogins(client, tenantId, loginFileText = null) {
     const user = found.rows[0];
     const wasBroken = user.is_active === false || user.email !== login.email;
     const roleId = await ensureRole(client, tenantId, login.role);
-    await client.query(
-      `UPDATE users
-          SET email = $2, full_name = $3, role_id = $4, is_active = true
-        WHERE id = $1 AND tenant_id = $5`,
-      [user.id, login.email, login.name, roleId, tenantId],
-    );
+    // Healthy account har start par UPDATE nahi — sirf farq ho tab.
+    if (user.email !== login.email || user.full_name !== login.name
+      || user.role_id !== roleId || user.is_active !== true) {
+      await client.query(
+        `UPDATE users
+            SET email = $2, full_name = $3, role_id = $4, is_active = true
+          WHERE id = $1 AND tenant_id = $5`,
+        [user.id, login.email, login.name, roleId, tenantId],
+      );
+    }
     const cred = await client.query(
       "SELECT password_hash FROM user_credentials WHERE user_id = $1",
       [user.id],

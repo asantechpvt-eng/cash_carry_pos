@@ -68,7 +68,7 @@ jobs:
       - name: Test counter auto-discovery (no IP typing)
         id: discoverytest
         timeout-minutes: 3
-        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs offline/launcher.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
+        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs offline/launcher.test.mjs offline/branch-repair.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
 
       - name: Test English-only retail screens
         id: englishtest
@@ -142,11 +142,18 @@ jobs:
           # Restart proof: setup again with the database already
           # running and every migration applied must be a clean
           # no-op, never a psql/already-exists failure loop.
+          $restartWatch = [System.Diagnostics.Stopwatch]::StartNew()
           cmd /c "node offline/dist/win-stage/resources/offline/launcher.mjs setup > %RUNNER_TEMP%\smoke-setup2.log 2>&1"
           $code2 = $LASTEXITCODE
+          $restartWatch.Stop()
           Get-Content "$env:RUNNER_TEMP\smoke-setup2.log"
           if ($code2 -ne 0) { throw "second setup (restart) failed" }
-          Write-Host "Restart setup OK (idempotent)"
+          # Owner: "Starting database" 5 minute. Roz ka restart
+          # (DB running, migrations applied) fast hona chahye.
+          Write-Host "Restart setup took $($restartWatch.Elapsed.TotalSeconds)s"
+          if ($restartWatch.Elapsed.TotalSeconds -gt 60) { throw "restart setup too slow: $($restartWatch.Elapsed.TotalSeconds)s" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\smoke-setup2.log" -Pattern "fast start" -Quiet)) { throw "restart did not take the database fast path" }
+          Write-Host "Restart setup OK (idempotent, fast)"
           # Owner v1.1.25 password-auth proof: existing data, pg_hba
           # scram + env file gone (regenerated password) — launcher
           # must heal loopback trust, open, data safe. Fresh proof

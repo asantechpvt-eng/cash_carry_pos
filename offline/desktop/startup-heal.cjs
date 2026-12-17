@@ -27,4 +27,16 @@ function startupReason({ attempt, label, launcherAlive, appPortOpen, dbPortOpen,
   ].join(" ");
 }
 
-module.exports = { STARTUP_ATTEMPTS, shouldHeal, startupReason };
+// Launcher progress kar raha ho (startup-status.json fresh hai,
+// migrations/database phase chal raha hai) to use beech mein kill
+// kar ke heal karna hi 5-minute loop banata tha: database band,
+// migration rollback, phir shuru se. Progress fresh ho to wait
+// barhao, hard cap 5 minute — us ke baad heal.
+function shouldExtendStartup({ elapsedMs, timeoutMs, launcherAlive, statusAgeMs }) {
+  if (!launcherAlive) return false;
+  if (elapsedMs <= timeoutMs) return false;
+  if (elapsedMs >= 300_000) return false;
+  return Number.isFinite(statusAgeMs) && statusAgeMs < 45_000;
+}
+
+module.exports = { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup };

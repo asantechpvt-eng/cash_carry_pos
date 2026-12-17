@@ -16,7 +16,7 @@ const {
 } = require("./discovery.cjs");
 const firewall = require("./firewall.cjs");
 const { ensureAutoLaunch } = require("./startup.cjs");
-const { STARTUP_ATTEMPTS, shouldHeal, startupReason } = require("./startup-heal.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
@@ -95,17 +95,10 @@ function installRendererRecovery(win, label, recover) {
   const doRecover = async (reason) => {
     if (recovering || win.isDestroyed() || quitting) return;
     if (recoveries >= 5) {
-      log(`${label} renderer recovery limit reached (${reason}); showing recovery screen.`);
-      recovering = true;
-      try {
-        win.setBackgroundColor("#2b0a0a");
-        if (!win.isVisible()) win.show();
-        await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
-          "<body style='font-family:Segoe UI,Arial,sans-serif;background:#2b0a0a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center'>" +
-          "<h1>Cash &amp; Carry Offline POS</h1><p>The screen could not reopen automatically. Your shop data is safe.</p>" +
-          "<button onclick='window.offlineSetup.retry()' style='border:0;border-radius:999px;padding:12px 30px;background:#f5b301;color:#2b0a0a;font-weight:800;cursor:pointer'>Retry</button></body>"));
-      } catch { /* recovery screen best effort */ }
-      setTimeout(() => { recoveries = 0; recovering = false; }, 60_000);
+      // Retry screen nahi: poora boot heal kar ke khud khulega.
+      log(`${label} renderer recovery limit reached (${reason}); auto heal reopen.`);
+      recoveries = 0;
+      scheduleAutoHeal(`${label} renderer recovery limit: ${reason}`);
       return;
     }
     recovering = true;
@@ -251,6 +244,18 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
         return fail("POS launcher exited before the app opened.");
       }
       if (elapsed > timeoutMs) {
+        // Progress fresh hai to launcher ko kill mat karo —
+        // migrations beech mein rukne se har dafa shuru se hoti
+        // theen aur total 5 minute lag jata tha.
+        let statusAgeMs = Infinity;
+        try {
+          const st = JSON.parse(readFileSync(join(DATA_DIR, "startup-status.json"), "utf8"));
+          statusAgeMs = Date.now() - Number(st.at || 0);
+        } catch { /* no status yet */ }
+        if (shouldExtendStartup({ elapsedMs: elapsed, timeoutMs, launcherAlive: !!launcher, statusAgeMs })) {
+          setTimeout(tryOnce, 500);
+          return;
+        }
         return fail(`POS app did not open within ${Math.round(timeoutMs / 1000)} seconds.`);
       }
       const req = http.get(
@@ -262,11 +267,11 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
             settled = true;
             return resolve();
           }
-          setTimeout(tryOnce, 250);
+          setTimeout(tryOnce, 500);
         },
       );
       req.on("error", () => setTimeout(tryOnce, 250));
-      req.on("timeout", () => { req.destroy(); setTimeout(tryOnce, 250); });
+      req.on("timeout", () => { req.destroy(); setTimeout(tryOnce, 500); });
     };
     tryOnce();
   });
@@ -328,6 +333,38 @@ async function healStartupProcesses(reason) {
   log("Startup heal complete; relaunching POS processes.");
 }
 
+// Owner Dec 17: "POS could not start Retry screen na aaye, app
+// foran timeout heal." Timeout/fail par error+Retry screen kabhi
+// nahi — app khud heal kar ke dobara khulti hai, splash par
+// "healing" status ke saath. Backoff barhta hai taake kharab
+// install par CPU loop na bane; data kabhi delete nahi hota.
+let autoHealTimer = null;
+let autoHealCycle = 0;
+function scheduleAutoHeal(reason) {
+  if (quitting || autoHealTimer) return;
+  autoHealCycle += 1;
+  const delayMs = Math.min(30_000, 2_000 * autoHealCycle);
+  log(`Auto heal cycle ${autoHealCycle} in ${delayMs}ms (no Retry screen): ${reason}`);
+  autoHealTimer = setTimeout(async () => {
+    autoHealTimer = null;
+    try {
+      transitioning = true;
+      if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
+      transitioning = false;
+      if (currentRole === "main") {
+        await healStartupProcesses({
+          attempt: autoHealCycle, label: "auto heal", message: String(reason),
+        });
+      }
+      await boot();
+    } catch (e) {
+      transitioning = false;
+      scheduleAutoHeal(e.message);
+    }
+  }, delayMs);
+  if (autoHealTimer.unref) autoHealTimer.unref();
+}
+
 function startLauncher() {
   const launcherPath = join(RES, "offline", "launcher.mjs");
   const env = {
@@ -341,7 +378,7 @@ function startLauncher() {
     OFFLINE_PG_BIN: join(RES, "pgsql", "bin"),
     OFFLINE_APP_SERVER: join(RES, "app", "apps", "app", "server.js"),
     OFFLINE_APP_PORT: String(APP_PORT),
-    OFFLINE_PG_PORT: String(PG_PORT),
+    OFFLINE_PG_PORT: String(activePgPort()),
     OFFLINE_PRINTER_PORT: String(PRINTER_PORT),
     OFFLINE_VERSION: VERSION,
   };
@@ -362,10 +399,7 @@ function startLauncher() {
     if (!quitting && !bootingMain && !healingStartup) {
       // Never dead-end on a dialog + quit (owner install crash):
       // show a professional screen with Retry. Shop data is safe.
-      showStartupError(
-        "The POS could not start. Your shop data is safe. " +
-        "Please press Retry. If it happens again, restart the computer once and try again.",
-      );
+      scheduleAutoHeal("launcher exited after opening");
     }
   });
 }
@@ -419,62 +453,13 @@ function splashWindow() {
   return win;
 }
 
-// Professional startup-error screen with Retry (owner install crash
-// Dec 15: "POS stopped unexpectedly" dialog + quit is a dead end).
-function showStartupError(message) {
-  let tail = "";
-  try {
-    tail = readFileSync(LOG_FILE, "utf8").split(/\r?\n/).filter(Boolean).slice(-6).join("\n");
-  } catch { /* no log yet */ }
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const html = "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
-<html><head><meta charset="utf-8"><style>
-  body{font-family:"Segoe UI",Arial,sans-serif;background:#0f3d1e;color:#fff;display:flex;
-  flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;
-  text-align:center;padding:28px;box-sizing:border-box}
-  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#0f3d1e;font-weight:800;
-  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
-  h1{margin:0 0 10px;font-size:30px} p{opacity:.88;margin:0 0 8px;font-size:15px;max-width:560px;line-height:1.55}
-  .row{display:flex;gap:12px;margin-top:22px;flex-wrap:wrap;justify-content:center}
-  button{border-radius:999px;padding:11px 26px;font-size:15px;cursor:pointer;border:0}
-  .retry{background:#1fa84a;color:#fff;font-weight:700}
-  .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45)}
-  pre{margin-top:24px;max-width:680px;width:100%;text-align:left;background:rgba(0,0,0,.35);
-  border-radius:12px;padding:12px 14px;font-size:11px;line-height:1.5;white-space:pre-wrap;opacity:.85}
-</style></head><body>
-  <div class="badge">AK</div>
-  <h1>POS could not start</h1>
-  <p>${esc(message)}</p>
-  <div class="row">
-    <button class="retry" onclick="window.offlineSetup.retry()">Retry</button>
-    <button class="ghost" onclick="window.offlineSetup.openLog()">Open log file</button>
-    <button class="ghost" onclick="window.offlineSetup.chooseRole('counter')">This is a counter</button>
-  </div>
-  ${tail ? `<pre>${esc(tail)}</pre>` : ""}
-</body></html>`);
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    mainWindow = new BrowserWindow({
-      width: 860, height: 640, autoHideMenuBar: true,
-      title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
-      webPreferences: {
-        nodeIntegration: false, contextIsolation: true,
-        preload: join(__dirname, "preload.cjs"),
-      },
-    });
-    installMenu();
-    showWhenReady(mainWindow);
-  }
-  mainWindow.loadURL(html).catch(() => {});
-}
-
 ipcMain.handle("offline:retry", async () => {
   log("Retry pressed on startup-error screen.");
   quitting = false;
   transitioning = true;
   if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
   transitioning = false;
-  await boot().catch((e) => showStartupError(String(e.message || e)));
+  await boot().catch((e) => scheduleAutoHeal(String(e.message || e)));
   return true;
 });
 
@@ -1815,11 +1800,7 @@ async function boot() {
   bootingMain = false;
   if (!opened) {
     splash.close();
-    showStartupError(
-      "The POS could not start after automatic healing. Your shop data is safe. " +
-      `Reason: ${lastError?.message || "unknown startup error"}. ` +
-      "Please press Retry. The exact reason is in the log below.",
-    );
+    scheduleAutoHeal(lastError?.message || "startup attempts exhausted");
     return;
   }
   mainWindow = new BrowserWindow({
@@ -1899,13 +1880,14 @@ async function boot() {
     await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000);
   } catch (e) {
     splash.close();
-    showStartupError(`The POS page did not open. Your shop data is safe. Reason: ${e.message}. Please press Retry.`);
+    scheduleAutoHeal(`POS page did not open: ${e.message}`);
     return;
   }
   checkForUpdates(false);
   syncNow(false);
   scheduleSync();
   splash.close();
+  autoHealCycle = 0;
   log("POS counter open.");
 }
 
@@ -1922,7 +1904,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => boot()).catch((e) => {
     log(`Boot failed: ${e.message}`);
-    showStartupError("The POS could not start. Your shop data is safe. Please press Retry.");
+    scheduleAutoHeal(e.message);
   });
   app.on("window-all-closed", () => {
     if (transitioning) return;

@@ -43,7 +43,8 @@ export async function seedShop(adminUrl, offlineDir) {
       // Rename to the live shop identity + branding settings;
       // accounts and data stay exactly as they are.
       await client.query(
-        "UPDATE tenants SET name = 'Alkareem Cash and Carry', slug = 'cashcarry' WHERE id = $1",
+        `UPDATE tenants SET name = 'Alkareem Cash and Carry', slug = 'cashcarry'
+          WHERE id = $1 AND (name <> 'Alkareem Cash and Carry' OR slug <> 'cashcarry')`,
         [tenantId],
       );
       await client.query(
@@ -52,7 +53,10 @@ export async function seedShop(adminUrl, offlineDir) {
          ON CONFLICT (tenant_id) DO UPDATE
            SET brand_color = COALESCE(tenant_settings.brand_color, EXCLUDED.brand_color),
                retail_receipt_shop_name = COALESCE(tenant_settings.retail_receipt_shop_name, EXCLUDED.retail_receipt_shop_name),
-               receipt_logo_url = COALESCE(tenant_settings.receipt_logo_url, EXCLUDED.receipt_logo_url)`,
+               receipt_logo_url = COALESCE(tenant_settings.receipt_logo_url, EXCLUDED.receipt_logo_url)
+         WHERE tenant_settings.brand_color IS NULL
+            OR tenant_settings.retail_receipt_shop_name IS NULL
+            OR tenant_settings.receipt_logo_url IS NULL`,
         [tenantId],
       );
       // Out-of-stock popup (owner Dec 16): live mode is "allow"
@@ -63,6 +67,7 @@ export async function seedShop(adminUrl, offlineDir) {
       await client.query(
         `UPDATE tenant_settings SET retail_negative_stock_mode = 'allow'
           WHERE tenant_id = $1
+            AND retail_negative_stock_mode IS DISTINCT FROM 'allow'
             AND NOT EXISTS (
               SELECT 1 FROM offline_sync_state
                WHERE id = 1 AND full_import_completed_at IS NOT NULL
@@ -73,7 +78,8 @@ export async function seedShop(adminUrl, offlineDir) {
         `UPDATE branches
             SET address = COALESCE(address, 'Chona wala Road, Hasilpur, 62F'),
                 phone = COALESCE(phone, '03218852041, 03014862590')
-          WHERE tenant_id = $1 AND name = 'Branch 1'`,
+          WHERE tenant_id = $1 AND name = 'Branch 1'
+            AND (address IS NULL OR phone IS NULL)`,
         [tenantId],
       );
       // Remove demo naming/data from older builds (owner Dec 15:
@@ -100,7 +106,12 @@ export async function seedShop(adminUrl, offlineDir) {
           WHERE tenant_id = $1 AND name LIKE 'Default discount — Demo%'`,
         [tenantId],
       );
-      await client.query(
+      const demoProducts = await client.query(
+        `SELECT 1 FROM products WHERE tenant_id = $1
+           AND name IN ('Demo Tea 250g', 'Demo Sugar 1kg') LIMIT 1`,
+        [tenantId],
+      ).catch(() => ({ rowCount: 0 }));
+      if (demoProducts.rowCount) await client.query(
         `DELETE FROM products p
           WHERE p.tenant_id = $1
             AND p.name IN ('Demo Tea 250g', 'Demo Sugar 1kg')

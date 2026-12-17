@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { STARTUP_ARG, loginItemSettings, ensureAutoLaunch } = require("./startup.cjs");
-const { STARTUP_ATTEMPTS, shouldHeal, startupReason } = require("./startup-heal.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
 
 test("Windows packaged app registers visible startup auto-launch", () => {
   assert.deepEqual(loginItemSettings({
@@ -67,7 +67,7 @@ test("startup watchdog heals and relaunches instead of hanging on splash", () =>
   const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
   assert.match(main, /healStartupProcesses/);
   assert.match(main, /Healing and reopening automatically/);
-  assert.match(main, /automatic healing/);
+  assert.match(main, /scheduleAutoHeal/);
   const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
   assert.match(launcher, /Database port still closed; healing/);
   assert.match(launcher, /lock_timeout: 10_000/);
@@ -111,4 +111,27 @@ test("session close clears Session ON and opening float button stays same screen
   const counter = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "counter", "CounterApp.tsx"), "utf8");
   assert.match(counter, /Session OFF · \$\{tillLabel\(tillCounterNo\)\} · Open Session/);
   assert.match(counter, /onSessionOpened/);
+});
+
+test("progressing launcher is never killed mid-migration (5-minute loop)", () => {
+  // 80s elapsed, 75s budget, status 5s fresh: extend, do not heal.
+  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 5_000 }), true);
+  // Stale status = truly stuck: heal.
+  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 60_000 }), false);
+  // Launcher dead: heal immediately.
+  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: false, statusAgeMs: 1_000 }), false);
+  // Hard cap 5 minutes even with progress.
+  assert.equal(shouldExtendStartup({ elapsedMs: 300_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 1_000 }), false);
+  const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
+  assert.match(launcher, /fast start/);
+  assert.match(launcher, /startup-status\.json/);
+  assert.match(launcher, /Startup phase/);
+});
+
+test("timeout par Retry screen nahi, app khud heal/reopen hoti hai", () => {
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.doesNotMatch(main, /showStartupError/);
+  assert.match(main, /function scheduleAutoHeal\(reason\)/);
+  assert.match(main, /scheduleAutoHeal\(lastError\?\.message/);
+  assert.match(main, /auto heal reopen/);
 });
