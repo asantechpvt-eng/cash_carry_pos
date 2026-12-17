@@ -9,7 +9,10 @@ import {
   fetchInventoryWorthPage,
   type InventoryWorthSort,
 } from "@/lib/retail-reports-a-suite-store";
-import { fetchTenantName, requireReportAccess   resolveReportBranch,
+import {
+  fetchTenantName,
+  requireReportAccess,
+  resolveReportBranch,
 } from "@/lib/retail-report-route";
 
 const SORTS: InventoryWorthSort[] = ["cost", "retail", "margin", "qty", "name"];
