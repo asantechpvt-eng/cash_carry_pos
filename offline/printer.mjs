@@ -162,6 +162,19 @@ export function printText(printer, text, cut = true, env = process.env, opts = {
   if (jobId) {
     recentJobs.set(jobId, job);
     setTimeout(() => recentJobs.delete(jobId), 10 * 60_000).unref?.();
+    // A definite failure (no printer, lp error) must not poison
+    // the client's same-job_id retry for 10 minutes: the retry
+    // is exactly how a slip recovers once the printer is back.
+    // Only success and print-timeout-unknown (the slip may have
+    // printed) stay deduped, so a retry never prints twice.
+    job.then((r) => {
+      if (!r?.ok && r?.error !== "print-timeout-unknown" &&
+          recentJobs.get(jobId) === job) {
+        recentJobs.delete(jobId);
+      }
+    }, () => {
+      if (recentJobs.get(jobId) === job) recentJobs.delete(jobId);
+    });
   }
   return job;
 }

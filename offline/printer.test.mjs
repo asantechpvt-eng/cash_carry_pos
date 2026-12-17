@@ -148,3 +148,30 @@ test("printerAddressBlocked: blocked LAN address only", async () => {
   assert.equal(printerAddressBlocked("127.0.0.1", { accessFile, registryFile }), false);
   assert.equal(printerAddressBlocked("192.168.1.9", {}), false);
 });
+
+// Slice D: a definite print failure must not poison the client's
+// same-job_id retry — first attempt fails (lp error), retry with
+// the same job_id after the printer recovers must really print,
+// while a successful job stays exact-once.
+test("failed job_id retry prints; successful job_id stays exact-once", { skip: process.platform === "win32" ? "mock CUPS shell scripts are POSIX-only" : false }, async () => {
+  const { printText, invalidatePrinterCache } = await import("./printer.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "offline-printer-retry-"));
+  const lpstat = join(dir, "lpstat"); const lp = join(dir, "lp");
+  writeFileSync(lpstat, `#!/bin/sh\nif [ "$1" = "-p" ]; then echo "printer POS-80 is idle."; else echo "system default destination: POS-80"; fi\n`);
+  // lp fails while the flag file exists, prints after it is removed.
+  writeFileSync(lp, `#!/bin/sh\nif [ -f ${dir}/fail ]; then echo "printer offline" >&2; exit 1; fi\necho x >> ${dir}/jobs\ncat >> ${dir}/job.bin\n`);
+  writeFileSync(join(dir, "fail"), "1");
+  chmodSync(lpstat, 0o755); chmodSync(lp, 0o755);
+  const env = { ...process.env, OFFLINE_LPSTAT: lpstat, OFFLINE_LP: lp };
+  invalidatePrinterCache();
+  const first = await printText("POS-80", "RETRY-ME", true, env, { jobId: "retry-1" });
+  assert.equal(first.ok, false);
+  const { unlinkSync } = await import("node:fs");
+  unlinkSync(join(dir, "fail"));
+  const second = await printText("POS-80", "RETRY-ME", true, env, { jobId: "retry-1" });
+  assert.equal(second.ok, true, "same job_id retry after failure must print");
+  const third = await printText("POS-80", "RETRY-ME", true, env, { jobId: "retry-1" });
+  assert.equal(third.ok, true);
+  assert.equal(readFileSync(join(dir, "jobs"), "utf8").trim().split("\n").length, 1, "printed exactly once");
+  invalidatePrinterCache();
+});

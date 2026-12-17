@@ -806,7 +806,7 @@ ipcMain.handle("offline:sync-register", async (event, username, password) => {
   }
 });
 ipcMain.handle("offline:sync-settings", (event, next) => {
-  if (!localAppSenderOk(event)) return syncSettings();
+  if (!localAppSenderOk(event) || currentRole !== "main") return syncSettings();
   const cur = syncSettings();
   saveSyncSettings({
     autoSync: typeof next?.autoSync === "boolean" ? next.autoSync : cur.autoSync,
@@ -1095,6 +1095,11 @@ async function lanUpdateFromMain(found) {
 }
 
 function syncNow(manual) {
+  // Sync runs on the main computer only (owner Dec 16/17). A
+  // computer switched main -> counter still holds its old
+  // sync-config.json; it must never push/pull against its stale
+  // local database — counters show only the small Sync dot.
+  if (currentRole !== "main") return;
   if (syncRunning) { log("[sync] already running; skipping duplicate."); return; }
   // No sync config yet = nothing to sync; do not spawn a worker
   // process every interval just to discover that (idle CPU/RAM).

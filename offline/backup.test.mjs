@@ -55,3 +55,19 @@ test("daily backup is separate per system with retention + records", async () =>
   });
   assert.equal(dumps, 1);
 });
+
+test("empty partial backup file is redone, never counted as done", async () => {
+  const home = mkdtempSync(join(tmpdir(), "offline-backup-partial-"));
+  const now = new Date(2026, 11, 18, 9, 0, 0);
+  // Crash mid-copy left an empty .dump at today's final path.
+  const dest = dailyBackupPath(home, "Main Computer", now);
+  mkdirSync(join(dest, ".."), { recursive: true });
+  writeFileSync(dest, "");
+  let dumps = 0;
+  await runDailyBackup({
+    homeDir: home, now, retentionDays: 14,
+    dumpImpl: async (file) => { dumps++; writeFileSync(file, "real-shop-data"); },
+  });
+  assert.equal(dumps, 1, "empty partial must trigger a fresh dump");
+  assert.equal(readFileSync(dest, "utf8"), "real-shop-data");
+});

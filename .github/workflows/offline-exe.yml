@@ -68,7 +68,7 @@ jobs:
       - name: Test counter auto-discovery (no IP typing)
         id: discoverytest
         timeout-minutes: 3
-        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs offline/launcher.test.mjs offline/branch-repair.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
+        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs offline/desktop/connected-systems.test.cjs offline/desktop/counter-gate.test.cjs offline/desktop/license.test.cjs offline/desktop/role-config.test.cjs offline/launcher.test.mjs offline/branch-repair.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/local-login-repair.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/sync-merge.test.mjs offline/sale-payload.test.mjs offline/money-payload.test.mjs offline/money-queue.test.mjs offline/stage-parity.test.mjs offline/printer.test.mjs
 
       - name: Test English-only retail screens
         id: englishtest
@@ -100,7 +100,7 @@ jobs:
             Copy-Item "pg-extract/pgsql/$d" "$dest/$d" -Recurse
           }
           # Keep only what the offline POS runs; drop the rest of bin.
-          $keep = @("postgres.exe","initdb.exe","pg_ctl.exe","psql.exe","pg_dump.exe","pg_isready.exe")
+          $keep = @("postgres.exe","initdb.exe","pg_ctl.exe","psql.exe","pg_dump.exe","pg_restore.exe","pg_isready.exe")
           Get-ChildItem "$dest/bin" -Filter *.exe | Where-Object { $keep -notcontains $_.Name } | Remove-Item
           # Fresh laptops may lack the VC++ runtime the EDB binaries
           # need; initdb then dies with NO output at all (owner log

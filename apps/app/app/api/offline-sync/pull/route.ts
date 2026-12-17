@@ -128,8 +128,24 @@ export async function GET(req: Request) {
     const params: unknown[] = [tenantId, since, snapshotAt];
     let cursorWhere = "";
     if (cursor) {
-      const cols = [spec.delta, ...spec.pk].map((c) => `${c}::text`).join(", ");
-      const marks = cursor.map((_, i) => `$${params.length + i + 1}`).join(", ");
+      // The delta column compares as timestamptz, NEVER as text:
+      // Postgres trims trailing zeros in timestamptz text, so
+      // "10:00:00+05" sorts after "10:00:00.1+05" as text ('+'
+      // > '.') while it is earlier in time. A page ending on an
+      // exact-second row would skip every later row in that same
+      // second, and the next delta (since = snapshotAt) would
+      // never bring them back. PK columns compare as text.
+      const cols = [
+        spec.delta,
+        ...spec.pk.map((c) => `${c}::text`),
+      ].join(", ");
+      const marks = cursor
+        .map((_, i) =>
+          i === 0
+            ? `$${params.length + i + 1}::timestamptz`
+            : `$${params.length + i + 1}`,
+        )
+        .join(", ");
       cursorWhere = `AND (${cols}) > (${marks})`;
       params.push(...cursor);
     }

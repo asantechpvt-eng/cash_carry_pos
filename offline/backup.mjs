@@ -202,7 +202,12 @@ export async function runDailyBackup({
   const systems = listSystems(homeDir);
   for (const name of systems) ensureSystemFolders(homeDir, name);
   const day = dateStamp(now);
-  const missing = systems.filter((name) => !existsSync(dailyBackupPath(homeDir, name, now)));
+  // An empty/partial file left by a crash mid-copy is NOT a
+  // backup: it must be redone today, never counted as done.
+  const missing = systems.filter((name) => {
+    try { return statSync(dailyBackupPath(homeDir, name, now)).size === 0; }
+    catch { return true; }
+  });
   const previous = readJson(backupStatusFile(homeDir), { systems: {} });
   const status = {
     backupFolder: backupRoot(homeDir),
@@ -225,7 +230,11 @@ export async function runDailyBackup({
       for (const name of missing) {
         const dest = dailyBackupPath(homeDir, name, now);
         mkdirSync(dirname(dest), { recursive: true });
-        copyFileSync(tmpFile, dest);
+        // Temp + rename: a crash mid-copy can never leave a
+        // truncated .dump at the final backup path.
+        const destTmp = `${dest}.part-${process.pid}`;
+        copyFileSync(tmpFile, destTmp);
+        renameSync(destTmp, dest);
         const record = {
           system: name, date: day, ok: true,
           at: now.toISOString(), path: dest, sizeBytes: size,
