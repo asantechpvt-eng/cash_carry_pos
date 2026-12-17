@@ -68,7 +68,13 @@ jobs:
       - name: Test counter auto-discovery (no IP typing)
         id: discoverytest
         timeout-minutes: 3
-        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs apps/app/lib/retail-english-only.test.ts offline/launcher.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
+        run: node --test offline/desktop/discovery.test.cjs offline/desktop/firewall.test.cjs offline/desktop/update.test.cjs offline/desktop/lan-update.test.cjs offline/desktop/startup.test.cjs offline/launcher.test.mjs offline/backup.test.mjs offline/live-import.test.mjs offline/sync.test.mjs offline/sync-config.test.mjs offline/printer.test.mjs
+
+      - name: Test English-only retail screens
+        id: englishtest
+        timeout-minutes: 3
+        working-directory: apps/app
+        run: node --test --import ./test-loader.mjs lib/retail-english-only.test.ts
 
       - name: Stage app resources
         id: stage
