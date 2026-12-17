@@ -266,12 +266,6 @@ function ReceivingPopup({
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [receiptDesign] = useReceiptDesign("customer_receipt");
-  // Supplier select flow (owner Dec 17): click, Enter, arrows —
-  // teeno se select ho, phir cursor Amount par.
-  const [highlight, setHighlight] = useState(0);
-  const amountRef = useRef<HTMLInputElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   useEscapeClose(true, onClose);
 
   useEffect(() => {
@@ -385,15 +379,6 @@ function ReceivingPopup({
     setSavedMsg(
       `Receiving saved — ${customer.name}'s credit balance was ${formatPaisa(customer.outstanding_paisa)}, now ${formatPaisa(balanceAfter)} remains (${METHOD_LABELS[method]}${method === "cash" ? " · Cash+" : ""}). Press Print Receipt for the slip.`,
     );
-  };
-
-  const shown = visible.slice(0, 30);
-  const selectSupplier = (x: PopupSupplier) => {
-    setSupplier(x);
-    setQuery("");
-    setHighlight(0);
-    // Select ke baad cursor seedha Amount par — payment flow.
-    requestAnimationFrame(() => amountRef.current?.focus());
   };
 
   const save = async () => {
@@ -764,7 +749,6 @@ function ReceivingPopup({
             <div className="flex gap-3">
               <CompactField label="Amount (Rs) *" className="w-[170px] shrink-0">
                 <input
-                  ref={amountRef}
                   className={`${compactInputCls} text-base font-semibold`}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
@@ -848,6 +832,12 @@ function TillSupplierPaymentPopup({
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [receiptDesign] = useReceiptDesign("customer_receipt");
+  // Supplier select flow (owner Dec 17): click, Enter, arrows —
+  // teeno se select ho, phir cursor Amount par.
+  const [highlight, setHighlight] = useState(0);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useEscapeClose(true, onClose);
 
   useEffect(() => {
@@ -884,6 +874,15 @@ function TillSupplierPaymentPopup({
     return !q || x.name.toLowerCase().includes(q) ||
       (q.replace(/\D/g, "") !== "" && (x.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, "")));
   });
+
+  const shown = visible.slice(0, 30);
+  const selectSupplier = (x: PopupSupplier) => {
+    setSupplier(x);
+    setQuery("");
+    setHighlight(0);
+    // Select ke baad cursor seedha Amount par — payment flow.
+    requestAnimationFrame(() => amountRef.current?.focus());
+  };
 
   const save = async () => {
     if (!complete || busy || !supplier || amountPaisa === null) return;
@@ -1127,6 +1126,7 @@ function TillSupplierPaymentPopup({
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0"
                   inputMode="decimal"
+                  ref={amountRef}
                   aria-label="Payment amount in rupees"
                 />
               </CompactField>
