@@ -18,6 +18,9 @@ import { join } from "node:path";
 import pg from "pg";
 import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount } from "./sync.mjs";
 import { buildSaleSyncPayload } from "./sale-payload.mjs";
+import { queueLocalMoney } from "./money-queue.mjs";
+
+export { queueLocalMoney };
 import { importLiveData } from "./live-import.mjs";
 
 export { loadSyncConfig } from "./sync-config.mjs";
@@ -68,8 +71,12 @@ export async function syncStatus(adminUrl) {
 export async function queueLocalSales(client) {
   await ensureOutboxQuarantineColumns(client).catch(() => {});
   const sales = await client.query(
-    `SELECT s.*, s.sale_date::text AS sale_date_text
+    `SELECT s.*, s.sale_date::text AS sale_date_text,
+            c.name AS cus_name, c.phone AS cus_phone,
+            c.phone_normalized AS cus_phone_normalized,
+            c.email AS cus_email, c.address AS cus_address
        FROM retail_sales s
+       LEFT JOIN customers c ON c.id = s.customer_id
       WHERE s.status = 'completed' AND s.client_ref IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM offline_outbox o
@@ -214,6 +221,31 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
           [payload.customerId, -reversed],
         ).catch(() => {});
       }
+      // GRN stock mirror (slice C): posting the GRN on live put
+      // its quantity into live batches; the local batch the
+      // offline post created is the same stock. Mark matching
+      // local batches imported so the stock snapshot reconcile
+      // in this same sync replaces them with the live batches —
+      // never local + live double stock. A batch merged into an
+      // imported pile already carries the flag and the snapshot
+      // upsert sets its exact live quantity.
+      if (row.entity === "grn" && Array.isArray(payload.items)) {
+        for (const item of payload.items) {
+          await client.query(
+            `UPDATE stock_batches SET offline_imported = true
+              WHERE product_id = $1
+                AND batch_no = COALESCE(NULLIF(btrim($2), ''), 'NO-BATCH')
+                AND expiry_date IS NOT DISTINCT FROM $3::date
+                AND mfg_date IS NOT DISTINCT FROM $4::date`,
+            [
+              item.productId,
+              item.batchNo ?? "",
+              item.expiryDate ?? null,
+              item.mfgDate ?? null,
+            ],
+          ).catch(() => {});
+        }
+      }
       return { ok: true, duplicate: body.duplicate === true };
     };
 
@@ -227,6 +259,9 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
       imported = await importLiveData({ client, fetchPage, log });
     }
     await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
+    await queueLocalMoney(client, log).catch((e) =>
+      log(`[sync] queue money: ${e.message}`),
+    );
     const pushed = await pushOutbox(client, send);
     let pullSkipped = null;
     if (pushed.remaining > 0) {

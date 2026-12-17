@@ -136,10 +136,12 @@ test("first sync full-imports paginated, maps tenant, archives demo; second is d
   calls.length = 0;
   const second = await importLiveData({ client: db, fetchPage, pageSize: 1 });
   assert.equal(second.mode, "delta");
-  // Delta pulls carry since=snapshot; stock + tenant settings
-  // always re-snapshot (negative-stock mode must match live).
+  // Delta pulls carry since=snapshot; stock, tenant settings and
+  // the khata ledgers always re-snapshot (negative-stock mode
+  // must match live; a backdated ledger entry would fall behind
+  // a created_at delta and khata would farq — slice C).
   for (const call of calls) {
-    if (call.table === "stock_batches" || call.table === "tenant_settings") assert.equal(call.since, null);
+    if (["stock_batches", "tenant_settings", "credit_transactions", "supplier_transactions"].includes(call.table)) assert.equal(call.since, null);
     else assert.equal(call.since, SNAPSHOT);
   }
 });

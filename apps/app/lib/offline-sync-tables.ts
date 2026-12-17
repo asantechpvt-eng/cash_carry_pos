@@ -50,6 +50,29 @@ export const OFFLINE_SYNC_TABLES: OfflineSyncTable[] = [
   { table: "retail_customer_prices", pk: ["id"], delta: "updated_at" },
   { table: "stock_batches", pk: ["id"], delta: "updated_at" },
   { table: "retail_banks", pk: ["id"], delta: "updated_at" },
+  // Money tables (mix audit Dec 18, slice C): live expenses,
+  // till Receiving / Head Office movements and session closes
+  // travel down by the same UUID the push receiver dedupes on,
+  // so a row recorded on either side shows exactly once on
+  // both. Journal entries themselves do not travel; the link
+  // column is nulled on arrival and the importer preserves a
+  // local link it already has.
+  { table: "accounts", pk: ["id"], delta: "updated_at" },
+  { table: "expense_categories", pk: ["id"], delta: "updated_at" },
+  { table: "h_office_accounts", pk: ["id"], delta: "updated_at" },
+  { table: "retail_cash_counts", pk: ["id"], delta: "updated_at" },
+  {
+    table: "expenses",
+    pk: ["id"],
+    delta: "updated_at",
+    nullFields: ["journal_entry_id"],
+  },
+  {
+    table: "retail_cash_movements",
+    pk: ["id"],
+    delta: "created_at",
+    nullFields: ["journal_entry_id"],
+  },
   {
     table: "credit_transactions",
     pk: ["id"],
@@ -77,7 +100,6 @@ export const OFFLINE_SYNC_TABLES: OfflineSyncTable[] = [
     nullFields: ["journal_entry_id"],
   },
   { table: "retail_schemes", pk: ["id"], delta: "updated_at" },
-  { table: "expense_categories", pk: ["id"], delta: "updated_at", nullFields: ["account_id"] },
   { table: "payment_methods", pk: ["id"], delta: "updated_at" },
   { table: "tax_profiles", pk: ["id"], delta: "updated_at" },
   { table: "retail_label_templates", pk: ["id"], delta: "updated_at" },
