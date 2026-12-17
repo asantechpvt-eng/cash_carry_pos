@@ -35,6 +35,7 @@ import { pickTillCounterNo } from "@/lib/retail-device-counter";
 import {
   fetchDrawerAttribution,
   returnedRefundElsewhereSql,
+  voidRefundElsewhereSql,
 } from "@/lib/retail-drawer-attribution-store";
 import {
   actorCountersForDate,
@@ -283,6 +284,7 @@ export async function GET(req: Request) {
               s.returned_discount_paisa, s.return_offset_paisa,
               s.split_legs, s.created_at,
               ${returnedRefundElsewhereSql(shift)},
+              ${voidRefundElsewhereSql(shift)},
               (SELECT count(*) FROM retail_sale_items i
                 WHERE i.sale_id = s.id)::int AS item_count
          FROM retail_sales s
@@ -307,6 +309,7 @@ export async function GET(req: Request) {
       returned_paisa: num(r.returned_paisa),
       returned_refund_paisa: num(r.returned_refund_paisa),
       returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
       returned_credit_paisa: num(r.returned_credit_paisa),
       returned_gross_paisa: num(r.returned_gross_paisa),
       returned_discount_paisa: num(r.returned_discount_paisa),

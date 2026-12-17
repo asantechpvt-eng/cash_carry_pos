@@ -22,6 +22,11 @@ import {
 } from "@/lib/expenses";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 import { priceToPaisa } from "@/lib/money";
+import { sessionRole } from "@/lib/api";
+import {
+  closedDrawerBucketError,
+  crossBranchMoneyError,
+} from "@/lib/retail-drawer-guard-store";
 
 // PUT / DELETE /api/retail/expenses/[id] — the Expenses page's
 // Edit and Delete (owner Dec 12, 2026: the premium page must let
@@ -70,6 +75,8 @@ interface RetailExpenseExisting {
   paid_from: string;
   paid_to: string | null;
   journal_entry_id: string | null;
+  till_counter_no: number | null;
+  source_cash_count_id: string | null;
 }
 
 async function loadExpense(
@@ -79,7 +86,8 @@ async function loadExpense(
   const res = await client.query(
     `SELECT id, branch_id, category_id, account_id, amount_paisa,
             expense_date::text AS expense_date, note, status, paid_from,
-            paid_to, journal_entry_id
+            paid_to, journal_entry_id, till_counter_no,
+            source_cash_count_id
        FROM expenses WHERE id = $1`,
     [id],
   );
@@ -99,6 +107,51 @@ function toLibRow(e: RetailExpenseExisting): ExpenseRow {
     paid_from: e.paid_from as PaidFrom,
     journal_entry_id: e.journal_entry_id,
   };
+}
+
+/**
+ * (Mix3 A) Guards for a money-changing edit / void: a system
+ * Cash Shortage entry (source_cash_count_id) is owned by the
+ * close that made it — manual void/edit would break the
+ * variance hit; staff never touch another branch's expense;
+ * a cash expense whose session is already counted cannot move
+ * until the session is re-opened.
+ */
+async function expenseMoneyGuard(
+  client: import("pg").PoolClient,
+  session: NonNullable<Awaited<ReturnType<typeof requireSession>>>,
+  existing: RetailExpenseExisting,
+): Promise<{ failure: true; status: number; payload: { error: string } } | null> {
+  if (existing.source_cash_count_id) {
+    return {
+      failure: true,
+      status: 409,
+      payload: {
+        error:
+          "This is a Cash Shortage entry from Shift Close. Re-open that session and close it again to change it.",
+      },
+    };
+  }
+  const branchError = await crossBranchMoneyError(client, {
+    tenantId: session.tenantId,
+    userId: session.userId,
+    role: await sessionRole(session),
+    entryBranchId: existing.branch_id,
+  });
+  if (branchError) {
+    return { failure: true, status: 403, payload: { error: branchError } };
+  }
+  if (existing.paid_from === "cash") {
+    const closedError = await closedDrawerBucketError(client, {
+      businessDate: String(existing.expense_date).slice(0, 10),
+      counterNo: existing.till_counter_no,
+      branchId: existing.branch_id,
+    });
+    if (closedError) {
+      return { failure: true, status: 409, payload: { error: closedError } };
+    }
+  }
+  return null;
 }
 
 async function gates(session: Awaited<ReturnType<typeof requireSession>>) {
@@ -241,6 +294,27 @@ export async function PUT(
       next.expense_date !== String(existing.expense_date).slice(0, 10) ||
       next.account_id !== existing.account_id;
     if (moneyChanged) {
+      const guard = await expenseMoneyGuard(client, session!, existing);
+      if (guard) return guard;
+      // Moving a cash expense INTO a counted day is the same
+      // retro rewrite on the receiving day.
+      if (
+        existing.paid_from === "cash" &&
+        next.expense_date !== String(existing.expense_date).slice(0, 10)
+      ) {
+        const closedError = await closedDrawerBucketError(client, {
+          businessDate: next.expense_date,
+          counterNo: existing.till_counter_no,
+          branchId: existing.branch_id,
+        });
+        if (closedError) {
+          return {
+            failure: true,
+            status: 409,
+            payload: { error: closedError },
+          } as const;
+        }
+      }
       // Same closed-month guard as create: an edit may not move
       // money into a closed retail month.
       const retailClosed = await assertRetailMonthOpen(client, next.expense_date);
@@ -283,6 +357,8 @@ export async function DELETE(
   const result = await withTenant(session!.tenantId, async (client) => {
     const existing = await loadExpense(client, id);
     if (!existing) return null;
+    const guard = await expenseMoneyGuard(client, session!, existing);
+    if (guard) return guard;
     return voidExpense(client, session!, toLibRow(existing));
   });
   if (!result) return notFound("Expense not found");

@@ -281,6 +281,13 @@ export async function reverseJournalEntry(
   entryId: string,
   opts: { pin?: string | null; requirePin: boolean; memo?: string },
 ): Promise<Record<string, unknown> | ApiFailure> {
+  // (Mix3 A) Serialize reversals of one entry: the is_reversed
+  // check below is check-then-insert with no unique index, so
+  // two simultaneous deletes of one payment both reversed its
+  // journal and the cash/bank balance moved twice.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+    `journal-reversal:${entryId}`,
+  ]);
   const original = await fetchJournalEntry(client, entryId);
   if (!original) return fail(404, { error: "Journal entry not found" });
   if (original.source === "reversal") {

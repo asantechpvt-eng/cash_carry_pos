@@ -48,6 +48,8 @@ import {
   fetchLoyaltyBalance,
   insertLoyaltyTx,
 } from "@/lib/retail-loyalty-store";
+import { voidCashRefundPaisa } from "@/lib/retail-day-close";
+import { splitLegsFromStored } from "@/lib/retail-split";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -74,8 +76,23 @@ export type VoidRetailSaleOutcome =
        *  sale redeemed nothing): a voided sale no longer exists,
        *  so nothing the customer spent on it stays spent. */
       loyaltyPointsReturned: number;
+      /** (248, mix3 A) Cash handed back from the voiding drawer:
+       *  cash that entered the drawer from this sale, less refunds
+       *  earlier line returns already paid. Stamped on the sale
+       *  row so drawer attribution partitions it forever. */
+      voidCashRefundPaisa: number;
+      /** (248) Branch the sale belongs to (branch-lock check). */
+      branchId: string | null;
     }
   | { error: string; status: number };
+
+/** (248, mix3 A) Who voided, from which till/branch — the
+ *  paying drawer the cash refund leaves. */
+export interface VoidActorStamp {
+  userId: string;
+  tillCounterNo: number | null;
+  branchId: string | null;
+}
 
 /**
  * Void one completed sale: restore its stock and reverse the
@@ -89,9 +106,10 @@ export async function voidRetailSale(
   client: PoolClient,
   saleId: string,
   reason: string,
+  actor?: VoidActorStamp,
 ): Promise<VoidRetailSaleOutcome> {
   const saleRes = await client.query(
-    "SELECT id, tenant_id, customer_id, status, total_paisa, counter_no, cashier_user_id, returned_refund_paisa FROM retail_sales WHERE id = $1 FOR UPDATE",
+    "SELECT id, tenant_id, branch_id, customer_id, status, payment_method, total_paisa, amount_received_paisa, return_offset_paisa, split_legs, counter_no, cashier_user_id, returned_refund_paisa FROM retail_sales WHERE id = $1 FOR UPDATE",
     [saleId],
   );
   const sale = saleRes.rows[0];
@@ -148,9 +166,37 @@ export async function voidRetailSale(
     restoredMilli += milli;
   }
 
+  // (248, mix3 A) Stamp the paying drawer + the exact cash
+  // refund in the same update that flips the status, so no
+  // void can exist without its refund partition facts. No actor
+  // (legacy callers/tests) stamps the sale's own counter/branch
+  // — same-drawer, figures exactly as before.
+  const voidCashRefund = voidCashRefundPaisa({
+    payment_method: sale.payment_method as string,
+    total_paisa: num(sale.total_paisa),
+    amount_received_paisa:
+      sale.amount_received_paisa === null ||
+      sale.amount_received_paisa === undefined
+        ? undefined
+        : num(sale.amount_received_paisa),
+    return_offset_paisa: num(sale.return_offset_paisa ?? 0),
+    returned_refund_paisa: num(sale.returned_refund_paisa),
+    split_legs: splitLegsFromStored(sale.split_legs),
+  });
   await client.query(
-    "UPDATE retail_sales SET status = 'void', void_reason = $2, updated_at = now() WHERE id = $1",
-    [saleId, reason],
+    `UPDATE retail_sales SET status = 'void', void_reason = $2, updated_at = now(),
+            voided_at = now(), voided_by = $3,
+            void_till_counter_no = $4, void_branch_id = $5,
+            void_cash_refund_paisa = $6
+      WHERE id = $1`,
+    [
+      saleId,
+      reason,
+      actor?.userId ?? null,
+      actor?.tillCounterNo ?? num(sale.counter_no),
+      actor?.branchId ?? (sale.branch_id as string | null) ?? null,
+      voidCashRefund,
+    ],
   );
 
   // Credit (039): a credit sale booked its whole total on the
@@ -317,5 +363,7 @@ export async function voidRetailSale(
     creditReversedPaisa,
     loyaltyPointsReversed,
     loyaltyPointsReturned,
+    voidCashRefundPaisa: voidCashRefund,
+    branchId: (sale.branch_id as string | null) ?? null,
   };
 }

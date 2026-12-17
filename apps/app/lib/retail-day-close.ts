@@ -90,6 +90,19 @@ export interface DayCloseSaleRow {
    *  cash-only return row. Absent = 0, figures exactly as
    *  before (same-day same-counter refunds unchanged). */
   returned_refund_elsewhere_paisa?: number;
+  /** (248, mix3 A) Cash handed back when this sale was VOIDED
+   *  (retail_sales.void_cash_refund_paisa, stamped at void time):
+   *  the cash that was in the drawer from this sale, less any
+   *  refund earlier line returns already paid. */
+  void_cash_refund_paisa?: number;
+  /** (248, mix3 A) The part of void_cash_refund_paisa paid back
+   *  from a DIFFERENT shift day / counter / branch than the sale.
+   *  That cash WAS in this sale-day drawer (and was counted at
+   *  this day's close), so this bucket keeps it in cash_paisa;
+   *  the paying drawer subtracts it as a cash-only row. Same-day
+   *  same-counter void = 0 here and the void nets to zero in the
+   *  one drawer, exactly as before. Absent = 0. */
+  void_refund_elsewhere_paisa?: number;
   returned_credit_paisa?: number;
   returned_gross_paisa?: number;
   returned_discount_paisa?: number;
@@ -260,10 +273,46 @@ function cashInHand(row: DayCloseSaleRow): number {
   return Math.max(0, Math.min(received, payable));
 }
 
+/**
+ * (248, mix3 A) Cash that leaves the drawer when a sale is
+ * voided: only cash that actually entered the drawer from this
+ * sale — a cash sale's cash in hand (partial = received part), a
+ * split sale's cash leg — less refunds earlier line returns
+ * already handed back. Card / JazzCash / EasyPaisa / bank / COD
+ * settlements reverse on their own rail, never as drawer cash;
+ * a credit sale booked debt, not cash. Pure; stamped onto the
+ * sale row at void time so the figure is frozen forever.
+ */
+export function voidCashRefundPaisa(row: {
+  payment_method: string;
+  total_paisa: number;
+  amount_received_paisa?: number;
+  return_offset_paisa?: number;
+  returned_refund_paisa?: number;
+  split_legs?: { method: string; amountPaisa: number }[] | null;
+}): number {
+  let cashIn = 0;
+  if (row.payment_method === "cash") {
+    cashIn = cashInHand(row as DayCloseSaleRow);
+  } else if (row.payment_method === "split") {
+    cashIn = (row.split_legs ?? [])
+      .filter((leg) => leg.method === "cash")
+      .reduce((sum, leg) => sum + leg.amountPaisa, 0);
+  }
+  return Math.max(cashIn - (row.returned_refund_paisa ?? 0), 0);
+}
+
 function addSale(bucket: DayCloseBucket, row: DayCloseSaleRow): void {
   if (row.status === "void") {
     bucket.voids_count += 1;
     bucket.voids_paisa += row.total_paisa;
+    // (248, mix3 A) A void refund paid from another day/counter/
+    // branch: the cash entered THIS drawer on the sale day and
+    // was counted here, so cash_paisa keeps it; the paying
+    // drawer subtracts the same amount cash-only. Without this
+    // the sale day read short and the void day read over by the
+    // same rupees — hisaab farq on both days.
+    bucket.cash_paisa += row.void_refund_elsewhere_paisa ?? 0;
     return;
   }
   if (row.status !== "completed") return;

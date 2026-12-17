@@ -51,7 +51,10 @@ import {
 import { parseDateRange, shiftIsoDays } from "@/lib/retail-date-filter";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
-import { returnedRefundElsewhereExprSql } from "@/lib/retail-drawer-attribution-store";
+import {
+  returnedRefundElsewhereExprSql,
+  voidRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 import {
   counterHistoryMoneyBySession,
   counterHistorySaleBuckets,
@@ -720,6 +723,10 @@ export async function GET(req: Request) {
     // SQL: partial/split/JazzCash/bank legs, refund direction,
     // role-range guard, legacy single-session attribution and
     // null-actor entries all tie with My Today / Shift Close.
+    // Void rows included (mix3 A): summarizeDayClose excludes
+    // them from bills/net sales, and a cross-day/counter void
+    // keeps its counted cash in the sale-day bucket via
+    // void_refund_elsewhere_paisa — completed-only hid that cash.
     const histSalesParams: unknown[] = [chRange.from, chRange.to];
     const histSalesBranch =
       scope.branchId !== null
@@ -734,10 +741,11 @@ export async function GET(req: Request) {
               s.returned_gross_paisa, s.returned_discount_paisa,
               s.return_offset_paisa,
               ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
+              ${voidRefundElsewhereSql(shift)},
               ${shiftDateSql("s.created_at", shift)}::text AS business_date
          FROM retail_sales s
          LEFT JOIN users u ON u.id = s.cashier_user_id
-        WHERE s.status = 'completed'
+        WHERE s.status IN ('completed', 'void')
           AND ${shiftDateSql("s.created_at", shift)} >= $1::date
           AND ${shiftDateSql("s.created_at", shift)} <= $2::date${histSalesBranch}`,
       histSalesParams,
@@ -763,6 +771,7 @@ export async function GET(req: Request) {
         returned_discount_paisa: num(r.returned_discount_paisa),
         return_offset_paisa: num(r.return_offset_paisa),
         returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
       })),
     );
     const histAttr = await fetchDrawerAttribution(

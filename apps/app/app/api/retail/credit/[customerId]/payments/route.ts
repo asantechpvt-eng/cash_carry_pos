@@ -44,6 +44,12 @@ import {
 import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import {
+  closedDrawerBucketError,
+  crossBranchMoneyError,
+} from "@/lib/retail-drawer-guard-store";
+import { shiftDateSql } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
   allocatePayment,
   allocationNoteSuffix,
   outstandingPurchases,
@@ -305,21 +311,47 @@ export async function DELETE(req: Request, { params }: Ctx) {
       if (!(await customerExists(client, customerId))) {
         return { error: "Customer not found", status: 404 } as const;
       }
+      const shift = await fetchShiftSettings(client);
       const tx = await client.query<{
         amount_paisa: string;
         payment_method: string | null;
         bank_id: string | null;
         journal_entry_id: string | null;
+        branch_id: string | null;
+        till_counter_no: number | null;
+        business_date: string;
       }>(
-        `SELECT amount_paisa, payment_method, bank_id, journal_entry_id
+        `SELECT amount_paisa, payment_method, bank_id, journal_entry_id,
+                branch_id, till_counter_no,
+                ${shiftDateSql("created_at", shift)}::text AS business_date
            FROM credit_transactions
-          WHERE id = $1 AND customer_id = $2 AND kind = 'payment'`,
+          WHERE id = $1 AND customer_id = $2 AND kind = 'payment'
+          FOR UPDATE`,
         [txId, customerId],
       );
       if (!tx.rowCount) {
         return { error: "Payment not found", status: 404 } as const;
       }
       const row = tx.rows[0];
+      // (Mix3 A) Branch lock + closed-session guard: deleting a
+      // cash payment after its session was counted rewrote the
+      // closed day's drawer hisaab; staff also never touch
+      // another branch's money.
+      const branchError = await crossBranchMoneyError(client, {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        role: await sessionRole(session),
+        entryBranchId: row.branch_id,
+      });
+      if (branchError) return { error: branchError, status: 403 } as const;
+      if ((row.payment_method ?? "cash") === "cash") {
+        const closedError = await closedDrawerBucketError(client, {
+          businessDate: String(row.business_date).slice(0, 10),
+          counterNo: row.till_counter_no,
+          branchId: row.branch_id,
+        });
+        if (closedError) return { error: closedError, status: 409 } as const;
+      }
       if (row.journal_entry_id) {
         const reversal = await reverseJournalEntry(
           client,

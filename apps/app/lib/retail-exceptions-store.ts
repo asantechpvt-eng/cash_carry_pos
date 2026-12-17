@@ -4,9 +4,9 @@
 // transaction.
 //
 // Sources (no new tables):
-//   * voids — retail_sales with status='void'. The table carries no
-//     voided_at column; the void update sets updated_at = now(), so
-//     the void date is the Asia/Karachi day of updated_at. Amount is
+//   * voids — retail_sales with status='void'. The void date is
+//     the shift day of voided_at (248; updated_at fallback for
+//     pre-248 rows). Amount is
 //     the voided bill's total. Attributed to the sale's cashier.
 //   * discounts — completed sales with discount_paisa > 0, by the
 //     sale's cashier and the sale's Karachi day. Voided sales are
@@ -79,13 +79,13 @@ export async function fetchCashierExceptions(
     }
     const res = await client.query(
       `SELECT s.cashier_user_id, u.full_name AS cashier_name,
-              ${shiftDateSql("s.updated_at")} AS business_date,
+              ${shiftDateSql("COALESCE(s.voided_at, s.updated_at)")} AS business_date,
               COUNT(*)::int AS voids_count,
               COALESCE(SUM(s.total_paisa), 0) AS voids_paisa
          FROM retail_sales s
          LEFT JOIN users u ON u.id = s.cashier_user_id
         WHERE s.status = 'void'
-          AND ${shiftDateSql("s.updated_at")} BETWEEN $1::date AND $2::date
+          AND ${shiftDateSql("COALESCE(s.voided_at, s.updated_at)")} BETWEEN $1::date AND $2::date
           AND ($3::uuid IS NULL OR s.branch_id = $3)
           ${cashierFilter}
         GROUP BY s.cashier_user_id, u.full_name, business_date`,

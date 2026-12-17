@@ -9,9 +9,10 @@
 //      change, after = 0 for void/delete, snapshot amounts for
 //      edit. New rows carry a full snapshot in details; old rows
 //      read what the bill itself still proves, nothing guessed.
-//   2. Void sales with NO audit row (older/imported): actor and
-//      approver are unknown (—), changed_at is the sale's
-//      updated_at, reason is the stored void_reason.
+//   2. Void sales with NO audit row (older/imported): actor is
+//      the stamped voided_by (248, unknown on older rows),
+//      changed_at is voided_at (updated_at fallback), reason is
+//      the stored void_reason.
 //   3. retail_sale_returns: before = bill total minus earlier
 //      returns, after = before minus this return — exact from
 //      the return ledger itself.
@@ -146,11 +147,11 @@ const CHANGES_CTE = `
       s.id,
       s.id::text,
       s.created_at,
-      s.updated_at,
+      COALESCE(s.voided_at, s.updated_at),
       s.cashier_user_id,
       cu.full_name,
-      NULL::uuid,
-      NULL::text,
+      s.voided_by,
+      vu.full_name,
       NULL::text,
       s.branch_id,
       b.name,
@@ -167,6 +168,7 @@ const CHANGES_CTE = `
       false
     FROM retail_sales s
     LEFT JOIN users cu ON cu.id = s.cashier_user_id
+    LEFT JOIN users vu ON vu.id = s.voided_by
     LEFT JOIN customers c ON c.id = s.customer_id
     LEFT JOIN branches b ON b.id = s.branch_id
     LEFT JOIN LATERAL (

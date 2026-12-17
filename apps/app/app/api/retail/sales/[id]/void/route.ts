@@ -20,6 +20,11 @@ import { fetchRetailSale } from "@/lib/retail-sale-store";
 import { fetchBillSnapshot } from "@/lib/retail-bill-audit-store";
 import { billChangeSummary } from "@/lib/retail-bill-audit";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { sessionRole } from "@/lib/api";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { crossBranchMoneyError } from "@/lib/retail-drawer-guard-store";
+import { currentShiftDate } from "@/lib/retail-shift-time";
+import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 
 // POST /api/retail/sales/[id]/void — void one completed retail sale.
 // Body: { pin, reason }
@@ -86,7 +91,53 @@ export async function POST(
       if (!approver) {
         return { error: "Incorrect supervisor PIN", status: 401 };
       }
-      const result = await voidRetailSale(client, id, reason);
+      // (248, mix3 A) Branch lock + paying-drawer stamp: staff
+      // may void only their own branch's bill (owner any), and
+      // the refund is charged to the voiding till/branch — the
+      // branch of the actor's open session today, else their
+      // user-row branch, else the sale's branch.
+      const saleBranchRes = await client.query<{
+        branch_id: string | null;
+      }>("SELECT branch_id FROM retail_sales WHERE id = $1", [id]);
+      const saleBranchId = saleBranchRes.rows[0]?.branch_id ?? null;
+      const branchError = await crossBranchMoneyError(client, {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        role: await sessionRole(session),
+        entryBranchId: saleBranchId,
+      });
+      if (branchError) return { error: branchError, status: 403 };
+      const tillCounterNo = await ensureTillCounterNo(
+        client,
+        session.tenantId,
+        session.userId,
+      );
+      let actorBranchId: string | null = null;
+      if (tillCounterNo !== null) {
+        const shift = await fetchShiftSettings(client);
+        const today = currentShiftDate(new Date(), shift);
+        const sessRes = await client.query<{ branch_id: string | null }>(
+          `SELECT branch_id FROM retail_cash_counts
+            WHERE tenant_id = $1 AND business_date = $2::date
+              AND counter_no = $3
+            ORDER BY (counted_cash_paisa IS NULL) DESC, created_at DESC
+            LIMIT 1`,
+          [session.tenantId, today, tillCounterNo],
+        );
+        actorBranchId = sessRes.rows[0]?.branch_id ?? null;
+      }
+      if (!actorBranchId) {
+        const userRes = await client.query<{ branch_id: string | null }>(
+          "SELECT branch_id FROM users WHERE id = $1",
+          [session.userId],
+        );
+        actorBranchId = userRes.rows[0]?.branch_id ?? saleBranchId;
+      }
+      const result = await voidRetailSale(client, id, reason, {
+        userId: session.userId,
+        tillCounterNo,
+        branchId: actorBranchId,
+      });
       if ("error" in result) return result;
       // Deleted/Edited Bill Audit (Dec 9): the audit row carries a
       // full before-snapshot (amounts, items, payment, customer,
@@ -121,6 +172,9 @@ export async function POST(
         restored_batches: result.restoredBatches,
         restored_qty: result.restoredQty,
         credit_reversed_paisa: result.creditReversedPaisa,
+        void_cash_refund_paisa: result.voidCashRefundPaisa,
+        void_till_counter_no: tillCounterNo,
+        void_branch_id: actorBranchId,
         loyalty_points_reversed: result.loyaltyPointsReversed,
         loyalty_points_returned: result.loyaltyPointsReturned,
         reason,

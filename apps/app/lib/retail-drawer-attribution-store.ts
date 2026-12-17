@@ -76,6 +76,26 @@ export function returnedRefundElsewhereSql(shift: ShiftSettings): string {
 }
 
 /**
+ * (248, mix3 A) The part of a void's cash refund paid back from
+ * a different shift day / counter / branch than the sale. The
+ * sale-day bucket keeps this cash (it entered and was counted
+ * in that drawer); fetchDrawerAttribution subtracts the same
+ * amount cash-only from the paying drawer — the same cross
+ * definition both sides, so every void-refund rupee is counted
+ * exactly once. Sale alias must be `s`. A void with no stamp
+ * (pre-248 row the backfill could not date) reads as same-drawer:
+ * figures exactly as before.
+ */
+export function voidRefundElsewhereSql(shift: ShiftSettings): string {
+  return `(CASE WHEN s.status = 'void' AND s.voided_at IS NOT NULL
+                 AND (${shiftDateSql("s.voided_at", shift)} <> ${shiftDateSql("s.created_at", shift)}
+                      OR s.void_till_counter_no IS DISTINCT FROM s.counter_no
+                      OR s.void_branch_id IS DISTINCT FROM s.branch_id)
+                THEN s.void_cash_refund_paisa ELSE 0 END)
+            AS void_refund_elsewhere_paisa`;
+}
+
+/**
  * Fetch + attribute the drawer entries for [from, to] (shift
  * dates). branchId null = whole tenant; otherwise entries stamped
  * with another branch are out, legacy NULL-branch ledger rows are
@@ -284,6 +304,71 @@ export async function fetchDrawerAttribution(
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,
       cash_only: r.cash_only === true,
+    });
+  }
+
+  // (248, mix3 A) Cross-day/counter/branch VOID refunds: the
+  // cash left THIS drawer on the void date; the sale-day bucket
+  // keeps it via void_refund_elsewhere_paisa (same cross
+  // definition — each rupee counted once, from the paying
+  // drawer). Cash-only rows, like cross bill-return refunds:
+  // the void itself already counted on the sale day. A same-day
+  // same-counter void nets to zero in its one drawer and never
+  // appears here.
+  const voidRes = await client.query(
+    `SELECT COALESCE(s.voided_by, s.cashier_user_id) AS created_by,
+            s.void_branch_id AS branch_id,
+            u.full_name AS cashier_name,
+            s.void_till_counter_no AS till_counter_no,
+            lower(ro.name) AS created_by_role,
+            s.total_paisa, s.void_cash_refund_paisa AS refund_paisa,
+            s.voided_at AS created_at,
+            ${shiftDateSql("s.voided_at", shift)}::text AS business_date
+       FROM retail_sales s
+       LEFT JOIN users u ON u.id = s.voided_by
+       LEFT JOIN roles ro ON ro.id = u.role_id
+      WHERE s.status = 'void' AND s.voided_at IS NOT NULL
+        AND s.void_cash_refund_paisa > 0
+        AND ${shiftDateSql("s.voided_at", shift)} >= $1::date
+        AND ${shiftDateSql("s.voided_at", shift)} <= $2::date
+        AND (${shiftDateSql("s.voided_at", shift)} <> ${shiftDateSql("s.created_at", shift)}
+             OR s.void_till_counter_no IS DISTINCT FROM s.counter_no
+             OR s.void_branch_id IS DISTINCT FROM s.branch_id)`,
+    [from, to],
+  );
+  for (const r of voidRes.rows) {
+    const businessDate = String(r.business_date).slice(0, 10);
+    const entryBranchId = (r.branch_id as string | null) ?? null;
+    if (branchId !== null && entryBranchId !== branchId) {
+      continue; // another branch's paying drawer — never this one
+    }
+    const entry: DrawerMoneyEntry = {
+      kind: "manual_return_refund",
+      amount_paisa: num(r.refund_paisa),
+      created_by: (r.created_by as string | null) ?? null,
+      created_by_role: (r.created_by_role as string | null) ?? null,
+      till_counter_no:
+        r.till_counter_no === null || r.till_counter_no === undefined
+          ? null
+          : num(r.till_counter_no),
+      branch_id: entryBranchId,
+      business_date: businessDate,
+      created_at: r.created_at
+        ? new Date(r.created_at as string).toISOString()
+        : null,
+    };
+    entries.push(entry);
+    manualReturns.push({
+      cashier_user_id: (r.created_by as string | null) ?? "",
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      total_paisa: num(r.total_paisa),
+      refund_paisa: num(r.refund_paisa),
+      counter_no: attributeDrawerEntry(entry, sessions, actorSaleCounters),
+      branch_id: entryBranchId,
+      business_date: businessDate,
+      created_by_role: entry.created_by_role ?? null,
+      till_counter_no: entry.till_counter_no ?? null,
+      cash_only: true,
     });
   }
 

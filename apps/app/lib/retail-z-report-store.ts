@@ -11,9 +11,15 @@
 import type { PoolClient } from "pg";
 import {
   summarizeDayClose,
+  type DayCloseManualReturnRow,
   type DayCloseSaleRow,
   type DayCloseSummary,
 } from "@/lib/retail-day-close";
+import {
+  fetchDrawerAttribution,
+  returnedRefundElsewhereSql,
+  voidRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 import { fetchCashCounts, fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
 import {
   fetchCashMovements,
@@ -24,7 +30,6 @@ import {
   computeCashRetainedPaisa,
   computeExpectedDrawerPaisa,
 } from "@/lib/retail-cash-movements";
-import { fetchCounterCashSalesPaisa } from "@/lib/retail-cash-counts-store";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
@@ -91,7 +96,12 @@ export async function fetchZReport(
             u.full_name AS cashier_name,
             s.status, s.payment_method,
             s.subtotal_paisa, s.discount_paisa, s.total_paisa,
-            s.amount_received_paisa, s.split_legs
+            s.amount_received_paisa, s.split_legs,
+            s.returned_paisa, s.returned_refund_paisa,
+            s.returned_credit_paisa, s.returned_gross_paisa,
+            s.returned_discount_paisa, s.return_offset_paisa,
+            ${returnedRefundElsewhereSql(shift)},
+            ${voidRefundElsewhereSql(shift)}
        FROM retail_sales s
        LEFT JOIN branches b ON b.id = s.branch_id
        LEFT JOIN users u ON u.id = s.cashier_user_id
@@ -112,8 +122,42 @@ export async function fetchZReport(
     total_paisa: num(r.total_paisa),
     amount_received_paisa: num(r.amount_received_paisa),
     split_legs: splitLegsFromStored(r.split_legs),
+    returned_paisa: num(r.returned_paisa),
+    returned_refund_paisa: num(r.returned_refund_paisa),
+    returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+    void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
+    returned_credit_paisa: num(r.returned_credit_paisa),
+    returned_gross_paisa: num(r.returned_gross_paisa),
+    returned_discount_paisa: num(r.returned_discount_paisa),
+    return_offset_paisa: num(r.return_offset_paisa),
   }));
-  const summary = summarizeDayClose(rows);
+  // (Mix3 A) Same manual/cross refunds the Day Close screen
+  // subtracts — the Z slip summary must tie to it to the paisa.
+  // The old row query also missed every returned_* field, so a
+  // return day printed gross cash sales on the slip.
+  const drawerData = await fetchDrawerAttribution(
+    client,
+    businessDate,
+    businessDate,
+    scope.branchId,
+  );
+  const manualReturns: DayCloseManualReturnRow[] = drawerData.manualReturns
+    .filter(
+      (mr) =>
+        (scope.counterNo === null || mr.counter_no === scope.counterNo) &&
+        (scope.cashierUserId === null ||
+          mr.cashier_user_id === scope.cashierUserId),
+    )
+    .map((mr) => ({
+      cashier_user_id: mr.cashier_user_id,
+      cashier_name: mr.cashier_name,
+      total_paisa: mr.total_paisa,
+      refund_paisa: mr.refund_paisa,
+      counter_no: mr.counter_no,
+      branch_id: mr.branch_id,
+      cash_only: mr.cash_only === true,
+    }));
+  const summary = summarizeDayClose(rows, manualReturns);
 
   const counts = await fetchCashCounts(client, businessDate);
   const movements = await fetchCashMovements(client, businessDate, {
@@ -149,7 +193,6 @@ export async function fetchZReport(
       countRow && countRow.counted_cash_paisa !== null && countRow.counted_cash_paisa !== undefined
         ? num(countRow.counted_cash_paisa)
         : null;
-    const cashSales = await fetchCounterCashSalesPaisa(client, businessDate, k.counter_no, k.branch_id);
     const drops = await fetchCounterSafeDropsPaisa(client, businessDate, k.counter_no, k.branch_id);
     const deposits = await fetchCounterBankDepositsPaisa(client, businessDate, k.counter_no, k.branch_id);
     // (213) Expected ties to Shift Close: the stored close figure
@@ -170,7 +213,11 @@ export async function fetchZReport(
       branch_id: k.branch_id,
       branch_name: k.branch_name,
       float_paisa: floatPaisa,
-      cash_sales_paisa: cashSales,
+      // Net cash sales by the drawer definition (refunds out,
+      // cross void/return refunds charged to the paying drawer)
+      // — the gross completed-cash figure disagreed with the
+      // expected chain on any return/void day.
+      cash_sales_paisa: drawer.cash_sale_paisa,
       safe_drops_paisa: drops,
       expected_paisa: expected,
       counted_paisa: counted,

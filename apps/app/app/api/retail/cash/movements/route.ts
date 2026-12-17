@@ -40,6 +40,10 @@ import { currentShiftDate, karachiParts } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { pickTillCounterNo } from "@/lib/retail-device-counter";
+import {
+  closedDrawerBucketError,
+  crossBranchMoneyError,
+} from "@/lib/retail-drawer-guard-store";
 
 // GET /api/retail/cash/movements?date=YYYY-MM-DD&branch=<id|all>&counter=<n>
 // POST /api/retail/cash/movements { kind, businessDate, counterNo?, branchId?, amountPaisa, note? }
@@ -330,7 +334,7 @@ export async function DELETE(req: Request) {
   }
   const result = await withTenant(session.tenantId, async (client) => {
     const found = await client.query(
-      `SELECT m.id, m.kind, m.branch_id, m.business_date::text AS business_date,
+      `SELECT m.id, m.kind, m.branch_id, m.counter_no, m.business_date::text AS business_date,
               m.amount_paisa, m.note, m.party_name, m.payment_method,
               b.name AS bank_name, a.code AS head_code, a.name AS head_name,
               h.name AS h_office_name
@@ -338,11 +342,30 @@ export async function DELETE(req: Request) {
          LEFT JOIN accounts a ON a.id = m.account_head_id
          LEFT JOIN retail_banks b ON b.id = m.bank_id
          LEFT JOIN h_office_accounts h ON h.id = m.h_office_account_id
-        WHERE m.id = $1 AND m.kind IN ('receiving', 'owner_cash_out')`,
+        WHERE m.id = $1 AND m.kind IN ('receiving', 'owner_cash_out')
+        FOR UPDATE OF m`,
       [id],
     );
     if (!found.rowCount) return null;
     const row = found.rows[0];
+    // (Mix3 A) Branch lock + closed-session guard, same as
+    // payment deletes: cancelling cash receiving / Head Office
+    // out after the session counted rewrote the closed day.
+    const branchError = await crossBranchMoneyError(client, {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      role: await sessionRole(session),
+      entryBranchId: (row.branch_id as string | null) ?? null,
+    });
+    if (branchError) return { guardError: branchError, status: 403 };
+    if (((row.payment_method as string | null) ?? "cash") === "cash") {
+      const closedError = await closedDrawerBucketError(client, {
+        businessDate: String(row.business_date).slice(0, 10),
+        counterNo: Number(row.counter_no),
+        branchId: (row.branch_id as string | null) ?? null,
+      });
+      if (closedError) return { guardError: closedError, status: 409 };
+    }
     const reversal = await (row.kind === "owner_cash_out"
       ? journalOwnerCashOutReversal
       : journalReceivingReversal)(client, session, {
@@ -374,6 +397,9 @@ export async function DELETE(req: Request) {
     throw err;
   });
   if (!result) return error(404, "That receiving was not found");
+  if ("guardError" in result) {
+    return error(result.status, result.guardError);
+  }
   if ("journalError" in result) {
     return error(result.journalError.status, result.journalError.message);
   }

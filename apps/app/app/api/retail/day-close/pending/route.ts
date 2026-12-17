@@ -36,7 +36,10 @@ import {
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
-import { returnedRefundElsewhereSql } from "@/lib/retail-drawer-attribution-store";
+import {
+  returnedRefundElsewhereSql,
+  voidRefundElsewhereSql,
+} from "@/lib/retail-drawer-attribution-store";
 
 // GET /api/retail/day-close/pending?branch=<id|all>
 // — Pending Shift Closes (owner Dec 10 ~14:00: kal day close miss ho
@@ -166,7 +169,8 @@ export async function GET(req: Request) {
               s.returned_credit_paisa, s.returned_gross_paisa,
               s.returned_discount_paisa, s.return_offset_paisa,
               s.split_legs,
-              ${returnedRefundElsewhereSql(shift)}
+              ${returnedRefundElsewhereSql(shift)},
+              ${voidRefundElsewhereSql(shift)}
          FROM retail_sales s
          LEFT JOIN branches b ON b.id = s.branch_id
          LEFT JOIN users u ON u.id = s.cashier_user_id
@@ -196,6 +200,7 @@ export async function GET(req: Request) {
         returned_paisa: num(r.returned_paisa),
         returned_refund_paisa: num(r.returned_refund_paisa),
         returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+      void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
         returned_credit_paisa: num(r.returned_credit_paisa),
         returned_gross_paisa: num(r.returned_gross_paisa),
         returned_discount_paisa: num(r.returned_discount_paisa),
@@ -252,6 +257,40 @@ export async function GET(req: Request) {
         vals,
       );
       for (const r of crossRes.rows) {
+        const a = acc(dateOf(r.ret_date));
+        a.activity = true;
+        a.manualReturns.push({
+          cashier_user_id: r.cashier_user_id as string,
+          cashier_name: (r.cashier_name as string | null) ?? null,
+          total_paisa: num(r.total_paisa),
+          refund_paisa: num(r.refund_paisa),
+          cash_only: true,
+        });
+      }
+    }
+
+    // (248, mix3 A) Cross-day/counter/branch void refunds leave
+    // the PAYING day's drawer (cash-only rows; the sale day
+    // keeps the cash via void_refund_elsewhere_paisa above).
+    {
+      const vals: unknown[] = [from, yesterday];
+      const voidRes = await client.query(
+        `SELECT ${shiftDateSql("s.voided_at", shift)} AS ret_date,
+                COALESCE(s.voided_by, s.cashier_user_id) AS cashier_user_id,
+                u.full_name AS cashier_name, s.total_paisa,
+                s.void_cash_refund_paisa AS refund_paisa
+           FROM retail_sales s
+           LEFT JOIN users u ON u.id = COALESCE(s.voided_by, s.cashier_user_id)
+          WHERE s.status = 'void' AND s.voided_at IS NOT NULL
+            AND s.void_cash_refund_paisa > 0
+            AND ${shiftDateSql("s.voided_at", shift)} >= $1::date
+            AND ${shiftDateSql("s.voided_at", shift)} <= $2::date
+            AND (${shiftDateSql("s.voided_at", shift)} <> ${shiftDateSql("s.created_at", shift)}
+                 OR s.void_till_counter_no IS DISTINCT FROM s.counter_no
+                 OR s.void_branch_id IS DISTINCT FROM s.branch_id)${branchCond("s.void_branch_id", vals)}`,
+        vals,
+      );
+      for (const r of voidRes.rows) {
         const a = acc(dateOf(r.ret_date));
         a.activity = true;
         a.manualReturns.push({
