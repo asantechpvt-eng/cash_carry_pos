@@ -12,6 +12,8 @@ import {
   lineBaseQty,
   parseRetailSaleBody,
   parseSplitLegs,
+  parseSyncSnapshot,
+  syncReplayTotalPaisa,
   qtyStepForBaseUnit,
   resolveUnitPricePaisa,
   stockBadge,
@@ -707,4 +709,197 @@ test("parse: empty items refused unless allowEmptyItems (Dec 3)", () => {
     { allowEmptyItems: true },
   );
   assert.ok("error" in badItem);
+});
+
+// C3/C4 guard (mix audit Dec 17): gross Rs 1,000, line Dis% 10%
+// (Rs 100) + scheme Rs 50 + customer % Rs 45 = Rs 805 stored.
+// Replay must land 805 — never 715 (scheme + customer twice).
+test("sync snapshot: 1000 - 100 line - 50 scheme - 45 customer replays 805, not 715", () => {
+  const body = {
+    clientRef: "33333333-3333-4333-8333-333333333333",
+    counterNo: 1,
+    customerId: "44444444-4444-4444-8444-444444444444",
+    rateType: "retail",
+    saleDate: "2026-12-16",
+    items: [
+      {
+        productId: P1,
+        unitId: null,
+        qty: 1,
+        unitPricePaisa: 100000,
+        discountPercent: 10,
+      },
+    ],
+    payment: { method: "cash", givenPaisa: 80500 },
+    discountPaisa: 0,
+  };
+  const parsed = parseRetailSaleBody(body);
+  assert.ok(!("error" in parsed));
+  if ("error" in parsed) return;
+  const snapshot = parseSyncSnapshot(
+    {
+      version: 1,
+      subtotalPaisa: 100000,
+      discountPaisa: 19500,
+      totalPaisa: 80500,
+      billDiscountPaisa: 0,
+      lineDiscountPaisa: 10000,
+      schemeDiscountPaisa: 5000,
+      customerDiscountPaisa: 4500,
+      couponDiscountPaisa: 0,
+      couponId: null,
+      loyaltyRedeemPaisa: 0,
+      loyaltyPointsRedeemed: 0,
+      loyaltyPointsEarned: 0,
+      taxPaisa: 0,
+      taxRatePercent: 0,
+      taxInclusive: false,
+      returnTotalPaisa: 0,
+      returnCreditReversedPaisa: 0,
+      lines: [
+        {
+          productName: "Tea 250g",
+          unitName: null,
+          factorToBase: 1,
+          lineDiscountPaisa: 10000,
+          schemeDiscountPaisa: 5000,
+          schemeName: "Default discount",
+          lineTotalPaisa: 90000,
+          taxPaisa: 0,
+          priceOverridePaisa: null,
+          notForDiscount: false,
+        },
+      ],
+    },
+    parsed,
+  );
+  assert.ok(!("error" in snapshot));
+  if ("error" in snapshot) return;
+  assert.equal(syncReplayTotalPaisa(snapshot, 0), 80500);
+  assert.notEqual(syncReplayTotalPaisa(snapshot, 0), 71500);
+  assert.equal(snapshot.schemeDiscountPaisa, 5000);
+  assert.equal(snapshot.customerDiscountPaisa, 4500);
+
+  // A snapshot whose components do not tie is refused whole.
+  const broken = parseSyncSnapshot(
+    { ...snapshot, discountPaisa: 19500, billDiscountPaisa: 19500 },
+    parsed,
+  );
+  assert.ok("error" in broken);
+  // The old lossy payload shape (combined discount as bill
+  // discount, no snapshot figures) cannot masquerade: bill
+  // portion must match the body discount exactly.
+  const combined = parseSyncSnapshot(
+    { ...snapshot, billDiscountPaisa: 19500, lineDiscountPaisa: 0, schemeDiscountPaisa: 0, customerDiscountPaisa: 0 },
+    { ...parsed, discountPaisa: 0 },
+  );
+  assert.ok("error" in combined);
+});
+
+// C3 guard (mix audit Dec 17): every stored payment shape the
+// offline payload builder can emit must pass this parser. In
+// particular, a split bill's stored status is derived "partial"
+// when it carries a credit leg, so the builder sends "paid" and
+// the store derives partial from the leg; sending stored partial
+// here would be refused as a non-cash partial and poison sync.
+test("sync payload payment shapes parse: split credit, cash partial, unpaid, return-only", () => {
+  const customerId = "44444444-4444-4444-8444-444444444444";
+  const item = {
+    productId: P1,
+    unitId: null,
+    qty: 1,
+    unitPricePaisa: 100000,
+    discountPercent: 0,
+  };
+
+  const splitCredit = parseRetailSaleBody({
+    customerId,
+    saleDate: "2026-12-16",
+    items: [item],
+    payment: { method: "split", givenPaisa: 60000 },
+    paymentStatus: "paid",
+    splitLegs: [
+      { method: "cash", amountPaisa: 40000, paymentBankId: null },
+      { method: "card", amountPaisa: 20000, paymentBankId: BANK1 },
+      { method: "credit", amountPaisa: 40000, paymentBankId: null },
+    ],
+  });
+  assert.ok(!("error" in splitCredit));
+  if (!("error" in splitCredit)) {
+    assert.equal(splitCredit.paymentStatus, "paid");
+    assert.equal(splitCredit.amountReceivedPaisa, null);
+    assert.equal(splitCredit.givenPaisa, 60000);
+    assert.deepEqual(
+      splitCredit.splitLegs?.map((leg) => [leg.method, leg.amountPaisa]),
+      [
+        ["cash", 40000],
+        ["card", 20000],
+        ["credit", 40000],
+      ],
+    );
+  }
+
+  const splitNoCredit = parseRetailSaleBody({
+    saleDate: "2026-12-16",
+    items: [item],
+    payment: { method: "split", givenPaisa: 100000 },
+    paymentStatus: "paid",
+    splitLegs: [
+      { method: "cash", amountPaisa: 60000, paymentBankId: null },
+      { method: "card", amountPaisa: 40000, paymentBankId: BANK1 },
+    ],
+  });
+  assert.ok(!("error" in splitNoCredit));
+  if (!("error" in splitNoCredit)) {
+    assert.equal(splitNoCredit.paymentStatus, "paid");
+    assert.equal(
+      splitNoCredit.splitLegs?.reduce((sum, leg) => sum + leg.amountPaisa, 0),
+      100000,
+    );
+  }
+
+  const cashPartial = parseRetailSaleBody({
+    customerId,
+    saleDate: "2026-12-16",
+    items: [item],
+    payment: { method: "cash", givenPaisa: 30000 },
+    paymentStatus: "partial",
+    amountReceivedPaisa: 30000,
+  });
+  assert.ok(!("error" in cashPartial));
+  if (!("error" in cashPartial)) {
+    assert.equal(cashPartial.paymentStatus, "partial");
+    assert.equal(cashPartial.amountReceivedPaisa, 30000);
+  }
+
+  const unpaidCredit = parseRetailSaleBody({
+    customerId,
+    saleDate: "2026-12-16",
+    items: [item],
+    payment: { method: "credit", givenPaisa: 0 },
+    paymentStatus: "unpaid",
+  });
+  assert.ok(!("error" in unpaidCredit));
+  if (!("error" in unpaidCredit)) {
+    assert.equal(unpaidCredit.paymentMethod, "credit");
+    assert.equal(unpaidCredit.paymentStatus, "unpaid");
+    assert.equal(unpaidCredit.amountReceivedPaisa, null);
+  }
+
+  const returnOnly = parseRetailSaleBody(
+    {
+      customerId,
+      saleDate: "2026-12-16",
+      items: [],
+      payment: { method: "cash", givenPaisa: 0 },
+      paymentStatus: "paid",
+    },
+    { allowEmptyItems: true },
+  );
+  assert.ok(!("error" in returnOnly));
+  if (!("error" in returnOnly)) {
+    assert.deepEqual(returnOnly.items, []);
+    assert.equal(returnOnly.paymentStatus, "paid");
+    assert.equal(returnOnly.givenPaisa, 0);
+  }
 });

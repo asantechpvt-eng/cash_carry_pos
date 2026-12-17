@@ -287,6 +287,11 @@ export interface ManualReturnLineRequest {
    *  what the discounted line was worth, never the full rate.
    *  Absent = no discount, exactly as before. */
   discountPercent?: number;
+  /** Offline-sync snapshot fields: stored product/unit identity
+   *  used only by trusted replay when live rows have changed. */
+  productName?: string | null;
+  unitLabel?: string | null;
+  factorToBase?: number;
 }
 
 export interface ManualReturnLineResult {

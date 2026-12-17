@@ -1,8 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
-import { parseRetailSaleBody } from "@/lib/retail-sale";
+import { parseRetailSaleBody, parseSyncSnapshot } from "@/lib/retail-sale";
+import { parseBillReturns } from "@/lib/retail-mixed-sale";
+import type { MixedReturnGroup } from "@/lib/retail-mixed-sale";
 import { createRetailSale } from "@/lib/retail-sale-store";
+import {
+  createBillReturnSale,
+  createMixedSale,
+} from "@/lib/retail-mixed-sale-store";
 
 // Offline POS sync receiver (owner Dec 15, 2026: "or sync wala b").
 // A counter PC pushes queued offline bills here when internet is
@@ -16,6 +22,15 @@ import { createRetailSale } from "@/lib/retail-sale-store";
 // is preserved exactly (Counter 1/2/Owner never mix into the pinned
 // sync user till); re-syncing the same
 // bill returns duplicate:true and changes nothing.
+//
+// Trusted snapshot replay (mix audit Dec 17, C3/C4): a payload
+// carrying syncSnapshot is the stored bill exactly as punched
+// offline — original discount components, sale date, partial /
+// split / bank, receipt adjustment and return lines. Only this
+// device-token route parses the snapshot and hands it to the
+// sale store; schemes/customer %/coupon/loyalty are not
+// re-evaluated and typed-price/below-cost gates do not poison a
+// stored catalog price, so the bill lands paisa-exact.
 
 export async function deviceAuthorized(req: Request): Promise<boolean> {
   const header = req.headers.get("authorization") || "";
@@ -47,6 +62,16 @@ export async function deviceAuthorized(req: Request): Promise<boolean> {
   }
 }
 
+interface SyncReturnLine {
+  productId: string | null;
+  unitId: string | null;
+  qty: number;
+  amountPaisa: number;
+  origQty: number | null;
+  origUnitPricePaisa: number | null;
+  origLineTotalPaisa: number | null;
+}
+
 export async function POST(req: Request) {
   if (!(await deviceAuthorized(req))) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -73,39 +98,194 @@ export async function POST(req: Request) {
   }
 
   const payload = (body.payload ?? {}) as Record<string, unknown>;
-  const parsed = parseRetailSaleBody(payload);
+  const billReturns = parseBillReturns(payload.billReturns);
+  if (billReturns && "error" in billReturns) {
+    return NextResponse.json({ ok: false, error: billReturns.error }, { status: 422 });
+  }
+  const parsed = parseRetailSaleBody(payload, {
+    allowEmptyItems: !!billReturns,
+  });
   if ("error" in parsed) {
     return NextResponse.json({ ok: false, error: parsed.error }, { status: 422 });
   }
+  // Snapshot bills must tie exactly before anything writes; a
+  // payload without a snapshot is an older app version and keeps
+  // the legacy replay path.
+  let syncReplay = undefined;
+  if (payload.syncSnapshot !== undefined && payload.syncSnapshot !== null) {
+    const snapshot = parseSyncSnapshot(payload.syncSnapshot, parsed);
+    if ("error" in snapshot) {
+      return NextResponse.json({ ok: false, error: snapshot.error }, { status: 422 });
+    }
+    syncReplay = snapshot;
+  }
+  const rawReturns = (payload.returns ?? null) as {
+    originalClientRef?: unknown;
+    reason?: unknown;
+    lines?: unknown;
+  } | null;
+  if (billReturns && rawReturns) {
+    return NextResponse.json(
+      { ok: false, error: "A bill can carry one kind of return lines" },
+      { status: 422 },
+    );
+  }
+
   // (Mix audit Dec 17) The bill belongs to the till that punched
   // it, not the pinned sync user: resolve the cashier from the
-  // payload counter's till identity so cashier-wise reports and
-  // My Today never mix every offline bill into the owner. An
+  // payload's cashier id when that user exists on live (a
+  // live-imported login keeps its UUID), else from the payload
+  // counter's till identity, so cashier-wise reports and My
+  // Today never mix every offline bill into the owner. An
   // unknown counter (user removed since) falls back to the
   // pinned sync user — the bill is never lost. No live session
   // gate: the bill was punched under the counter PC's own open
   // session; stranding it here would lose a real sale.
   const outcome = await withTenant(tenantId, async (client) => {
-    const tillUser = await client.query<{
-      id: string;
-      role_name: string | null;
-    }>(
-      `SELECT u.id, lower(r.name) AS role_name
-         FROM users u LEFT JOIN roles r ON r.id = u.role_id
-        WHERE u.tenant_id = $1 AND u.till_counter_no = $2
-        LIMIT 1`,
-      [tenantId, parsed.counterNo],
-    );
-    const cashierId = tillUser.rows[0]?.id ?? userId;
+    let cashierId = userId;
+    let cashierResolved = false;
+    const stampedCashier =
+      typeof payload.cashierUserId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        payload.cashierUserId,
+      )
+        ? payload.cashierUserId
+        : null;
+    if (stampedCashier) {
+      const byId = await client.query(
+        `SELECT id FROM users WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+        [tenantId, stampedCashier],
+      );
+      if (byId.rows[0]) {
+        cashierId = byId.rows[0].id;
+        cashierResolved = true;
+      }
+    }
+    if (!cashierResolved) {
+      const tillUser = await client.query<{
+        id: string;
+        role_name: string | null;
+      }>(
+        `SELECT u.id, lower(r.name) AS role_name
+           FROM users u LEFT JOIN roles r ON r.id = u.role_id
+          WHERE u.tenant_id = $1 AND u.till_counter_no = $2
+          LIMIT 1`,
+        [tenantId, parsed.counterNo],
+      );
+      cashierId = tillUser.rows[0]?.id ?? userId;
+    }
+
+    // Bill-referenced return lines: map the original bill by
+    // its client_ref (the local UUIDs do not exist on live) and
+    // each line onto the live original item with the same
+    // product/unit/price/total identity, consuming quantity so
+    // duplicate lines map one-for-one.
+    let mixedReturns: MixedReturnGroup | null = null;
+    if (rawReturns) {
+      const originalClientRef =
+        typeof rawReturns.originalClientRef === "string"
+          ? rawReturns.originalClientRef
+          : null;
+      const reason =
+        typeof rawReturns.reason === "string" ? rawReturns.reason.trim() : "";
+      const lines = Array.isArray(rawReturns.lines)
+        ? (rawReturns.lines as SyncReturnLine[])
+        : [];
+      if (!originalClientRef || !reason || !lines.length) {
+        return {
+          error:
+            "This bill carries a return from a bill that is not on the live server yet — bill parked for checking",
+          status: 422,
+        };
+      }
+      const original = await client.query(
+        `SELECT id FROM retail_sales WHERE client_ref = $1 LIMIT 1`,
+        [originalClientRef],
+      );
+      if (!original.rows[0]) {
+        return {
+          error:
+            "This bill carries a return from a bill that is not on the live server yet — bill parked for checking",
+          status: 422,
+        };
+      }
+      const originalSaleId = original.rows[0].id as string;
+      const liveItems = await client.query(
+        `SELECT i.id, i.product_id, i.unit_id, i.qty,
+                i.unit_price_paisa, i.line_total_paisa,
+                COALESCE((SELECT SUM(ri.qty) FROM retail_sale_return_items ri
+                           WHERE ri.sale_item_id = i.id), 0) AS returned_qty
+           FROM retail_sale_items i
+          WHERE i.sale_id = $1
+          ORDER BY i.created_at ASC, i.id ASC`,
+        [originalSaleId],
+      );
+      const pool = liveItems.rows.map((r) => ({
+        id: r.id as string,
+        productId: r.product_id as string | null,
+        unitId: r.unit_id as string | null,
+        qty: Number(r.qty),
+        unitPricePaisa: Number(r.unit_price_paisa),
+        lineTotalPaisa: Number(r.line_total_paisa),
+        remaining: Number(r.qty) - Number(r.returned_qty),
+      }));
+      const mapped: { saleItemId: string; qty: number }[] = [];
+      for (const line of lines) {
+        const qty = Number(line.qty);
+        const match =
+          pool.find(
+            (c) =>
+              c.remaining >= qty &&
+              c.productId === line.productId &&
+              c.unitId === (line.unitId ?? null) &&
+              c.unitPricePaisa === line.origUnitPricePaisa &&
+              c.lineTotalPaisa === line.origLineTotalPaisa &&
+              (line.origQty === null || c.qty === line.origQty),
+          ) ??
+          pool.find(
+            (c) =>
+              c.remaining >= qty &&
+              c.productId === line.productId &&
+              c.unitId === (line.unitId ?? null),
+          );
+        if (!match) {
+          return {
+            error:
+              "This bill carries a return line that cannot be matched on the live bill — bill parked for checking",
+            status: 422,
+          };
+        }
+        match.remaining -= qty;
+        mapped.push({ saleItemId: match.id, qty });
+      }
+      mixedReturns = { saleId: originalSaleId, reason, lines: mapped };
+    }
+
     // Role gates stay ungated (null): the bill was already
     // punched offline under that till's rules — a price edit or
     // yesterday's date must not strand a real sale in the queue.
+    if (billReturns) {
+      return createBillReturnSale(client, tenantId, cashierId, parsed, billReturns, {
+        cashierRole: null,
+        syncReplay,
+      });
+    }
+    if (mixedReturns) {
+      return createMixedSale(client, tenantId, cashierId, parsed, mixedReturns, {
+        cashierRole: null,
+        syncReplay,
+      });
+    }
     return createRetailSale(client, tenantId, cashierId, parsed, {
       cashierRole: null,
+      syncReplay,
     });
   });
   if ("error" in outcome) {
-    return NextResponse.json({ ok: false, error: outcome.error }, { status: 422 });
+    return NextResponse.json(
+      { ok: false, error: outcome.error },
+      { status: outcome.status ?? 422 },
+    );
   }
   return NextResponse.json({
     ok: true,

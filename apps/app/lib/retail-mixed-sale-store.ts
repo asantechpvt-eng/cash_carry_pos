@@ -27,7 +27,7 @@
 // A bill with no returns never reaches this file — the route
 // calls createRetailSale directly, exactly as before.
 import type { PoolClient } from "pg";
-import type { RetailSaleInput } from "./retail-sale.ts";
+import type { RetailSaleInput, SyncSnapshot } from "./retail-sale.ts";
 import {
   computeMixedSplit,
   type BillReturnGroup,
@@ -82,7 +82,11 @@ export async function createMixedSale(
   cashierUserId: string,
   input: RetailSaleInput,
   returns: MixedReturnGroup,
-  opts?: { cashierRole?: string | null; requireOpenSession?: boolean },
+  opts?: {
+    cashierRole?: string | null;
+    requireOpenSession?: boolean;
+    syncReplay?: SyncSnapshot;
+  },
 ): Promise<CreateMixedSaleOutcome> {
   // 1. Idempotency first (066): the same client_ref returns the
   // original sale — the returns riding it were recorded with
@@ -106,8 +110,16 @@ export async function createMixedSale(
     saleId: returns.saleId,
     lines: returns.lines,
     billCustomerId: input.customerId,
+    syncReplayCreditReversedPaisa:
+      opts?.syncReplay?.returnCreditReversedPaisa,
   });
   if ("error" in plan) return plan;
+  if (opts?.syncReplay && plan.totalPaisa !== opts.syncReplay.returnTotalPaisa) {
+    return {
+      error: "Offline bill return total does not tie — bill parked for checking",
+      status: 422,
+    };
+  }
 
   // 3. Create the sale. It settles the net payable and stores
   // the return totals; its own checks (stock, credit limit
@@ -116,6 +128,7 @@ export async function createMixedSale(
   const saleOutcome = await createRetailSale(client, tenantId, cashierUserId, input, {
     cashierRole: opts?.cashierRole ?? null,
     requireOpenSession: opts?.requireOpenSession,
+    syncReplay: opts?.syncReplay,
     mixedReturn: {
       returnTotalPaisa: plan.totalPaisa,
       creditReversedPaisa: plan.creditReversedPaisa,
@@ -147,6 +160,7 @@ export async function createMixedSale(
       creditReversedPaisa: mixed.creditReversedPaisa,
       nettedPaisa: mixed.nettedPaisa,
     },
+    syncReplay: !!opts?.syncReplay,
   });
   if ("error" in retOutcome) {
     // The sale above was written in THIS transaction — the
@@ -227,7 +241,11 @@ export async function createBillReturnSale(
   cashierUserId: string,
   input: RetailSaleInput,
   billReturns: BillReturnGroup,
-  opts?: { cashierRole?: string | null; requireOpenSession?: boolean },
+  opts?: {
+    cashierRole?: string | null;
+    requireOpenSession?: boolean;
+    syncReplay?: SyncSnapshot;
+  },
 ): Promise<CreateBillReturnSaleOutcome> {
   // 1. Idempotency first (066): the same client_ref returns the
   // original sale — the returns riding it were recorded with
@@ -256,8 +274,17 @@ export async function createBillReturnSale(
     branchId: input.branchId,
     cashierRole: opts?.cashierRole ?? null,
     rateType: input.rateType === "wholesale" ? "wholesale" : "retail",
+    syncReplay: !!opts?.syncReplay,
+    syncReplayCreditReversedPaisa:
+      opts?.syncReplay?.returnCreditReversedPaisa,
   });
   if ("error" in plan) return plan;
+  if (opts?.syncReplay && plan.totalPaisa !== opts.syncReplay.returnTotalPaisa) {
+    return {
+      error: "Offline bill return total does not tie — bill parked for checking",
+      status: 422,
+    };
+  }
 
   // 3. Create the sale. It settles the net payable and stores
   // the return totals; its own checks (stock, credit limit
@@ -266,6 +293,7 @@ export async function createBillReturnSale(
   const saleOutcome = await createRetailSale(client, tenantId, cashierUserId, input, {
     cashierRole: opts?.cashierRole ?? null,
     requireOpenSession: opts?.requireOpenSession,
+    syncReplay: opts?.syncReplay,
     mixedReturn: {
       returnTotalPaisa: plan.totalPaisa,
       creditReversedPaisa: plan.creditReversedPaisa,
@@ -301,6 +329,7 @@ export async function createBillReturnSale(
       creditReversedPaisa: mixed.creditReversedPaisa,
       nettedPaisa: mixed.nettedPaisa,
     },
+    syncReplay: !!opts?.syncReplay,
   });
   if ("error" in retOutcome) {
     // The sale above was written in THIS transaction — the

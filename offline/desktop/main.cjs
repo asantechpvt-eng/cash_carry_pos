@@ -19,6 +19,9 @@ const { ensureAutoLaunch } = require("./startup.cjs");
 const {
   parseAccessStore, isBlocked, setAccess, buildSystemsList,
 } = require("./connected-systems.cjs");
+const {
+  parseRoleConfig, roleConfigFor, resetRoleConfig,
+} = require("./role-config.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
@@ -1206,12 +1209,13 @@ function installMenu() {
 // and reconnect automatically the moment it is ready.
 const ROLE_FILE = () => join(DATA_DIR, "offline-role.json");
 
+function readRawRoleConfig() {
+  try { return readFileSync(ROLE_FILE(), "utf8"); } catch { return null; }
+}
+
 function readRoleConfig() {
-  try {
-    const cfg = JSON.parse(readFileSync(ROLE_FILE(), "utf8"));
-    if (cfg.role === "main" || cfg.role === "counter") return cfg;
-  } catch { /* first run */ }
-  return null;
+  const cfg = parseRoleConfig(readRawRoleConfig());
+  return cfg && (cfg.role === "main" || cfg.role === "counter") ? cfg : null;
 }
 
 function saveRoleConfig(cfg) {
@@ -1221,9 +1225,9 @@ function saveRoleConfig(cfg) {
 
 function changeRole(role) {
   if (role === currentRole) return;
-  saveRoleConfig(role === "counter"
-    ? { role, deviceId: readRoleConfig()?.deviceId || randomUUID() }
-    : { role: "main" });
+  // C8: deviceId survives every role switch — a fresh id would
+  // walk past an owner disconnect on the main computer.
+  saveRoleConfig(roleConfigFor(role, readRawRoleConfig(), randomUUID));
   log(`Computer role changed to ${role}; restarting.`);
   stopAll();
   app.relaunch();
@@ -1233,10 +1237,8 @@ function changeRole(role) {
 ipcMain.handle("offline:choose-role", (_event, role) => {
   if (role !== "main" && role !== "counter") return false;
   // Keep the counter device id across role resets so this computer
-  // keeps its own Counter folder/name on the main computer.
-  let deviceId = null;
-  try { deviceId = JSON.parse(readFileSync(ROLE_FILE(), "utf8")).deviceId || null; } catch { /* first run */ }
-  saveRoleConfig(role === "counter" ? { role, deviceId: deviceId || randomUUID() } : { role });
+  // keeps its own Counter folder/name on the main computer (C8).
+  saveRoleConfig(roleConfigFor(role, readRawRoleConfig(), randomUUID));
   currentRole = role;
   log(`First run: this computer is the ${role}.`);
   transitioning = true;
@@ -1251,9 +1253,7 @@ ipcMain.handle("offline:choose-role", (_event, role) => {
 // waiting screen the user can always go back to the Main/Counter
 // choice; shop data is never touched.
 ipcMain.handle("offline:reset-role", async () => {
-  let deviceId = null;
-  try { deviceId = JSON.parse(readFileSync(ROLE_FILE(), "utf8")).deviceId || null; } catch { /* none */ }
-  saveRoleConfig(deviceId ? { deviceId } : {});
+  saveRoleConfig(resetRoleConfig(readRawRoleConfig()));
   counterRetryNow = null;
   log("Computer role reset from the waiting screen; showing Main/Counter choice.");
   transitioning = true;

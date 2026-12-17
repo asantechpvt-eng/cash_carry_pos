@@ -1169,6 +1169,7 @@ export default function CounterApp() {
   // the Recent Bills reprint from GET /api/retail/sales/[id].
   const [shopName, setShopName] = useState<string | null>(null);
   const [cashierName, setCashierName] = useState<string | null>(null);
+  const [myUserId, setMyUserId] = useState<string | null>(null);
   const [myRole, setMyRole] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<RetailReceiptData | null>(null);
   // A4 Sales Invoice preview (owner Dec 12, 2026 — Nimbus-style
@@ -2159,6 +2160,7 @@ export default function CounterApp() {
       .then((d) => {
         if (d?.tenant?.name) setShopName(d.tenant.name);
         if (d?.user?.full_name) setCashierName(d.user.full_name);
+        if (d?.user?.id) setMyUserId(String(d.user.id));
         if (d?.role) {
           setMyRole(String(d.role).toLowerCase());
         }
@@ -6610,6 +6612,12 @@ export default function CounterApp() {
       kind: "retail_offline_sale",
       queuedAt: new Date().toISOString(),
       soldAt: new Date().toISOString(),
+      // C7: stamp who punched it — the drain may run under a
+      // different login, the bill must stay on this till.
+      cashierUserId: myUserId,
+      counterNo: tillCounterNo,
+      saleDate:
+        typeof body.saleDate === "string" ? body.saleDate : saleDate,
       body,
       preview: {
         // (189) The queued bill settles the net payable.
