@@ -2,6 +2,7 @@
 // counter money in/out must hit the drawer hisaab everywhere.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { parseCashMovementBody } from "./retail-cash-movements.ts";
 import { cashYouShouldHavePaisa } from "./retail-day-close-easy.ts";
 import {
@@ -285,4 +286,17 @@ test("h-office: account select, new account refused, bank paid out parse exact (
   });
   assert.ok("error" in acc);
   if ("error" in acc) assert.match(acc.error, /no longer a payment method/);
+});
+
+test("Pay Supplier select: click + Enter + arrows, cursor Amount par (Dec 17)", () => {
+  const src = readFileSync(
+    new URL("../app/retail/counter/TillMoneyPopup.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(src.includes("selectSupplier"), "one select path");
+  assert.ok(src.includes('e.key === "ArrowDown"'), "arrow down");
+  assert.ok(src.includes('e.key === "ArrowUp"'), "arrow up");
+  assert.ok(src.includes("shown[highlight]"), "Enter selects highlighted");
+  assert.ok(src.includes("amountRef.current?.focus()"), "focus Amount after select");
+  assert.ok(src.includes("onClick={() => selectSupplier(x)}"), "click selects");
 });

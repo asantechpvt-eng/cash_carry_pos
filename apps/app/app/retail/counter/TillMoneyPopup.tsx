@@ -17,7 +17,7 @@
 //               Dr Cash / Cr Other Income, and shows in My
 //               Today, Day Close, the A-06 report, Account
 //               Transactions and Account Heads — same value.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
@@ -36,6 +36,7 @@ import { retailPaymentSlipHtml, type PaymentSlipInput } from "@/lib/retail-payme
 import { sendRetailSlipHtmlDirect } from "@/lib/retail-direct-print";
 import { useReceiptDesign } from "../components/ReceiptDesigner";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { tillLabel } from "@/lib/retail-device-counter";
 
 
 export type TillMoneyMode = "expense" | "receiving" | "owner_out" | "supplier_payment";
@@ -265,6 +266,12 @@ function ReceivingPopup({
   const [slip, setSlip] = useState<PaymentSlipInput | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [receiptDesign] = useReceiptDesign("customer_receipt");
+  // Supplier select flow (owner Dec 17): click, Enter, arrows —
+  // teeno se select ho, phir cursor Amount par.
+  const [highlight, setHighlight] = useState(0);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useEscapeClose(true, onClose);
 
   useEffect(() => {
@@ -380,6 +387,15 @@ function ReceivingPopup({
     );
   };
 
+  const shown = visible.slice(0, 30);
+  const selectSupplier = (x: PopupSupplier) => {
+    setSupplier(x);
+    setQuery("");
+    setHighlight(0);
+    // Select ke baad cursor seedha Amount par — payment flow.
+    requestAnimationFrame(() => amountRef.current?.focus());
+  };
+
   const save = async () => {
     if (!complete || busy || amountPaisa === null) return;
     setBusy(true);
@@ -476,7 +492,7 @@ function ReceivingPopup({
         </div>
         {/* Owner Dec 10 ~11:54: paragraph under the heading removed — popup saaf. */}
         <p className="mb-3 text-xs text-muted">
-          Branch: {branchName} · Counter {counterNo}
+          Branch: {branchName} · {tillLabel(counterNo)}
         </p>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         {savedMsg ? (
@@ -748,6 +764,7 @@ function ReceivingPopup({
             <div className="flex gap-3">
               <CompactField label="Amount (Rs) *" className="w-[170px] shrink-0">
                 <input
+                  ref={amountRef}
                   className={`${compactInputCls} text-base font-semibold`}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
@@ -991,7 +1008,8 @@ function TillSupplierPaymentPopup({
             className="space-y-3"
             onSubmit={(e) => { e.preventDefault(); void save(); }}
           >
-            <CompactField label="Supplier *">
+            <div className="block text-[13px] font-medium text-ink2">
+              Supplier *
               {supplier ? (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2">
                   <span className="text-sm font-semibold text-red-900">
@@ -1002,7 +1020,10 @@ function TillSupplierPaymentPopup({
                   <button
                     type="button"
                     className="text-sm font-semibold text-red-800 underline"
-                    onClick={() => setSupplier(null)}
+                    onClick={() => {
+                      setSupplier(null);
+                      requestAnimationFrame(() => searchRef.current?.focus());
+                    }}
                   >
                     Change
                   </button>
@@ -1010,25 +1031,56 @@ function TillSupplierPaymentPopup({
               ) : (
                 <>
                   <input
+                    ref={searchRef}
                     className={compactInputCls}
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setHighlight(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (shown.length === 0) return;
+                        setHighlight((h) => {
+                          const next =
+                            e.key === "ArrowDown"
+                              ? Math.min(h + 1, shown.length - 1)
+                              : Math.max(h - 1, 0);
+                          listRef.current
+                            ?.querySelector(`[data-supplier-idx="${next}"]`)
+                            ?.scrollIntoView({ block: "nearest" });
+                          return next;
+                        });
+                      } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const pick = shown[highlight] ?? shown[0];
+                        if (pick) selectSupplier(pick);
+                      }
+                    }}
                     placeholder="Search supplier name or phone"
                     aria-label="Search supplier"
                     autoFocus
                   />
-                  <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-line">
+                  <div ref={listRef} className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-line">
                     {suppliers === null ? (
                       <p className="p-3 text-sm text-muted">Loading suppliers…</p>
                     ) : visible.length === 0 ? (
                       <p className="p-3 text-sm text-muted">No supplier found.</p>
                     ) : (
-                      visible.slice(0, 30).map((x) => (
+                      shown.map((x, idx) => (
                         <button
                           key={x.id}
                           type="button"
-                          onClick={() => setSupplier(x)}
-                          className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-sm last:border-b-0 hover:bg-red-50"
+                          data-supplier-idx={idx}
+                          aria-selected={idx === highlight}
+                          onMouseEnter={() => setHighlight(idx)}
+                          onClick={() => selectSupplier(x)}
+                          className={`flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-sm last:border-b-0 ${
+                            idx === highlight ? "bg-red-100" : "hover:bg-red-50"
+                          }`}
                         >
                           <span className="font-medium text-ink">
                             {x.name}
@@ -1043,7 +1095,7 @@ function TillSupplierPaymentPopup({
                   </div>
                 </>
               )}
-            </CompactField>
+            </div>
             <CompactField label="Payment method *">
               <div className="mt-1 flex gap-1.5">
                 {methodBtn("Cash")}
