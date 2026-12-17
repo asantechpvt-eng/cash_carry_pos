@@ -131,10 +131,12 @@ test("one screen complete record: no scroll, pagination, li-di labels, till iden
   const block = ui.slice(start, end);
   assert.ok(start > 0 && end > start);
   assert.ok(!block.includes("retail-scroll"), "scroll khatam");
-  for (const label of ["Expense Cash-", "Supplier Pay Cash-", "Customer Rcpt Cash+", "Receiving Cash+", "Head Office Cash-", "Expected in Drawer", "Session History", "Prev", "Next"]) {
+  for (const label of ["Cash Sale +", "Card", "Credit", "Expense -", "Supplier -", "Customer +", "Receiving +", "Head Office -", "Return -", "Expected Drawer", "Session History", "Prev", "Next", "Refund-"]) {
     assert.ok(block.includes(label), label);
   }
-  assert.ok(block.includes("const PAGE = 8"));
+  assert.ok(block.includes("const PAGE = 6"));
+  assert.ok(block.includes("const CARD_PAGE = 4"));
+  assert.ok(block.includes("pageCounters.map"));
   const route = readFileSync(new URL("../app/api/retail/dashboard/route.ts", import.meta.url), "utf8");
   for (const marker of ["expenses_paisa", "supplier_payments_paisa", "customer_receipts_paisa", "receiving_paisa", "head_office_out_paisa", "actor.till_counter_no = c.counter_no", "sessionDrawerExpectedPaisa"]) {
     assert.ok(route.includes(marker), marker);

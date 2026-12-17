@@ -683,6 +683,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   const dashboardTab = mode;
   const [historyCounter, setHistoryCounter] = useState<string>("all");
   const [historyPage, setHistoryPage] = useState(0);
+  const [historyCardPage, setHistoryCardPage] = useState(0);
   // (T9 3.6) Supplier payments due this week — its own fetch so
   // a failure never blanks the dashboard.
   const [paymentsDue, setPaymentsDue] = useState<{
@@ -933,22 +934,28 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const visibleSessions = allSessions.filter(
           (x) => historyCounter === "all" || historyCounter === `${x.branch_id ?? ""}::${x.counter_no}`,
         );
-        const PAGE = 8;
+        const PAGE = 6;
         const pageCount = Math.max(1, Math.ceil(visibleSessions.length / PAGE));
         const page = Math.min(historyPage, pageCount - 1);
         const pageSessions = visibleSessions.slice(page * PAGE, page * PAGE + PAGE);
+        // One screen at 1366x768 even with many till identities:
+        // four complete cards per page, then the paginated table.
+        const CARD_PAGE = 4;
+        const cardPageCount = Math.max(1, Math.ceil(visibleCounters.length / CARD_PAGE));
+        const cardPage = Math.min(historyCardPage, cardPageCount - 1);
+        const pageCounters = visibleCounters.slice(cardPage * CARD_PAGE, cardPage * CARD_PAGE + CARD_PAGE);
         const stat = (label: string, value: string, tone = "text-ink") => (
           <div key={label} className="min-w-0">
-            <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-faint">{label}</p>
+            <p className="text-[9px] font-semibold uppercase leading-tight tracking-wide text-faint">{label}</p>
             <p className={`truncate text-xs font-extrabold tnum ${tone}`}>{value}</p>
           </div>
         );
         const minus = (v: number) => (v > 0 ? `−${formatPaisa(v)}` : formatPaisa(0));
         const diff = (v: number | null) =>
           v === null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${formatPaisa(Math.abs(v))}`;
-        const th = "whitespace-nowrap px-1.5 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-faint";
+        const th = "whitespace-nowrap px-1 py-1 text-left text-[9px] font-bold uppercase tracking-wide text-faint";
         const thN = `${th} text-right`;
-        const td = "whitespace-nowrap px-1.5 py-1.5 text-ink2";
+        const td = "whitespace-nowrap px-1 py-1 text-ink2";
         const tdN = `${td} text-right tnum`;
         return (
           <div className="mt-2 flex flex-col gap-2">
@@ -961,7 +968,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 <select
                   className={selectCls}
                   value={historyCounter}
-                  onChange={(e) => { setHistoryCounter(e.target.value); setHistoryPage(0); }}
+                  onChange={(e) => { setHistoryCounter(e.target.value); setHistoryPage(0); setHistoryCardPage(0); }}
                   aria-label="Counter history filter"
                 >
                   <option value="all">All counters</option>
@@ -972,21 +979,28 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   ))}
                 </select>
               </label>
+              {cardPageCount > 1 && (
+                <div className="flex items-center gap-1" aria-label="Till card pages">
+                  <button type="button" className={btnGhostCls} disabled={cardPage <= 0} onClick={() => setHistoryCardPage(cardPage - 1)}>← Tills</button>
+                  <span className="text-[11px] font-bold text-muted">{cardPage + 1}/{cardPageCount}</span>
+                  <button type="button" className={btnGhostCls} disabled={cardPage >= cardPageCount - 1} onClick={() => setHistoryCardPage(cardPage + 1)}>Tills →</button>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
-              {visibleCounters.map((c) => {
+              {pageCounters.map((c) => {
                 const latest = allSessions.find(
                   (x) => x.branch_id === c.branch_id && x.counter_no === c.counter_no,
                 );
                 return (
-                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-3 shadow-sm">
+                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-2.5 shadow-sm">
                     <div className="flex items-center gap-2">
-                      <h2 className="truncate text-base font-black text-ink">{tillLabel(c.counter_no)}</h2>
+                      <h2 className="shrink-0 text-base font-black text-ink">{tillLabel(c.counter_no)}</h2>
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
                         {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
                       </span>
-                      <span className="ml-auto truncate text-[11px] font-semibold text-muted">
+                      <span className="ml-auto min-w-0 truncate text-[11px] font-semibold text-muted">
                         {latest ? `${latest.business_date === data.date ? "Today" : latest.business_date}${latest.opened_by_name ? ` · ${latest.opened_by_name}` : ""}` : c.branch_name ?? ""}
                       </span>
                     </div>
@@ -996,19 +1010,19 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           {stat("Opening", formatPaisa(latest.opening_float_paisa))}
                           {stat("Bills", String(latest.bills))}
                           {stat("Net Sales", formatPaisa(latest.net_sales_paisa))}
-                          {stat("Cash Sale Cash+", formatPaisa(latest.cash_sales_paisa), "text-emerald-600")}
+                          {stat("Cash Sale +", formatPaisa(latest.cash_sales_paisa), "text-emerald-600")}
                           {stat("Card", formatPaisa(latest.card_sales_paisa))}
                           {stat("Credit", formatPaisa(latest.credit_sales_paisa))}
-                          {stat("Expense Cash-", minus(latest.expenses_paisa), "text-red-600")}
-                          {stat("Supplier Pay Cash-", minus(latest.supplier_payments_paisa), "text-red-600")}
-                          {stat("Customer Rcpt Cash+", formatPaisa(latest.customer_receipts_paisa), "text-emerald-600")}
-                          {stat("Receiving Cash+", formatPaisa(latest.receiving_paisa), "text-emerald-600")}
-                          {stat("Head Office Cash-", minus(latest.head_office_out_paisa), "text-red-600")}
-                          {stat("Return Refund Cash-", minus(latest.manual_return_refunds_paisa), "text-red-600")}
+                          {stat("Expense -", minus(latest.expenses_paisa), "text-red-600")}
+                          {stat("Supplier -", minus(latest.supplier_payments_paisa), "text-red-600")}
+                          {stat("Customer +", formatPaisa(latest.customer_receipts_paisa), "text-emerald-600")}
+                          {stat("Receiving +", formatPaisa(latest.receiving_paisa), "text-emerald-600")}
+                          {stat("Head Office -", minus(latest.head_office_out_paisa), "text-red-600")}
+                          {stat("Return -", minus(latest.manual_return_refunds_paisa), "text-red-600")}
                         </div>
                         <div className="mt-2 flex items-end justify-between gap-2 border-t border-line pt-2">
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-faint">Expected in Drawer</p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-faint">Expected Drawer</p>
                             <p className="text-lg font-black leading-tight text-ink tnum">{formatPaisa(latest.drawer_expected_paisa)}</p>
                           </div>
                           <div className="text-right text-[11px] font-semibold text-muted">
@@ -1022,7 +1036,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                     ) : (
                       <p className="mt-2 text-xs text-muted">No session in the last 30 days.</p>
                     )}
-                    <p className="mt-1.5 truncate text-[11px] text-faint">
+                    <p className="mt-1.5 text-[10px] leading-tight text-faint">
                       30 days: {c.sessions} sessions · {c.bills} bills · Net {formatPaisa(c.net_sales_paisa)} · Expense −{formatPaisa(c.expenses_paisa)} · Supplier −{formatPaisa(c.supplier_payments_paisa)}
                     </p>
                   </section>
@@ -1046,7 +1060,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 <EmptyNote>No counter sessions in the last 30 days.</EmptyNote>
               ) : (
                 <div className="mt-1.5 overflow-x-auto rounded-xl border border-line">
-                  <table className="w-full text-[11px]">
+                  <table className="w-full text-[10px]">
                     <thead className={theadCls}>
                       <tr>
                         <th className={th}>Date</th>
@@ -1057,11 +1071,14 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         <th className={thN}>Bills</th>
                         <th className={thN}>Net Sales</th>
                         <th className={thN} title="Cash sale (Cash+)">Cash+</th>
+                        <th className={thN}>Card</th>
+                        <th className={thN}>Credit</th>
                         <th className={thN} title="Expense (Cash-)">Exp-</th>
                         <th className={thN} title="Supplier payment (Cash-)">Supp-</th>
                         <th className={thN} title="Customer receipt (Cash+)">Rcpt+</th>
                         <th className={thN} title="Receiving (Cash+)">Recv+</th>
                         <th className={thN} title="Head Office (Cash-)">HO-</th>
+                        <th className={thN} title="Return refund (Cash-)">Refund-</th>
                         <th className={thN}>Expected</th>
                         <th className={thN}>Counted</th>
                         <th className={thN}>Diff</th>
@@ -1080,11 +1097,14 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <td className={tdN}>{x.bills}</td>
                           <td className={tdN}>{formatPaisa(x.net_sales_paisa)}</td>
                           <td className={`${tdN} font-bold text-emerald-600`}>{formatPaisa(x.cash_sales_paisa)}</td>
+                          <td className={tdN}>{formatPaisa(x.card_sales_paisa)}</td>
+                          <td className={tdN}>{formatPaisa(x.credit_sales_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.expenses_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.supplier_payments_paisa)}</td>
                           <td className={`${tdN} text-emerald-600`}>{formatPaisa(x.customer_receipts_paisa)}</td>
                           <td className={`${tdN} text-emerald-600`}>{formatPaisa(x.receiving_paisa)}</td>
                           <td className={`${tdN} text-red-600`}>{minus(x.head_office_out_paisa)}</td>
+                          <td className={`${tdN} text-red-600`}>{minus(x.manual_return_refunds_paisa)}</td>
                           <td className={`${tdN} font-extrabold text-ink`}>{formatPaisa(x.drawer_expected_paisa)}</td>
                           <td className={tdN}>{x.counted_cash_paisa === null ? "—" : formatPaisa(x.counted_cash_paisa)}</td>
                           <td className={`${tdN} font-bold ${x.variance_paisa !== null && x.variance_paisa < 0 ? "text-red-600" : x.variance_paisa !== null && x.variance_paisa > 0 ? "text-emerald-600" : ""}`}>{diff(x.variance_paisa)}</td>
