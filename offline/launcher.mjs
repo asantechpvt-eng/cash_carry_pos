@@ -54,7 +54,7 @@ try {
 const PG_LIMITS =
   "-c shared_buffers=64MB -c work_mem=4MB -c maintenance_work_mem=32MB " +
   "-c effective_cache_size=256MB -c max_connections=30 " +
-  "-c checkpoint_timeout=15min -c wal_compression=on";
+  "-c checkpoint_timeout=5min -c max_wal_size=256MB -c wal_compression=on";
 
 const STARTED_AT = Date.now();
 function log(msg) {
@@ -732,7 +732,9 @@ async function main() {
   // Daily backup in the background: once now if today's is missing,
   // then an hourly check so a computer left on overnight still gets
   // the new day's backup. Never blocks punching.
-  void dailyBackup(binDir);
+  // Backup khulne ke 3 minute baad: subah pehle open par pg_dump
+  // aur POS cold start ek sath CPU kha kar 70s laga dete thay.
+  setTimeout(() => { void dailyBackup(binDir); }, 180_000).unref?.();
   const backupTimer = setInterval(() => { void dailyBackup(binDir); }, 60 * 60 * 1000);
   backupTimer.unref?.();
 

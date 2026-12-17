@@ -688,6 +688,63 @@ function MoneyCells({ row }: { row: GroupRow }) {
 
 const MONEY_HEADS = ["Bills", "Gross Sales", "Returns", "Net Sales", "Discount", "Cash (Cash+)", "Card", "Credit", "Split"];
 
+// Connected Systems (owner Dec 17): Counter History on the main
+// computer app lists every counter system connected to the main
+// server, and the owner can connect / disconnect a counter from
+// here. The desktop app supplies this through the preload bridge
+// (window.offlineSetup); on the live web there is no bridge and
+// the section only shows where to open it.
+interface ConnectedSystemRow {
+  key: string;
+  name: string;
+  hostname: string | null;
+  address: string | null;
+  version: string | null;
+  lastSeenAt: string | null;
+  connected: boolean;
+  blocked: boolean;
+}
+interface ConnectedSystemsState {
+  role: string;
+  main: {
+    name: string;
+    hostname: string | null;
+    address: string | null;
+    version: string | null;
+    ownerReady: boolean;
+  } | null;
+  systems: ConnectedSystemRow[];
+}
+interface ConnectedSystemsBridge {
+  connectedSystems?: () => Promise<ConnectedSystemsState>;
+  setCounterAccess?: (
+    key: string,
+    allowed: boolean,
+  ) => Promise<{ ok: boolean; error?: string; systems?: ConnectedSystemRow[] }>;
+}
+function connectedSystemsBridge(): ConnectedSystemsBridge | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as { offlineSetup?: ConnectedSystemsBridge }).offlineSetup;
+}
+function formatLastSeen(value: string | null): string {
+  if (!value) return "—";
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return value;
+  const today = new Date();
+  const sameDay =
+    when.getFullYear() === today.getFullYear() &&
+    when.getMonth() === today.getMonth() &&
+    when.getDate() === today.getDate();
+  const time = when.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
+  if (sameDay) return `Today ${time}`;
+  const day = when.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `${day}, ${time}`;
+}
+function versionLabel(version: string | null): string {
+  if (!version) return "—";
+  return /^\d/.test(version) ? `v${version}` : version;
+}
+
 export default function DashboardApp({ mode = "overview" }: { mode?: "overview" | "counter_history" }) {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -714,6 +771,61 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     const timer = window.setInterval(read, 5000);
     return () => { live = false; window.clearInterval(timer); };
   }, [mode]);
+  // Connected Systems list (main computer app only): refreshed
+  // every 5 seconds while the desktop bridge is present.
+  const [connectedState, setConnectedState] = useState<ConnectedSystemsState | null>(null);
+  const [systemsBridge, setSystemsBridge] = useState<"checking" | "none" | "present">("checking");
+  const [systemsReadFailed, setSystemsReadFailed] = useState(false);
+  const [systemsBusyKey, setSystemsBusyKey] = useState<string | null>(null);
+  const [systemsError, setSystemsError] = useState("");
+  const [disconnectTarget, setDisconnectTarget] = useState<ConnectedSystemRow | null>(null);
+  const refreshConnectedSystems = useCallback(async () => {
+    const bridge = connectedSystemsBridge();
+    if (!bridge?.connectedSystems) { setSystemsBridge("none"); return; }
+    setSystemsBridge("present");
+    try {
+      const next = await bridge.connectedSystems();
+      setConnectedState(next);
+      setSystemsReadFailed(false);
+    } catch {
+      // Keep the last list on screen; the next tick retries.
+      setSystemsReadFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (mode !== "counter_history") return;
+    const bridge = connectedSystemsBridge();
+    if (!bridge?.connectedSystems) { setSystemsBridge("none"); return; }
+    setSystemsBridge("present");
+    void refreshConnectedSystems();
+    const timer = window.setInterval(() => { void refreshConnectedSystems(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [mode, refreshConnectedSystems]);
+  const setCounterAllowed = useCallback(async (system: ConnectedSystemRow, allowed: boolean) => {
+    const bridge = connectedSystemsBridge();
+    if (!bridge?.setCounterAccess) {
+      setSystemsError("Connected systems are shown on the main computer app. Open Counter History on the main computer to connect or disconnect a counter.");
+      setDisconnectTarget(null);
+      return;
+    }
+    setSystemsBusyKey(system.key);
+    setSystemsError("");
+    try {
+      const result = await bridge.setCounterAccess(system.key, allowed);
+      if (!result.ok) {
+        setSystemsError(result.error || `Could not ${allowed ? "connect" : "disconnect"} ${system.name}. Please try again.`);
+      } else if (result.systems) {
+        const systems = result.systems;
+        setConnectedState((prev) => (prev ? { ...prev, systems } : prev));
+      }
+    } catch {
+      setSystemsError(`Could not ${allowed ? "connect" : "disconnect"} ${system.name}. Please try again.`);
+    } finally {
+      setSystemsBusyKey(null);
+      setDisconnectTarget(null);
+      void refreshConnectedSystems();
+    }
+  }, [refreshConnectedSystems]);
   // (T9 3.6) Supplier payments due this week — its own fetch so
   // a failure never blanks the dashboard.
   const [paymentsDue, setPaymentsDue] = useState<{
@@ -1006,6 +1118,183 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           a.click();
           URL.revokeObjectURL(a.href);
         };
+        // Connected Systems section: main server + every counter
+        // system, with Connect / Disconnect per counter. Only the
+        // main computer app can read or change this (desktop
+        // bridge); live web and counter systems see the note.
+        const showSystems = systemsBridge === "present" && connectedState?.role === "main";
+        const systemRows = connectedState?.systems ?? [];
+        const connectedCount = systemRows.filter((s) => s.connected && !s.blocked).length;
+        const sTh = "whitespace-nowrap px-2 py-1 text-left text-[9px] font-bold uppercase tracking-wide text-faint";
+        const sTd = "whitespace-nowrap px-2 py-1 text-ink2";
+        const statusCell = (tone: "green" | "grey" | "red", label: string) => (
+          <span className="inline-flex items-center gap-1.5 font-bold">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 rounded-full ${tone === "green" ? "bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" : tone === "red" ? "bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.16)]" : "bg-slate-400"}`}
+            />
+            <span className={tone === "green" ? "text-emerald-600" : tone === "red" ? "text-red-600" : "text-muted"}>{label}</span>
+          </span>
+        );
+        const connectedSystemsSection = (
+          <>
+            <section className="overflow-hidden rounded-2xl border border-amber-500/40 bg-panel shadow-sm" aria-label="Connected systems">
+              <div className="h-1 bg-gradient-to-r from-red-700 via-red-600 to-amber-400" aria-hidden="true" />
+              <div className="p-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-black text-ink">Connected Systems</h2>
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-600 ring-1 ring-amber-500/30">
+                    Main server
+                  </span>
+                  {showSystems && (
+                    <span className="ml-auto text-[11px] font-semibold text-muted">
+                      {systemRows.length === 0
+                        ? "No counter systems yet"
+                        : `${connectedCount} of ${systemRows.length} counter${systemRows.length === 1 ? "" : "s"} connected`}
+                    </span>
+                  )}
+                </div>
+                {systemsError && (
+                  <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] font-bold text-red-600" role="alert">
+                    {systemsError}
+                  </p>
+                )}
+                {!showSystems ? (
+                  <p className="mt-1.5 text-xs font-semibold text-muted">
+                    {systemsBridge === "present" && !connectedState && !systemsReadFailed
+                      ? "Checking connected systems…"
+                      : systemsBridge === "present" && !connectedState && systemsReadFailed
+                        ? "Connected systems could not be read on this computer. Automatic checking is still ON."
+                        : "Connected systems are shown on the main computer app. Open Counter History on the main computer to connect or disconnect a counter."}
+                  </p>
+                ) : (
+                  <div className="mt-1.5 overflow-x-auto rounded-xl border border-line">
+                    <table className="w-full text-[11px]">
+                      <thead className={theadCls}>
+                        <tr>
+                          <th className={sTh}>System</th>
+                          <th className={sTh}>Computer</th>
+                          <th className={sTh}>IP Address</th>
+                          <th className={sTh}>Version</th>
+                          <th className={sTh}>Status</th>
+                          <th className={sTh}>Last Seen</th>
+                          <th className={`${sTh} text-right`}>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className={`${trCls} bg-amber-500/[0.06]`}>
+                          <td className={`${sTd} font-extrabold text-ink`}>
+                            {connectedState?.main?.name || "Main computer"}
+                            <span className="ml-1.5 rounded-full bg-red-700 px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide text-amber-100">
+                              Main server
+                            </span>
+                          </td>
+                          <td className={sTd}>{connectedState?.main?.hostname || "—"}</td>
+                          <td className={`${sTd} tnum`}>{connectedState?.main?.address || "—"}</td>
+                          <td className={`${sTd} tnum`}>{versionLabel(connectedState?.main?.version ?? null)}</td>
+                          <td className={sTd}>
+                            {statusCell("green", connectedState?.main?.ownerReady ? "Connected · Owner signed in" : "Connected · Owner not signed in")}
+                          </td>
+                          <td className={sTd}>Now</td>
+                          <td className={`${sTd} text-right font-semibold text-muted`}>This computer</td>
+                        </tr>
+                        {systemRows.length === 0 ? (
+                          <tr className={trCls}>
+                            <td className={`${sTd} text-muted`} colSpan={7}>
+                              No counter systems have connected yet. A counter appears here after it connects to this main computer.
+                            </td>
+                          </tr>
+                        ) : (
+                          systemRows.map((system) => {
+                            const busy = systemsBusyKey === system.key;
+                            return (
+                              <tr key={system.key} className={trCls}>
+                                <td className={`${sTd} font-extrabold text-ink`}>{system.name}</td>
+                                <td className={sTd}>{system.hostname || "—"}</td>
+                                <td className={`${sTd} tnum`}>{system.address || "—"}</td>
+                                <td className={`${sTd} tnum`}>{versionLabel(system.version)}</td>
+                                <td className={sTd}>
+                                  {system.blocked
+                                    ? statusCell("red", "Disconnected by owner")
+                                    : system.connected
+                                      ? statusCell("green", "Connected")
+                                      : statusCell("grey", "Not connected")}
+                                </td>
+                                <td className={sTd}>{system.connected && !system.blocked ? "Now" : formatLastSeen(system.lastSeenAt)}</td>
+                                <td className={`${sTd} text-right`}>
+                                  {system.blocked ? (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void setCounterAllowed(system, true)}
+                                      className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {busy ? "Connecting…" : "Connect"}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => setDisconnectTarget(system)}
+                                      className="rounded-lg border border-red-500/60 bg-transparent px-3 py-1 text-[11px] font-extrabold text-red-600 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {busy ? "Disconnecting…" : "Disconnect"}
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
+            {disconnectTarget && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 am-overlay"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Disconnect ${disconnectTarget.name}`}
+                onClick={() => { if (!systemsBusyKey) setDisconnectTarget(null); }}
+              >
+                <div
+                  className="w-full max-w-md overflow-hidden rounded-2xl border border-amber-500/40 bg-panel shadow-xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="h-1 bg-gradient-to-r from-red-700 via-red-600 to-amber-400" aria-hidden="true" />
+                  <div className="p-4">
+                    <h2 className="text-base font-black text-ink">Disconnect {disconnectTarget.name}?</h2>
+                    <p className="mt-1.5 text-sm font-medium text-muted">
+                      Its screen will show Main server disconnected and the POS cannot be used there until you connect it again.
+                    </p>
+                    <div className="mt-4 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        className={btnGhostCls}
+                        disabled={systemsBusyKey === disconnectTarget.key}
+                        onClick={() => setDisconnectTarget(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        autoFocus
+                        disabled={systemsBusyKey === disconnectTarget.key}
+                        onClick={() => void setCounterAllowed(disconnectTarget, false)}
+                        className="rounded-lg bg-red-700 px-4 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {systemsBusyKey === disconnectTarget.key ? "Disconnecting…" : "Disconnect"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        );
         return (
           <div className="mt-2 flex flex-col gap-2">
             <PremiumFilterBar
@@ -1164,6 +1453,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 );
               })}
             </div>
+
+            {connectedSystemsSection}
 
             <section className="rounded-2xl border border-line bg-panel p-2 shadow-sm">
               <div className="flex items-center gap-2">

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
+  normalizeSessionStatuses,
   sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
   type CounterSessionHistoryRow,
@@ -165,4 +166,29 @@ test("Session ON sirf aaj khuli session: close ke baad purani open row ON nahi (
   assert.equal(summary.find((s) => s.counter_no === 1)!.open_sessions, 0);
   assert.equal(summary.find((s) => s.counter_no === 2)!.open_sessions, 1);
   assert.equal(summary.find((s) => s.counter_no === 99)!.open_sessions, 0);
+});
+
+test("Session History rows: purani ON rows Closed, sirf aaj latest khuli ON (Dec 17)", () => {
+  const rows = normalizeSessionStatuses(
+    [
+      row({ id: "today-closed", business_date: "2026-12-17", status: "closed", opened_at: "2026-12-17T04:00:00Z", counted_cash_paisa: 700000 }),
+      row({ id: "old-open", business_date: "2026-12-16", status: "open", opened_at: "2026-12-16T06:14:00Z", counted_cash_paisa: null }),
+      row({ id: "older-open", business_date: "2026-12-15", status: "open", opened_at: "2026-12-15T03:34:00Z", counted_cash_paisa: null }),
+      row({ id: "c2-open", counter_no: 2, business_date: "2026-12-17", status: "open", opened_at: "2026-12-17T04:05:00Z", counted_cash_paisa: null }),
+      row({ id: "c2-old-open", counter_no: 2, business_date: "2026-12-16", status: "open", opened_at: "2026-12-16T04:05:00Z", counted_cash_paisa: null }),
+      row({ id: "owner-carried", counter_no: 99, business_date: "2026-12-17", status: "open", opened_at: null, counted_cash_paisa: null }),
+    ],
+    "2026-12-17",
+  );
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r.status]));
+  assert.deepEqual(byId, {
+    "today-closed": "closed",
+    "old-open": "closed",
+    "older-open": "closed",
+    "c2-open": "open",
+    "c2-old-open": "closed",
+    "owner-carried": "closed",
+  });
+  // Figures untouched.
+  assert.equal(rows.find((r) => r.id === "old-open")!.net_sales_paisa, 300000);
 });

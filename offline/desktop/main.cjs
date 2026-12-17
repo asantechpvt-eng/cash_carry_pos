@@ -16,6 +16,9 @@ const {
 } = require("./discovery.cjs");
 const firewall = require("./firewall.cjs");
 const { ensureAutoLaunch } = require("./startup.cjs");
+const {
+  parseAccessStore, isBlocked, setAccess, buildSystemsList,
+} = require("./connected-systems.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
@@ -63,6 +66,38 @@ let counterConnectedHost = null;
 let counterSavedMainIp = null;
 let bootingMain = false; // startup watchdog owns launcher exits
 let healingStartup = false;
+// Connected systems (owner Dec 17): har counter ki live sighting
+// (discovery check har chand second) + owner ka disconnect faisla
+// main computer par saved, taake dono restart ke baad bhi rahe.
+let seenCounters = new Map(); // key -> {hostname,address,version,lastSeenAt}
+const COUNTER_ACCESS_FILE = () => join(DATA_DIR, "counter-access.json");
+function readCounterAccess() {
+  try { return parseAccessStore(readFileSync(COUNTER_ACCESS_FILE(), "utf8")); }
+  catch { return parseAccessStore(null); }
+}
+function writeCounterAccess(store) {
+  mkdirSync(DATA_DIR, { recursive: true });
+  writeFileSync(COUNTER_ACCESS_FILE(), JSON.stringify(store, null, 2));
+}
+function connectedSystemsNow() {
+  let registry = { counters: {} };
+  try {
+    registry = JSON.parse(readFileSync(join(DATA_DIR, "Counters", "registry.json"), "utf8"));
+  } catch { /* no counter seen yet */ }
+  return {
+    role: currentRole,
+    main: currentRole === "main" ? {
+      name: "Main Computer",
+      hostname: os.hostname(),
+      address: localIpv4Addresses(os.networkInterfaces())[0] || null,
+      version: VERSION,
+      ownerReady,
+    } : null,
+    systems: buildSystemsList({
+      registry, seen: seenCounters, access: readCounterAccess(),
+    }),
+  };
+}
 
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -196,11 +231,14 @@ function killStaleLauncher() {
   if (!pid || pid === process.pid) return;
   try { process.kill(pid, 0); } catch { return; } // not alive
   if (process.platform === "win32") {
-    const check = spawnSync("powershell.exe", ["-NoProfile", "-Command",
-      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`],
-      { windowsHide: true, timeout: 10_000, encoding: "utf8" });
+    // PowerShell + CIM query slow PC par 10-30 second le leta tha
+    // aur splash "Starting database" par atka lagta tha (owner
+    // Dec 17, 70s). tasklist wahi pehchan (image name) foran deta
+    // hai; pid reuse par doosra program kabhi band nahi hoga.
+    const check = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
+      { windowsHide: true, timeout: 4_000, encoding: "utf8" });
     const cmd = String(check.stdout || "");
-    if (!/launcher\.mjs|CashCarry|Offline POS|electron/i.test(cmd)) {
+    if (!/Cash|Carry|Offline POS|electron/i.test(cmd)) {
       log(`Stale launcher pid ${pid} now belongs to another program; not stopping it.`);
       try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
       return;
@@ -260,7 +298,7 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
         return fail(`POS app did not open within ${Math.round(timeoutMs / 1000)} seconds.`);
       }
       const req = http.get(
-        { host: "127.0.0.1", port: APP_PORT, path: "/login", timeout: 3000 },
+        { host: "127.0.0.1", port: APP_PORT, path: "/api/health", timeout: 3000 },
         (res) => {
           lastStatus = res.statusCode;
           res.resume();
@@ -1193,6 +1231,24 @@ ipcMain.handle("offline:counter-status", () => ({
   connectedHost: counterConnectedHost,
   savedMainIp: counterSavedMainIp,
 }));
+ipcMain.handle("offline:connected-systems", (event) => {
+  if (!localAppSenderOk(event)) return { role: currentRole, main: null, systems: [] };
+  return connectedSystemsNow();
+});
+ipcMain.handle("offline:set-counter-access", (event, key, allowed) => {
+  if (!localAppSenderOk(event) || currentRole !== "main") {
+    return { ok: false, error: "Connect or disconnect a counter from the main computer app." };
+  }
+  const cleanKey = String(key || "").trim();
+  if (!cleanKey) return { ok: false, error: "Counter not found. Please refresh the list." };
+  const before = connectedSystemsNow().systems.find((x) => x.key === cleanKey);
+  const store = setAccess(readCounterAccess(), cleanKey, allowed === true, before?.name);
+  writeCounterAccess(store);
+  log(allowed === true
+    ? `Counter connected from main computer: ${before?.name || cleanKey}.`
+    : `Counter disconnected from main computer: ${before?.name || cleanKey}. Its screen will show Main server disconnected.`);
+  return { ok: true, ...connectedSystemsNow() };
+});
 ipcMain.handle("offline:set-manual-main", async (_event, ip) => {
   const clean = String(ip || "").trim();
   if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(clean) ||
@@ -1267,6 +1323,12 @@ function startDiscoveryResponder() {
     const request = decodeDiscoverRequest(msg);
     if (!request) return;
     const host = chooseReplyHost(os.networkInterfaces(), rinfo.address);
+    const seenKey = request.deviceId || request.hostname || rinfo.address;
+    seenCounters.set(seenKey, {
+      hostname: request.hostname, address: rinfo.address,
+      version: request.version, lastSeenAt: Date.now(),
+    });
+    const disconnected = isBlocked(readCounterAccess(), seenKey);
     let counterName = null;
     try {
       const backup = await backupModule();
@@ -1287,7 +1349,7 @@ function startDiscoveryResponder() {
       log(`Counter folder record: ${e.message}`);
     }
     const reply = encodeMainReply({
-      host, port: APP_PORT, ownerReady, counterName,
+      host, port: APP_PORT, ownerReady, counterName, disconnected,
       version: VERSION, updatePort: LAN_UPDATE_PORT,
     });
     sock.send(reply, rinfo.port, rinfo.address, () => {});
@@ -1474,9 +1536,42 @@ function mainServerOffHtml(savedIp = "") {
 </body></html>`);
 }
 
+// Owner ne main computer se is counter ko disconnect kiya
+// (Dec 17): screen par saaf likha aaye, POS use na ho, aur main
+// se dobara Connect karte hi counter khud wapas khul jaye.
+function mainServerDisconnectedHtml(counterName = "") {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#3d0f0f;color:#fff;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;
+  text-align:center;padding:24px}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#3d0f0f;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  h1{margin:0 0 10px;font-size:34px} p{opacity:.85;margin:0 0 8px;font-size:16px;max-width:560px}
+  .wait{opacity:.6;font-size:13px}
+  .row{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;justify-content:center}
+  button{border-radius:999px;padding:12px 28px;font-size:15px;cursor:pointer;border:0}
+  .retry{background:#f5b301;color:#3d0f0f;font-weight:800}
+  .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5)}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>Main server disconnected</h1>
+  <p>${counterName ? `${counterName} has` : "This counter has"} been disconnected from the main server.
+  The POS cannot be used on this counter until the owner connects it again
+  from the main computer (Counter History &gt; Connected Systems &gt; Connect).</p>
+  <p class="wait">Your bill and shop data are safe. This counter checks automatically every few seconds and will open by itself when connected again.</p>
+  <div class="row">
+    <button class="retry" onclick="window.offlineSetup.counterRetry()">Retry connection</button>
+    <button class="ghost" onclick="window.offlineSetup.resetRole()">Back — change computer role</button>
+  </div>
+</body></html>`);
+}
+
 function probeMain(host, port) {
   return new Promise((resolve) => {
-    const req = http.get({ host, port, path: "/login", timeout: 3000 }, (res) => {
+    // /api/health halka hai (no DB, no page render): /login probe
+    // cold start par page render queue kar ke khulna slow karta tha.
+    const req = http.get({ host, port, path: "/api/health", timeout: 3000 }, (res) => {
       res.resume();
       resolve(!!(res.statusCode && res.statusCode < 500));
     });
@@ -1525,11 +1620,25 @@ async function bootCounter(cfg) {
   let pendingLanUpdate = false;
   let checking = false;
   let checkGeneration = 0;
+  let disconnectedByOwner = false;
   let lastWaitLog = 0;
   const waitLog = (msg) => {
     if (Date.now() - lastWaitLog < 60_000) return;
     lastWaitLog = Date.now();
     log(msg);
+  };
+  const showDisconnected = async (counterName) => {
+    // Owner ka explicit disconnect signal-drop se alag hai: bill
+    // screen bhi band, POS use nahi hoga. Draft storage mein safe
+    // hai; dobara Connect par POS khud khulega.
+    if (!disconnectedByOwner || !mainWindow.webContents.getURL().startsWith("data:")) {
+      disconnectedByOwner = true;
+      everConnected = false;
+      connectedHost = null;
+      counterConnectedHost = null;
+      log("This counter was disconnected from the main computer; showing Main server disconnected.");
+      await loadUrlTimeout(mainWindow, mainServerDisconnectedHtml(counterName || cfg.counterName || ""), 5_000).catch(() => {});
+    }
   };
   const showOff = async () => {
     // Draft safe (owner Dec 16: disconnect par screen phanse na,
@@ -1560,6 +1669,15 @@ async function bootCounter(cfg) {
       const host = found ? found.host : null;
       const port = found ? found.port : APP_PORT;
       if (found) lastFoundMain = found;
+      if (found && found.disconnected) {
+        wasReachable = false;
+        if (generation === checkGeneration) await showDisconnected(found.counterName);
+        return;
+      }
+      if (disconnectedByOwner && found && !found.disconnected) {
+        disconnectedByOwner = false;
+        log("Counter connected again from the main computer; reopening the POS.");
+      }
       const reachable = !!host && found.ownerReady === true && (await probeMain(host, port));
       // LAN auto-update (owner Dec 16: main update counter auto
       // nahi): trigger moments are boot, RECONNECT (main wapas
@@ -1657,6 +1775,9 @@ async function bootCounter(cfg) {
     const found = await discoverMain({ ...cfg, mainHost: ip }, 4000, false, ip);
     if (!found) {
       return { ok: false, status: `Main computer was not found at this IP (${ip}). Check that the main computer is ON and on the same Wi-Fi or wired network.` };
+    }
+    if (found.disconnected) {
+      return { ok: false, status: "This counter has been disconnected from the main server. Please ask the owner to connect it again from the main computer (Counter History > Connected Systems > Connect)." };
     }
     if (found.ownerReady !== true) {
       return { ok: false, status: `Main computer found (${found.host}), but the owner account is not logged in. Log in as owner on the main computer and this counter will connect automatically.` };
@@ -1793,8 +1914,21 @@ async function boot() {
       if (alreadyRunning) log("POS already running on this computer; opening it.");
       else { killStaleLauncher(); startLauncher(); }
       await waitForApp(plan.waitMs, (seconds) => {
+        if (seconds > 0 && seconds % 2 === 0) {
+          // Launcher ka asal phase splash par: 70s andhere mein
+          // atka nahi lagega, progress saaf dikhega.
+          let phase = "Starting database, printer and counter";
+          try {
+            const st = JSON.parse(readFileSync(join(DATA_DIR, "startup-status.json"), "utf8"));
+            const msg = String(st.msg || "");
+            if (/database|Database/.test(msg)) phase = "Starting database";
+            else if (/shop|Shop/.test(msg)) phase = "Checking shop account and settings";
+            else if (/POS app/.test(msg)) phase = "Opening the POS";
+            else if (/printer|Printer/.test(msg)) phase = "Starting printer";
+          } catch { /* status abhi nahi */ }
+          setSplashStatus(`${phase}… ${seconds}s`);
+        }
         if (seconds > 0 && seconds % 10 === 0) {
-          setSplashStatus(`Starting database, printer and counter… ${seconds}s`);
           log(`Startup waiting: attempt ${attempt + 1}, ${seconds}s, launcher=${launcher ? "running" : "exited"}.`);
         }
       });
@@ -1897,7 +2031,9 @@ async function boot() {
     return;
   }
   checkForUpdates(false);
-  syncNow(false);
+  // Pehla sync khulne ke 45s baad: app khulte hi sync worker aur
+  // update check CPU kha kar pehla login slow kar dete thay.
+  setTimeout(() => syncNow(false), 45_000).unref?.();
   scheduleSync();
   splash.close();
   autoHealCycle = 0;

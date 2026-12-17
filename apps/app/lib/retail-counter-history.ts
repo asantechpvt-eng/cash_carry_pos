@@ -203,3 +203,40 @@ export function summarizeCounterHistory(
         : a.counter_no - b.counter_no),
   );
 }
+
+/**
+ * Current status (owner Dec 17): Session History ki purani rows
+ * ON dikha rahi theen jabke counter band tha. ON sirf har counter
+ * ki aaj ki latest khuli session hai; purani unclosed rows, aaj
+ * close ho chuki session ke peeche wali rows aur carried-float
+ * row (opened_at null) sab Closed. Figures bilkul nahi badalte —
+ * sirf status label asal current halat dikhata hai.
+ */
+export function normalizeSessionStatuses(
+  rows: CounterSessionHistoryRow[],
+  today: string,
+): CounterSessionHistoryRow[] {
+  const latestByCounter = new Map<string, CounterSessionHistoryRow>();
+  for (const row of rows) {
+    const key = `${row.branch_id ?? ""}::${row.counter_no}`;
+    const prev = latestByCounter.get(key);
+    if (
+      !prev ||
+      row.business_date > prev.business_date ||
+      (row.business_date === prev.business_date &&
+        (row.opened_at ?? "") > (prev.opened_at ?? ""))
+    ) {
+      latestByCounter.set(key, row);
+    }
+  }
+  return rows.map((row) => {
+    const key = `${row.branch_id ?? ""}::${row.counter_no}`;
+    const isCurrentOpen =
+      latestByCounter.get(key) === row &&
+      row.status === "open" &&
+      row.opened_at !== null &&
+      row.business_date === today;
+    const status = isCurrentOpen ? "open" : "closed";
+    return status === row.status ? row : { ...row, status };
+  });
+}

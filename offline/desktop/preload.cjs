@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("offlineSetup", {
   counterRetry: () => ipcRenderer.invoke("offline:counter-retry"),
   counterStatus: () => ipcRenderer.invoke("offline:counter-status"),
   setManualMain: (ip) => ipcRenderer.invoke("offline:set-manual-main", ip),
+  connectedSystems: () => ipcRenderer.invoke("offline:connected-systems"),
+  setCounterAccess: (key, allowed) => ipcRenderer.invoke("offline:set-counter-access", key, allowed),
   checkUpdate: () => ipcRenderer.invoke("offline:check-updates"),
   retry: () => ipcRenderer.invoke("offline:retry"),
   openLog: () => ipcRenderer.invoke("offline:open-log"),

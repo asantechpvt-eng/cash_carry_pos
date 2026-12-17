@@ -13,7 +13,7 @@ test("main reply round-trips host, port and owner-ready", () => {
   // Sender address wins over the advertised host (owner Dec 16:
   // advertised virtual-adapter address was unreachable on Wi-Fi).
   assert.deepEqual(decodeMainReply(buf, "192.168.1.10"), {
-    host: "192.168.1.10", port: 3100, ownerReady: true, counterName: null,
+    host: "192.168.1.10", port: 3100, ownerReady: true, disconnected: false, counterName: null,
     version: "1.1.18", updatePort: 3102,
   });
   assert.equal(decodeMainReply(buf, "192.168.1.77").host, "192.168.1.77");
@@ -79,4 +79,15 @@ test("unicast sweep covers wired + Wi-Fi + neighbouring subnets (owner Dec 16 wi
   // Neighbouring/common shop subnets bhi.
   assert.ok(targets.includes("192.168.2.10"));
   assert.ok(targets.includes("10.0.0.10"));
+});
+
+test("owner disconnect reply: disconnected true, ownerReady false (Dec 17)", () => {
+  const buf = encodeMainReply({
+    host: "192.168.1.10", port: 3100, ownerReady: true,
+    counterName: "Counter 1", disconnected: true,
+  });
+  const found = decodeMainReply(buf, "192.168.1.10");
+  assert.equal(found.disconnected, true);
+  assert.equal(found.ownerReady, false);
+  assert.equal(found.counterName, "Counter 1");
 });

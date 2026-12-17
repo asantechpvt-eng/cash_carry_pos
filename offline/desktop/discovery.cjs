@@ -8,9 +8,13 @@ const DISCOVERY_PORT = 3101;
 const DISCOVER_MESSAGE = "CASHCARRY_MAIN_DISCOVER_V1";
 const APP_ID = "cash-carry-offline-pos";
 
-function encodeMainReply({ host, port, ownerReady, counterName, version, updatePort }) {
+function encodeMainReply({ host, port, ownerReady, counterName, version, updatePort, disconnected }) {
   return Buffer.from(JSON.stringify({
-    app: APP_ID, role: "main", host, port, ownerReady: !!ownerReady,
+    app: APP_ID, role: "main", host, port, ownerReady: !!ownerReady && !disconnected,
+    // Owner disconnected this counter from the main computer
+    // (Dec 17): counter screen shows "Main server disconnected"
+    // and the POS cannot be used until the owner connects it again.
+    disconnected: !!disconnected,
     counterName: counterName || null,
     // LAN counter auto-update (owner Dec 16): counters compare the
     // main computer's version with their own and take the update
@@ -61,7 +65,8 @@ function decodeMainReply(buf, fallbackHost) {
     if (!host) return null;
     const port = Number(msg.port) > 0 ? Number(msg.port) : 3100;
     return {
-      host, port, ownerReady: !!msg.ownerReady, counterName: msg.counterName || null,
+      host, port, ownerReady: !!msg.ownerReady && !msg.disconnected,
+      disconnected: !!msg.disconnected, counterName: msg.counterName || null,
       version: typeof msg.version === "string" ? msg.version.slice(0, 30) : null,
       updatePort: Number(msg.updatePort) > 0 ? Number(msg.updatePort) : null,
     };

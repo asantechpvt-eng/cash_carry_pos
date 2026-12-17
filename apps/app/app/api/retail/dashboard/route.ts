@@ -47,6 +47,7 @@ import { parseDateRange, shiftIsoDays } from "@/lib/retail-date-filter";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
+  normalizeSessionStatuses,
   sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
   type CounterSessionHistoryRow,
@@ -881,7 +882,9 @@ export async function GET(req: Request) {
       till_counter_no: ownTillCounterNo,
       branches: meta.branches,
       counter_history: {
-        sessions: counterHistory,
+        // Purani unclosed rows ON nahi, Closed (owner Dec 17):
+        // ON sirf aaj ki latest khuli session, card aur table dono.
+        sessions: normalizeSessionStatuses(counterHistory, date),
         counters: summarizeCounterHistory(counterHistory, tills, date),
       },
       branch_filter: scope.branchId ?? "all",
