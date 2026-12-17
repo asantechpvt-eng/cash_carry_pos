@@ -113,10 +113,7 @@ import {
   cashSessionState,
   counterSessionSaleRefusal,
 } from "@/lib/retail-day-close-easy";
-import {
-  OWNER_TILL_COUNTER_NO,
-  tillCounterNoForRole,
-} from "@/lib/retail-device-counter";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -597,24 +594,13 @@ export async function createRetailSale(
     [cashierUserId],
   );
   const cashierBranchId = cashierRow.rows[0]?.branch_id ?? null;
-  // (Owner Dec 17, 2026) Session per counter, owner alag: owner
-  // ki punching hamesha Owner till (99) par — device par Counter 1
-  // save ho tab bhi owner sale Counter 1 ki session/drawer mein
-  // nahi jayegi, aur owner shift close se counter nahi rukega.
-  // Counter user Owner till (99) par punch nahi kar sakta.
-  const cashierRoleName = cashierRow.rows[0]?.role_name ?? null;
-  if (
-    opts?.requireOpenSession &&
-    input.counterNo === OWNER_TILL_COUNTER_NO &&
-    cashierRoleName !== "owner"
-  ) {
-    return {
-      error: "This is the owner till. Use your own counter number.",
-      status: 403,
-    };
-  }
+  // (Owner Dec 17, 2026) Session identity per user: owner 99,
+  // Owner 2 98, Counter 1 user 1, Counter 2 user 2 — device par
+  // jo counter save ho, user ki apni till jeet-ti hai. Ek ka
+  // shift close doosre ko nahi rokta.
   if (opts?.requireOpenSession) {
-    input.counterNo = tillCounterNoForRole(cashierRoleName, input.counterNo);
+    const tillNo = await ensureTillCounterNo(client, tenantId, cashierUserId);
+    if (tillNo !== null) input.counterNo = tillNo;
   }
   const businessTypeRow = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",

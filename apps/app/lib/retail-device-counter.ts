@@ -71,9 +71,14 @@ export function isOwnerTillCounterNo(counterNo: number): boolean {
 
 /** Till ka screen naam: 99 = Owner, baqi Counter N. */
 export function tillLabel(counterNo: number | null | undefined): string {
-  return counterNo != null && isOwnerTillCounterNo(counterNo)
-    ? "Owner"
-    : `Counter ${counterNo ?? ""}`.trim();
+  if (counterNo == null) return "Counter";
+  if (counterNo >= 90 && counterNo <= 99) {
+    return counterNo === 99 ? "Owner" : `Owner ${100 - counterNo}`;
+  }
+  if (counterNo >= 80 && counterNo <= 89) {
+    return counterNo === 89 ? "Supervisor" : `Supervisor ${90 - counterNo}`;
+  }
+  return `Counter ${counterNo}`;
 }
 
 /** Is user ki till ka counter_no: owner hamesha apni Owner till

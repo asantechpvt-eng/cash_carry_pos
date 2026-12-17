@@ -42,6 +42,7 @@ import { fetchMarkdownBatches } from "@/lib/retail-stock-truth-store";
 import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
 import { fetchRetailPhase4SettingsSafe } from "@/lib/retail-phase4-settings-store";
 import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { type BranchPriceOverride } from "@/lib/retail-branch-prices";
 import {
   resolveRetailTaxSettings,
@@ -117,6 +118,11 @@ export async function GET(req: Request) {
     // branch is a plain 400, never a silent pool — same rule as the
     // sale transaction.
     const role = await sessionRole(session);
+    const tillCounterNo = await ensureTillCounterNo(
+      client,
+      session.tenantId,
+      session.userId,
+    );
     const mainBranchId = await fetchMainBranchId(client, session.tenantId);
     const actorBranchId = effectiveActorBranchId(role, userBranchId, mainBranchId);
     let previewBranchId = actorBranchId;
@@ -435,6 +441,7 @@ export async function GET(req: Request) {
       userBranchId: actorBranchId ?? userBranchId,
       canSwitchBranch: canSwitchBranch(role, myPermissions),
       role,
+      tillCounterNo,
       departments,
       // Wave 1 (b3): lets the counter preview tier prices only when
       // the tenant has quantity-break pricing switched on.

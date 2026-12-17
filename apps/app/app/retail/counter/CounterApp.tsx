@@ -41,7 +41,6 @@ import {
   punchApprovalsCover,
 } from "@/lib/retail-negative-stock-popup";
 import {
-  OWNER_TILL_COUNTER_NO,
   readDeviceCounterNo,
   tillLabel,
   writeDeviceCounterNo,
@@ -815,6 +814,9 @@ export default function CounterApp() {
   // session is open, flashing the gate).
   const [branchResolved, setBranchResolved] = useState(false);
   const [counterNo, setCounterNo] = useState<number>(1);
+  // User ki apni till identity (owner 99, Owner 2 98, Counter 1
+  // user 1...) — server se aati hai, device counter se upar hai.
+  const [myTillCounterNo, setMyTillCounterNo] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   // Cards key parity (Dec 1, design train): the Cards rail fields
@@ -1653,6 +1655,10 @@ export default function CounterApp() {
     // (173, Candela C5) Margin gate — the server's verdict on
     // whether this session may see cost / margin at all.
     setCanViewMargin(data.canViewMargin === true);
+    if (typeof data.tillCounterNo === "number") {
+      setMyTillCounterNo(data.tillCounterNo);
+      setCounterNo(data.tillCounterNo);
+    }
     if (Array.isArray(data.permissions)) setMyPermissions(data.permissions);
     setCanSwitchBranch(data.canSwitchBranch === true);
     setDepartments((data.departments ?? []).filter((d: DepartmentRow) => d.is_active !== false));
@@ -2154,12 +2160,7 @@ export default function CounterApp() {
         if (d?.tenant?.name) setShopName(d.tenant.name);
         if (d?.user?.full_name) setCashierName(d.user.full_name);
         if (d?.role) {
-          const role = String(d.role).toLowerCase();
-          setMyRole(role);
-          // (Owner Dec 17, 2026) Owner till alag session: owner
-          // login = Owner till (99), device Counter 1 save ho tab
-          // bhi. Owner shift close se Counter 1/2 nahi rukega.
-          if (role === "owner") setCounterNo(OWNER_TILL_COUNTER_NO);
+          setMyRole(String(d.role).toLowerCase());
         }
       })
       .catch(() => {});
@@ -6058,9 +6059,7 @@ export default function CounterApp() {
     }
     // Owner till alag rehti hai — held bill resume owner ko
     // Counter 1 ki session mein nahi le jata.
-    setCounterNo(
-      myRole === "owner" ? OWNER_TILL_COUNTER_NO : bill.counterNo,
-    );
+    setCounterNo(myTillCounterNo ?? bill.counterNo);
     setSelectedCustomer(bill.customer ?? null);
     // (Nov 29) A held bill with no typed name resumes on the
     // pre-filled default, like a fresh bill.
@@ -8524,12 +8523,12 @@ export default function CounterApp() {
         )}
         {/* Branch ek jagah (owner Dec 16): header pill only,
             display only. Branch change sirf Settings se. */}
-        {myRole === "owner" ? (
+        {myTillCounterNo !== null ? (
           <span
             className="shrink-0 rounded-xl border border-[#c88632]/50 bg-[#c88632]/10 px-3 py-2 text-xs font-black text-[#c88632]"
-            title="Owner till — your own session, separate from Counter 1 and Counter 2"
+            title="Your own till — your session is separate from every other counter"
           >
-            Owner
+            {tillLabel(myTillCounterNo)}
           </span>
         ) : (
         <label className="flex items-center gap-2 text-xs text-muted">

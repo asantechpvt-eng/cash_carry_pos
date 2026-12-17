@@ -101,3 +101,13 @@ test("owner till alag session: owner=99 Owner, counter apna (Dec 17)", () => {
   assert.equal(tillLabel(1), "Counter 1");
   assert.equal(tillLabel(2), "Counter 2");
 });
+
+test("till identity labels: Owner, Owner 2, Supervisor, Counter (Dec 17)", () => {
+  assert.equal(tillLabel(99), "Owner");
+  assert.equal(tillLabel(98), "Owner 2");
+  assert.equal(tillLabel(97), "Owner 3");
+  assert.equal(tillLabel(89), "Supervisor");
+  assert.equal(tillLabel(88), "Supervisor 2");
+  assert.equal(tillLabel(1), "Counter 1");
+  assert.equal(tillLabel(2), "Counter 2");
+});
