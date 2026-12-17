@@ -282,8 +282,14 @@ test("payable dashboard: the dashboard card is labelled Payable and uses the sha
     "the old 'Suppliers Balance To Give' label must be gone",
   );
   assert.ok(
-    dashboardRoute.includes("const suppliersToGive = await fetchTotalPayablePaisa(client);"),
+    dashboardRoute.includes("await fetchTotalPayablePaisa(client)"),
     "dashboard route must compute suppliers_to_give_paisa from the shared helper",
+  );
+  assert.ok(
+    dashboardRoute.includes(
+      "fetchSupplierLedger(client, null, { branchId: scope.branchId })",
+    ),
+    "branch-scoped dashboard must sum the same ledger's branch balances",
   );
   assert.ok(
     !dashboardRoute.includes("remainingBalancePaisa > 0"),

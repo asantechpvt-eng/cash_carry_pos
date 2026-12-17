@@ -7,11 +7,19 @@ import {
   notFound,
   optString,
   readJson,
+  forbidden,
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
+import {
+  branchLockRefused,
+  fetchActorBranchLock,
+  lockedBranchId,
+  resolveEntryBranchId,
+} from "@/lib/branch-stock";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import {
@@ -51,10 +59,44 @@ export async function POST(req: Request, { params }: Ctx) {
   const note = optString(body.note, 500);
   if (note === undefined) return badRequest("note must be a string");
 
+  const rawBranch =
+    (body as Record<string, unknown>).branchId ??
+    (body as Record<string, unknown>).branch_id;
   try {
+    const role = await sessionRole(session);
     const outcome = await withTenant(session.tenantId, async (client) => {
       if (!(await customerExists(client, customerId))) {
-        return { error: "Customer not found" } as const;
+        return { error: "Customer not found", status: 404 } as const;
+      }
+      // (Mix4 B) The opening lands in a branch like a payment
+      // does. With no branch stamp it was consolidated-only:
+      // the branch customer ledger understated the balance
+      // while the payment cap used the global figure.
+      const lock = await fetchActorBranchLock(
+        client,
+        session.tenantId,
+        session.userId,
+        role,
+      );
+      const refused = branchLockRefused(
+        lock,
+        typeof rawBranch === "string" ? rawBranch : null,
+      );
+      if (refused) return { error: refused, status: 403 } as const;
+      const branchId = resolveEntryBranchId({
+        lockedBranchId: lockedBranchId(
+          lock,
+          typeof rawBranch === "string" ? rawBranch : null,
+        ),
+        userBranchId: lock.userBranchId,
+        mainBranchId: lock.mainBranchId,
+      });
+      if (branchId !== null) {
+        const br = await client.query(
+          "SELECT id FROM branches WHERE id = $1 AND is_active = true",
+          [branchId],
+        );
+        if (!br.rowCount) return { error: "Unknown branch", status: 400 } as const;
       }
       const next = await insertCreditEntry(client, {
         tenantId: session.tenantId,
@@ -63,6 +105,7 @@ export async function POST(req: Request, { params }: Ctx) {
         amountPaisa,
         note: note ?? "Opening balance",
         createdBy: session.userId,
+        branchId,
       });
       await audit(client, session, "retail.credit.opening", "customer", customerId, {
         amount_paisa: amountPaisa,
@@ -70,7 +113,11 @@ export async function POST(req: Request, { params }: Ctx) {
       });
       return { outstanding_paisa: next.outstanding_paisa } as const;
     });
-    if ("error" in outcome) return notFound(outcome.error);
+    if ("error" in outcome) {
+      if (outcome.status === 403) return forbidden(outcome.error);
+      if (outcome.status === 400) return badRequest(outcome.error);
+      return notFound(outcome.error);
+    }
     return NextResponse.json(
       { outstanding_paisa: outcome.outstanding_paisa },
       { status: 201 },

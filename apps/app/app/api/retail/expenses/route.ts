@@ -28,6 +28,7 @@ import {
   type ExpenseFilter,
 } from "@/lib/retail-expenses";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { resolveBoundBranch } from "@/lib/retail-report-route";
 
 // GET /api/retail/expenses?filter=<preset> — the retail Expenses
 // page's list (Xona full-parity, Nov 2026): the shop's MANUAL
@@ -94,6 +95,11 @@ export async function GET(req: Request) {
     );
   }
   const filter: ExpenseFilter = rawFilter;
+  // (Mix4 B) Branch scope like every ledger: staff see only
+  // their own branch's expenses — the list and the This Month
+  // total were chain-wide for any expenses-ticked counter.
+  const branch = await resolveBoundBranch(session, params.get("branch"));
+  if ("denied" in branch) return branch.denied;
   const today = currentShiftDate();
   const range = resolveExpenseFilterRange(filter, today);
   // "all" is unbounded: the widest range the table can hold.
@@ -106,6 +112,7 @@ export async function GET(req: Request) {
         from,
         to,
         manualOnly: true,
+        branchId: branch.branchId,
       });
       const expense_heads = await fetchExpenseHeads(
         client,
@@ -117,7 +124,7 @@ export async function GET(req: Request) {
       // the current filter is — one direct SUM, same definition.
       const this_month_total_paisa = await fetchManualExpenseTotalPaisa(
         client,
-        { from: today.slice(0, 8) + "01", to: today },
+        { from: today.slice(0, 8) + "01", to: today, branchId: branch.branchId },
       );
       return { ...list, expense_heads, ...options, this_month_total_paisa };
     });
@@ -136,6 +143,7 @@ export async function GET(req: Request) {
     is_owner,
     total_paisa,
     this_month_total_paisa,
+    branch_filter: branch.branchId ?? "all",
     count: expenses.length,
   });
 }

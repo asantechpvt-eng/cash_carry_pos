@@ -59,10 +59,10 @@ export async function GET(req: Request, { params }: Ctx) {
     outstanding_bills: outstandingPurchases(
       entries.map((e) => ({
         ...e,
-        ref: e.kind === "opening" ? "Opening balance" : `Bill ${((e.created_at as unknown) instanceof Date ? (e.created_at as unknown as Date).toISOString() : String(e.created_at)).slice(0, 10)}`,
+        ref: e.kind === "opening" ? "Opening balance" : e.kind === "adjustment" ? "Adjustment" : `Bill ${((e.created_at as unknown) instanceof Date ? (e.created_at as unknown as Date).toISOString() : String(e.created_at)).slice(0, 10)}`,
       })),
-      ["credit_sale", "opening"],
-      ["payment"],
+      ["credit_sale", "opening", "adjustment"],
+      ["payment", "adjustment"],
     ),
   });
 }

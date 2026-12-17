@@ -223,7 +223,21 @@ export async function PATCH(req: Request) {
   if (!UUID_RE.test(id)) return badRequest("id must be a valid account id");
   const parsed = parseAccountBody(body);
   if (parsed.error || !parsed.name) return badRequest(parsed.error ?? "Invalid account");
+  const role = await sessionRole(session);
   const result = await withTenant(session.tenantId, async (client) => {
+    // (Mix4 B) The opening balance is money: only the owner
+    // may change it (create is owner-only for the same
+    // reason). A supervisor renaming the account keeps the
+    // opening exactly as it was.
+    const current = await client.query<{ opening_balance_paisa: string }>(
+      "SELECT opening_balance_paisa FROM h_office_accounts WHERE id = $1 AND is_active = true",
+      [id],
+    );
+    if (!current.rowCount) return { missing: true as const };
+    const currentOpening = Number(current.rows[0].opening_balance_paisa);
+    if (parsed.opening !== currentOpening && role !== "owner") {
+      return { openingDenied: true as const };
+    }
     const dup = await client.query(
       "SELECT id FROM h_office_accounts WHERE lower(name) = lower($1) AND is_active = true AND id <> $2",
       [parsed.name, id],
@@ -239,11 +253,16 @@ export async function PATCH(req: Request) {
     if (!upd.rowCount) return { missing: true as const };
     await audit(client, session, "retail.h_office.account.update", "h_office_account", id, {
       name: parsed.name,
+      opening_balance_paisa: parsed.opening,
+      previous_opening_balance_paisa: currentOpening,
     });
     return { account: upd.rows[0] as { id: string; name: string } };
   });
   if ("duplicate" in result) {
     return error(409, "A Head Office account with this name already exists");
+  }
+  if ("openingDenied" in result) {
+    return forbidden("Only the owner can change a Head Office opening balance");
   }
   if ("missing" in result) return error(404, "That Head Office account was not found");
   return NextResponse.json(result);

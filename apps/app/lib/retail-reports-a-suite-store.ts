@@ -398,7 +398,33 @@ export async function fetchBankSummary(
        LEFT JOIN retail_banks b ON b.id = e.bank_id
       WHERE e.status = 'active' AND e.paid_from = 'card'
         AND e.expense_date >= $1::date AND e.expense_date <= $2::date
-        AND ($3::uuid IS NULL OR e.branch_id = $3)`,
+        AND ($3::uuid IS NULL OR e.branch_id = $3)
+      UNION ALL
+     -- (Mix4 B) Head Office paid by Bank Transfer: OUT of the
+     -- named bank. fetchBankBalances already deducted it; A-27
+     -- showed nothing, so the report never tied to the balance.
+     SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
+            m.bank_id AS bank_id,
+            b.name AS bank_name,
+            'head_office_payment' AS kind,
+            -m.amount_paisa AS amount_paisa
+       FROM retail_cash_movements m
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+      WHERE m.kind = 'owner_cash_out' AND m.payment_method = 'bank_transfer'
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)
+      UNION ALL
+     -- (Mix4 B) Head Office paid by Card: OUT of the Card Bank.
+     SELECT ${businessShiftDateSql("m.business_date", "m.created_at")}::text AS date,
+            COALESCE(${CARD_BANK_ID_SQL}, m.bank_id) AS bank_id,
+            COALESCE(${CARD_BANK_NAME_SQL}, b.name) AS bank_name,
+            'card_head_office_payment' AS kind,
+            -m.amount_paisa AS amount_paisa
+       FROM retail_cash_movements m
+       LEFT JOIN retail_banks b ON b.id = m.bank_id
+      WHERE m.kind = 'owner_cash_out' AND m.payment_method = 'card'
+        AND ${businessShiftDateSql("m.business_date", "m.created_at")} >= $1::date AND ${businessShiftDateSql("m.business_date", "m.created_at")} <= $2::date
+        AND ($3::uuid IS NULL OR m.branch_id = $3)`,
     [from, to, branchId],
   );
   const rows: BankMovementRow[] = legs.rows.map((r) => ({

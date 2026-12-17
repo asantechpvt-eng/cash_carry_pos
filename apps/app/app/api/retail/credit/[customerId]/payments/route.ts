@@ -3,6 +3,7 @@ import { withTenant } from "@asantech/db";
 import {
   audit,
   badRequest,
+  error,
   forbidden,
   isUuid,
   notFound,
@@ -47,7 +48,7 @@ import {
   closedDrawerBucketError,
   crossBranchMoneyError,
 } from "@/lib/retail-drawer-guard-store";
-import { shiftDateSql } from "@/lib/retail-shift-time";
+import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
   allocatePayment,
@@ -57,14 +58,6 @@ import {
 
 type Ctx = { params: Promise<{ customerId: string }> };
 
-function todayPkt(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
 
 // POST /api/retail/credit/[customerId]/payments — record money
 // received from the customer against their outstanding balance.
@@ -114,7 +107,10 @@ export async function POST(req: Request, { params }: Ctx) {
   if (capitalPerson === undefined) return badRequest("capitalPerson must be a string");
   const parsedDate = parsePaymentDate(body);
   if ("error" in parsedDate) return badRequest(parsedDate.error);
-  const entryDate = parsedDate.date ?? todayPkt();
+  // Undated = the current shift date (01:30 AM belongs to
+  // yesterday's shift), so the journal date, the drawer bucket
+  // and the ledger activity all name the same day.
+  const entryDate = parsedDate.date ?? currentShiftDate();
   const rawBranch =
     (body as Record<string, unknown>).branchId ??
     (body as Record<string, unknown>).branch_id;
@@ -122,6 +118,14 @@ export async function POST(req: Request, { params }: Ctx) {
   try {
     const role = await sessionRole(session);
     const outcome = await withTenant(session.tenantId, async (client) => {
+      // (Mix4 B) Serialize receipts for one customer: two
+      // simultaneous posts both read the same outstanding and
+      // both passed the cap, overpaying the customer balance and posting
+      // the journal twice. The lock makes the second post
+      // re-read the balance the first one left.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        `retail-customer-payment:${customerId}`,
+      ]);
       const sup = await client.query<{ name: string }>(
         "SELECT name FROM customers WHERE id = $1 AND is_active = true AND merged_into_id IS NULL",
         [customerId],
@@ -200,15 +204,26 @@ export async function POST(req: Request, { params }: Ctx) {
       if ("error" in bank) {
         return { error: bank.error, status: 400 } as const;
       }
+      // (Mix4 B) A cash receipt dated into an already-counted
+      // session rewrites that closed day's drawer — the same
+      // retro edit the delete guard refuses. Re-open first.
+      if (method === "cash") {
+        const closedError = await closedDrawerBucketError(client, {
+          businessDate: parsedDate.date ?? currentShiftDate(),
+          counterNo: tillCounterNo,
+          branchId: branch.branchId,
+        });
+        if (closedError) return { error: closedError, status: 409 } as const;
+      }
       const ledgerBefore = await fetchCustomerLedger(client, customerId);
       const allocations = allocatePayment(
         outstandingPurchases(
           (ledgerBefore?.entries ?? []).map((e) => ({
             ...e,
-            ref: e.kind === "opening" ? "Opening balance" : `Bill ${((e.created_at as unknown) instanceof Date ? (e.created_at as unknown as Date).toISOString() : String(e.created_at)).slice(0, 10)}`,
+            ref: e.kind === "opening" ? "Opening balance" : e.kind === "adjustment" ? "Adjustment" : `Bill ${((e.created_at as unknown) instanceof Date ? (e.created_at as unknown as Date).toISOString() : String(e.created_at)).slice(0, 10)}`,
           })),
-          ["credit_sale", "opening"],
-          ["payment"],
+          ["credit_sale", "opening", "adjustment"],
+          ["payment", "adjustment"],
         ),
         amountPaisa,
       );
@@ -274,6 +289,7 @@ export async function POST(req: Request, { params }: Ctx) {
       const message = outcome.error ?? "The payment could not be recorded.";
       if (outcome.status === 404) return notFound(message);
       if (outcome.status === 403) return forbidden(message);
+      if (outcome.status === 409) return error(409, message);
       return badRequest(message);
     }
     return NextResponse.json(outcome, { status: 201 });
@@ -374,7 +390,10 @@ export async function DELETE(req: Request, { params }: Ctx) {
     });
     if ("error" in outcome) {
       const message = outcome.error ?? "The payment could not be deleted.";
-      return outcome.status === 404 ? notFound(message) : badRequest(message);
+      if (outcome.status === 404) return notFound(message);
+      if (outcome.status === 403) return forbidden(message);
+      if (outcome.status === 409) return error(409, message);
+      return badRequest(message);
     }
     return NextResponse.json(outcome);
   } catch (err) {

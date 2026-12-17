@@ -106,8 +106,8 @@ export async function GET(req: Request, { params }: Ctx) {
       // Supplier + slip show kitna maal, kitna paid, kitna baaki.
       outstanding_purchases: outstandingPurchases(
         detail.entries,
-        ["purchase", "opening"],
-        ["payment", "return"],
+        ["purchase", "opening", "adjustment"],
+        ["payment", "return", "adjustment"],
       ),
     },
     branch_filter: branchId ?? "all",

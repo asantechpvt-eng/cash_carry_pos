@@ -144,10 +144,22 @@ export function computeAging(
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
   );
   const lots: { at: number; remaining: number }[] = [];
+  // (Mix4 B) Credit that arrives while no lot is open — a return
+  // adjustment after the bill was paid, an advance — is carried
+  // forward and settles the NEXT sale. Discarding it aged the
+  // next sale at its full amount: sale Rs 1,000 paid, return
+  // credit Rs 500, new sale Rs 800 aged Rs 800 against an
+  // outstanding of Rs 300.
+  let creditPool = 0;
   for (const entry of sorted) {
     const amount = Number(entry.amount_paisa);
     if (amount > 0) {
-      lots.push({ at: new Date(entry.created_at).getTime(), remaining: amount });
+      const settled = Math.min(amount, creditPool);
+      creditPool -= settled;
+      lots.push({
+        at: new Date(entry.created_at).getTime(),
+        remaining: amount - settled,
+      });
     } else if (amount < 0) {
       let credit = -amount;
       for (const lot of lots) {
@@ -156,6 +168,7 @@ export function computeAging(
         lot.remaining -= take;
         credit -= take;
       }
+      creditPool += credit;
     }
   }
   const buckets: AgingBuckets = { days0to30: 0, days31to60: 0, over60: 0 };

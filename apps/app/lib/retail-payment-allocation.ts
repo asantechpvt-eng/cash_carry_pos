@@ -33,10 +33,13 @@ export function outstandingPurchases(
   purchaseKinds: string[],
   paymentKinds: string[],
 ): OutstandingPurchase[] {
-  const at = (e: AllocatableEntry) => String(e.created_at);
-  const sorted = [...entries].sort((a, b) =>
-    at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0,
-  );
+  // (Mix4 B) Sort by instant, never by String(created_at): pg
+  // hands timestamptz back as Date objects, whose string form
+  // starts with the weekday ("Mon Dec..." before "Wed Nov..."),
+  // so a string sort settled newer bills before older ones.
+  const at = (e: AllocatableEntry) =>
+    new Date(e.created_at as string).getTime();
+  const sorted = [...entries].sort((a, b) => at(a) - at(b));
   const purchases: OutstandingPurchase[] = [];
   let creditPool = 0; // payments/returns waiting to allocate
   for (const e of sorted) {
