@@ -57,3 +57,32 @@ export function writeDeviceCounterNo(
   }
   return n;
 }
+
+/** (Owner Dec 17, 2026) Main owner till ki apni alag session hai:
+ *  owner shift close kare to Counter 1/2 na ruke, counter close
+ *  kare to owner na ruke. Owner till ka reserved counter_no 99
+ *  hai — session, float, drawer, sales, invoice sequence sab
+ *  Counter 1/2 se alag. Screen par naam "Owner" aata hai, 99 nahi. */
+export const OWNER_TILL_COUNTER_NO = 99;
+
+export function isOwnerTillCounterNo(counterNo: number): boolean {
+  return counterNo === OWNER_TILL_COUNTER_NO;
+}
+
+/** Till ka screen naam: 99 = Owner, baqi Counter N. */
+export function tillLabel(counterNo: number): string {
+  return isOwnerTillCounterNo(counterNo) ? "Owner" : `Counter ${counterNo}`;
+}
+
+/** Is user ki till ka counter_no: owner hamesha apni Owner till
+ *  (99), chahe device par Counter 1 save ho; baqi apna device
+ *  counter. Counter user 99 mange to wo owner till hai — caller
+ *  refuse kare (sale store). */
+export function tillCounterNoForRole(
+  role: string | null | undefined,
+  requestedCounterNo: number,
+): number {
+  return (role ?? "").toLowerCase() === "owner"
+    ? OWNER_TILL_COUNTER_NO
+    : requestedCounterNo;
+}

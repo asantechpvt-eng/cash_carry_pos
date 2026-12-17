@@ -124,6 +124,7 @@
 // Never trust a height style on an inputCls field without
 // its minHeight.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
+import { tillLabel } from "@/lib/retail-device-counter";
 import { useRouter } from "next/navigation";
 import { isAsanPrintRunning } from "@/lib/asanprint-client";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
@@ -3046,7 +3047,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             className="tnum font-bold text-ink"
             title="Counter number — the sale is numbered by its counter when completed"
           >
-            Counter {counterNo}
+            {tillLabel(counterNo)}
           </span>
         </p>
         {/* Branch select (moved here from the toolbar, Nov 22 —
@@ -5642,7 +5643,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             className="flex items-center justify-between gap-2 text-xs"
                           >
                             <span className="text-ink2">
-                              Counter {s.counter_no} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
+                              {tillLabel(s.counter_no)} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
                               {formatPaisa(s.total_paisa)}
                             </span>
                             <span className="flex shrink-0 gap-1.5">
@@ -5684,7 +5685,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       className="flex items-center justify-between gap-2"
                     >
                       <span className="text-ink2">
-                        Counter {s.counter_no} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
+                        {tillLabel(s.counter_no)} · {saleMethodDisplayLabel(s.payment_method)} ·{" "}
                         {new Date(s.created_at).toLocaleTimeString("en-PK", {
                           timeZone: "Asia/Karachi",
                           hour: "numeric",

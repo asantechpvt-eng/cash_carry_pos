@@ -17,6 +17,7 @@
 // plain words (Short / Extra / matches).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { tillLabel } from "@/lib/retail-device-counter";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -322,7 +323,7 @@ export function EasySummary({
         easy.attribution?.counters.map((ct) => (
           <Row
             key={ct.counter_no}
-            label={`Counter ${ct.counter_no} drawer`}
+            label={`${tillLabel(ct.counter_no)} drawer`}
             value={formatPaisa(ct.drawer_paisa)}
             compact={compact}
           />
@@ -591,7 +592,7 @@ export function DayCloseSteps({
       {showClosed && closed ? (
         <div>
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-base font-bold text-emerald-600">
-            Shift closed ✓ · Session OFF — Counter {closed.counter_no}
+            Shift closed ✓ · Session OFF — {tillLabel(closed.counter_no)}
             {closed.counted_by_name ? ` · closed by ${closed.counted_by_name}` : ""}
           </p>
           <div className="mt-2">
@@ -661,7 +662,7 @@ export function DayCloseSteps({
                       aria-label="Counter number"
                     >
                       {counters.map((n) => (
-                        <option key={n} value={n}>Counter {n}</option>
+                        <option key={n} value={n}>{tillLabel(n)}</option>
                       ))}
                     </select>
                   </label>
@@ -837,7 +838,10 @@ export function DayClosePopup({
 
   const counters = useMemo(() => {
     const fromData = (data?.counters ?? []).map((c) => c.counter_no);
-    return fromData.length > 0 ? fromData : [counterNo];
+    // Apni till hamesha list mein pehle (owner till 99 session
+    // khulne se pehle data mein nahi hoti — warna popup Counter 1
+    // par gir kar counter ki session close kar deta).
+    return [counterNo, ...fromData.filter((n) => n !== counterNo)];
   }, [data, counterNo]);
 
   return (
@@ -1175,14 +1179,14 @@ export function CashDrawerNote({
               aria-label="Counter number"
             >
               {counters.map((n) => (
-                <option key={n} value={n}>Counter {n}</option>
+                <option key={n} value={n}>{tillLabel(n)}</option>
               ))}
             </select>
           </label>
         )}
         {counters.length <= 1 && (
           <span className="text-sm text-muted">
-            Counter {counterNo}
+            {tillLabel(counterNo)}
           </span>
         )}
         <label className="text-sm text-muted">
@@ -1244,7 +1248,7 @@ export function CashDrawerNote({
                         : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
                   }`}
                 >
-                  Drawer note saved — Counter {saved.counter_no}
+                  Drawer note saved — {tillLabel(saved.counter_no)}
                   {saved.counted_by_name ? ` · counted by ${saved.counted_by_name}` : ""}
                   {saved.created_at ? ` · ${fmtCountTime(saved.created_at)}` : ""}
                 </p>
@@ -1377,7 +1381,7 @@ export function CashDrawerNote({
       {savedForCounter.length > 0 && (
         <div className={`${tableWrapCls} mt-5`}>
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
-            Drawer notes today — Counter {counterNo}
+            Drawer notes today — {tillLabel(counterNo)}
           </p>
           <table className="w-full text-sm">
             <thead className={theadCls}>
@@ -1550,7 +1554,7 @@ export function SessionCard({
     );
   }
   return (
-    <Card title={`Session — Counter ${counterNo}`}>
+    <Card title={`Session — ${tillLabel(counterNo)}`}>
       {session.state === "open" && (
         <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
           Session ON ✓ · Opening float {formatPaisa(session.float_paisa)}

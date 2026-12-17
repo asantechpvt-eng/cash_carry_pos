@@ -41,7 +41,9 @@ import {
   punchApprovalsCover,
 } from "@/lib/retail-negative-stock-popup";
 import {
+  OWNER_TILL_COUNTER_NO,
   readDeviceCounterNo,
+  tillLabel,
   writeDeviceCounterNo,
 } from "@/lib/retail-device-counter";
 import {
@@ -2151,7 +2153,14 @@ export default function CounterApp() {
       .then((d) => {
         if (d?.tenant?.name) setShopName(d.tenant.name);
         if (d?.user?.full_name) setCashierName(d.user.full_name);
-        if (d?.role) setMyRole(String(d.role).toLowerCase());
+        if (d?.role) {
+          const role = String(d.role).toLowerCase();
+          setMyRole(role);
+          // (Owner Dec 17, 2026) Owner till alag session: owner
+          // login = Owner till (99), device Counter 1 save ho tab
+          // bhi. Owner shift close se Counter 1/2 nahi rukega.
+          if (role === "owner") setCounterNo(OWNER_TILL_COUNTER_NO);
+        }
       })
       .catch(() => {});
   }, []);
@@ -6047,7 +6056,11 @@ export default function CounterApp() {
       setDiscountInput(bill.discountInput);
       setDiscountMode(bill.discountMode === "percent" ? "percent" : "rupees");
     }
-    setCounterNo(bill.counterNo);
+    // Owner till alag rehti hai — held bill resume owner ko
+    // Counter 1 ki session mein nahi le jata.
+    setCounterNo(
+      myRole === "owner" ? OWNER_TILL_COUNTER_NO : bill.counterNo,
+    );
     setSelectedCustomer(bill.customer ?? null);
     // (Nov 29) A held bill with no typed name resumes on the
     // pre-filled default, like a fresh bill.
@@ -8440,10 +8453,10 @@ export default function CounterApp() {
           }
         >
           {sessionState === "open"
-            ? `Session ON · Float ${formatPaisa(sessionFloatPaisa)}`
+            ? `Session ON · ${tillLabel(counterNo)} · Float ${formatPaisa(sessionFloatPaisa)}`
             : sessionState === "closed"
-              ? "Session OFF · Open Session"
-              : "Open Session"}
+              ? `Session OFF · ${tillLabel(counterNo)} · Open Session`
+              : `Open Session · ${tillLabel(counterNo)}`}
         </button>
         {!isClassic && (
           <>
@@ -8511,6 +8524,14 @@ export default function CounterApp() {
         )}
         {/* Branch ek jagah (owner Dec 16): header pill only,
             display only. Branch change sirf Settings se. */}
+        {myRole === "owner" ? (
+          <span
+            className="shrink-0 rounded-xl border border-[#c88632]/50 bg-[#c88632]/10 px-3 py-2 text-xs font-black text-[#c88632]"
+            title="Owner till — your own session, separate from Counter 1 and Counter 2"
+          >
+            Owner
+          </span>
+        ) : (
         <label className="flex items-center gap-2 text-xs text-muted">
           <input
             className={inputCls}
@@ -8533,6 +8554,7 @@ export default function CounterApp() {
             }}
           />
         </label>
+        )}
         {/* Cards / Classic toggle — this device's preference,
             remembered in localStorage. (Dec 1, design train: the
             List view is removed — Cards + Classic only; a stored
@@ -10343,7 +10365,7 @@ export default function CounterApp() {
                 {recentSales.map((s) => (
                   <li key={s.id} className="flex items-center justify-between gap-2">
                     <span>
-                      Counter {s.counter_no} ·{" "}
+                      {tillLabel(s.counter_no)} ·{" "}
                       {saleMethodDisplay(s.payment_method, s.split_legs, formatPaisa)} ·{" "}
                       {new Date(s.created_at).toLocaleTimeString("en-PK", {
                         hour: "numeric",

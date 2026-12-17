@@ -143,7 +143,7 @@ export function counterSessionSaleRefusal(
 ): string | null {
   if (state === "open") return null;
   if (state === "closed") {
-    return `Counter ${counterNo} session is closed for today. Re-open the session first, then make the bill.`;
+    return `${counterNo === 99 ? "Owner" : `Counter ${counterNo}`} session is closed for today. Re-open the session first, then make the bill.`;
   }
-  return `Counter ${counterNo} session is not open. Open the session with the opening float first, then make the bill.`;
+  return `${counterNo === 99 ? "Owner" : `Counter ${counterNo}`} session is not open. Open the session with the opening float first, then make the bill.`;
 }

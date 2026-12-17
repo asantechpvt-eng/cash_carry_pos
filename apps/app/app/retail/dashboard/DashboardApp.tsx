@@ -24,6 +24,7 @@
 // /api/retail/reports/sales).
 
 import { useCallback, useEffect, useState } from "react";
+import { tillLabel } from "@/lib/retail-device-counter";
 import Link from "next/link";
 import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -913,7 +914,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
               <option value="all">All counters</option>
               {(data.counter_history?.counters ?? []).map((c) => (
                 <option key={`${c.branch_id ?? ""}::${c.counter_no}`} value={`${c.branch_id ?? ""}::${c.counter_no}`}>
-                  {c.branch_name ? `${c.branch_name} · ` : ""}Counter {c.counter_no}
+                  {c.branch_name ? `${c.branch_name} · ` : ""}{tillLabel(c.counter_no)}
                 </option>
               ))}
             </select>
@@ -935,7 +936,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                     {c.branch_name ?? "Branch"}
                   </p>
                   <p className="mt-1 text-xl font-black text-ink">
-                    Counter {c.counter_no}
+                    {tillLabel(c.counter_no)}
                     <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-xs font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
                       {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
                     </span>
@@ -993,7 +994,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         <tr key={s.id} className={trCls}>
                           <td className={tdCls}>{s.business_date}</td>
                           <td className={tdCls}>
-                            {s.branch_name ? `${s.branch_name} · ` : ""}Counter {s.counter_no}
+                            {s.branch_name ? `${s.branch_name} · ` : ""}{tillLabel(s.counter_no)}
                           </td>
                           <td className={tdCls}>{s.opened_by_name ?? "—"}</td>
                           <td className={tdCls}>
@@ -1529,7 +1530,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   <tbody>
                     {data.sales_by_counter.map((row) => (
                       <tr key={`${row.branch_id ?? ""}::${row.counter_no ?? "counter"}`} className={trCls}>
-                        <td className={tdCls}>{row.branch_name ? `${row.branch_name} · ` : ""}Counter {row.counter_no}</td>
+                        <td className={tdCls}>{row.branch_name ? `${row.branch_name} · ` : ""}{tillLabel(row.counter_no)}</td>
                         <MoneyCells row={row} />
                       </tr>
                     ))}
@@ -1561,7 +1562,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                       <tr key={sale.id} className={trCls}>
                         <td className={tdCls}>{fmtTime(sale.created_at)}</td>
                         <td className={tdCls}>{sale.branch_name ?? "—"}</td>
-                        <td className={tdCls}>Counter {sale.counter_no}</td>
+                        <td className={tdCls}>{tillLabel(sale.counter_no)}</td>
                         <td className={tdCls}>{sale.cashier_name ?? "Unknown cashier"}</td>
                         <td className={tdCls}>{saleMethodDisplay(sale.payment_method, sale.split_legs, formatPaisa)}</td>
                         <td className={tdCls}>
