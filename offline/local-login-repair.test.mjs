@@ -34,7 +34,7 @@ function fakeDb({ users, roles, credentials }) {
         roles.push(role);
         return { rows: [{ id: role.id }], rowCount: 1 };
       }
-      if (/SELECT id, email, is_active FROM users/.test(sql)) {
+      if (/SELECT id, email, is_active.* FROM users/.test(sql)) {
         const user = users
           .filter((u) => [params[1], params[2]].includes(u.email))
           .sort((a, b) => (a.email === params[1] ? -1 : 1))[0];
