@@ -205,7 +205,7 @@ import {
   retailStickersHtml,
 } from "@/lib/retail-stickers";
 import { RetailProductCard } from "../components/RetailProductCard";
-import { BANKED_TENDERS, CheckoutModal } from "./CheckoutModal";
+import { BANKED_TENDERS } from "./CheckoutModal";
 import { SplitRailSection } from "./SplitRailSection";
 import ClassicCounterView from "./ClassicCounterView";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
@@ -1581,6 +1581,20 @@ export default function CounterApp() {
   canViewMarginRef.current = canViewMargin;
   const [creditPin, setCreditPin] = useState("");
   const [creditApprovalNeeded, setCreditApprovalNeeded] = useState(false);
+  // (Owner Dec 17, 2026) Checkout popup counter par nahi aaye,
+  // all paths. Over-limit credit asks ONLY a small supervisor
+  // PIN popup; the pending completion rides here so the PIN
+  // retry completes the exact same sale (split / partial /
+  // credit), never the checkout modal.
+  const pendingCreditApprovalRef = useRef<{
+    overrides?: {
+      method?: CounterTender;
+      paymentStatus?: CheckoutPaymentStatus;
+      receivedPaisa?: number;
+      saleDate?: string;
+    };
+    fromRail?: boolean;
+  } | null>(null);
 
   // Wave 3 state: scale barcodes (g2a), live serial scale (g2b),
   // GST preview (i1) and the offline outbox (j1).
@@ -5403,42 +5417,10 @@ export default function CounterApp() {
   // path (see resolveCheckoutPreselect); every other pick opens
   // PAID. Split mode is single-method business, so opening the
   // plain checkout always leaves it.
-  const openCheckout = useCallback(() => {
-    if (lines.length === 0) return;
-    setSaleDate(todayInKarachi());
-    const preselect = resolveCheckoutPreselect({
-      railTender: checkoutMethod,
-      hasCustomer: selectedCustomer !== null,
-    });
-    setCheckoutMethod(preselect.method);
-    // A resumed Udhaar bill opens UNPAID (resumedCreditRef) — the
-    // preselect alone would reset it to PAID and the bill would
-    // pay as cash. The ref survives a cancel + reopen; it is
-    // cleared by an explicit tender pick, a fresh bill, a hold, a
-    // detach or a completed sale, never by opening.
-    setCheckoutStatus(
-      resumedCreditRef.current ? "unpaid" : preselect.paymentStatus,
-    );
-    // (189) The modal's Cash field pre-fills the NET payable —
-    // what the customer actually hands over after returns.
-    // (Dec 10) A credit (UNPAID) open pre-fills NOTHING: the
-    // Cash Paid now field starts empty so only a deliberately
-    // typed amount splits the credit order.
-    setReceivedRupees(
-      resumedCreditRef.current || preselect.paymentStatus === "unpaid"
-        ? ""
-        : String(netPayable / 100),
-    );
-    setShowProfit(false);
-    setModalError(null);
-    setCreditApprovalNeeded(false);
-    // (Dec 3, rail split) Opening the plain checkout leaves the
-    // rail split — the modal is single-tender business. (The
-    // PIN-only reopen for an over-limit split Credit leg sets
-    // checkoutOpen directly and never comes through here.)
-    setSplitOpen(false);
-    setCheckoutOpen(true);
-  }, [lines.length, netPayable, checkoutMethod, selectedCustomer]);
+  // (Owner Dec 17, 2026) Checkout popup band hai — counter par
+  // kisi path se nahi aaye (End, F4, Pay button, mobile bar,
+  // Classic, Cards, har tender). Every former "open checkout"
+  // entry now pays direct from the rail through payNow.
   // Toggle the rail split section (Dec 3): the rail's Split
   // button opens/closes the per-tender amount fields IN the
   // rail — no popup. Closing keeps the typed amounts (reopen
@@ -7239,6 +7221,10 @@ export default function CounterApp() {
         }
         reportError(data.error ?? "The bill could not be completed.");
         if (res.status === 409) {
+          pendingCreditApprovalRef.current = {
+            overrides,
+            fromRail: opts?.fromRail,
+          };
           setCreditApprovalNeeded(true);
           return "needs-credit-approval";
         }
@@ -7423,7 +7409,6 @@ export default function CounterApp() {
       }
       resumedCreditRef.current = true;
       setCreditApprovalNeeded(true);
-      setCheckoutOpen(true);
     }
   };
 
@@ -7455,7 +7440,7 @@ export default function CounterApp() {
           fromRail: true,
         });
         if (result === "needs-credit-approval") {
-          setCheckoutOpen(true);
+          setCreditApprovalNeeded(true);
         }
       })();
       return;
@@ -7465,7 +7450,7 @@ export default function CounterApp() {
     // the attached customer's khata directly (no modal in-limit;
     // over-limit opens the PIN modal) — the old separate "Put on
     // credit" button's flow, now on Pay itself.
-    if (classicModeRef.current && checkoutMethod === "udhaar") {
+    if (checkoutMethod === "udhaar") {
       void putOnCredit();
       return;
     }
@@ -7500,12 +7485,11 @@ export default function CounterApp() {
           // if the server still asks, open the modal for the PIN
           // instead of leaving a dead tap (the Cash rule).
           setCreditApprovalNeeded(true);
-          setCheckoutOpen(true);
         }
       })();
       return;
     }
-    if (classicModeRef.current && checkoutMethod === "cash") {
+    if (checkoutMethod === "cash") {
       // (189) The direct-complete gate runs against the NET
       // payable: a mixed bill's tender covers sale − returns,
       // so comparing with the sale total would always fall
@@ -7524,7 +7508,6 @@ export default function CounterApp() {
             // approval; if the server still asks, open the modal
             // for the PIN instead of leaving a dead tap.
             setCreditApprovalNeeded(true);
-            setCheckoutOpen(true);
           }
         })();
         return;
@@ -7533,15 +7516,24 @@ export default function CounterApp() {
       // Payment short popup sound ke saath. PARTIAL explicit
       // (customer + status partial) purana modal flow rakhta hai.
       if (effectiveCheckoutStatus === "partial" && selectedCustomer) {
-        const typed = receivedRupees;
-        openCheckout();
-        setReceivedRupees(typed);
+        void (async () => {
+          const result = await completeCheckoutSale(undefined, {
+            method: "cash",
+            paymentStatus: "partial",
+            receivedPaisa: tendered,
+            saleDate: todayInKarachi(),
+          });
+          if (result === "needs-credit-approval") {
+            setCreditApprovalNeeded(true);
+          }
+        })();
         return;
       }
       showCashShortPopup(netPayable, tendered);
       return;
     }
-    openCheckout();
+    // Every tender is handled above (split / credit / exact /
+    // cash) — the checkout popup never opens on the counter.
   };
   openCheckoutRef.current = payNow;
 
@@ -10290,24 +10282,20 @@ export default function CounterApp() {
               type="button"
               className="w-full rounded-xl bg-[#1b2f4a] px-4 py-[14px] text-base font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={lines.length === 0 || busy}
-              onClick={
-                splitOpen || checkoutMethod === "bank_transfer"
-                  ? payNow
-                  : openCheckout
-              }
+              onClick={payNow}
               title={
                 splitOpen
                   ? "Complete the split payment (End)"
                   : checkoutMethod === "bank_transfer"
                     ? "Complete the bank transfer sale (End) — no popup"
-                    : "Open checkout (End)"
+                    : "Pay now (End) — no popup"
               }
             >
               {splitOpen
                 ? `Split - End — ${formatPaisa(netPayable)}`
                 : checkoutMethod === "bank_transfer"
                   ? `Bank Transfer - End — ${formatPaisa(netPayable)}`
-                  : `Checkout - End — ${formatPaisa(netPayable)}`}
+                  : `Pay - End — ${formatPaisa(netPayable)}`}
             </button>
             <button
               type="button"
@@ -10420,24 +10408,20 @@ export default function CounterApp() {
               type="button"
               className="w-full rounded-xl bg-[#1b2f4a] px-4 py-3 text-base font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={busy}
-              onClick={
-                splitOpen || checkoutMethod === "bank_transfer"
-                  ? payNow
-                  : openCheckout
-              }
+              onClick={payNow}
               title={
                 splitOpen
                   ? "Complete the split payment (End)"
                   : checkoutMethod === "bank_transfer"
                     ? "Complete the bank transfer sale (End) — no popup"
-                    : "Open checkout (End)"
+                    : "Pay now (End) — no popup"
               }
             >
               {splitOpen
                 ? "Split"
                 : checkoutMethod === "bank_transfer"
                   ? "Bank Transfer"
-                  : "Checkout"}{" "}
+                  : "Pay"}{" "}
               — {formatPaisa(netPayable)}
             </button>
           </div>
@@ -11366,115 +11350,86 @@ export default function CounterApp() {
         </div>
       )}
 
-      {/* Checkout modal (145, Xona) — see CheckoutModal.tsx. */}
-      <CheckoutModal
-        open={checkoutOpen}
-        // (189) The modal settles the net payable on a mixed
-        // bill; the Returns rows show what came off.
-        totalPaisa={netPayable}
-        returnsPaisa={returnTotalEstimate}
-        cashRefundPaisa={cashRefundEstimate}
-        discountInput={discountInput}
-        discountMode={discountMode}
-        onDiscountInputChange={changeDiscountInputChecked}
-        onDiscountModeChange={changeDiscountMode}
-        percentDiscountAllowed={customerDiscountAllowed}
-        customer={selectedCustomer}
-        customerQuery={customerQuery}
-        customerResults={customerResults}
-        customerNoMatch={customerNoMatch}
-        onCustomerQueryChange={setCustomerQuery}
-        onSelectCustomer={attachCustomer}
-        onClearCustomer={clearCustomer}
-        method={checkoutMethod}
-        onMethodChange={changeCheckoutMethod}
-        enabledMethods={enabledCounterTenders(paymentSettings)}
-        splitPinSummary={
-          splitOpen && creditApprovalNeeded && railSplit.ok
-            ? splitBreakdownText(railSplit.legs, formatPaisa)
-            : null
-        }
-        paymentStatus={checkoutStatus}
-        onPaymentStatusChange={(s) => {
-          // (Dec 3, Candela per-bill ticks) UNPAID is a credit
-          // sale — it needs the bill's Allowed tick (the
-          // completion gate in completeCheckoutSale is the
-          // backstop; refusing the pick itself says why sooner).
-          if (s === "unpaid" && !creditAllowedRef.current) {
-            setModalError(
-              "Credit is not allowed on this bill — tick Allowed first.",
-            );
-            return;
-          }
-          setCheckoutStatus(s);
-          // (Dec 10) Picking UNPAID clears the pre-filled cash —
-          // Cash Paid now starts empty on a credit order.
-          if (s === "unpaid") setReceivedRupees("");
-        }}
-        receivedRupees={receivedRupees}
-        onReceivedRupeesChange={(value) => {
-          setReceivedRupees(value);
-          // (Owner Dec 10, 2026) Credit order + Cash Paid typed
-          // in the modal splits the same way as the rail: an
-          // UNPAID bill with 0 < cash < total becomes PARTIAL
-          // PAID (cash in drawer, rest on khata); clearing the
-          // cash on a partial bill returns it to full credit.
-          const typed = rupeesToPaisa(value);
-          if (
-            checkoutStatus === "unpaid" &&
-            typed !== null &&
-            typed > 0 &&
-            typed < netPayable
-          ) {
-            setCheckoutMethod("cash");
-            setCheckoutStatus("partial");
-          } else if (
-            checkoutStatus === "partial" &&
-            (typed === null || typed <= 0)
-          ) {
-            setCheckoutStatus("unpaid");
-          }
-        }}
-        saleDate={saleDate}
-        onSaleDateChange={setSaleDate}
-        today={todayInKarachi()}
-        canBackdate={canBackdate}
-        salesperson={salesperson}
-        onSalespersonChange={setSalesperson}
-        // (173, Candela C5) Salesperson master picker (synced
-        // with the header strip), adjustment reason, and the
-        // margin gate for Show Profit.
-        salespersonId={salespersonId}
-        onSalespersonIdChange={setSalespersonId}
-        salespersons={salespersons}
-        onCreateSalesperson={createSalesperson}
-        // (175, Candela C6) Bank master pickers — the single
-        // tender's bank and each split leg's bank.
-        banks={banks}
-        onCreateBank={createBank}
-        paymentBankId={effectivePaymentBankId}
-        onPaymentBankIdChange={setPaymentBankId}
-        adjustmentPaisa={receiptAdjustmentPaisa}
-        adjustmentInput={receiptAdjustmentInput}
-        onAdjustmentInputChange={changeAdjustmentInputChecked}
-        adjustmentNote={receiptAdjustmentNote}
-        onAdjustmentNoteChange={setReceiptAdjustmentNote}
-        canViewMargin={canViewMargin}
-        note={checkoutNote}
-        onNoteChange={setCheckoutNote}
-        showProfit={showProfit}
-        onToggleProfit={() => setShowProfit((v) => !v)}
-        profitPaisa={checkoutProfitPaisa}
-        busy={busy}
-        canComplete={canCompleteCheckout}
-        error={modalError}
-        onDismissError={() => setModalError(null)}
-        creditApprovalNeeded={creditApprovalNeeded}
-        creditPin={creditPin}
-        onCreditPinChange={setCreditPin}
-        onClose={closeCheckout}
-        onComplete={(pin) => void completeCheckoutSale(pin)}
-      />
+      {/* Supervisor PIN only (owner Dec 17, 2026): over-limit
+          credit asks the PIN in this small popup — the checkout
+          popup never opens on the counter, on any path. */}
+      {creditApprovalNeeded && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Supervisor PIN"
+        >
+          <div className="w-[min(360px,94vw)] rounded-2xl border border-line bg-panel p-5 shadow-2xl">
+            <h2 className="text-base font-black text-ink">Supervisor PIN</h2>
+            <p className="mt-1 text-sm text-muted">
+              This bill is over the customer credit limit. Enter the
+              supervisor PIN to complete it.
+            </p>
+            {modalError && (
+              <p className="mt-2 text-sm font-semibold text-red-600">{modalError}</p>
+            )}
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              value={creditPin}
+              onChange={(e) => setCreditPin(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && creditPin.trim()) {
+                  const pending = pendingCreditApprovalRef.current;
+                  void completeCheckoutSale(creditPin.trim(), pending?.overrides, {
+                    fromRail: pending?.fromRail,
+                  }).then((result) => {
+                    if (result === "completed" || result === "queued-offline") {
+                      setCreditApprovalNeeded(false);
+                      setCreditPin("");
+                      pendingCreditApprovalRef.current = null;
+                    }
+                  });
+                }
+                if (e.key === "Escape") {
+                  setCreditApprovalNeeded(false);
+                  setCreditPin("");
+                }
+              }}
+              placeholder="Supervisor PIN"
+              className="mt-3 w-full rounded-xl border border-line bg-inset px-3 py-2.5 text-base font-bold text-ink outline-none focus:border-[#c1272d]"
+            />
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="flex-1 rounded-xl border border-line bg-panel px-3 py-2.5 text-sm font-bold text-ink"
+                onClick={() => {
+                  setCreditApprovalNeeded(false);
+                  setCreditPin("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy || !creditPin.trim()}
+                className="flex-1 rounded-xl bg-[#c1272d] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                onClick={() => {
+                  const pending = pendingCreditApprovalRef.current;
+                  void completeCheckoutSale(creditPin.trim(), pending?.overrides, {
+                    fromRail: pending?.fromRail,
+                  }).then((result) => {
+                    if (result === "completed" || result === "queued-offline") {
+                      setCreditApprovalNeeded(false);
+                      setCreditPin("");
+                      pendingCreditApprovalRef.current = null;
+                    }
+                  });
+                }}
+              >
+                Complete Sale
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* (190, Candela completion T7) Read-only popups: batch
           details (J19) and credit details (J21). */}

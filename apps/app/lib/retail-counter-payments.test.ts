@@ -359,18 +359,14 @@ test("card bank: card tender -> Card Bank, transfer -> shop bank", () => {
   assert.equal(bankIdForTender("cash", banks), null);
 });
 
-// (Dec 10, 2026 full-sweep fix) Owner rule: Bank/Card End par
-// popup nahi — both complete direct in Classic AND Cards; the
-// other exact-charge tenders stay Classic-direct / Cards-modal.
-test("tenderCompletesDirectlyOnEndInView: Bank+Card direct in both views", () => {
+// (Owner Dec 17, 2026) Checkout popup counter par nahi aaye,
+// all paths: every exact-charge tender direct in BOTH views.
+test("tenderCompletesDirectlyOnEndInView: all exact tenders direct in both views", () => {
   for (const classic of [true, false]) {
-    assert.equal(tenderCompletesDirectlyOnEndInView("bank_transfer", classic), true);
-    assert.equal(tenderCompletesDirectlyOnEndInView("card", classic), true);
+    for (const t of ["bank_transfer", "card", "jazzcash", "easypaisa", "cash_on_delivery"] as const) {
+      assert.equal(tenderCompletesDirectlyOnEndInView(t, classic), true, t);
+    }
     assert.equal(tenderCompletesDirectlyOnEndInView("cash", classic), false);
     assert.equal(tenderCompletesDirectlyOnEndInView("udhaar", classic), false);
-  }
-  for (const t of ["jazzcash", "easypaisa", "cash_on_delivery"] as const) {
-    assert.equal(tenderCompletesDirectlyOnEndInView(t, true), true, t);
-    assert.equal(tenderCompletesDirectlyOnEndInView(t, false), false, t);
   }
 });

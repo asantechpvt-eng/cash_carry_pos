@@ -5164,7 +5164,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                           receivedPaisa < total
                           ? "Split this credit order (End) — Cash Paid goes in the drawer, the balance goes on the customer's credit"
                           : "Put this bill on the customer's credit account (End) — type Cash Paid to take part in cash and put only the balance on credit"
-                        : "Open checkout (End)"
+                        : "Pay now (End) — no popup"
                 }
               >
                 {splitOpen

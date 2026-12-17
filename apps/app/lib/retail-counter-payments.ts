@@ -137,20 +137,17 @@ export function tenderCompletesDirectlyOnEnd(tender: CounterTender): boolean {
   );
 }
 
-/** (Dec 10, 2026 full-sweep fix — owner rule: Bank/Card End par
- *  popup nahi) Which tenders complete direct on End/Pay in each
- *  view: Bank Transfer and Card complete direct in BOTH views
- *  (Cards parity with Classic); Classic additionally completes
- *  every exact-charge tender direct, while Cards keeps the
- *  checkout modal for JazzCash / EasyPaisa / COD, where payment
- *  is chosen in the modal (145). Cash and Udhaar keep their own
- *  paths in both views. */
+/** (Owner Dec 17, 2026: checkout popup counter par nahi aaye —
+ *  all paths) Every exact-charge tender completes direct on
+ *  End/Pay in BOTH views (Classic and Cards): Bank, Card,
+ *  JazzCash, EasyPaisa, COD. No checkout popup on the counter.
+ *  Cash and Udhaar keep their own direct paths in both views. */
 export function tenderCompletesDirectlyOnEndInView(
   tender: CounterTender,
   classic: boolean,
 ): boolean {
-  if (tender === "bank_transfer" || tender === "card") return true;
-  return classic && tenderCompletesDirectlyOnEnd(tender);
+  void classic;
+  return tenderCompletesDirectlyOnEnd(tender);
 }
 
 /** Whether a tender is switched on for this shop. Cash, bank

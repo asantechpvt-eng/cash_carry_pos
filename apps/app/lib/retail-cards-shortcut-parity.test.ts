@@ -175,3 +175,11 @@ test("full-sweep: print tooltip names F12 only (F3 is Product List)", () => {
   );
   assert.ok(!classicView.includes("(F12 / F3 toggles)"));
 });
+
+test("checkout popup never opens on counter, all paths (owner Dec 17)", () => {
+  assert.ok(!counterApp.includes("<CheckoutModal"), "CheckoutModal must not render on counter");
+  assert.ok(!counterApp.includes("setCheckoutOpen(true)"), "no path may open checkout popup");
+  assert.ok(!counterApp.includes("Open checkout (End)"), "no Open checkout label");
+  assert.ok(counterApp.includes('aria-label="Supervisor PIN"'), "over-limit credit = PIN popup only");
+  assert.ok(counterApp.includes("pendingCreditApprovalRef"), "PIN retry completes same sale");
+});
