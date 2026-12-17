@@ -389,8 +389,22 @@ export function evaluateSchemes(
   let bundleDiscount = 0;
   for (const scheme of active) {
     if (scheme.type !== "bundle") continue;
-    const setLines = scheme.config.lines ?? [];
-    if (setLines.length === 0) continue;
+    const rawSetLines = scheme.config.lines ?? [];
+    if (rawSetLines.length === 0) continue;
+    // The same product listed twice needs the summed quantity;
+    // checking each entry against the same pool would grant a set
+    // the bill does not contain.
+    const needByProduct = new Map<string, number>();
+    for (const need of rawSetLines) {
+      needByProduct.set(
+        need.productId,
+        (needByProduct.get(need.productId) ?? 0) + need.qty,
+      );
+    }
+    const setLines = [...needByProduct].map(([productId, qty]) => ({
+      productId,
+      qty,
+    }));
     let sets = Infinity;
     for (const need of setLines) {
       const have = lines
@@ -399,17 +413,26 @@ export function evaluateSchemes(
       sets = Math.min(sets, Math.floor(have / need.qty));
     }
     if (!Number.isFinite(sets) || sets <= 0) continue;
-    // Value of one set at bill prices (cheapest matching line price).
+    // Value of one set at bill prices (cheapest matching line price),
+    // and its net value after each line's manual discount: a bundle
+    // discount can never exceed what the set is actually worth.
     let setValue = 0;
+    let setNetValue = 0;
     for (const need of setLines) {
-      const prices = lines.filter((l) => l.productId === need.productId).map((l) => l.unitPricePaisa);
+      const matching = lines.filter((l) => l.productId === need.productId);
+      const prices = matching.map((l) => l.unitPricePaisa);
       if (prices.length) setValue += Math.min(...prices) * need.qty;
+      const netRates = matching
+        .filter((l) => l.qty > 0)
+        .map((l) => l.lineTotalPaisa / l.qty);
+      if (netRates.length) setNetValue += Math.min(...netRates) * need.qty;
     }
     let perSet = 0;
     if (typeof scheme.config.discountPaisa === "number") perSet = scheme.config.discountPaisa;
     else if (typeof scheme.config.discountPercent === "number") {
       perSet = Math.floor((setValue * scheme.config.discountPercent) / 100);
     }
+    perSet = Math.min(perSet, Math.floor(setNetValue));
     if (perSet <= 0) continue;
     // Consume the sets from the remaining quantities.
     for (const need of setLines) {
@@ -436,6 +459,8 @@ export function evaluateSchemes(
     if (qty <= 0) return 0;
     const line = lines[i];
     const effectiveTotal = Math.round(line.unitPricePaisa * qty);
+    const netTotal =
+      line.qty > 0 ? Math.round((line.lineTotalPaisa * qty) / line.qty) : 0;
     let best = 0;
     for (const scheme of active) {
       if (scheme.type === "bundle") continue;
@@ -448,12 +473,21 @@ export function evaluateSchemes(
         best = Math.max(best, Math.round(free * line.unitPricePaisa));
       } else if (scheme.type === "percent_off" || scheme.type === "happy_hours") {
         if (typeof scheme.config.percent === "number" && scheme.config.percent > 0) {
-          best = Math.max(best, Math.floor((effectiveTotal * scheme.config.percent) / 100));
+          best = Math.max(
+            best,
+            Math.min(
+              Math.floor((effectiveTotal * scheme.config.percent) / 100),
+              netTotal,
+            ),
+          );
         } else if (scheme.type === "happy_hours" && (scheme.config.amountPaisa ?? 0) > 0) {
           // Flat per line: only forgone when the whole remaining
           // line is consumed (a leftover still earns it).
           if (qty >= remainingQty[i]) {
-            best = Math.max(best, Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal));
+            best = Math.max(
+              best,
+              Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal, netTotal),
+            );
           }
         }
       } else if (scheme.type === "flat_off") {
@@ -463,7 +497,15 @@ export function evaluateSchemes(
         // flat_off is per line — only forgone when the whole
         // remaining line is consumed.
         if (scheme.config.defaultDiscount === true || qty >= remainingQty[i]) {
-          best = Math.max(best, flatOffDiscountPaisa(scheme, qty, effectiveTotal, line.factorToBase));
+          best = Math.max(
+            best,
+            flatOffDiscountPaisa(
+              scheme,
+              qty,
+              Math.min(effectiveTotal, netTotal),
+              line.factorToBase,
+            ),
+          );
         }
       }
     }
@@ -549,6 +591,10 @@ export function evaluateSchemes(
     const qty = remainingQty[i];
     if (qty <= 0) continue;
     const effectiveTotal = Math.round(line.unitPricePaisa * qty);
+    // A money-off scheme cannot take more than the net left after
+    // the manual line discount, however large its face value is.
+    const netTotal =
+      line.qty > 0 ? Math.round((line.lineTotalPaisa * qty) / line.qty) : 0;
     let bestDiscount = 0;
     let bestFree: { scheme: RetailScheme; qty: number; value: number } | null = null;
     let bestScheme: RetailScheme | null = null;
@@ -570,14 +616,22 @@ export function evaluateSchemes(
       } else if (scheme.type === "percent_off") {
         const pct = scheme.config.percent ?? 0;
         if (pct <= 0) continue;
-        const d = Math.floor((effectiveTotal * pct) / 100);
+        const d = Math.min(
+          Math.floor((effectiveTotal * pct) / 100),
+          netTotal,
+        );
         if (d > bestDiscount) {
           bestDiscount = d;
           bestScheme = scheme;
           bestFree = null;
         }
       } else if (scheme.type === "flat_off") {
-        const d = flatOffDiscountPaisa(scheme, qty, effectiveTotal, line.factorToBase);
+        const d = flatOffDiscountPaisa(
+          scheme,
+          qty,
+          Math.min(effectiveTotal, netTotal),
+          line.factorToBase,
+        );
         if (d <= 0) continue;
         if (d > bestDiscount) {
           bestDiscount = d;
@@ -590,9 +644,16 @@ export function evaluateSchemes(
         // as the best single scheme like every other type.
         let d = 0;
         if (typeof scheme.config.percent === "number" && scheme.config.percent > 0) {
-          d = Math.floor((effectiveTotal * scheme.config.percent) / 100);
+          d = Math.min(
+            Math.floor((effectiveTotal * scheme.config.percent) / 100),
+            netTotal,
+          );
         } else if ((scheme.config.amountPaisa ?? 0) > 0) {
-          d = Math.min(scheme.config.amountPaisa ?? 0, effectiveTotal);
+          d = Math.min(
+            scheme.config.amountPaisa ?? 0,
+            effectiveTotal,
+            netTotal,
+          );
         }
         if (d > bestDiscount) {
           bestDiscount = d;
@@ -1021,6 +1082,36 @@ export function netUnitPriceAfterDefaultDiscount(
     unitPricePaisa -
     defaultDiscountUnitSavingPaisa(unitPricePaisa, value, factorToBase)
   );
+}
+
+/** Net unit identity when a manual line discount and a Default
+ *  Discount both apply. The sale engine takes the manual percent
+ *  and a percent Default Discount from the same gross price, then
+ *  caps the Default Discount at the net left. Taking the percent
+ *  Default Discount from the after-manual price instead would
+ *  overstate the net and could merge a different wholesale rate
+ *  as though it were the same money. */
+export function netUnitPriceAfterManualAndDefaultDiscount(args: {
+  unitPricePaisa: number;
+  manualDiscountPercent: number;
+  value: DefaultDiscountValue | null | undefined;
+  factorToBase?: number;
+}): number {
+  const price = Math.max(Math.trunc(args.unitPricePaisa), 0);
+  const manualPercent = Math.min(
+    Math.max(args.manualDiscountPercent, 0),
+    100,
+  );
+  const afterManual = Math.round((price * (100 - manualPercent)) / 100);
+  const saving = Math.min(
+    defaultDiscountUnitSavingPaisa(
+      price,
+      args.value,
+      args.factorToBase ?? 1,
+    ),
+    afterManual,
+  );
+  return afterManual - saving;
 }
 
 /** (owner Dec 6 ~17:18, negative-qty return lines) The

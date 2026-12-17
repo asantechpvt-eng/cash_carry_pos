@@ -181,7 +181,7 @@ export function validateRailSplit(args: RailSplitInput): RailSplitValidation {
   for (const tender of args.enabledMethods) {
     const amount = args.amounts[tender];
     if (amount === null || amount === undefined) continue;
-    if (!Number.isFinite(amount) || amount < 0) {
+    if (!Number.isFinite(amount) || amount < 0 || !Number.isInteger(amount)) {
       return {
         ok: false,
         error: `Enter a valid amount for ${COUNTER_TENDER_LABELS[tender]}`,
@@ -191,7 +191,7 @@ export function validateRailSplit(args: RailSplitInput): RailSplitValidation {
     if (amount === 0) continue;
     legs.push({
       method: counterTenderToSaleMethod(tender),
-      amountPaisa: Math.trunc(amount),
+      amountPaisa: amount,
       paymentBankId: args.banks?.[tender] ?? null,
     });
   }

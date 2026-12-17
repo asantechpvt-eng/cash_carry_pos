@@ -8,9 +8,11 @@
 // (lib/retail-tax-settings.ts): retail_gst_rate (percent, with the
 // default tax profile fallback) and retail_tax_inclusive.
 //
-// Method: the bill's total discount (manual + scheme + loyalty) is
-// allocated across lines pro-rata by line total (largest remainder,
-// integer paisa, so the allocations sum EXACTLY to the discount),
+// Method: bill-level discounts are allocated across the lines they
+// may actually touch (scheme savings stay on their own lines;
+// bill/customer/coupon discounts skip not-for-discount lines;
+// loyalty redemption is whole-bill), largest remainder, integer
+// paisa, so the allocations sum EXACTLY to the discount,
 // giving each line's taxable amount. Then, per line:
 //   inclusive — the line amount already contains GST:
 //               tax = amount × rate / (100 + rate)
@@ -20,6 +22,28 @@
 // line taxes (so per-line rows always reconcile to the header), and
 // the payable total is subtotal − discount (inclusive / off) or
 // subtotal − discount + tax (exclusive). Client-safe.
+
+/** The discount computeRetailTax must receive when its lines enter
+ *  at their NET totals (gross minus each line's own manual
+ *  discount): only the bill-level discounts still to come off those
+ *  nets. Including the manual line discounts here takes them twice
+ *  (once in the line net, once in the allocation), understating
+ *  both the tax and the payable. */
+export function billLevelDiscountPaisa(args: {
+  billDiscountPaisa: number;
+  schemeDiscountPaisa: number;
+  customerDiscountPaisa: number;
+  couponDiscountPaisa: number;
+  loyaltyRedeemPaisa: number;
+}): number {
+  return (
+    Math.max(Math.trunc(args.billDiscountPaisa), 0) +
+    Math.max(Math.trunc(args.schemeDiscountPaisa), 0) +
+    Math.max(Math.trunc(args.customerDiscountPaisa), 0) +
+    Math.max(Math.trunc(args.couponDiscountPaisa), 0) +
+    Math.max(Math.trunc(args.loyaltyRedeemPaisa), 0)
+  );
+}
 
 export interface RetailTaxResult {
   tax_paisa: number;
@@ -52,6 +76,61 @@ export function allocateDiscountPaisa(
   return parts;
 }
 
+/** Allocate bill-level discounts to the lines they may touch.
+ *  Exact per-line scheme savings stay on their own line. Restricted
+ *  discounts (bill, customer and coupon) skip not-for-discount
+ *  lines. Whole-bill discount (loyalty redemption) may touch every
+ *  line. Any restricted excess that cannot fit on eligible lines
+ *  is allocated over what remains so the allocation still sums to
+ *  the discount used for the payable. */
+export function allocateBillLevelDiscountPaisa(args: {
+  lineTotalsPaisa: readonly number[];
+  discountable?: readonly boolean[];
+  exactLineDiscountsPaisa?: readonly number[];
+  restrictedDiscountPaisa: number;
+  wholeBillDiscountPaisa: number;
+}): number[] {
+  const totals = args.lineTotalsPaisa.map((total) =>
+    Math.max(Math.trunc(total), 0),
+  );
+  const allocations = totals.map((total, i) =>
+    Math.min(
+      Math.max(Math.trunc(args.exactLineDiscountsPaisa?.[i] ?? 0), 0),
+      total,
+    ),
+  );
+  const addAllocations = (parts: readonly number[]) => {
+    for (let i = 0; i < allocations.length; i++) {
+      allocations[i] += parts[i] ?? 0;
+    }
+  };
+  const remaining = () =>
+    totals.map((total, i) => Math.max(total - allocations[i], 0));
+
+  const restricted = Math.max(Math.trunc(args.restrictedDiscountPaisa), 0);
+  if (restricted > 0) {
+    const eligibleRemaining = remaining().map((amount, i) =>
+      args.discountable?.[i] === false ? 0 : amount,
+    );
+    const restrictedParts = allocateDiscountPaisa(
+      eligibleRemaining,
+      restricted,
+    );
+    addAllocations(restrictedParts);
+    const excess =
+      restricted - restrictedParts.reduce((sum, part) => sum + part, 0);
+    if (excess > 0) {
+      addAllocations(allocateDiscountPaisa(remaining(), excess));
+    }
+  }
+
+  const wholeBill = Math.max(Math.trunc(args.wholeBillDiscountPaisa), 0);
+  if (wholeBill > 0) {
+    addAllocations(allocateDiscountPaisa(remaining(), wholeBill));
+  }
+  return allocations;
+}
+
 export function computeRetailTax(args: {
   lineTotalsPaisa: readonly number[];
   discountPaisa: number;
@@ -69,6 +148,11 @@ export function computeRetailTax(args: {
    *  bills add it to the payable; inclusive bills report it as the
    *  tax already inside the price. */
   lineFixedTaxPaisa?: readonly (number | null)[];
+  /** Exact discount allocation per line, aligned with the lines.
+   *  When supplied, tax is charged on each line after its own
+   *  allocation instead of spreading the whole discount pro-rata
+   *  across lines the discount may not touch. */
+  discountAllocationsPaisa?: readonly number[];
 }): RetailTaxResult {
   const subtotal = args.lineTotalsPaisa.reduce((a, b) => a + b, 0);
   const discount = Math.min(Math.max(Math.trunc(args.discountPaisa), 0), Math.max(subtotal, 0));
@@ -77,7 +161,14 @@ export function computeRetailTax(args: {
   if (!args.enabled) {
     return { tax_paisa: 0, line_tax_paisa: zeros, payable_paisa: due };
   }
-  const allocations = allocateDiscountPaisa(args.lineTotalsPaisa, discount);
+  const allocations = args.discountAllocationsPaisa
+    ? args.lineTotalsPaisa.map((total, i) =>
+        Math.min(
+          Math.max(Math.trunc(args.discountAllocationsPaisa?.[i] ?? 0), 0),
+          Math.max(total, 0),
+        ),
+      )
+    : allocateDiscountPaisa(args.lineTotalsPaisa, discount);
   const lineTax = args.lineTotalsPaisa.map((total, i) => {
     const taxable = Math.max(total - allocations[i], 0);
     const fixed = args.lineFixedTaxPaisa?.[i] ?? null;

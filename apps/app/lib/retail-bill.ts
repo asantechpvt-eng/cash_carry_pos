@@ -350,7 +350,15 @@ export function computeBillDiscountPaisa(args: {
       args.subtotalPaisa,
     );
   }
-  return Math.min(Math.max(args.value, 0), args.subtotalPaisa);
+  // A flat rupees discount also cannot exceed what is left on the
+  // discountable lines after their line and scheme discounts (the
+  // percent base): typed above that, the payable would go negative
+  // on screen while the stored discount clamped to the gross.
+  return Math.min(
+    Math.max(args.value, 0),
+    args.subtotalPaisa,
+    Math.max(args.percentBasePaisa ?? args.subtotalPaisa, 0),
+  );
 }
 
 /** The Receipt % base (audit fix, Dec 6, 2026): what is left of
@@ -406,7 +414,11 @@ export function resolveBillDiscountPaisa(args: {
       });
     }
   }
-  return Math.min(Math.max(args.discountPaisa, 0), Math.max(args.subtotalPaisa, 0));
+  return Math.min(
+    Math.max(args.discountPaisa, 0),
+    Math.max(args.subtotalPaisa, 0),
+    Math.max(args.percentBasePaisa ?? args.subtotalPaisa, 0),
+  );
 }
 
 // ---------------------------------------------------------------------------

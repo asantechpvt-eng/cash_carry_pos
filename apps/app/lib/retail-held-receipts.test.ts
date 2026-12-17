@@ -42,8 +42,13 @@ let seq = 0;
 class FakeClient {
   holds: StoredHold[] = [];
   inserts = 0;
+  locks = 0;
 
   async query(sql: string, params: unknown[] = []) {
+    if (sql.includes("pg_advisory_xact_lock")) {
+      this.locks += 1;
+      return { rows: [], rowCount: 1 };
+    }
     if (sql.includes("count(*)")) {
       const n = this.holds.filter((h) => h.tenant_id === params[0]).length;
       return { rows: [{ n }], rowCount: 1 };
@@ -247,7 +252,7 @@ test("parse: empty lines, a line without a product, qty 0 and a negative price a
   });
   assert.deepEqual(
     parseHeldBill({ id: "x", lines: [{ productId: "p", qty: 0, unitPricePaisa: 1 }] }),
-    { error: "Each held line needs a quantity above 0" },
+    { error: "Each held line needs a quantity other than 0" },
   );
   assert.deepEqual(
     parseHeldBill({ id: "x", lines: [{ productId: "p", qty: 1, unitPricePaisa: -5 }] }),
@@ -311,6 +316,9 @@ test("cap: the sixth hold is a 409 with a plain message and nothing is inserted 
     status: 409,
   });
   assert.equal((client as unknown as FakeClient).inserts, 5);
+  // Every create, including the refused sixth, takes the tenant
+  // lock before counting, so concurrent counters cannot both pass.
+  assert.equal((client as unknown as FakeClient).locks, 6);
   assert.equal(await countHeldReceipts(client, TENANT), 5);
   assert.equal(HELD_RECEIPT_CAP, 5); // owner Nov 30: 5 (was Candela's 2)
 });

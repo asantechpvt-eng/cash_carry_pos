@@ -26,7 +26,7 @@ import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 // of receipt holding. A hold made on counter A is retrievable on
 // counter B (same tenant): POST stores the full HeldBill payload,
 // GET lists the tenant's holds newest first. The cap is
-// enforced server-side (count-then-insert, 409 when already 2) —
+// enforced server-side (advisory-locked count-then-insert) —
 // the client's strip count is never trusted, so two counters
 // holding at once cannot both slip past the cap.
 //
