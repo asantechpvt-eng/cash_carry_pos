@@ -43,6 +43,7 @@ import {
   currentShiftDate,
   shiftDateSql,
 } from "@/lib/retail-shift-time";
+import { parseDateRange, shiftIsoDays } from "@/lib/retail-date-filter";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
@@ -167,7 +168,14 @@ export async function GET(req: Request) {
   const moduleDenied = await requireRetailModule(session, "dashboard");
   if (moduleDenied) return moduleDenied;
 
-  const branchParam = new URL(req.url).searchParams.get("branch");
+  const searchParams = new URL(req.url).searchParams;
+  const branchParam = searchParams.get("branch");
+  for (const [f, t] of [["from", "to"], ["ch_from", "ch_to"]] as const) {
+    if (searchParams.get(f) || searchParams.get(t)) {
+      const chk = parseDateRange(searchParams.get(f) ?? searchParams.get(t), searchParams.get(t) ?? searchParams.get(f), "2000-01-01");
+      if ("error" in chk) return badRequest(chk.error);
+    }
+  }
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const requestedBranchId = parsedBranch.branchId;
@@ -216,6 +224,19 @@ export async function GET(req: Request) {
     // (231, owner Dec 10) Today = current SHIFT date (07:00-03:00).
     const shift = await fetchShiftSettings(client);
     const date = currentShiftDate(new Date(), shift);
+    // (owner Dec 17) Date filter: ?from&to drives the selected
+    // performance cards; ?ch_from&ch_to drives Counter History
+    // cards + Session History (default last 30 shift days).
+    const parsedRange = parseDateRange(searchParams.get("from"), searchParams.get("to"), date);
+    if ("error" in parsedRange) throw new Error(parsedRange.error);
+    const selRange = parsedRange.range;
+    const parsedCh = parseDateRange(
+      searchParams.get("ch_from") ?? shiftIsoDays(date, -29),
+      searchParams.get("ch_to") ?? date,
+      date,
+    );
+    if ("error" in parsedCh) throw new Error(parsedCh.error);
+    const chRange = parsedCh.range;
     // The scope predicate the sales queries share (parameterised —
     // branchId/cashierUserId are validated above, but the queries
     // still bind them): a scoped (cashier) view filters to the
@@ -565,8 +586,8 @@ export async function GET(req: Request) {
     // (branch, counter, date) session with that session's own
     // sales matched by the same triple. Branch scope applies;
     // a cashier-scoped view sees only sessions they opened.
-    const histVals: unknown[] = [date];
-    let histWhere = "c.business_date > $1::date - 30 AND c.business_date <= $1::date";
+    const histVals: unknown[] = [chRange.from, chRange.to];
+    let histWhere = "c.business_date >= $1::date AND c.business_date <= $2::date";
     if (scope.branchId !== null) {
       histVals.push(scope.branchId);
       histWhere += ` AND c.branch_id = $${histVals.length}`;
@@ -718,6 +739,118 @@ export async function GET(req: Request) {
       return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
     });
 
+    // Selected date-range figures (owner Dec 17): same definitions
+    // as today.* — completed sales, profit estimate at current
+    // cost, cash expense/receiving/supplier/customer in range.
+    const selParams: unknown[] = [selRange.from, selRange.to];
+    const selScopeSql = scopeWhere(selParams);
+    const selSalesRes = await client.query(
+      `SELECT s.branch_id, b.name AS branch_name, s.counter_no,
+              s.cashier_user_id, u.full_name AS cashier_name, s.status,
+              s.payment_method, s.split_legs, s.subtotal_paisa,
+              s.discount_paisa, s.total_paisa, s.amount_received_paisa,
+              s.returned_paisa, s.returned_refund_paisa,
+              s.returned_credit_paisa, s.returned_gross_paisa,
+              s.returned_discount_paisa, s.return_offset_paisa
+         FROM retail_sales s
+         LEFT JOIN branches b ON b.id = s.branch_id
+         LEFT JOIN users u ON u.id = s.cashier_user_id
+        WHERE ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${selScopeSql}`,
+      selParams,
+    );
+    const selRows: RetailReportSaleRow[] = selSalesRes.rows.map((r) => ({
+      counter_no: num(r.counter_no),
+      cashier_user_id: r.cashier_user_id as string,
+      cashier_name: (r.cashier_name as string | null) ?? null,
+      status: r.status as string,
+      payment_method: r.payment_method as string,
+      split_legs: splitLegsFromStored(r.split_legs),
+      subtotal_paisa: num(r.subtotal_paisa),
+      discount_paisa: num(r.discount_paisa),
+      total_paisa: num(r.total_paisa),
+      amount_received_paisa: num(r.amount_received_paisa),
+      returned_paisa: num(r.returned_paisa),
+      returned_refund_paisa: num(r.returned_refund_paisa),
+      returned_credit_paisa: num(r.returned_credit_paisa),
+      returned_gross_paisa: num(r.returned_gross_paisa),
+      returned_discount_paisa: num(r.returned_discount_paisa),
+      return_offset_paisa: num(r.return_offset_paisa),
+      branch_id: r.branch_id as string,
+      branch_name: (r.branch_name as string | null) ?? null,
+      sale_date: selRange.from,
+    }));
+    const selTotals = summarizeRetailSales(selRows, "branch").totals;
+    const selItemsParams: unknown[] = [selRange.from, selRange.to];
+    const selItemsRes = await client.query(
+      `SELECT i.base_qty, p.cost_paisa
+         FROM retail_sale_items i
+         JOIN retail_sales s ON s.id = i.sale_id
+         JOIN products p ON p.id = i.product_id
+        WHERE s.status = 'completed'
+          AND ${shiftDateSql("s.created_at", shift)} >= $1::date
+          AND ${shiftDateSql("s.created_at", shift)} <= $2::date${scopeWhere(selItemsParams)}`,
+      selItemsParams,
+    );
+    const selItems = selItemsRes.rows.map((r) => ({ base_qty: num(r.base_qty), cost_paisa: num(r.cost_paisa) }));
+    const selMoneyParams: unknown[] = [selRange.from, selRange.to];
+    const selBranch = scope.branchId !== null ? ` AND branch_id = $${selMoneyParams.push(scope.branchId)}` : "";
+    const selExpRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa),0) AS total FROM expenses
+        WHERE expense_date >= $1::date AND expense_date <= $2::date
+          AND status='active' AND paid_from='cash' AND source_cash_count_id IS NULL${selBranch}`,
+      selMoneyParams,
+    );
+    const selAllExpRes = await client.query(
+      `SELECT COALESCE(SUM(amount_paisa),0) AS total FROM expenses
+        WHERE expense_date >= $1::date AND expense_date <= $2::date AND status='active'${selBranch}`,
+      selMoneyParams,
+    );
+    const selMovRes = await client.query(
+      `SELECT kind, COALESCE(SUM(amount_paisa),0) AS total FROM retail_cash_movements
+        WHERE ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date
+          AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
+          AND payment_method='cash'${selBranch} GROUP BY kind`,
+      selMoneyParams,
+    );
+    const selMov = Object.fromEntries(selMovRes.rows.map((r) => [r.kind as string, num(r.total)]));
+    const selSupRes = await client.query(
+      `SELECT COALESCE(SUM(-amount_paisa),0) AS total FROM supplier_transactions
+        WHERE kind='payment' AND payment_method='cash'
+          AND ${shiftDateSql("created_at", shift)} >= $1::date
+          AND ${shiftDateSql("created_at", shift)} <= $2::date${selBranch}`,
+      selMoneyParams,
+    );
+    const selCustRes = await client.query(
+      `SELECT COALESCE(SUM(-amount_paisa),0) AS total FROM credit_transactions
+        WHERE kind='payment' AND payment_method='cash'
+          AND ${shiftDateSql("created_at", shift)} >= $1::date
+          AND ${shiftDateSql("created_at", shift)} <= $2::date${selBranch}`,
+      selMoneyParams,
+    );
+    const selected = {
+      from: selRange.from,
+      to: selRange.to,
+      bills: selTotals.bills,
+      gross_sales_paisa: selTotals.gross_sales_paisa,
+      returns_paisa: selTotals.returns_paisa,
+      net_sales_paisa: selTotals.net_sales_paisa,
+      discount_paisa: selTotals.discount_paisa,
+      total_paisa: selTotals.total_paisa,
+      cash_paisa: selTotals.cash_paisa,
+      card_paisa: selTotals.card_paisa,
+      credit_paisa: selTotals.credit_paisa,
+      split_paisa: selTotals.split_paisa,
+      profit_estimate_paisa: grossProfitEstimatePaisa(selTotals.total_paisa, selItems),
+      items_sold: selItems.reduce((sum, i) => sum + i.base_qty, 0),
+      cash_expenses_paisa: num(selExpRes.rows[0]?.total),
+      total_expenses_paisa: num(selAllExpRes.rows[0]?.total),
+      receiving_paisa: selMov["receiving"] ?? 0,
+      head_office_out_paisa: selMov["owner_cash_out"] ?? 0,
+      supplier_payments_paisa: num(selSupRes.rows[0]?.total),
+      customer_receipts_paisa: num(selCustRes.rows[0]?.total),
+    };
+
     const tillRows = await client.query(
       `SELECT u.branch_id, b.name AS branch_name, u.till_counter_no
          FROM users u LEFT JOIN branches b ON b.id = u.branch_id
@@ -743,6 +876,8 @@ export async function GET(req: Request) {
     const ownTillCounterNo = await ensureTillCounterNo(client, session.tenantId, session.userId);
     return {
       date,
+      selected,
+      counter_history_range: chRange,
       till_counter_no: ownTillCounterNo,
       branches: meta.branches,
       counter_history: {

@@ -43,6 +43,7 @@ import {
   type TransferInput,
 } from "@/lib/retail-transfer";
 import { weightedAverageCostPaisa } from "@/lib/retail-stock";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -333,7 +334,15 @@ async function actorTransferRefusal(
 
 export async function fetchTransferList(
   client: PoolClient,
-  opts?: { branchId?: string | null; q?: string },
+  opts?: {
+    branchId?: string | null;
+    q?: string;
+    /** Date filter (owner Dec 17, 2026): shift-date bounds on
+     *  created_at, in SQL before the LIMIT (same reason as the
+     *  search). Null/absent = no bound (All time, the old view). */
+    from?: string | null;
+    to?: string | null;
+  },
 ) {
   const branchId = opts?.branchId ?? null;
   // Search (Nov 2026): the list is capped at the 100 most recent,
@@ -358,8 +367,10 @@ export async function fetchTransferList(
          OR COALESCE(fl.name, 'Main Store') ILIKE $2 ESCAPE '\\'
          OR COALESCE(tl.name, 'Main Store') ILIKE $2 ESCAPE '\\'
          OR t.status ILIKE $2 ESCAPE '\\')
+        AND ($3::date IS NULL OR ${shiftDateSql("t.created_at")} >= $3::date)
+        AND ($4::date IS NULL OR ${shiftDateSql("t.created_at")} <= $4::date)
       ORDER BY t.created_at DESC LIMIT 100`,
-    [branchId, pattern],
+    [branchId, pattern, opts?.from ?? null, opts?.to ?? null],
   );
   return res.rows.map((r) => ({
     ...presentTransfer(r),

@@ -11,6 +11,7 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import { isPoStatus, parsePoBody } from "@/lib/retail-purchase-orders";
 import { createPo, fetchPoList } from "@/lib/retail-purchase-orders-store";
+import { isIsoDate } from "@/lib/retail-date-filter";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // Retail purchase orders (167, Phase 1 stock truth). A PO records
@@ -20,7 +21,9 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // first). FULL ACCESS for now (owner decision, Phase 1): no role
 // gate — roles come later, separately; every write is audit-logged.
 
-// GET /api/retail/purchase-orders?status=<draft|approved|ordered|partially_received|received|cancelled>&q=<po_no or supplier>
+// GET /api/retail/purchase-orders?status=<draft|approved|ordered|partially_received|received|cancelled>&q=<po_no or supplier>&from=YYYY-MM-DD&to=YYYY-MM-DD
+// (Dec 17, 2026 date filter: from/to are optional shift-date bounds
+// on created_at — absent means All time, the old view.)
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -35,8 +38,17 @@ export async function GET(req: Request) {
   const status = statusParam && isPoStatus(statusParam) ? statusParam : null;
   if (statusParam && !status) return badRequest("Unknown purchase order status");
   const q = url.searchParams.get("q")?.trim() || null;
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  if (
+    (from !== null && !isIsoDate(from)) ||
+    (to !== null && !isIsoDate(to)) ||
+    (from !== null && to !== null && from > to)
+  ) {
+    return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
   const pos = await withTenant(session.tenantId, (client) =>
-    fetchPoList(client, { status, search: q }),
+    fetchPoList(client, { status, search: q, from, to }),
   );
   return NextResponse.json({ purchase_orders: pos });
 }

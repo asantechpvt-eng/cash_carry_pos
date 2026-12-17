@@ -1770,9 +1770,18 @@ export function monthlyExportTable(months: readonly MonthlyRow[], year: number):
   };
 }
 
-export function topSellingExportTable(rows: readonly TopSellingRow[], days: number): ExportTable {
+export function topSellingExportTable(
+  rows: readonly TopSellingRow[],
+  days: number,
+  /** Exact From/To window label (owner Dec 17, 2026 date filter) —
+   *  "2026-12-16" / "2026-12-01 to 2026-12-17". Absent keeps the
+   *  Last-N-days title the builder export has always carried. */
+  rangeLabel?: string,
+): ExportTable {
   return {
-    title: `Top Selling Products — Last ${days} Days`,
+    title: rangeLabel
+      ? `Top Selling Products — ${rangeLabel}`
+      : `Top Selling Products — Last ${days} Days`,
     subtitle: "Ranked by revenue. Profit is an estimate: revenue minus lines valued at current product cost. Days cover = current stock ÷ daily sale rate; Order now = under 7 days of cover, Low stock = under 14 days.",
     columns: [
       { key: "rank", header: "Rank", format: "int" },

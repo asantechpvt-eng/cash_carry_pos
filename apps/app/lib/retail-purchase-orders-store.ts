@@ -17,6 +17,7 @@ import {
   postGrn,
   receiveGrn,
 } from "@/lib/retail-stock-store";
+import { shiftDateSql } from "@/lib/retail-shift-time";
 import {
   PO_CANCELLABLE,
   poStatusAfterApprove,
@@ -186,7 +187,17 @@ export async function createPo(
 
 export async function fetchPoList(
   client: PoolClient,
-  opts: { status?: PoStatus | null; search?: string | null; limit?: number },
+  opts: {
+    status?: PoStatus | null;
+    search?: string | null;
+    limit?: number;
+    /** Date filter (owner Dec 17, 2026): shift-date bounds on
+     *  created_at, applied in SQL before the LIMIT — a client-side
+     *  filter over the capped page would silently miss older
+     *  orders. Null/absent = no bound (All time, the old view). */
+    from?: string | null;
+    to?: string | null;
+  },
 ): Promise<PoSummary[]> {
   const values: unknown[] = [];
   const where: string[] = [];
@@ -197,6 +208,14 @@ export async function fetchPoList(
   if (opts.search) {
     values.push(`%${opts.search}%`);
     where.push(`(po_no ILIKE $${values.length} OR supplier_name ILIKE $${values.length})`);
+  }
+  if (opts.from) {
+    values.push(opts.from);
+    where.push(`${shiftDateSql("created_at")} >= $${values.length}::date`);
+  }
+  if (opts.to) {
+    values.push(opts.to);
+    where.push(`${shiftDateSql("created_at")} <= $${values.length}::date`);
   }
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
   values.push(limit);

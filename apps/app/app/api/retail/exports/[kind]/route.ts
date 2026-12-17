@@ -174,6 +174,7 @@ import {
 import { fetchManualProfits } from "@/lib/retail-manual-profits-store";
 import { fetchMonthlySalesProfit } from "@/lib/retail-monthly-store";
 import { fetchPurchases } from "@/lib/retail-purchases-store";
+import { filterPurchaseGrns, filterTopSelling } from "@/lib/retail-list-search";
 import { fetchCashierExceptions } from "@/lib/retail-exceptions-store";
 import { listMissedSales } from "@/lib/retail-missed-sales-store";
 import { fetchPurchaseReturnReport } from "@/lib/retail-purchase-return-report-store";
@@ -504,10 +505,25 @@ export async function GET(req: Request, { params }: Ctx) {
   }
   let days = 30;
   let limit = 20;
+  // Top Selling date filter (owner Dec 17, 2026): an exact
+  // From/To window wins over days, exactly as the screen sends it,
+  // so the download always matches the ranking on screen.
+  let topSellingRange: { from: string; to: string } | null = null;
   if (kind === "top-selling") {
     const daysRaw = url.searchParams.get("days") ?? "30";
     if (!["7", "30", "90"].includes(daysRaw)) return badRequest("days must be 7, 30 or 90");
     days = Number(daysRaw);
+    const fromP = url.searchParams.get("from");
+    const toP = url.searchParams.get("to");
+    if (
+      (fromP === null) !== (toP === null) ||
+      (fromP !== null && (!DATE_RE.test(fromP) || !isRealDate(fromP))) ||
+      (toP !== null && (!DATE_RE.test(toP) || !isRealDate(toP))) ||
+      (fromP !== null && toP !== null && fromP > toP)
+    ) {
+      return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+    }
+    if (fromP !== null && toP !== null) topSellingRange = { from: fromP, to: toP };
     const limitRaw = url.searchParams.get("limit") ?? "20";
     limit = Number(limitRaw);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -697,7 +713,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const filterable =
     kind === "sales" || kind === "sales-report" || kind === "stock" || kind === "credit" || kind === "ledgers" ||
     kind === "dashboard" || kind === "supplier-payables" || kind === "audit" || kind === "top-selling" ||
-    kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax";
+    kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "stock-health" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "purchases";
   let branchFilter: string | null = null;
   let mainBranchId: string | null = null;
   let deptFilter: string | null = null;
@@ -715,7 +731,7 @@ const branchRole = await sessionRole(session);
     mainBranchId = branchLock.mainBranchId;
     const deptParam = url.searchParams.get("department");
     deptFilter = deptParam === null || deptParam === "all" ? null : deptParam;
-    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax") && deptFilter !== null) {
+    if ((kind === "credit" || kind === "ledgers" || kind === "dashboard" || kind === "supplier-payables" || kind === "bank-deposits" || kind === "transfers" || kind === "purchase-returns" || kind === "head-office" || kind === "receiving" || kind === "bill-profit" || kind === "bill-audit" || kind === "fbr-tax" || kind === "pra-tax" || kind === "purchases") && deptFilter !== null) {
       return badRequest("department does not apply to this export");
     }
     if (branchFilter !== null || deptFilter !== null) {
@@ -1304,17 +1320,39 @@ const branchRole = await sessionRole(session);
         departmentId: premiumDepartmentId,
         category: premiumCategory,
         branchId: branchFilter,
+        from: topSellingRange?.from ?? null,
+        to: topSellingRange?.to ?? null,
       });
-      return topSellingExportTable(report.rows, days);
+      // Search / picked item (Dec 17, 2026): the screen narrows
+      // the ranking by product name — the file shows the same rows.
+      const qFilter = (url.searchParams.get("q") ?? "").slice(0, 120);
+      return topSellingExportTable(
+        filterTopSelling(report.rows, qFilter),
+        report.days,
+        topSellingRange
+          ? topSellingRange.from === topSellingRange.to
+            ? topSellingRange.from
+            : `${topSellingRange.from} to ${topSellingRange.to}`
+          : undefined,
+      );
     }
     if (kind === "purchases") {
       const { grns, purchase_returns } = await fetchPurchases(client, {
         ...(range as { from: string; to: string }),
         supplierId: premiumSupplierId ?? null,
+        // Branch (Dec 17, 2026): the Purchases screen list + cards
+        // follow the header branch switcher; the download must too.
+        branchId: branchFilter,
+        mainBranchId,
       });
       const statusFilter = url.searchParams.get("status") ?? "all";
-      const visibleGrns = statusFilter === "all" ? grns : grns.filter((g) => g.status === statusFilter);
-      return purchasesExportTable(visibleGrns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to, statusFilter === "all" ? purchase_returns : []);
+      // Search text (Dec 17, 2026): the screen narrows the list by
+      // GRN no / supplier / status — the file must show the same
+      // rows, never the unsearched range.
+      const qFilter = (url.searchParams.get("q") ?? "").slice(0, 120);
+      const searchedGrns = filterPurchaseGrns(grns, qFilter);
+      const visibleGrns = statusFilter === "all" ? searchedGrns : searchedGrns.filter((g) => g.status === statusFilter);
+      return purchasesExportTable(visibleGrns, (range as { from: string; to: string }).from, (range as { from: string; to: string }).to, statusFilter === "all" && qFilter.trim() === "" ? purchase_returns : []);
     }
     if (kind === "expenses") {
       // manual=1 (the Expenses page footer): AUTO categories are

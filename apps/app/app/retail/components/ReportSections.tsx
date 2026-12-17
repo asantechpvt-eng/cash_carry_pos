@@ -32,6 +32,7 @@ import {
 import { sortTopSellingByUnits, reorderStatusLabel } from "@/lib/retail-top-selling";
 import type { RetailCategoryRow } from "@/lib/retail-categories";
 import { karachiMonthRange } from "@/lib/retail-dates";
+import { shiftIsoDays } from "@/lib/retail-date-filter";
 import {
   netUnitPriceAfterDefaultDiscount,
   type DefaultDiscountValue,
@@ -45,6 +46,7 @@ import {
   FilterPicker,
   FilterSelect,
   PremiumFilterBar,
+  shiftToday,
   useRetailDepartments,
   useRetailSuppliers,
   type PickerOption,
@@ -468,8 +470,36 @@ interface PurchaseGrn {
   posted_at: string | null;
 }
 
-export function PurchasesSection() {
-  const [range, setRange] = useState(monthRangeDefaults);
+/** This calendar year's full range — the Purchases page's old
+ *  year view, kept as a chip beside Today/Yesterday/Last 7 days/
+ *  This month (owner Dec 17, 2026 date filter). */
+export function thisYearRange(): { from: string; to: string } {
+  const year = shiftToday().slice(0, 4);
+  return { from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+export function PurchasesSection({
+  range: controlledRange,
+  onRangeChange,
+  supplier: controlledSupplier,
+  onSupplierChange,
+  branch,
+}: {
+  /** Controlled date range (the Purchases page drives its KPI
+   *  cards from the same range, so list and cards can never
+   *  disagree). Absent = own state, This month, as Reports had. */
+  range?: { from: string; to: string };
+  onRangeChange?: (range: { from: string; to: string }) => void;
+  /** Controlled supplier, same reason as the range. */
+  supplier?: string;
+  onSupplierChange?: (supplier: string) => void;
+  /** Header branch selection ("all" / branch id / "" = server
+   *  decides) — the list, cards and download all follow it. */
+  branch?: string;
+} = {}) {
+  const [ownRange, setOwnRange] = useState(monthRangeDefaults);
+  const range = controlledRange ?? ownRange;
+  const setRange = onRangeChange ?? setOwnRange;
   const [report, setReport] = useState<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number; posted_cost_paisa?: number; returns_claim_paisa?: number; net_posted_cost_paisa?: number } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [receiving, setReceiving] = useState<string | null>(null);
@@ -482,7 +512,9 @@ export function PurchasesSection() {
   // Nimbus filter (owner Dec 7, 2026): one supplier — filtered on
   // screen by supplier name (the list already holds them all),
   // plus GENERATE REPORT (re-reads the list).
-  const [supplier, setSupplier] = useState<string>("all");
+  const [ownSupplier, setOwnSupplier] = useState<string>("all");
+  const supplier = controlledSupplier ?? ownSupplier;
+  const setSupplier = onSupplierChange ?? setOwnSupplier;
   const suppliers = useRetailSuppliers();
   const [generation, setGeneration] = useState(0);
   const visible = useMemo(
@@ -501,12 +533,18 @@ export function PurchasesSection() {
     [report],
   );
 
+  // "all" travels as no branch (server decides: owner = every
+  // branch, branch staff = their own, never a refusal).
+  const branchQuery =
+    branch && branch !== "" && branch !== "all"
+      ? `&branch=${encodeURIComponent(branch)}`
+      : "";
   useEffect(() => {
     let live = true;
     (async () => {
       try {
         const res = await apiGet<{ grns: PurchaseGrn[]; totals: { count: number; posted_count: number; total_cost_paisa: number; posted_cost_paisa?: number; returns_claim_paisa?: number; net_posted_cost_paisa?: number } }>(
-          `/api/retail/reports/purchases?from=${range.from}&to=${range.to}`,
+          `/api/retail/reports/purchases?from=${range.from}&to=${range.to}${branchQuery}`,
         );
         if (live) {
           setReport(res);
@@ -517,7 +555,7 @@ export function PurchasesSection() {
       }
     })();
     return () => { live = false; };
-  }, [range, reloadKey, generation]);
+  }, [range, reloadKey, generation, branchQuery]);
 
   async function receiveDraft(id: string) {
     setReceiving(id);
@@ -539,6 +577,16 @@ export function PurchasesSection() {
         title="Filter"
         range={range}
         onRangeChange={setRange}
+        extraDateChips={[
+          {
+            key: "thisYear",
+            label: "This year",
+            active:
+              range.from === thisYearRange().from &&
+              range.to === thisYearRange().to,
+            onClick: () => setRange(thisYearRange()),
+          },
+        ]}
         supplier={{ value: supplier, onChange: setSupplier }}
         onGenerate={() => setGeneration((g) => g + 1)}
         hasActiveFilters={status !== "all" || query.trim() !== "" || supplier !== "all"}
@@ -557,7 +605,7 @@ export function PurchasesSection() {
             : []),
         ]}
         exportBase="/api/retail/exports/purchases"
-        exportQuery={`from=${range.from}&to=${range.to}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}${status !== "all" ? `&status=${encodeURIComponent(status)}` : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`}
+        exportQuery={`from=${range.from}&to=${range.to}${branchQuery}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}${status !== "all" ? `&status=${encodeURIComponent(status)}` : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`}
         extra={
           <>
             <span className="text-xs text-muted">
@@ -672,8 +720,17 @@ interface TopSellingRow {
   reorder_status: "order" | "low" | "ok" | "unknown";
 }
 
+/** Last N shift days ending today — Top Selling's old period
+ *  buttons, kept as chips beside Today/Yesterday/Last 7 days/
+ *  This month (owner Dec 17, 2026 date filter). */
+function lastDaysRange(days: number): { from: string; to: string } {
+  const to = shiftToday();
+  return { from: shiftIsoDays(to, -(days - 1)), to };
+}
+
 export function TopSellingSection({ initialDepartment }: { initialDepartment?: string } = {}) {
-  const [days, setDays] = useState(30);
+  // Default stays the old view: Last 30 days.
+  const [range, setRange] = useState(() => lastDaysRange(30));
   // Fast moving items (owner Dec 8, 2026): ranked by units sold by
   // default — the owner wants to see what moves fastest first; the
   // Revenue view re-sorts the same rows.
@@ -746,7 +803,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
     let live = true;
     (async () => {
       try {
-        const query = new URLSearchParams({ days: String(days) });
+        const query = new URLSearchParams({ from: range.from, to: range.to });
         if (department !== "all") query.set("department", department);
         if (category !== "all") query.set("category", category);
         if (branch !== "all") query.set("branch", branch);
@@ -767,7 +824,7 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
       }
     })();
     return () => { live = false; };
-  }, [days, department, category, branch, generation]);
+  }, [range, department, category, branch, generation]);
 
   const rows = report === null ? [] : rankBy === "units" ? sortTopSellingByUnits(report.rows) : report.rows;
   const searched = useMemo(() => filterTopSelling(rows, query), [rows, query]);
@@ -785,11 +842,22 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
     <Card title="Top selling products">
       <NimbusReportFilter
         title="Filter top sellers"
+        range={range}
+        onRangeChange={setRange}
+        extraDateChips={[30, 90].map((d) => ({
+          key: `last${d}`,
+          label: `Last ${d} days`,
+          active:
+            range.from === lastDaysRange(d).from &&
+            range.to === lastDaysRange(d).to,
+          onClick: () => setRange(lastDaysRange(d)),
+        }))}
         item={{ value: item, onPick: setItem, onClear: () => setItem(null) }}
         department={{ value: department, onChange: setDepartment }}
         onGenerate={() => setGeneration((g) => g + 1)}
-        hasActiveFilters={department !== "all" || category !== "all" || branch !== "all" || needsOrderOnly || query.trim() !== "" || item !== null}
+        hasActiveFilters={department !== "all" || category !== "all" || branch !== "all" || needsOrderOnly || query.trim() !== "" || item !== null || range.from !== lastDaysRange(30).from || range.to !== lastDaysRange(30).to}
         onClear={() => {
+          setRange(lastDaysRange(30));
           setDepartment("all");
           setCategory("all");
           setBranch("all");
@@ -814,21 +882,9 @@ export function TopSellingSection({ initialDepartment }: { initialDepartment?: s
             : []),
         ]}
         exportBase="/api/retail/exports/top-selling"
-        exportQuery={`days=${days}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}${(query.trim() || item?.label) ? `&q=${encodeURIComponent(query.trim() || item?.label || "")}` : ""}`}
+        exportQuery={`from=${range.from}&to=${range.to}${branch !== "all" ? `&branch=${branch}` : ""}${department !== "all" ? `&department=${department}` : ""}${category !== "all" ? `&category=${encodeURIComponent(category)}` : ""}${(query.trim() || item?.label) ? `&q=${encodeURIComponent(query.trim() || item?.label || "")}` : ""}`}
         extra={
           <>
-            <span className="text-sm text-muted">Period:</span>
-            {[7, 30, 90].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDays(d)}
-                className={days === d ? btnCls : btnGhostCls}
-                aria-pressed={days === d}
-              >
-                Last {d} days
-              </button>
-            ))}
             <span className="text-sm text-muted">Ranked by:</span>
             <button
               type="button"

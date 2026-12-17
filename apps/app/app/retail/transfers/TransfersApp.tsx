@@ -47,6 +47,14 @@ import {
   useEscapeClose,
 } from "../../components/ui";
 import { useBranchLock } from "../components/useBranchLock";
+import {
+  FilterDateRange,
+  FilterSelect,
+  PremiumFilterBar,
+  quickRange,
+  shiftToday,
+} from "../components/PremiumFilterBar";
+import { dateRangeLabel } from "@/lib/retail-date-filter";
 
 interface LocationRow {
   id: string;
@@ -159,6 +167,12 @@ export default function TransfersApp() {
   // Debounced 300ms so typing does not refetch on every keystroke.
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  // Date filter (owner Dec 17, 2026): null = All time, the old
+  // view. A picked range filters on created_at on the server
+  // (before the 100-row cap), so older transfers are never missed.
+  // The location cards above stay as-of-now stock — the date
+  // filter moves the transfers list only.
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query), 300);
     return () => clearTimeout(t);
@@ -199,6 +213,10 @@ export default function TransfersApp() {
     const transferParams = new URLSearchParams();
     if (branchFilter !== "all") transferParams.set("branch", branchFilter);
     if (debouncedQuery.trim() !== "") transferParams.set("q", debouncedQuery.trim());
+    if (range) {
+      transferParams.set("from", range.from);
+      transferParams.set("to", range.to);
+    }
     const transferQs = transferParams.toString();
     const [locRes, trRes, branchRes] = await Promise.allSettled([
       apiGet<LocationsResponse>("/api/retail/locations"),
@@ -217,7 +235,7 @@ export default function TransfersApp() {
     } else {
       throw trRes.reason;
     }
-  }, [branchFilter, debouncedQuery]);
+  }, [branchFilter, debouncedQuery, range]);
 
   // Wizard product search: one server page (100) at a time, only
   // while the wizard is open. Already-picked products stay in the
@@ -416,6 +434,10 @@ export default function TransfersApp() {
         items,
       });
       setWizardOpen(false);
+      // The new draft must be visible: clear any date/search
+      // filter that would hide a transfer created today.
+      setRange(null);
+      setQuery("");
       setNotice("Transfer created as a draft. Dispatch it when the stock is ready to move.");
       setReloadKey((k) => k + 1);
     } catch (e) {
@@ -524,51 +546,77 @@ export default function TransfersApp() {
 
       {/* ---------- Transfers ---------- */}
       <Card title="Transfers">
-        {branches.length > 1 && branchLock.canSwitch && (
-          <div className="mb-3 flex items-center gap-2 text-sm">
-            <label htmlFor="transfer-branch-filter" className="text-muted">
-              Branch
-            </label>
-            <select
-              id="transfer-branch-filter"
-              className={selectCls}
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-            >
-              <option value="all">All branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <label className="text-sm text-muted">
-            Search
-            <input
-              type="text"
-              className={inputCls}
-              value={query}
-              placeholder="Search by transfer no, location or status"
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search transfers"
+        <div className="mb-4">
+          <PremiumFilterBar
+            title="Filter transfers"
+            hasActiveFilters={
+              range !== null ||
+              query.trim() !== "" ||
+              (branchLock.canSwitch && branchFilter !== "all")
+            }
+            onClear={() => {
+              setRange(null);
+              setQuery("");
+              if (branchLock.canSwitch) setBranchFilter("all");
+            }}
+            resultText={`${transfers.length} transfer${transfers.length === 1 ? "" : "s"}`}
+            activeChips={[
+              ...(range
+                ? [{
+                    key: "range",
+                    label: dateRangeLabel(range, shiftToday()),
+                    onRemove: () => setRange(null),
+                  }]
+                : []),
+              ...(branchLock.canSwitch && branchFilter !== "all"
+                ? [{
+                    key: "branch",
+                    label: `Branch: ${branches.find((b) => b.id === branchFilter)?.name ?? branchFilter}`,
+                    onRemove: () => setBranchFilter("all"),
+                  }]
+                : []),
+            ]}
+          >
+            <FilterDateRange
+              range={range ?? quickRange("thisMonth")}
+              onChange={setRange}
+              onAllTime={() => setRange(null)}
+              allTimeActive={range === null}
             />
-          </label>
-          {debouncedQuery.trim() !== "" && transfers.length > 0 && (
-            <span className="text-xs text-muted">
-              {transfers.length} transfer{transfers.length === 1 ? "" : "s"} match
-            </span>
-          )}
+            {branches.length > 1 && branchLock.canSwitch && (
+              <FilterSelect
+                label="Branch"
+                value={branchFilter}
+                onChange={setBranchFilter}
+                ariaLabel="Filter by branch"
+                options={[
+                  { value: "all", label: "All branches" },
+                  ...branches.map((b) => ({ value: b.id, label: b.name })),
+                ]}
+              />
+            )}
+            <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+              Search
+              <input
+                type="text"
+                className={inputCls}
+                value={query}
+                placeholder="Search by transfer no, location or status"
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search transfers"
+              />
+            </label>
+          </PremiumFilterBar>
         </div>
         {transfers.length === 0 ? (
           <EmptyNote>
-            {debouncedQuery.trim() !== ""
-              ? "No transfers match this search."
-              : branchFilter !== "all"
-                ? "No transfers for this branch yet. Choose All branches to see every transfer."
-                : "No transfers yet. Create one to move stock between locations."}
+            {range
+              ? "No transfers in this date range. Pick All time to see every transfer."
+              : debouncedQuery.trim() !== ""
+                ? "No transfers match this search."
+                : branchFilter !== "all"
+                  ? "No transfers for this branch yet. Choose All branches to see every transfer."
+                  : "No transfers yet. Create one to move stock between locations."}
           </EmptyNote>
         ) : (
           <div className={tableWrapCls}>

@@ -32,10 +32,32 @@ function todayInTenantTz(): string {
 
 export async function fetchTopSelling(
   client: PoolClient,
-  args: { tenantId: string; days: number; limit: number; departmentId?: string | null; category?: string | null; branchId?: string | null },
-): Promise<{ days: number; rows: TopSellingRow[]; totals: ReturnType<typeof topSellingTotals> }> {
-  const endDate = todayInTenantTz();
-  const from = dateWindow(endDate, args.days)[0];
+  args: {
+    tenantId: string;
+    days: number;
+    limit: number;
+    departmentId?: string | null;
+    category?: string | null;
+    branchId?: string | null;
+    /** Date filter (owner Dec 17, 2026): an explicit From/To
+     *  window (Today / Yesterday / This month / custom) instead
+     *  of the Last-N-days window. The daily sale rate keeps its
+     *  formula — units ÷ window days — with the window length
+     *  taken from the picked range. */
+    from?: string | null;
+    to?: string | null;
+  },
+): Promise<{ days: number; from: string; to: string; rows: TopSellingRow[]; totals: ReturnType<typeof topSellingTotals> }> {
+  const endDate = args.to ?? todayInTenantTz();
+  const from = args.from ?? dateWindow(endDate, args.days)[0];
+  const windowDays =
+    args.from && args.to
+      ? Math.round(
+          (Date.parse(`${args.to}T00:00:00Z`) -
+            Date.parse(`${args.from}T00:00:00Z`)) /
+            86_400_000,
+        ) + 1
+      : args.days;
   // Premium filters (owner Dec 7, 2026): narrow the ranking to one
   // department ("general" = lines carrying no department).
   const dept = args.departmentId ?? null;
@@ -112,6 +134,6 @@ export async function fetchTopSelling(
       stockById.set(r.product_id as string, num(r.qty));
     }
   }
-  const rows = attachStockCover(ranked, stockById, args.days);
-  return { days: args.days, rows, totals: topSellingTotals(rows) };
+  const rows = attachStockCover(ranked, stockById, windowDays);
+  return { days: windowDays, from, to: endDate, rows, totals: topSellingTotals(rows) };
 }

@@ -71,6 +71,9 @@ export function NimbusReportFilter({
   title,
   range,
   onRangeChange,
+  onAllTime,
+  allTimeActive,
+  extraDateChips,
   customer,
   item,
   supplier,
@@ -94,6 +97,16 @@ export function NimbusReportFilter({
   /** Date range — omitted for as-of-now reports (stock snapshot). */
   range?: { from: string; to: string };
   onRangeChange?: (range: { from: string; to: string }) => void;
+  /** "All time" chip + screen-specific chips (This year, Last 30
+   *  days) in the same chips row — see FilterDateRange. */
+  onAllTime?: () => void;
+  allTimeActive?: boolean;
+  extraDateChips?: {
+    key: string;
+    label: string;
+    active: boolean;
+    onClick: () => void;
+  }[];
   /** Customer picker (search by code, name, phone). */
   customer?: NimbusPickerField;
   /** Item Code picker — type the code or press F1 for the list. */
@@ -197,7 +210,13 @@ export function NimbusReportFilter({
 
         <div className={filterGridCls}>
           {range && onRangeChange ? (
-            <FilterDateRange range={range} onChange={onRangeChange} />
+            <FilterDateRange
+              range={range}
+              onChange={onRangeChange}
+              onAllTime={onAllTime}
+              allTimeActive={allTimeActive}
+              extraChips={extraDateChips}
+            />
           ) : null}
           {customer ? (
             <FilterPicker

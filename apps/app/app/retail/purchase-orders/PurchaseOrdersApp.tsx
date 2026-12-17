@@ -35,6 +35,15 @@ import {
   theadCls,
   trCls,
 } from "../../components/ui";
+import {
+  FilterDateRange,
+  FilterSelect,
+  PremiumFilterBar,
+  quickRange,
+  shiftToday,
+} from "../components/PremiumFilterBar";
+import { dateRangeLabel } from "@/lib/retail-date-filter";
+import { shiftDateFor } from "@/lib/retail-shift-time";
 
 type PoStatus =
   | "draft"
@@ -122,6 +131,10 @@ export default function PurchaseOrdersApp() {
   const [pos, setPos] = useState<PoSummary[] | null>(null);
   const [status, setStatus] = useState<string>("all");
   const [q, setQ] = useState("");
+  // Date filter (owner Dec 17, 2026): null = All time, the old
+  // view. A picked range filters on created_at on the server
+  // (before the list cap), so older orders are never missed.
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -146,6 +159,10 @@ export default function PurchaseOrdersApp() {
       const params = new URLSearchParams();
       if (status !== "all") params.set("status", status);
       if (q.trim()) params.set("q", q.trim());
+      if (range) {
+        params.set("from", range.from);
+        params.set("to", range.to);
+      }
       const res = await apiGet<{ purchase_orders: PoSummary[] }>(
         `/api/retail/purchase-orders?${params.toString()}`,
       );
@@ -154,7 +171,7 @@ export default function PurchaseOrdersApp() {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [status, q]);
+  }, [status, q, range]);
 
   useEffect(() => {
     void load();
@@ -323,6 +340,11 @@ export default function PurchaseOrdersApp() {
         { supplierName: supplierName.trim(), note: note.trim() || null, items },
       );
       setPos((prev) => [res.purchase_order, ...(prev ?? [])]);
+      // The new order must be visible: clear any date/status/search
+      // filter that would hide a draft created today.
+      setRange(null);
+      setStatus("all");
+      setQ("");
       setShowCreate(false);
       setSupplierName("");
       setNote("");
@@ -364,9 +386,9 @@ export default function PurchaseOrdersApp() {
       <div className="retail-scroll space-y-4">
       {totals && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <StatCard label="Open orders" value={String(totals.open)} sub="Draft, approved or ordered — not yet fully received" icon={<span aria-hidden>▦</span>} />
-          <StatCard label="Received orders" value={String(totals.received)} sub="Fully received into stock" icon={<span aria-hidden>✓</span>} />
-          <StatCard label="Still to receive" value={formatPaisa(totals.openValue)} sub="Value of goods still on order" icon={<span aria-hidden>◔</span>} />
+          <StatCard label="Open orders" value={String(totals.open)} sub="Draft, approved or ordered — in this filter" icon={<span aria-hidden>▦</span>} />
+          <StatCard label="Received orders" value={String(totals.received)} sub="Fully received into stock — in this filter" icon={<span aria-hidden>✓</span>} />
+          <StatCard label="Still to receive" value={formatPaisa(totals.openValue)} sub="Value of goods still on order — in this filter" icon={<span aria-hidden>◔</span>} />
         </div>
       )}
 
@@ -496,32 +518,80 @@ export default function PurchaseOrdersApp() {
       )}
 
       <Card title="Orders">
-        <div className="mb-4 flex flex-wrap gap-3">
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className={selectCls} aria-label="Filter by status">
-            <option value="all">All statuses</option>
-            {Object.entries(STATUS_LABELS).map(([v, label]) => (
-              <option key={v} value={v}>{label}</option>
-            ))}
-          </select>
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className={inputCls}
-            placeholder="Search order no. or supplier…"
-            aria-label="Search orders"
-          />
+        <div className="mb-4">
+          <PremiumFilterBar
+            title="Filter orders"
+            hasActiveFilters={range !== null || status !== "all" || q.trim() !== ""}
+            onClear={() => {
+              setRange(null);
+              setStatus("all");
+              setQ("");
+            }}
+            resultText={pos ? `${pos.length} order${pos.length === 1 ? "" : "s"}` : undefined}
+            activeChips={[
+              ...(range
+                ? [{
+                    key: "range",
+                    label: dateRangeLabel(range, shiftToday()),
+                    onRemove: () => setRange(null),
+                  }]
+                : []),
+              ...(status !== "all"
+                ? [{
+                    key: "status",
+                    label: `Status: ${STATUS_LABELS[status as PoStatus] ?? status}`,
+                    onRemove: () => setStatus("all"),
+                  }]
+                : []),
+            ]}
+          >
+            <FilterDateRange
+              range={range ?? quickRange("thisMonth")}
+              onChange={setRange}
+              onAllTime={() => setRange(null)}
+              allTimeActive={range === null}
+            />
+            <FilterSelect
+              label="Status"
+              value={status}
+              onChange={setStatus}
+              ariaLabel="Filter by status"
+              options={[
+                { value: "all", label: "All statuses" },
+                ...Object.entries(STATUS_LABELS).map(([v, label]) => ({
+                  value: v,
+                  label,
+                })),
+              ]}
+            />
+            <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+              Search
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                className={inputCls}
+                placeholder="Search order no. or supplier…"
+                aria-label="Search orders"
+              />
+            </label>
+          </PremiumFilterBar>
         </div>
         <ErrorBox error={error} onDismiss={() => setError(null)} />
         {pos === null ? (
           <p className="text-sm text-ink2">Loading…</p>
         ) : pos.length === 0 ? (
-          <EmptyNote>No purchase orders yet — raise one from the suggested buy list, or with “+ New order”.</EmptyNote>
+          <EmptyNote>
+            {range || status !== "all" || q.trim() !== ""
+              ? "No purchase orders match this filter. Pick All time to see every order."
+              : "No purchase orders yet — raise one from the suggested buy list, or with “+ New order”."}
+          </EmptyNote>
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
               <thead className={theadCls}>
                 <tr>
                   <th className={thCls}>Order</th>
+                  <th className={thCls}>Date</th>
                   <th className={thCls}>Supplier</th>
                   <th className={thCls}>Status</th>
                   <th className={thNumCls}>Total</th>
@@ -534,6 +604,10 @@ export default function PurchaseOrdersApp() {
                 {rowsPaging.paged.map((p) => (
                   <tr key={p.id} className={trCls}>
                     <td className={tdCls}>{p.po_no}</td>
+                    {/* Shift date — the same bucket the date
+                        filter uses, so the row always matches
+                        the picked range on screen. */}
+                    <td className={tdCls}>{shiftDateFor(new Date(p.created_at))}</td>
                     <td className={tdCls}>{p.supplier_name}</td>
                     <td className={tdCls}><Pill tone={STATUS_TONE[p.status]}>{STATUS_LABELS[p.status]}</Pill></td>
                     <td className={tdNumCls}>{formatPaisa(p.total_cost_paisa)}</td>

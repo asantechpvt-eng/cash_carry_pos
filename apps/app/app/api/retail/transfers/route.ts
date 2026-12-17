@@ -24,6 +24,7 @@ import {
   createTransfer,
   fetchTransferList,
 } from "@/lib/retail-transfer-store";
+import { isIsoDate } from "@/lib/retail-date-filter";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // Retail stock transfers (041, Retail POS C3). Gated on
@@ -34,8 +35,10 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 const READ_ROLES = ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"] as const;
 const WRITE_ROLES = ["owner", "supervisor", "cashier", "stock_keeper"] as const;
 
-// GET /api/retail/transfers?branch=<id|all> — most recent first
-// (max 100), each with item count and total quantity. Full detail:
+// GET /api/retail/transfers?branch=<id|all>&from=YYYY-MM-DD&to=YYYY-MM-DD
+// — most recent first (max 100), each with item count and total
+// quantity. from/to (Dec 17, 2026 date filter) are optional
+// shift-date bounds on created_at; absent means All time. Detail:
 // GET .../[id].
 // (Phase B/D3) Branch visibility via resolveReportScope: a branch
 // cashier / stock-keeper sees only transfers touching their branch
@@ -60,6 +63,15 @@ export async function GET(req: Request) {
   // Search (Nov 2026): ?q= matches transfer no / from / to / status
   // in SQL before the 100-row cap — see fetchTransferList.
   const qParam = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
+  const fromParam = url.searchParams.get("from");
+  const toParam = url.searchParams.get("to");
+  if (
+    (fromParam !== null && !isIsoDate(fromParam)) ||
+    (toParam !== null && !isIsoDate(toParam)) ||
+    (fromParam !== null && toParam !== null && fromParam > toParam)
+  ) {
+    return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
+  }
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);
   const requestedBranchId = parsedBranch.branchId;
@@ -89,7 +101,12 @@ export async function GET(req: Request) {
   });
 
   const transfers = await withTenant(session.tenantId, (client) =>
-    fetchTransferList(client, { branchId, q: qParam || undefined }),
+    fetchTransferList(client, {
+      branchId,
+      q: qParam || undefined,
+      from: fromParam,
+      to: toParam,
+    }),
   );
   return NextResponse.json({
     transfers,

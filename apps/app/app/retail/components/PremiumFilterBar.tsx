@@ -610,6 +610,7 @@ export function FilterDateRange({
   showQuick = true,
   onAllTime,
   allTimeActive = false,
+  extraChips,
 }: {
   range: { from: string; to: string };
   onChange: (range: { from: string; to: string }) => void;
@@ -618,6 +619,16 @@ export function FilterDateRange({
    *  never a big empty button column in the fields row. */
   onAllTime?: () => void;
   allTimeActive?: boolean;
+  /** Screen-specific range chips in the same row (owner Dec 17,
+   *  2026 date filter: Purchases keeps its "This year" view,
+   *  Top Selling its "Last 30/90 days" — one chips row, never a
+   *  second date control elsewhere on the page). */
+  extraChips?: {
+    key: string;
+    label: string;
+    active: boolean;
+    onClick: () => void;
+  }[];
 }) {
   const active = allTimeActive ? null : matchQuickRange(range);
   const chipCls = (on: boolean) =>
@@ -643,6 +654,17 @@ export function FilterDateRange({
               className={chipCls(active === q.key)}
             >
               {q.label}
+            </button>
+          ))}
+          {(extraChips ?? []).map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              aria-pressed={c.active}
+              onClick={c.onClick}
+              className={chipCls(c.active)}
+            >
+              {c.label}
             </button>
           ))}
           {onAllTime && (

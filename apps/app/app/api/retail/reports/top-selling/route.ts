@@ -19,8 +19,12 @@ import {
 } from "@/lib/branch-stock";
 import { parseRetailBranchParam } from "@/lib/retail-stock";
 import { fetchTopSelling } from "@/lib/retail-top-selling-store";
+import { isIsoDate } from "@/lib/retail-date-filter";
 
 // GET /api/retail/reports/top-selling?days=7|30|90&limit=20&category=<name>&branch=<id|all> — the
+// (Dec 17, 2026 date filter: ?from=YYYY-MM-DD&to=YYYY-MM-DD picks
+// an exact window — Today / Yesterday / This month / custom — and
+// wins over days when both are sent.)
 // Top Selling ranking (Phase 5, Xona parity). Owner/supervisor
 // only, gated on retail_counter (035 business-type gate first).
 //
@@ -46,6 +50,16 @@ export async function GET(req: Request) {
   const days = Number(daysRaw);
   if (!["7", "30", "90"].includes(daysRaw) || !Number.isInteger(days)) {
     return badRequest("days must be 7, 30 or 90");
+  }
+  const fromParam = params.get("from");
+  const toParam = params.get("to");
+  if (
+    (fromParam === null) !== (toParam === null) ||
+    (fromParam !== null && !isIsoDate(fromParam)) ||
+    (toParam !== null && !isIsoDate(toParam)) ||
+    (fromParam !== null && toParam !== null && fromParam > toParam)
+  ) {
+    return badRequest("from/to must be valid dates in YYYY-MM-DD format, from on or before to");
   }
   const limitRaw = params.get("limit") ?? "20";
   const limit = Number(limitRaw);
@@ -98,6 +112,8 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
       departmentId: department ?? null,
       category,
       branchId: requestedBranchId,
+      from: fromParam,
+      to: toParam,
     });
     return { report, branches: branchesRes.rows };
   });

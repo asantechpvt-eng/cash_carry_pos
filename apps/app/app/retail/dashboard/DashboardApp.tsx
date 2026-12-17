@@ -66,6 +66,8 @@ import { ExportButtons } from "../components/ReportSections";
 import DailySummaryButton from "../components/DailySummaryButton";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { SessionCard } from "../day-close/EasyDayClose";
+import { FilterDateRange, PremiumFilterBar } from "../components/PremiumFilterBar";
+import { dateRangeLabel, shiftIsoDays } from "@/lib/retail-date-filter";
 
 interface GroupRow {
   branch_id: string | null;
@@ -152,6 +154,17 @@ interface BusinessBlock {
 }
 interface DashboardResponse {
   date: string;
+  selected?: {
+    from: string; to: string; bills: number;
+    gross_sales_paisa: number; returns_paisa: number; net_sales_paisa: number;
+    discount_paisa: number; total_paisa: number; cash_paisa: number;
+    card_paisa: number; credit_paisa: number; split_paisa: number;
+    profit_estimate_paisa: number; items_sold: number;
+    cash_expenses_paisa: number; total_expenses_paisa: number;
+    receiving_paisa: number; head_office_out_paisa: number;
+    supplier_payments_paisa: number; customer_receipts_paisa: number;
+  };
+  counter_history_range?: { from: string; to: string };
   branches: { id: string; name: string }[];
   branch_filter: string;
   till_counter_no?: number | null;
@@ -721,6 +734,11 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   // Sales report controls.
   const [from, setFrom] = useState<string>(() => currentShiftDate());
   const [to, setTo] = useState<string>(() => currentShiftDate());
+  // Counter History date filter (owner Dec 17): default last 30 days.
+  const [chRange, setChRange] = useState(() => {
+    const t = currentShiftDate();
+    return { from: shiftIsoDays(t, -29), to: t };
+  });
   const [groupBy, setGroupBy] = useState<"day" | "branch" | "counter">("day");
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
@@ -757,8 +775,9 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const query = branch === "all" ? "" : `?branch=${encodeURIComponent(branch)}`;
-      const res = await apiGet<DashboardResponse>(`/api/retail/dashboard${query}`);
+      const params = new URLSearchParams({ from, to, ch_from: chRange.from, ch_to: chRange.to });
+      if (branch !== "all") params.set("branch", branch);
+      const res = await apiGet<DashboardResponse>(`/api/retail/dashboard?${params.toString()}`);
       setData(res);
       setError(null);
     } catch (e) {
@@ -774,7 +793,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     } finally {
       setLoading(false);
     }
-  }, [branch]);
+  }, [branch, from, to, chRange]);
 
   useEffect(() => {
     void load();
@@ -973,8 +992,34 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const thN = `${th} text-right`;
         const td = "whitespace-nowrap px-1 py-0.5 text-ink2";
         const tdN = `${td} text-right tnum`;
+        const exportCsv = () => {
+          const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+          const rs = (paisa: number) => (paisa / 100).toFixed(2);
+          const head = ["Date","Till","Opened By","Status","Opening","Bills","Net Sales","Cash+","Card","Credit","Expense-","Supplier-","Customer+","Receiving+","Head Office-","Refund-","Safe Drop-","Bank Deposit-","Expected Drawer","Counted","Difference"];
+          const lines = visibleSessions.map((x) => [x.business_date, tillLabel(x.counter_no), x.opened_by_name ?? "", x.status, rs(x.opening_float_paisa), x.bills, rs(x.net_sales_paisa), rs(x.cash_sales_paisa), rs(x.card_sales_paisa), rs(x.credit_sales_paisa), rs(-x.expenses_paisa), rs(-x.supplier_payments_paisa), rs(x.customer_receipts_paisa), rs(x.receiving_paisa), rs(-x.head_office_out_paisa), rs(-x.manual_return_refunds_paisa), rs(-x.safe_drops_paisa), rs(-x.bank_deposits_paisa), rs(x.drawer_expected_paisa), x.counted_cash_paisa === null ? "" : rs(x.counted_cash_paisa), x.variance_paisa === null ? "" : rs(x.variance_paisa)].map(esc).join(","));
+          const tot = (f: (x: typeof visibleSessions[number]) => number) => visibleSessions.reduce((sum, x) => sum + f(x), 0);
+          lines.push(["Total","","","",rs(tot((x)=>x.opening_float_paisa)),tot((x)=>x.bills),rs(tot((x)=>x.net_sales_paisa)),rs(tot((x)=>x.cash_sales_paisa)),rs(tot((x)=>x.card_sales_paisa)),rs(tot((x)=>x.credit_sales_paisa)),rs(-tot((x)=>x.expenses_paisa)),rs(-tot((x)=>x.supplier_payments_paisa)),rs(tot((x)=>x.customer_receipts_paisa)),rs(tot((x)=>x.receiving_paisa)),rs(-tot((x)=>x.head_office_out_paisa)),rs(-tot((x)=>x.manual_return_refunds_paisa)),rs(-tot((x)=>x.safe_drops_paisa)),rs(-tot((x)=>x.bank_deposits_paisa)),rs(tot((x)=>x.drawer_expected_paisa)),"",""].map(esc).join(","));
+          const blob = new Blob([[head.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `counter-history-${chRange.from}-to-${chRange.to}.csv`;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        };
         return (
           <div className="mt-2 flex flex-col gap-2">
+            <PremiumFilterBar
+              title="Date"
+              resultText={dateRangeLabel(chRange, data.date)}
+              hasActiveFilters={chRange.from !== shiftIsoDays(data.date, -29) || chRange.to !== data.date}
+              onClear={() => { setChRange({ from: shiftIsoDays(data.date, -29), to: data.date }); setHistoryPage(0); }}
+              actions={<button type="button" className={btnGhostCls} onClick={exportCsv}>Export CSV</button>}
+            >
+              <FilterDateRange
+                range={chRange}
+                onChange={(r) => { if (r.from && r.to && r.from <= r.to) { setChRange(r); setHistoryPage(0); setHistoryCardPage(0); } }}
+              />
+            </PremiumFilterBar>
             <div className="flex flex-wrap items-center gap-2">
               {counterLink && (
                 <div className="flex flex-wrap items-center gap-1.5" aria-label="Counter connection">
@@ -1110,10 +1155,10 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         </div>
                       </>
                     ) : (
-                      <p className="mt-2 text-xs text-muted">No session in the last 30 days.</p>
+                      <p className="mt-2 text-xs text-muted">No session in this date range.</p>
                     )}
                     <p className="mt-1.5 text-[10px] leading-tight text-faint">
-                      {latest ? `Safe Drop −${formatPaisa(latest.safe_drops_paisa)} · Bank Deposit −${formatPaisa(latest.bank_deposits_paisa)} · ` : ""}30 days: {c.sessions} sessions · {c.bills} bills · Net {formatPaisa(c.net_sales_paisa)} · Expense −{formatPaisa(c.expenses_paisa)} · Supplier −{formatPaisa(c.supplier_payments_paisa)}
+                      {latest ? `Safe Drop −${formatPaisa(latest.safe_drops_paisa)} · Bank Deposit −${formatPaisa(latest.bank_deposits_paisa)} · ` : ""}{dateRangeLabel(chRange, data.date)}: {c.sessions} sessions · {c.bills} bills · Net {formatPaisa(c.net_sales_paisa)} · Expense −{formatPaisa(c.expenses_paisa)} · Supplier −{formatPaisa(c.supplier_payments_paisa)}
                     </p>
                   </section>
                 );
@@ -1133,7 +1178,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 </div>
               </div>
               {visibleSessions.length === 0 ? (
-                <EmptyNote>No counter sessions in the last 30 days.</EmptyNote>
+                <EmptyNote>No counter sessions in this date range.</EmptyNote>
               ) : (
                 <div className="mt-1.5 overflow-x-auto rounded-xl border border-line">
                   <table className="w-full text-[10px]">
@@ -1191,6 +1236,33 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      {(() => {
+                        const tot = (f: (x: typeof visibleSessions[number]) => number) => visibleSessions.reduce((sum, x) => sum + f(x), 0);
+                        return (
+                          <tr className="border-t border-line2 font-extrabold text-ink">
+                            <td className={td} colSpan={4}>Total · {visibleSessions.length} sessions</td>
+                            <td className={tdN}>{formatPaisa(tot((x) => x.opening_float_paisa))}</td>
+                            <td className={tdN}>{tot((x) => x.bills)}</td>
+                            <td className={tdN}>{formatPaisa(tot((x) => x.net_sales_paisa))}</td>
+                            <td className={`${tdN} text-emerald-600`}>{formatPaisa(tot((x) => x.cash_sales_paisa))}</td>
+                            <td className={tdN}>{formatPaisa(tot((x) => x.card_sales_paisa))}</td>
+                            <td className={tdN}>{formatPaisa(tot((x) => x.credit_sales_paisa))}</td>
+                            <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.expenses_paisa))}</td>
+                            <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.supplier_payments_paisa))}</td>
+                            <td className={`${tdN} text-emerald-600`}>{formatPaisa(tot((x) => x.customer_receipts_paisa))}</td>
+                            <td className={`${tdN} text-emerald-600`}>{formatPaisa(tot((x) => x.receiving_paisa))}</td>
+                            <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.head_office_out_paisa))}</td>
+                            <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.manual_return_refunds_paisa))}</td>
+                            <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.safe_drops_paisa))}</td>
+                            <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.bank_deposits_paisa))}</td>
+                            <td className={tdN}>{formatPaisa(tot((x) => x.drawer_expected_paisa))}</td>
+                            <td className={tdN}>—</td>
+                            <td className={tdN}>—</td>
+                          </tr>
+                        );
+                      })()}
+                    </tfoot>
                   </table>
                 </div>
               )}
@@ -1217,6 +1289,20 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
       )}
       {data && dashboardTab === "overview" && (
         <div className="retail-scroll mt-2 flex flex-col gap-4">
+          {/* Date filter (owner Dec 17): Today / Yesterday / Last 7
+              days / This month / apni date — neeche wale cards aur
+              Sales Report isi range ke figures dikhate hain. */}
+          <PremiumFilterBar
+            title="Date"
+            resultText={dateRangeLabel({ from, to }, data.date)}
+            hasActiveFilters={from !== data.date || to !== data.date}
+            onClear={() => { setFrom(data.date); setTo(data.date); }}
+          >
+            <FilterDateRange
+              range={{ from, to }}
+              onChange={(r) => { if (r.from && r.to && r.from <= r.to) { setFrom(r.from); setTo(r.to); } }}
+            />
+          </PremiumFilterBar>
           {/* Period cards (Xona §3a) — above the Xona month
               view, in Xona's order: period cards, today's
               performance, balances, then stock values. Every figure
@@ -1244,28 +1330,25 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           </div>
 
           <p className="text-xs font-semibold uppercase tracking-wider text-faint">
-            Today&apos;s Performance · {data.date}
+            Performance · {dateRangeLabel({ from, to }, data.date)}
           </p>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-            <StatCard
-              label="Net Sales"
-              value={formatPaisa(data.business.today.sales_paisa)}
-              sub={`${data.business.today.bills} bill${data.business.today.bills === 1 ? "" : "s"} today`}
-              icon={<IconBanknote className="h-[18px] w-[18px]" />}
-            />
-            <StatCard
-              label="Total Profit (Estimate)"
-              value={formatPaisa(data.business.today.profit_paisa)}
-              sub="Today's sales minus sold lines at current product cost"
-              icon={<IconReports className="h-[18px] w-[18px]" />}
-            />
-            <StatCard
-              label="Items Sold"
-              value={fmtUnits(data.business.today.items_sold)}
-              sub={`${data.business.today.bills} bill${data.business.today.bills === 1 ? "" : "s"} today · quantity sold`}
-              icon={<IconOrders className="h-[18px] w-[18px]" />}
-            />
-          </div>
+          {(() => {
+            const sel = data.selected;
+            const bills = sel?.bills ?? data.business.today.bills;
+            const minus = (v: number) => (v > 0 ? `−${formatPaisa(v)}` : formatPaisa(0));
+            return (
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <StatCard label="Net Sales" value={formatPaisa(sel?.net_sales_paisa ?? data.business.today.sales_paisa)} sub={`${bills} bill${bills === 1 ? "" : "s"} · Gross ${formatPaisa(sel?.gross_sales_paisa ?? 0)} − Returns ${formatPaisa(sel?.returns_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
+                <StatCard label="Total Profit (Estimate)" value={formatPaisa(sel?.profit_estimate_paisa ?? data.business.today.profit_paisa)} sub="Sales minus sold lines at current product cost" icon={<IconReports className="h-[18px] w-[18px]" />} />
+                <StatCard label="Items Sold" value={fmtUnits(sel?.items_sold ?? data.business.today.items_sold)} sub={`${bills} bill${bills === 1 ? "" : "s"} · quantity sold`} icon={<IconOrders className="h-[18px] w-[18px]" />} />
+                <StatCard label="Expenses" value={minus(sel?.total_expenses_paisa ?? 0)} sub={`Cash expense ${minus(sel?.cash_expenses_paisa ?? 0)}`} icon={<IconAccounting className="h-[18px] w-[18px]" />} />
+                <StatCard label="Cash Sale (Cash+)" value={formatPaisa(sel?.cash_paisa ?? 0)} sub={`Customer receipts +${formatPaisa(sel?.customer_receipts_paisa ?? 0)} · Receiving +${formatPaisa(sel?.receiving_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
+                <StatCard label="Card" value={formatPaisa(sel?.card_paisa ?? 0)} sub={`Credit ${formatPaisa(sel?.credit_paisa ?? 0)} · Split ${formatPaisa(sel?.split_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
+                <StatCard label="Supplier Payments" value={minus(sel?.supplier_payments_paisa ?? 0)} sub="Cash paid to suppliers in this date range" icon={<IconCustomers className="h-[18px] w-[18px]" />} />
+                <StatCard label="Head Office" value={minus(sel?.head_office_out_paisa ?? 0)} sub="Cash paid to Head Office in this date range" icon={<IconAccounting className="h-[18px] w-[18px]" />} />
+              </div>
+            );
+          })()}
 
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
