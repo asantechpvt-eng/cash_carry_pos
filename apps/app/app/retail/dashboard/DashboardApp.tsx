@@ -868,7 +868,6 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     <div className="retail-neat retail-fit">
       <PageHeader
         title={mode === "counter_history" ? "Counter History" : "Retail Dashboard"}
-        subtitle={mode === "counter_history" ? undefined : "Business Overview first (yesterday, last 7 days, this month and this year, today's performance, balances and stock values), then this month's Xona view (Total Sale, Total Profit, Pending Payment, Total Expense, charts and top products), then today across every branch — sales, estimated gross profit, stock value and credit outstanding. Prices for all branches are managed from Product Price."}
         back="sidebar"
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -951,7 +950,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const visibleSessions = allSessions.filter(
           (x) => historyCounter === "all" || historyCounter === `${x.branch_id ?? ""}::${x.counter_no}`,
         );
-        const PAGE = 6;
+        const PAGE = 5;
         const pageCount = Math.max(1, Math.ceil(visibleSessions.length / PAGE));
         const page = Math.min(historyPage, pageCount - 1);
         const pageSessions = visibleSessions.slice(page * PAGE, page * PAGE + PAGE);
@@ -970,16 +969,13 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const minus = (v: number) => (v > 0 ? `−${formatPaisa(v)}` : formatPaisa(0));
         const diff = (v: number | null) =>
           v === null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${formatPaisa(Math.abs(v))}`;
-        const th = "whitespace-nowrap px-1 py-1 text-left text-[9px] font-bold uppercase tracking-wide text-faint";
+        const th = "whitespace-nowrap px-1 py-0.5 text-left text-[9px] font-bold uppercase tracking-wide text-faint";
         const thN = `${th} text-right`;
-        const td = "whitespace-nowrap px-1 py-1 text-ink2";
+        const td = "whitespace-nowrap px-1 py-0.5 text-ink2";
         const tdN = `${td} text-right tnum`;
         return (
           <div className="mt-2 flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-bold text-muted">
-                Complete counter record · expense, payment, receipt, receiving, Head Office — same as My Today
-              </p>
               {counterLink && (
                 <div className="flex flex-wrap items-center gap-1.5" aria-label="Counter connection">
                   <span className={`rounded-full px-2 py-1 text-[11px] font-extrabold ${counterLink.role === "main" || counterLink.connectedHost ? "bg-emerald-500/15 text-emerald-700" : "bg-red-500/15 text-red-700"}`}>
@@ -1065,7 +1061,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   (x) => x.branch_id === c.branch_id && x.counter_no === c.counter_no,
                 );
                 return (
-                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-2.5 shadow-sm">
+                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-2 shadow-sm">
                     <div className="flex items-center gap-2">
                       <h2 className="shrink-0 text-base font-black text-ink">{tillLabel(c.counter_no)}</h2>
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
@@ -1086,7 +1082,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                     </div>
                     {latest ? (
                       <>
-                        <div className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1.5">
+                        <div className="mt-1.5 grid grid-cols-4 gap-x-2 gap-y-1">
                           {stat("Opening", formatPaisa(latest.opening_float_paisa))}
                           {stat("Bills", String(latest.bills))}
                           {stat("Net Sales", formatPaisa(latest.net_sales_paisa))}
@@ -1100,7 +1096,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           {stat("Head Office -", minus(latest.head_office_out_paisa), "text-red-600")}
                           {stat("Return -", minus(latest.manual_return_refunds_paisa), "text-red-600")}
                         </div>
-                        <div className="mt-2 flex items-end justify-between gap-2 border-t border-line pt-2">
+                        <div className="mt-1.5 flex items-end justify-between gap-2 border-t border-line pt-1.5">
                           <div>
                             <p className="text-[10px] font-semibold uppercase tracking-wide text-faint">Expected Drawer</p>
                             <p className="text-lg font-black leading-tight text-ink tnum">{formatPaisa(latest.drawer_expected_paisa)}</p>
@@ -1124,7 +1120,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
               })}
             </div>
 
-            <section className="rounded-2xl border border-line bg-panel p-3 shadow-sm">
+            <section className="rounded-2xl border border-line bg-panel p-2 shadow-sm">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-black text-ink">Session History</h2>
                 <span className="text-[11px] font-semibold text-muted">
@@ -1221,16 +1217,13 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
       )}
       {data && dashboardTab === "overview" && (
         <div className="retail-scroll mt-2 flex flex-col gap-4">
-          {/* Business Overview (Xona §3a) — above the Xona month
+          {/* Period cards (Xona §3a) — above the Xona month
               view, in Xona's order: period cards, today's
               performance, balances, then stock values. Every figure
               shows Rs 0 / 0 when there is nothing to count — no
               permanent "Loading..." on empty states. Profit is the
               estimate everywhere (sales minus sold lines at current
               product cost). */}
-          <p className="text-xs font-semibold uppercase tracking-wider text-faint">
-            Business Overview
-          </p>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {(
               [
