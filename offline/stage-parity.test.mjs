@@ -19,20 +19,27 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 
+// Windows CI checks out with CRLF line endings; normalize every
+// file read to LF so line-sensitive patterns (e.g. the package.sh
+// cp continuation "\\\n" below) match on both platforms.
+function readText(path) {
+  return readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
+}
+
 function stagedFiles() {
-  const stage = readFileSync(join(HERE, "stage-windows.mjs"), "utf8");
+  const stage = readText(join(HERE, "stage-windows.mjs"));
   const list = stage.match(/for \(const f of \[([\s\S]*?)\]\)/)[1];
   return [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
 function linuxPackageFiles() {
-  const sh = readFileSync(join(HERE, "package.sh"), "utf8");
+  const sh = readText(join(HERE, "package.sh"));
   const cp = sh.match(/cp (offline\/[\s\S]*?) \\\n\s*offline\/README\.md/)[1];
   return [...cp.matchAll(/offline\/([\w.-]+)/g)].map((m) => m[1]);
 }
 
 function relativeImports(file) {
-  const src = readFileSync(join(HERE, file), "utf8");
+  const src = readText(join(HERE, file));
   return [...src.matchAll(/from\s+"\.\/([\w.-]+)"/g)].map((m) => m[1]);
 }
 
@@ -67,7 +74,7 @@ test("linux AppImage staging carries the same offline closure as windows", () =>
   // stage-linux.mjs (AppImage/.deb) shipped 1.1.85 without
   // sale-payload/money-queue/money-payload — same dead sync as
   // Windows. Pin it to the Windows list exactly.
-  const stage = readFileSync(join(HERE, "stage-linux.mjs"), "utf8");
+  const stage = readText(join(HERE, "stage-linux.mjs"));
   const list = stage.match(/for \(const f of \[([\s\S]*?)\]\)/)[1];
   const linux = new Set([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
   for (const file of stagedFiles()) {
@@ -83,26 +90,25 @@ test("linux AppImage staging carries the same offline closure as windows", () =>
 
 test("desktop package files cover every main.cjs local require", () => {
   const pkg = JSON.parse(
-    readFileSync(join(HERE, "desktop", "package.json"), "utf8"),
+    readText(join(HERE, "desktop", "package.json")),
   );
   const files = new Set(pkg.build.files);
-  const main = readFileSync(join(HERE, "desktop", "main.cjs"), "utf8");
+  const main = readText(join(HERE, "desktop", "main.cjs"));
   for (const m of main.matchAll(/require\("\.\/([\w.-]+)"\)/g)) {
     assert.ok(files.has(m[1]), `main.cjs requires ./${m[1]} but build.files omits it`);
   }
 });
 
 test("windows bundle keeps pg_restore so a daily backup can be restored", () => {
-  const workflow = readFileSync(
+  const workflow = readText(
     join(ROOT, ".github", "workflows", "offline-exe.yml"),
-    "utf8",
   );
   assert.match(workflow, /\$keep = @\([^)]*"pg_restore\.exe"/);
   assert.match(workflow, /\$keep = @\([^)]*"pg_dump\.exe"/);
 });
 
 test("sync runs on the main computer only, never on a counter", () => {
-  const main = readFileSync(join(HERE, "desktop", "main.cjs"), "utf8");
+  const main = readText(join(HERE, "desktop", "main.cjs"));
   const syncNow = main.slice(
     main.indexOf("function syncNow"),
     main.indexOf("const SYNC_SETTINGS_FILE"),
