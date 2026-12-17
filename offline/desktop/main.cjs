@@ -1908,7 +1908,15 @@ async function boot() {
   // Windows sign-in par app khud khulay. Ye sirf startup entry
   // self-heal karta hai; saved Main/Counter role bilkul nahi
   // chhedta, is liye har computer apne role mein hi khulta hai.
-  ensureAutoLaunch(app, { log });
+  // Auto-launch registry write har boot par nahi: is version par
+  // ek dafa verify ho jaye to marker, agli dafa skip (audit timing).
+  const autoLaunchMarker = join(DATA_DIR, `.autolaunch-${VERSION}`);
+  if (!existsSync(autoLaunchMarker)) {
+    const result = ensureAutoLaunch(app, { log });
+    if (result.ok || result.skipped) {
+      try { writeFileSync(autoLaunchMarker, new Date().toISOString()); } catch { /* best effort */ }
+    }
+  }
   const roleCfg = readRoleConfig();
   if (!roleCfg) {
     // Fresh install (or role reset): pehli screen hamesha
@@ -1922,6 +1930,7 @@ async function boot() {
   startDiscoveryResponder();
   startLanUpdateServer();
   const splash = splashWindow();
+  log(`Startup benchmark: window shown in ${Date.now() - BOOT_STARTED_AT}ms.`);
   // Firewall netsh checks synchronous hain; splash/launcher ko
   // rok kar fast open slow na karein. POS start ke saath peeche
   // check ho jayega, counters ke liye rule phir bhi ensure hoga.
@@ -1961,6 +1970,7 @@ async function boot() {
       }
       if (alreadyRunning) log("POS already running on this computer; opening it.");
       else { killStaleLauncher(); startLauncher(); }
+      log(`Startup benchmark: launcher phase at ${Date.now() - BOOT_STARTED_AT}ms (alreadyRunning=${alreadyRunning}).`);
       await waitForApp(plan.waitMs, (seconds) => {
         if (seconds > 0 && seconds % 2 === 0) {
           // Launcher ka asal phase splash par: 70s andhere mein
@@ -2069,14 +2079,14 @@ async function boot() {
     scheduleAutoHeal(`POS page did not open: ${e.message}`);
     return;
   }
-  checkForUpdates(false);
+  setTimeout(() => checkForUpdates(false), 20_000).unref?.();
   // Pehla sync khulne ke 45s baad: app khulte hi sync worker aur
   // update check CPU kha kar pehla login slow kar dete thay.
   setTimeout(() => syncNow(false), 45_000).unref?.();
   scheduleSync();
   installTray();
   autoHealCycle = 0;
-  log("POS counter open.");
+  log(`POS counter open. Startup benchmark total: ${Date.now() - BOOT_STARTED_AT}ms.`);
 }
 
 app.disableHardwareAcceleration();

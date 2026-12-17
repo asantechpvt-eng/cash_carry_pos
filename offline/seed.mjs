@@ -36,6 +36,15 @@ export async function seedShop(adminUrl, offlineDir) {
     const existing = await client.query(
       "SELECT id, slug FROM tenants WHERE slug IN ('cashcarry', 'offline-demo') ORDER BY slug LIMIT 1",
     );
+    // Fast path (owner Dec 17 audit: har phase timing): is version
+    // par shop check ek dafa ho chuka ho aur tenant asal cashcarry
+    // ho to ~15 upgrade/heal queries har start par dobara nahi.
+    // Update par version badalta hai, heal phir chal jata hai;
+    // live import apna login/branch heal khud karta hai.
+    const seedMarker = join(offlineDir, `.seed-checked-${process.env.OFFLINE_VERSION || "dev"}`);
+    if (existing.rowCount > 0 && existing.rows[0].slug === "cashcarry" && existsSync(seedMarker)) {
+      return { seeded: false, tenantId: existing.rows[0].id, fastPath: true };
+    }
     if (existing.rowCount > 0) {
       const tenantId = existing.rows[0].id;
       // Upgrade path: older builds seeded a demo store, so login
@@ -194,6 +203,7 @@ export async function seedShop(adminUrl, offlineDir) {
           chmodSync(loginFile, 0o600);
         }
       } catch { /* login file migration is best-effort */ }
+      try { writeFileSync(seedMarker, new Date().toISOString()); } catch { /* best effort */ }
       return { seeded: false, tenantId };
     }
 

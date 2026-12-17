@@ -399,15 +399,22 @@ async function healPartialDatabase() {
 }
 
 async function applyMigrations(env, attempt = 0) {
-  const admin = await pgClient("postgres");
+  // Warm path ek hi connection (audit Dec 17): pehle admin connect
+  // + query + disconnect, phir doosra connect — roz ke start par
+  // database maujood hoti hai, seedha usi se connect karo.
+  let client;
   try {
-    const found = await admin.query(
-      "SELECT 1 FROM pg_database WHERE datname = $1", [DB_NAME]);
-    if (found.rowCount === 0) await admin.query(`CREATE DATABASE ${DB_NAME}`);
-  } finally {
-    await admin.end().catch(() => {});
+    client = await pgClient(DB_NAME);
+  } catch (e) {
+    if (e.code !== "3D000") throw e; // database does not exist yet
+    const admin = await pgClient("postgres");
+    try {
+      await admin.query(`CREATE DATABASE ${DB_NAME}`);
+    } finally {
+      await admin.end().catch(() => {});
+    }
+    client = await pgClient(DB_NAME);
   }
-  const client = await pgClient(DB_NAME);
   try {
     // Fast path: CREATE TABLE IF NOT EXISTS har start par DDL
     // write/lock leta tha. Pehle SELECT; table na ho tabhi banao.
@@ -661,6 +668,17 @@ async function dailyBackup(binDir) {
 
 async function main() {
   const mode = process.argv[2] || "start";
+  // Printer database se independent hai: setup/seed ke sath
+  // parallel start, POS khulne ke raste mein sequential nahi.
+  const printerPromise = mode === "setup" ? null : startPrinter({ port: PRINTER_PORT })
+    .then((printer) => {
+      log(`Printer service ready on http://127.0.0.1:${PRINTER_PORT} (inside this app).`);
+      return printer;
+    })
+    .catch((e) => {
+      log(`Printer service port ${PRINTER_PORT} is busy (${e.code || e.message}); continuing without starting a second one.`);
+      return { close() {} };
+    });
   const { binDir, env } = await setupDatabase();
   const urls = databaseUrls(env);
   const { seedShop } = await import("./seed.mjs");
@@ -679,13 +697,7 @@ async function main() {
   // Printer port busy (e.g. an older printer service still running)
   // must never stop the POS from starting: log and continue, the
   // existing service on that port answers the same protocol.
-  let printer = { close() {} };
-  try {
-    printer = await startPrinter({ port: PRINTER_PORT });
-    log(`Printer service ready on http://127.0.0.1:${PRINTER_PORT} (inside this app).`);
-  } catch (e) {
-    log(`Printer service port ${PRINTER_PORT} is busy (${e.code || e.message}); continuing without starting a second one.`);
-  }
+  const printer = await printerPromise;
 
   // Two layouts: the repo (apps/app + node_modules/next) and the
   // packaged folder (app/apps/app/server.js, Next standalone).
